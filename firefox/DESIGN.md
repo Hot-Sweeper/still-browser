@@ -165,9 +165,10 @@ the window controls slide in from the top edge when the pointer reaches it.
   half screens to read count; a new page starts empty.
 
 ## Tiles (split view)
-- Up to four slots share a window as tiles on a 2 by 2 grid, 6px apart on
-  black, each tile rounded 10px; the selected tile has a quiet 28% white
-  ring. Firefox's splitter and page footers stay hidden.
+- Up to four slots share a window as tiles on a 2 by 2 grid. Tiles fill
+  the window edge to edge with square corners; a 1px black line between
+  them is the only separation. No ring marks the selected tile. Firefox's
+  splitter and page footers stay hidden.
 - Drag a slot off the bar and over a page: the page dims (22% black) and a
   preview (13% white with a 55% white inner ring, 14px radius) glides to the
   tile it would get, labelled at its top, below the open bar. Within 26% of
