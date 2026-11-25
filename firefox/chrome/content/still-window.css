@@ -1792,21 +1792,23 @@
     box-shadow 220ms var(--still-ease-out-strong), scale 240ms var(--still-ease-out-strong);
 }
 #still-chrome .slot:not(.active):hover .slot-surface { border-color: color-mix(in srgb, var(--still-slot-edge), var(--still-slot-active-edge)); }
-/* Empty slots are open places, not slots: no fill of their own, a dashed
-   outline and a plus, in light on the bar's dark scrim in every theme (the
-   scrim is always behind the open bar). Hover fills them a little and turns
-   the plus a quarter. */
+/* Empty slots are open places, not slots: a dashed outline and a plus, in
+   light on a dark tint of their own in every theme. The bar's scrim fades
+   out toward the bottom, so a white page can sit right behind them; the
+   tint keeps the label readable there (about 5:1 on pure white) while
+   staying quieter than a filled slot. Hover deepens it and turns the plus
+   a quarter. */
 #still-chrome .slot.empty {
   gap: 6px;
-  color: rgba(255, 255, 255, .3);
-  background: none;
-  border: 1px dashed rgba(255, 255, 255, .12);
+  color: rgba(255, 255, 255, .7);
+  background: rgba(14, 15, 14, .72);
+  border: 1px dashed rgba(255, 255, 255, .24);
   box-shadow: none;
 }
 #still-chrome .slot.empty:is(:hover, :focus-visible) {
-  color: rgba(255, 255, 255, .75);
-  background: rgba(255, 255, 255, .05);
-  border-color: rgba(255, 255, 255, .3);
+  color: rgba(255, 255, 255, .95);
+  background: rgba(22, 23, 22, .86);
+  border-color: rgba(255, 255, 255, .42);
 }
 #still-layer .slot-empty-plus {
   width: 15px;
@@ -2596,6 +2598,6 @@
 #still-layer .icon-select-more[aria-expanded="true"] .icon-select-more-chevron { rotate: 180deg; }
 #still-layer .icon-select-option.older .icon-select-name { font-weight: 500; color: color-mix(in srgb, var(--still-text) 75%, var(--still-muted)); }
 
-/* A sleeping slot (its page unloaded to save memory): its icon rests
-   faded until you open it. */
-#still-chrome .slot.sleeping .slot-icon { opacity: .5; filter: grayscale(.6); }
+/* A sleeping slot (its page unloaded to save memory) looks like any other
+   slot: sleeping is Still's housekeeping, not something to read off the
+   bar, and a faded icon only looked broken. The class stays for logic. */
