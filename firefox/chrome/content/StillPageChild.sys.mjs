@@ -1,6 +1,7 @@
 // Runs in each tab's top-level page. Reports when a new page is ready to be
-// shown (for the back/forward slide) and when the Ctrl+Alt dock chord is held.
-// It reads no page content.
+// shown (for the back/forward slide) and when the Ctrl+Alt dock chord is held,
+// how far the page is scrolled, and which other sites hovered links lead to.
+// It reads no page text or form content.
 export class StillPageChild extends JSWindowActorChild {
   // The page's own background colour, so Still can paint it behind the page
   // (window resizing, edge bumps) instead of Firefox's grey.
@@ -38,6 +39,49 @@ export class StillPageChild extends JSWindowActorChild {
     win.dispatchEvent(new win.CustomEvent("still-favicons", { detail: Cu.cloneInto(JSON.stringify(icons || {}), win) }));
   }
 
+  // How far down the page you have read, for the slot's fill. Only pages
+  // with at least one and a half screens to read through count.
+  queueProgress() {
+    if (this.progressTimer) return;
+    const win = this.contentWindow;
+    if (!win) return;
+    this.progressTimer = win.setTimeout(() => {
+      this.progressTimer = 0;
+      this.reportProgress();
+    }, 150);
+  }
+
+  reportProgress() {
+    try {
+      if (!Services.prefs.getBoolPref("still.slots.progress", true)) return;
+      const win = this.contentWindow;
+      const root = this.document?.scrollingElement;
+      if (!win || !root) return;
+      const range = root.scrollHeight - win.innerHeight;
+      const value = range > win.innerHeight * 1.5 ? Math.round(Math.min(1, Math.max(0, win.scrollY / range)) * 100) / 100 : 0;
+      if (value === (this.lastProgress ?? 0)) return;
+      this.lastProgress = value;
+      this.sendAsyncMessage("Still:Progress", { value });
+    } catch {}
+  }
+
+  // Hovering a link to another site opens a connection to it (DNS, TCP and
+  // TLS) before the click, so the page starts loading sooner. Nothing is
+  // requested; each site is connected once per page.
+  preconnect(event) {
+    const link = event.target?.closest?.("a[href]");
+    if (!link || link === this.lastLink) return;
+    this.lastLink = link;
+    if (typeof link.href !== "string") return;
+    let url;
+    try { url = new URL(link.href); } catch { return; }
+    if ((url.protocol !== "https:" && url.protocol !== "http:") || url.origin === this.contentWindow?.location.origin) return;
+    this.connected ||= new Set();
+    if (this.connected.has(url.origin) || this.connected.size >= 40) return;
+    this.connected.add(url.origin);
+    this.sendAsyncMessage("Still:Preconnect", { url: `${url.origin}/` });
+  }
+
   receiveMessage(message) {
     if (message.name === "Still:Color") {
       this.lastColor = null;
@@ -71,6 +115,14 @@ export class StillPageChild extends JSWindowActorChild {
         this.answerFavicons(event);
         break;
       case "keydown":
+        if (event.key === "Escape" && !event.repeat) {
+          // Checked after the page's own handlers: a page that uses Esc
+          // (closing its own dialog) keeps it.
+          this.contentWindow?.setTimeout(() => {
+            if (!event.defaultPrevented) this.sendAsyncMessage("Still:Key", { action: "escape" });
+          }, 0);
+          break;
+        }
         if (!event.metaKey && !event.shiftKey
             && ((event.key === "Alt" && event.ctrlKey) || (event.key === "Control" && event.altKey))) {
           this.sendAsyncMessage("Still:Key", { action: "dock-show" });
@@ -78,6 +130,12 @@ export class StillPageChild extends JSWindowActorChild {
         break;
       case "keyup":
         if (event.key === "Alt" || event.key === "Control") this.sendAsyncMessage("Still:Key", { action: "dock-release" });
+        break;
+      case "scroll":
+        if (event.target === this.document) this.queueProgress();
+        break;
+      case "mouseover":
+        this.preconnect(event);
         break;
       case "wheel": {
         if (!event.ctrlKey || event.metaKey || !event.deltaY) break;

@@ -3487,11 +3487,40 @@
     row.addEventListener("click", () => {
       const next = row.getAttribute("aria-checked") !== "true";
       row.setAttribute("aria-checked", String(next));
-      onChange(next);
+      onChange(next, row);
     });
     return row;
   }
 
+
+  // Ad blocking is uBlock Origin, the signed release from addons.mozilla.org,
+  // installed the first time it is switched on and kept up to date there.
+  const AD_BLOCK_ID = "uBlock0@raymondhill.net";
+  const AD_BLOCK_URL = "https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi";
+  async function adBlockAddon() {
+    try {
+      const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+      return await AddonManager.getAddonByID(AD_BLOCK_ID);
+    } catch { return null; }
+  }
+  async function setAdBlock(on, row) {
+    try {
+      const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+      let addon = await AddonManager.getAddonByID(AD_BLOCK_ID);
+      if (on && !addon) {
+        showToast("Adding uBlock Origin…", 20000);
+        const install = await AddonManager.getInstallForURL(AD_BLOCK_URL, { telemetryInfo: { source: "still-settings" } });
+        addon = await install.install();
+      }
+      if (!addon) return;
+      if (on) await addon.enable(); else await addon.disable();
+      showToast(on ? "Ads are blocked from now on" : "Ads are no longer blocked");
+    } catch (error) {
+      console.error(error);
+      row?.setAttribute("aria-checked", String(!on));
+      showToast(on ? "Could not add uBlock Origin. Check the connection and try again." : "Could not turn off ad blocking.");
+    }
+  }
 
   function settingAction(label, note, onClick) {
     const row = h("button", { type: "button", class: "settings-row action" },
@@ -4116,6 +4145,18 @@
     ];
     for (const row of agentRows) row.hidden = !agentsOn;
 
+    // ---- browsing
+    const adBlocker = await adBlockAddon();
+    const boolPref = (name, fallback) => Services.prefs.getBoolPref(name, fallback);
+    const browsing = h("div", { class: "settings-rows" },
+      settingSwitch("Peek at links", "Shift+click a link to look at it without using a slot",
+        peekEnabled(), (on) => Services.prefs.setBoolPref(PREF_PEEK, on)),
+      settingSwitch("Block ads", "Uses uBlock Origin, added from Mozilla's add-on site the first time",
+        Boolean(adBlocker?.isActive), (on, row) => setAdBlock(on, row)),
+      settingSwitch("Sites can ask to send notifications", "Sites you already allowed keep sending them",
+        Services.prefs.getIntPref("permissions.default.desktop-notification", 2) !== 2,
+        (on) => Services.prefs.setIntPref("permissions.default.desktop-notification", on ? 0 : 2)));
+
     // ---- more
     const tab = gBrowser.selectedTab;
     const siteHost = (() => { try { return new URL(tabUrl(tab)).host; } catch { return ""; } })();
@@ -4129,6 +4170,17 @@
       })(),
       settingSwitch("Sleep unused slots", "Slots you have not opened for 30 minutes (10 on battery) free their memory and reload when you open them",
         Services.prefs.getBoolPref("still.slots.sleep", true), (on) => Services.prefs.setBoolPref("still.slots.sleep", on)),
+      settingSwitch("Show how far you have read", "Each slot fills as you scroll down its page",
+        boolPref("still.slots.progress", true), (on) => {
+          Services.prefs.setBoolPref("still.slots.progress", on);
+          if (!on) for (const each of slotTabs()) pills.get(each)?.style.removeProperty("--read");
+        }),
+      settingSwitch("Connect to links ahead", "Pages you open from a link start loading sooner",
+        boolPref("still.speed.preconnect", true), (on) => Services.prefs.setBoolPref("still.speed.preconnect", on)),
+      settingSwitch("Remove trackers from links", "",
+        boolPref("privacy.query_stripping.enabled", true), (on) => Services.prefs.setBoolPref("privacy.query_stripping.enabled", on)),
+      settingSwitch("Ask sites not to sell or share your data", "",
+        boolPref("privacy.globalprivacycontrol.enabled", true), (on) => Services.prefs.setBoolPref("privacy.globalprivacycontrol.enabled", on)),
       settingSwitch("Dock slide", "", dockSlideEnabled(), (on) => { Services.prefs.setBoolPref(PREF_DOCK_SLIDE, on); renderUtilityButton(); }),
       siteHost ? settingAction(`Permissions for ${siteHost}`, "", () => { hideSettings(); renderPermissions(); }) : null,
       settingAction("Import from Opera GX", "", () => { hideSettings(); runImport("opera"); }),
@@ -4145,6 +4197,7 @@
       settingsGroup("Search", searchBox),
       settingsGroup("Side chat", chatBox),
       settingsGroup("Theme", themePicker),
+      settingsGroup("Browsing", browsing),
       settingsGroup("Button", h("div", { class: "settings-rows" }, ...utilityModes.map(buttonModeRow))),
       settingsGroup("Agents", h("div", { class: "settings-rows" },
         settingSwitch("Let agents use Still", "", agentsOn, (on) => {
@@ -4769,6 +4822,189 @@
     }
   }
 
+  // ---------------------------------------------------------------- peek
+  // Shift+click a link: its page opens in a card over the current slot and
+  // takes none of the five. Esc, a click beside the card or its close button
+  // puts it away. "Open in slot" gives the page a slot (see promotePeek).
+  const PREF_PEEK = "still.peek.enabled";
+  const peek = { browser: null, url: "", handoff: null, handoffTimer: 0 };
+  const peekIcon = h("span", { class: "peek-icon", "aria-hidden": "true" });
+  const peekTitle = h("strong", { class: "peek-title" });
+  const peekHost = h("span", { class: "peek-host" });
+  const peekOpen = h("button", { type: "button", class: "peek-open", title: "Open in a slot" },
+    icon(["M13.5 5.5h5v5", "m18.5 5.5-7.4 7.4", "M16.5 13.6v3.6a1.3 1.3 0 0 1-1.3 1.3H6.8a1.3 1.3 0 0 1-1.3-1.3V8.8a1.3 1.3 0 0 1 1.3-1.3h3.6"], "control-icon"),
+    h("span", { text: "Open in slot" }));
+  const peekClose = h("button", { type: "button", class: "peek-close", title: "Close (Esc)", "aria-label": "Close peek" },
+    icon(["m7.5 7.5 9 9m0-9-9 9"], "control-icon"));
+  const peekFrame = h("div", { class: "peek-frame" });
+  const peekCard = h("section", { id: "still-peek-card", role: "dialog", "aria-label": "Peek at a link" },
+    h("header", { class: "peek-bar" }, peekIcon, h("span", { class: "peek-copy" }, peekTitle, peekHost), peekOpen, peekClose),
+    peekFrame);
+  const peekBackdrop = h("div", { id: "still-peek", hidden: true }, peekCard);
+  layer.insertBefore(peekBackdrop, replacementBackdrop);
+
+  function peekEnabled() {
+    return Services.prefs.getBoolPref(PREF_PEEK, true);
+  }
+
+  function peekUrl() {
+    try { return peek.browser.currentURI.spec; } catch { return peek.url; }
+  }
+
+  function updatePeekBar() {
+    if (!peek.browser) return;
+    const url = peekUrl() === "about:blank" ? peek.url : peekUrl();
+    let host = "";
+    try { host = new URL(url).host.replace(/^www\./, ""); } catch {}
+    const title = peek.browser.contentTitle || host || url;
+    if (peekTitle.textContent !== title) peekTitle.textContent = title;
+    peekHost.textContent = host;
+    peekCard.setAttribute("aria-label", `Peek: ${title}`);
+    const key = host;
+    if (peekIcon.dataset.key === key) return;
+    peekIcon.dataset.key = key;
+    const letter = () => h("span", { class: "slot-favicon placeholder", text: (host || "·").charAt(0).toLocaleUpperCase() });
+    if (!/^https?:/i.test(url)) { peekIcon.replaceChildren(letter()); return; }
+    const img = h("img", { class: "slot-favicon", alt: "", src: `page-icon:${url}` });
+    img.addEventListener("error", () => img.replaceWith(letter()), { once: true });
+    peekIcon.replaceChildren(img);
+  }
+
+  function loadPeek(url, params = {}) {
+    peek.url = url;
+    peek.browser.loadURI(Services.io.newURI(url), {
+      triggeringPrincipal: params.triggeringPrincipal || Services.scriptSecurityManager.createNullPrincipal({}),
+      referrerInfo: params.referrerInfo,
+      policyContainer: params.policyContainer,
+      hasValidUserGestureActivation: true
+    });
+    updatePeekBar();
+  }
+
+  function openPeek(url, params = {}) {
+    if (peek.browser) { loadPeek(url, params); return; }
+    hideUtilityPanel();
+    const browser = document.createXULElement("browser");
+    const attributes = {
+      type: "content", remote: "true", maychangeremoteness: "true", messagemanagergroup: "browsers",
+      remoteType: window.E10SUtils?.WEB_REMOTE_TYPE || "web", class: "peek-browser",
+      autocompletepopup: "PopupAutoComplete", selectmenulist: "ContentSelectDropdown"
+    };
+    if (params.userContextId) attributes.usercontextid = String(params.userContextId);
+    for (const [name, value] of Object.entries(attributes)) browser.setAttribute(name, value);
+    browser.addEventListener("pagetitlechanged", updatePeekBar);
+    peekFrame.replaceChildren(browser);
+    peek.browser = browser;
+    peekIcon.dataset.key = "";
+    peekTitle.textContent = "";
+    peekBackdrop.hidden = false;
+    loadPeek(url, params);
+    browser.focus();
+    if (animationsAllowed()) {
+      peekBackdrop.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: "cubic-bezier(0, 0, .58, 1)" });
+      peekCard.animate([{ opacity: 0, transform: "translateY(18px) scale(.965)" }, { opacity: 1, transform: "none" }],
+        { duration: 320, easing: "cubic-bezier(.16, 1, .3, 1)" });
+    } else {
+      peekBackdrop.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150 });
+    }
+  }
+
+  // `grow` is the hand-off to a slot: the card swells slightly as it fades,
+  // as if it became the page behind it.
+  function closePeek({ grow = false, focus = true } = {}) {
+    const browser = peek.browser;
+    if (!browser) return;
+    if (peek.handoff && !grow) { finishHandoff(); return; }
+    peek.browser = null;
+    peek.url = "";
+    const done = () => {
+      if (peek.browser) return;
+      peekBackdrop.hidden = true;
+      browser.remove();
+    };
+    if (focus) gBrowser.selectedBrowser.focus();
+    const duration = animationsAllowed() ? (grow ? 220 : 160) : 120;
+    peekBackdrop.animate([{ opacity: 1 }, { opacity: 0 }], { duration, easing: "cubic-bezier(.42, 0, 1, 1)", fill: "forwards" })
+      .finished.then(done, done);
+    if (animationsAllowed()) {
+      peekCard.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: grow ? "scale(1.035)" : "translateY(8px) scale(.98)" }],
+        { duration, easing: grow ? "cubic-bezier(.23, 1, .32, 1)" : "cubic-bezier(.42, 0, 1, 1)", fill: "forwards" });
+    }
+    window.setTimeout(() => {
+      for (const node of [peekBackdrop, peekCard]) for (const animation of node.getAnimations()) animation.cancel();
+    }, duration + 40);
+  }
+
+  // The page moves into a slot: a free one, else the start page's slot.
+  // Firefox keeps a tab's page and its listeners together, so the slot loads
+  // it again (mostly from cache) while the card stays in front, and the card
+  // only lets go once the slot has the page. With every slot in use, the
+  // slot chooser decides.
+  function promotePeek() {
+    if (!peek.browser || peek.handoff) return;
+    const url = peekUrl();
+    const tabs = slotTabs();
+    const home = tabs.find(isHomeTab);
+    if (tabs.length >= slotCapacity() && !home) {
+      closePeek({ focus: false });
+      gBrowser.addTrustedTab(url);
+      return;
+    }
+    let tab;
+    state.bypassLimit = true;
+    try {
+      tab = gBrowser.addTrustedTab(url, { skipAnimation: true });
+    } finally {
+      state.bypassLimit = false;
+    }
+    if (tabs.length >= slotCapacity() && home) {
+      gBrowser.moveTabTo(tab, { tabIndex: tabPos(home), forceUngrouped: true });
+      gBrowser.removeTab(home, { animate: false });
+    }
+    peek.handoff = tab.linkedBrowser;
+    peek.handoffTimer = window.setTimeout(finishHandoff, 1600);
+    state.nextDirection = 0;
+    gBrowser.selectedTab = tab;
+  }
+
+  function finishHandoff() {
+    const browser = peek.handoff;
+    if (!browser) return;
+    window.clearTimeout(peek.handoffTimer);
+    peek.handoff = null;
+    closePeek({ grow: true, focus: false });
+    if (browser === gBrowser.selectedBrowser) browser.focus();
+  }
+
+  peekOpen.addEventListener("click", promotePeek);
+  peekClose.addEventListener("click", () => closePeek());
+  peekBackdrop.addEventListener("pointerdown", (event) => {
+    if (event.target === peekBackdrop) closePeek();
+  });
+  peekCard.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.target.closest?.("button")) {
+      event.preventDefault();
+      promotePeek();
+    }
+  });
+  gBrowser.tabContainer.addEventListener("TabSelect", () => {
+    if (peek.handoff && gBrowser.selectedBrowser !== peek.handoff) finishHandoff();
+    else if (peek.browser && !peek.handoff) closePeek({ focus: false });
+  });
+
+  // Firefox opens Shift+clicked links in a new window. With peek on, a
+  // link clicked in a slot (or in the peek itself) opens in the card instead.
+  const originalOpenLinkIn = window.openLinkIn;
+  window.openLinkIn = function stillOpenLinkIn(url, where, params = {}) {
+    const opener = params?.openerBrowser;
+    if (where === "window" && peekEnabled() && opener && /^https?:/i.test(String(url))
+        && !params.isContentWindowPrivate && (opener === peek.browser || gBrowser.browsers.includes(opener))) {
+      openPeek(String(url), params);
+      return null;
+    }
+    return originalOpenLinkIn.call(this, url, where, params);
+  };
+
   // --------------------------------------------------- five-slot limit
   // Firefox may open a sixth tab (links, window.open, other apps). The tab is
   // kept so opener relationships survive; Still then reuses an empty home
@@ -4951,6 +5187,7 @@
       if (state.overflow && browser === state.overflow.tab.linkedBrowser) state.overflow.update();
       const tab = gBrowser.getTabForBrowser(browser);
       if (tab?.stillDownload && location?.spec !== "about:blank") removeDownloadPage(tab);
+      if (!(flags & Ci.nsIWebProgressListener.LOCATION_CHANGE_SAME_DOCUMENT)) pills.get(tab)?.style.removeProperty("--read");
       if (browser === gBrowser.selectedBrowser && !(flags & Ci.nsIWebProgressListener.LOCATION_CHANGE_SAME_DOCUMENT)) {
         queueRender();
       }
@@ -4977,6 +5214,9 @@
     if (name === "Still:PageReady" && browser === gBrowser.selectedBrowser && tabUrl(gBrowser.selectedTab) !== "about:blank") {
       state.splashPageReady?.();
     }
+    if (name === "Still:PageReady" && browser === peek.handoff && browser.currentURI?.spec !== "about:blank") {
+      window.requestAnimationFrame(() => window.requestAnimationFrame(finishHandoff));
+    }
     if (name === "Still:PageReady") {
       if (state.vertical?.browser === browser && tabUrl(state.vertical.tab) !== state.vertical.locationBefore) {
         window.requestAnimationFrame(() => window.requestAnimationFrame(() => runVertical(browser)));
@@ -4985,6 +5225,12 @@
       // Any slot of this window: during a slide Firefox keeps delivering the
       // spin to the page it started on, which is no longer the selected one.
       handleWheelGesture(data.kind, data.direction);
+    } else if (name === "Still:Key" && data?.action === "escape") {
+      if (browser === peek.browser) closePeek();
+    } else if (name === "Still:Progress") {
+      const tab = gBrowser.getTabForBrowser(browser);
+      const pill = tab && pills.get(tab);
+      if (pill) pill.style.setProperty("--read", String(data.value));
     } else if (name === "Still:Key" && browser === gBrowser.selectedBrowser) {
       if (data?.action === "dock-show") showDock();
       else if (data?.action === "dock-release") releaseDock();
@@ -5000,6 +5246,8 @@
     if (event.key !== "Escape") return;
     if (reorder?.active) { event.preventDefault(); event.stopPropagation(); finishReorder({ cancel: true }); return; }
     if (state.overflow) { event.preventDefault(); cancelOverflow(); return; }
+    // Inside the peeked page the page helper decides (the page may use Esc).
+    if (peek.browser && event.target !== peek.browser) { event.preventDefault(); closePeek(); return; }
     if (state.dock.visible) { hideDock(true); return; }
     if (!utilityPanel.hidden) { hideUtilityPanel(); return; }
     if (document.documentElement.hasAttribute("still-edge")) cancelEdgeEffects();
@@ -5078,6 +5326,8 @@
     replaySplash: () => runSplash({ force: true }),
     runImport,
     slotIndex,
+    showSettings,
+    peek: { open: openPeek, close: closePeek, promote: promotePeek },
     agent: { update: updateAgent, openTab: openAgentTab, showTab: showAgentTab, tabs: agentTabs, onScreen: agentOnScreen, ownerLeft: agentOwnerLeft }
   };
 

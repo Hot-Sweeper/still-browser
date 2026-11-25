@@ -57,6 +57,7 @@ npm start
 - `Alt+Left` / `Alt+Right` — back / forward
 - Mouse Back / Forward buttons — back / forward
 - Middle-click a link — open it using the same slot chooser as an incoming URL
+- Shift+click a link — peek at it in a card over the current slot; `Esc` closes it, "Open in slot" keeps it
 - `Ctrl+R` or `F5` — reload
 - `Ctrl+Shift+R` — hard reload without cache
 - `Ctrl++` / `Ctrl+-` — zoom only the active page

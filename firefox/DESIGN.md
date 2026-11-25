@@ -144,3 +144,23 @@ the window controls slide in from the top edge when the pointer reaches it.
   ("Working"), and the send button turns into a green stop button.
 - The page chip above the field shows the page the agent is told about;
   struck through when left out.
+
+## Peek
+- Shift+click a link opens it in a card over the current slot; it takes
+  none of the five. The card is a solid `--still-pill-strong` surface with
+  a 16px radius and one soft shadow, over a plain 32% black dim (no blur).
+- Its bar holds the site icon, title and host, "Open in slot" and close.
+  Esc (unless the page uses Esc itself), a click beside the card, the close
+  button or switching slots puts it away.
+- Entrance: the dim fades in over 180 ms, the card rises 18px from 96.5%
+  scale over 320 ms on `--still-ease`. Exit: 160 ms ease-in, 8px down to 98%.
+  Reduced motion keeps only the fades.
+- "Open in slot" loads the page in a free slot (or the start page's slot)
+  while the card stays in front, then the card grows 3.5% and fades as the
+  slot shows the same page. With every slot in use, the slot chooser decides.
+
+## Reading progress
+- A slot fills from the left (6% of the text colour) as you scroll down its
+  page, and empties as you scroll back. Only pages with at least one and a
+  half screens to read count; a new page starts empty.
+

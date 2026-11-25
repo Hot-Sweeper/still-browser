@@ -12,11 +12,29 @@ export class StillPageParent extends JSWindowActorParent {
       const urls = Array.isArray(data?.urls) ? data.urls.filter((url) => /^https?:\/\//i.test(url)).slice(0, 80) : [];
       return lazy.StillShared.faviconsFor(urls);
     }
+    if (name === "Still:Preconnect") { this.preconnect(data?.url); return; }
     const valid = (name === "Still:PageReady")
-      || (name === "Still:Key" && ["dock-show", "dock-release"].includes(data?.action))
+      || (name === "Still:Key" && ["dock-show", "dock-release", "escape"].includes(data?.action))
+      || (name === "Still:Progress" && typeof data?.value === "number" && data.value >= 0 && data.value <= 1)
       || (name === "Still:Wheel" && ["slots", "dock"].includes(data?.kind) && [1, -1].includes(data?.direction))
       || (name === "Still:PageColor" && /^rgba?\([\d.,\s]+\)$/.test(data?.color || ""));
     if (!valid) return;
     lazy.StillShared.pageMessage(this.browsingContext.top?.embedderElement, name, data);
+  }
+
+  // A hovered link's site: connect ahead (see StillPageChild.preconnect).
+  // Same container and private state as the page, no request is sent.
+  preconnect(spec) {
+    if (typeof spec !== "string" || !/^https?:\/\/[^/?#\s]+\/$/i.test(spec)) return;
+    if (!Services.prefs.getBoolPref("still.speed.preconnect", true)) return;
+    const now = Date.now();
+    if (now - (this.lastPreconnect || 0) < 100) return;
+    this.lastPreconnect = now;
+    try {
+      const uri = Services.io.newURI(spec);
+      const { userContextId = 0, privateBrowsingId = 0 } = this.browsingContext?.originAttributes || {};
+      const principal = Services.scriptSecurityManager.createContentPrincipal(uri, { userContextId, privateBrowsingId });
+      Services.io.speculativeConnect(uri, principal, null, false);
+    } catch {}
   }
 }
