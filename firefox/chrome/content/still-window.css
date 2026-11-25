@@ -2798,3 +2798,24 @@
 #still-chrome .slot[data-tile="tr"] { --tile-pos: 100% 0; --tile-size: 50% 50%; }
 #still-chrome .slot[data-tile="bl"] { --tile-pos: 0 100%; --tile-size: 50% 50%; }
 #still-chrome .slot[data-tile="br"] { --tile-pos: 100% 100%; --tile-size: 50% 50%; }
+
+/* ---------------------------------------------------------------- seams
+   The line between tiles. Grab it to resize; it only lights while held. */
+.still-seam {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  pointer-events: auto;
+}
+.still-seam[hidden] { display: none; }
+.still-seam.col { width: 12px; translate: -50% 0; cursor: col-resize; }
+.still-seam.row { height: 12px; translate: 0 -50%; cursor: row-resize; }
+.still-seam > span {
+  border-radius: 2px;
+  background-color: transparent;
+  transition: background-color 130ms var(--still-ease-out) 120ms;
+}
+.still-seam.col > span { width: 3px; height: 100%; }
+.still-seam.row > span { width: 100%; height: 3px; }
+.still-seam:hover > span { background-color: rgba(255, 255, 255, .16); }
+.still-seam.dragging > span { background-color: rgba(255, 255, 255, .45); transition-delay: 0ms; }

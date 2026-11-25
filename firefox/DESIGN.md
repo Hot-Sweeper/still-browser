@@ -176,6 +176,11 @@ the window controls slide in from the top edge when the pointer reaches it.
   band, that quarter. The tiles already there give up what it covers and
   grow back into free space. In the middle: "Open here" from another
   window, "Own window" from this one, "Show on its own" for a tiled slot.
+- Seams: grab the line between tiles to resize (12px hit area, col-resize
+  or row-resize cursor). It stays invisible at rest, shows 16% white on
+  hover after 120 ms and 45% white while held. Each side keeps at least
+  240px. Double-click glides back to even halves over 260 ms. Sizes are
+  kept per split across switches and restarts.
 - Switching into, out of or within a split fades (180 ms) instead of
   sliding the strip. Tiled slots stay lit and carry a small map of their
   tile on the icon.

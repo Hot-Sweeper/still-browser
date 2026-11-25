@@ -42,6 +42,37 @@ async function main() {
     assert.deepEqual(rects, [[true, true], [true, true], [true, true]], 'all three tiles are on screen');
     await shot('tiles-three');
 
+    // Grab the seams: the column one, then the row one on the right.
+    const seam = (cls) => m.run(`const s = document.querySelector(".still-seam." + arguments[0]); if (s.hidden) return null; const r = s.getBoundingClientRect(); return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2), Math.round(r.width), Math.round(r.height)];`, [cls]);
+    const col = await seam('col');
+    const row = await seam('row');
+    assert.ok(col && row, 'both seams are there');
+    assert.ok(row[2] < 800, 'the row seam spans only the right column');
+    // Pointer events as a hand would make them: down on the seam, moves, up.
+    const pull = (from, to) => m.run(`const [a, b] = arguments;
+      const fire = (target, type, x, y) => target.dispatchEvent(new PointerEvent(type, { pointerId: 1, pointerType: "mouse", isPrimary: true, button: 0, buttons: type === "pointerup" ? 0 : 1, clientX: x, clientY: y, bubbles: true, cancelable: true, composed: true }));
+      const seam = document.elementFromPoint(a[0], a[1]);
+      fire(seam, "pointerdown", a[0], a[1]);
+      for (let i = 1; i <= 8; i++) fire(window, "pointermove", a[0] + (b[0] - a[0]) * i / 8, a[1] + (b[1] - a[1]) * i / 8);
+      fire(window, "pointerup", b[0], b[1]);`, [from, to]).then(() => wait(150));
+    // Away from where the two seams cross (there the row seam is on top).
+    await pull([col[0], col[1] - 200], [col[0] - 280, col[1] - 200]);
+    const rowNow = await seam('row');
+    await pull(rowNow, [rowNow[0], rowNow[1] + 200]);
+    await wait(300);
+    const size = await m.run('return StillChrome.tiles.size();');
+    assert.ok(Math.abs(size.col - (700 - 280) / 1400) < 0.02, `column share follows the seam (${size.col})`);
+    assert.ok(Math.abs(size.row - (450 + 200) / 900) < 0.03, `row share follows the seam (${size.row})`);
+    const widths = await m.run(`return ["ONE", "TWO"].map((l) => Math.round(document.getElementById(gBrowser.tabs.find((t) => t.label === l).linkedPanel).getBoundingClientRect().width));`);
+    assert.ok(widths[0] < widths[1], `ONE got narrower (${widths})`);
+    await shot('tiles-resized');
+    // Switching away and back keeps the sizes.
+    await m.run(`gBrowser.selectedTab = ${tab('FOUR')};`);
+    await wait(400);
+    await m.run(`gBrowser.selectedTab = ${tab('ONE')};`);
+    await wait(400);
+    assert.ok(Math.abs((await m.run('return StillChrome.tiles.size();')).col - size.col) < 0.001, 'sizes are kept');
+
     await m.run(`gBrowser.selectedTab = ${tab('FOUR')};`);
     await wait(600);
     assert.equal((await state()).tiled, false, 'a slot outside the split shows on its own');

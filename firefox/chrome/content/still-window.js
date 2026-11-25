@@ -1525,6 +1525,9 @@
       else panel.removeAttribute("still-tile");
     }
     panels.toggleAttribute("still-tiles", plan.size > 1);
+    tileSize.plan = plan.size > 1 ? plan : null;
+    tileSize.tabs = plan.size > 1 ? [...plan.keys()] : [];
+    applyTileSize();
     if (animate && plan.size > 1 && animationsAllowed()) {
       for (const [tab] of plan) {
         panelOf(tab)?.animate([{ opacity: .4, transform: "scale(.985)" }, { opacity: 1, transform: "none" }],
@@ -1532,6 +1535,139 @@
       }
     }
   }
+
+  // ---- seams: drag the line between tiles to resize them
+
+  const TILE_SIZE_KEY = "still-tile-size";
+  const tileSize = { plan: null, tabs: [], drag: null };
+  const seamCol = h("div", { class: "still-seam col", "aria-hidden": "true", hidden: true }, h("span"));
+  const seamRow = h("div", { class: "still-seam row", "aria-hidden": "true", hidden: true }, h("span"));
+  layer.insertBefore(seamCol, chrome);
+  layer.insertBefore(seamRow, chrome);
+
+  // The split's proportions: the left column's and the top row's share.
+  function readTileSize() {
+    for (const tab of tileSize.tabs) {
+      let saved = tab.stillTileSize;
+      if (!saved) { try { saved = window.SessionStore?.getCustomTabValue(tab, TILE_SIZE_KEY); } catch {} }
+      const [col, row] = String(saved || "").split(",").map(Number);
+      if (col > 0 && col < 1 && row > 0 && row < 1) return { col, row };
+    }
+    return { col: .5, row: .5 };
+  }
+
+  function saveTileSize(size) {
+    const value = `${size.col.toFixed(4)},${size.row.toFixed(4)}`;
+    for (const tab of tileSize.tabs) {
+      tab.stillTileSize = value;
+      try { window.SessionStore?.setCustomTabValue(tab, TILE_SIZE_KEY, value); } catch {}
+    }
+  }
+
+  function applyTileSize(size = tileSize.plan ? readTileSize() : null) {
+    const panels = gBrowser.tabpanels;
+    if (!size) {
+      panels.style.removeProperty("grid-template-columns");
+      panels.style.removeProperty("grid-template-rows");
+      seamCol.hidden = seamRow.hidden = true;
+      return;
+    }
+    panels.style.gridTemplateColumns = `minmax(0, ${size.col}fr) minmax(0, ${1 - size.col}fr)`;
+    panels.style.gridTemplateRows = `minmax(0, ${size.row}fr) minmax(0, ${1 - size.row}fr)`;
+    placeSeams(size);
+  }
+
+  // A seam exists where tiles meet: between the columns, and across the
+  // columns that hold two tiles above each other.
+  function placeSeams(size) {
+    const tiles = [...tileSize.plan.values()];
+    const box = gBrowser.tabpanels.getBoundingClientRect();
+    const has = (cell) => tiles.some((tile) => TILE_CELLS[tile].includes(cell) && TILE_CELLS[tile].length < 4);
+    const columnSplit = tiles.some((tile) => ["left", "right", "tl", "tr", "bl", "br"].includes(tile));
+    const rowSplitIn = [0, 1].filter((column) => tiles.some((tile) => {
+      const cells = TILE_CELLS[tile];
+      return cells.length <= 2 && cells.includes(column) && !cells.includes(column + 2);
+    }));
+    seamCol.hidden = !columnSplit || !has(0) && !has(1);
+    if (!seamCol.hidden) {
+      // A full-width tile on top (or below) leaves the columns only the other row.
+      const from = tiles.includes("top") ? size.row : 0;
+      const to = tiles.includes("bottom") ? size.row : 1;
+      seamCol.style.left = `${box.left + box.width * size.col}px`;
+      seamCol.style.top = `${box.top + box.height * from}px`;
+      seamCol.style.height = `${box.height * (to - from)}px`;
+    }
+    seamRow.hidden = !rowSplitIn.length;
+    if (!seamRow.hidden) {
+      const from = rowSplitIn.includes(0) ? 0 : size.col;
+      const to = rowSplitIn.includes(1) ? 1 : size.col;
+      seamRow.style.top = `${box.top + box.height * size.row}px`;
+      seamRow.style.left = `${box.left + box.width * from}px`;
+      seamRow.style.width = `${box.width * (to - from)}px`;
+    }
+  }
+
+  function startSeamDrag(event, axis) {
+    if (event.button !== 0 || !tileSize.plan) return;
+    event.preventDefault();
+    try { event.target.closest(".still-seam").setPointerCapture(event.pointerId); } catch {}
+    tileSize.drag = { axis, size: readTileSize(), frame: 0 };
+    // The window follows the pointer too, in case capture is not given.
+    window.addEventListener("pointermove", moveSeamDrag, true);
+    window.addEventListener("pointerup", endSeamDrag, true);
+    document.documentElement.toggleAttribute("still-seam-drag", true);
+    (axis === "col" ? seamCol : seamRow).classList.add("dragging");
+  }
+
+  function moveSeamDrag(event) {
+    const drag = tileSize.drag;
+    if (!drag) return;
+    const box = gBrowser.tabpanels.getBoundingClientRect();
+    const share = drag.axis === "col" ? (event.clientX - box.left) / box.width : (event.clientY - box.top) / box.height;
+    // Neither side gets smaller than a usable page.
+    const min = Math.min(.4, 240 / (drag.axis === "col" ? box.width : box.height));
+    drag.size = { ...drag.size, [drag.axis]: clamp(share, min, 1 - min) };
+    if (drag.frame) return;
+    drag.frame = window.requestAnimationFrame(() => { drag.frame = 0; applyTileSize(drag.size); });
+  }
+
+  function endSeamDrag() {
+    const drag = tileSize.drag;
+    if (!drag) return;
+    tileSize.drag = null;
+    window.removeEventListener("pointermove", moveSeamDrag, true);
+    window.removeEventListener("pointerup", endSeamDrag, true);
+    window.cancelAnimationFrame(drag.frame);
+    applyTileSize(drag.size);
+    saveTileSize(drag.size);
+    document.documentElement.removeAttribute("still-seam-drag");
+    seamCol.classList.remove("dragging");
+    seamRow.classList.remove("dragging");
+  }
+
+  for (const [seam, axis] of [[seamCol, "col"], [seamRow, "row"]]) {
+    seam.addEventListener("pointerdown", (event) => startSeamDrag(event, axis));
+    seam.addEventListener("pointermove", moveSeamDrag);
+    seam.addEventListener("pointerup", endSeamDrag);
+    seam.addEventListener("lostpointercapture", endSeamDrag);
+    // Double-click: back to even halves, gliding there.
+    seam.addEventListener("dblclick", () => {
+      if (!tileSize.plan) return;
+      const from = readTileSize();
+      const to = { ...from, [axis]: .5 };
+      saveTileSize(to);
+      if (!animationsAllowed()) { applyTileSize(to); return; }
+      const start = performance.now();
+      const step = (now) => {
+        const t = Math.min(1, (now - start) / 260);
+        const e = 1 - Math.pow(1 - t, 3);
+        applyTileSize({ col: from.col + (to.col - from.col) * e, row: from.row + (to.row - from.row) * e });
+        if (t < 1) window.requestAnimationFrame(step);
+      };
+      window.requestAnimationFrame(step);
+    });
+  }
+  window.addEventListener("resize", () => { if (tileSize.plan && !tileSize.drag) applyTileSize(); });
 
   gBrowser.tabContainer.addEventListener("TabSelect", () => syncTiles());
   for (const type of ["SplitViewCreated", "SplitViewRemoved", "SplitViewTabChange"]) {
@@ -5685,7 +5821,7 @@
     slotIndex,
     showSettings,
     landSlot,
-    tiles: { drop: splitDrop, sync: syncTiles, zoneAt, showZones, hideZones, plan: planTiles },
+    tiles: { drop: splitDrop, sync: syncTiles, zoneAt, showZones, hideZones, plan: planTiles, size: () => tileSize.plan ? readTileSize() : null },
     peek: { open: openPeek, close: closePeek, promote: promotePeek },
     agent: { update: updateAgent, openTab: openAgentTab, showTab: showAgentTab, tabs: agentTabs, onScreen: agentOnScreen, ownerLeft: agentOwnerLeft }
   };

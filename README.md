@@ -57,7 +57,7 @@ npm start
 - `Alt+Left` / `Alt+Right` — back / forward
 - Mouse Back / Forward buttons — back / forward
 - Middle-click a link — open it using the same slot chooser as an incoming URL
-- Drag a slot off the bar to a page's edge or corner — show it beside the current page as a tile (up to four per window); let go in the middle to open it on its own
+- Drag a slot off the bar to a page's edge or corner — show it beside the current page as a tile (up to four per window); let go in the middle to open it on its own. Drag the line between tiles to resize them; double-click it for even halves
 - Shift+click a link — peek at it in a card over the current slot; `Esc` closes it, "Open in slot" keeps it
 - `Ctrl+R` or `F5` — reload
 - `Ctrl+Shift+R` — hard reload without cache
