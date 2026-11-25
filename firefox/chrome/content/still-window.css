@@ -119,6 +119,49 @@
   backface-visibility: hidden;
 }
 
+/* Tiles: the active split's pages on a 2 by 2 grid (still-window.js
+   names each panel's tile). Firefox's splitter and page footers stay out. */
+:root[still] #tabbrowser-tabpanels[splitview][still-tiles] {
+  display: grid !important;
+  grid-template: minmax(0, 1fr) minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr);
+  gap: 6px;
+  padding: 6px;
+  /* The gaps are the window, not the selected page's own colour. */
+  background-color: #000 !important;
+}
+:root[still] #tabbrowser-tabpanels[still-tiles] > :not(.split-view-panel-active) {
+  position: absolute !important;
+  inset: 0;
+  pointer-events: none;
+}
+:root[still] #tabbrowser-tabpanels[still-tiles] > .split-view-panel-active {
+  width: auto !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  margin: 0 !important;
+  overflow: clip;
+  border-radius: 10px;
+  outline: 1.5px solid transparent;
+  outline-offset: 2px;
+  transition: outline-color 160ms var(--still-ease-out);
+}
+:root[still] #tabbrowser-tabpanels[still-tiles] > .split-view-panel-active.deck-selected {
+  outline-color: rgba(255, 255, 255, .28);
+}
+:root[still] #tabbrowser-tabpanels > [still-tile="all"] { grid-area: 1 / 1 / 3 / 3; }
+:root[still] #tabbrowser-tabpanels > [still-tile="left"] { grid-area: 1 / 1 / 3 / 2; }
+:root[still] #tabbrowser-tabpanels > [still-tile="right"] { grid-area: 1 / 2 / 3 / 3; }
+:root[still] #tabbrowser-tabpanels > [still-tile="top"] { grid-area: 1 / 1 / 2 / 3; }
+:root[still] #tabbrowser-tabpanels > [still-tile="bottom"] { grid-area: 2 / 1 / 3 / 3; }
+:root[still] #tabbrowser-tabpanels > [still-tile="tl"] { grid-area: 1 / 1 / 2 / 2; }
+:root[still] #tabbrowser-tabpanels > [still-tile="tr"] { grid-area: 1 / 2 / 2 / 3; }
+:root[still] #tabbrowser-tabpanels > [still-tile="bl"] { grid-area: 2 / 1 / 3 / 2; }
+:root[still] #tabbrowser-tabpanels > [still-tile="br"] { grid-area: 2 / 2 / 3 / 3; }
+:root[still] #tabbrowser-tabpanels .split-view-splitter,
+:root[still] split-view-footer {
+  display: none !important;
+}
+
 /* ------------------------------------------------------------------ layer */
 
 #still-layer,
@@ -1227,9 +1270,11 @@
   position: absolute;
   inset: -1px;
   z-index: -1;
-  border: 1px solid var(--still-soul-edge);
   border-radius: 14px;
   background: var(--still-soul-fill);
+  /* An inner ring, not a border: a scaled border breaks into visible
+     segments at the corners while a slot is dragged. */
+  box-shadow: inset 0 0 0 1px var(--still-soul-edge);
   opacity: var(--lit, 0);
   pointer-events: none;
 }
@@ -1460,7 +1505,7 @@
 
 /* A slot the agent is working in, while you look at another one. */
 #still-chrome .slot.agent-busy .slot-surface {
-  border-color: rgba(var(--still-agent-rgb), .7);
+  --surface-edge: rgba(var(--still-agent-rgb), .7);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1479,9 +1524,9 @@
 #still-chrome .slot.lifted .slot-surface {
   scale: 1.035;
   background-color: var(--still-slot-lifted);
-  border-color: var(--still-slot-lifted-edge);
-  box-shadow: var(--still-slot-lifted-shadow);
-  transition-duration: 130ms, 130ms, 180ms, 220ms;
+  --surface-edge: var(--still-slot-lifted-edge);
+  --surface-shadow: var(--still-slot-lifted-shadow);
+  transition-duration: 130ms, 180ms, 220ms;
 }
 
 /* ----------------------------------------------------------------- drops */
@@ -1510,7 +1555,7 @@
 #still-chrome .slot.torn { z-index: 4; }
 #still-chrome .slot.torn .slot-surface {
   scale: 1.06;
-  box-shadow: 0 22px 48px rgba(0, 0, 0, .45), 0 4px 12px rgba(0, 0, 0, .25);
+  --surface-shadow: 0 22px 48px rgba(0, 0, 0, .45), 0 4px 12px rgba(0, 0, 0, .25);
 }
 /* The pointer is over another window: the slot is with it there. */
 #still-chrome .slot.away { opacity: .35; transition: opacity 160ms var(--still-ease-out); }
@@ -1554,10 +1599,10 @@
 }
 #still-chrome .slot.empty:is(.drop-load, .drop-new),
 #still-chrome .slot:is(.drop-load, .drop-new) .slot-surface {
-  border-color: rgba(var(--still-agent-rgb), .85);
+  --surface-edge: rgba(var(--still-agent-rgb), .85);
 }
 #still-chrome .slot.empty:is(.drop-load, .drop-new) { border-style: solid; }
-#still-chrome .slot.drop-replace .slot-surface { border-color: rgba(200, 70, 70, .9); }
+#still-chrome .slot.drop-replace .slot-surface { --surface-edge: rgba(200, 70, 70, .9); }
 #still-chrome .slot.drop-replace .slot-drop-hint { color: #fff; background: #c84646; }
 #still-chrome .slot.drop-consumed { opacity: 0 !important; transition-duration: 430ms, 120ms !important; }
 
@@ -1758,7 +1803,7 @@
 @media (prefers-color-scheme: dark) {
   :root[still] {
     --still-slot-edge: rgba(255, 255, 255, .075);
-    --still-slot-shadow: none;
+    --still-slot-shadow: 0 0 0 transparent;
     --still-slot-active-edge: rgba(255, 255, 255, .17);
     --still-slot-lifted: #2b2e2c;
     --still-slot-lifted-edge: rgba(255, 255, 255, .2);
@@ -1783,12 +1828,15 @@
   position: absolute;
   inset: -1px;
   z-index: -1;
-  border: 1px solid var(--still-slot-edge);
   border-radius: 14px;
   background-color: var(--still-glass-tint);
-  box-shadow: var(--still-slot-shadow);
+  /* The edge is an inner ring (see .slot-light): it stays one clean line
+     when the surface scales up while dragged. */
+  --surface-edge: var(--still-slot-edge);
+  --surface-shadow: var(--still-slot-shadow);
+  box-shadow: inset 0 0 0 1px var(--surface-edge), var(--surface-shadow);
   pointer-events: none;
-  transition: background-color 150ms var(--still-ease-out), border-color 150ms var(--still-ease-out),
+  transition: background-color 150ms var(--still-ease-out),
     box-shadow 220ms var(--still-ease-out-strong), scale 240ms var(--still-ease-out-strong);
 }
 /* How far you have read: the slot fills from the left as you scroll down
@@ -1803,7 +1851,7 @@
   transition: clip-path 260ms var(--still-ease-out-strong);
   pointer-events: none;
 }
-#still-chrome .slot:not(.active):hover .slot-surface { border-color: color-mix(in srgb, var(--still-slot-edge), var(--still-slot-active-edge)); }
+#still-chrome .slot:not(.active):hover .slot-surface { --surface-edge: color-mix(in srgb, var(--still-slot-edge), var(--still-slot-active-edge)); }
 /* Empty slots are open places, not slots: a dashed outline and a plus, in
    light on a dark tint of their own in every theme. The bar's scrim fades
    out toward the bottom, so a white page can sit right behind them; the
@@ -2689,3 +2737,69 @@
 .peek-frame > .peek-browser { flex: 1; min-width: 0; min-height: 0; }
 /* The card itself shows where focus is; no ring around the page. */
 #still-layer .peek-browser:focus-visible { outline: none; }
+
+/* ---------------------------------------------------------------- zones
+   While a slot is dragged over a page: where it would go. The preview
+   glides between zones; the bar stays above it. */
+#still-zones {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: rgba(0, 0, 0, .22);
+  opacity: 0;
+  transition: opacity 160ms var(--still-ease-out);
+}
+#still-zones[hidden] { display: none; }
+#still-zones.visible { opacity: 1; }
+#still-zones .zone-preview {
+  position: absolute;
+  display: grid;
+  /* The label sits at the top, clear of the slot under the pointer. */
+  place-items: start center;
+  padding-top: 18px;
+  background: rgba(255, 255, 255, .13);
+  border-radius: 14px;
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .55);
+  transition: left 240ms var(--still-ease-out-strong), top 240ms var(--still-ease-out-strong),
+    width 240ms var(--still-ease-out-strong), height 240ms var(--still-ease-out-strong),
+    background-color 160ms var(--still-ease-out);
+}
+#still-zones .zone-preview.page { background: rgba(255, 255, 255, .07); }
+#still-zones .zone-label {
+  padding: 7px 13px;
+  color: var(--still-text);
+  font-size: 13px;
+  font-weight: 620;
+  background: var(--still-pill-strong);
+  border-radius: 10px;
+  box-shadow: var(--still-shadow);
+}
+@media (prefers-reduced-motion: reduce) {
+  #still-zones .zone-preview { transition-duration: 1ms; }
+}
+
+/* A slot shown as a tile: lit like the current slot, with a small map of
+   where its page sits. */
+#still-chrome .slot.tiled .slot-light { opacity: max(var(--lit, 0), .55); }
+#still-chrome .slot.tiled .slot-icon { position: relative; }
+#still-chrome .slot.tiled .slot-icon::after {
+  content: "";
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  background:
+    linear-gradient(var(--still-text), var(--still-text)) no-repeat var(--tile-pos, 0 0) / var(--tile-size, 50% 100%),
+    color-mix(in srgb, var(--still-text) 28%, var(--still-pill));
+  box-shadow: 0 0 0 1.5px var(--still-pill);
+}
+#still-chrome .slot[data-tile="left"] { --tile-pos: 0 0; --tile-size: 50% 100%; }
+#still-chrome .slot[data-tile="right"] { --tile-pos: 100% 0; --tile-size: 50% 100%; }
+#still-chrome .slot[data-tile="top"] { --tile-pos: 0 0; --tile-size: 100% 50%; }
+#still-chrome .slot[data-tile="bottom"] { --tile-pos: 0 100%; --tile-size: 100% 50%; }
+#still-chrome .slot[data-tile="tl"] { --tile-pos: 0 0; --tile-size: 50% 50%; }
+#still-chrome .slot[data-tile="tr"] { --tile-pos: 100% 0; --tile-size: 50% 50%; }
+#still-chrome .slot[data-tile="bl"] { --tile-pos: 0 100%; --tile-size: 50% 50%; }
+#still-chrome .slot[data-tile="br"] { --tile-pos: 100% 100%; --tile-size: 50% 50%; }

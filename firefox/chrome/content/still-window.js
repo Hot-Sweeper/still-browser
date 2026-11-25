@@ -652,6 +652,9 @@
     pill.classList.toggle("muted", tab.hasAttribute("muted"));
     pill.classList.toggle("playing", tab.hasAttribute("soundplaying"));
     pill.classList.toggle("sleeping", tab.hasAttribute("pending") && !active);
+    const tile = tab.splitview && tab.splitview === gBrowser.selectedTab.splitview ? tilesOf(tab.splitview).get(tab) : null;
+    pill.classList.toggle("tiled", Boolean(tile));
+    if (tile) pill.dataset.tile = tile; else delete pill.dataset.tile;
     pill.setAttribute("aria-pressed", String(active));
     const title = slotTitle(tab);
     const label = `Slot ${index + 1}: ${title}`;
@@ -869,6 +872,12 @@
     return new Map([...slotRow.children].map((pill) => [pill, pill.offsetLeft + (slotMotion.get(pill)?.x || 0)]));
   }
 
+  // A slot can be torn off when it has somewhere to go: a window of its own,
+  // or, when it is alone in its window, back to another Still window.
+  function canTearSlot() {
+    return slotTabs().length >= 2 || stillWindows().length > 0;
+  }
+
   // A slot can be picked up when there is somewhere for it to go.
   function canDragSlot() {
     return slotTabs().length >= 2 || stillWindows().length > 0;
@@ -917,12 +926,14 @@
     r.baseX = m.x;
     r.baseY = m.y;
     r.lastX = start.startX;
+    r.grabOffset = start.startX - r.pill.getBoundingClientRect().left;
     r.lastAt = performance.now();
     r.velocity = 0;
     r.torn = false;
     state.draggedTab = r.tab;
     // The other windows leave room for it while it is on the move.
     r.tab.stillDragging = true;
+    notifyPeers();
     finishEdit({ animate: false });
     showChrome();
     clearTimeout(state.hideTimer);
@@ -934,7 +945,7 @@
     r.watch = setInterval(() => {
       if (reorder !== r) { clearInterval(r.watch); return; }
       if (!dragSessionAlive()) {
-        if (r.torn && slotTabs().length >= 2) finishReorder();
+        if (r.torn && canTearSlot()) finishReorder();
         else finishReorder({ cancel: !r.droppedHere });
       }
     }, 250);
@@ -961,10 +972,17 @@
     r.lastAt = now;
     const dx = event.clientX - r.startX;
     const pull = event.clientY - r.startY;
-    const canTear = slotTabs().length >= 2;
+    const canTear = canTearSlot();
     if (!r.torn && canTear && pull > TEAR_PULL) setTorn(r, true);
     else if (r.torn && pull < REDOCK_PULL) setTorn(r, false);
     const since = now - (r.modeAt || 0);
+    if (r.torn && !r.away) {
+      r.zone = zoneAt(event.clientX, event.clientY);
+      showZones(r.zone, r.tab, { own: true });
+    } else {
+      r.zone = null;
+      hideZones();
+    }
     if (r.torn) {
       // Stuck to the pointer, leaning into a fling.
       m.target = r.baseX + dx;
@@ -1010,9 +1028,21 @@
   function setTorn(r, on) {
     r.torn = on;
     r.modeAt = performance.now();
+    // A slot alone in a wide row is wide; torn off it takes the size of an
+    // ordinary slot, centred under the pointer.
+    const normal = Math.min(r.pill.offsetWidth, 260);
+    if (on && normal < r.pill.offsetWidth) {
+      r.narrowed = r.grabOffset - normal / 2;
+      r.pill.style.width = `${normal}px`;
+      r.baseX += r.narrowed;
+    } else if (!on && r.narrowed) {
+      r.pill.style.removeProperty("width");
+      r.baseX -= r.narrowed;
+      r.narrowed = 0;
+    }
     if (!on) r.redocked = true;
     r.pill.classList.toggle("torn", on);
-    slotLive.textContent = on ? "Release to open this slot in its own window" : "";
+    slotLive.textContent = !on ? "" : slotTabs().length >= 2 ? "Release to open this slot in its own window" : "Release to move this slot back";
   }
 
   // The pointer left this window during a drag (or came back).
@@ -1020,6 +1050,7 @@
     if (!reorder?.active || reorder.away === on) return;
     reorder.away = on;
     reorder.pill.classList.toggle("away", on);
+    if (on) { reorder.zone = null; hideZones(); }
   }
 
   // ------------------------------------------------------------ detaching
@@ -1056,8 +1087,10 @@
     const tabIndex = last ? (Number.isInteger(last.index) ? last.index : target.gBrowser.tabs.indexOf(last)) + 1 : 0;
     tab.stillLeaving = true;
     let adopted = null;
+    target.StillChrome.state.nextDirection = 0;
     try { adopted = target.gBrowser.adoptTab(tab, { tabIndex, selectTab: true }); } catch (error) { console.error(error); }
     if (!adopted) { tab.stillLeaving = false; return false; }
+    target.StillChrome.landSlot?.(adopted);
     target.focus();
     return true;
   }
@@ -1090,6 +1123,7 @@
     for (const win of [window, ...stillWindows()]) win.StillChrome?.slotDragActive?.(false);
     notifyPeers();
     r.pill.classList.remove("lifted", "torn", "away");
+    if (r.narrowed) { r.pill.style.removeProperty("width"); r.baseX -= r.narrowed; r.narrowed = 0; }
     slotLive.textContent = "";
     const m = motionOf(r.pill);
     m.held = false;
@@ -1098,6 +1132,22 @@
       // It went to another window; this row closes up when it re-renders.
       for (const pill of r.list) { const other = motionOf(pill); other.target = 0; other.ty = 0; other.spring = ROOM_SPRING; }
       kickMotion();
+      return;
+    }
+    hideZones();
+    if (r.torn && !cancel && r.zone && r.zone !== "page" && r.droppedHere) {
+      // Let go over a zone of this window: it becomes a tile here.
+      for (const pill of r.list) { const other = motionOf(pill); other.target = 0; other.ty = 0; other.spring = ROOM_SPRING; }
+      m.target = 0; m.spring = DROP_SPRING;
+      kickMotion();
+      splitDrop(r.zone, r.tab);
+      return;
+    }
+    if (r.torn && !cancel && r.zone === "page" && r.droppedHere && r.tab.splitview) {
+      for (const pill of r.list) { const other = motionOf(pill); other.target = 0; other.ty = 0; other.spring = ROOM_SPRING; }
+      m.target = 0; m.spring = DROP_SPRING;
+      kickMotion();
+      splitDrop("page", r.tab);
       return;
     }
     if (r.torn && !cancel) {
@@ -1148,6 +1198,8 @@
   function slotDragActive(on) {
     dragCatcher.hidden = !on;
     if (!on) {
+      hideZones();
+      state.slotZone = null;
       floatGhost.classList.remove("visible");
       if (dropPreview?.kind === "slot") clearDropPreview();
     }
@@ -1181,7 +1233,15 @@
     clearTimeout(state.hideTimer);
     if (!chrome.classList.contains("open")) showChrome(event.clientX / window.innerWidth);
     placeFloat(event, tab);
-    setDropPreview(dropPlan("slot", dropIndexAt(event.clientX)));
+    const zone = zoneAt(event.clientX, event.clientY);
+    state.slotZone = zone;
+    if (zone) {
+      clearDropPreview();
+      showZones(zone, tab);
+    } else {
+      hideZones();
+      setDropPreview(dropPlan("slot", dropIndexAt(event.clientX)));
+    }
   }
 
   window.addEventListener("dragenter", onSlotDragOver, true);
@@ -1192,6 +1252,8 @@
     slotLeaveTimer = setTimeout(() => {
       if (reorder?.active) { setAway(true); return; }
       floatGhost.classList.remove("visible");
+      hideZones();
+      state.slotZone = null;
       clearDropPreview();
       if (!revealOpen) scheduleChromeHide(400);
     }, 80);
@@ -1212,10 +1274,14 @@
     const dt = event.dataTransfer;
     if (dt.mozUserCancelled) finishReorder({ cancel: true });
     else if (r.droppedHere) finishReorder();
+    // Over one of this window's zones the drop event does not always come
+    // (Wayland ends some drags with dragend alone): the zone still counts.
+    else if (r.torn && r.zone && !r.away) { r.droppedHere = true; finishReorder(); }
     else if (dt.dropEffect === "move" || r.tab.closing || !gBrowser.tabs.includes(r.tab)) finishReorder({ moved: true });
     else {
-      // Let go outside every Still window: it becomes a window of its own.
-      if (slotTabs().length >= 2) r.torn = true;
+      // Let go outside every Still window: it becomes a window of its own
+      // (or, alone in its window, goes back to the main one).
+      if (canTearSlot()) r.torn = true;
       finishReorder();
     }
   }, true);
@@ -1235,18 +1301,303 @@
     for (const node of slotRow.querySelectorAll(".drop-consumed")) node.classList.remove("drop-consumed");
     tab.stillLeaving = true;
     let adopted = null;
-    try { adopted = gBrowser.adoptTab(tab, { tabIndex, selectTab: true }); } catch (error) { console.error(error); }
+    const zone = state.slotZone;
+    const tiling = zone && zone !== "page";
+    // What this window showed before, which the new tile shares the window with.
+    const base = tiling ? currentTiles(null) : null;
+    state.nextDirection = 0;
+    try { adopted = gBrowser.adoptTab(tab, { tabIndex, selectTab: !tiling }); } catch (error) { console.error(error); }
     if (!adopted) { tab.stillLeaving = false; clearDropPreview(); kickMotion(); return; }
     renderSlots();
     rebaseMotion(visual);
-    const pill = pills.get(adopted);
-    if (pill && animationsAllowed()) {
-      surfaceOf(pill).animate([{ scale: ".94" }, { scale: "1" }], { duration: 280, easing: "cubic-bezier(.23, 1, .32, 1)", composite: "add" });
+    state.slotZone = null;
+    hideZones();
+    if (tiling) {
+      splitDrop(zone, adopted, base);
+      renderSlots();
+      kickMotion();
+    } else {
+      landSlot(adopted, { x: event.clientX, y: event.clientY });
     }
-    kickMotion();
     window.focus();
-    slotLive.textContent = `${slotTitle(adopted)} moved here`;
+  }
+
+  // A slot arriving from another window settles into its place in the row:
+  // from where it was let go, or, coming back on its own, rising up into the
+  // bar from the page. The others have already made room.
+  function landSlot(tab, from = null) {
+    renderSlots();
+    showChrome();
+    const pill = pills.get(tab);
+    if (!pill) return;
+    // Its page comes up from below, the way the slot was carried in; the
+    // other slots' pages do not slide past.
+    if (tab.selected) {
+      gBrowser.tabpanels.animate(animationsAllowed()
+        ? [{ opacity: 0, transform: "translateY(56px) scale(.985)" }, { opacity: 1, transform: "none" }]
+        : [{ opacity: 0 }, { opacity: 1 }],
+      { duration: animationsAllowed() ? 420 : 150, easing: "cubic-bezier(.16, 1, .3, 1)" });
+    }
+    if (animationsAllowed()) {
+      const m = motionOf(pill);
+      m.left = pill.offsetLeft;
+      if (from) {
+        const box = pill.getBoundingClientRect();
+        m.x = from.x - (box.left + box.width / 2) + (slotMotion.get(pill)?.x || 0);
+        m.y = from.y - (box.top + box.height / 2);
+      } else {
+        m.x = 0;
+        m.y = pill.offsetHeight * 1.4;
+        surfaceOf(pill).animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: "cubic-bezier(0, 0, .58, 1)" });
+      }
+      m.target = 0;
+      m.ty = 0;
+      m.v = m.vy = 0;
+      m.spring = DROP_SPRING;
+      kickMotion();
+    }
+    slotLive.textContent = `${slotTitle(tab)} moved here`;
     scheduleChromeHide(1400);
+  }
+
+
+  // ------------------------------------------------------------ tiles
+  // Split view: up to four slots share the window as tiles. Firefox's own
+  // split view keeps every tiled page live and active; Still lays the tiles
+  // out on a 2 by 2 grid. A tile is a set of grid cells (0 top left, 1 top
+  // right, 2 bottom left, 3 bottom right).
+  //
+  // Drag a slot off the bar and over a page: the window shows where it
+  // would go. Near the left or right edge it takes that half, near a corner
+  // that quarter; the pages already there make room. In the middle it opens
+  // as a page of its own (in its own window, when it came from this one; a
+  // tiled slot leaves its split instead).
+
+  const TILE_CELLS = { all: [0, 1, 2, 3], left: [0, 2], right: [1, 3], top: [0, 1], bottom: [2, 3], tl: [0], tr: [1], bl: [2], br: [3] };
+  const TILE_NAMES = { left: "Left half", right: "Right half", tl: "Top left", tr: "Top right", bl: "Bottom left", br: "Bottom right" };
+  const TILE_KEY = "still-tile";
+
+  function tileOfCells(cells) {
+    const key = [...cells].sort().join();
+    return Object.keys(TILE_CELLS).find((name) => TILE_CELLS[name].join() === key) || null;
+  }
+
+  // The largest tile inside a set of cells (an L shape keeps a column).
+  function tileWithin(cells) {
+    const exact = tileOfCells(cells);
+    if (exact) return exact;
+    for (const name of ["left", "right", "top", "bottom", "tl", "tr", "bl", "br"]) {
+      if (TILE_CELLS[name].every((cell) => cells.has(cell))) return name;
+    }
+    return null;
+  }
+
+  // Tiles grow into cells nobody uses: a quarter takes its column first.
+  function growTiles(plan) {
+    const growth = { tl: ["left", "top"], bl: ["left", "bottom"], tr: ["right", "top"], br: ["right", "bottom"],
+      left: ["all"], right: ["all"], top: ["all"], bottom: ["all"] };
+    for (let changed = true; changed;) {
+      changed = false;
+      const used = new Set([...plan.values()].flatMap((tile) => TILE_CELLS[tile]));
+      for (const [tab, tile] of plan) {
+        for (const bigger of growth[tile] || []) {
+          const extra = TILE_CELLS[bigger].filter((cell) => !TILE_CELLS[tile].includes(cell));
+          if (extra.every((cell) => !used.has(cell))) { plan.set(tab, bigger); changed = true; break; }
+        }
+        if (changed) break;
+      }
+    }
+    return plan;
+  }
+
+  function tileOf(tab) {
+    if (tab.stillTile) return tab.stillTile;
+    try { return window.SessionStore?.getCustomTabValue(tab, TILE_KEY) || null; } catch { return null; }
+  }
+
+  function setTileOf(tab, tile) {
+    tab.stillTile = tile || null;
+    try {
+      if (tile) window.SessionStore?.setCustomTabValue(tab, TILE_KEY, tile);
+      else window.SessionStore?.deleteCustomTabValue(tab, TILE_KEY);
+    } catch {}
+  }
+
+  // The tiles a split shows; tabs without a known tile get one by order.
+  function tilesOf(splitview) {
+    const tabs = splitview?.tabs || [];
+    const fallback = [[], ["all"], ["left", "right"], ["left", "tr", "br"], ["tl", "tr", "bl", "br"]][Math.min(tabs.length, 4)];
+    const plan = new Map();
+    tabs.forEach((tab, index) => {
+      const tile = tileOf(tab);
+      const cells = TILE_CELLS[tile];
+      const used = new Set([...plan.values()].flatMap((t) => TILE_CELLS[t]));
+      plan.set(tab, cells && !cells.some((cell) => used.has(cell)) ? tile : fallback[index] || "br");
+    });
+    return growTiles(plan);
+  }
+
+  // What the window shows now, as tiles, without `moving` (the dragged slot).
+  function currentTiles(moving) {
+    const selected = gBrowser.selectedTab;
+    let plan = selected.splitview ? tilesOf(selected.splitview) : new Map();
+    if (!plan.size) {
+      let base = selected;
+      if (base === moving) {
+        const tabs = slotTabs();
+        const index = tabs.indexOf(base);
+        base = tabs[index - 1] || tabs[index + 1] || null;
+      }
+      if (base) plan.set(base, "all");
+    }
+    plan.delete(moving);
+    return growTiles(plan);
+  }
+
+  // `tab` takes `zone`; the others give up what it covers.
+  function planTiles(zone, tab, base = currentTiles(tab)) {
+    const plan = new Map();
+    const covered = new Set(TILE_CELLS[zone]);
+    base.delete(tab);
+    for (const [other, tile] of base) {
+      const rest = new Set(TILE_CELLS[tile].filter((cell) => !covered.has(cell)));
+      const shape = rest.size ? tileWithin(rest) : null;
+      if (shape) plan.set(other, shape);
+    }
+    plan.set(tab, zone);
+    return growTiles(plan);
+  }
+
+  function slotOrder(tabs) {
+    const all = gBrowser.tabs;
+    return [...tabs].sort((a, b) => all.indexOf(a) - all.indexOf(b));
+  }
+
+  // Shows `plan` (tab -> tile) as this window's split, `focus` selected.
+  function applyTiles(plan, focus) {
+    const tabs = slotOrder([...plan.keys()].filter((tab) => !tab.closing && gBrowser.tabs.includes(tab)));
+    const before = tabs[0];
+    for (const splitview of new Set(gBrowser.tabs.map((tab) => tab.splitview).filter(Boolean))) {
+      if (splitview.tabs.some((tab) => plan.has(tab))) splitview.unsplitTabs();
+    }
+    for (const tab of gBrowser.tabs) if (!plan.has(tab) && tab.stillTile) setTileOf(tab, null);
+    for (const tab of tabs) setTileOf(tab, tabs.length > 1 ? plan.get(tab) : null);
+    state.nextDirection = 0;
+    if (tabs.length > 1) {
+      try { gBrowser.addTabSplitView(tabs, { insertBefore: before }); } catch (error) { console.error(error); }
+    }
+    if (focus && gBrowser.selectedTab !== focus) gBrowser.selectedTab = focus;
+    state.nextDirection = null;
+    syncTiles({ animate: true });
+    queueRender();
+  }
+
+  function splitDrop(zone, tab, base) {
+    if (zone === "page") {
+      // A tiled slot let go in the middle: it leaves its split and shows on
+      // its own; the rest of the split stays together.
+      // The rest is shown first, so that switching to `tab` afterwards lets
+      // Firefox put the split's pages to rest as it does for any switch.
+      const rest = currentTiles(tab);
+      if (rest.size > 1) applyTiles(rest, [...rest.keys()][0]);
+      else for (const splitview of new Set(gBrowser.tabs.map((t) => t.splitview).filter(Boolean))) {
+        if (splitview.tabs.includes(tab)) splitview.unsplitTabs();
+      }
+      setTileOf(tab, null);
+      state.nextDirection = 0;
+      gBrowser.selectedTab = tab;
+      syncTiles({ animate: true });
+      queueRender();
+      return;
+    }
+    applyTiles(planTiles(zone, tab, base), tab);
+  }
+
+  // Lays the active split's panels out on the grid.
+  function syncTiles({ animate = false } = {}) {
+    const splitview = gBrowser.selectedTab.splitview;
+    const plan = splitview ? tilesOf(splitview) : new Map();
+    const panels = gBrowser.tabpanels;
+    for (const panel of panels.children) {
+      const tab = tabOfPanel(panel);
+      const tile = tab && plan.get(tab);
+      if (tile) panel.setAttribute("still-tile", tile);
+      else panel.removeAttribute("still-tile");
+    }
+    panels.toggleAttribute("still-tiles", plan.size > 1);
+    if (animate && plan.size > 1 && animationsAllowed()) {
+      for (const [tab] of plan) {
+        panelOf(tab)?.animate([{ opacity: .4, transform: "scale(.985)" }, { opacity: 1, transform: "none" }],
+          { duration: 320, easing: "cubic-bezier(.16, 1, .3, 1)" });
+      }
+    }
+  }
+
+  gBrowser.tabContainer.addEventListener("TabSelect", () => syncTiles());
+  for (const type of ["SplitViewCreated", "SplitViewRemoved", "SplitViewTabChange"]) {
+    gBrowser.tabContainer.addEventListener(type, () => window.requestAnimationFrame(() => { syncTiles(); queueRender(); }));
+  }
+
+  // ---- where a dragged slot would go
+
+  const zoneLabel = h("span", { class: "zone-label" });
+  const zonePreview = h("div", { class: "zone-preview" }, zoneLabel);
+  const zones = h("div", { id: "still-zones", "aria-hidden": "true", hidden: true }, zonePreview);
+  layer.insertBefore(zones, chrome);
+
+  // Which zone the pointer is in, or null over the bar.
+  function zoneAt(clientX, clientY) {
+    const box = gBrowser.tabpanels.getBoundingClientRect();
+    if (clientY < box.top + 64 || !box.width) return null;
+    const x = (clientX - box.left) / box.width;
+    const y = (clientY - box.top) / box.height;
+    if (x > .26 && x < .74) return "page";
+    const side = x <= .26 ? "l" : "r";
+    if (y < .3) return `t${side}`;
+    if (y > .7) return `b${side}`;
+    return side === "l" ? "left" : "right";
+  }
+
+  function showZones(zone, tab, { own = false } = {}) {
+    if (!zone) { hideZones(); return; }
+    const box = gBrowser.tabpanels.getBoundingClientRect();
+    let rect;
+    let label;
+    if (zone === "page") {
+      rect = { left: box.width * .2, top: box.height * .2, width: box.width * .6, height: box.height * .6 };
+      label = own ? (tab?.splitview ? "Show on its own" : "Own window") : "Open here";
+    } else {
+      // Preview the tile it will get once the others have made room.
+      const tile = planTiles(zone, tab).get(tab) || zone;
+      const cells = TILE_CELLS[tile];
+      const cols = new Set(cells.map((cell) => cell % 2));
+      const rows = new Set(cells.map((cell) => Math.floor(cell / 2)));
+      rect = { left: Math.min(...cols) * box.width / 2, top: Math.min(...rows) * box.height / 2,
+        width: cols.size * box.width / 2, height: rows.size * box.height / 2 };
+      label = TILE_NAMES[tile] || (tile === "all" ? "Whole window" : tile === "top" ? "Top half" : "Bottom half");
+    }
+    const gap = 10;
+    const first = zones.hidden;
+    zones.hidden = false;
+    zonePreview.style.left = `${box.left + rect.left + gap}px`;
+    zonePreview.style.top = `${box.top + rect.top + gap}px`;
+    zonePreview.style.width = `${rect.width - gap * 2}px`;
+    zonePreview.style.height = `${rect.height - gap * 2}px`;
+    zonePreview.classList.toggle("page", zone === "page");
+    // The label stays below the open bar.
+    zonePreview.style.paddingTop = `${Math.max(18, 78 - (box.top + rect.top + gap))}px`;
+    if (zoneLabel.textContent !== label) zoneLabel.textContent = label;
+    if (first) {
+      zones.classList.remove("visible");
+      void zones.offsetWidth;
+    }
+    zones.classList.add("visible");
+  }
+
+  function hideZones() {
+    if (zones.hidden) return;
+    zones.classList.remove("visible");
+    setTimeout(() => { if (!zones.classList.contains("visible")) zones.hidden = true; }, 160);
   }
 
   // ----------------------------------------------------------------- drops
@@ -2176,7 +2527,13 @@
     finishVertical(true);
     const previousTab = tabOfPanel(previousPanel);
     const nextTab = tabOfPanel(nextPanel);
-    if (!previousTab || !nextTab || previousTab.closing || !previousPanel.isConnected || requested === 0) {
+    // Tiles are laid out on a grid, not on the strip: switching into, out
+    // of or within a split fades instead of sliding.
+    const tiled = Boolean(previousTab?.splitview || nextTab?.splitview);
+    if (tiled && requested !== 0 && previousTab?.splitview !== nextTab?.splitview && animationsAllowed()) {
+      gBrowser.tabpanels.animate([{ opacity: .55 }, { opacity: 1 }], { duration: 180, easing: "cubic-bezier(0, 0, .58, 1)" });
+    }
+    if (!previousTab || !nextTab || previousTab.closing || !previousPanel.isConnected || requested === 0 || tiled) {
       finishSlide();
       return;
     }
@@ -3190,7 +3547,7 @@
     const busy = agentWorkingTab();
     let slept = false;
     for (const tab of slotTabs()) {
-      if (tab.selected || tab.hasAttribute("pending") || tab.hasAttribute("soundplaying") || tab.stillDownload || tab === busy) continue;
+      if (tab.selected || (tab.splitview && tab.splitview === gBrowser.selectedTab.splitview) || tab.hasAttribute("pending") || tab.hasAttribute("soundplaying") || tab.stillDownload || tab === busy) continue;
       if (tab._sharingState?.webRTC || tab._sharingState?.sharing) continue;
       if (!seenAt.has(tab)) { markSeen(tab); continue; }
       if (Date.now() - seenAt.get(tab) < after) continue;
@@ -5327,6 +5684,8 @@
     runImport,
     slotIndex,
     showSettings,
+    landSlot,
+    tiles: { drop: splitDrop, sync: syncTiles, zoneAt, showZones, hideZones, plan: planTiles },
     peek: { open: openPeek, close: closePeek, promote: promotePeek },
     agent: { update: updateAgent, openTab: openAgentTab, showTab: showAgentTab, tabs: agentTabs, onScreen: agentOnScreen, ownerLeft: agentOwnerLeft }
   };

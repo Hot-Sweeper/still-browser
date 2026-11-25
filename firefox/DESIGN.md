@@ -164,3 +164,26 @@ the window controls slide in from the top edge when the pointer reaches it.
   page, and empties as you scroll back. Only pages with at least one and a
   half screens to read count; a new page starts empty.
 
+## Tiles (split view)
+- Up to four slots share a window as tiles on a 2 by 2 grid, 6px apart on
+  black, each tile rounded 10px; the selected tile has a quiet 28% white
+  ring. Firefox's splitter and page footers stay hidden.
+- Drag a slot off the bar and over a page: the page dims (22% black) and a
+  preview (13% white with a 55% white inner ring, 14px radius) glides to the
+  tile it would get, labelled at its top, below the open bar. Within 26% of
+  the left or right edge it is that half; in the top or bottom 30% of that
+  band, that quarter. The tiles already there give up what it covers and
+  grow back into free space. In the middle: "Open here" from another
+  window, "Own window" from this one, "Show on its own" for a tiled slot.
+- Switching into, out of or within a split fades (180 ms) instead of
+  sliding the strip. Tiled slots stay lit and carry a small map of their
+  tile on the icon.
+
+## Slots arriving from another window
+- They settle into the row from where they were let go (or rise in from
+  below when they come back on their own), on the drop spring, while their
+  page comes up 56px from below over 420 ms. A slot alone in its window can
+  be pulled off too; let go anywhere, it goes back to the main window.
+- Slot edges are inner rings, not borders: a scaled border breaks into
+  visible segments at the corners while a slot is dragged.
+
