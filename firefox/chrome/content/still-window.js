@@ -698,6 +698,22 @@
       if (slotRow.children[index] !== node) slotRow.insertBefore(node, slotRow.children[index] || null);
     });
     while (slotRow.children.length > cells) slotRow.lastElementChild.remove();
+    // Nothing is being dragged: every slot heads home. One that was moved
+    // (the row closed up behind a slot that left) keeps its place on screen
+    // and springs from there, so no slot stays shifted off its place.
+    if (!reorder?.active && !dropPreview && slotMotion.size) {
+      for (const [pill, m] of slotMotion) {
+        if (!pill.isConnected) { slotMotion.delete(pill); continue; }
+        if (pill.stillTab?.stillLeaving) continue;
+        const left = pill.offsetLeft;
+        if (left !== m.left) { m.x += m.left - left; m.left = left; }
+        m.held = false;
+        m.target = 0;
+        m.ty = 0;
+      }
+      kickMotion();
+    }
+    if (!reorder?.active) for (const pill of slotRow.children) pill.style.removeProperty("width");
     placeShimmerAnchors();
     auraSync();
     renderUtilityButton();
@@ -942,17 +958,33 @@
     for (const win of [window, ...stillWindows()]) win.StillChrome?.slotDragActive?.(true);
     // If the system ends the drag without telling (it happens), finish it
     // here, so the sheet over the pages never stays.
+    r.dragAt = performance.now();
     r.watch = setInterval(() => {
       if (reorder !== r) { clearInterval(r.watch); return; }
-      if (!dragSessionAlive()) {
-        if (r.torn && canTearSlot()) finishReorder();
-        else finishReorder({ cancel: !r.droppedHere });
-      }
+      if (!dragSessionAlive()) endLostDrag(r);
     }, 250);
   }
 
+  // The drag ended without Still being told (the system dropped dragend, or
+  // the session lingers): the pointer moving with no button held, or a new
+  // press, settles it, so the row is never left half rearranged.
+  function endLostDrag(r) {
+    if (reorder !== r) return;
+    if (r.torn && r.zone && !r.away) { r.droppedHere = true; finishReorder(); }
+    else if (r.torn && r.away && canTearSlot()) finishReorder();
+    else finishReorder({ cancel: !r.droppedHere });
+  }
+  for (const type of ["mousemove", "pointerdown"]) {
+    window.addEventListener(type, (event) => {
+      const r = reorder;
+      if (!r?.active || (type === "mousemove" && event.buttons) || performance.now() - (r.dragAt || 0) < 300) return;
+      endLostDrag(r);
+    }, true);
+  }
+
   function dragSessionAlive() {
-    const service = Cc["@mozilla.org/widget/dragservice;1"].getService(Ci.nsIDragService);
+    let service;
+    try { service = Cc["@mozilla.org/widget/dragservice;1"].getService(Ci.nsIDragService); } catch { return false; }
     for (const win of [window, ...stillWindows()]) {
       try { if (service.getCurrentSession(win)) return true; } catch {}
     }
@@ -962,6 +994,7 @@
   function dragReorder(event) {
     const r = reorder;
     if (!r?.active) return;
+    r.dragAt = performance.now();
     // Some drag events carry no position (outside the window, on Linux).
     if (!event.clientX && !event.clientY && !event.screenX && !event.screenY) return;
     const m = motionOf(r.pill);
@@ -1110,7 +1143,24 @@
     setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), 0);
   }
 
-  function finishReorder({ cancel = false, moved = false } = {}) {
+  function finishReorder(options = {}) {
+    const r = reorder;
+    try {
+      finishReorderNow(options);
+    } catch (error) {
+      // Whatever went wrong, the row goes back to rest.
+      console.error(error);
+      for (const pill of r?.list || []) {
+        const m = motionOf(pill);
+        m.held = false; m.target = 0; m.ty = 0; m.spring = ROOM_SPRING;
+        pill.classList.remove("lifted", "torn", "away");
+        pill.style.removeProperty("width");
+      }
+      kickMotion();
+    }
+  }
+
+  function finishReorderNow({ cancel = false, moved = false } = {}) {
     const r = reorder;
     reorder = null;
     pendingDrag = null;
