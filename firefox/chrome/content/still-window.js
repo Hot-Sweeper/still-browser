@@ -607,7 +607,10 @@
     pill.addEventListener("dblclick", (event) => {
       if (event.target.closest("button, input, form")) return;
       event.preventDefault();
-      beginEdit(pill.stillTab);
+      // A tiled slot: double click breaks its split apart, every page back
+      // in its own slot. Otherwise it edits the address as before.
+      if (pill.stillTab?.splitview) unsplit(pill.stillTab);
+      else beginEdit(pill.stillTab);
     });
     pill.addEventListener("keydown", (event) => {
       if (event.target !== pill) return;
@@ -1561,6 +1564,21 @@
       return;
     }
     applyTiles(planTiles(zone, tab, base), tab);
+  }
+
+  // Ends the split `tab` belongs to; its pages go back to their own slots
+  // and `tab` stays in view.
+  function unsplit(tab) {
+    const splitview = tab?.splitview;
+    if (!splitview) return;
+    const tabs = [...splitview.tabs];
+    splitview.unsplitTabs();
+    for (const t of tabs) setTileOf(t, null);
+    state.nextDirection = 0;
+    if (gBrowser.selectedTab !== tab) gBrowser.selectedTab = tab;
+    state.nextDirection = null;
+    syncTiles({ animate: true });
+    queueRender();
   }
 
   // Lays the active split's panels out on the grid.
