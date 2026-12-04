@@ -1,0 +1,201 @@
+/* Firefox's error pages (a site that is down, unreachable or untrusted) in
+   Still's own look, the palette of the start page (extension/newtab.css).
+   Registered app-wide as a user sheet by still.cfg; user sheets also reach
+   into the error card's shadow tree, so the card's parts are styled here
+   directly. Firefox's own wording and buttons stay; only the look changes.
+   The OLED theme turns the canvas black (still-window.js: OLED_SHEET). */
+
+@-moz-document url-prefix("about:neterror"), url-prefix("about:certerror") {
+  :root {
+    color-scheme: light dark !important;
+    --still-bg: #f7f7f5;
+    --still-text: #202220;
+    --still-muted: #6c716d;
+    --still-field: rgba(255, 255, 253, .96);
+    --still-border: rgba(26, 29, 27, .12);
+    --still-hover: rgba(25, 28, 26, .06);
+    --still-link: #24539c;
+    --still-shadow: 0 1px 2px rgba(29, 33, 30, .06), 0 8px 20px -10px rgba(29, 33, 30, .22);
+
+    /* Firefox's design tokens, so every part of the page follows. */
+    --background-color-canvas: var(--still-bg) !important;
+    --background-color-box: var(--still-field) !important;
+    --background-color-box-info: var(--still-field) !important;
+    --text-color: var(--still-text) !important;
+    --text-color-deemphasized: var(--still-muted) !important;
+    --border-color: var(--still-border) !important;
+    --link-color: var(--still-link) !important;
+    --link-color-hover: var(--still-link) !important;
+    --link-color-active: var(--still-link) !important;
+    --focus-outline-color: color-mix(in srgb, var(--still-muted) 70%, transparent) !important;
+    background-color: var(--still-bg) !important;
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--still-muted) 45%, transparent) transparent;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --still-bg: #111312;
+      --still-text: #eceeec;
+      --still-muted: #959a96;
+      --still-field: rgba(27, 30, 28, .97);
+      --still-border: rgba(255, 255, 255, .1);
+      --still-hover: rgba(255, 255, 255, .075);
+      --still-link: #a9c2ee;
+      --still-shadow: 0 1px 2px rgba(0, 0, 0, .5), 0 10px 22px -12px rgba(0, 0, 0, .8);
+    }
+  }
+
+  body {
+    color: var(--still-text) !important;
+    background: var(--still-bg) !important;
+    font: 14px/1.5 Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif !important;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  net-error-card {
+    width: min(100%, 560px) !important;
+    margin-top: max(48px, 20vh) !important;
+  }
+
+  /* The mark above the words instead of the fox beside them. */
+  .felt-privacy-container {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+  }
+  .img-container > img,
+  .img-container > img.no-connection {
+    content: url("resource://still/still-error-mark.svg") !important;
+    width: 78px !important;
+    height: auto !important;
+    margin: 0 0 30px !important;
+  }
+
+  #error-title,
+  .title-text {
+    margin: 0 0 10px !important;
+    color: var(--still-text) !important;
+    font-size: clamp(24px, 3.2vw, 30px) !important;
+    font-weight: 620 !important;
+    line-height: 1.18 !important;
+    letter-spacing: -.035em !important;
+  }
+
+  #error-intro,
+  #errorShortDesc {
+    margin: 0 0 30px !important;
+    color: var(--still-muted) !important;
+    font-size: 15px !important;
+    line-height: 1.5 !important;
+  }
+  #error-intro strong,
+  #errorShortDesc strong {
+    color: var(--still-text) !important;
+    font-weight: 600 !important;
+  }
+
+  .custom-net-error-card h3,
+  .advanced-container h3 {
+    margin: 0 0 10px !important;
+    color: var(--still-text) !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    letter-spacing: 0 !important;
+  }
+
+  /* Each hint marked by a short bar, like one of the mark's slots. */
+  .what-can-you-do-list {
+    list-style: none !important;
+    padding: 0 !important;
+    margin: 0 0 32px !important;
+    gap: 8px !important;
+    color: var(--still-muted) !important;
+  }
+  .what-can-you-do-list > li {
+    position: relative !important;
+    padding-inline-start: 22px !important;
+  }
+  .what-can-you-do-list > li::before {
+    content: "" !important;
+    position: absolute !important;
+    inset-inline-start: 0 !important;
+    top: .62em !important;
+    width: 10px !important;
+    height: 4px !important;
+    border-radius: 2px !important;
+    background: color-mix(in srgb, var(--still-muted) 65%, transparent) !important;
+  }
+
+  a {
+    color: var(--still-link) !important;
+    text-underline-offset: 3px;
+  }
+
+  /* Buttons as Still draws them: calm, rounded, the main one in ink. */
+  moz-button-group,
+  .button-container {
+    justify-content: flex-start !important;
+    gap: 10px !important;
+  }
+  moz-button {
+    --button-min-height: 38px !important;
+    --button-border-radius: 12px !important;
+    --button-padding: 0 18px !important;
+    --button-font-weight: 600 !important;
+    --button-font-size: 13.5px !important;
+    --button-background-color: var(--still-field) !important;
+    --button-background-color-hover: color-mix(in srgb, var(--still-text) 8%, var(--still-field)) !important;
+    --button-background-color-active: color-mix(in srgb, var(--still-text) 13%, var(--still-field)) !important;
+    --button-text-color: var(--still-text) !important;
+    --button-text-color-hover: var(--still-text) !important;
+    --button-text-color-active: var(--still-text) !important;
+    --button-border: 1px solid var(--still-border) !important;
+    --button-border-color-hover: color-mix(in srgb, var(--still-muted) 40%, transparent) !important;
+    --button-background-color-primary: var(--still-text) !important;
+    --button-background-color-primary-hover: color-mix(in srgb, var(--still-text) 88%, var(--still-bg)) !important;
+    --button-background-color-primary-active: color-mix(in srgb, var(--still-text) 78%, var(--still-bg)) !important;
+    --button-text-color-primary: var(--still-bg) !important;
+    --button-text-color-primary-hover: var(--still-bg) !important;
+    --button-text-color-primary-active: var(--still-bg) !important;
+    --button-border-color-primary: transparent !important;
+    --button-border-color-primary-hover: transparent !important;
+    --button-border-color-primary-active: transparent !important;
+    --focus-outline-color: color-mix(in srgb, var(--still-muted) 70%, transparent) !important;
+  }
+  #main-button {
+    box-shadow: var(--still-shadow) !important;
+    transition: background-color 140ms cubic-bezier(.23, 1, .32, 1), scale 120ms cubic-bezier(.23, 1, .32, 1) !important;
+  }
+  #main-button:active { scale: .97; }
+  /* Older pages still use plain buttons. */
+  button.primary {
+    min-height: 38px !important;
+    padding: 0 18px !important;
+    border: 0 !important;
+    border-radius: 12px !important;
+    color: var(--still-bg) !important;
+    background: var(--still-text) !important;
+    font-weight: 600 !important;
+  }
+
+  /* The advanced part of certificate errors. */
+  .advanced-container,
+  .advanced-panel,
+  #badCertAdvancedPanel,
+  .trr-message-container {
+    color: var(--still-text) !important;
+    background: var(--still-field) !important;
+    border: 1px solid var(--still-border) !important;
+    border-radius: 14px !important;
+  }
+  .advanced-container { padding: 18px 20px !important; }
+
+  /* The words settle in after the mark. */
+  @media (prefers-reduced-motion: no-preference) {
+    .container {
+      animation: still-error-in 520ms cubic-bezier(.16, 1, .3, 1) 140ms both;
+    }
+    @keyframes still-error-in {
+      from { opacity: 0; translate: 0 8px; }
+    }
+  }
+}

@@ -206,3 +206,20 @@ the window controls slide in from the top edge when the pointer reaches it.
 - Slot edges are inner rings, not borders: a scaled border breaks into
   visible segments at the corners while a slot is dragged.
 
+
+## Error pages
+- Firefox's error pages (server errors, unreachable sites, certificate
+  problems) wear Still's start page palette through a user sheet
+  (still-errors.css, registered by still.cfg): canvas #f7f7f5 / #111312
+  (OLED #000), text #202220 / #eceeec, muted #6c716d / #959a96. Firefox's
+  wording and buttons stay.
+- Still's mark replaces the fox, 78px, above the words: four of its five
+  bars arrive from the left (620 ms, 60 ms apart); the long middle one
+  comes in with them, holds, then slips 128 units right and empties into a
+  50% outline (1.3 s), the slot whose page did not arrive. The words rise
+  8px into place after it (520 ms). Reduced motion: final state.
+- Title 24 to 30px, weight 620, -0.035em. Hints marked by a 10 by 4px bar.
+  The main button is ink on the canvas (38px, radius 12px), others use the
+  field colour with a hairline edge.
+- An empty 5xx answer shows this page instead of a blank one
+  (browser.http.blank_page_with_error_response.enabled set off once).

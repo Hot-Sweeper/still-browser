@@ -3716,6 +3716,9 @@
         --edge-light: inset 0 1px 0 rgba(255, 255, 255, .06) !important;
       }
       html, body { background-color: #000 !important; }
+    }
+    @-moz-document url-prefix("about:neterror"), url-prefix("about:certerror") {
+      :root { --still-bg: #000 !important; --still-field: #0b0b0b !important; --still-border: rgba(255, 255, 255, .14) !important; }
     }`));
   function applyTheme(theme) {
     if (!themes.includes(theme)) theme = "system";
