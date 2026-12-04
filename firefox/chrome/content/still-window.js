@@ -2784,14 +2784,17 @@
     }, 1100);
   }
 
+  // Steps through the places in the bar: a double slot is one step, so the
+  // wheel never stops on the other half of a split that is already showing.
   function cycleSlot(direction) {
     const tabs = slotTabs();
-    if (!tabs.length) return;
+    const units = slotUnits();
+    if (!units.length) return;
     hideUtilityPanel();
     clearTimeout(state.hideTimer);
     peekChrome();
-    const current = Math.max(0, tabs.indexOf(gBrowser.selectedTab));
-    if (direction > 0 && current === tabs.length - 1) {
+    const current = Math.max(0, units.findIndex((unit) => unit.tabs.includes(gBrowser.selectedTab)));
+    if (direction > 0 && current === units.length - 1) {
       if (tabs.length < slotCapacity() && !holdsDetached()) armNewSlotEdge();
       else bumpWall("right");
       return;
@@ -2801,7 +2804,15 @@
       return;
     }
     cancelEdgeEffects();
-    activate(tabs[current + direction], direction);
+    activate(unitTab(units[current + direction]), direction);
+  }
+
+  // The page a place in the bar opens: for a double slot, the part you
+  // were last in.
+  function unitTab(unit) {
+    if (!unit.splitview) return unit.tabs[0];
+    const lead = pills.get(unit.tabs[0])?.stillTab;
+    return unit.tabs.includes(lead) ? lead : unit.tabs[0];
   }
 
   // ------------------------------------------------------- slot strip

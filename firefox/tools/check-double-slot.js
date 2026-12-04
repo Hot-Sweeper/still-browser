@@ -38,6 +38,21 @@ async function main() {
     assert.equal(await m.run('return document.querySelector("#still-chrome .slot.empty .slot-empty-label").textContent;'), 'Slot 5', 'the empty place is still the fifth slot');
     await shot('double-slot');
 
+    // Ctrl+wheel steps over the double slot as one place.
+    const spin = async (direction) => {
+      await m.run(`document.querySelector("#still-chrome").dispatchEvent(new WheelEvent("wheel", { deltaY: arguments[0] * 100, deltaMode: 0, ctrlKey: true, bubbles: true, cancelable: true }));`, [direction]);
+      await wait(450);
+      return m.run('return gBrowser.selectedTab.label;');
+    };
+    await m.run(`gBrowser.selectedTab = ${tab('ONE')};`);
+    await wait(400);
+    assert.equal(await spin(1), 'THREE', 'into the double slot, the part last used');
+    assert.equal(await spin(1), 'FOUR', 'one more notch leaves it');
+    assert.equal(await spin(-1), 'THREE');
+    assert.equal(await spin(-1), 'ONE');
+    await m.run(`gBrowser.selectedTab = ${tab('THREE')};`);
+    await wait(400);
+
     // A click on a part shows that page.
     await m.run('document.querySelector("#still-chrome .slot-part").click();');
     await wait(300);
