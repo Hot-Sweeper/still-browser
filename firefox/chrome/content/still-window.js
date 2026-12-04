@@ -1838,6 +1838,7 @@
     tileSize.plan = plan.size > 1 ? plan : null;
     tileSize.tabs = plan.size > 1 ? [...plan.keys()] : [];
     applyTileSize();
+    applyStripTiles();
     if (animate && plan.size > 1 && animationsAllowed()) {
       for (const [tab] of plan) {
         panelOf(tab)?.animate([{ opacity: .4, transform: "scale(.985)" }, { opacity: 1, transform: "none" }],
@@ -2708,21 +2709,8 @@
 
   // Follow the strip's spring samples (slot units over `duration` s). The
   // samples start where the strip is now, so a retarget never jumps.
-  // The page strip counts tabs; the bar counts places, and a double slot
-  // holds two tabs in one place.
-  function cellPosition(x, cells) {
-    const at = Math.max(0, Math.min(cells.length - 1, x));
-    const from = Math.floor(at);
-    const to = Math.min(cells.length - 1, from + 1);
-    return cells[from] + (cells[to] - cells[from]) * (at - from);
-  }
-
+  // Samples are places in the bar, the same units as the page strip.
   function soulGlide(samples, duration) {
-    const units = slotUnits();
-    if (units.length && units.length !== slotTabs().length) {
-      const cells = units.flatMap((unit, index) => unit.tabs.map(() => index));
-      samples = samples.map((x) => cellPosition(x, cells));
-    }
     const target = Math.round(samples[samples.length - 1]);
     if (!animationsAllowed() || duration <= 0) { auraMove(target); return; }
     soulStop();
@@ -2893,6 +2881,30 @@
       panel.classList.remove("still-slide-out", "still-slide-in");
     }
     document.documentElement.removeAttribute("still-moving");
+    if (strip.splits?.length) syncTiles();
+  }
+
+  // A split rides the strip as one page: while it slides its panels keep
+  // their tiles (and its proportions), even once it is no longer selected.
+  function applyStripTiles() {
+    const splits = state.strip?.splits || [];
+    const panels = gBrowser.tabpanels;
+    panels.toggleAttribute("still-strip-tiles", splits.length > 0);
+    if (!splits.length) return;
+    seamCol.hidden = seamRow.hidden = true;
+    const selectedSplit = gBrowser.selectedTab.splitview;
+    for (const splitview of splits) {
+      const plan = tilesOf(splitview);
+      for (const [tab, tile] of plan) panelOf(tab)?.setAttribute("still-tile", tile);
+      if (splitview !== selectedSplit && !tileSize.plan) {
+        const before = tileSize.tabs;
+        tileSize.tabs = [...plan.keys()];
+        const size = readTileSize();
+        tileSize.tabs = before;
+        panels.style.gridTemplateColumns = `minmax(0, ${size.col}fr) minmax(0, ${1 - size.col}fr)`;
+        panels.style.gridTemplateRows = `minmax(0, ${size.row}fr) minmax(0, ${1 - size.row}fr)`;
+      }
+    }
   }
 
   // Moves the strip so that slot `target` (a slot index, fractions allowed)
@@ -2933,12 +2945,16 @@
       high = Math.max(high, x);
     }
 
-    const tabs = slotTabs();
+    // The strip counts places in the bar: a split's pages share one.
+    const units = slotUnits();
     const width = stripWidth();
     const visible = [];
+    const splits = [];
     // Only slots that actually pass through the window are animated.
-    tabs.forEach((tab, index) => {
-      if (samples.some((x) => Math.abs(index - x) < 0.999)) {
+    units.forEach((unit, index) => {
+      if (!samples.some((x) => Math.abs(index - x) < 0.999)) return;
+      if (unit.splitview) splits.push(unit.splitview);
+      for (const tab of unit.tabs) {
         const panel = panelOf(tab);
         if (panel) visible.push({ panel, index });
       }
@@ -2955,6 +2971,8 @@
     // Created in the same task, these animations start on the same frame, so
     // the panels move as one strip (no shared start time is forced: the
     // timeline clock can be stale while the window is in the background).
+    state.strip = { splits };
+    applyStripTiles();
     const animations = [];
     for (const { panel, index } of visible) {
       panel.getAnimations().forEach((animation) => animation.cancel());
@@ -2966,7 +2984,7 @@
       animations.push(panel.animate(frames, { duration: seg.duration * 1000, easing: "linear", fill: "both" }));
     }
 
-    state.strip = { ...seg, panels: visible.map((item) => item.panel), animations };
+    state.strip = { ...seg, panels: visible.map((item) => item.panel), animations, splits };
     glideShimmer(samples, seg.duration);
     // Keep the spring's clock on the frame the motion really started, so a
     // retarget reads the exact position and speed on screen.
@@ -2988,7 +3006,7 @@
 
   // Where the strip currently rests, in slot units: the selected slot.
   function selectedSlotIndex() {
-    return Math.max(0, slotIndex(gBrowser.selectedTab));
+    return Math.max(0, cellIndex(gBrowser.selectedTab));
   }
 
   // Ask Firefox to paint likely next slots ahead of time so they are ready.
@@ -3020,19 +3038,16 @@
     finishVertical(true);
     const previousTab = tabOfPanel(previousPanel);
     const nextTab = tabOfPanel(nextPanel);
-    // Tiles are laid out on a grid, not on the strip: switching into, out
-    // of or within a split fades instead of sliding.
-    const tiled = Boolean(previousTab?.splitview || nextTab?.splitview);
-    if (tiled && requested !== 0 && previousTab?.splitview !== nextTab?.splitview && animationsAllowed()) {
-      gBrowser.tabpanels.animate([{ opacity: .55 }, { opacity: 1 }], { duration: 180, easing: "cubic-bezier(0, 0, .58, 1)" });
-    }
-    if (!previousTab || !nextTab || previousTab.closing || !previousPanel.isConnected || requested === 0 || tiled) {
+    // A split slides on the strip as one page, its tiles together. Moving
+    // between the pages of one split is no slide at all: both are showing.
+    const sameSplit = Boolean(previousTab?.splitview) && previousTab.splitview === nextTab?.splitview;
+    if (!previousTab || !nextTab || previousTab.closing || !previousPanel.isConnected || requested === 0 || sameSplit) {
       finishSlide();
       return;
     }
     cancelEdgeEffects({ keepStrip: true });
     clearStretch();
-    moveStrip(slotIndex(nextTab), { from: slotIndex(previousTab) });
+    moveStrip(cellIndex(nextTab), { from: cellIndex(previousTab) });
     // The new slot may have been sliding as a non-selected panel; it is now
     // the selected one, so it no longer needs the visibility override.
     nextPanel.classList.replace("still-slide-out", "still-slide-in");

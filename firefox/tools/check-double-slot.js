@@ -53,6 +53,45 @@ async function main() {
     await m.run(`gBrowser.selectedTab = ${tab('THREE')};`);
     await wait(400);
 
+    // Sliding from ONE into the split: the split rides the strip as one
+    // page, its two tiles side by side, both moving.
+    await m.run(`gBrowser.selectedTab = ${tab('ONE')};`);
+    await wait(600);
+    await m.run(`document.querySelector("#still-chrome").dispatchEvent(new WheelEvent("wheel", { deltaY: 100, deltaMode: 0, ctrlKey: true, bubbles: true, cancelable: true }));`);
+    await wait(90);
+    const mid = await m.run(`const box = (l) => { const r = document.getElementById(gBrowser.tabs.find((t) => t.label === l).linkedPanel).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)]; };
+      return { ONE: box("ONE"), TWO: box("TWO"), THREE: box("THREE"), grid: gBrowser.tabpanels.hasAttribute("still-strip-tiles") };`);
+    await shot('double-slot-slide');
+    assert.ok(mid.grid, 'the split keeps its tiles while it slides');
+    assert.ok(mid.ONE[0] < 0 && mid.ONE[0] > -1400, `ONE is sliding out (${mid.ONE})`);
+    assert.ok(mid.TWO[1] < 760 && mid.TWO[0] > 0 && mid.TWO[0] < 1400, `TWO slides in as a half (${mid.TWO})`);
+    assert.ok(Math.abs(mid.THREE[0] - mid.TWO[0] - mid.TWO[1]) < 3, `THREE rides beside TWO (${mid.TWO} ${mid.THREE})`);
+    await wait(800);
+    const rest = await m.run(`return { strip: gBrowser.tabpanels.hasAttribute("still-strip-tiles"), two: Math.round(document.getElementById(${tab('TWO')}.linkedPanel).getBoundingClientRect().left) };`);
+    assert.deepEqual(rest, { strip: false, two: 0 }, 'the split rests in place');
+    // And out again, toward FOUR: the split leaves whole, still tiled.
+    await m.run(`document.querySelector("#still-chrome").dispatchEvent(new WheelEvent("wheel", { deltaY: 100, deltaMode: 0, ctrlKey: true, bubbles: true, cancelable: true }));`);
+    await wait(90);
+    const out2 = await m.run(`const box = (l) => { const r = document.getElementById(gBrowser.tabs.find((t) => t.label === l).linkedPanel).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)]; };
+      return { TWO: box("TWO"), THREE: box("THREE"), FOUR: box("FOUR") };`);
+    assert.ok(out2.TWO[1] < 760 && out2.TWO[0] < 0, `TWO slides out as a half (${out2.TWO})`);
+    assert.ok(Math.abs(out2.THREE[0] - out2.TWO[0] - out2.TWO[1]) < 3, `THREE leaves beside TWO (${out2.THREE})`);
+    assert.ok(out2.FOUR[0] > 0 && out2.FOUR[1] > 1300, `FOUR slides in whole (${out2.FOUR})`);
+    await wait(800);
+    await m.run(`gBrowser.selectedTab = ${tab('THREE')};`);
+    await wait(400);
+
+    // Ctrl+wheel inside a frame of a tiled page switches slots too.
+    await m.run(`const b = ${tab('THREE')}.linkedBrowser;
+      b.fixupAndLoadURIString('data:text/html,<title>THREE</title><body style="margin:0;background:%23422"><iframe src="data:text/html,<body style=background:%23633>frame</body>" style="border:0;width:100%;height:100vh"></iframe>', { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });`);
+    await wait(1500);
+    await m.run(`const r = document.getElementById(${tab('THREE')}.linkedPanel).getBoundingClientRect();
+      window.windowUtils.sendWheelEvent(r.left + r.width / 2, r.top + r.height / 2, 0, 3, 0, WheelEvent.DOM_DELTA_LINE, Event.CONTROL_MASK, 0, 0, 0);`);
+    await wait(700);
+    assert.equal(await m.run('return gBrowser.selectedTab.label;'), 'FOUR', 'a wheel over the frame on the right half moved on');
+    await m.run(`gBrowser.selectedTab = ${tab('THREE')};`);
+    await wait(500);
+
     // A click on a part shows that page.
     await m.run('document.querySelector("#still-chrome .slot-part").click();');
     await wait(300);

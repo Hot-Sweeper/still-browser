@@ -121,7 +121,9 @@
 
 /* Tiles: the active split's pages on a 2 by 2 grid (still-window.js
    names each panel's tile). Firefox's splitter and page footers stay out. */
-:root[still] #tabbrowser-tabpanels[splitview][still-tiles] {
+/* While a split slides on the strip (still-strip-tiles) its pages keep
+   their tiles, even after Firefox has put the split away. */
+:root[still] #tabbrowser-tabpanels:is([splitview][still-tiles], [still-strip-tiles]) {
   display: grid !important;
   grid-template: minmax(0, 1fr) minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr);
   /* Tiles fill the window edge to edge; a one pixel line of the window
@@ -130,18 +132,25 @@
   padding: 0;
   background-color: #000 !important;
 }
-:root[still] #tabbrowser-tabpanels[still-tiles] > :not(.split-view-panel-active) {
+:root[still] #tabbrowser-tabpanels[still-tiles] > :not(.split-view-panel-active, [still-tile]),
+:root[still] #tabbrowser-tabpanels[still-strip-tiles]:not([still-tiles]) > :not([still-tile]) {
   position: absolute !important;
   inset: 0;
   pointer-events: none;
 }
-:root[still] #tabbrowser-tabpanels[still-tiles] > .split-view-panel-active {
+:root[still] #tabbrowser-tabpanels:is([still-tiles], [still-strip-tiles]) > :is(.split-view-panel-active, [still-tile]) {
   width: auto !important;
   min-width: 0 !important;
   max-width: none !important;
   margin: 0 !important;
   border-radius: 0 !important;
   outline: none !important;
+}
+/* Firefox puts a split it has left away (display: none) at once; while it
+   slides out on the strip its pages stay in their tiles. */
+:root[still] #tabbrowser-tabpanels[still-strip-tiles] > [still-tile]:is(.still-slide-out, .still-slide-in) {
+  display: flex !important;
+  position: relative !important;
 }
 :root[still] #tabbrowser-tabpanels > [still-tile="all"] { grid-area: 1 / 1 / 3 / 3; }
 :root[still] #tabbrowser-tabpanels > [still-tile="left"] { grid-area: 1 / 1 / 3 / 2; }

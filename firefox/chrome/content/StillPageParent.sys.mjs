@@ -19,6 +19,8 @@ export class StillPageParent extends JSWindowActorParent {
       || (name === "Still:Wheel" && ["slots", "dock"].includes(data?.kind) && [1, -1].includes(data?.direction))
       || (name === "Still:PageColor" && /^rgba?\([\d.,\s]+\)$/.test(data?.color || ""));
     if (!valid) return;
+    // Frames inside a page only send the gestures.
+    if (this.browsingContext?.parent && name !== "Still:Wheel" && name !== "Still:Key") return;
     lazy.StillShared.pageMessage(this.browsingContext.top?.embedderElement, name, data);
   }
 

@@ -92,6 +92,9 @@ export class StillPageChild extends JSWindowActorChild {
   }
 
   handleEvent(event) {
+    // In a frame inside the page only the gestures count; colour, progress,
+    // readiness and link hovers belong to the page itself.
+    if (this.browsingContext?.parent && !["wheel", "keydown", "keyup"].includes(event.type)) return;
     this.events = (this.events || 0) + 1;
     switch (event.type) {
       case "DOMContentLoaded":

@@ -181,8 +181,9 @@ the window controls slide in from the top edge when the pointer reaches it.
   hover after 120 ms and 45% white while held. Each side keeps at least
   240px. Double-click glides back to even halves over 260 ms. Sizes are
   kept per split across switches and restarts.
-- Switching into, out of or within a split fades (180 ms) instead of
-  sliding the strip.
+- A split rides the page strip as one page: switching into or out of it
+  slides like any slot, its tiles side by side (and in their proportions)
+  the whole way. Moving between the pages of one split does not slide.
 - Double slot: a split's pages share one slot in the bar, so five pages
   with one split read as four places. One part per page (icon, title,
   close on hover), in the order the tiles sit, parted by a hairline (24%
