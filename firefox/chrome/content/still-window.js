@@ -134,6 +134,41 @@
     return slotTabs().indexOf(tab);
   }
 
+  // The slots as the bar shows them: the tabs of a split share one double
+  // slot (a unit), every other tab is a unit of its own. Firefox keeps a
+  // split's tabs side by side in its tab list.
+  function slotUnits() {
+    const units = [];
+    const bySplit = new Map();
+    for (const tab of slotTabs()) {
+      const splitview = tab.splitview;
+      if (splitview && bySplit.has(splitview)) { bySplit.get(splitview).tabs.push(tab); continue; }
+      const unit = { tabs: [tab], splitview: splitview || null };
+      if (splitview) bySplit.set(splitview, unit);
+      units.push(unit);
+    }
+    for (const unit of units) if (unit.tabs.length < 2) unit.splitview = null;
+    return units;
+  }
+
+  // Which place in the bar shows `tab`.
+  function cellIndex(tab) {
+    return slotUnits().findIndex((unit) => unit.tabs.includes(tab));
+  }
+
+  // Moves a whole unit next to another one (a split moves as one piece).
+  function moveUnit(unit, target, after) {
+    if (!unit.splitview && !target.splitview) {
+      const anchor = after ? target.tabs[target.tabs.length - 1] : target.tabs[0];
+      gBrowser.moveTabTo(unit.tabs[0], { tabIndex: tabPos(anchor), forceUngrouped: true });
+      return;
+    }
+    const element = unit.splitview || unit.tabs[0];
+    const anchor = target.splitview || target.tabs[0];
+    if (after) gBrowser.moveTabsAfter([element], anchor);
+    else gBrowser.moveTabsBefore([element], anchor);
+  }
+
   // Five slots in all, however many windows they are spread over. A slot
   // detached into its own window takes its place with it: the window it
   // left has one fewer. Every Still window is this same window layer.
@@ -565,7 +600,9 @@
 
   // ------------------------------------------------------------- slot pills
 
-  const pills = new WeakMap();
+  const pills = new WeakMap();        // tab -> the pill showing it now
+  const singlePills = new WeakMap();  // tab -> its own pill
+  const groupPills = new WeakMap();   // split -> its double pill
   const emptyPills = [];
 
   function faviconFor(tab, className = "slot-favicon") {
@@ -617,7 +654,7 @@
       if (event.ctrlKey && event.shiftKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
         event.preventDefault();
         event.stopPropagation();
-        moveSlot(pill.stillTab, slotIndex(pill.stillTab) + (event.key === "ArrowLeft" ? -1 : 1));
+        moveSlot(pill.stillTab, cellIndex(pill.stillTab) + (event.key === "ArrowLeft" ? -1 : 1));
         pill.focus({ preventScroll: true });
         return;
       }
@@ -674,26 +711,218 @@
     if (titleNode && titleNode.textContent !== title) titleNode.textContent = title;
   }
 
+  // ---- double slots: the tabs of a split share one slot in the bar, one
+  // part per page with its own icon and title, in the order the tiles sit
+  // on screen. A click on a part shows that page; a double click splits
+  // them apart again, each page back in a slot of its own.
+
+  function buildGroupPill(splitview) {
+    const pill = h("div", { class: "slot group", role: "group" });
+    pill.stillSplit = splitview;
+    pill.stillParts = new Map();
+    pill.stillSurface = h("span", { class: "slot-surface", "aria-hidden": "true" },
+      h("span", { class: "slot-light", "aria-hidden": "true" }));
+    pill.stillPartsHost = h("span", { class: "slot-parts" });
+    pill.append(pill.stillSurface, pill.stillPartsHost, h("span", { class: "slot-drop-hint", "aria-hidden": "true" }));
+    pill.addEventListener("dblclick", (event) => {
+      if (event.target.closest("button, input, form")) return;
+      event.preventDefault();
+      unsplit(pill.stillTab);
+    });
+    attachReorder(pill);
+    return pill;
+  }
+
+  function groupPart(pill, tab) {
+    let part = pill.stillParts.get(tab);
+    if (part) return part;
+    part = h("div", { class: "slot-part", role: "button", tabindex: "0",
+      "aria-keyshortcuts": "Control+Shift+ArrowLeft Control+Shift+ArrowRight" });
+    part.stillTab = tab;
+    const close = h("button", { class: "slot-close", type: "button", title: "Close slot" }, closeGlyph());
+    close.addEventListener("click", (event) => {
+      event.stopPropagation();
+      closeSlot(tab);
+    });
+    part.append(h("span", { class: "slot-icon" }), h("span", { class: "slot-title" }), close);
+    part.addEventListener("click", (event) => {
+      if (event.target.closest("button, input, form")) return;
+      activate(tab);
+      scheduleChromeHide(900);
+    });
+    part.addEventListener("keydown", (event) => {
+      if (event.target !== part) return;
+      if (event.ctrlKey && event.shiftKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+        event.preventDefault();
+        event.stopPropagation();
+        moveSlot(tab, cellIndex(tab) + (event.key === "ArrowLeft" ? -1 : 1));
+        part.focus({ preventScroll: true });
+        return;
+      }
+      if (event.key === "Enter") beginEdit(tab);
+      else if (event.key === " ") { event.preventDefault(); activate(tab); }
+      else if (event.key === "Backspace" || event.key === "Delete") { event.preventDefault(); unsplit(tab); }
+    });
+    part.addEventListener("mouseenter", () => warmTab(tab));
+    pill.stillParts.set(tab, part);
+    return part;
+  }
+
+  // A split's tabs in the order their tiles read: left before right, top
+  // before bottom.
+  function tileOrder(unit) {
+    let plan = null;
+    try { plan = tilesOf(unit.splitview); } catch {}
+    const at = (tab) => Math.min(...(TILE_CELLS[plan?.get(tab)] || [9]));
+    return [...unit.tabs].sort((a, b) => at(a) - at(b) || tabPos(a) - tabPos(b));
+  }
+
+  function updateGroupPill(pill, unit, index) {
+    const selected = gBrowser.selectedTab;
+    const members = tileOrder(unit);
+    const lead = members.includes(selected) ? selected : members.includes(pill.stillTab) ? pill.stillTab : members[0];
+    pill.stillTab = lead;
+    pill.stillTabs = members;
+    pill.dataset.count = String(members.length);
+    pill.classList.toggle("active", members.includes(selected));
+    pill.classList.toggle("showing", unit.splitview === selected.splitview);
+    for (const [tab, part] of pill.stillParts) {
+      if (!members.includes(tab)) { part.remove(); pill.stillParts.delete(tab); }
+    }
+    const titles = [];
+    members.forEach((tab, at) => {
+      const part = groupPart(pill, tab);
+      if (pill.stillPartsHost.children[at] !== part) pill.stillPartsHost.insertBefore(part, pill.stillPartsHost.children[at] || null);
+      const current = tab === selected;
+      part.classList.toggle("current", current);
+      part.classList.toggle("loading", tab.hasAttribute("busy") || tab.stillDownload?.kind === "running");
+      part.classList.toggle("muted", tab.hasAttribute("muted"));
+      part.classList.toggle("playing", tab.hasAttribute("soundplaying"));
+      part.classList.toggle("sleeping", tab.hasAttribute("pending") && !current && unit.splitview !== selected.splitview);
+      part.setAttribute("aria-pressed", String(current));
+      const title = slotTitle(tab);
+      titles.push(title);
+      part.setAttribute("aria-label", `${title}, part ${at + 1} of ${members.length} in slot ${index + 1}`);
+      part.title = `${title}\nDouble-click to split them apart`;
+      part.querySelector(".slot-close").setAttribute("aria-label", `Close ${title}`);
+      const iconHost = part.querySelector(".slot-icon");
+      const iconKey = `${isHomeUrl(tabUrl(tab))}|${Boolean(tab.stillDownload)}|${tab.getAttribute("image") || ""}|${title.charAt(0)}`;
+      if (iconHost.dataset.key !== iconKey) {
+        iconHost.dataset.key = iconKey;
+        iconHost.replaceChildren(faviconFor(tab));
+      }
+      const titleNode = part.querySelector(".slot-title");
+      if (titleNode && titleNode.textContent !== title) titleNode.textContent = title;
+    });
+    pill.setAttribute("aria-label", `Slot ${index + 1}: ${titles.join(" and ")}, side by side`);
+  }
+
+  // Where a tab sits in the row now: its slot, or its part of a double slot,
+  // including any motion under way.
+  function placeInRow(pill, tab) {
+    const m = slotMotion.get(pill);
+    let x = pill.offsetLeft + (m?.x || 0);
+    let width = pill.offsetWidth;
+    const part = pill.stillParts?.get(tab);
+    if (part) { x += part.offsetLeft; width = part.offsetWidth; }
+    return { x, y: m?.y || 0, width };
+  }
+
+  // A split formed or broke apart: the pages' slots move between the row
+  // and the double slot. Parts fly in from where their slots were; slots
+  // leaving a double slot grow out of their part.
+  function playRegroup(before, previous, visual) {
+    rebaseMotion(visual);
+    for (const node of slotRow.children) {
+      if (!node.stillTab || node.classList.contains("empty")) continue;
+      if (node.stillParts) {
+        let joined = false;
+        for (const [tab, part] of node.stillParts) {
+          const from = before.get(tab);
+          if (!from || previous.get(tab) === node) continue;
+          joined = true;
+          const dx = from.x - (node.offsetLeft + part.offsetLeft);
+          part.animate([{ translate: `${dx}px ${from.y}px`, opacity: 0.4 }, { translate: "0 0", opacity: 1 }],
+            { duration: 460, easing: "cubic-bezier(.16, 1, .3, 1)" });
+        }
+        if (joined) {
+          node.stillSurface.animate([{ scale: "0.95" }, { scale: "1.03", offset: 0.55 }, { scale: "1" }],
+            { duration: 440, easing: "cubic-bezier(.2, .8, .2, 1)" });
+        }
+        continue;
+      }
+      const tab = node.stillTab;
+      const from = before.get(tab);
+      const was = previous.get(tab);
+      if (!from || !was?.stillParts) continue;
+      const m = motionOf(node);
+      m.left = node.offsetLeft;
+      m.x = from.x - node.offsetLeft;
+      m.y = from.y;
+      m.v = m.vy = 0;
+      m.target = 0;
+      m.ty = 0;
+      m.spring = DROP_SPRING;
+      const ratio = node.offsetWidth ? Math.max(0.2, from.width / node.offsetWidth) : 1;
+      node.stillSurface.animate([{ scale: `${ratio} 1`, transformOrigin: "0 50%" }, { scale: "1 1", transformOrigin: "0 50%" }],
+        { duration: 420, easing: "cubic-bezier(.16, 1, .3, 1)" });
+    }
+    kickMotion();
+  }
+
   function renderSlots() {
     state.renderQueued = false;
     const tabs = slotTabs();
+    const units = slotUnits();
     const nodes = [];
+    // A split formed or broke apart since the last drawing: remember where
+    // every page sat, so the change can be animated.
+    const regroup = units.some((unit) => unit.tabs.some((tab) => {
+      const pill = pills.get(tab);
+      return pill?.isConnected && (unit.splitview ? pill.stillSplit !== unit.splitview : Boolean(pill.stillSplit));
+    }));
+    let before = null;
+    let previous = null;
+    let visual = null;
+    if (regroup && animationsAllowed() && chrome.classList.contains("open")) {
+      before = new Map();
+      previous = new Map();
+      for (const tab of tabs) {
+        const pill = pills.get(tab);
+        if (!pill?.isConnected) continue;
+        before.set(tab, placeInRow(pill, tab));
+        previous.set(tab, pill);
+      }
+      visual = visualLefts();
+    }
     // Empty slots wait only in the main window. A window that holds a
     // detached slot shows just its own slots while the main one is open.
-    const cells = holdsDetached() ? Math.max(1, tabs.length) : Math.max(1, tabs.length, slotCapacity());
+    const free = holdsDetached() ? 0 : Math.max(0, slotCapacity() - tabs.length);
+    const cells = Math.max(1, units.length + free);
     slotRow.style.setProperty("--slot-cells", String(cells));
     for (let index = 0; index < cells; index++) {
-      const tab = tabs[index];
-      if (tab) {
-        let pill = pills.get(tab);
-        if (!pill) { pill = buildPill(tab); pills.set(tab, pill); }
+      const unit = units[index];
+      if (unit?.splitview) {
+        let pill = groupPills.get(unit.splitview);
+        if (!pill) { pill = buildGroupPill(unit.splitview); groupPills.set(unit.splitview, pill); }
+        for (const tab of unit.tabs) pills.set(tab, pill);
+        updateGroupPill(pill, unit, index);
+        pill.style.setProperty("--i", String(index));
+        nodes.push(pill);
+      } else if (unit) {
+        const tab = unit.tabs[0];
+        let pill = singlePills.get(tab);
+        if (!pill) { pill = buildPill(tab); singlePills.set(tab, pill); }
+        pills.set(tab, pill);
         updatePill(pill, tab, index);
         pill.style.setProperty("--i", String(index));
         nodes.push(pill);
       } else {
         const pill = emptyPill(index);
-        pill.querySelector(".slot-empty-label").textContent = `Slot ${index + 1}`;
-        pill.setAttribute("aria-label", `Open slot ${index + 1}`);
+        // Counted in pages: a double slot holds two of the five.
+        const number = tabs.length + index - units.length + 1;
+        pill.querySelector(".slot-empty-label").textContent = `Slot ${number}`;
+        pill.setAttribute("aria-label", `Open slot ${number}`);
         nodes.push(pill);
       }
     }
@@ -701,12 +930,19 @@
       if (slotRow.children[index] !== node) slotRow.insertBefore(node, slotRow.children[index] || null);
     });
     while (slotRow.children.length > cells) slotRow.lastElementChild.remove();
+    if (before) playRegroup(before, previous, visual);
     // Nothing is being dragged: every slot heads home. One that was moved
     // (the row closed up behind a slot that left) keeps its place on screen
     // and springs from there, so no slot stays shifted off its place.
     if (!reorder?.active && !dropPreview && slotMotion.size) {
       for (const [pill, m] of slotMotion) {
-        if (!pill.isConnected) { slotMotion.delete(pill); continue; }
+        if (!pill.isConnected) {
+          // Gone from the row (into a double slot, say): it comes back at rest.
+          slotMotion.delete(pill);
+          pill.style.removeProperty("translate");
+          surfaceOf(pill).style.removeProperty("rotate");
+          continue;
+        }
         if (pill.stillTab?.stillLeaving) continue;
         const left = pill.offsetLeft;
         if (left !== m.left) { m.x += m.left - left; m.left = left; }
@@ -870,7 +1106,7 @@
     slotMotion.clear();
     slotRow.classList.remove("reordering");
     placeShimmerAnchors();
-    auraMove(slotTabs().indexOf(gBrowser.selectedTab));
+    auraMove(cellIndex(gBrowser.selectedTab));
   }
 
   // After the row's order changes, each slot keeps its place on screen and
@@ -907,7 +1143,7 @@
     pill.addEventListener("pointerdown", (event) => {
       pendingDrag = null;
       if (event.button !== 0 || reorder || dropPreview || event.target.closest("button, input, form")
-          || state.editingTab === pill.stillTab) return;
+          || state.editingTab === pill.stillTab || (state.editingTab && pill.stillTabs?.includes(state.editingTab))) return;
       pendingDrag = { pill, tab: pill.stillTab, startX: event.clientX, startY: event.clientY };
     });
     pill.addEventListener("dragstart", (event) => {
@@ -932,9 +1168,9 @@
   function beginReorder(start) {
     const r = reorder;
     r.active = true;
-    r.tabs = slotTabs();
-    r.list = r.tabs.map((tab) => pills.get(tab));
-    r.from = r.to = r.tabs.indexOf(r.tab);
+    // One entry per place in the row: a double slot moves as one.
+    r.list = slotUnits().map((unit) => pills.get(unit.tabs[0])).filter(Boolean);
+    r.from = r.to = Math.max(0, r.list.indexOf(r.pill));
     for (const pill of r.list) { const m = motionOf(pill); m.left = pill.offsetLeft; }
     r.lefts = r.list.map((pill) => pill.offsetLeft);
     r.step = r.lefts.length > 1 ? r.lefts[1] - r.lefts[0] : r.pill.offsetWidth;
@@ -1008,7 +1244,8 @@
     r.lastAt = now;
     const dx = event.clientX - r.startX;
     const pull = event.clientY - r.startY;
-    const canTear = canTearSlot();
+    // A double slot is reordered as one piece; double-click splits it.
+    const canTear = canTearSlot() && !r.pill.stillSplit;
     if (!r.torn && canTear && pull > TEAR_PULL) setTorn(r, true);
     else if (r.torn && pull < REDOCK_PULL) setTorn(r, false);
     const since = now - (r.modeAt || 0);
@@ -1216,15 +1453,16 @@
     m.spring = DROP_SPRING;
     m.v = cancel ? 0 : clamp(r.velocity, -2400, 2400);
     m.vy = 0;
-    const tabs = slotTabs();
+    const units = slotUnits();
     const to = cancel || r.torn ? r.from : r.to;
-    const target = tabs[to];
-    if (to !== r.from && target && target !== r.tab && tabs.includes(r.tab)) {
+    const from = units.findIndex((unit) => unit.tabs.includes(r.tab));
+    const target = units[to];
+    if (from >= 0 && to !== from && target && !target.tabs.includes(r.tab)) {
       const visual = visualLefts();
-      gBrowser.moveTabTo(r.tab, { tabIndex: tabPos(target), forceUngrouped: true });
+      moveUnit(units[from], target, to > from);
       renderSlots();
       rebaseMotion(visual);
-      slotLive.textContent = `${slotTitle(r.tab)} moved to slot ${slotIndex(r.tab) + 1}`;
+      slotLive.textContent = `${slotTitle(r.tab)} moved to slot ${cellIndex(r.tab) + 1}`;
     } else {
       for (const pill of r.list) motionOf(pill).target = 0;
     }
@@ -1293,7 +1531,7 @@
       showZones(zone, tab);
     } else {
       hideZones();
-      setDropPreview(dropPlan("slot", dropIndexAt(event.clientX)));
+      setDropPreview(dropPlan("slot", dropIndexAt(event.clientX), event.clientX));
     }
   }
 
@@ -1334,7 +1572,7 @@
     else {
       // Let go outside every Still window: it becomes a window of its own
       // (or, alone in its window, goes back to the main one).
-      if (canTearSlot()) r.torn = true;
+      if (canTearSlot() && !r.pill.stillSplit) r.torn = true;
       finishReorder();
     }
   }, true);
@@ -1344,9 +1582,9 @@
     const tab = draggedSlotTab();
     floatGhost.classList.remove("visible");
     if (!tab) { clearDropPreview(); return; }
-    const plan = dropPreview?.kind === "slot" ? dropPreview : dropPlan("slot", dropIndexAt(event.clientX));
+    const plan = dropPreview?.kind === "slot" ? dropPreview : dropPlan("slot", dropIndexAt(event.clientX), event.clientX);
     const tabs = slotTabs();
-    const before = tabs[plan.index];
+    const before = cellFirstTab(plan.index);
     const tabIndex = before ? tabPos(before) : tabs.length ? tabPos(tabs[tabs.length - 1]) + 1 : 0;
     const visual = visualLefts();
     dropPreview = null;
@@ -1361,6 +1599,10 @@
     state.nextDirection = 0;
     try { adopted = gBrowser.adoptTab(tab, { tabIndex, selectTab: !tiling }); } catch (error) { console.error(error); }
     if (!adopted) { tab.stillLeaving = false; clearDropPreview(); kickMotion(); return; }
+    // Never inside a split: before the double slot it was let go on.
+    if (before?.splitview && adopted.splitview !== before.splitview) {
+      try { gBrowser.moveTabsBefore([adopted], before.splitview); } catch (error) { console.error(error); }
+    }
     renderSlots();
     rebaseMotion(visual);
     state.slotZone = null;
@@ -1841,25 +2083,42 @@
     return nodes.length - 1;
   }
 
-  function dropPlan(kind, index) {
+  // `index` is a place in the row; over a double slot the part under the
+  // pointer is the tab a drop goes to.
+  function dropPlan(kind, index, clientX) {
     const tabs = slotTabs();
-    const tab = tabs[index] || null;
+    const units = slotUnits();
+    const tab = units[index] ? tabAtCell(units[index], clientX) : null;
     if (kind === "link") return { kind, index, tab, mode: tab ? "load" : "new", hint: tab ? "Open here" : "Open in a new slot" };
     // A slot from another window: the five-slot total stays the same.
-    if (kind === "slot") return { kind, index: Math.min(index, tabs.length), tab, mode: "insert", hint: "", agentTab: draggedSlotTab() };
+    if (kind === "slot") return { kind, index: Math.min(index, units.length), tab, mode: "insert", hint: "", agentTab: draggedSlotTab() };
     const agentTab = state.draggingAgentTab;
     if (tabs.length >= slotCapacity()) return { kind, index, tab, mode: "replace", hint: "Replace" };
-    return { kind, index: Math.min(index, tabs.length), tab, mode: "insert", hint: "", agentTab };
+    return { kind, index: Math.min(index, units.length), tab, mode: "insert", hint: "", agentTab };
+  }
+
+  function tabAtCell(unit, clientX) {
+    const pill = pills.get(unit.tabs[0]);
+    if (!unit.splitview || !pill?.stillParts) return unit.tabs[0];
+    if (clientX === undefined) return pill.stillTab || unit.tabs[0];
+    const parts = [...pill.stillPartsHost.children];
+    const part = parts.find((node) => clientX < node.getBoundingClientRect().right) || parts[parts.length - 1];
+    return part?.stillTab || unit.tabs[0];
+  }
+
+  // The first tab of the place at `index` in the row, which an insert goes before.
+  function cellFirstTab(index) {
+    return slotUnits()[index]?.tabs[0] || null;
   }
 
   function setDropPreview(plan) {
-    const same = plan && dropPreview && plan.mode === dropPreview.mode && plan.index === dropPreview.index && plan.kind === dropPreview.kind;
+    const same = plan && dropPreview && plan.mode === dropPreview.mode && plan.index === dropPreview.index && plan.kind === dropPreview.kind && plan.tab === dropPreview.tab;
     if (same) return;
     for (const node of slotRow.querySelectorAll(".drop-load, .drop-new, .drop-replace, .drop-consumed")) {
       node.classList.remove("drop-load", "drop-new", "drop-replace", "drop-consumed");
     }
     dropPreview = plan;
-    const occupied = slotTabs().map((tab) => pills.get(tab)).filter(Boolean);
+    const occupied = slotUnits().map((unit) => pills.get(unit.tabs[0])).filter(Boolean);
     if (plan) slotRow.classList.add("reordering");
     occupied.forEach((pill, index) => {
       const m = motionOf(pill);
@@ -1916,7 +2175,7 @@
     clearTimeout(state.hideTimer);
     if (!chrome.classList.contains("open")) showChrome(event.clientX / window.innerWidth);
     event.dataTransfer.dropEffect = kind === "agent" ? "move" : "link";
-    setDropPreview(dropPlan(kind, dropIndexAt(event.clientX)));
+    setDropPreview(dropPlan(kind, dropIndexAt(event.clientX), event.clientX));
   }
 
   slotRow.addEventListener("dragenter", onDragOver);
@@ -1931,7 +2190,7 @@
     if (!kind) return;
     event.preventDefault();
     event.stopPropagation();
-    const plan = dropPlan(kind, dropIndexAt(event.clientX));
+    const plan = dropPlan(kind, dropIndexAt(event.clientX), event.clientX);
     if (kind === "agent") {
       const id = Number(event.dataTransfer.getData(AGENT_TAB_TYPE));
       const tab = gBrowser.tabs.find((candidate) => candidate.linkedBrowser?.browserId === id);
@@ -2005,8 +2264,10 @@
     }
     const tabs = slotTabs();
     gBrowser.showTab(tab);
-    const before = tabs[plan.index];
-    if (before) {
+    const before = cellFirstTab(plan.index);
+    if (before?.splitview) {
+      gBrowser.moveTabsBefore([tab], before.splitview);
+    } else if (before) {
       gBrowser.moveTabTo(tab, { tabIndex: tabPos(tab) < tabPos(before) ? tabPos(before) - 1 : tabPos(before), forceUngrouped: true });
     } else if (tabs.length) {
       const last = tabs[tabs.length - 1];
@@ -2050,18 +2311,21 @@
 
   // Move a slot without dragging (Ctrl+Shift+Left/Right): the slots glide
   // to their new places on the same springs as a drag.
+  // `targetIndex` is a place in the row; a double slot moves as one.
   function moveSlot(tab, targetIndex) {
-    const tabs = slotTabs();
-    const target = tabs[Math.max(0, Math.min(tabs.length - 1, targetIndex))];
-    if (!target || target === tab || reorder?.active) return;
+    const units = slotUnits();
+    const from = units.findIndex((unit) => unit.tabs.includes(tab));
+    const to = Math.max(0, Math.min(units.length - 1, targetIndex));
+    const target = units[to];
+    if (from < 0 || !target || to === from || reorder?.active) return;
     const visual = visualLefts();
-    gBrowser.moveTabTo(tab, { tabIndex: tabPos(target), forceUngrouped: true });
+    moveUnit(units[from], target, to > from);
     renderSlots();
     slotRow.classList.add("reordering");
     rebaseMotion(visual);
     kickMotion();
     showChrome();
-    slotLive.textContent = `${slotTitle(tab)} moved to slot ${slotIndex(tab) + 1}`;
+    slotLive.textContent = `${slotTitle(tab)} moved to slot ${cellIndex(tab) + 1}`;
   }
 
   // ----------------------------------------------------------- slot editor
@@ -2092,7 +2356,7 @@
     showChrome();
     pill.classList.add("editing");
     const { field, sheet } = buildEditor(tab, pill);
-    const title = pill.querySelector(".slot-title");
+    const title = (pill.stillParts?.get(tab) || pill).querySelector(".slot-title");
     if (title) title.replaceWith(field);
     chrome.append(sheet);
     placeSheet(sheet, pill);
@@ -2126,7 +2390,7 @@
     const pill = pills.get(tab);
     if (pill) {
       pill.classList.remove("editing", "open");
-      const field = pill.querySelector(".slot-inline");
+      const field = (pill.stillParts?.get(tab) || pill).querySelector(".slot-inline");
       if (field) field.replaceWith(h("span", { class: "slot-title", text: slotTitle(tab) }));
     }
     const sheet = chrome.querySelector(".address-sheet");
@@ -2444,7 +2708,21 @@
 
   // Follow the strip's spring samples (slot units over `duration` s). The
   // samples start where the strip is now, so a retarget never jumps.
+  // The page strip counts tabs; the bar counts places, and a double slot
+  // holds two tabs in one place.
+  function cellPosition(x, cells) {
+    const at = Math.max(0, Math.min(cells.length - 1, x));
+    const from = Math.floor(at);
+    const to = Math.min(cells.length - 1, from + 1);
+    return cells[from] + (cells[to] - cells[from]) * (at - from);
+  }
+
   function soulGlide(samples, duration) {
+    const units = slotUnits();
+    if (units.length && units.length !== slotTabs().length) {
+      const cells = units.flatMap((unit, index) => unit.tabs.map(() => index));
+      samples = samples.map((x) => cellPosition(x, cells));
+    }
     const target = Math.round(samples[samples.length - 1]);
     if (!animationsAllowed() || duration <= 0) { auraMove(target); return; }
     soulStop();
@@ -2466,7 +2744,7 @@
 
   // Keep the soul on the selected slot when nothing is moving it.
   function auraSync() {
-    const index = slotTabs().indexOf(gBrowser.selectedTab);
+    const index = cellIndex(gBrowser.selectedTab);
     if (index < 0 || soul.animation) return;
     if (index !== soul.index) auraMove(index);
   }
@@ -2478,7 +2756,7 @@
   // A dragged slot keeps its light: the soul follows the selected slot's
   // place in the row as soon as the order changes.
   function auraFollowMotion() {
-    const index = slotTabs().indexOf(gBrowser.selectedTab);
+    const index = cellIndex(gBrowser.selectedTab);
     if (index >= 0 && index !== soul.index && !soul.animation) auraMove(index);
   }
 

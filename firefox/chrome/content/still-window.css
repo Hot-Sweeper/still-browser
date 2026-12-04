@@ -2799,6 +2799,70 @@
 #still-chrome .slot[data-tile="bl"] { --tile-pos: 0 100%; --tile-size: 50% 50%; }
 #still-chrome .slot[data-tile="br"] { --tile-pos: 100% 100%; --tile-size: 50% 50%; }
 
+/* --------------------------------------------------------- double slots
+   The pages of a split share one slot (still-window.js: updateGroupPill):
+   one part per page, in the order their tiles sit, parted by a hairline
+   like the seam between the tiles. The part you are in carries a soft
+   fill of its own; double-click splits them apart again. */
+#still-chrome .slot.group {
+  container-type: inline-size;
+  gap: 0;
+  padding: 0 3px;
+}
+#still-chrome .slot-parts {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+}
+#still-chrome .slot-part {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  height: calc(100% - 6px);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px 0 7px;
+  border-radius: 11px;
+  outline: none;
+  transition: background-color 150ms var(--still-ease-out);
+}
+#still-chrome .slot-part + .slot-part::before {
+  content: "";
+  position: absolute;
+  left: -.5px;
+  top: 26%;
+  bottom: 26%;
+  width: 1px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--still-text) 24%, transparent);
+  transition: opacity 150ms var(--still-ease-out);
+  pointer-events: none;
+}
+#still-chrome .slot-part:is(:hover, .current)::before,
+#still-chrome .slot-part:is(:hover, .current) + .slot-part::before { opacity: 0; }
+#still-chrome .slot-part.current { background: color-mix(in srgb, var(--still-text) calc(var(--lit, 0) * 8%), transparent); }
+#still-chrome .slot-part:hover { background: color-mix(in srgb, var(--still-text) 9%, transparent); }
+#still-chrome .slot-part:focus-visible { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--still-accent) 70%, transparent); }
+#still-chrome .slot-part.loading .slot-icon { animation: still-slot-loading 1.15s ease-in-out infinite alternate; }
+#still-chrome .slot.group .slot-close { width: 20px; height: 20px; flex-basis: 20px; opacity: 0; }
+#still-chrome .slot.group .slot-close svg { width: 18px; height: 18px; }
+#still-chrome .slot.group .slot-part.current .slot-close { opacity: calc(var(--lit, 0) * .5); }
+#still-chrome .slot.group .slot-part:is(:hover, :focus-within) .slot-close { opacity: .7; }
+#still-chrome .slot.group .slot-part .slot-close:is(:hover, :focus-visible) { opacity: 1; }
+/* Three or four pages: the one you are in keeps its title, the others
+   show their icons. */
+#still-chrome .slot.group:is([data-count="3"], [data-count="4"]) .slot-part:not(.current) { flex: 0 0 auto; padding: 0 7px; }
+#still-chrome .slot.group:is([data-count="3"], [data-count="4"]) .slot-part:not(.current) :is(.slot-title, .slot-close) { display: none; }
+#still-chrome .slot.group:is([data-count="3"], [data-count="4"]):not(.active) .slot-part { flex: 1 1 0; justify-content: center; }
+/* A narrow bar: just the icons, side by side. */
+@container (max-width: 200px) {
+  #still-chrome .slot-part { justify-content: center; padding: 0; }
+  #still-chrome .slot-part :is(.slot-title, .slot-close) { display: none; }
+}
+
 /* ---------------------------------------------------------------- seams
    The line between tiles. Grab it to resize; it only lights while held. */
 .still-seam {

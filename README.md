@@ -57,14 +57,14 @@ npm start
 - `Alt+Left` / `Alt+Right` — back / forward
 - Mouse Back / Forward buttons — back / forward
 - Middle-click a link — open it using the same slot chooser as an incoming URL
-- Drag a slot off the bar to a page's edge or corner — show it beside the current page as a tile (up to four per window); let go in the middle to open it on its own. Drag the line between tiles to resize them; double-click it for even halves. Double-click a tiled slot to split its tiles back into separate slots
+- Drag a slot off the bar to a page's edge or corner — show it beside the current page as a tile (up to four per window); let go in the middle to open it on its own. Drag the line between tiles to resize them; double-click it for even halves. Tiled slots merge into one double slot in the bar with both icons (click a half to show that page); double-click it to split the tiles back into separate slots
 - Shift+click a link — peek at it in a card over the current slot; `Esc` closes it, "Open in slot" keeps it
 - `Ctrl+R` or `F5` — reload
 - `Ctrl+Shift+R` — hard reload without cache
 - `Ctrl++` / `Ctrl+-` — zoom only the active page
 - `Ctrl+0` — reset the active page to 100%
 
-Move the pointer to the physical top edge of the window to reveal the slot rail. Double-click an occupied slot to edit its address (a tiled slot splits apart instead; Enter still edits it), or click an empty slot to search immediately.
+Move the pointer to the physical top edge of the window to reveal the slot rail. Double-click an occupied slot to edit its address (a double slot splits apart instead; Enter on one of its halves still edits it), or click an empty slot to search immediately.
 
 ## Build packages
 

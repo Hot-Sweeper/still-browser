@@ -182,8 +182,20 @@ the window controls slide in from the top edge when the pointer reaches it.
   240px. Double-click glides back to even halves over 260 ms. Sizes are
   kept per split across switches and restarts.
 - Switching into, out of or within a split fades (180 ms) instead of
-  sliding the strip. Tiled slots stay lit and carry a small map of their
-  tile on the icon.
+  sliding the strip.
+- Double slot: a split's pages share one slot in the bar, so five pages
+  with one split read as four places. One part per page (icon, title,
+  close on hover), in the order the tiles sit, parted by a hairline (24%
+  text colour, half the slot's height) that fades beside the hovered or
+  current part. The current part has a soft fill (8% text colour). Three
+  or four pages: only the current part keeps its title. Under 200px the
+  parts show icons only. A click on a part shows that page; the double
+  slot drags and moves (Ctrl+Shift+Left/Right) as one piece and never
+  tears off. Double-click (or Backspace on a part) splits it apart: the
+  slots grow out of their parts on the drop spring (surface widening from
+  the part's width over 420 ms). Joining, the parts fly in from where
+  their slots were (460 ms) and the slot gives a small pop (0.95, 1.03, 1).
+  Empty places keep counting pages ("Slot 5").
 
 ## Slots arriving from another window
 - They settle into the row from where they were let go (or rise in from
