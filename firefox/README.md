@@ -252,6 +252,10 @@ and live view as above).
   WebGL frame-rate benchmark: each config (`[{ "name", "prefs", "env" }]`)
   gets its own browser on a disposable profile and a separate runtime copy.
   Run it inside a hidden desktop (agent workspace), never on your screen.
+- `npm run firefox:check-session` checks idle unload and wake, draft and scroll
+  preservation, selection during unload, slow first loads, rapid slot switching,
+  and reopening the same disposable profile. Idle sleep flushes Firefox's session
+  state before unloading and leaves loading, restoring, and visible pages awake.
 - `npm run firefox:check-ui` drives a disposable profile through Marionette and
   writes window captures to `firefox/.local/checks/`. Pages there see a
   remote-controlled browser (robot icon in the window), so never use that

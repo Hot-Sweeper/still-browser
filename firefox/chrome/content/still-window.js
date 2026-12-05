@@ -215,7 +215,13 @@
   }
 
   function tabUrl(tab) {
-    try { return tab.linkedBrowser.currentURI.spec; } catch { return ""; }
+    try {
+      const browser = tab.linkedBrowser;
+      const url = browser.currentURI.spec;
+      // Before the first response Firefox still reports about:blank. Keep
+      // the requested site's identity instead of branding it as a start page.
+      return url === "about:blank" && browser.userTypedValue ? browser.userTypedValue : url;
+    } catch { return ""; }
   }
 
   function managerUrl() {
@@ -4325,24 +4331,43 @@
     } catch { return true; }
   }
 
+  let sleepingSlots = false;
   async function sleepSlots() {
-    if (!Services.prefs.getBoolPref(PREF_SLEEP, true)) return;
-    // Sooner on battery, unless you set your own time.
+    if (sleepingSlots || !state.restored || !Services.prefs.getBoolPref(PREF_SLEEP, true)) return;
     const minutes = Services.prefs.prefHasUserValue(PREF_SLEEP_MINUTES) ? Services.prefs.getIntPref(PREF_SLEEP_MINUTES, 30)
       : powerSaving() ? 10 : 30;
     const after = Math.max(1, minutes) * 60 * 1000;
-    const busy = agentWorkingTab();
+    const eligible = (tab) => !tab.closing && tab.isConnected && !tab.selected
+      && !(tab.splitview && tab.splitview === gBrowser.selectedTab.splitview)
+      && !tab.hasAttribute("pending") && !tab.hasAttribute("busy")
+      && !tab.hasAttribute("soundplaying") && !tab.stillDownload && tab !== agentWorkingTab()
+      && !tab._sharingState?.webRTC && !tab._sharingState?.sharing
+      && !window.SessionStore?.isTabRestoring(tab)
+      && Date.now() - seenAt.get(tab) >= after;
+    sleepingSlots = true;
     let slept = false;
-    for (const tab of slotTabs()) {
-      if (tab.selected || (tab.splitview && tab.splitview === gBrowser.selectedTab.splitview) || tab.hasAttribute("pending") || tab.hasAttribute("soundplaying") || tab.stillDownload || tab === busy) continue;
-      if (tab._sharingState?.webRTC || tab._sharingState?.sharing) continue;
-      if (!seenAt.has(tab)) { markSeen(tab); continue; }
-      if (Date.now() - seenAt.get(tab) < after) continue;
-      if (await wouldWarn(tab)) continue;
-      if (tab.closing || tab.selected) continue;
-      try { gBrowser.discardBrowser(tab, true); slept = true; } catch (error) { console.error(error); }
+    try {
+      for (const tab of slotTabs()) {
+        if (!seenAt.has(tab)) { markSeen(tab); continue; }
+        if (!eligible(tab)) continue;
+        const browser = tab.linkedBrowser;
+        const url = tabUrl(tab);
+        try {
+          if (await wouldWarn(tab)) continue;
+          // discardBrowser uses SessionStore's cached state. Flush the page
+          // first, just as Firefox's native unload command does.
+          await gBrowser.prepareDiscardBrowser(tab);
+          // Input, navigation or a switch can happen during either await.
+          if (!eligible(tab) || tab.linkedBrowser !== browser || tabUrl(tab) !== url) continue;
+          if (await wouldWarn(tab)) continue;
+          if (!eligible(tab) || tab.linkedBrowser !== browser || tabUrl(tab) !== url) continue;
+          if (gBrowser.discardBrowser(tab, true)) slept = true;
+        } catch (error) { console.error(error); }
+      }
+    } finally {
+      sleepingSlots = false;
+      if (slept) queueRender();
     }
-    if (slept) queueRender();
   }
   state.sleepTimer = setInterval(sleepSlots, 60 * 1000);
   window.addEventListener("unload", () => clearInterval(state.sleepTimer));
@@ -6297,7 +6322,7 @@
 
   // ------------------------------------------------------------- events
 
-  const tabEvents = ["TabAttrModified", "TabMove", "TabShow", "TabHide", "TabPinned", "TabUnpinned"];
+  const tabEvents = ["TabAttrModified", "TabMove", "TabShow", "TabHide", "TabPinned", "TabUnpinned", "SSTabRestoring", "SSTabRestored", "TabBrowserInserted", "TabBrowserDiscarded"];
   for (const type of tabEvents) gBrowser.tabContainer.addEventListener(type, queueRender);
   // Agent tabs shown or hidden change how many slots the other windows have.
   for (const type of ["TabShow", "TabHide"]) gBrowser.tabContainer.addEventListener(type, notifyPeers);
@@ -6457,6 +6482,7 @@
     openNewSlot,
     beginEdit,
     slotTabs,
+    sleepSlots,
     queueRender,
     slotCapacity,
     detachSlot,

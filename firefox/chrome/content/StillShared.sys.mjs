@@ -8,6 +8,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   setInterval: "resource://gre/modules/Timer.sys.mjs",
   setTimeout: "resource://gre/modules/Timer.sys.mjs",
   BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
+  SessionStore: "resource:///modules/sessionstore/SessionStore.sys.mjs",
   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
   SearchService: "moz-src:///toolkit/components/search/SearchService.sys.mjs",
   Subprocess: "resource://gre/modules/Subprocess.sys.mjs"
@@ -176,6 +177,7 @@ async function startExtension() {
   try {
     await writeLocalConfig(dir).catch((error) => console.error("Still could not write its local config", error));
     await lazy.AddonManager.installTemporaryAddon(dir);
+    await lazy.SessionStore.promiseAllWindowsRestored;
     reopenStartPages();
   } catch (error) {
     console.error("Still could not load its extension", error);
@@ -192,19 +194,29 @@ function reopenStartPages() {
   const ownHost = policy?.mozExtensionHostname;
   const principal = Services.scriptSecurityManager.getSystemPrincipal();
   for (const win of lazy.BrowserWindowTracker.orderedWindows) {
-    const startUrl = win.BROWSER_NEW_TAB_URL;
-    for (const tab of win.gBrowser.tabs) {
-      if (tab.hasAttribute("pending")) continue; // restores later, extension is ready by then
-      const browser = tab.linkedBrowser;
-      let uri = browser.currentURI;
-      try { if (browser.documentURI?.spec.startsWith("about:neterror")) uri = browser.documentURI; } catch {}
-      const spec = uri?.spec || "";
-      if (spec === "about:home" || spec === "about:newtab" || (spec === "about:blank" && !tab.hasAttribute("busy"))) {
-        if (startUrl?.startsWith("moz-extension:")) browser.fixupAndLoadURIString(startUrl, { triggeringPrincipal: principal });
-      } else if (ownHost && (spec.includes(ownHost) || spec.startsWith("about:neterror"))) {
-        browser.reload();
+    const repair = (tab) => {
+      if (tab.closing || win.closed || tab.hasAttribute("pending")) return;
+      if (lazy.SessionStore.isTabRestoring(tab)) {
+        tab.addEventListener("SSTabRestored", () => repair(tab), { once: true });
+        return;
       }
-    }
+      const browser = tab.linkedBrowser;
+      let spec = browser.currentURI?.spec || "";
+      try { if (browser.documentURI?.spec.startsWith("about:neterror")) spec = browser.documentURI.spec; } catch {}
+      const startUrl = win.BROWSER_NEW_TAB_URL;
+      if (spec === "about:home" || spec === "about:newtab" || (spec === "about:blank" && !tab.hasAttribute("busy") && !browser.userTypedValue)) {
+        if (startUrl?.startsWith("moz-extension:")) browser.fixupAndLoadURIString(startUrl, { triggeringPrincipal: principal });
+        return;
+      }
+      // Only repair our extension pages, never retry unrelated failed sites
+      // or interrupt a requested navigation that has not committed yet.
+      let failedUrl = "";
+      if (spec.startsWith("about:neterror")) {
+        try { failedUrl = new URL(spec).searchParams.get("u") || ""; } catch {}
+      }
+      if (ownHost && [spec, failedUrl].some((url) => url.startsWith(`moz-extension://${ownHost}/`))) browser.reload();
+    };
+    for (const tab of win.gBrowser.tabs) repair(tab);
   }
 }
 

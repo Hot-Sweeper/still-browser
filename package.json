@@ -33,6 +33,7 @@
     "firefox:check-tiles": "node firefox/build.js && node firefox/tools/check-tiles.js",
     "firefox:check-drag": "node firefox/build.js && node firefox/tools/check-drag.js",
     "firefox:check-error-page": "node firefox/build.js && node firefox/tools/check-error-page.js",
+    "firefox:check-session": "node firefox/build.js && node firefox/tools/check-session-reliability.js",
     "firefox:check-double-slot": "node firefox/build.js && node firefox/tools/check-double-slot.js",
     "firefox:check-ui": "node firefox/build.js && node firefox/tools/check-ui.js bar,slide,vertical,edit,panel,overflow,edge,newtab,dock && node firefox/tools/check-ui.js perf,rapid,glide",
     "build:mouse-helper": "dotnet publish native/mouse-navigation-helper/MouseNavigationHelper.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=true -p:DebugType=None -p:DebugSymbols=false -o build/mouse-helper",
