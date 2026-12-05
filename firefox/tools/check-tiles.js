@@ -108,6 +108,60 @@ async function main() {
     assert.equal(await m.run('return [...Services.wm.getEnumerator("navigator:browser")].length;'), 1, 'the other window closed with its slot');
     assert.deepEqual([now.slots.FOUR, now.slots.TWO, now.selected], ['left', 'right', 'TWO'], 'it joins the page that was showing');
     await shot('tiles-from-window');
+
+    // A third column: let go at the right edge of a two column split.
+    const zoneLabel = (zone, label) => m.run(`StillChrome.tiles.showZones(arguments[0], gBrowser.tabs.find((t) => t.label === arguments[1])); const text = document.querySelector(".zone-label").textContent; StillChrome.tiles.hideZones(); return text;`, [zone, label]);
+    assert.equal(await zoneLabel('right', 'ONE'), 'Right third', 'the preview shows a third column');
+    await m.run(`StillChrome.tiles.drop("right", ${tab('ONE')});`);
+    await wait(800);
+    now = await state();
+    assert.deepEqual([now.slots.FOUR, now.slots.TWO, now.slots.ONE, now.slots.THREE, now.selected], ['0,1,0,2', '1,1,0,2', '2,1,0,2', null, 'ONE'], 'three columns side by side; THREE left its old split');
+    const panelBoxes = (labels) => m.run(`return arguments[0].map((l) => { const r = document.getElementById(gBrowser.tabs.find((t) => t.label === l).linkedPanel).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width), Math.round(r.height)]; });`, [labels]);
+    let boxes = await panelBoxes(['FOUR', 'TWO', 'ONE']);
+    assert.ok(boxes.every(([, w, hgt]) => Math.abs(w - 1400 / 3) < 20 && hgt > 700), `three even columns (${JSON.stringify(boxes)})`);
+    assert.ok(boxes[0][0] < boxes[1][0] && boxes[1][0] < boxes[2][0], 'in order left to right');
+    const visibleSeams = () => m.run(`return [...document.querySelectorAll(".still-seam")].filter((s) => !s.hidden).map((s) => s.classList.contains("col") ? "col" : "row");`);
+    assert.deepEqual(await visibleSeams(), ['col', 'col'], 'a seam on each column line');
+    await shot('tiles-three-columns');
+
+    // The second column line moves on its own; the first column keeps its width.
+    const lines = await m.run(`return [...document.querySelectorAll(".still-seam.col")].filter((s) => !s.hidden).map((s) => { const r = s.getBoundingClientRect(); return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)]; });`);
+    await pull(lines[1], [lines[1][0] + 150, lines[1][1]]);
+    await wait(300);
+    const three = await m.run('return StillChrome.tiles.size();');
+    assert.equal(three.cols.length, 3);
+    assert.ok(Math.abs(three.cols[0] - 1 / 3) < 0.01 && three.cols[1] > 0.4 && three.cols[2] < 0.25, `the middle column widened (${three.cols})`);
+
+    // With three columns there is no room on a line; the right edge takes the column over.
+    const midLine = await m.run('const b = gBrowser.tabpanels.getBoundingClientRect(); return Math.round(b.left + b.width / 3);');
+    assert.notEqual(await m.run(`const b = gBrowser.tabpanels.getBoundingClientRect(); return StillChrome.tiles.zoneAt(arguments[0], b.top + b.height / 2, ${tab('THREE')});`, [midLine]), 'gap:1');
+    await m.run(`StillChrome.tiles.drop("br", ${tab('THREE')});`);
+    await wait(800);
+    now = await state();
+    assert.deepEqual([now.slots.FOUR, now.slots.TWO, now.slots.ONE, now.slots.THREE], ['0,1,0,2', '1,1,0,2', '2,1,0,1', '2,1,1,1'], 'a corner splits the right column');
+
+    // The middle page leaves: back to two columns, with names again.
+    await m.run(`StillChrome.tiles.drop("page", ${tab('TWO')});`);
+    await wait(800);
+    now = await state();
+    assert.deepEqual([now.slots.FOUR, now.slots.ONE, now.slots.THREE], ['left', 'tr', 'br'], 'two columns once the middle one leaves');
+
+    // On the line between two columns: a new column between them.
+    await m.run(`gBrowser.selectedTab = ${tab('ONE')};`);
+    // The strip slides to the split first; its seams come once it rests.
+    await wait(2500);
+    const line = await m.run('const s = [...document.querySelectorAll(".still-seam.col")].find((s) => !s.hidden).getBoundingClientRect(); return Math.round(s.left + s.width / 2);');
+    const gapZone = await m.run(`const b = gBrowser.tabpanels.getBoundingClientRect(); return StillChrome.tiles.zoneAt(arguments[0] + 30, b.top + b.height / 2, ${tab('TWO')});`, [line]);
+    assert.equal(gapZone, 'gap:1', 'the line between the columns is a zone');
+    assert.equal(await zoneLabel('gap:1', 'TWO'), 'Middle third');
+    await m.run(`StillChrome.tiles.drop("gap:1", ${tab('TWO')});`);
+    await wait(800);
+    now = await state();
+    assert.deepEqual([now.slots.FOUR, now.slots.TWO, now.slots.ONE, now.slots.THREE], ['0,1,0,2', '1,1,0,2', '2,1,0,1', '2,1,1,1'], 'TWO goes in between');
+    boxes = await panelBoxes(['FOUR', 'TWO', 'ONE', 'THREE']);
+    assert.ok(boxes.every(([, w, hgt]) => w > 250 && hgt > 300), `every tile is on screen (${JSON.stringify(boxes)})`);
+    assert.deepEqual(await visibleSeams(), ['col', 'col', 'row'], 'two column seams and a row seam in the right column');
+    await shot('tiles-three-columns-gap');
   } finally {
     await session.stop();
   }

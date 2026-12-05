@@ -165,22 +165,28 @@ the window controls slide in from the top edge when the pointer reaches it.
   half screens to read count; a new page starts empty.
 
 ## Tiles (split view)
-- Up to four slots share a window as tiles on a 2 by 2 grid. Tiles fill
-  the window edge to edge with square corners; a 1px black line between
-  them is the only separation. No ring marks the selected tile. Firefox's
-  splitter and page footers stay hidden.
+- Slots share a window as tiles on a grid of up to three columns and two
+  rows. Tiles fill the window edge to edge with square corners; a 1px
+  black line between them is the only separation. No ring marks the
+  selected tile. Firefox's splitter and page footers stay hidden.
 - Drag a slot off the bar and over a page: the page dims (22% black) and a
   preview (13% white with a 55% white inner ring, 14px radius) glides to the
   tile it would get, labelled at its top, below the open bar. Within 26% of
-  the left or right edge it is that half; in the top or bottom 30% of that
-  band, that quarter. The tiles already there give up what it covers and
-  grow back into free space. In the middle: "Open here" from another
-  window, "Own window" from this one, "Show on its own" for a tiled slot.
+  the left or right edge it becomes a new column on that side (with three
+  columns already, it takes the edge column over); in the top or bottom 30%
+  of that band, a quarter of the edge column. Within 56px of a line between
+  two columns (while there are fewer than three) it becomes a column
+  between them. The tiles already there give up what it covers and grow
+  back into free space; empty columns close. In the middle: "Open here"
+  from another window, "Own window" from this one, "Show on its own" for a
+  tiled slot.
 - Seams: grab the line between tiles to resize (12px hit area, col-resize
-  or row-resize cursor). It stays invisible at rest, shows 16% white on
-  hover after 120 ms and 45% white while held. Each side keeps at least
-  240px. Double-click glides back to even halves over 260 ms. Sizes are
-  kept per split across switches and restarts.
+  or row-resize cursor). Each column line moves on its own between its
+  neighbours. It stays invisible at rest, shows 16% white on hover after
+  120 ms and 45% white while held. Each side keeps at least 240px.
+  Double-click glides the two sides back to even over 260 ms. Sizes are
+  kept per split across switches and restarts; a new column gets an even
+  share and the others keep their proportions.
 - A split rides the page strip as one page: switching into or out of it
   slides like any slot, its tiles side by side (and in their proportions)
   the whole way. Moving between the pages of one split does not slide.

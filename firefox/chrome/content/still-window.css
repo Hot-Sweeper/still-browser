@@ -119,8 +119,9 @@
   backface-visibility: hidden;
 }
 
-/* Tiles: the active split's pages on a 2 by 2 grid (still-window.js
-   names each panel's tile). Firefox's splitter and page footers stay out. */
+/* Tiles: the active split's pages on a grid of up to three columns and
+   two rows (still-window.js sets each panel's tile and the tracks). Firefox's
+   splitter and page footers stay out. */
 /* While a split slides on the strip (still-strip-tiles) its pages keep
    their tiles, even after Firefox has put the split away. */
 :root[still] #tabbrowser-tabpanels:is([splitview][still-tiles], [still-strip-tiles]) {
@@ -152,15 +153,6 @@
   display: flex !important;
   position: relative !important;
 }
-:root[still] #tabbrowser-tabpanels > [still-tile="all"] { grid-area: 1 / 1 / 3 / 3; }
-:root[still] #tabbrowser-tabpanels > [still-tile="left"] { grid-area: 1 / 1 / 3 / 2; }
-:root[still] #tabbrowser-tabpanels > [still-tile="right"] { grid-area: 1 / 2 / 3 / 3; }
-:root[still] #tabbrowser-tabpanels > [still-tile="top"] { grid-area: 1 / 1 / 2 / 3; }
-:root[still] #tabbrowser-tabpanels > [still-tile="bottom"] { grid-area: 2 / 1 / 3 / 3; }
-:root[still] #tabbrowser-tabpanels > [still-tile="tl"] { grid-area: 1 / 1 / 2 / 2; }
-:root[still] #tabbrowser-tabpanels > [still-tile="tr"] { grid-area: 1 / 2 / 2 / 3; }
-:root[still] #tabbrowser-tabpanels > [still-tile="bl"] { grid-area: 2 / 1 / 3 / 2; }
-:root[still] #tabbrowser-tabpanels > [still-tile="br"] { grid-area: 2 / 2 / 3 / 3; }
 :root[still] #tabbrowser-tabpanels .split-view-splitter,
 :root[still] split-view-footer {
   display: none !important;
@@ -2799,14 +2791,6 @@
     color-mix(in srgb, var(--still-text) 28%, var(--still-pill));
   box-shadow: 0 0 0 1.5px var(--still-pill);
 }
-#still-chrome .slot[data-tile="left"] { --tile-pos: 0 0; --tile-size: 50% 100%; }
-#still-chrome .slot[data-tile="right"] { --tile-pos: 100% 0; --tile-size: 50% 100%; }
-#still-chrome .slot[data-tile="top"] { --tile-pos: 0 0; --tile-size: 100% 50%; }
-#still-chrome .slot[data-tile="bottom"] { --tile-pos: 0 100%; --tile-size: 100% 50%; }
-#still-chrome .slot[data-tile="tl"] { --tile-pos: 0 0; --tile-size: 50% 50%; }
-#still-chrome .slot[data-tile="tr"] { --tile-pos: 100% 0; --tile-size: 50% 50%; }
-#still-chrome .slot[data-tile="bl"] { --tile-pos: 0 100%; --tile-size: 50% 50%; }
-#still-chrome .slot[data-tile="br"] { --tile-pos: 100% 100%; --tile-size: 50% 50%; }
 
 /* --------------------------------------------------------- double slots
    The pages of a split share one slot (still-window.js: updateGroupPill):

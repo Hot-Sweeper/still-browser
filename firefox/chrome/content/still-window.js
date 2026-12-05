@@ -692,9 +692,21 @@
     pill.classList.toggle("muted", tab.hasAttribute("muted"));
     pill.classList.toggle("playing", tab.hasAttribute("soundplaying"));
     pill.classList.toggle("sleeping", tab.hasAttribute("pending") && !active);
-    const tile = tab.splitview && tab.splitview === gBrowser.selectedTab.splitview ? tilesOf(tab.splitview).get(tab) : null;
+    const plan = tab.splitview && tab.splitview === gBrowser.selectedTab.splitview ? tilesOf(tab.splitview) : null;
+    const tile = plan?.get(tab) || null;
     pill.classList.toggle("tiled", Boolean(tile));
-    if (tile) pill.dataset.tile = tile; else delete pill.dataset.tile;
+    if (tile) {
+      // The little map of where its page sits.
+      const { rects, cols } = layoutOf(plan);
+      const r = rects.get(tab);
+      pill.dataset.tile = tile;
+      pill.style.setProperty("--tile-pos", `${cols > r.w ? r.x / (cols - r.w) * 100 : 0}% ${r.h < 2 ? r.y * 100 : 0}%`);
+      pill.style.setProperty("--tile-size", `${r.w / cols * 100}% ${r.h * 50}%`);
+    } else {
+      delete pill.dataset.tile;
+      pill.style.removeProperty("--tile-pos");
+      pill.style.removeProperty("--tile-size");
+    }
     pill.setAttribute("aria-pressed", String(active));
     const title = slotTitle(tab);
     const label = `Slot ${index + 1}: ${title}`;
@@ -772,8 +784,8 @@
   // before bottom.
   function tileOrder(unit) {
     let plan = null;
-    try { plan = tilesOf(unit.splitview); } catch {}
-    const at = (tab) => Math.min(...(TILE_CELLS[plan?.get(tab)] || [9]));
+    try { plan = layoutOf(tilesOf(unit.splitview)).rects; } catch {}
+    const at = (tab) => { const r = plan?.get(tab); return r ? r.y * 10 + r.x : 99; };
     return [...unit.tabs].sort((a, b) => at(a) - at(b) || tabPos(a) - tabPos(b));
   }
 
@@ -1250,7 +1262,7 @@
     else if (r.torn && pull < REDOCK_PULL) setTorn(r, false);
     const since = now - (r.modeAt || 0);
     if (r.torn && !r.away) {
-      r.zone = zoneAt(event.clientX, event.clientY);
+      r.zone = zoneAt(event.clientX, event.clientY, r.tab);
       showZones(r.zone, r.tab, { own: true });
     } else {
       r.zone = null;
@@ -1524,7 +1536,7 @@
     clearTimeout(state.hideTimer);
     if (!chrome.classList.contains("open")) showChrome(event.clientX / window.innerWidth);
     placeFloat(event, tab);
-    const zone = zoneAt(event.clientX, event.clientY);
+    const zone = zoneAt(event.clientX, event.clientY, tab);
     state.slotZone = zone;
     if (zone) {
       clearDropPreview();
@@ -1657,52 +1669,136 @@
 
 
   // ------------------------------------------------------------ tiles
-  // Split view: up to four slots share the window as tiles. Firefox's own
-  // split view keeps every tiled page live and active; Still lays the tiles
-  // out on a 2 by 2 grid. A tile is a set of grid cells (0 top left, 1 top
-  // right, 2 bottom left, 3 bottom right).
+  // Split view: slots share the window as tiles. Firefox's own split view
+  // keeps every tiled page live and active; Still lays the tiles out on a
+  // grid of up to three columns and two rows. A tile is a rectangle on that
+  // grid: column x, w columns wide, row y, h rows high.
   //
   // Drag a slot off the bar and over a page: the window shows where it
-  // would go. Near the left or right edge it takes that half, near a corner
-  // that quarter; the pages already there make room. In the middle it opens
-  // as a page of its own (in its own window, when it came from this one; a
-  // tiled slot leaves its split instead).
+  // would go. Near the left or right edge it becomes a new column on that
+  // side (with three columns already, it takes the edge column over); on
+  // the line between two columns it becomes a column between them; near a
+  // corner it takes that quarter of the edge column. The pages already
+  // there make room. In the middle it opens as a page of its own (in its own
+  // window, when it came from this one; a tiled slot leaves its split
+  // instead).
+  //
+  // Up to two columns a tile keeps its name (left, tr, ...), on a grid two
+  // columns wide; with three columns it is written "x,w,y,h".
 
-  const TILE_CELLS = { all: [0, 1, 2, 3], left: [0, 2], right: [1, 3], top: [0, 1], bottom: [2, 3], tl: [0], tr: [1], bl: [2], br: [3] };
-  const TILE_NAMES = { left: "Left half", right: "Right half", tl: "Top left", tr: "Top right", bl: "Bottom left", br: "Bottom right" };
+  const MAX_COLUMNS = 3;
+  const TILE_RECTS = { all: [0, 2, 0, 2], left: [0, 1, 0, 2], right: [1, 1, 0, 2], top: [0, 2, 0, 1], bottom: [0, 2, 1, 1],
+    tl: [0, 1, 0, 1], tr: [1, 1, 0, 1], bl: [0, 1, 1, 1], br: [1, 1, 1, 1] };
   const TILE_KEY = "still-tile";
 
-  function tileOfCells(cells) {
-    const key = [...cells].sort().join();
-    return Object.keys(TILE_CELLS).find((name) => TILE_CELLS[name].join() === key) || null;
+  function rectOfTile(tile) {
+    const parts = TILE_RECTS[tile] || String(tile || "").split(",").map(Number);
+    if (parts.length !== 4 || !parts.every(Number.isInteger)) return null;
+    const [x, w, y, h] = parts;
+    if (x < 0 || w < 1 || x + w > MAX_COLUMNS || y < 0 || h < 1 || y + h > 2) return null;
+    return { x, w, y, h };
   }
 
-  // The largest tile inside a set of cells (an L shape keeps a column).
-  function tileWithin(cells) {
-    const exact = tileOfCells(cells);
-    if (exact) return exact;
-    for (const name of ["left", "right", "top", "bottom", "tl", "tr", "bl", "br"]) {
-      if (TILE_CELLS[name].every((cell) => cells.has(cell))) return name;
+  function cellsOfRect(r) {
+    const cells = [];
+    for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) cells.push(`${x}:${y}`);
+    return cells;
+  }
+
+  function usedCells(rects) {
+    return new Set([...rects.values()].flatMap(cellsOfRect));
+  }
+
+  // A plan (tab -> tile) as rectangles, and how many columns its grid has.
+  function layoutOf(plan) {
+    const cols = [...plan.values()].some((tile) => !TILE_RECTS[tile]) ? MAX_COLUMNS : 2;
+    const rects = new Map();
+    for (const [tab, tile] of plan) {
+      const rect = rectOfTile(tile);
+      if (rect) rects.set(tab, rect);
     }
-    return null;
+    return { rects, cols };
   }
 
-  // Tiles grow into cells nobody uses: a quarter takes its column first.
-  function growTiles(plan) {
-    const growth = { tl: ["left", "top"], bl: ["left", "bottom"], tr: ["right", "top"], br: ["right", "bottom"],
-      left: ["all"], right: ["all"], top: ["all"], bottom: ["all"] };
+  // Tiles grow into cells nobody uses: up or down first (a quarter takes its
+  // column), then sideways.
+  function growRects(rects, cols) {
+    const steps = [{ y: -1, h: 1 }, { h: 1 }, { x: -1, w: 1 }, { w: 1 }];
     for (let changed = true; changed;) {
       changed = false;
-      const used = new Set([...plan.values()].flatMap((tile) => TILE_CELLS[tile]));
-      for (const [tab, tile] of plan) {
-        for (const bigger of growth[tile] || []) {
-          const extra = TILE_CELLS[bigger].filter((cell) => !TILE_CELLS[tile].includes(cell));
-          if (extra.every((cell) => !used.has(cell))) { plan.set(tab, bigger); changed = true; break; }
+      const used = usedCells(rects);
+      grow: for (const step of steps) {
+        for (const [tab, r] of rects) {
+          const g = { x: r.x + (step.x || 0), w: r.w + (step.w || 0), y: r.y + (step.y || 0), h: r.h + (step.h || 0) };
+          if (g.x < 0 || g.y < 0 || g.x + g.w > cols || g.y + g.h > 2) continue;
+          const own = new Set(cellsOfRect(r));
+          if (cellsOfRect(g).some((cell) => !own.has(cell) && used.has(cell))) continue;
+          rects.set(tab, g);
+          changed = true;
+          break grow;
         }
-        if (changed) break;
+      }
+    }
+  }
+
+  // Drops column lines no tile starts or ends on; returns the columns left.
+  function compactRects(rects) {
+    const edges = [...new Set([...rects.values()].flatMap((r) => [r.x, r.x + r.w]))].sort((a, b) => a - b);
+    for (const [tab, r] of rects) {
+      const x = edges.indexOf(r.x);
+      rects.set(tab, { ...r, x, w: edges.indexOf(r.x + r.w) - x });
+    }
+    return Math.max(1, edges.length - 1);
+  }
+
+  // Rectangles back to a plan: grown into free cells, empty columns gone.
+  function planOfRects(rects) {
+    growRects(rects, Math.max(1, ...[...rects.values()].map((r) => r.x + r.w)));
+    const cols = compactRects(rects);
+    const plan = new Map();
+    for (const [tab, r] of rects) {
+      if (cols <= 2) {
+        const k = 2 / cols;
+        const key = [r.x * k, r.w * k, r.y, r.h].join();
+        plan.set(tab, Object.keys(TILE_RECTS).find((name) => TILE_RECTS[name].join() === key));
+      } else {
+        plan.set(tab, [r.x, r.w, r.y, r.h].join());
       }
     }
     return plan;
+  }
+
+  // The largest rectangle of `cells` inside `bound` (an L shape keeps a column).
+  function rectWithin(cells, bound) {
+    let best = null;
+    for (let x = bound.x; x < bound.x + bound.w; x++) for (let w = 1; x + w <= bound.x + bound.w; w++) {
+      for (let y = bound.y; y < bound.y + bound.h; y++) for (let h = 1; y + h <= bound.y + bound.h; h++) {
+        const r = { x, w, y, h };
+        if (!cellsOfRect(r).every((cell) => cells.has(cell))) continue;
+        if (!best || w * h > best.w * best.h || (w * h === best.w * best.h && h > best.h)) best = r;
+      }
+    }
+    return best;
+  }
+
+  // A new column at line `at`: tiles right of it move over, tiles across it widen.
+  function insertColumn(rects, at) {
+    for (const [tab, r] of rects) {
+      if (r.x >= at) rects.set(tab, { ...r, x: r.x + 1 });
+      else if (r.x + r.w > at) rects.set(tab, { ...r, w: r.w + 1 });
+    }
+  }
+
+  // The tiles give up `covered`; a tile with nothing left leaves the split.
+  function makeRoom(rects, covered) {
+    for (const [tab, r] of [...rects]) {
+      const own = cellsOfRect(r);
+      const rest = new Set(own.filter((cell) => !covered.has(cell)));
+      if (rest.size === own.length) continue;
+      const shape = rest.size ? rectWithin(rest, r) : null;
+      if (shape) rects.set(tab, shape);
+      else rects.delete(tab);
+    }
   }
 
   function tileOf(tab) {
@@ -1721,21 +1817,37 @@
   // The tiles a split shows; tabs without a known tile get one by order.
   function tilesOf(splitview) {
     const tabs = splitview?.tabs || [];
-    const fallback = [[], ["all"], ["left", "right"], ["left", "tr", "br"], ["tl", "tr", "bl", "br"]][Math.min(tabs.length, 4)];
-    const plan = new Map();
+    const saved = tabs.map(tileOf);
+    if (!saved.some(rectOfTile) && tabs.length <= 4) {
+      const fallback = [[], ["all"], ["left", "right"], ["left", "tr", "br"], ["tl", "tr", "bl", "br"]][tabs.length];
+      return new Map(tabs.map((tab, index) => [tab, fallback[index]]));
+    }
+    let cols = saved.some((tile) => rectOfTile(tile) && !TILE_RECTS[tile]) ? MAX_COLUMNS : 2;
+    const rects = new Map();
+    const pending = [];
     tabs.forEach((tab, index) => {
-      const tile = tileOf(tab);
-      const cells = TILE_CELLS[tile];
-      const used = new Set([...plan.values()].flatMap((t) => TILE_CELLS[t]));
-      plan.set(tab, cells && !cells.some((cell) => used.has(cell)) ? tile : fallback[index] || "br");
+      const rect = rectOfTile(saved[index]);
+      const used = usedCells(rects);
+      if (rect && rect.x + rect.w <= cols && !cellsOfRect(rect).some((cell) => used.has(cell))) rects.set(tab, rect);
+      else pending.push(tab);
     });
-    return growTiles(plan);
+    for (const tab of pending) {
+      const freeCell = () => {
+        const used = usedCells(rects);
+        for (let x = 0; x < cols; x++) for (let y = 0; y < 2; y++) if (!used.has(`${x}:${y}`)) return { x, w: 1, y, h: 1 };
+        return null;
+      };
+      let rect = freeCell();
+      if (!rect && cols < MAX_COLUMNS) { cols = MAX_COLUMNS; rect = freeCell(); }
+      if (rect) rects.set(tab, rect);
+    }
+    return planOfRects(rects);
   }
 
   // What the window shows now, as tiles, without `moving` (the dragged slot).
   function currentTiles(moving) {
     const selected = gBrowser.selectedTab;
-    let plan = selected.splitview ? tilesOf(selected.splitview) : new Map();
+    const plan = selected.splitview ? tilesOf(selected.splitview) : new Map();
     if (!plan.size) {
       let base = selected;
       if (base === moving) {
@@ -1746,21 +1858,47 @@
       if (base) plan.set(base, "all");
     }
     plan.delete(moving);
-    return growTiles(plan);
+    return planOfRects(layoutOf(plan).rects);
   }
 
-  // `tab` takes `zone`; the others give up what it covers.
+  // `tab` takes `zone`; the others make room.
   function planTiles(zone, tab, base = currentTiles(tab)) {
-    const plan = new Map();
-    const covered = new Set(TILE_CELLS[zone]);
-    base.delete(tab);
-    for (const [other, tile] of base) {
-      const rest = new Set(TILE_CELLS[tile].filter((cell) => !covered.has(cell)));
-      const shape = rest.size ? tileWithin(rest) : null;
-      if (shape) plan.set(other, shape);
+    const { rects, cols: space } = layoutOf(base);
+    rects.delete(tab);
+    growRects(rects, space);
+    const cols = rects.size ? compactRects(rects) : 0;
+    const corner = /^([tb])([lr])$/.exec(zone);
+    const gap = /^gap:(\d+)$/.exec(zone);
+    const row = corner ? (corner[1] === "t" ? 0 : 1) : 0;
+    const height = corner ? 1 : 2;
+    let rect;
+    if (gap && cols < MAX_COLUMNS && +gap[1] > 0 && +gap[1] < cols) {
+      // On the line between two columns: a column of its own between them.
+      insertColumn(rects, +gap[1]);
+      rect = { x: +gap[1], w: 1, y: 0, h: 2 };
+    } else if (corner ? cols < 2 : cols < MAX_COLUMNS) {
+      // At an edge: a new column on that side.
+      const at = zone === "left" || corner?.[2] === "l" ? 0 : cols;
+      insertColumn(rects, at);
+      rect = { x: at, w: 1, y: row, h: height };
+    } else {
+      // The grid is full: it takes over the edge column (or its quarter).
+      const x = zone === "left" || corner?.[2] === "l" ? 0 : cols - 1;
+      rect = { x, w: 1, y: row, h: height };
+      makeRoom(rects, new Set(cellsOfRect(rect)));
     }
-    plan.set(tab, zone);
-    return growTiles(plan);
+    rects.set(tab, rect);
+    return planOfRects(rects);
+  }
+
+  function tileLabel(r, cols) {
+    const side = r.x === 0 ? "Left" : r.x + r.w === cols ? "Right" : "Middle";
+    const width = cols === 2 ? "half" : r.w === 2 ? "two thirds" : "third";
+    if (r.w === cols && r.h === 2) return "Whole window";
+    if (r.h === 2) return `${side} ${width}`;
+    const vertical = r.y === 0 ? "Top" : "Bottom";
+    if (r.w === cols) return `${vertical} half`;
+    return `${vertical} ${side.toLowerCase()}${cols === 3 && r.w === 2 ? " two thirds" : ""}`;
   }
 
   function slotOrder(tabs) {
@@ -1772,11 +1910,13 @@
   function applyTiles(plan, focus) {
     const tabs = slotOrder([...plan.keys()].filter((tab) => !tab.closing && gBrowser.tabs.includes(tab)));
     const before = tabs[0];
+    const shown = tileSize.plan ? { layout: layoutOf(tileSize.plan), size: readTileSize() } : null;
     for (const splitview of new Set(gBrowser.tabs.map((tab) => tab.splitview).filter(Boolean))) {
       if (splitview.tabs.some((tab) => plan.has(tab))) splitview.unsplitTabs();
     }
     for (const tab of gBrowser.tabs) if (!plan.has(tab) && tab.stillTile) setTileOf(tab, null);
     for (const tab of tabs) setTileOf(tab, tabs.length > 1 ? plan.get(tab) : null);
+    if (tabs.length > 1) carryTileSize(shown, new Map(tabs.map((tab) => [tab, plan.get(tab)])));
     state.nextDirection = 0;
     if (tabs.length > 1) {
       try { gBrowser.addTabSplitView(tabs, { insertBefore: before }); } catch (error) { console.error(error); }
@@ -1823,19 +1963,30 @@
     queueRender();
   }
 
+  // Puts a panel on its tile of the grid, or takes it off.
+  function setPanelTile(panel, tile, rect) {
+    if (tile && rect) {
+      panel.setAttribute("still-tile", tile);
+      panel.style.gridArea = `${rect.y + 1} / ${rect.x + 1} / ${rect.y + rect.h + 1} / ${rect.x + rect.w + 1}`;
+    } else {
+      panel.removeAttribute("still-tile");
+      panel.style.removeProperty("grid-area");
+    }
+  }
+
   // Lays the active split's panels out on the grid.
   function syncTiles({ animate = false } = {}) {
     const splitview = gBrowser.selectedTab.splitview;
     const plan = splitview ? tilesOf(splitview) : new Map();
+    const layout = layoutOf(plan);
     const panels = gBrowser.tabpanels;
     for (const panel of panels.children) {
       const tab = tabOfPanel(panel);
-      const tile = tab && plan.get(tab);
-      if (tile) panel.setAttribute("still-tile", tile);
-      else panel.removeAttribute("still-tile");
+      setPanelTile(panel, tab && plan.get(tab), tab && layout.rects.get(tab));
     }
     panels.toggleAttribute("still-tiles", plan.size > 1);
     tileSize.plan = plan.size > 1 ? plan : null;
+    tileSize.layout = plan.size > 1 ? layout : null;
     tileSize.tabs = plan.size > 1 ? [...plan.keys()] : [];
     applyTileSize();
     applyStripTiles();
@@ -1850,28 +2001,96 @@
   // ---- seams: drag the line between tiles to resize them
 
   const TILE_SIZE_KEY = "still-tile-size";
-  const tileSize = { plan: null, tabs: [], drag: null };
-  const seamCol = h("div", { class: "still-seam col", "aria-hidden": "true", hidden: true }, h("span"));
-  const seamRow = h("div", { class: "still-seam row", "aria-hidden": "true", hidden: true }, h("span"));
-  layer.insertBefore(seamCol, chrome);
-  layer.insertBefore(seamRow, chrome);
+  const tileSize = { plan: null, layout: null, tabs: [], drag: null };
+  const seams = [];
 
-  // The split's proportions: the left column's and the top row's share.
-  function readTileSize() {
-    for (const tab of tileSize.tabs) {
-      let saved = tab.stillTileSize;
-      if (!saved) { try { saved = window.SessionStore?.getCustomTabValue(tab, TILE_SIZE_KEY); } catch {} }
-      const [col, row] = String(saved || "").split(",").map(Number);
-      if (col > 0 && col < 1 && row > 0 && row < 1) return { col, row };
+  // The split's proportions: each column's share of the width, and the top
+  // row's share of the height. Two columns are saved as "left,row", more as
+  // "a,b,c;row".
+  function parseTileSize(saved) {
+    const text = String(saved || "");
+    let cols;
+    let row;
+    if (text.includes(";")) {
+      const [colText, rowText] = text.split(";");
+      cols = colText.split(",").map(Number);
+      row = Number(rowText);
+    } else {
+      const [col, rowValue] = text.split(",").map(Number);
+      cols = [col, 1 - col];
+      row = rowValue;
     }
-    return { col: .5, row: .5 };
+    if (!(row > 0 && row < 1) || !cols.every((share) => share > 0 && share < 1)) return null;
+    const sum = cols.reduce((a, b) => a + b, 0);
+    return { cols: cols.map((share) => share / sum), row };
   }
 
-  function saveTileSize(size) {
-    const value = `${size.col.toFixed(4)},${size.row.toFixed(4)}`;
-    for (const tab of tileSize.tabs) {
+  function readTileSize(tabs = tileSize.tabs, count = tileSize.layout?.cols || 2) {
+    for (const tab of tabs) {
+      let saved = tab.stillTileSize;
+      if (!saved) { try { saved = window.SessionStore?.getCustomTabValue(tab, TILE_SIZE_KEY); } catch {} }
+      const size = parseTileSize(saved);
+      if (size && size.cols.length === count) return size;
+    }
+    return { cols: Array(count).fill(1 / count), row: .5 };
+  }
+
+  function saveTileSize(size, tabs = tileSize.tabs) {
+    const value = size.cols.length === 2
+      ? `${size.cols[0].toFixed(4)},${size.row.toFixed(4)}`
+      : `${size.cols.map((share) => share.toFixed(4)).join(",")};${size.row.toFixed(4)}`;
+    for (const tab of tabs) {
       tab.stillTileSize = value;
       try { window.SessionStore?.setCustomTabValue(tab, TILE_SIZE_KEY, value); } catch {}
+    }
+  }
+
+  // No column narrower than a usable page, as far as the window allows.
+  function fitShares(shares) {
+    const width = gBrowser.tabpanels.getBoundingClientRect().width || window.innerWidth;
+    const min = Math.min(1 / shares.length, 240 / width);
+    let fitted = shares.map((share) => share / shares.reduce((a, b) => a + b, 0));
+    for (let round = 0; round < shares.length; round++) {
+      const small = fitted.map((share) => share <= min);
+      const free = 1 - small.filter(Boolean).length * min;
+      const rest = fitted.reduce((sum, share, index) => sum + (small[index] ? 0 : share), 0);
+      fitted = fitted.map((share, index) => small[index] ? min : share / rest * free);
+      if (fitted.every((share) => share >= min - 1e-6)) break;
+    }
+    return fitted;
+  }
+
+  // A new layout keeps the widths of pages that keep a column of their own;
+  // a new column gets an even share.
+  function carryTileSize(shown, plan) {
+    const { rects, cols } = layoutOf(plan);
+    const kept = new Map();
+    if (shown) {
+      for (const [tab, r] of shown.layout.rects) if (r.w === 1) kept.set(tab, shown.size.cols[r.x]);
+    }
+    const shares = [];
+    for (let x = 0; x < cols; x++) {
+      const keeper = [...rects].find(([tab, r]) => r.x === x && r.w === 1 && kept.has(tab));
+      shares.push(keeper ? kept.get(keeper[0]) : null);
+    }
+    // The kept columns share what the new ones leave, in their old proportions.
+    const fresh = shares.filter((share) => share === null).length;
+    const keptSum = shares.reduce((sum, share) => sum + (share ?? 0), 0);
+    const room = fresh === cols ? 0 : 1 - fresh / cols;
+    const fitted = shares.map((share) => share === null ? 1 / cols : share / keptSum * room);
+    saveTileSize({ cols: fitShares(fitted), row: shown?.size.row ?? .5 }, [...plan.keys()]);
+  }
+
+  function setGridTemplate(size) {
+    const panels = gBrowser.tabpanels;
+    panels.style.gridTemplateColumns = size.cols.map((share) => `minmax(0, ${share}fr)`).join(" ");
+    panels.style.gridTemplateRows = `minmax(0, ${size.row}fr) minmax(0, ${1 - size.row}fr)`;
+  }
+
+  function hideSeams() {
+    for (const seam of seams) {
+      seam.hidden = true;
+      seam.classList.remove("col", "row");
     }
   }
 
@@ -1880,64 +2099,110 @@
     if (!size) {
       panels.style.removeProperty("grid-template-columns");
       panels.style.removeProperty("grid-template-rows");
-      seamCol.hidden = seamRow.hidden = true;
+      hideSeams();
       return;
     }
-    panels.style.gridTemplateColumns = `minmax(0, ${size.col}fr) minmax(0, ${1 - size.col}fr)`;
-    panels.style.gridTemplateRows = `minmax(0, ${size.row}fr) minmax(0, ${1 - size.row}fr)`;
+    setGridTemplate(size);
     placeSeams(size);
   }
 
-  // A seam exists where tiles meet: between the columns, and across the
-  // columns that hold two tiles above each other.
-  function placeSeams(size) {
-    const tiles = [...tileSize.plan.values()];
-    const box = gBrowser.tabpanels.getBoundingClientRect();
-    const has = (cell) => tiles.some((tile) => TILE_CELLS[tile].includes(cell) && TILE_CELLS[tile].length < 4);
-    const columnSplit = tiles.some((tile) => ["left", "right", "tl", "tr", "bl", "br"].includes(tile));
-    const rowSplitIn = [0, 1].filter((column) => tiles.some((tile) => {
-      const cells = TILE_CELLS[tile];
-      return cells.length <= 2 && cells.includes(column) && !cells.includes(column + 2);
-    }));
-    seamCol.hidden = !columnSplit || !has(0) && !has(1);
-    if (!seamCol.hidden) {
-      // A full-width tile on top (or below) leaves the columns only the other row.
-      const from = tiles.includes("top") ? size.row : 0;
-      const to = tiles.includes("bottom") ? size.row : 1;
-      seamCol.style.left = `${box.left + box.width * size.col}px`;
-      seamCol.style.top = `${box.top + box.height * from}px`;
-      seamCol.style.height = `${box.height * (to - from)}px`;
+  function seamElement(index) {
+    if (!seams[index]) {
+      const seam = h("div", { class: "still-seam", "aria-hidden": "true", hidden: true }, h("span"));
+      seam.addEventListener("pointerdown", (event) => startSeamDrag(event, seam));
+      seam.addEventListener("pointermove", moveSeamDrag);
+      seam.addEventListener("pointerup", endSeamDrag);
+      seam.addEventListener("lostpointercapture", endSeamDrag);
+      // Double-click: the two sides back to even, gliding there.
+      seam.addEventListener("dblclick", () => evenSeam(seam.stillSeam));
+      layer.insertBefore(seam, chrome);
+      seams[index] = seam;
     }
-    seamRow.hidden = !rowSplitIn.length;
-    if (!seamRow.hidden) {
-      const from = rowSplitIn.includes(0) ? 0 : size.col;
-      const to = rowSplitIn.includes(1) ? 1 : size.col;
-      seamRow.style.top = `${box.top + box.height * size.row}px`;
-      seamRow.style.left = `${box.left + box.width * from}px`;
-      seamRow.style.width = `${box.width * (to - from)}px`;
+    return seams[index];
+  }
+
+  function edgesOf(cols) {
+    const edges = [0];
+    for (const share of cols) edges.push(edges[edges.length - 1] + share);
+    return edges;
+  }
+
+  // A seam runs wherever tiles meet: down each column line through the rows
+  // no tile crosses it in, and across the columns that hold two tiles above
+  // each other.
+  function placeSeams(size) {
+    const { rects, cols } = tileSize.layout;
+    const all = [...rects.values()];
+    const box = gBrowser.tabpanels.getBoundingClientRect();
+    const edges = edgesOf(size.cols);
+    const lines = [];
+    for (let b = 1; b < cols; b++) {
+      const rows = [0, 1].filter((y) => all.some((r) => r.y <= y && y < r.y + r.h && (r.x + r.w === b || r.x === b))
+        && !all.some((r) => r.y <= y && y < r.y + r.h && r.x < b && b < r.x + r.w));
+      if (!rows.length) continue;
+      const from = rows[0] === 0 ? 0 : size.row;
+      const to = rows[rows.length - 1] === 1 ? 1 : size.row;
+      lines.push({ axis: "col", index: b, left: box.left + box.width * edges[b], top: box.top + box.height * from, height: box.height * (to - from) });
+    }
+    let start = -1;
+    for (let x = 0; x <= cols; x++) {
+      const split = x < cols && all.some((r) => r.x <= x && x < r.x + r.w)
+        && !all.some((r) => r.x <= x && x < r.x + r.w && r.h === 2);
+      if (split && start < 0) start = x;
+      if (!split && start >= 0) {
+        lines.push({ axis: "row", left: box.left + box.width * edges[start], top: box.top + box.height * size.row, width: box.width * (edges[x] - edges[start]) });
+        start = -1;
+      }
+    }
+    lines.forEach((line, index) => {
+      const seam = seamElement(index);
+      seam.stillSeam = line;
+      seam.classList.toggle("col", line.axis === "col");
+      seam.classList.toggle("row", line.axis === "row");
+      seam.style.left = `${line.left}px`;
+      seam.style.top = `${line.top}px`;
+      if (line.axis === "col") { seam.style.height = `${line.height}px`; seam.style.removeProperty("width"); }
+      else { seam.style.width = `${line.width}px`; seam.style.removeProperty("height"); }
+      seam.hidden = false;
+    });
+    for (const seam of seams.slice(lines.length)) {
+      seam.hidden = true;
+      seam.classList.remove("col", "row");
     }
   }
 
-  function startSeamDrag(event, axis) {
-    if (event.button !== 0 || !tileSize.plan) return;
+  function startSeamDrag(event, seam) {
+    if (event.button !== 0 || !tileSize.plan || !seam.stillSeam) return;
     event.preventDefault();
-    try { event.target.closest(".still-seam").setPointerCapture(event.pointerId); } catch {}
-    tileSize.drag = { axis, size: readTileSize(), frame: 0 };
+    try { seam.setPointerCapture(event.pointerId); } catch {}
+    tileSize.drag = { axis: seam.stillSeam.axis, index: seam.stillSeam.index, size: readTileSize(), frame: 0, seam };
     // The window follows the pointer too, in case capture is not given.
     window.addEventListener("pointermove", moveSeamDrag, true);
     window.addEventListener("pointerup", endSeamDrag, true);
     document.documentElement.toggleAttribute("still-seam-drag", true);
-    (axis === "col" ? seamCol : seamRow).classList.add("dragging");
+    seam.classList.add("dragging");
   }
 
   function moveSeamDrag(event) {
     const drag = tileSize.drag;
     if (!drag) return;
     const box = gBrowser.tabpanels.getBoundingClientRect();
-    const share = drag.axis === "col" ? (event.clientX - box.left) / box.width : (event.clientY - box.top) / box.height;
-    // Neither side gets smaller than a usable page.
-    const min = Math.min(.4, 240 / (drag.axis === "col" ? box.width : box.height));
-    drag.size = { ...drag.size, [drag.axis]: clamp(share, min, 1 - min) };
+    if (drag.axis === "col") {
+      // The line moves between its neighbours; the columns beyond stay put.
+      const edges = edgesOf(drag.size.cols);
+      const b = drag.index;
+      const span = edges[b + 1] - edges[b - 1];
+      const min = Math.min(span * .4, 240 / box.width);
+      const at = clamp((event.clientX - box.left) / box.width, edges[b - 1] + min, edges[b + 1] - min);
+      const cols = [...drag.size.cols];
+      cols[b - 1] = at - edges[b - 1];
+      cols[b] = edges[b + 1] - at;
+      drag.size = { ...drag.size, cols };
+    } else {
+      // Neither row gets smaller than a usable page.
+      const min = Math.min(.4, 240 / box.height);
+      drag.size = { ...drag.size, row: clamp((event.clientY - box.top) / box.height, min, 1 - min) };
+    }
     if (drag.frame) return;
     drag.frame = window.requestAnimationFrame(() => { drag.frame = 0; applyTileSize(drag.size); });
   }
@@ -1952,31 +2217,29 @@
     applyTileSize(drag.size);
     saveTileSize(drag.size);
     document.documentElement.removeAttribute("still-seam-drag");
-    seamCol.classList.remove("dragging");
-    seamRow.classList.remove("dragging");
+    drag.seam.classList.remove("dragging");
   }
 
-  for (const [seam, axis] of [[seamCol, "col"], [seamRow, "row"]]) {
-    seam.addEventListener("pointerdown", (event) => startSeamDrag(event, axis));
-    seam.addEventListener("pointermove", moveSeamDrag);
-    seam.addEventListener("pointerup", endSeamDrag);
-    seam.addEventListener("lostpointercapture", endSeamDrag);
-    // Double-click: back to even halves, gliding there.
-    seam.addEventListener("dblclick", () => {
-      if (!tileSize.plan) return;
-      const from = readTileSize();
-      const to = { ...from, [axis]: .5 };
-      saveTileSize(to);
-      if (!animationsAllowed()) { applyTileSize(to); return; }
-      const start = performance.now();
-      const step = (now) => {
-        const t = Math.min(1, (now - start) / 260);
-        const e = 1 - Math.pow(1 - t, 3);
-        applyTileSize({ col: from.col + (to.col - from.col) * e, row: from.row + (to.row - from.row) * e });
-        if (t < 1) window.requestAnimationFrame(step);
-      };
-      window.requestAnimationFrame(step);
-    });
+  function evenSeam(line) {
+    if (!tileSize.plan || !line) return;
+    const from = readTileSize();
+    const to = { cols: [...from.cols], row: from.row };
+    if (line.axis === "col") {
+      const half = (from.cols[line.index - 1] + from.cols[line.index]) / 2;
+      to.cols[line.index - 1] = to.cols[line.index] = half;
+    } else {
+      to.row = .5;
+    }
+    saveTileSize(to);
+    if (!animationsAllowed()) { applyTileSize(to); return; }
+    const start = performance.now();
+    const step = (now) => {
+      const t = Math.min(1, (now - start) / 260);
+      const e = 1 - Math.pow(1 - t, 3);
+      applyTileSize({ cols: from.cols.map((share, index) => share + (to.cols[index] - share) * e), row: from.row + (to.row - from.row) * e });
+      if (t < 1) window.requestAnimationFrame(step);
+    };
+    window.requestAnimationFrame(step);
   }
   window.addEventListener("resize", () => { if (tileSize.plan && !tileSize.drag) applyTileSize(); });
 
@@ -1992,17 +2255,35 @@
   const zones = h("div", { id: "still-zones", "aria-hidden": "true", hidden: true }, zonePreview);
   layer.insertBefore(zones, chrome);
 
-  // Which zone the pointer is in, or null over the bar.
-  function zoneAt(clientX, clientY) {
+  // Which zone the pointer is in, or null over the bar. `tab` is the slot
+  // being dragged.
+  function zoneAt(clientX, clientY, tab = null) {
     const box = gBrowser.tabpanels.getBoundingClientRect();
     if (clientY < box.top + 64 || !box.width) return null;
     const x = (clientX - box.left) / box.width;
     const y = (clientY - box.top) / box.height;
+    if (y > .15 && y < .85) {
+      const gap = gapAt(clientX - box.left, box.width, tab);
+      if (gap) return gap;
+    }
     if (x > .26 && x < .74) return "page";
     const side = x <= .26 ? "l" : "r";
     if (y < .3) return `t${side}`;
     if (y > .7) return `b${side}`;
     return side === "l" ? "left" : "right";
+  }
+
+  // On a line between two columns, while there is room for another column:
+  // "gap:<line>".
+  function gapAt(px, width, tab) {
+    const { rects } = layoutOf(currentTiles(tab));
+    const cols = rects.size ? compactRects(rects) : 0;
+    if (cols < 2 || cols >= MAX_COLUMNS) return null;
+    // Where the lines are: the window's own, while the dragged slot is not one of its tiles.
+    const shown = tileSize.plan && !tileSize.plan.has(tab) ? readTileSize() : null;
+    const edges = shown?.cols.length === cols ? edgesOf(shown.cols) : edgesOf(Array(cols).fill(1 / cols));
+    for (let b = 1; b < cols; b++) if (Math.abs(px - edges[b] * width) < 56) return `gap:${b}`;
+    return null;
   }
 
   function showZones(zone, tab, { own = false } = {}) {
@@ -2015,13 +2296,11 @@
       label = own ? (tab?.splitview ? "Show on its own" : "Own window") : "Open here";
     } else {
       // Preview the tile it will get once the others have made room.
-      const tile = planTiles(zone, tab).get(tab) || zone;
-      const cells = TILE_CELLS[tile];
-      const cols = new Set(cells.map((cell) => cell % 2));
-      const rows = new Set(cells.map((cell) => Math.floor(cell / 2)));
-      rect = { left: Math.min(...cols) * box.width / 2, top: Math.min(...rows) * box.height / 2,
-        width: cols.size * box.width / 2, height: rows.size * box.height / 2 };
-      label = TILE_NAMES[tile] || (tile === "all" ? "Whole window" : tile === "top" ? "Top half" : "Bottom half");
+      const { rects, cols } = layoutOf(planTiles(zone, tab));
+      const tile = rects.get(tab) || { x: 0, w: cols, y: 0, h: 2 };
+      rect = { left: tile.x * box.width / cols, top: tile.y * box.height / 2,
+        width: tile.w * box.width / cols, height: tile.h * box.height / 2 };
+      label = tileLabel(tile, cols);
     }
     const gap = 10;
     const first = zones.hidden;
@@ -2891,19 +3170,16 @@
     const panels = gBrowser.tabpanels;
     panels.toggleAttribute("still-strip-tiles", splits.length > 0);
     if (!splits.length) return;
-    seamCol.hidden = seamRow.hidden = true;
+    hideSeams();
     const selectedSplit = gBrowser.selectedTab.splitview;
     for (const splitview of splits) {
       const plan = tilesOf(splitview);
-      for (const [tab, tile] of plan) panelOf(tab)?.setAttribute("still-tile", tile);
-      if (splitview !== selectedSplit && !tileSize.plan) {
-        const before = tileSize.tabs;
-        tileSize.tabs = [...plan.keys()];
-        const size = readTileSize();
-        tileSize.tabs = before;
-        panels.style.gridTemplateColumns = `minmax(0, ${size.col}fr) minmax(0, ${1 - size.col}fr)`;
-        panels.style.gridTemplateRows = `minmax(0, ${size.row}fr) minmax(0, ${1 - size.row}fr)`;
+      const { rects, cols } = layoutOf(plan);
+      for (const [tab, tile] of plan) {
+        const panel = panelOf(tab);
+        if (panel) setPanelTile(panel, tile, rects.get(tab));
       }
+      if (splitview !== selectedSplit && !tileSize.plan) setGridTemplate(readTileSize([...plan.keys()], cols));
     }
   }
 
@@ -6196,7 +6472,7 @@
     slotIndex,
     showSettings,
     landSlot,
-    tiles: { drop: splitDrop, sync: syncTiles, zoneAt, showZones, hideZones, plan: planTiles, size: () => tileSize.plan ? readTileSize() : null },
+    tiles: { drop: splitDrop, sync: syncTiles, zoneAt, showZones, hideZones, plan: planTiles, size: () => { if (!tileSize.plan) return null; const size = readTileSize(); return { ...size, col: size.cols[0] }; } },
     peek: { open: openPeek, close: closePeek, promote: promotePeek },
     agent: { update: updateAgent, openTab: openAgentTab, showTab: showAgentTab, tabs: agentTabs, onScreen: agentOnScreen, ownerLeft: agentOwnerLeft }
   };
