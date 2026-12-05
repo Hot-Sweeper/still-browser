@@ -2715,7 +2715,7 @@
       `SELECT url, title, visit_count, typed FROM moz_places
        WHERE hidden = 0 AND visit_count > 0
          AND (url LIKE :pattern ESCAPE '\\' OR title LIKE :pattern ESCAPE '\\')
-       ORDER BY frecency DESC LIMIT 80`, { pattern });
+       ORDER BY frecency DESC LIMIT 240`, { pattern });
     return rows.map((row) => ({
       url: row.getResultByName("url"),
       title: row.getResultByName("title") || "",
@@ -2732,6 +2732,9 @@
   }
 
   // Ranking carried over from the Electron build so muscle memory still works.
+  // How many history hits the address list offers (it scrolls past ~8).
+  const ADDRESS_SUGGESTIONS = 40;
+
   function rankMatches(history, value, limit = 5) {
     const query = value.trim().toLocaleLowerCase();
     if (!query || /^[a-z]+:\/\//i.test(query)) return [];
@@ -2795,14 +2798,25 @@
     const showList = (visible) => {
       sheet.hidden = !visible;
       pill.classList.toggle("open", visible);
-      if (visible) placeSheet(sheet, pill);
+      if (!visible) return;
+      placeSheet(sheet, pill);
+      // The box stays as tall as the first five hits and the search row;
+      // the rest of your history scrolls up inside it.
+      const anchor = list.querySelector(".address-row:not(.page)");
+      const fit = anchor ? anchor.offsetTop + anchor.offsetHeight + 6 : Infinity;
+      const room = Math.floor(window.innerHeight - sheet.getBoundingClientRect().top - 24);
+      list.style.maxHeight = Number.isFinite(fit) ? `${Math.max(120, Math.min(fit, room))}px` : "";
     };
 
     const rows = () => [...list.querySelectorAll(".address-row")];
-    const paintSelection = () => rows().forEach((node, index) => {
-      node.classList.toggle("selected", index === selected);
-      node.setAttribute("aria-selected", String(index === selected));
-    });
+    const paintSelection = () => {
+      rows().forEach((node, index) => {
+        node.classList.toggle("selected", index === selected);
+        node.setAttribute("aria-selected", String(index === selected));
+      });
+      if (selected === 0) list.scrollTop = 0;
+      else rows()[selected]?.scrollIntoView({ block: "nearest" });
+    };
 
     const commit = (chosenUrl = "") => {
       const value = input.value;
@@ -2828,7 +2842,7 @@
         return;
       }
       let ranked = [];
-      try { ranked = rankMatches(await historyCandidates(query), query); } catch {}
+      try { ranked = rankMatches(await historyCandidates(query), query, ADDRESS_SUGGESTIONS); } catch {}
       if (token !== state.suggestionToken || state.editingTab !== tab) return;
       const lower = query.toLocaleLowerCase();
       const learn = (lower === "learn" || lower === "still learn") && managerUrl();
@@ -2838,11 +2852,15 @@
         : direct
           ? { kind: "action", url: normalizeInput(query), title: `Go to ${query}`, label: normalizeInput(query) }
           : { kind: "search", url: normalizeInput(query), title: query, label: "Search" };
-      suggestions = [...ranked.map((item) => ({ kind: "page", ...item })), searchItem];
+      // The first five hits and the search row stay where they always were;
+      // more of your history follows below, scrolled to.
+      const pages = ranked.map((item) => ({ kind: "page", ...item }));
+      const searchAt = Math.min(5, pages.length);
+      suggestions = [...pages.slice(0, searchAt), searchItem, ...pages.slice(searchAt)];
       suggestionsFor = query;
       // A strong history hit (typed the start of a site you use) goes first.
-      selected = ranked[0]?.score >= 900 ? 0 : suggestions.length - 1;
-      list.replaceChildren(...suggestions.map((item, index) => {
+      selected = ranked[0]?.score >= 900 ? 0 : searchAt;
+      const nodes = suggestions.map((item, index) => {
         const glyph = item.kind === "page" ? siteIcon(item.url)
           : h("span", { class: "address-icon glyph", "aria-hidden": "true" },
             icon(item.kind === "search" ? [["circle", { cx: "10.8", cy: "10.8", r: "6.6" }], "m15.8 15.8 4 4"] : ["M5 12h13m-5-5 5 5-5 5"]));
@@ -2852,7 +2870,10 @@
         row.addEventListener("mouseenter", () => { selected = index; paintSelection(); });
         row.addEventListener("click", () => commit(item.url));
         return row;
-      }));
+      });
+      if (nodes.length > searchAt + 1) nodes.splice(searchAt + 1, 0, h("div", { class: "address-more", role: "presentation", text: "More from history" }));
+      list.replaceChildren(...nodes);
+      list.scrollTop = 0;
       showList(true);
       paintSelection();
     };
@@ -2874,6 +2895,11 @@
       } else if (event.key === "ArrowUp" && suggestions.length) {
         event.preventDefault();
         selected = (selected - 1 + suggestions.length) % suggestions.length;
+        paintSelection();
+      } else if ((event.key === "PageDown" || event.key === "PageUp") && suggestions.length) {
+        event.preventDefault();
+        const step = event.key === "PageDown" ? 7 : -7;
+        selected = Math.max(0, Math.min(suggestions.length - 1, Math.max(0, selected) + step));
         paintSelection();
       } else if (event.key === "Escape") {
         event.preventDefault();
