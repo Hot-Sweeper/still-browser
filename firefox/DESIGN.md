@@ -194,9 +194,10 @@ the window controls slide in from the top edge when the pointer reaches it.
   with one split read as four places. One part per page (icon, title,
   close on hover), in the order the tiles sit, parted by a hairline (24%
   text colour, half the slot's height) that fades beside the hovered or
-  current part. The current part has a soft fill (8% text colour). Three
-  or four pages: only the current part keeps its title. Under 200px the
-  parts show icons only. A click on a part shows that page; the double
+  current part. The current part has a soft fill (8% text colour). All
+  parts are the same width, 4px apart, and each icon keeps the 10px from
+  the slot's edge a single slot has. A part under 88px shows its icon
+  only, centred. A click on a part shows that page; the double
   slot drags and moves (Ctrl+Shift+Left/Right) as one piece and never
   tears off. Double-click (or Backspace on a part) splits it apart: the
   slots grow out of their parts on the drop spring (surface widening from

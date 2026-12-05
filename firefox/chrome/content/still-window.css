@@ -2794,11 +2794,12 @@
 
 /* --------------------------------------------------------- double slots
    The pages of a split share one slot (still-window.js: updateGroupPill):
-   one part per page, in the order their tiles sit, parted by a hairline
-   like the seam between the tiles. The part you are in carries a soft
-   fill of its own; double-click splits them apart again. */
+   one part per page, all the same width, in the order their tiles sit,
+   parted by a hairline like the seam between the tiles. Each part keeps
+   the same 10px from the slot's edge to its icon as a single slot. The
+   part you are in carries a soft fill of its own; double-click splits
+   them apart again. */
 #still-chrome .slot.group {
-  container-type: inline-size;
   gap: 0;
   padding: 0 3px;
 }
@@ -2808,8 +2809,10 @@
   height: 100%;
   display: flex;
   align-items: center;
+  gap: 4px;
 }
 #still-chrome .slot-part {
+  container: slot-part / inline-size;
   position: relative;
   flex: 1 1 0;
   min-width: 0;
@@ -2817,7 +2820,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 4px 0 7px;
+  padding: 0 5px 0 7px;
   border-radius: 11px;
   outline: none;
   transition: background-color 150ms var(--still-ease-out);
@@ -2825,7 +2828,7 @@
 #still-chrome .slot-part + .slot-part::before {
   content: "";
   position: absolute;
-  left: -.5px;
+  left: -2.5px;
   top: 26%;
   bottom: 26%;
   width: 1px;
@@ -2845,15 +2848,10 @@
 #still-chrome .slot.group .slot-part.current .slot-close { opacity: calc(var(--lit, 0) * .5); }
 #still-chrome .slot.group .slot-part:is(:hover, :focus-within) .slot-close { opacity: .7; }
 #still-chrome .slot.group .slot-part .slot-close:is(:hover, :focus-visible) { opacity: 1; }
-/* Three or four pages: the one you are in keeps its title, the others
-   show their icons. */
-#still-chrome .slot.group:is([data-count="3"], [data-count="4"]) .slot-part:not(.current) { flex: 0 0 auto; padding: 0 7px; }
-#still-chrome .slot.group:is([data-count="3"], [data-count="4"]) .slot-part:not(.current) :is(.slot-title, .slot-close) { display: none; }
-#still-chrome .slot.group:is([data-count="3"], [data-count="4"]):not(.active) .slot-part { flex: 1 1 0; justify-content: center; }
-/* A narrow bar: just the icons, side by side. */
-@container (max-width: 200px) {
-  #still-chrome .slot-part { justify-content: center; padding: 0; }
+/* A part too narrow for a title: just its icon, centred. */
+@container slot-part (max-width: 88px) {
   #still-chrome .slot-part :is(.slot-title, .slot-close) { display: none; }
+  #still-chrome .slot-part .slot-icon { margin-inline: auto; }
 }
 
 /* ---------------------------------------------------------------- seams
