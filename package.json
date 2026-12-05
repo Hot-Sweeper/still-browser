@@ -43,7 +43,8 @@
     "dist:win": "node scripts/package-app.js win32",
     "dist:linux": "node scripts/package-app.js linux",
     "dist:mac": "node scripts/package-app.js darwin",
-    "firefox:check-linux-launch": "node firefox/build.js && node firefox/tools/check-linux-launch.js"
+    "firefox:check-linux-launch": "node firefox/build.js && node firefox/tools/check-linux-launch.js",
+    "firefox:check-logins": "node firefox/build.js && node firefox/tools/check-logins.js"
   },
   "devDependencies": {
     "electron": "43.4.0",

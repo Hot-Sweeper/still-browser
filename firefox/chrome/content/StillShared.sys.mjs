@@ -18,6 +18,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
 // properties set on chrome windows by window scripts, so this is the one
 // channel from shared code (page messages) to a window.
 const windowHandlers = new WeakMap();
+const loginLists = new WeakMap();
 
 // Keyed by document: a window can reach shared code as different proxy
 // objects, but its document is always the same object.
@@ -791,6 +792,16 @@ export const StillShared = {
     if (splashShown) return false;
     splashShown = true;
     return true;
+  },
+  // Each window's saved-login list (still-logins.js), for StillLoginParent.
+  setLoginList(win, handlers) {
+    const doc = win.document;
+    loginLists.set(doc, handlers);
+    win.addEventListener("unload", () => loginLists.delete(doc), { once: true });
+  },
+  loginListFor(browser) {
+    const doc = browser?.ownerDocument;
+    return doc ? loginLists.get(doc) || null : null;
   },
   pageMessage(browser, name, data) {
     const doc = browser?.ownerDocument;

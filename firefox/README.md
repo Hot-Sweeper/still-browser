@@ -147,6 +147,21 @@ light from slot to slot on the page strip's spring, in step with the pages.
 `node firefox/tools/capture-slots.js [theme] [scale]` captures close-ups of
 the bar at rest, hovered, pressed, mid-drag and frozen moments of a switch.
 
+### Saved logins
+
+Sign-in fields open Still's own list (`still-logins.js`, page side
+`StillLoginChild`/`StillLoginParent`) instead of Firefox's login dropdown.
+It lists the logins for this site first, including other subdomains and
+related sites (webgo.de and goserver.host share one account; add your own
+groups in `about:config` under `still.logins.related`, for example
+`example.com example-mail.net; a.de b.net`), scrolls with the wheel,
+touchpad, scrollbar and arrow keys, filters as you type a username, and
+searches every saved login ("Show all saved logins", or type in its search
+box). Picking one fills it through Firefox's login manager; Still never reads
+passwords. Fields for a new password keep Firefox's dropdown, which offers a
+generated password. `npm run firefox:check-logins` tests it with made-up
+logins in a throwaway profile.
+
 ### YouTube
 
 - Watch pages hide recommendations (beside and under the video, the

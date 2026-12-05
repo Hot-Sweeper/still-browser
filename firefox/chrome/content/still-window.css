@@ -2874,3 +2874,116 @@
 .still-seam.row > span { width: 100%; height: 3px; }
 .still-seam:hover > span { background-color: rgba(255, 255, 255, .16); }
 .still-seam.dragging > span { background-color: rgba(255, 255, 255, .45); transition-delay: 0ms; }
+
+/* --------------------------------------------------------- saved logins
+   Still's list under a sign-in field (still-logins.js), in the address
+   sheet's look: rows for this site first, then every saved login on
+   request. The list scrolls; the search stays on top. */
+
+.login-sheet {
+  position: absolute;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--still-text);
+  /* Twice the slightly see-through fill: solid over form fields. */
+  background: linear-gradient(var(--still-pill-strong), var(--still-pill-strong)), var(--still-pill-strong);
+  border: 1px solid color-mix(in srgb, var(--still-accent) 40%, transparent);
+  border-radius: 14px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .18), 0 18px 38px -16px rgba(0, 0, 0, .6);
+  pointer-events: auto;
+  -moz-window-dragging: no-drag;
+  animation: still-sheet-in 140ms var(--still-ease) both;
+}
+
+.login-sheet[above] { animation-name: still-login-in-above; }
+@keyframes still-login-in-above { from { opacity: 0; transform: translateY(3px); } }
+.login-sheet[hidden] { display: none; }
+
+.login-head {
+  flex: 0 0 auto;
+  height: 46px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px 0 18px;
+  border-bottom: 1px solid color-mix(in srgb, var(--still-muted) 18%, transparent);
+}
+
+.login-head-icon { flex: 0 0 16px; color: var(--still-muted); display: grid; place-items: center; }
+#still-layer .login-head-icon svg { width: 16px; height: 16px; }
+
+#still-layer .login-search {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 30px;
+  padding: 0;
+  color: var(--still-text);
+  background: transparent;
+  border: 0;
+  outline: 0;
+  font-size: 13px;
+  user-select: text;
+}
+
+#still-layer .login-search:focus-visible { outline: 0; }
+.login-search::placeholder { color: var(--still-muted); }
+.login-search::-moz-search-clear-button { display: none; }
+.login-count { flex: 0 0 auto; color: var(--still-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+.login-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--still-muted) 45%, transparent) transparent;
+  scroll-padding: 6px 0;
+}
+
+#still-layer .login-row {
+  flex: 0 0 46px;
+  height: 46px;
+  animation: none;
+}
+
+#still-layer .login-row.more { flex-basis: 40px; height: 40px; }
+
+.login-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+#still-layer .login-text .address-title { max-width: none; font-size: 13.5px; }
+#still-layer .login-text small { flex: 0 0 auto; font-size: 11.5px; }
+/* Sites without an icon get Firefox's globe, in the muted text colour. */
+#still-layer .login-row img.address-icon { -moz-context-properties: fill, stroke; fill: var(--still-muted); stroke: var(--still-muted); }
+#still-layer .login-row .address-title.none { color: var(--still-muted); font-style: italic; }
+#still-layer .login-row:is(.more, .unlock) .address-title { font-weight: 500; }
+
+.login-label {
+  flex: 0 0 auto;
+  padding: 8px 12px 4px;
+  color: var(--still-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: .01em;
+}
+
+.login-label:not(:first-child) { margin-top: 4px; }
+
+.login-empty {
+  flex: 0 0 auto;
+  padding: 10px 12px;
+  color: var(--still-muted);
+  font-size: 12.5px;
+}
