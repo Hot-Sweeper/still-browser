@@ -4695,7 +4695,7 @@
     utilityButton.classList.add("panel-open");
     clearInterval(gallery.clock);
     gallery.clock = setInterval(refreshAgentPanel, 1000);
-    hideAgentView();
+    hideAgentView({ keepRun: true });
     // From the keyboard, focus goes to the first picture; with the mouse the
     // page itself takes it, so Escape works without drawing a focus ring.
     if (keyboard) (galleryGrid.querySelector(".agent-tile-open") || galleryClose).focus({ preventScroll: true });
@@ -5756,15 +5756,27 @@
 
   // --- the live view: what the agent sees in a tab you are not looking at
   // Agents mostly work in hidden agent tabs (or in a slot behind the current
-  // one). While they do, a small card at the bottom right shows that page,
-  // refreshed as the agent works (at most about three times a second, and
-  // only while it is working), with the agent's pointer and ring drawn where
-  // it acts and the step written under it. "Show" brings the tab into a
-  // slot. The close button turns the view off; the agent panel turns it on.
-  const VIEW_FRAME_MS = 350;
-  const VIEW_REST_MS = 6000;
-  const view = { tab: null, frameAt: 0, timer: 0, trail: 0, hideTimer: 0, token: 0, box: null, size: null };
-  const agentViewCanvas = h("canvas", { class: "agent-view-canvas" });
+  // one). While they do, a small card at the bottom right streams that page:
+  // one card for the whole run, from the agent's first step until it is
+  // done, never closing and reopening between steps. About five frames a
+  // second while it acts, one a second while it thinks, each new frame
+  // fading in over the last. The agent's pointer and ring are drawn where it
+  // acts, the step is written under it, with the run's time on the right.
+  // When the run ends (the side chat's reply is finished, the agent leaves
+  // or closes its tab) the card says Done and goes; after a minute without
+  // a step it just goes. "Show" brings the tab into a slot; the close
+  // button hides the card until the agent's next run.
+  const VIEW_FRAME_MS = 350; // the agent gallery's pictures
+  const VIEW_FAST_MS = 200;
+  const VIEW_SLOW_MS = 900;
+  const VIEW_ACTING_MS = 2400;
+  const VIEW_IDLE_MS = 60000;
+  const VIEW_DONE_MS = 2600;
+  const view = {
+    tab: null, run: null, dismissed: false, lastStep: 0, loop: 0, idle: 0, done: 0, clock: 0,
+    capturing: false, token: 0, box: null, size: null, front: 0
+  };
+  const agentViewCanvases = [h("canvas", { class: "agent-view-canvas" }), h("canvas", { class: "agent-view-canvas" })];
   const agentViewRing = h("div", { class: "agent-view-ring" });
   const agentViewPointer = h("div", { class: "agent-view-pointer" },
     icon([["path", { class: "agent-pointer-arrow", d: "M4.6 3.4 19.2 11l-6.5 1.7-3.1 6.2Z" }]], "agent-view-arrow"));
@@ -5772,25 +5784,43 @@
   const agentViewTitle = h("span", { class: "agent-view-title" });
   const agentViewPlace = h("small", { class: "agent-view-place" });
   const agentViewStep = h("span", { class: "agent-view-step" });
+  const agentViewClock = h("span", { class: "agent-view-clock", "aria-hidden": "true" });
   const agentViewShow = h("button", { type: "button", class: "agent-view-show", text: "Show" });
-  const agentViewClose = h("button", { type: "button", class: "agent-view-close", title: "Turn off the live view", "aria-label": "Turn off the live view" }, closeGlyph());
+  const agentViewClose = h("button", { type: "button", class: "agent-view-close", title: "Hide until the agent's next task", "aria-label": "Hide the live view" }, closeGlyph());
+  const agentViewStage = h("div", { class: "agent-view-stage" }, ...agentViewCanvases, agentViewRing, agentViewPointer);
   const agentView = h("section", { id: "still-agent-view", "aria-label": "What the agent is doing" },
     h("header", { class: "agent-view-head" }, agentViewIcon,
       h("span", { class: "agent-view-heading" }, agentViewTitle, agentViewPlace), agentViewShow, agentViewClose),
-    h("div", { class: "agent-view-stage" }, agentViewCanvas, agentViewRing, agentViewPointer),
-    h("footer", { class: "agent-view-foot" }, icon([["path", { class: "agent-star", d: starPath }]], "agent-view-star"), agentViewStep));
+    agentViewStage,
+    h("footer", { class: "agent-view-foot" },
+      h("span", { class: "agent-view-mark" },
+        icon([["path", { class: "agent-star", d: starPath }]], "agent-view-star"),
+        icon([["path", { d: "M5 12.5 10 17l9-10" }]], "agent-view-check")),
+      agentViewStep, agentViewClock));
   layer.append(agentView);
 
   function agentViewEnabled() {
     return Services.prefs.getBoolPref(PREF_AGENT_VIEW, true);
   }
 
+  function viewClockText() {
+    const seconds = view.run ? Math.max(0, Math.round((Date.now() - view.run.started) / 1000)) : 0;
+    return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  }
+
   function showAgentView(tab, activity) {
-    if (!agentViewEnabled() || !tab || tab.closing || !agentPanel.hidden) return;
+    if (!agentViewEnabled() || !tab || tab.closing) return;
+    if (!view.run) view.run = { started: Date.now(), steps: 0 };
+    view.run.steps++;
+    clearTimeout(view.idle);
+    view.idle = setTimeout(() => endAgentView(false), VIEW_IDLE_MS);
+    if (view.dismissed || !agentPanel.hidden) return;
+    clearTimeout(view.done);
+    agentView.classList.remove("done");
     const changed = view.tab !== tab;
     view.tab = tab;
     view.box = activity.box || null;
-    if (changed) { view.size = null; agentView.classList.remove("has-frame"); }
+    view.lastStep = performance.now();
     const key = `${tab.linkedBrowser.browserId}|${tab.getAttribute("image") || ""}`;
     if (agentViewIcon.dataset.key !== key) {
       agentViewIcon.dataset.key = key;
@@ -5799,61 +5829,109 @@
     agentViewTitle.textContent = slotTitle(tab);
     agentViewPlace.textContent = tab.hidden ? "Agent tab" : `Slot ${slotIndex(tab) + 1}`;
     agentViewStep.textContent = stepText(activity);
+    if (changed && agentView.classList.contains("visible") && animationsAllowed()) {
+      agentView.querySelector(".agent-view-heading").animate([{ opacity: 0, translate: "0 3px" }, { opacity: 1, translate: "0 0" }],
+        { duration: 220, easing: "cubic-bezier(.16, 1, .3, 1)" });
+    }
     agentView.classList.add("visible", "working");
+    agentView.classList.remove("thinking");
     placeViewPointer();
-    requestViewFrame();
-    clearTimeout(view.hideTimer);
-    view.hideTimer = setTimeout(restAgentView, VIEW_REST_MS);
+    // A frame right away for the new step; the stream carries on from there.
+    clearTimeout(view.loop);
+    view.loop = setTimeout(viewTick, 0);
+    if (!view.clock) {
+      agentViewClock.textContent = viewClockText();
+      view.clock = setInterval(() => { agentViewClock.textContent = viewClockText(); }, 1000);
+    }
   }
 
-  // The agent paused: the card stays while you point at it, else it leaves.
+  // The stream: frames while the card is up, faster while the agent acts.
+  function viewTick() {
+    view.loop = 0;
+    if (!view.tab || view.tab.closing || !agentView.classList.contains("visible") || agentView.classList.contains("done")) return;
+    const acting = performance.now() - view.lastStep < VIEW_ACTING_MS;
+    agentView.classList.toggle("working", acting);
+    agentView.classList.toggle("thinking", !acting);
+    if (!document.hidden && window.windowState !== window.STATE_MINIMIZED) captureAgentView();
+    view.loop = setTimeout(viewTick, acting ? VIEW_FAST_MS : VIEW_SLOW_MS);
+  }
+
+  // The run is over: with `done`, the card says so for a moment first.
+  function endAgentView(done) {
+    clearTimeout(view.idle);
+    const run = view.run;
+    if (!done || !run || !agentView.classList.contains("visible")) { hideAgentView(); return; }
+    clearTimeout(view.loop);
+    view.loop = 0;
+    clearInterval(view.clock);
+    view.clock = 0;
+    agentView.classList.remove("working", "thinking", "aiming");
+    agentView.classList.add("done");
+    agentViewStep.textContent = `Done · ${run.steps} ${run.steps === 1 ? "step" : "steps"}`;
+    view.run = null;
+    view.dismissed = false;
+    clearTimeout(view.done);
+    view.done = setTimeout(restAgentView, VIEW_DONE_MS);
+  }
+
+  // The card stays while you point at it, else it leaves.
   function restAgentView() {
-    if (agentView.matches(":hover, :focus-within")) { view.hideTimer = setTimeout(restAgentView, 1500); return; }
+    if (agentView.matches(":hover, :focus-within")) { view.done = setTimeout(restAgentView, 1200); return; }
     hideAgentView();
   }
 
-  function hideAgentView() {
-    clearTimeout(view.hideTimer);
-    clearTimeout(view.timer);
-    clearTimeout(view.trail);
-    view.timer = 0;
+  // Off the screen. `keepRun` when the run goes on where you can see it
+  // (you switched to its tab, or opened the agent gallery).
+  function hideAgentView({ keepRun = false } = {}) {
+    clearTimeout(view.loop);
+    clearTimeout(view.done);
+    clearInterval(view.clock);
+    view.loop = 0;
+    view.clock = 0;
     view.tab = null;
     view.token++;
-    agentView.classList.remove("visible", "working");
-  }
-
-  // One frame now (or as soon as the last one is old enough), and one more
-  // shortly after the agent's last step, to show what that step did.
-  function requestViewFrame() {
-    if (!view.timer) {
-      const wait = Math.max(0, view.frameAt + VIEW_FRAME_MS - performance.now());
-      view.timer = setTimeout(() => { view.timer = 0; view.frameAt = performance.now(); captureAgentView(); }, wait);
+    if (!keepRun) {
+      clearTimeout(view.idle);
+      view.run = null;
+      view.dismissed = false;
     }
-    clearTimeout(view.trail);
-    view.trail = setTimeout(() => { view.frameAt = performance.now(); captureAgentView(); }, 750);
+    agentView.classList.remove("visible", "working", "thinking", "done");
   }
 
   async function captureAgentView() {
     const tab = view.tab;
     const global = tab && !tab.closing ? tab.linkedBrowser.browsingContext?.currentWindowGlobal : null;
-    if (!global) return;
+    if (!global || view.capturing) return;
     const reference = gBrowser.selectedBrowser;
     const width = tab.linkedBrowser.clientWidth || reference.clientWidth || 1280;
     const height = tab.linkedBrowser.clientHeight || reference.clientHeight || 800;
-    const stageWidth = agentViewCanvas.parentNode.clientWidth || 320;
+    const stageWidth = agentViewStage.clientWidth || 320;
     const scale = Math.min(1, stageWidth * (window.devicePixelRatio || 1) / width);
     const token = ++view.token;
+    view.capturing = true;
     let bitmap;
     try {
       bitmap = await global.drawSnapshot(new DOMRect(0, 0, width, height), scale, "white");
     } catch {
       return;
+    } finally {
+      view.capturing = false;
     }
     if (token !== view.token || view.tab !== tab) { bitmap.close?.(); return; }
-    agentViewCanvas.width = bitmap.width;
-    agentViewCanvas.height = bitmap.height;
-    agentViewCanvas.getContext("2d").drawImage(bitmap, 0, 0);
+    // Into the canvas behind, then over the one in front: frames fade into
+    // each other instead of blinking.
+    const next = agentViewCanvases[1 - view.front];
+    const last = agentViewCanvases[view.front];
+    next.width = bitmap.width;
+    next.height = bitmap.height;
+    next.getContext("2d").drawImage(bitmap, 0, 0);
     bitmap.close?.();
+    next.classList.add("front");
+    last.classList.remove("front");
+    view.front = 1 - view.front;
+    if (agentView.classList.contains("has-frame") && animationsAllowed()) {
+      next.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: "linear" });
+    }
     view.size = { width, height };
     agentView.style.setProperty("--agent-view-ratio", `${width} / ${height}`);
     agentView.classList.add("has-frame");
@@ -5863,11 +5941,10 @@
   function placeViewPointer() {
     const box = view.box;
     const size = view.size;
-    const show = Boolean(box && size);
+    const show = Boolean(box && size) && !agentView.classList.contains("done");
     agentView.classList.toggle("aiming", show);
     if (!show) return;
-    const stage = agentViewCanvas.parentNode;
-    const k = stage.clientWidth / size.width;
+    const k = agentViewStage.clientWidth / size.width;
     agentViewRing.style.translate = `${(box.x * k - 2).toFixed(1)}px ${(box.y * k - 2).toFixed(1)}px`;
     agentViewRing.style.width = `${Math.max(8, box.width * k + 4).toFixed(1)}px`;
     agentViewRing.style.height = `${Math.max(8, box.height * k + 4).toFixed(1)}px`;
@@ -5876,16 +5953,19 @@
 
   agentViewShow.addEventListener("click", () => {
     const tab = view.tab;
-    hideAgentView();
+    hideAgentView({ keepRun: true });
     if (tab?.hidden) showAgentTab(tab);
     else if (tab) activate(tab);
   });
   agentViewClose.addEventListener("click", () => {
-    Services.prefs.setBoolPref(PREF_AGENT_VIEW, false);
-    hideAgentView();
-    showToast("Live view is off. You can turn it back on in the agent gallery.");
-    if (!agentPanel.hidden) renderAgentPanel();
+    view.dismissed = Boolean(view.run);
+    hideAgentView({ keepRun: true });
   });
+
+  // The side chat's agent finished its reply.
+  function agentFinished() {
+    if (view.run) endAgentView(true);
+  }
 
   function updateAgent({ clients = [], engine = false, activity } = {}) {
     const before = new Set(agentState.clients);
@@ -5907,7 +5987,7 @@
       hideAgentPanel();
       settleAgentTurn();
       hideAgentOverlays();
-      hideAgentView();
+      endAgentView(true);
       if (before.size) agentLive.textContent = "Agent disconnected";
     }
     if (activity?.label) {
@@ -5922,14 +6002,13 @@
       else if (onScreen) narrateAgent(activity);
       if (onScreen && /^(reading|looking at) the page/i.test(activity.label)) agentScan(tab);
       if (onScreen && !/^typing/i.test(activity.label)) agentFocus.classList.remove("typing");
-      if (onScreen && view.tab === tab) hideAgentView();
+      if (onScreen && view.tab === tab) hideAgentView({ keepRun: true });
       else if (!onScreen && tab) showAgentView(tab, activity);
       markAgentBusy(tab);
       clearTimeout(agentState.idleTimer);
       agentState.idleTimer = setTimeout(() => {
         settleAgentTurn();
         layer.classList.remove("agent-acting");
-        agentView.classList.remove("working");
         renderAgentChips();
         refreshAgentPanel();
       }, 1400);
@@ -5942,10 +6021,17 @@
   // Your switching away takes the agent's pointer off the page it was on.
   gBrowser.tabContainer.addEventListener("TabSelect", () => {
     hideAgentOverlays();
-    if (view.tab === gBrowser.selectedTab) hideAgentView();
+    if (view.tab === gBrowser.selectedTab) hideAgentView({ keepRun: true });
   });
   gBrowser.tabContainer.addEventListener("TabClose", (event) => {
-    if (view.tab === event.target) hideAgentView();
+    // The agent closed the tab it worked in: done, unless it carries on in
+    // another tab right away.
+    if (view.tab === event.target) {
+      view.tab = null;
+      clearTimeout(view.loop);
+      clearTimeout(view.idle);
+      view.idle = setTimeout(() => endAgentView(true), 1200);
+    }
     if (event.target.stillAgent) Promise.resolve().then(renderAgentChips);
   });
 
@@ -6912,7 +6998,7 @@
     landSlot,
     tiles: { drop: splitDrop, sync: syncTiles, zoneAt, showZones, hideZones, plan: planTiles, size: () => { if (!tileSize.plan) return null; const size = readTileSize(); return { ...size, col: size.cols[0] }; } },
     peek: { open: openPeek, close: closePeek, promote: promotePeek },
-    agent: { update: updateAgent, openTab: openAgentTab, showTab: showAgentTab, tabs: agentTabs, onScreen: agentOnScreen, ownerLeft: agentOwnerLeft, changed: agentChanged }
+    agent: { update: updateAgent, finished: agentFinished, openTab: openAgentTab, showTab: showAgentTab, tabs: agentTabs, onScreen: agentOnScreen, ownerLeft: agentOwnerLeft, changed: agentChanged }
   };
 
   renderSlots();

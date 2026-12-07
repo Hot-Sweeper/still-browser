@@ -73,6 +73,24 @@ the window controls slide in from the top edge when the pointer reaches it.
   a field being typed in, changes glow once (1.1 s), reading passes one band
   down the page (760 ms).
 
+
+### Live view: one stream per run
+
+When the agent works in a tab you are not looking at, the card at the
+bottom right streams that page for the whole run: it opens at the first step
+and stays until the run is over, never closing and reopening between steps.
+
+- About 5 frames a second while the agent acts, 1 a second while it thinks;
+  each frame fades in over the last (two canvases), so pages move like video.
+- Thinking (no step for 2.4 s): the star turns slowly and the last step
+  shimmers. The run's time counts on the right.
+- Done (the side chat's reply finished, the agent left, or it closed its
+  tab): a check, "Done · N steps", the time in the agent colour, then the card
+  goes after 2.6 s (or when you stop pointing at it). A minute without any
+  step ends the run quietly.
+- Moving to another tab swaps the title and frames inside the same card.
+- The close button hides it until the next run; the gallery switch turns it off.
+
 ## Rearranging slots
 - A slot is picked up after 5 px of movement. Its surface lifts (scale
   1.035 over 240 ms, opaque `--still-slot-lifted` fill, a deeper shadow or a

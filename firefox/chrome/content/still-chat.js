@@ -417,6 +417,8 @@
       showError(error);
     } finally {
       if (state.chat === chat) setBusy(false);
+      // Ends the live view's run with "Done".
+      try { window.StillChrome.agent.finished?.(); } catch {}
     }
   }
 

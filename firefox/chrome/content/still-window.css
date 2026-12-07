@@ -2509,6 +2509,10 @@
   transition: opacity 200ms var(--still-ease-out);
 }
 #still-agent-view.has-frame .agent-view-canvas { opacity: 1; }
+/* Two canvases: each new frame is drawn into the one behind and fades in
+   over the last (still-window.js: captureAgentView). */
+.agent-view-canvas.front { z-index: 1; }
+.agent-view-ring, .agent-view-pointer { z-index: 2; }
 .agent-view-ring {
   position: absolute;
   left: 0;
@@ -2543,6 +2547,43 @@
 #still-layer .agent-view-star { width: 18px; height: 18px; flex: 0 0 18px; margin: -2px -1px -2px -3px; color: rgb(var(--still-agent-rgb)); }
 #still-layer .agent-view-star .agent-star { fill: currentColor; stroke: none; }
 #still-agent-view.working .agent-view-star { animation: still-agent-spin 1.5s linear infinite; }
+#still-agent-view.thinking .agent-view-star { animation: still-agent-spin 4s linear infinite; }
+
+.agent-view-mark { position: relative; display: grid; flex: 0 0 auto; }
+.agent-view-mark > svg { grid-area: 1 / 1; transition: opacity 180ms var(--still-ease-out), scale 320ms var(--still-ease-overshoot); }
+#still-layer .agent-view-check {
+  width: 15px;
+  height: 15px;
+  margin: 0 1px 0 -1px;
+  place-self: center;
+  fill: none;
+  stroke: rgb(var(--still-agent-rgb));
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0;
+  scale: .4;
+}
+#still-agent-view.done .agent-view-star { opacity: 0; scale: .4; }
+#still-agent-view.done .agent-view-check { opacity: 1; scale: 1; }
+
+/* Between steps the agent is thinking: the last step shimmers. */
+#still-agent-view.thinking .agent-view-step {
+  color: transparent;
+  background: linear-gradient(90deg, var(--still-muted) 0%, var(--still-muted) 35%, var(--still-text) 50%, var(--still-muted) 65%, var(--still-muted) 100%) 0 0 / 300% 100%;
+  background-clip: text;
+  animation: still-agent-think 1.8s linear infinite;
+}
+@keyframes still-agent-think { from { background-position: 100% 0; } to { background-position: 0 0; } }
+
+.agent-view-clock {
+  margin-inline-start: auto;
+  padding-inline-start: 8px;
+  color: var(--still-muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+#still-agent-view.done .agent-view-clock { color: rgb(var(--still-agent-rgb)); }
 
 .agent-switch {
   position: relative;
@@ -2566,7 +2607,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   #still-agent-view { translate: none !important; scale: 1 !important; transition: opacity 150ms var(--still-ease-out) !important; }
-  #still-agent-view.working .agent-view-star { animation: none; }
+  #still-agent-view:is(.working, .thinking) .agent-view-star { animation: none; }
+  #still-agent-view.thinking .agent-view-step { animation: none; color: var(--still-muted); background: none; }
   .agent-view-ring, .agent-view-pointer, .agent-switch-knob { transition: opacity 150ms var(--still-ease-out); }
 }
 
