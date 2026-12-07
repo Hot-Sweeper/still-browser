@@ -1740,9 +1740,9 @@
   to { transform: translateX(520px); }
 }
 
-/* A slot the agent is working in, while you look at another one. */
+/* A slot the agent is working in (in front or not). */
 #still-chrome .slot.agent-busy .slot-surface {
-  --surface-edge: rgba(var(--still-agent-rgb), .7);
+  --surface-edge: rgba(var(--still-agent-rgb), .4);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1879,25 +1879,146 @@
 
 /* ---------------------------------------------------------- agent visuals */
 
-/* A slot the agent is working in while you look at another: a small light
-   on its icon pulses (it dims, never to nothing). */
-#still-chrome .slot.agent-busy .slot-icon { position: relative; }
-#still-chrome .slot.agent-busy .slot-icon::after {
+/* Where the agent works, in the bar. A slot it works in (and the agent
+   dock, for its own hidden tabs) gets a light running round its edge: a
+   faint wash, a soft tail and a bright head at an even speed, one turn per
+   2.6 s. The dashes sit on a path normalised to 100, so the loop has no
+   seam; the animation only pauses when the light fades, so it never jumps
+   back. It lingers a few seconds after the last step (still-window.js). */
+#still-layer .agent-light {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 600ms var(--still-ease-out);
+}
+#still-layer .agent-light rect {
+  x: .75px;
+  y: .75px;
+  width: calc(100% - 1.5px);
+  height: calc(100% - 1.5px);
+  rx: 13.25px;
+  fill: none;
+  animation: none 2.6s linear infinite paused;
+}
+#still-layer .agent-light .agent-light-wash {
+  fill: rgba(var(--still-agent-rgb), .1);
+  animation: none;
+}
+#still-layer .agent-light .agent-light-tail {
+  stroke: rgba(var(--still-agent-rgb), .65);
+  stroke-width: 1.75px;
+  stroke-linecap: round;
+  stroke-dasharray: 28 72;
+  animation-name: still-agent-lap-tail;
+}
+#still-layer .agent-light .agent-light-head {
+  stroke: rgb(var(--still-agent-rgb));
+  stroke-width: 2.25px;
+  stroke-linecap: round;
+  stroke-dasharray: 7 93;
+  animation-name: still-agent-lap-head;
+  filter: drop-shadow(0 0 3px rgba(var(--still-agent-rgb), .95));
+}
+/* Both end at the same point, so the head leads its tail. */
+@keyframes still-agent-lap-tail { from { stroke-dashoffset: 28; } to { stroke-dashoffset: -72; } }
+@keyframes still-agent-lap-head { from { stroke-dashoffset: 7; } to { stroke-dashoffset: -93; } }
+#still-chrome :is(.slot.agent-busy, .agent-dock.working) .agent-light {
+  opacity: 1;
+  transition-duration: 280ms;
+}
+#still-chrome :is(.slot.agent-busy, .agent-dock.working) .agent-light rect { animation-play-state: running; }
+
+/* The agent's star on the icon of the slot it works in, turning slowly. */
+#still-chrome .slot-icon { position: relative; }
+#still-chrome .slot-icon::after {
   content: "";
   position: absolute;
-  right: -3px;
-  bottom: -3px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
+  right: -6px;
+  bottom: -6px;
+  width: 15px;
+  height: 15px;
   background: rgb(var(--still-agent-rgb));
-  box-shadow: 0 0 0 2px var(--still-pill), 0 0 8px rgba(var(--still-agent-rgb), .8);
-  animation: still-agent-pulse 1.1s var(--still-ease-in-out) infinite alternate;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='3 2 18 18'%3E%3Cpath d='M12 4.2c.55 3.9 2.6 6 6.6 6.6-4 .6-6.05 2.7-6.6 6.6-.55-3.9-2.6-6-6.6-6.6 4-.6 6.05-2.7 6.6-6.6Z'/%3E%3C/svg%3E") center / contain no-repeat;
+  filter: drop-shadow(0 0 1px var(--still-pill)) drop-shadow(0 0 4px rgba(var(--still-agent-rgb), .8));
+  opacity: 0;
+  scale: .4;
+  pointer-events: none;
+  transition: opacity 400ms var(--still-ease-out), scale 400ms var(--still-ease-out-strong);
+  animation: still-agent-spin 6s linear infinite paused;
 }
+#still-chrome .slot.agent-busy .slot-icon::after {
+  opacity: 1;
+  scale: 1;
+  animation-play-state: running;
+  transition-duration: 220ms, 320ms;
+}
+#still-chrome .slot.group .slot-icon::after { display: none; }
+
 @keyframes still-agent-pulse {
   from { opacity: 1; }
   to { opacity: .45; }
 }
+
+/* The agent dock: its star and up to three of its tabs' icons. */
+#still-chrome .top-control.agent-dock {
+  position: relative;
+  width: auto;
+  min-width: var(--still-toolbar-height);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px 0 9px;
+  color: rgb(var(--still-agent-rgb));
+}
+#still-chrome .agent-dock .agent-light { inset: -1px; width: calc(100% + 2px); height: calc(100% + 2px); }
+#still-chrome .agent-dock .agent-light rect { rx: 12.25px; }
+#still-layer .agent-dock-star {
+  width: 22px;
+  height: 22px;
+  margin: 0 -3px 0 -4px;
+  flex: none;
+  animation: still-agent-spin 6s linear infinite paused;
+}
+#still-layer .agent-dock-star .agent-star { fill: currentColor; stroke: none; }
+#still-chrome .agent-dock.working .agent-dock-star { animation-play-state: running; }
+.agent-dock-sites { display: flex; align-items: center; }
+.agent-dock-site {
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  margin-left: -5px;
+  border-radius: 6px;
+  background: var(--still-pill);
+  box-shadow: 0 0 0 2px var(--still-pill);
+  transition: box-shadow 220ms var(--still-ease-out-strong);
+}
+.agent-dock-site:first-child { margin-left: 0; }
+.agent-dock-site.busy { box-shadow: 0 0 0 2px var(--still-pill), 0 0 0 3.5px rgb(var(--still-agent-rgb)); }
+#still-layer .agent-dock-favicon {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+  border-radius: 4px;
+}
+#still-layer .agent-dock-favicon.placeholder {
+  display: grid;
+  place-items: center;
+  color: var(--still-text);
+  background: color-mix(in srgb, var(--still-muted) 18%, transparent);
+  font-size: 10px;
+  font-weight: 650;
+}
+.agent-dock-count {
+  color: var(--still-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.agent-dock-count:empty { display: none; }
 
 /* The agent's pointer. Its tip sits on the point it aims at. */
 #still-agent-pointer {
@@ -2066,8 +2187,12 @@
 @keyframes still-agent-spin { to { rotate: 360deg; } }
 
 @media (prefers-reduced-motion: reduce) {
-  #still-chrome .slot.agent-busy .slot-icon::after,
+  #still-chrome .slot-icon::after,
+  #still-layer .agent-dock-star,
+  #still-layer .agent-light :is(.agent-light-tail, .agent-light-head),
   #still-layer.agent-acting .agent-narration-star { animation: none; }
+  /* Without motion the light is a steady ring. */
+  #still-layer .agent-light .agent-light-tail { stroke-dasharray: none; }
   #still-agent-focus,
   #still-agent-narration,
   .agent-pointer-label { scale: 1 !important; transition: opacity 150ms var(--still-ease-out) !important; }

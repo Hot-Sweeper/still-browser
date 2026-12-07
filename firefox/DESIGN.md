@@ -57,6 +57,22 @@ the window controls slide in from the top edge when the pointer reaches it.
 - Each glyph has its own hover motion: minimize nudges down, close turns 90°,
   and maximize grows.
 
+## The agent, visible
+- Its colour is `--still-agent-rgb` (deep green light, mint dark and OLED);
+  its mark is the four-point star.
+- Where it works, in the bar: the slot gets a running light (SVG dashes on a
+  path normalised to 100: a 10% wash, a 28-unit tail at 65%, a 7-unit head
+  with a glow, one lap per 2.6 s, linear, no seam), a 40% green edge and the
+  star turning on its icon (6 s a turn). Its own hidden tabs show in the agent
+  dock beside the controls (star plus up to three icons, "+N") with the same
+  light. Everything lingers 8 s after the last step and fades over 600 ms;
+  animations pause rather than reset, so nothing jumps. Reduced motion: a
+  steady ring, no turning.
+- On the page: pointer and ring on one spring that arrives in the agent's
+  aim time (90 to 220 ms), the ring gives 4% on a click, a comet runs around
+  a field being typed in, changes glow once (1.1 s), reading passes one band
+  down the page (760 ms).
+
 ## Rearranging slots
 - A slot is picked up after 5 px of movement. Its surface lifts (scale
   1.035 over 240 ms, opaque `--still-slot-lifted` fill, a deeper shadow or a

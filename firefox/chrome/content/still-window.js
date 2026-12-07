@@ -628,6 +628,23 @@
   const groupPills = new WeakMap();   // split -> its double pill
   const emptyPills = [];
 
+  // The light that runs around a slot (or the agent dock) while an agent
+  // works there: a faint wash, a soft tail and a bright head travelling the
+  // rounded edge at an even speed. Dashes on a path normalised to 100, so
+  // the head goes round once per loop and the loop has no seam.
+  function agentLight() {
+    const svg = document.createElementNS(SVG, "svg");
+    svg.setAttribute("class", "agent-light");
+    svg.setAttribute("aria-hidden", "true");
+    for (const part of ["wash", "tail", "head"]) {
+      const rect = document.createElementNS(SVG, "rect");
+      rect.setAttribute("class", `agent-light-${part}`);
+      rect.setAttribute("pathLength", "100");
+      svg.append(rect);
+    }
+    return svg;
+  }
+
   function faviconFor(tab, className = "slot-favicon") {
     const url = tabUrl(tab);
     if (isHomeUrl(url)) return h("img", { class: `${className} brand-favicon`, src: ICON, alt: "" });
@@ -657,7 +674,7 @@
     // leans the light goes with it: one slot, never a second outline beside
     // it. The icon and title sit on top.
     pill.stillSurface = h("span", { class: "slot-surface", "aria-hidden": "true" },
-      h("span", { class: "slot-light", "aria-hidden": "true" }));
+      h("span", { class: "slot-light", "aria-hidden": "true" }), agentLight());
     pill.append(pill.stillSurface, icon, title, close, h("span", { class: "slot-drop-hint", "aria-hidden": "true" }));
     pill.addEventListener("click", (event) => {
       if (event.target.closest("button, input, form")) return;
@@ -756,7 +773,7 @@
     pill.stillSplit = splitview;
     pill.stillParts = new Map();
     pill.stillSurface = h("span", { class: "slot-surface", "aria-hidden": "true" },
-      h("span", { class: "slot-light", "aria-hidden": "true" }));
+      h("span", { class: "slot-light", "aria-hidden": "true" }), agentLight());
     pill.stillPartsHost = h("span", { class: "slot-parts" });
     pill.append(pill.stillSurface, pill.stillPartsHost, h("span", { class: "slot-drop-hint", "aria-hidden": "true" }));
     pill.addEventListener("dblclick", (event) => {
@@ -4155,7 +4172,10 @@
   const AGENT_POINTER_REST_MS = 2600;
   const AGENT_LOG_MAX = 40;
   state.agentOpening = 0;
-  const agentState = { clients: [], engine: false, activity: null, idleTimer: 0, log: [], nextStep: 1, pointerTimer: 0, narrateTimer: 0, clockTimer: 0 };
+  const agentState = { clients: [], engine: false, activity: null, idleTimer: 0, log: [], nextStep: 1, pointerTimer: 0, narrateTimer: 0, clockTimer: 0, busyTab: null, busyTimer: 0 };
+  // A tab stays marked as the agent's workplace this long after its last
+  // step, so the light keeps running while the agent thinks between steps.
+  const AGENT_BUSY_LINGER_MS = 8000;
   const agentPanel = h("section", { id: "still-agent-gallery", hidden: true, role: "dialog", "aria-label": "Agent tabs", tabindex: "-1" });
   const agentLive = h("span", { class: "visually-hidden", role: "status", "aria-live": "polite" });
   const agentEdge = h("div", { id: "still-agent-edge", "aria-hidden": "true" });
@@ -4174,6 +4194,69 @@
     icon([["path", { class: "agent-star", d: starPath }]], "agent-narration-star"), agentNarrationText);
   chrome.before(agentPanel);
   layer.append(agentFocus, agentPointer, agentNarration, agentEdge, agentLive);
+
+  // The agent's own tabs (hidden, outside the slots) in the bar: its star
+  // and the sites it works in. The light runs around it while the agent
+  // works in one of them; a click opens the agent gallery.
+  const agentDockSites = h("span", { class: "agent-dock-sites" });
+  const agentDockCount = h("span", { class: "agent-dock-count" });
+  const agentDock = h("button", { class: "top-control agent-dock", type: "button", hidden: true, "aria-haspopup": "dialog" },
+    agentLight(),
+    icon([["path", { class: "agent-star", d: starPath }]], "agent-dock-star"),
+    agentDockSites, agentDockCount);
+  topControls.insertBefore(agentDock, utilityButton);
+  agentDock.addEventListener("click", () => {
+    if (agentPanel.hidden) showAgentPanel();
+    else hideAgentPanel();
+  });
+  let agentDockKey = "";
+
+  function renderAgentDock() {
+    const tabs = agentTabs();
+    if (!tabs.length) {
+      agentDock.hidden = true;
+      agentDockKey = "";
+      return;
+    }
+    const busy = agentState.busyTab && tabs.includes(agentState.busyTab) ? agentState.busyTab : null;
+    const recent = [...tabs].sort((a, b) => (b === busy) - (a === busy) || (b.stillAgentUsed || 0) - (a.stillAgentUsed || 0)).slice(0, 3);
+    const key = recent.map((tab) => `${tab.linkedBrowser.browserId}:${tab.getAttribute("image") || ""}:${tab === busy}`).join("|") + `#${tabs.length}`;
+    const appearing = agentDock.hidden;
+    agentDock.hidden = false;
+    agentDock.classList.toggle("working", Boolean(busy));
+    if (key !== agentDockKey) {
+      agentDockKey = key;
+      agentDockSites.replaceChildren(...recent.map((tab) =>
+        h("span", { class: `agent-dock-site${tab === busy ? " busy" : ""}` }, faviconFor(tab, "agent-dock-favicon"))));
+      agentDockCount.textContent = tabs.length > 3 ? `+${tabs.length - 3}` : "";
+      const names = tabs.map((tab) => slotTitle(tab)).filter(Boolean);
+      const label = `${agentNames()}: ${tabs.length === 1 ? "1 agent tab" : `${tabs.length} agent tabs`}${busy ? `, working in ${slotTitle(busy)}` : ""}`;
+      agentDock.title = names.length ? `${label}\n${names.slice(0, 6).join("\n")}` : label;
+      agentDock.setAttribute("aria-label", label);
+    }
+    if (appearing && animationsAllowed()) {
+      agentDock.animate([{ scale: ".6" }, { scale: "1" }], { duration: 320, easing: "cubic-bezier(.23, 1, .32, 1)" });
+    }
+  }
+
+  // Mark where the agent works: its slot's light, or the dock for its own
+  // tabs. Lingers a little after the last step.
+  function markAgentBusy(tab) {
+    clearTimeout(agentState.busyTimer);
+    agentState.busyTab = tab || null;
+    const pill = tab && !tab.hidden ? pills.get(tab) : null;
+    for (const element of slotRow.querySelectorAll(".agent-busy")) if (element !== pill) element.classList.remove("agent-busy");
+    pill?.classList.add("agent-busy");
+    renderAgentDock();
+    agentState.busyTimer = setTimeout(clearAgentBusy, AGENT_BUSY_LINGER_MS);
+  }
+
+  function clearAgentBusy() {
+    clearTimeout(agentState.busyTimer);
+    agentState.busyTab = null;
+    for (const element of slotRow.querySelectorAll(".agent-busy")) element.classList.remove("agent-busy");
+    renderAgentDock();
+  }
 
   function agentNames() {
     const names = [...new Set(agentState.clients)];
@@ -4658,6 +4741,7 @@
 
   // Kept for the places that update the agent's tabs: the gallery, when open.
   function renderAgentChips() {
+    renderAgentDock();
     if (!agentPanel.hidden) renderAgentPanel();
   }
 
@@ -5819,6 +5903,7 @@
       showToast(`${new Intl.ListFormat("en").format(arrived)} can now use Still`, 4200, { label: "Stop", run: () => lazy.StillAgent.disconnectAll().catch(console.error) });
     }
     if (!connected) {
+      clearAgentBusy();
       hideAgentPanel();
       settleAgentTurn();
       hideAgentOverlays();
@@ -5839,15 +5924,12 @@
       if (onScreen && !/^typing/i.test(activity.label)) agentFocus.classList.remove("typing");
       if (onScreen && view.tab === tab) hideAgentView();
       else if (!onScreen && tab) showAgentView(tab, activity);
-      for (const element of slotRow.querySelectorAll(".agent-busy")) element.classList.remove("agent-busy");
-      const pill = tab && !onScreen && !tab.hidden ? pills.get(tab) : null;
-      pill?.classList.add("agent-busy");
+      markAgentBusy(tab);
       clearTimeout(agentState.idleTimer);
       agentState.idleTimer = setTimeout(() => {
         settleAgentTurn();
         layer.classList.remove("agent-acting");
         agentView.classList.remove("working");
-        for (const element of slotRow.querySelectorAll(".agent-busy")) element.classList.remove("agent-busy");
         renderAgentChips();
         refreshAgentPanel();
       }, 1400);
