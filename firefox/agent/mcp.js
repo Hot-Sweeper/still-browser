@@ -5,13 +5,16 @@ const { McpServer } = require('@modelcontextprotocol/sdk/server/mcp.js');
 const { StdioServerTransport } = require('@modelcontextprotocol/sdk/server/stdio.js');
 const z = require('zod');
 const { StillClient } = require('./client');
+const view = require('./view');
 
 const INSTRUCTIONS = `Still is the user's own web browser (Firefox based), with their tabs, cookies and saved sign-ins. Use it when a task needs the web as the user sees it: their accounts, mail, dashboards, or sites that need a login.
 
 How to work:
 - Call tabs to see what is open. Tabs have numeric ids. open_tab opens a page in a hidden agent tab, so the user's five visible slots are not disturbed; show_tab brings a tab to the user when they need to see or do something (a captcha, a payment, a confirmation).
-- Call snapshot to read a page as an accessibility tree. Elements you can use carry refs like [ref=e12] (refs inside frames look like f2e5). Pass a ref to click, type, fill_form, select_option, hover, drag or upload_files. Refs come from the latest snapshot of that tab; after the page changes, take a new one.
-- Actions return the page's new snapshot, so you usually do not need to call snapshot again.
+- Call snapshot to read a page as an accessibility tree. Elements you can use carry refs like [ref=e12] (refs inside frames look like f2e5). Pass a ref to click, type, fill_form, select_option, hover, drag or upload_files. A ref stays valid as long as its element is on the page.
+- Actions wait until the page has finished reacting, then return only what changed since you last looked: lines marked + are new, lines marked - are gone, each group under its parent line. A new page comes back whole. So you rarely need snapshot or wait_for after an action; use wait_for when the result says the page is still loading.
+- When you already know the refs, do several steps in one call with batch (fill a form and submit it, open a menu and pick an item). It is much faster than one call per step.
+- On a long page, find returns just the parts that mention some text, each with its surroundings (a table row with its buttons), instead of the whole snapshot.
 - read_page returns the page text (faster than a snapshot for reading mail or articles). screenshot returns an image.
 - Popups (for example "Sign in with Google") open as new tabs or popup windows; they show up in tabs and in the events after an action. Dialogs (alert, confirm, prompt) must be answered with handle_dialog.
 - signed_in_sites tells you where the user is signed in. log_in fills a page's sign-in form from Firefox's saved passwords without revealing them to you; prefer it to asking for passwords.
@@ -86,15 +89,82 @@ function main() {
   const text = (value) => [{ type: 'text', text: value }];
   const json = (value) => text(JSON.stringify(value, null, 2));
 
-  // After an action, show where things stand: the page's new snapshot.
+  // What each tab looked like when the agent last saw it, so an action can
+  // return only what changed.
+  const seen = new Map();
+
+  function effectNote(effect) {
+    if (!effect || effect.dialog) return '';
+    if (effect.loading) return 'The page is still loading; use wait_for if what you need is not there yet.';
+    return '';
+  }
+
+  // A page as the agent should get it: whole the first time and after a new
+  // page loads, otherwise only the changes.
+  function present(id, full, { effect = null, max = 20000, whole = false } = {}) {
+    const { head, body } = view.split(full);
+    const before = seen.get(id);
+    seen.set(id, body);
+    const note = effectNote(effect);
+    if (!whole && before !== undefined && !effect?.navigated) {
+      const changes = view.diff(before, body);
+      if (changes && !changes.added && !changes.removed) return `${head}\n\n${note || 'Nothing on the page changed.'}`;
+      if (changes) {
+        return `${head}\n\n${note ? `${note}\n` : ''}Changed (+ new, - gone; ${changes.unchanged} lines as before):\n${view.cut(changes.text, max)}`;
+      }
+    }
+    return `${head}${note ? `\n${note}` : ''}\n\n${view.cut(body, max)}`;
+  }
+
+  async function readTab(c, id) {
+    return (await c.call('page.snapshot', { tab: id, max_chars: 0, silent: true })).text;
+  }
+
+  // After an action, show where things stand.
   async function afterAction(result, c, params) {
-    if (params.snapshot === false || !result?.tab) return text(tabLine(result?.tab) || 'Done.');
+    if (!result?.tab) return text('Done.');
+    if (params.snapshot === false) {
+      const note = effectNote(result.effect);
+      return text(`${tabLine(result.tab)}${note ? `\n${note}` : ''}`);
+    }
     try {
-      const snap = await c.call('page.snapshot', { tab: result.tab.id, max_chars: params.max_chars || 20000 });
-      return text(snap.text);
+      return text(present(result.tab.id, await readTab(c, result.tab.id), { effect: result.effect, max: params.max_chars || 20000 }));
     } catch (error) {
       return text(`${tabLine(result.tab)}\n(Could not read the page afterwards: ${error.message})`);
     }
+  }
+
+  // Several steps in one call. Each runs as its own tool would, stopping at
+  // the first that fails; the page is read once at the end.
+  const STEPS = {
+    click: 'input.click', type: 'input.type', fill_form: 'input.fill', select_option: 'input.select', press_keys: 'input.press',
+    hover: 'input.hover', scroll: 'input.scroll', wait_for: 'page.wait', navigate: 'tabs.navigate', handle_dialog: 'dialog.handle'
+  };
+  async function batch(p) {
+    let c;
+    try { c = await still(); } catch (error) { return { content: text(error.message), isError: true }; }
+    const lines = [];
+    let failed = false, effect = null, last = null;
+    for (const [index, step] of (p.steps || []).entries()) {
+      const { action, ...rest } = step;
+      const method = STEPS[action];
+      const what = `${action}${rest.ref ? ` ${rest.ref}` : ''}`;
+      try {
+        if (!method) throw new Error(`Unknown action "${action}". Use one of: ${Object.keys(STEPS).join(', ')}.`);
+        const params = { ...rest, tab: p.tab, ...(action === 'wait_for' ? { time: rest.seconds } : {}) };
+        last = await c.call(method, params);
+        if (last?.effect) effect = { ...last.effect, navigated: Boolean(effect?.navigated || last.effect.navigated) };
+      } catch (error) {
+        failed = true;
+        lines.push(`Step ${index + 1} of ${p.steps.length} (${what}) failed: ${error.message}${index ? ` Steps 1 to ${index} were done.` : ''}`);
+        break;
+      }
+    }
+    if (!failed) lines.push(`Did ${p.steps.length === 1 ? 'the step' : `all ${p.steps.length} steps`}.`);
+    let page = '';
+    try { page = present(p.tab, await readTab(c, p.tab), { effect, max: p.max_chars || 20000 }); } catch (error) { page = `(Could not read the page afterwards: ${error.message})`; }
+    const events = describeEvents(c.takeEvents());
+    return { content: text(`${lines.join('\n')}\n\n${page}${events}`), ...(failed ? { isError: true } : {}) };
   }
 
   const tab = z.number().int().describe('Tab id from tabs');
@@ -108,16 +178,35 @@ function main() {
       () => run('tabs.list', {}, (r) => text(r.tabs.map(tabLine).join('\n\n') || 'No tabs.'))],
     ['open_tab', 'Open a page in a new hidden agent tab (outside the user\'s five slots) and return its snapshot. Set visible to put it in a slot in front of the user instead.',
       { url: z.string().describe('Address or search words'), visible: z.boolean().optional() }, act,
-      (p) => run('tabs.open', p, (r, c) => afterAction(r, c, p))],
+      (p) => run('tabs.open', p, async (r, c) => {
+        if (p.snapshot === false) return text(tabLine(r.tab));
+        try { return text(present(r.tab.id, await readTab(c, r.tab.id), { effect: r.effect, whole: true, max: p.max_chars || 20000 })); } catch (error) { return text(`${tabLine(r.tab)}\n(Could not read the page: ${error.message})`); }
+      })],
     ['show_tab', 'Bring a tab in front of the user. A hidden agent tab joins the slots (Still asks the user which slot to replace when all five are full). Use when the user needs to see or do something.',
       { tab }, act, (p) => run('tabs.select', p, (r) => text(tabLine(r.tab)))],
     ['close_tab', 'Close a tab. Close your agent tabs when you are done with them.', { tab }, { ...act, destructiveHint: true }, (p) => run('tabs.close', p, (r) => text(`Closed tab ${r.closed.id}: ${r.closed.title}`))],
     ['navigate', 'Go to an address in a tab, or go back, forward, or reload.',
       { tab, url: z.string().optional(), action: z.enum(['back', 'forward', 'reload']).optional(), ...snapshotOption }, act,
       (p) => run('tabs.navigate', p, (r, c) => afterAction(r, c, p))],
-    ['snapshot', 'Read a page as an accessibility tree with refs for the elements you can use.',
-      { tab, max_chars: z.number().int().optional().describe('Cut the snapshot at this length (default 60000)') }, read,
-      (p) => run('page.snapshot', p, (r) => text(r.text))],
+    ['snapshot', 'Read a page as an accessibility tree with refs for the elements you can use. Pass a ref to read only that part.',
+      { tab, ref: ref.optional().describe('Only this element and what is inside it'), max_chars: z.number().int().optional().describe('Cut the snapshot at this length (default 60000)') }, read,
+      (p) => run('page.snapshot', { tab: p.tab, max_chars: 0 }, (r) => {
+        if (!p.ref) return text(present(p.tab, r.text, { whole: true, max: p.max_chars || 60000 }));
+        const { head, body } = view.split(r.text);
+        seen.set(p.tab, body);
+        const part = view.subtree(body, p.ref);
+        if (part === null) throw new Error(`No element ${p.ref} on the page now. Take a snapshot without a ref.`);
+        return text(`${head}\n\n${view.cut(part, p.max_chars || 60000)}`);
+      })],
+    ['find', 'Find the parts of a page that mention some text (any case), each with the block around it, such as a table row with its buttons. Faster and much shorter than a whole snapshot on long pages.',
+      { tab, text: z.string().describe('Text to look for: a name, a number, a label') }, read,
+      (p) => run('page.snapshot', { tab: p.tab, max_chars: 0 }, (r) => {
+        const { head, body } = view.split(r.text);
+        seen.set(p.tab, body);
+        const found = view.find(body, p.text);
+        if (!found.count) return text(`${head}\n\nNothing on the page mentions "${p.text}". It may be further down (try scroll) or worded differently.`);
+        return text(`${head}\n\n${found.count === 1 ? '1 match' : `${found.count} matches`} for "${p.text}"${found.shown < found.count ? `, ${found.shown} shown` : ''}:\n\n${found.text}`);
+      })],
     ['read_page', 'Get the readable text of a page (main content first), optionally with its links. Good for mail, articles and documentation.',
       { tab, links: z.boolean().optional(), max_chars: z.number().int().optional() }, read,
       (p) => run('page.text', p, (r) => text(r.text + (r.links?.length ? `\n\nLinks:\n${r.links.map((l) => `- ${l.text}: ${l.href}`).join('\n')}` : '')))],
@@ -153,6 +242,8 @@ function main() {
     ['wait_for', 'Wait until text appears or disappears on a page, or for a number of seconds.',
       { tab, text: z.string().optional(), gone: z.string().optional(), seconds: z.number().optional(), timeout: z.number().optional().describe('Milliseconds, default 15000') }, read,
       (p) => run('page.wait', { ...p, time: p.seconds }, (r, c) => afterAction(r, c, p))],
+    ['batch', 'Do several steps on a tab in one call, in order, stopping at the first that fails. Returns what changed once, at the end. Each step is an object with action and the fields of the tool with that name: click {ref}, type {ref, text, submit}, fill_form {fields}, select_option {ref, values}, press_keys {keys}, hover {ref}, scroll {ref, direction, amount}, wait_for {text, gone, seconds}, navigate {url, action}, handle_dialog {accept, text}.',
+      { tab, steps: z.array(z.object({ action: z.enum(Object.keys(STEPS)) }).passthrough()).min(1), max_chars: z.number().int().optional() }, act, batch],
     ['evaluate', 'Run JavaScript in a page and return its JSON result. Pass an expression or a function such as "() => document.title".',
       { tab, script: z.string(), args: z.array(z.any()).optional() }, act,
       (p) => run('page.evaluate', p, (r) => json(r.result ?? null))],

@@ -218,11 +218,25 @@ tabs, cookies and saved sign-ins.
   the agent's tabs as small icons beside it. Its panel lists the agent's
   tabs (drag one into the slots, or click to show it in a slot), the recent
   steps and where they happened, and stops agent access.
+- After each action Still waits for the page to finish reacting by watching
+  it (DOM changes, scrolling, a page load, fetches the action started), not
+  for a fixed time, and the result lists only what changed since the agent
+  last looked (`+` new lines, `-` gone ones). `find` returns just the parts of
+  a long page that mention some text, and `batch` runs several steps in one
+  call. Tabs the agent works in stay awake while it uses them (hidden tabs
+  otherwise run their timers about once a second).
+- `node tools/bench-agent.js [--visible] [--runs 3]` measures this through
+  the real MCP server on local test sites: time, calls and characters per
+  task.
 - On the page in front of you the agent has its own pointer: it moves to the
   element the agent is about to use, rings it and says what it does
-  ("Clicking “Sign in”"). Other steps are told at the bottom left, and a thin
-  light runs along the top edge. A slot behind the current one that the
-  agent works in is outlined.
+  ("Clicking “Sign in”"). Pointer and ring travel together on one spring
+  (quick hops between nearby fields, a longer glide across the page), the
+  ring gives as a click lands, a light runs around a field while it types,
+  and what changed afterwards (a dialog, a loaded list) glows for a moment.
+  Reading the page passes a soft band down it. Other steps are told at the
+  bottom left, and a thin light runs along the top edge. A slot behind the
+  current one that the agent works in is outlined.
 - When the agent works in a tab you are not looking at, a live view at the
   bottom right shows that page as it changes, with the agent's pointer on it
   and the current step. "Show" brings it into a slot; the panel's Live view

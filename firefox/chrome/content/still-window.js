@@ -5482,7 +5482,12 @@
   // onto the window through the browser's place and zoom. The pointer glides
   // on a spring, so a new target retargets it from wherever it is.
   const POINTER_SPRING = { omega: 21, zeta: 0.9 };
-  const pointer = { shown: false, x: 0, y: 0, vx: 0, vy: 0, tx: 0, ty: 0, frame: 0, at: 0 };
+  // The ring around the target rides the same kind of spring, a touch
+  // softer and without overshoot, so pointer and ring travel as one and the
+  // ring reshapes on the way.
+  const RING_SPRING = { omega: 19, zeta: 1 };
+  const pointer = { shown: false, x: 0, y: 0, vx: 0, vy: 0, tx: 0, ty: 0, frame: 0, at: 0, spring: POINTER_SPRING };
+  const ring = { shown: false, x: 0, y: 0, w: 0, h: 0, vx: 0, vy: 0, vw: 0, vh: 0, tx: 0, ty: 0, tw: 0, th: 0, spring: RING_SPRING };
 
   function pageToWindow(tab, box) {
     const browser = tab.linkedBrowser;
@@ -5493,6 +5498,9 @@
 
   function placePointer() {
     agentPointer.style.translate = `${pointer.x.toFixed(1)}px ${pointer.y.toFixed(1)}px`;
+    agentFocus.style.translate = `${ring.x.toFixed(1)}px ${ring.y.toFixed(1)}px`;
+    agentFocus.style.width = `${Math.max(0, ring.w).toFixed(1)}px`;
+    agentFocus.style.height = `${Math.max(0, ring.h).toFixed(1)}px`;
   }
 
   function stepPointer(now) {
@@ -5503,12 +5511,20 @@
     while (left > 0) {
       const dt = Math.min(left, 1 / 240);
       left -= dt;
-      [pointer.x, pointer.vx] = springStep(pointer.x, pointer.vx, pointer.tx, POINTER_SPRING, dt);
-      [pointer.y, pointer.vy] = springStep(pointer.y, pointer.vy, pointer.ty, POINTER_SPRING, dt);
+      [pointer.x, pointer.vx] = springStep(pointer.x, pointer.vx, pointer.tx, pointer.spring, dt);
+      [pointer.y, pointer.vy] = springStep(pointer.y, pointer.vy, pointer.ty, pointer.spring, dt);
+      [ring.x, ring.vx] = springStep(ring.x, ring.vx, ring.tx, ring.spring, dt);
+      [ring.y, ring.vy] = springStep(ring.y, ring.vy, ring.ty, ring.spring, dt);
+      [ring.w, ring.vw] = springStep(ring.w, ring.vw, ring.tw, ring.spring, dt);
+      [ring.h, ring.vh] = springStep(ring.h, ring.vh, ring.th, ring.spring, dt);
     }
-    const done = Math.abs(pointer.x - pointer.tx) < 0.3 && Math.abs(pointer.y - pointer.ty) < 0.3
-      && Math.abs(pointer.vx) < 6 && Math.abs(pointer.vy) < 6;
-    if (done) { pointer.x = pointer.tx; pointer.y = pointer.ty; pointer.vx = pointer.vy = 0; }
+    const near = (a, b, v) => Math.abs(a - b) < 0.3 && Math.abs(v) < 6;
+    const done = near(pointer.x, pointer.tx, pointer.vx) && near(pointer.y, pointer.ty, pointer.vy)
+      && near(ring.x, ring.tx, ring.vx) && near(ring.y, ring.ty, ring.vy) && near(ring.w, ring.tw, ring.vw) && near(ring.h, ring.th, ring.vh);
+    if (done) {
+      pointer.x = pointer.tx; pointer.y = pointer.ty; pointer.vx = pointer.vy = 0;
+      Object.assign(ring, { x: ring.tx, y: ring.ty, w: ring.tw, h: ring.th, vx: 0, vy: 0, vw: 0, vh: 0 });
+    }
     placePointer();
     if (!done) pointer.frame = window.requestAnimationFrame(stepPointer);
   }
@@ -5526,6 +5542,12 @@
     const y = box.y + box.height / 2;
     pointer.tx = x;
     pointer.ty = y;
+    // The agent waits `aim` ms before it acts; the springs arrive in that
+    // time (a quick hop to the next field, a longer glide across the page).
+    const aim = Math.max(60, Math.min(400, Number(activity.aim) || 220));
+    const speed = 220 / aim;
+    pointer.spring = { omega: POINTER_SPRING.omega * speed, zeta: POINTER_SPRING.zeta };
+    ring.spring = { omega: RING_SPRING.omega * speed, zeta: RING_SPRING.zeta };
     if (!pointer.shown || !animationsAllowed()) {
       // Arrive from a little up and to the left, like a hand reaching in.
       pointer.x = animationsAllowed() ? x - 46 : x;
@@ -5538,24 +5560,37 @@
     agentPointerTarget.textContent = activity.target ? `“${activity.target}”` : "";
     agentPointer.classList.toggle("flip", x > area.right - 280);
     agentPointer.classList.add("visible");
-    agentFocus.style.translate = `${(box.x - 4).toFixed(1)}px ${(box.y - 4).toFixed(1)}px`;
-    agentFocus.style.width = `${Math.round(box.width + 8)}px`;
-    agentFocus.style.height = `${Math.round(box.height + 8)}px`;
+    Object.assign(ring, { tx: box.x - 4, ty: box.y - 4, tw: box.width + 8, th: box.height + 8 });
+    if (!ring.shown || !animationsAllowed()) {
+      Object.assign(ring, { x: ring.tx, y: ring.ty, w: ring.tw, h: ring.th, vx: 0, vy: 0, vw: 0, vh: 0, shown: true });
+      placePointer();
+    }
     agentFocus.classList.add("visible");
+    // Typing: the agent's light runs around the field.
+    agentFocus.classList.toggle("typing", /^typing/i.test(activity.label));
     if (animationsAllowed()) {
       if (!pointer.frame) { pointer.at = performance.now(); pointer.frame = window.requestAnimationFrame(stepPointer); }
     } else {
       pointer.x = x; pointer.y = y;
+      Object.assign(ring, { x: ring.tx, y: ring.ty, w: ring.tw, h: ring.th });
       placePointer();
     }
-    if (/click/i.test(activity.label)) agentRipple(x, y, /double/i.test(activity.label) ? 2 : 1);
+    if (/click/i.test(activity.label)) {
+      const count = /double/i.test(activity.label) ? 2 : 1;
+      agentRipple(x, y, count, aim - 20);
+      // The ring gives a little as the click lands.
+      if (animationsAllowed()) {
+        agentFocus.animate([{ transform: "scale(1)" }, { transform: "scale(.96)", offset: 0.35 }, { transform: "scale(1)" }],
+          { duration: 300, delay: aim - 30, easing: "cubic-bezier(.3, .7, .4, 1)", iterations: count });
+      }
+    }
     clearTimeout(agentState.pointerTimer);
     agentState.pointerTimer = setTimeout(hideAgentPointer, AGENT_POINTER_REST_MS);
   }
 
   // A click lands as a ring spreading from the pointer's tip, timed to the
   // moment the agent clicks (it waits for the pointer to arrive).
-  function agentRipple(x, y, count) {
+  function agentRipple(x, y, count, delay = 200) {
     for (let i = 0; i < count; i++) {
       const ring = h("div", { class: "agent-ripple", "aria-hidden": "true" });
       ring.style.left = `${x}px`;
@@ -5564,7 +5599,7 @@
       const frames = animationsAllowed()
         ? [{ opacity: 0.75, transform: "translate(-50%, -50%) scale(.25)" }, { opacity: 0, transform: "translate(-50%, -50%) scale(1.5)" }]
         : [{ opacity: 0.6 }, { opacity: 0 }];
-      ring.animate(frames, { duration: 520, delay: 200 + i * 140, easing: "cubic-bezier(0, 0, .58, 1)", fill: "both" })
+      ring.animate(frames, { duration: 520, delay: delay + i * 140, easing: "cubic-bezier(0, 0, .58, 1)", fill: "both" })
         .finished.then(() => ring.remove(), () => ring.remove());
     }
   }
@@ -5572,10 +5607,47 @@
   function hideAgentPointer() {
     clearTimeout(agentState.pointerTimer);
     agentPointer.classList.remove("visible");
-    agentFocus.classList.remove("visible");
+    agentFocus.classList.remove("visible", "typing");
     pointer.shown = false;
+    ring.shown = false;
     window.cancelAnimationFrame(pointer.frame);
     pointer.frame = 0;
+  }
+
+  // What changed on the page after the agent acted (a dialog opening, a
+  // list loading) glows for a moment, so you see what the agent noticed.
+  function agentChanged(tab, boxes) {
+    if (!agentOnScreen(tab) || !Array.isArray(boxes)) return;
+    const area = tab.linkedBrowser.getBoundingClientRect();
+    for (const [index, raw] of boxes.slice(0, 3).entries()) {
+      const box = pageToWindow(tab, raw);
+      const left = Math.max(area.left, box.x - 3), top = Math.max(area.top, box.y - 3);
+      const right = Math.min(area.right, box.x + box.width + 3), bottom = Math.min(area.bottom, box.y + box.height + 3);
+      if (right - left < 8 || bottom - top < 8) continue;
+      const glow = h("div", { class: "agent-change", "aria-hidden": "true" });
+      Object.assign(glow.style, { translate: `${left}px ${top}px`, width: `${right - left}px`, height: `${bottom - top}px` });
+      layer.append(glow);
+      const frames = animationsAllowed()
+        ? [{ opacity: 0, transform: "scale(.985)" }, { opacity: 1, transform: "scale(1)", offset: 0.22 }, { opacity: 1, offset: 0.55 }, { opacity: 0, transform: "scale(1)" }]
+        : [{ opacity: 0 }, { opacity: 1, offset: 0.2 }, { opacity: 0 }];
+      glow.animate(frames, { duration: 1100, delay: index * 60, easing: "cubic-bezier(.2, .7, .3, 1)", fill: "both" })
+        .finished.then(() => glow.remove(), () => glow.remove());
+    }
+  }
+
+  // The agent reading the page in front of you: a soft band of its light
+  // passes down the page once.
+  function agentScan(tab) {
+    if (!animationsAllowed() || !agentOnScreen(tab)) return;
+    const area = tab.linkedBrowser.getBoundingClientRect();
+    if (area.width < 40 || area.height < 40) return;
+    layer.querySelector(".agent-scan")?.remove();
+    const scan = h("div", { class: "agent-scan", "aria-hidden": "true" }, h("div", { class: "agent-scan-band" }));
+    Object.assign(scan.style, { translate: `${area.left}px ${area.top}px`, width: `${area.width}px`, height: `${area.height}px` });
+    layer.append(scan);
+    scan.firstChild.animate([{ transform: "translateY(-100%)", opacity: 0 }, { opacity: 1, offset: 0.15 }, { opacity: 1, offset: 0.8 }, { transform: `translateY(${area.height}px)`, opacity: 0 }],
+      { duration: 760, easing: "cubic-bezier(.45, 0, .25, 1)", fill: "both" })
+      .finished.then(() => scan.remove(), () => scan.remove());
   }
 
   // Steps that have no element of their own are told in a line at the
@@ -5763,6 +5835,8 @@
       layer.classList.toggle("agent-acting", onScreen);
       if (onScreen && activity.box) aimPointer(tab, activity);
       else if (onScreen) narrateAgent(activity);
+      if (onScreen && /^(reading|looking at) the page/i.test(activity.label)) agentScan(tab);
+      if (onScreen && !/^typing/i.test(activity.label)) agentFocus.classList.remove("typing");
       if (onScreen && view.tab === tab) hideAgentView();
       else if (!onScreen && tab) showAgentView(tab, activity);
       for (const element of slotRow.querySelectorAll(".agent-busy")) element.classList.remove("agent-busy");
@@ -6673,7 +6747,7 @@
     landSlot,
     tiles: { drop: splitDrop, sync: syncTiles, zoneAt, showZones, hideZones, plan: planTiles, size: () => { if (!tileSize.plan) return null; const size = readTileSize(); return { ...size, col: size.cols[0] }; } },
     peek: { open: openPeek, close: closePeek, promote: promotePeek },
-    agent: { update: updateAgent, openTab: openAgentTab, showTab: showAgentTab, tabs: agentTabs, onScreen: agentOnScreen, ownerLeft: agentOwnerLeft }
+    agent: { update: updateAgent, openTab: openAgentTab, showTab: showAgentTab, tabs: agentTabs, onScreen: agentOnScreen, ownerLeft: agentOwnerLeft, changed: agentChanged }
   };
 
   renderSlots();

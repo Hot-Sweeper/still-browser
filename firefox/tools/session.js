@@ -36,7 +36,7 @@ async function launch({ profile, port = 2828 + Math.floor(Math.random() * 500), 
   const child = spawn(path.join(runtime, executableName), [
     ...browserArgs(), '-no-remote', '-profile', profileDir, ...(useMarionette ? ['--marionette', '--remote-allow-system-access'] : []),
     ...(headless ? ['--headless'] : []), ...args
-  ], { stdio: 'ignore', windowsHide: false, env: { ...browserEnv(), MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1' } });
+  ], { stdio: process.env.STILL_TEST_LOG ? ['ignore', fs.openSync(process.env.STILL_TEST_LOG, 'a'), fs.openSync(process.env.STILL_TEST_LOG, 'a')] : 'ignore', windowsHide: false, env: { ...browserEnv(), MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1' } });
   const marionette = useMarionette ? await new Marionette(port).connect(45000) : null;
   if (marionette) await marionette.session();
   if (marionette && extension && fs.existsSync(path.join(extensionDir, 'manifest.json'))) {

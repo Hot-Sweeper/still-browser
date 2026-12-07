@@ -1952,7 +1952,8 @@
   font-weight: 640;
 }
 
-/* The ring around what the agent is using. */
+/* The ring around what the agent is using. still-window.js moves and
+   sizes it on a spring with the pointer; CSS only fades and settles it. */
 #still-agent-focus {
   position: absolute;
   left: 0;
@@ -1964,11 +1965,64 @@
   opacity: 0;
   scale: 1.06;
   pointer-events: none;
-  transition: opacity 260ms var(--still-ease-out), scale 260ms var(--still-ease-out-strong),
-    translate 240ms var(--still-ease-out-strong), width 240ms var(--still-ease-out-strong), height 240ms var(--still-ease-out-strong);
+  transition: opacity 260ms var(--still-ease-out), scale 260ms var(--still-ease-out-strong);
 }
-#still-agent-focus:not(.visible) { transition-property: opacity, scale; }
-#still-agent-focus.visible { opacity: 1; scale: 1; transition-duration: 160ms, 220ms, 240ms, 240ms, 240ms; }
+#still-agent-focus.visible { opacity: 1; scale: 1; transition-duration: 160ms, 220ms; }
+
+/* Typing: a bright arc of the agent's light runs around the ring. */
+@property --still-agent-sweep {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+#still-agent-focus::before {
+  content: "";
+  position: absolute;
+  inset: -2.5px;
+  padding: 3px;
+  border-radius: inherit;
+  background: conic-gradient(from var(--still-agent-sweep), transparent 0 38%, rgba(var(--still-agent-rgb), .2) 50%, rgb(var(--still-agent-rgb)) 84%, rgba(var(--still-shine-rgb), 1) 88.5%, transparent 90%);
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  filter: drop-shadow(0 0 3px rgba(var(--still-agent-rgb), .9));
+  opacity: 0;
+  transition: opacity 200ms var(--still-ease-out);
+}
+#still-agent-focus.typing { border-color: rgba(var(--still-agent-rgb), .3); }
+#still-agent-focus.typing::before {
+  opacity: 1;
+  animation: still-agent-sweep 1.1s linear infinite;
+}
+@keyframes still-agent-sweep { to { --still-agent-sweep: 360deg; } }
+
+/* What changed after the agent acted. */
+.agent-change {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 37;
+  border: 1.5px solid rgba(var(--still-agent-rgb), .7);
+  border-radius: 10px;
+  background: rgba(var(--still-agent-rgb), .08);
+  box-shadow: 0 0 22px rgba(var(--still-agent-rgb), .22);
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* The agent reading the page: one soft band passing down. */
+.agent-scan {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 36;
+  overflow: hidden;
+  pointer-events: none;
+}
+.agent-scan-band {
+  height: 140px;
+  background: linear-gradient(180deg, transparent, rgba(var(--still-agent-rgb), .07) 70%, rgba(var(--still-shine-rgb), .28) 98%, transparent);
+  border-bottom: 1px solid rgba(var(--still-shine-rgb), .45);
+  will-change: transform, opacity;
+}
 
 .agent-ripple {
   position: absolute;
@@ -2017,6 +2071,7 @@
   #still-agent-focus,
   #still-agent-narration,
   .agent-pointer-label { scale: 1 !important; transition: opacity 150ms var(--still-ease-out) !important; }
+  #still-agent-focus.typing::before { animation: none; }
   #still-agent-narration { translate: 0 0; }
 }
 

@@ -19,7 +19,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   UserContextManager: "chrome://remote/content/shared/UserContextManager.sys.mjs"
 });
 
-const { setTimeout, clearTimeout } = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
+const { setTimeout, clearTimeout, setInterval, clearInterval } = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
 
 const PROTOCOL = 1;
 const PREF_ENABLED = "still.agent.enabled";
@@ -30,7 +30,105 @@ const IDLE_STOP_MS = 3 * 60 * 1000;
 const CALL_TIMEOUT_MS = 30000;
 // How long the agent waits for Still's pointer to reach an element on the
 // page in front of you before acting, so you can follow what it does.
+// A long move gets AIM_MS; a short hop right after another step (the next
+// field of a form) gets less, down to AIM_MIN_MS, and the pointer moves
+// faster to match.
 const AIM_MS = 220;
+const AIM_MIN_MS = 90;
+// After an action Still waits for the page to finish reacting, by watching
+// it rather than pausing a fixed time: done once the page has had no DOM
+// change or scrolling for QUIET_MS and no recent request is still loading.
+// SETTLE_MS caps that for a page that keeps moving; a page load gets LOAD_MS,
+// content fetched after the action up to FETCH_MS.
+const QUIET_MS = 80;
+const SETTLE_MS = 800;
+const LOAD_MS = 10000;
+const FETCH_MS = 3000;
+// A click or key press after which nothing at all has changed yet: sites
+// often answer after a short timer (a menu, a modal, a submit), so wait this
+// long for a first change before saying nothing happened.
+const PATIENCE_MS = 600;
+// Requests older than this are long polls or analytics, not the answer to
+// the action.
+const FETCH_FRESH_MS = 1500;
+const FETCH_IGNORED = new Set(["image", "img", "imageset", "media", "video", "audio", "track", "font", "beacon", "ping", "websocket"]);
+// Tabs the agent works in stay awake (see keepAwake) until it has left them
+// alone this long.
+const AWAKE_MS = 30000;
+
+// Page side of settling. A probe per document counts DOM changes and notes
+// the last one; its token tells one document from the next. Style changes
+// count once per element in 200 ms, so animation loops still go quiet.
+const PROBE = `const probe = globalThis.__stillProbe || (globalThis.__stillProbe = (() => {
+  const p = { token: Math.random().toString(36).slice(2), count: 0, last: performance.now(), shown: new Set() };
+  const styled = new WeakMap();
+  const SHOWS = new Set(["hidden", "open", "aria-hidden"]);
+  new MutationObserver((records) => {
+    const now = performance.now();
+    let real = 0;
+    for (const r of records) {
+      if (r.type === "attributes") {
+        if (r.oldValue === r.target.getAttribute(r.attributeName)) continue;
+        if (r.attributeName === "style") {
+          const seen = styled.get(r.target);
+          styled.set(r.target, now);
+          if (seen && now - seen < 200) continue;
+        }
+        if (SHOWS.has(r.attributeName) && p.shown.size < 300) p.shown.add(r.target);
+      } else if (r.type === "childList" && p.shown.size < 300) {
+        for (const node of r.addedNodes) p.shown.add(node.nodeType === 1 ? node : node.parentElement);
+      } else if (r.type === "characterData" && p.shown.size < 300) {
+        p.shown.add(r.target.parentElement);
+      }
+      real++;
+    }
+    if (real) { p.count += real; p.last = now; }
+  }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true, attributeOldValue: true });
+  addEventListener("scroll", () => { p.last = performance.now(); }, { capture: true, passive: true });
+  return p;
+})());`;
+
+const QUIET_FN = `(quiet, cap, base, patience) => new Promise((resolve) => {
+  ${PROBE}
+  const start = performance.now();
+  // Where things appeared since the action: elements that came or were
+  // shown, grouped by their parent, the largest few, in the viewport.
+  const shownBoxes = () => {
+    const groups = new Map();
+    for (const element of probe.shown) {
+      if (!element?.isConnected || element === document.body || element === document.documentElement) continue;
+      if (element.checkVisibility && !element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
+      const rect = element.getBoundingClientRect();
+      if (rect.width < 4 || rect.height < 4) continue;
+      const key = element.parentElement || element;
+      const box = groups.get(key);
+      if (!box) groups.set(key, { l: rect.left, t: rect.top, r: rect.right, b: rect.bottom });
+      else Object.assign(box, { l: Math.min(box.l, rect.left), t: Math.min(box.t, rect.top), r: Math.max(box.r, rect.right), b: Math.max(box.b, rect.bottom) });
+    }
+    probe.shown.clear();
+    const W = innerWidth, H = innerHeight;
+    const boxes = [...groups.values()]
+      .map((b) => ({ x: Math.max(0, b.l), y: Math.max(0, b.t), width: Math.min(W, b.r) - Math.max(0, b.l), height: Math.min(H, b.b) - Math.max(0, b.t) }))
+      .filter((b) => b.width > 8 && b.height > 8 && b.width * b.height < W * H * 0.85)
+      .sort((a, b) => b.width * b.height - a.width * a.height);
+    const out = [];
+    for (const box of boxes) {
+      if (out.some((o) => box.x >= o.x - 2 && box.y >= o.y - 2 && box.x + box.width <= o.x + o.width + 2 && box.y + box.height <= o.y + o.height + 2)) continue;
+      out.push(box);
+      if (out.length === 3) break;
+    }
+    return out;
+  };
+  const check = () => {
+    const now = performance.now();
+    const busy = document.readyState === "loading" || !!document.querySelector('[aria-busy="true"]');
+    const waiting = probe.count === base && now - start < patience;
+    if ((now - Math.max(probe.last, start) >= quiet && !busy && !waiting) || now - start >= cap) {
+      resolve({ token: probe.token, count: probe.count, busy, url: location.href, boxes: shownBoxes() });
+    } else setTimeout(check, 16);
+  };
+  setTimeout(check, 16);
+})`;
 const encoder = new TextEncoder();
 
 const KEYS = {
@@ -114,6 +212,22 @@ function withTimeout(promise, ms, what) {
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Firefox's automation engine also opens a server on port 9222 and quits the
+// whole browser when that port is taken (a Chrome debug session, an Electron
+// app, a second Still). Still talks to the engine inside the browser and never
+// uses that server, so while Still starts the engine it binds any free port.
+async function anyFreePort(start) {
+  const { HttpServer } = ChromeUtils.importESModule("chrome://remote/content/server/httpd.sys.mjs");
+  const proto = HttpServer.prototype;
+  const original = proto._start;
+  proto._start = function (port, ...rest) { return original.call(this, -1, ...rest); };
+  try {
+    return await start();
+  } finally {
+    proto._start = original;
+  }
+}
 
 function binaryString(bytes) {
   let out = "";
@@ -378,6 +492,129 @@ class Bridge {
     this.prompts = new Map();
     this.promptWaiters = new Set();
     this.selfOpened = new Set();
+    this.awake = new Map();
+    this.awakeTimer = null;
+    this.requests = new Map();
+    this.netWatched = new Set();
+    this.navigations = new Map();
+  }
+
+  // A page the agent works in runs like the page in front of you. Hidden
+  // tabs are background tabs to Firefox: their timers slow to about one a
+  // second and animation frames stop, so sites crawl and look hidden to
+  // themselves. Still wakes the tabs the agent uses and lets them sleep again
+  // once it has left them alone for AWAKE_MS.
+  keepAwake(tab) {
+    const browser = tab?.linkedBrowser;
+    if (!browser || tab.closing) return;
+    if (this.awake.has(tab)) this.awake.set(tab, Date.now());
+    else if (!browser.docShellIsActive) {
+      try { browser.docShellIsActive = true; } catch { return; }
+      this.awake.set(tab, Date.now());
+    }
+    if (!this.awakeTimer && this.awake.size) this.awakeTimer = setInterval(() => this.sleepIdleTabs(), 5000);
+  }
+
+  sleepIdleTabs(all = false) {
+    const now = Date.now();
+    for (const [tab, used] of this.awake) {
+      if (!all && now - used < AWAKE_MS) continue;
+      this.awake.delete(tab);
+      if (tab.closing || !tab.linkedBrowser) continue;
+      const gBrowser = tab.ownerDocument?.defaultView?.gBrowser;
+      const shown = tab.selected || (gBrowser?.selectedTab?.splitview && tab.splitview === gBrowser.selectedTab.splitview);
+      if (!shown) { try { tab.linkedBrowser.docShellIsActive = false; } catch {} }
+    }
+    if (!this.awake.size) { clearInterval(this.awakeTimer); this.awakeTimer = null; }
+  }
+
+  // Requests of the pages the agent acts on, so settling can wait for
+  // content fetched in answer to an action.
+  async watchNetwork(context) {
+    const top = topContextOf(context);
+    if (this.netWatched.has(top)) return;
+    this.netWatched.add(top);
+    try {
+      await (await this.engine()).send("session.subscribe", {
+        events: ["network.beforeRequestSent", "network.responseCompleted", "network.fetchError"], contexts: [top]
+      });
+    } catch {
+      this.netWatched.delete(top);
+    }
+  }
+
+  pendingRequests(top) {
+    const now = Date.now();
+    let count = 0;
+    for (const [id, request] of this.requests) {
+      if (now - request.at > 60000) { this.requests.delete(id); continue; }
+      if (request.top === top && now - request.at < FETCH_FRESH_MS && !FETCH_IGNORED.has(request.kind)) count++;
+    }
+    return count;
+  }
+
+  // Before an action: this document's token and change count.
+  async mark(context) {
+    await this.watchNetwork(context);
+    const at = Date.now();
+    try { return { ...unpack(await this.call(context, `() => { ${PROBE} probe.shown.clear(); return { token: probe.token, count: probe.count }; }`)), at }; } catch { return null; }
+  }
+
+  quiet(context, cap, { base = -1, patience = 0 } = {}) {
+    return this.call(context, QUIET_FN, [QUIET_MS, cap, base, patience].map((value) => ({ type: "number", value })), { timeout: cap + 5000 }).then(unpack);
+  }
+
+  // Resolves when a page load starts in this tab (or frame) after `since`:
+  // a page script waiting in the old page would never answer.
+  navigationAfter(tab, context, since) {
+    const top = contextIdForTab(tab);
+    const started = () => (this.navigations.get(top) || 0) >= since || (this.navigations.get(context) || 0) >= since || tab.hasAttribute("busy");
+    let timer = 0;
+    const promise = new Promise((resolve) => {
+      const check = () => { if (started()) resolve("navigation"); else timer = setTimeout(check, 20); };
+      check();
+    });
+    return { promise, cancel: () => clearTimeout(timer) };
+  }
+
+  // After an action: wait until the page has finished reacting to it, then
+  // say what happened (a new page, changes, nothing, or still loading).
+  async settle(tab, context, before, { navigated = false, patient = false } = {}) {
+    const start = Date.now();
+    const top = contextIdForTab(tab);
+    if (this.prompts.has(top)) return { dialog: true, ms: 0 };
+    let after = null;
+    if (!navigated) {
+      const load = this.navigationAfter(tab, context, before?.at ?? start);
+      const quiet = this.quiet(context, SETTLE_MS + (patient ? PATIENCE_MS : 0), { base: before?.count ?? -1, patience: patient ? PATIENCE_MS : 0 }).catch(() => null);
+      after = await Promise.race([quiet, load.promise]);
+      load.cancel();
+      if (after === "navigation") { navigated = true; after = null; }
+    }
+    if (this.prompts.has(top)) return { dialog: true, ms: Date.now() - start };
+    // A different document, or a load that has just started (a link, a form).
+    if (!navigated) navigated = !after || Boolean(before && after.token !== before.token) || tab.hasAttribute("busy");
+    if (navigated) {
+      while (tab.hasAttribute("busy") && Date.now() - start < LOAD_MS) await sleep(25);
+      after = await this.quiet(top, 1500).catch(() => null);
+    }
+    let fetched = false;
+    while (this.pendingRequests(top) && Date.now() - start < FETCH_MS) { fetched = true; await sleep(20); }
+    if (fetched) {
+      const later = await this.quiet(navigated ? top : context, 600).catch(() => null);
+      // What arrived with the fetch replaces placeholders seen before it.
+      if (later) after = { ...later, boxes: later.boxes?.length ? later.boxes : after?.boxes || [] };
+    }
+    // Let the person see what changed, on the page in front of them.
+    if (!navigated && after?.boxes?.length && (navigated ? top : context) === top) {
+      try { stillWindow()?.StillChrome.agent?.changed?.(tab, after.boxes.slice(0, 3)); } catch (error) { console.error(error); }
+    }
+    return {
+      navigated,
+      changed: navigated || !before || !after || after.count !== before.count,
+      loading: tab.hasAttribute("busy") || this.pendingRequests(top) > 0 || Boolean(after?.busy),
+      ms: Date.now() - start
+    };
   }
 
   // ------------------------------------------------------ socket server
@@ -459,6 +696,7 @@ class Bridge {
       if (!handler) throw fail(`Unknown method ${method}`, "unknown_method");
       clearTimeout(this.idleTimer);
       this.caller = connection;
+      if (params.tab != null) { try { this.keepAwake(tabById(params.tab)); } catch {} }
       const result = await handler.call(this, params, connection);
       const events = connection.events.splice(0);
       connection.send({ id, result, ...(events.length ? { events } : {}) });
@@ -502,7 +740,7 @@ class Bridge {
       manager.__stillDefaultContext = true;
     }
     const agent = Cc["@mozilla.org/remote/agent;1"].getService(Ci.nsIRemoteAgent).wrappedJSObject;
-    let port = agent.running ? agent.port : await agent.startAtRuntime({ isBrowserAutomation: false });
+    let port = agent.running ? agent.port : await anyFreePort(() => agent.startAtRuntime({ isBrowserAutomation: false }));
     if (port === -1) throw fail("Firefox refused to start its automation engine", "engine");
     this.ownsEngine = !agent.isBrowserAutomationRunning;
     const bidi = new BidiClient((method, params) => this.onEngineEvent(method, params), () => {
@@ -515,7 +753,7 @@ class Bridge {
     this.replayUntil = Date.now() + 1500;
     await bidi.send("session.subscribe", {
       events: ["browsingContext.contextCreated", "browsingContext.contextDestroyed", "browsingContext.userPromptOpened",
-        "browsingContext.userPromptClosed", "browsingContext.downloadWillBegin"]
+        "browsingContext.userPromptClosed", "browsingContext.downloadWillBegin", "browsingContext.navigationStarted"]
     });
     this.bidi = bidi;
     this.updateUi();
@@ -526,6 +764,9 @@ class Bridge {
     const bidi = this.bidi;
     this.bidi = null;
     this.prompts.clear();
+    this.requests.clear();
+    this.netWatched.clear();
+    this.sleepIdleTabs(true);
     if (bidi?.open) {
       try { await bidi.send("session.end", {}, 3000); } catch {}
       bidi.close();
@@ -558,7 +799,16 @@ class Bridge {
       }, 50);
     } else if (method === "browsingContext.contextDestroyed" && !params.parent) {
       this.frameSeq.delete(params.context);
+      this.netWatched.delete(params.context);
+      this.navigations.delete(params.context);
       this.broadcast({ type: "tab-closed", context: params.context });
+    } else if (method === "browsingContext.navigationStarted") {
+      this.navigations.set(params.context, Date.now());
+    } else if (method === "network.beforeRequestSent") {
+      const request = params.request || {};
+      this.requests.set(request.request, { top: topContextOf(params.context), at: Date.now(), kind: String(request.destination || request.initiatorType || params.initiator?.type || "").toLowerCase() });
+    } else if (method === "network.responseCompleted" || method === "network.fetchError") {
+      this.requests.delete(params.request?.request);
     } else if (method === "browsingContext.downloadWillBegin") {
       this.broadcast({ type: "download", file: params.suggestedFilename, url: params.url });
     }
@@ -587,10 +837,12 @@ class Bridge {
 
   // Top-level pages use frame number 0, so their refs read e12; frames get
   // their own number (refs like f3e12) so a ref always finds its frame.
-  async inject(context, top = false) {
+  async inject(context, top = false, { known = false } = {}) {
     if (!this.frameSeq.has(context)) this.frameSeq.set(context, top ? 0 : this.nextSeq++);
-    const ready = await this.call(context, "() => !!globalThis.__stillAgent");
-    if (ready.value) return;
+    if (!known) {
+      const ready = await this.call(context, "() => !!globalThis.__stillAgent");
+      if (ready.value) return;
+    }
     if (playwrightSource === null) {
       const resolved = Services.io.getProtocolHandler("resource").QueryInterface(Ci.nsIResProtocolHandler)
         .resolveURI(Services.io.newURI("resource://still/still-agent-playwright.js"));
@@ -612,9 +864,10 @@ class Bridge {
 
   // Snapshot one frame, then each iframe inside it, stitched into one tree.
   async snapshotFrame(context, depth = 0) {
-    await this.inject(context, depth === 0);
-    const result = await this.call(context, `() => {
+    if (!this.frameSeq.has(context)) this.frameSeq.set(context, depth === 0 ? 0 : this.nextSeq++);
+    const read = () => this.call(context, `() => {
       const agent = globalThis.__stillAgent;
+      if (!agent) return { missing: true };
       const root = document.body || document.documentElement;
       if (!root) return { yaml: "", frames: [] };
       const yaml = agent.ariaSnapshot(root, { mode: "ai" });
@@ -622,7 +875,13 @@ class Bridge {
       const frames = (tree?.iframeRefs || []).map((ref) => [ref, tree.info.get(ref)?.element?.contentWindow || null]);
       return { yaml, frames };
     }`);
-    const value = unpack(result);
+    // One round trip when the page is ready; the script goes in only once
+    // per document.
+    let value = unpack(await read());
+    if (value?.missing) {
+      await this.inject(context, depth === 0, { known: true });
+      value = unpack(await read());
+    }
     let lines = String(value.yaml || "").split("\n");
     if (depth < 3) {
       for (const [ref, frame] of value.frames || []) {
@@ -653,8 +912,11 @@ class Bridge {
   // Resolve a ref, scroll it into view and check what is at its centre.
   async locate(tab, ref, { scroll = true } = {}) {
     const context = this.frameForRef(tab, ref);
-    await this.inject(context, context === contextIdForTab(tab));
+    await this.watchNetwork(context);
+    const at = Date.now();
     const result = await this.call(context, `(ref, scroll) => {
+      ${PROBE}
+      probe.shown.clear();
       const info = globalThis.__stillAgent?._lastAriaSnapshotForQuery?.info.get(ref);
       const element = info?.element;
       if (!element || !element.isConnected) return { missing: true };
@@ -671,9 +933,11 @@ class Bridge {
         || element.getAttribute("placeholder") || element.getAttribute("title") || element.getAttribute("alt")
         || (element.type === "password" ? "" : element.innerText || element.value) || "").trim().replace(/\\s+/g, " ").slice(0, 48);
       return { element, x, y, width: rect.width, height: rect.height, covered, name,
-        tag: element.tagName.toLowerCase(), type: element.type || "", disabled: !!element.disabled };
+        tag: element.tagName.toLowerCase(), type: element.type || "", disabled: !!element.disabled,
+        probe: { token: probe.token, count: probe.count } };
     }`, [{ type: "string", value: ref }, { type: "boolean", value: scroll }]);
     const value = unpack(result, true);
+    if (value.probe) value.probe.at = at;
     if (value.missing) throw fail(`Element ${ref} is no longer on the page. Take a new snapshot.`, "stale_ref");
     if (!value.width && !value.height) throw fail(`Element ${ref} is not visible.`, "not_visible");
     return { context, ...value };
@@ -715,9 +979,9 @@ class Bridge {
   // Tell the window what the agent is doing. `target` is what it acts on
   // (an element's name), `box` its place in the top page, so Still can show
   // the agent's pointer there when the page is the one in front of you.
-  touch(tab, label, { target = "", box = null } = {}) {
+  touch(tab, label, { target = "", box = null, aim = AIM_MS } = {}) {
     const win = stillWindow();
-    this.updateUi({ tab: tab.linkedBrowser.browserId, label, target, box, client: this.caller?.client || "" });
+    this.updateUi({ tab: tab.linkedBrowser.browserId, label, target, box, aim, client: this.caller?.client || "" });
     try { return Boolean(win?.StillChrome.agent?.onScreen(tab)); } catch { return false; }
   }
 
@@ -726,7 +990,17 @@ class Bridge {
   async aim(tab, located, label) {
     const top = located.context === contextIdForTab(tab);
     const box = top ? { x: located.x - located.width / 2, y: located.y - located.height / 2, width: located.width, height: located.height } : null;
-    if (this.touch(tab, label, { target: located.name, box }) && box) await sleep(AIM_MS);
+    const last = this.lastAim;
+    let aim = AIM_MS;
+    if (box && last?.tab === tab && Date.now() - last.at < 1500) {
+      aim = Math.round(Math.min(AIM_MS, Math.max(AIM_MIN_MS, AIM_MIN_MS + Math.hypot(located.x - last.x, located.y - last.y) * 0.3)));
+    }
+    const shown = this.touch(tab, label, { target: located.name, box, aim });
+    if (shown && box) {
+      await sleep(aim);
+      this.lastAim = { tab, x: located.x, y: located.y, at: Date.now() };
+    }
+    return shown;
   }
 }
 
@@ -790,15 +1064,14 @@ function header(tab) {
   return `Tab ${info.id}${info.slot ? ` (slot ${info.slot})` : info.place === "agent" ? " (agent tab)" : info.place === "popup" ? " (popup window)" : ""}: ${info.title || "Untitled"}\nURL: ${info.url}`;
 }
 
-async function waitForLoad(tab, timeout = 15000) {
-  const end = Date.now() + timeout;
-  await sleep(120);
-  while (tab.hasAttribute("busy") && Date.now() < end) await sleep(100);
-}
-
+// Long pages keep their start and their end (a dialog's buttons and a
+// page's footer actions are usually last).
 function truncate(text, max) {
   if (!max || text.length <= max) return text;
-  return text.slice(0, max) + `\n… cut at ${max} characters (of ${text.length}). Ask for a ref's subtree or raise max_chars for more.`;
+  const head = text.lastIndexOf("\n", Math.floor(max * 0.8));
+  const tail = text.indexOf("\n", text.length - Math.floor(max * 0.2));
+  const cut = text.slice(head, tail < 0 ? text.length : tail).split("\n").length - 1;
+  return `${text.slice(0, head)}\n… ${cut} lines left out (page is ${text.length} characters). Use find to search the page, or snapshot with a ref for one part.${tail < 0 ? "" : text.slice(tail)}`;
 }
 
 // ---------------------------------------------------------------- methods
@@ -821,10 +1094,12 @@ const METHODS = {
     // page always loads (and we know when) even while Still is starting.
     const tab = win.StillChrome.agent.openTab("about:blank", { visible, owner: connection?.id || 0 });
     this.selfOpened.add(tab.linkedBrowser.browserId);
+    this.keepAwake(tab);
     this.touch(tab, "Opened a tab");
     if (url && url !== "about:blank") {
       await sleep(50);
-      await METHODS["tabs.navigate"].call(this, { tab: tab.linkedBrowser.browserId, url, wait });
+      const { effect } = await METHODS["tabs.navigate"].call(this, { tab: tab.linkedBrowser.browserId, url, wait });
+      return { tab: describeTab(tab), effect };
     }
     return { tab: describeTab(tab) };
   },
@@ -850,6 +1125,7 @@ const METHODS = {
     const tab = tabById(id);
     const bidi = await this.engine();
     const context = contextIdForTab(tab);
+    await this.watchNetwork(context);
     let host = "";
     try { host = url ? new URL(/^[a-z][a-z0-9+.-]*:/i.test(url) ? url : `https://${url}`).hostname.replace(/^www\./, "") : ""; } catch {}
     this.touch(tab, action === "back" ? "Going back" : action === "forward" ? "Going forward" : action === "reload" ? "Reloading" : "Opening", { target: action ? "" : host });
@@ -862,15 +1138,15 @@ const METHODS = {
       if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) url = /^[\w-]+(\.[\w-]+)+(:\d+)?(\/|$)/.test(url) ? `https://${url}` : `https://duckduckgo.com/?q=${encodeURIComponent(url)}`;
       await bidi.send("browsingContext.navigate", { context, url, wait: wait ? "interactive" : "none" }, 45000).catch((error) => { if (error.code !== "timeout") throw error; });
     }
-    if (wait) await waitForLoad(tab, 10000);
-    return { tab: describeTab(tab) };
+    const effect = wait ? await this.settle(tab, context, null, { navigated: true }) : null;
+    return { tab: describeTab(tab), effect };
   },
 
   // ---- reading
 
-  async "page.snapshot"({ tab: id, max_chars = 60000 }) {
+  async "page.snapshot"({ tab: id, max_chars = 60000, silent = false }) {
     const tab = tabById(id);
-    this.touch(tab, "Reading the page");
+    if (!silent) this.touch(tab, "Reading the page");
     const yaml = await this.snapshotFrame(contextIdForTab(tab));
     const prompt = this.prompts.get(contextIdForTab(tab));
     return {
@@ -938,53 +1214,72 @@ const METHODS = {
     this.touch(tab, text ? "Waiting for" : "Waiting until gone", { target: String(text || gone).slice(0, 48) });
     const context = contextIdForTab(tab);
     const end = Date.now() + Math.min(timeout, 120000);
+    // Checked when the page changes, not on a timer; in rounds of a few
+    // seconds so a page that loads anew is picked up again.
     while (Date.now() < end) {
+      const round = Math.max(50, Math.min(5000, end - Date.now()));
       try {
-        const result = await this.call(context, `(want, notWant) => {
-          const body = document.body?.innerText || "";
-          return (!want || body.includes(want)) && (!notWant || !body.includes(notWant));
-        }`, [{ type: "string", value: text || "" }, { type: "string", value: gone || "" }]);
-        if (result.value) return { tab: describeTab(tab), found: true };
+        const result = await this.call(context, `(want, notWant, ms) => new Promise((resolve) => {
+          const ok = () => { const body = document.body?.innerText || ""; return (!want || body.includes(want)) && (!notWant || !body.includes(notWant)); };
+          if (ok()) { resolve(true); return; }
+          let queued = false, timer = 0;
+          const observer = new MutationObserver(() => {
+            if (queued) return;
+            queued = true;
+            setTimeout(() => { queued = false; if (ok()) { observer.disconnect(); clearTimeout(timer); resolve(true); } }, 40);
+          });
+          observer.observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
+          timer = setTimeout(() => { observer.disconnect(); resolve(ok()); }, ms);
+        })`, [{ type: "string", value: text || "" }, { type: "string", value: gone || "" }, { type: "number", value: round }], { timeout: round + 5000 });
+        if (result.value) return { tab: describeTab(tab), found: true, effect: { changed: true, ms: 0 } };
       } catch (error) {
         if (error.code === "dialog_open") throw error;
+        await sleep(100);
       }
-      await sleep(250);
     }
     throw fail(text ? `"${text}" did not appear within ${Math.round(timeout / 1000)} s` : `"${gone}" did not go away`, "timeout");
   },
 
   // ---- acting
 
-  async "input.click"({ tab: id, ref, button = "left", double = false, modifiers = [], force = false }) {
+  async "input.click"({ tab: id, ref, button = "left", double = false, modifiers = [], force = false, settle = true }) {
     const tab = tabById(id);
-    const target = await this.locate(tab, ref);
-    if (target.covered && !force) throw fail(`Element ${ref} is covered by "${target.covered}". Close it first, or pass force to click anyway.`, "covered");
-    await this.aim(tab, target, double ? "Double-clicking" : button === "right" ? "Right-clicking" : "Clicking");
+    let target = await this.locate(tab, ref);
+    // Something fading out or sliding away: give it a moment.
+    for (const pause of [50, 150]) {
+      if (!target.covered || force) break;
+      await sleep(pause);
+      target = await this.locate(tab, ref);
+    }
+    if (target.covered && !force) throw fail(`Element ${ref} is covered by "${target.covered}"; nothing was clicked. Close that first, or pass force to click anyway.`, "covered");
+    const shown = await this.aim(tab, target, double ? "Double-clicking" : button === "right" ? "Right-clicking" : "Clicking");
     const buttonId = { left: 0, middle: 1, right: 2 }[button] ?? 0;
     const mods = modifiers.map(keyValue);
     if (mods.length) await (await this.engine()).send("input.performActions", { context: target.context, actions: [{ type: "key", id: "still-keys", actions: mods.map((value) => ({ type: "keyDown", value })) }] });
-    const steps = [{ type: "pointerMove", x: Math.round(target.x), y: Math.round(target.y), duration: 60 }];
+    // The page sees the mouse travel in; with nobody watching it goes straight there.
+    const steps = [{ type: "pointerMove", x: Math.round(target.x), y: Math.round(target.y), duration: shown ? 60 : 0 }];
     for (let i = 0; i < (double ? 2 : 1); i++) steps.push({ type: "pointerDown", button: buttonId }, { type: "pointerUp", button: buttonId });
-    await this.pointer(target.context, steps);
+    const done = await this.pointer(target.context, steps);
     if (mods.length) await (await this.engine()).send("input.releaseActions", { context: target.context });
-    await sleep(150);
-    await waitForLoad(tab, 4000);
-    return { tab: describeTab(tab) };
+    const effect = settle && done !== "dialog" ? await this.settle(tab, target.context, target.probe, { patient: true }) : null;
+    return { tab: describeTab(tab), effect: done === "dialog" ? { dialog: true } : effect };
   },
 
   async "input.hover"({ tab: id, ref }) {
     const tab = tabById(id);
     const target = await this.locate(tab, ref);
-    await this.aim(tab, target, "Pointing at");
-    await this.pointer(target.context, [{ type: "pointerMove", x: Math.round(target.x), y: Math.round(target.y), duration: 80 }]);
-    return { tab: describeTab(tab) };
+    const shown = await this.aim(tab, target, "Pointing at");
+    await this.pointer(target.context, [{ type: "pointerMove", x: Math.round(target.x), y: Math.round(target.y), duration: shown ? 80 : 0 }]);
+    return { tab: describeTab(tab), effect: await this.settle(tab, target.context, target.probe) };
   },
 
-  async "input.type"({ tab: id, ref, text = "", clear = true, submit = false, slowly = false }) {
+  async "input.type"({ tab: id, ref, text = "", clear = true, submit = false, slowly = false, settle = true }) {
     const tab = tabById(id);
     let context = contextIdForTab(tab);
+    let before = null;
     if (ref) {
       const target = await this.locate(tab, ref);
+      before = target.probe;
       if (target.covered) throw fail(`Element ${ref} is covered by "${target.covered}".`, "covered");
       context = target.context;
       await this.aim(tab, target, "Typing in");
@@ -994,43 +1289,49 @@ const METHODS = {
         await this.keys(context, [...keyActions(isMac ? "Meta+a" : "Control+a"), { type: "keyDown", value: "" }, { type: "keyUp", value: "" }]);
       }
     }
-    if (!ref) this.touch(tab, "Typing");
+    if (!ref) {
+      this.touch(tab, "Typing");
+      before = await this.mark(context);
+    }
     const actions = textActions(String(text));
     if (slowly) for (const action of actions) if (action.type === "keyUp") action.pause = 40;
     for (let i = 0; i < actions.length; i += 400) await this.keys(context, actions.slice(i, i + 400));
     if (submit) await this.keys(context, keyActions("Enter"));
-    await sleep(100);
-    if (submit) await waitForLoad(tab, 6000);
-    return { tab: describeTab(tab) };
+    const effect = settle || submit ? await this.settle(tab, context, before, { patient: submit }) : null;
+    return { tab: describeTab(tab), effect };
   },
 
   async "input.fill"({ tab: id, fields = [] }) {
     const tab = tabById(id);
+    let before = null;
+    let context = contextIdForTab(tab);
     for (const field of fields) {
+      const located = await this.locate(tab, field.ref, { scroll: false });
+      before ||= located.probe;
+      context = located.context;
       if (typeof field.value === "boolean") {
-        const located = await this.locate(tab, field.ref);
         const checked = unpack(await this.call(located.context, "(el) => !!el.checked", [located.element]));
-        if (checked !== field.value) await METHODS["input.click"].call(this, { tab: id, ref: field.ref });
+        if (checked !== field.value) await METHODS["input.click"].call(this, { tab: id, ref: field.ref, settle: false });
+      } else if (located.tag === "select") {
+        await METHODS["input.select"].call(this, { tab: id, ref: field.ref, values: [String(field.value)], settle: false });
       } else {
-        const located = await this.locate(tab, field.ref);
-        if (located.tag === "select") await METHODS["input.select"].call(this, { tab: id, ref: field.ref, values: [String(field.value)] });
-        else await METHODS["input.type"].call(this, { tab: id, ref: field.ref, text: String(field.value), clear: true });
+        await METHODS["input.type"].call(this, { tab: id, ref: field.ref, text: String(field.value), clear: true, settle: false });
       }
     }
-    return { tab: describeTab(tab), filled: fields.length };
+    return { tab: describeTab(tab), filled: fields.length, effect: await this.settle(tab, context, before) };
   },
 
   async "input.press"({ tab: id, keys }) {
     const tab = tabById(id);
     this.touch(tab, "Pressing", { target: String(keys).trim().slice(0, 40) });
     const context = contextIdForTab(tab);
-    for (const combo of String(keys).split(/\s+/).filter(Boolean)) await this.keys(context, keyActions(combo));
-    await sleep(120);
-    await waitForLoad(tab, 4000);
-    return { tab: describeTab(tab) };
+    const before = await this.mark(context);
+    let done;
+    for (const combo of String(keys).split(/\s+/).filter(Boolean)) done = await this.keys(context, keyActions(combo));
+    return { tab: describeTab(tab), effect: done === "dialog" ? { dialog: true } : await this.settle(tab, context, before, { patient: true }) };
   },
 
-  async "input.select"({ tab: id, ref, values = [] }) {
+  async "input.select"({ tab: id, ref, values = [], settle = true }) {
     const tab = tabById(id);
     const target = await this.locate(tab, ref);
     await this.aim(tab, target, "Choosing in");
@@ -1047,7 +1348,7 @@ const METHODS = {
       el.dispatchEvent(new Event("change", { bubbles: true }));
       return picked;
     }`, [target.element, { type: "array", value: values.map((value) => ({ type: "string", value: String(value) })) }]);
-    return { tab: describeTab(tab), selected: unpack(result) };
+    return { tab: describeTab(tab), selected: unpack(result), effect: settle ? await this.settle(tab, target.context, target.probe) : null };
   },
 
   async "input.scroll"({ tab: id, ref, direction = "down", amount = 600 }) {
@@ -1065,13 +1366,13 @@ const METHODS = {
       y = Math.round(size[1] / 2);
     }
     this.touch(tab, "Scrolling");
+    const before = await this.mark(context);
     const delta = Number(amount) || 600;
     const deltaX = direction === "left" ? -delta : direction === "right" ? delta : 0;
     const deltaY = direction === "up" ? -delta : direction === "down" ? delta : 0;
     const bidi = await this.engine();
     await bidi.send("input.performActions", { context, actions: [{ type: "wheel", id: "still-wheel", actions: [{ type: "scroll", x, y, deltaX, deltaY, origin }] }] });
-    await sleep(350);
-    return { tab: describeTab(tab) };
+    return { tab: describeTab(tab), effect: await this.settle(tab, context, before) };
   },
 
   async "input.drag"({ tab: id, from, to }) {
@@ -1085,7 +1386,7 @@ const METHODS = {
     }
     steps.push({ type: "pointerUp", button: 0 });
     await this.pointer(start.context, steps);
-    return { tab: describeTab(tab) };
+    return { tab: describeTab(tab), effect: await this.settle(tab, start.context, start.probe) };
   },
 
   async "input.upload"({ tab: id, ref, paths = [] }) {
@@ -1105,7 +1406,7 @@ const METHODS = {
     } finally {
       defaults.setBoolPref("dom.file.createInChild", before);
     }
-    return { tab: describeTab(tab), files: paths.length };
+    return { tab: describeTab(tab), files: paths.length, effect: await this.settle(tab, target.context, target.probe) };
   },
 
   async "dialog.handle"({ tab: id, accept = true, text }) {
@@ -1116,7 +1417,7 @@ const METHODS = {
     const bidi = await this.engine();
     await bidi.send("browsingContext.handleUserPrompt", { context, accept: Boolean(accept), ...(text !== undefined ? { userText: String(text) } : {}) });
     this.prompts.delete(context);
-    return { tab: describeTab(tab), handled: prompt.type };
+    return { tab: describeTab(tab), handled: prompt.type, effect: await this.settle(tab, context, null) };
   },
 
   // ---- browser data
@@ -1219,7 +1520,7 @@ const METHODS = {
     };
     if (fields.user && login.username) await fill(fields.user, login.username);
     if (fields.password) await fill(fields.password, login.password);
-    if (submit) { await this.keys(context, keyActions("Enter")); await waitForLoad(tab, 8000); }
+    if (submit) { await this.keys(context, keyActions("Enter")); await this.settle(tab, context, null); }
     return {
       tab: describeTab(tab),
       filled: [fields.user && login.username ? "username" : null, fields.password ? "password" : null].filter(Boolean),
