@@ -59,11 +59,22 @@ const AWAKE_MS = 30000;
 // Page side of settling. A probe per document counts DOM changes and notes
 // the last one; its token tells one document from the next. Style changes
 // count once per element in 200 ms, so animation loops still go quiet.
+// Open shadow roots (web components) are watched too, as they are found.
 const PROBE = `const probe = globalThis.__stillProbe || (globalThis.__stillProbe = (() => {
   const p = { token: Math.random().toString(36).slice(2), count: 0, last: performance.now(), shown: new Set() };
   const styled = new WeakMap();
   const SHOWS = new Set(["hidden", "open", "aria-hidden"]);
-  new MutationObserver((records) => {
+  const options = { subtree: true, childList: true, attributes: true, characterData: true, attributeOldValue: true };
+  const roots = new WeakSet();
+  const shadows = (node) => {
+    if (!node || (node.nodeType !== 1 && node.nodeType !== 11)) return;
+    const walker = document.createTreeWalker(node, NodeFilter.SHOW_ELEMENT);
+    for (let el = node.nodeType === 1 ? node : walker.nextNode(); el; el = walker.nextNode()) {
+      const root = el.shadowRoot;
+      if (root && !roots.has(root)) { roots.add(root); observer.observe(root, options); shadows(root); }
+    }
+  };
+  const observer = new MutationObserver((records) => {
     const now = performance.now();
     let real = 0;
     for (const r of records) {
@@ -75,15 +86,20 @@ const PROBE = `const probe = globalThis.__stillProbe || (globalThis.__stillProbe
           if (seen && now - seen < 200) continue;
         }
         if (SHOWS.has(r.attributeName) && p.shown.size < 300) p.shown.add(r.target);
-      } else if (r.type === "childList" && p.shown.size < 300) {
-        for (const node of r.addedNodes) p.shown.add(node.nodeType === 1 ? node : node.parentElement);
+      } else if (r.type === "childList") {
+        for (const node of r.addedNodes) {
+          if (p.shown.size < 300) p.shown.add(node.nodeType === 1 ? node : node.parentElement);
+          shadows(node);
+        }
       } else if (r.type === "characterData" && p.shown.size < 300) {
         p.shown.add(r.target.parentElement);
       }
       real++;
     }
     if (real) { p.count += real; p.last = now; }
-  }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true, attributeOldValue: true });
+  });
+  observer.observe(document, options);
+  shadows(document.documentElement);
   addEventListener("scroll", () => { p.last = performance.now(); }, { capture: true, passive: true });
   return p;
 })());`;
@@ -125,6 +141,45 @@ const QUIET_FN = `(quiet, cap, base, patience) => new Promise((resolve) => {
     const waiting = probe.count === base && now - start < patience;
     if ((now - Math.max(probe.last, start) >= quiet && !busy && !waiting) || now - start >= cap) {
       resolve({ token: probe.token, count: probe.count, busy, url: location.href, boxes: shownBoxes() });
+    } else setTimeout(check, 16);
+  };
+  setTimeout(check, 16);
+})`;
+// Scrolling a page or the scroll area around an element. Modes: "where"
+// (position, and a point to aim the wheel at), "scroll" (scroll by the
+// deltas now), "ensure:top:left" (after a wheel from there: once it has
+// stopped, go the rest of the way; Firefox moves at most a page per wheel).
+const SCROLL_FN = `(el, dx, dy, mode) => new Promise((resolve) => {
+  const page = document.scrollingElement || document.documentElement;
+  let box = page;
+  for (let n = el; n && n !== page && n !== document.body; n = n.parentElement) {
+    const style = getComputedStyle(n);
+    const vertical = dy !== 0;
+    if (/auto|scroll|overlay/.test(vertical ? style.overflowY : style.overflowX)
+      && (vertical ? n.scrollHeight > n.clientHeight + 1 : n.scrollWidth > n.clientWidth + 1)) { box = n; break; }
+  }
+  const where = () => {
+    const rect = box === page ? { left: 0, top: 0, width: innerWidth, height: innerHeight } : box.getBoundingClientRect();
+    const top = Math.round(box.scrollTop), max = Math.max(0, box.scrollHeight - box.clientHeight);
+    return { page: box === page, top, left: Math.round(box.scrollLeft), max, end: top >= max - 2,
+      x: rect.left + Math.min(rect.width, innerWidth) / 2, y: rect.top + Math.min(rect.height, innerHeight) / 2 };
+  };
+  if (mode === "where") { resolve(where()); return; }
+  const scroll = () => { box.scrollBy({ left: dx, top: dy, behavior: "instant" }); resolve(where()); };
+  if (mode === "scroll") { scroll(); return; }
+  const [, top, left] = mode.split(":").map(Number);
+  const wantTop = Math.min(Math.max(0, top + dy), box.scrollHeight - box.clientHeight);
+  const wantLeft = Math.min(Math.max(0, left + dx), box.scrollWidth - box.clientWidth);
+  const start = performance.now();
+  let last = [top, left], still = start;
+  const check = () => {
+    const now = performance.now();
+    const at = [Math.round(box.scrollTop), Math.round(box.scrollLeft)];
+    if (at[0] !== last[0] || at[1] !== last[1]) { last = at; still = now; }
+    const moved = at[0] !== top || at[1] !== left;
+    if ((!moved && now - start > 150) || (moved && now - still > 50) || now - start > 600) {
+      if (Math.abs(at[0] - wantTop) > 2 || Math.abs(at[1] - wantLeft) > 2) box.scrollTo({ top: wantTop, left: wantLeft, behavior: "instant" });
+      resolve(where());
     } else setTimeout(check, 16);
   };
   setTimeout(check, 16);
@@ -497,6 +552,65 @@ class Bridge {
     this.requests = new Map();
     this.netWatched = new Set();
     this.navigations = new Map();
+    // Tabs opened by a page (a link with target=_blank, window.open): opener
+    // top context -> [{ at, tab }], so an action can report them.
+    this.openedBy = new Map();
+  }
+
+  // The dialog (alert, confirm, prompt) open on a tab, read from Firefox's
+  // dialog manager. The engine misses a dialog that opens while another
+  // closes (an alert right after a confirm), so its events are not enough.
+  dialogOf(top) {
+    const known = this.prompts.get(top);
+    const tab = tabForContext(top);
+    let found = null;
+    try {
+      const args = contentDialog(tab)?.args;
+      if (args) {
+        const type = args.inPermitUnload ? "beforeunload" : /^alert/.test(args.promptType) ? "alert" : /^confirm/.test(args.promptType) ? "confirm" : /^prompt/.test(args.promptType) ? "prompt" : args.promptType;
+        found = { context: top, type, message: args.text || "", defaultValue: args.value, found: true };
+      }
+    } catch {}
+    if (!found) {
+      // The engine's own entries go when it says the dialog closed.
+      if (known?.found) { this.prompts.delete(top); return null; }
+      return known || null;
+    }
+    if (known && known.message === found.message && known.type === found.type) return known;
+    this.prompts.set(top, found);
+    this.broadcast({ type: "dialog", tab: tab.linkedBrowser.browserId, dialog: found.type, message: found.message, defaultValue: found.defaultValue });
+    return found;
+  }
+
+  // Resolves with "dialog" once a dialog opens on this page: on the engine's
+  // event, or seen in the dialog manager.
+  dialogWatch(context) {
+    const top = topContextOf(context);
+    let timer = 0, waiter = null;
+    const promise = new Promise((resolve) => {
+      waiter = (opened) => { if (opened === top || opened === context) resolve("dialog"); };
+      this.promptWaiters.add(waiter);
+      const check = () => { if (this.dialogOf(top)) resolve("dialog"); else timer = setTimeout(check, 30); };
+      timer = setTimeout(check, 30);
+    });
+    return { promise, cancel: () => { clearTimeout(timer); this.promptWaiters.delete(waiter); } };
+  }
+
+  // Tabs this page opened since `since`, once they have finished loading
+  // (bounded by `until`).
+  async openedSince(top, since, until) {
+    const list = (this.openedBy.get(top) || []).filter((entry) => entry.at >= since);
+    if (!list.length) return [];
+    const tabs = [];
+    for (const entry of list) {
+      while (!entry.tab && Date.now() < until) await sleep(20);
+      if (entry.tab && !entry.tab.closing) tabs.push(entry.tab);
+    }
+    // A page that stays blank (a popup the opener writes into) waits less.
+    const blankUntil = Math.min(until, Date.now() + 1500);
+    while (tabs.some((tab) => tab.hasAttribute("busy") || (tabUrl(tab) === "about:blank" && Date.now() < blankUntil)) && Date.now() < until) await sleep(25);
+    for (const tab of tabs) this.keepAwake(tab);
+    return tabs;
   }
 
   // A page the agent works in runs like the page in front of you. Hidden
@@ -579,19 +693,29 @@ class Bridge {
 
   // After an action: wait until the page has finished reacting to it, then
   // say what happened (a new page, changes, nothing, or still loading).
-  async settle(tab, context, before, { navigated = false, patient = false } = {}) {
+  async settle(tab, context, before, { navigated = false, patient = false, since = before?.at } = {}) {
     const start = Date.now();
+    since ??= start;
     const top = contextIdForTab(tab);
-    if (this.prompts.has(top)) return { dialog: true, ms: 0 };
+    const dialogEffect = () => this.dialogEffect(tab, Date.now() - start);
+    if (this.dialogOf(top)) return dialogEffect();
     let after = null;
     if (!navigated) {
-      const load = this.navigationAfter(tab, context, before?.at ?? start);
+      const load = this.navigationAfter(tab, context, since);
+      // A page script waits in vain while a dialog is open (its timers stop).
+      const dialog = this.dialogWatch(context);
+      const opened = this.openWatch(top, since);
       const quiet = this.quiet(context, SETTLE_MS + (patient ? PATIENCE_MS : 0), { base: before?.count ?? -1, patience: patient ? PATIENCE_MS : 0 }).catch(() => null);
-      after = await Promise.race([quiet, load.promise]);
+      after = await Promise.race([quiet, load.promise, dialog.promise, opened.promise]);
       load.cancel();
+      dialog.cancel();
+      opened.cancel();
+      if (after === "dialog") return dialogEffect();
       if (after === "navigation") { navigated = true; after = null; }
+      // A new tab is the answer; this page may not change at all.
+      if (after === "opened") after = await this.quiet(context, 150).catch(() => null);
     }
-    if (this.prompts.has(top)) return { dialog: true, ms: Date.now() - start };
+    if (this.dialogOf(top)) return dialogEffect();
     // A different document, or a load that has just started (a link, a form).
     if (!navigated) navigated = !after || Boolean(before && after.token !== before.token) || tab.hasAttribute("busy");
     if (navigated) {
@@ -609,12 +733,30 @@ class Bridge {
     if (!navigated && after?.boxes?.length && (navigated ? top : context) === top) {
       try { stillWindow()?.StillChrome.agent?.changed?.(tab, after.boxes.slice(0, 3)); } catch (error) { console.error(error); }
     }
+    const opened = await this.openedSince(top, since, Date.now() + LOAD_MS);
     return {
       navigated,
       changed: navigated || !before || !after || after.count !== before.count,
       loading: tab.hasAttribute("busy") || this.pendingRequests(top) > 0 || Boolean(after?.busy),
+      ...(opened.length ? { opened: opened.map((item) => item.linkedBrowser.browserId) } : {}),
       ms: Date.now() - start
     };
+  }
+
+  // What an action that ended in a dialog reports.
+  dialogEffect(tab, ms = 0) {
+    const prompt = this.dialogOf(contextIdForTab(tab));
+    return prompt ? { dialog: { type: prompt.type, message: prompt.message }, ms } : null;
+  }
+
+  // Resolves with "opened" once this page opens a tab after `since`.
+  openWatch(top, since) {
+    let timer = 0;
+    const promise = new Promise((resolve) => {
+      const check = () => { if ((this.openedBy.get(top) || []).some((entry) => entry.at >= since)) resolve("opened"); else timer = setTimeout(check, 20); };
+      check();
+    });
+    return { promise, cancel: () => clearTimeout(timer) };
   }
 
   // ------------------------------------------------------ socket server
@@ -750,7 +892,7 @@ class Bridge {
     bidi.connect(agent.webDriverBiDi);
     await bidi.send("session.new", { capabilities: { alwaysMatch: { unhandledPromptBehavior: { default: "ignore" } } } });
     // Subscribing replays "created" events for tabs that already exist.
-    this.replayUntil = Date.now() + 1500;
+    this.replayed = new Set(allTabs().map(contextIdForTab));
     await bidi.send("session.subscribe", {
       events: ["browsingContext.contextCreated", "browsingContext.contextDestroyed", "browsingContext.userPromptOpened",
         "browsingContext.userPromptClosed", "browsingContext.downloadWillBegin", "browsingContext.navigationStarted"]
@@ -782,25 +924,52 @@ class Bridge {
 
   onEngineEvent(method, params) {
     if (method === "browsingContext.userPromptOpened") {
+      // Already seen in the dialog manager: told once.
+      const known = this.prompts.get(params.context);
       this.prompts.set(params.context, params);
       for (const waiter of [...this.promptWaiters]) waiter(params.context);
       const tab = tabForContext(params.context);
-      this.broadcast({ type: "dialog", tab: tab?.linkedBrowser.browserId, dialog: params.type, message: params.message, defaultValue: params.defaultValue });
+      if (!(known?.found && known.message === params.message)) {
+        this.broadcast({ type: "dialog", tab: tab?.linkedBrowser.browserId, dialog: params.type, message: params.message, defaultValue: params.defaultValue });
+      }
     } else if (method === "browsingContext.userPromptClosed") {
       this.prompts.delete(params.context);
-    } else if (method === "browsingContext.contextCreated" && !params.parent && Date.now() > (this.replayUntil || 0)) {
-      // Let the tab finish attaching before describing it.
-      setTimeout(() => {
+    } else if (method === "browsingContext.contextCreated" && !params.parent && !this.replayed?.delete(params.context)) {
+      const opener = params.originalOpener ? topContextOf(params.originalOpener) : null;
+      const entry = { at: Date.now(), tab: null };
+      if (opener) {
+        const list = (this.openedBy.get(opener) || []).filter((item) => Date.now() - item.at < 60000);
+        list.push(entry);
+        this.openedBy.set(opener, list);
+      }
+      // Let the tab finish attaching (and start its page) before describing it.
+      let tries = 0;
+      const describe = () => {
         const tab = tabForContext(params.context);
-        if (!tab) return;
-        if (this.selfOpened.delete(tab.linkedBrowser.browserId)) return;
+        if (!tab) { if (++tries < 40) setTimeout(describe, 25); else entry.at = 0; return; }
+        if (!entry.tab && this.selfOpened.delete(tab.linkedBrowser.browserId)) { entry.at = 0; return; }
+        entry.tab = tab;
+        if (tabUrl(tab) === "about:blank" && ++tries < 40) { setTimeout(describe, 25); return; }
+        const openerTab = opener ? tabForContext(opener) : null;
+        // A page the agent works in opened it: it is the agent's tab too,
+        // kept out of the slots and closed with the agent's other tabs.
+        if (openerTab?.stillAgent && !tab.stillAgent && tab.hidden) {
+          tab.stillAgent = true;
+          tab.stillAgentOwner = openerTab.stillAgentOwner;
+          tab.stillAgentUsed = Date.now();
+          try { tab.ownerGlobal.SessionStore.setCustomTabValue(tab, "still-agent", "1"); } catch {}
+          this.updateUi();
+        }
         const info = describeTab(tab);
+        if (openerTab) info.opener = openerTab.linkedBrowser.browserId;
         if (info.place === "popup" || info.agent || info.opener) this.broadcast({ type: "tab-opened", tab: info });
-      }, 50);
+      };
+      setTimeout(describe, 25);
     } else if (method === "browsingContext.contextDestroyed" && !params.parent) {
       this.frameSeq.delete(params.context);
       this.netWatched.delete(params.context);
       this.navigations.delete(params.context);
+      this.openedBy.delete(params.context);
       this.broadcast({ type: "tab-closed", context: params.context });
     } else if (method === "browsingContext.navigationStarted") {
       this.navigations.set(params.context, Date.now());
@@ -818,8 +987,8 @@ class Bridge {
 
   async call(context, fn, args = [], { awaitPromise = true, timeout } = {}) {
     const bidi = await this.engine();
-    const prompt = this.prompts.get(context);
-    if (prompt) throw fail(`A ${prompt.type} dialog is open on this tab: "${prompt.message}". Handle it with the dialog tool first.`, "dialog_open");
+    const prompt = this.dialogOf(topContextOf(context));
+    if (prompt) throw fail(`A ${prompt.type} dialog is open on this tab: "${prompt.message}". Answer it with handle_dialog first.`, "dialog_open");
     const result = await bidi.send("script.callFunction", {
       functionDeclaration: fn,
       arguments: args,
@@ -847,6 +1016,7 @@ class Bridge {
       const resolved = Services.io.getProtocolHandler("resource").QueryInterface(Ci.nsIResProtocolHandler)
         .resolveURI(Services.io.newURI("resource://still/still-agent-playwright.js"));
       playwrightSource = await IOUtils.readUTF8(Services.io.newURI(resolved).QueryInterface(Ci.nsIFileURL).file.path);
+      playwrightSource = patchPlaywright(playwrightSource);
     }
     const options = {
       isUnderTest: false, sdkLanguage: "javascript", frameSeq: this.frameSeq.get(context), testIdAttributeName: "data-testid",
@@ -910,6 +1080,8 @@ class Bridge {
   }
 
   // Resolve a ref, scroll it into view and check what is at its centre.
+  // scroll: true scrolls only when the element is not fully in view (so
+  // the page moves as little as possible), "center" always centres it.
   async locate(tab, ref, { scroll = true } = {}) {
     const context = this.frameForRef(tab, ref);
     await this.watchNetwork(context);
@@ -920,22 +1092,51 @@ class Bridge {
       const info = globalThis.__stillAgent?._lastAriaSnapshotForQuery?.info.get(ref);
       const element = info?.element;
       if (!element || !element.isConnected) return { missing: true };
-      if (scroll) element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+      if (scroll) {
+        const r = element.getBoundingClientRect();
+        if (scroll === "center" || parent !== window || r.top < 0 || r.left < 0 || r.bottom > innerHeight || r.right > innerWidth) {
+          element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+        }
+      }
       const rect = element.getBoundingClientRect();
       const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
       const root = element.getRootNode();
       const hit = (root.elementFromPoint ? root : document).elementFromPoint(x, y);
       const inside = (node) => { for (let n = node; n; n = n.parentNode || n.host) if (n === element) return true; return false; };
-      const covered = rect.width && rect.height && hit && !inside(hit) && !hit.contains(element)
-        ? (hit.getAttribute("aria-label") || hit.textContent || hit.tagName).trim().replace(/\\s+/g, " ").slice(0, 60) : "";
+      const clean = (text, max) => String(text || "").trim().replace(/\\s+/g, " ").slice(0, max);
+      // What covers it: the dialog or fixed layer around the element hit
+      // (a cookie wall, a modal), with its buttons, so the agent can close it.
+      const cover = (hit) => {
+        let layer = hit;
+        for (let n = hit; n && n.nodeType === 1 && n !== document.body && n !== document.documentElement; n = n.parentElement || n.getRootNode().host) {
+          if (/^(dialog|alertdialog)$/.test(n.getAttribute("role") || "") || n.getAttribute("aria-modal") === "true" || n.tagName === "DIALOG") { layer = n; break; }
+          if (/fixed|sticky/.test(getComputedStyle(n).position)) layer = n;
+        }
+        const dialog = /^(dialog|alertdialog)$/.test(layer.getAttribute("role") || "") || layer.tagName === "DIALOG" ? layer
+          : layer.querySelector?.("[role=dialog], [role=alertdialog], dialog[open], [aria-modal=true]") || null;
+        const block = dialog || layer;
+        const labelled = block.getAttribute("aria-labelledby")?.split(/\\s+/).map((id) => document.getElementById(id)?.textContent || "").join(" ");
+        const name = clean(block.getAttribute("aria-label") || labelled || "", 60);
+        const text = clean(block.innerText || block.textContent || hit.tagName, 90);
+        const buttons = [...block.querySelectorAll("button, [role=button], input[type=button], input[type=submit], a[href]")]
+          .filter((b) => b.getClientRects().length).slice(0, 5)
+          .map((b) => '"' + clean(b.getAttribute("aria-label") || b.innerText || b.value || b.title, 40) + '"' + (b._ariaRef ? " [ref=" + b._ariaRef.ref + "]" : ""));
+        return { kind: dialog ? "dialog" : "", name, text, buttons };
+      };
+      // A label drawn over its own field (a floating label) passes clicks on.
+      const own = hit && hit.closest?.("label")?.control === element;
+      const covered = rect.width && rect.height && hit && !inside(hit) && !hit.contains(element) && !own ? cover(hit) : null;
+      const role = element.getAttribute("role") || "";
+      const suggests = role === "combobox" || role === "searchbox" || element.type === "search" || element.hasAttribute("aria-autocomplete")
+        || element.hasAttribute("aria-controls") || (element.tagName === "INPUT" && element.hasAttribute("list"));
       const labelled = element.getAttribute("aria-labelledby")?.split(/\\s+/).map((id) => document.getElementById(id)?.textContent || "").join(" ");
       const name = (element.getAttribute("aria-label") || labelled || element.labels?.[0]?.textContent
         || element.getAttribute("placeholder") || element.getAttribute("title") || element.getAttribute("alt")
         || (element.type === "password" ? "" : element.innerText || element.value) || "").trim().replace(/\\s+/g, " ").slice(0, 48);
-      return { element, x, y, width: rect.width, height: rect.height, covered, name,
+      return { element, x, y, width: rect.width, height: rect.height, covered, name, suggests,
         tag: element.tagName.toLowerCase(), type: element.type || "", disabled: !!element.disabled,
         probe: { token: probe.token, count: probe.count } };
-    }`, [{ type: "string", value: ref }, { type: "boolean", value: scroll }]);
+    }`, [{ type: "string", value: ref }, scroll === "center" ? { type: "string", value: "center" } : { type: "boolean", value: scroll }]);
     const value = unpack(result, true);
     if (value.probe) value.probe.at = at;
     if (value.missing) throw fail(`Element ${ref} is no longer on the page. Take a new snapshot.`, "stale_ref");
@@ -943,23 +1144,25 @@ class Bridge {
     return { context, ...value };
   }
 
+  // "Element e5 is covered by the dialog "Cookie consent" ..."
+  coveredError(ref, cover, clicked = true) {
+    const what = cover.kind === "dialog" ? `a dialog${cover.name ? ` "${cover.name}"` : ""}` : cover.name ? `"${cover.name}"` : "another element";
+    const text = cover.text && cover.text !== cover.name ? ` ("${cover.text}")` : "";
+    const buttons = cover.buttons?.length ? ` Its buttons: ${cover.buttons.join(", ")}.` : "";
+    return fail(`Element ${ref} is covered by ${what}${text}${clicked ? "; nothing was clicked" : ""}.${buttons} Close it first${clicked ? ", or pass force to click anyway" : ""}.`, "covered");
+  }
+
   // An action that opens alert/confirm/prompt only finishes once the dialog
   // closes, so treat a dialog opening on that page as the action's end.
   async act(context, method, params) {
     const bidi = await this.engine();
-    const top = topContextOf(context);
-    let stopWaiting;
-    const dialog = new Promise((resolve) => {
-      stopWaiting = () => this.promptWaiters.delete(waiter);
-      const waiter = (opened) => { if (opened === top || opened === context) { stopWaiting(); resolve("dialog"); } };
-      this.promptWaiters.add(waiter);
-    });
+    const dialog = this.dialogWatch(context);
     const sent = bidi.send(method, params);
     sent.catch(() => {});
     try {
-      return await Promise.race([sent, dialog]);
+      return await Promise.race([sent, dialog.promise]);
     } finally {
-      stopWaiting();
+      dialog.cancel();
     }
   }
 
@@ -1002,6 +1205,25 @@ class Bridge {
     }
     return shown;
   }
+}
+
+// The page dialog (alert, confirm, prompt) open on a tab: Firefox's
+// commonDialog object, with args and ui (its buttons and text field).
+function contentDialog(tab) {
+  const dialog = tab?.linkedBrowser?.tabDialogBox?.getContentDialogManager().dialogs[0];
+  return dialog?.frameContentWindow?.Dialog || null;
+}
+
+// Rich text editors are often a contenteditable div without a role, which
+// Playwright leaves out (no role, so no ref), and it drops the text inside
+// textboxes (an input shows its value instead). Still reads the outermost
+// editable element as a textbox with its text.
+function patchPlaywright(source) {
+  return source
+    .replace("function getImplicitAriaRole(element) {",
+      '$& if (element.isContentEditable && !element.parentElement?.isContentEditable && element.getAttribute("contenteditable") !== null) return "textbox";')
+    .replace('if (ariaNode.role !== "textbox" && text)',
+      'if ((ariaNode.role !== "textbox" || ariaNodeElement(ariaNode)?.isContentEditable) && text)');
 }
 
 // Plain JSON to a BiDi argument.
@@ -1147,8 +1369,8 @@ const METHODS = {
   async "page.snapshot"({ tab: id, max_chars = 60000, silent = false }) {
     const tab = tabById(id);
     if (!silent) this.touch(tab, "Reading the page");
-    const yaml = await this.snapshotFrame(contextIdForTab(tab));
-    const prompt = this.prompts.get(contextIdForTab(tab));
+    const prompt = this.dialogOf(contextIdForTab(tab));
+    const yaml = prompt ? "" : await this.snapshotFrame(contextIdForTab(tab));
     return {
       tab: describeTab(tab),
       text: `${header(tab)}${prompt ? `\nDialog open (${prompt.type}): ${prompt.message}` : ""}\n\n${truncate(yaml, max_chars)}`
@@ -1192,8 +1414,8 @@ const METHODS = {
     this.touch(tab, "Running a script");
     const bidi = await this.engine();
     const context = contextIdForTab(tab);
-    const prompt = this.prompts.get(context);
-    if (prompt) throw fail(`A ${prompt.type} dialog is open: "${prompt.message}". Handle it first.`, "dialog_open");
+    const prompt = this.dialogOf(context);
+    if (prompt) throw fail(`A ${prompt.type} dialog is open: "${prompt.message}". Answer it with handle_dialog first.`, "dialog_open");
     const source = /^\s*(async\s+)?(\(|function\b|[\w$]+\s*=>)/.test(script) ? script : `() => (${script})`;
     const result = await bidi.send("script.callFunction", {
       functionDeclaration: source,
@@ -1245,13 +1467,14 @@ const METHODS = {
   async "input.click"({ tab: id, ref, button = "left", double = false, modifiers = [], force = false, settle = true }) {
     const tab = tabById(id);
     let target = await this.locate(tab, ref);
-    // Something fading out or sliding away: give it a moment.
+    // Something fading out or sliding away (or a sticky bar over it): give
+    // it a moment, with the element in the middle of the page.
     for (const pause of [50, 150]) {
       if (!target.covered || force) break;
       await sleep(pause);
-      target = await this.locate(tab, ref);
+      target = await this.locate(tab, ref, { scroll: "center" });
     }
-    if (target.covered && !force) throw fail(`Element ${ref} is covered by "${target.covered}"; nothing was clicked. Close that first, or pass force to click anyway.`, "covered");
+    if (target.covered && !force) throw this.coveredError(ref, target.covered);
     const shown = await this.aim(tab, target, double ? "Double-clicking" : button === "right" ? "Right-clicking" : "Clicking");
     const buttonId = { left: 0, middle: 1, right: 2 }[button] ?? 0;
     const mods = modifiers.map(keyValue);
@@ -1262,7 +1485,7 @@ const METHODS = {
     const done = await this.pointer(target.context, steps);
     if (mods.length) await (await this.engine()).send("input.releaseActions", { context: target.context });
     const effect = settle && done !== "dialog" ? await this.settle(tab, target.context, target.probe, { patient: true }) : null;
-    return { tab: describeTab(tab), effect: done === "dialog" ? { dialog: true } : effect };
+    return { tab: describeTab(tab), effect: done === "dialog" ? this.dialogEffect(tab) || { dialog: {} } : effect };
   },
 
   async "input.hover"({ tab: id, ref }) {
@@ -1270,17 +1493,19 @@ const METHODS = {
     const target = await this.locate(tab, ref);
     const shown = await this.aim(tab, target, "Pointing at");
     await this.pointer(target.context, [{ type: "pointerMove", x: Math.round(target.x), y: Math.round(target.y), duration: shown ? 80 : 0 }]);
-    return { tab: describeTab(tab), effect: await this.settle(tab, target.context, target.probe) };
+    // Menus and tooltips usually open after a short delay.
+    return { tab: describeTab(tab), effect: await this.settle(tab, target.context, target.probe, { patient: true }) };
   },
 
   async "input.type"({ tab: id, ref, text = "", clear = true, submit = false, slowly = false, settle = true }) {
     const tab = tabById(id);
     let context = contextIdForTab(tab);
-    let before = null;
+    let before = null, suggests = false;
     if (ref) {
       const target = await this.locate(tab, ref);
       before = target.probe;
-      if (target.covered) throw fail(`Element ${ref} is covered by "${target.covered}".`, "covered");
+      suggests = target.suggests;
+      if (target.covered) throw this.coveredError(ref, target.covered, false);
       context = target.context;
       await this.aim(tab, target, "Typing in");
       await this.pointer(context, [{ type: "pointerMove", x: Math.round(target.x), y: Math.round(target.y) }, { type: "pointerDown", button: 0 }, { type: "pointerUp", button: 0 }]);
@@ -1297,7 +1522,8 @@ const METHODS = {
     if (slowly) for (const action of actions) if (action.type === "keyUp") action.pause = 40;
     for (let i = 0; i < actions.length; i += 400) await this.keys(context, actions.slice(i, i + 400));
     if (submit) await this.keys(context, keyActions("Enter"));
-    const effect = settle || submit ? await this.settle(tab, context, before, { patient: submit }) : null;
+    // A search or autocomplete field answers after a pause (debounce, fetch).
+    const effect = settle || submit ? await this.settle(tab, context, before, { patient: submit || suggests }) : null;
     return { tab: describeTab(tab), effect };
   },
 
@@ -1328,7 +1554,7 @@ const METHODS = {
     const before = await this.mark(context);
     let done;
     for (const combo of String(keys).split(/\s+/).filter(Boolean)) done = await this.keys(context, keyActions(combo));
-    return { tab: describeTab(tab), effect: done === "dialog" ? { dialog: true } : await this.settle(tab, context, before, { patient: true }) };
+    return { tab: describeTab(tab), effect: done === "dialog" ? this.dialogEffect(tab) || { dialog: {} } : await this.settle(tab, context, before, { patient: true }) };
   },
 
   async "input.select"({ tab: id, ref, values = [], settle = true }) {
@@ -1354,25 +1580,32 @@ const METHODS = {
   async "input.scroll"({ tab: id, ref, direction = "down", amount = 600 }) {
     const tab = tabById(id);
     let context = contextIdForTab(tab);
-    let x = 0, y = 0, origin = "viewport";
+    let element = null;
     if (ref) {
       const target = await this.locate(tab, ref, { scroll: false });
       context = target.context;
-      x = Math.round(target.x);
-      y = Math.round(target.y);
-    } else {
-      const size = unpack(await this.call(context, "() => [innerWidth, innerHeight]"));
-      x = Math.round(size[0] / 2);
-      y = Math.round(size[1] / 2);
+      element = target.element;
     }
-    this.touch(tab, "Scrolling");
-    const before = await this.mark(context);
     const delta = Number(amount) || 600;
     const deltaX = direction === "left" ? -delta : direction === "right" ? delta : 0;
     const deltaY = direction === "up" ? -delta : direction === "down" ? delta : 0;
-    const bidi = await this.engine();
-    await bidi.send("input.performActions", { context, actions: [{ type: "wheel", id: "still-wheel", actions: [{ type: "scroll", x, y, deltaX, deltaY, origin }] }] });
-    return { tab: describeTab(tab), effect: await this.settle(tab, context, before) };
+    const args = (mode) => [element || { type: "null" }, ...[deltaX, deltaY].map((value) => ({ type: "number", value })), { type: "string", value: mode }];
+    const shown = this.touch(tab, "Scrolling");
+    const before = await this.mark(context);
+    // The wheel, as a person scrolls, on the page in front of you. Hidden
+    // tabs do not scroll on wheel input, so there (and when the wheel did
+    // not move anything) the page is scrolled directly.
+    let mode = "scroll";
+    if (shown) {
+      const start = unpack(await this.call(context, SCROLL_FN, args("where")));
+      const bidi = await this.engine();
+      await bidi.send("input.performActions", { context, actions: [{ type: "wheel", id: "still-wheel", actions: [{ type: "scroll", x: Math.round(start.x), y: Math.round(start.y), deltaX, deltaY, origin: "viewport" }] }] });
+      mode = `ensure:${start.top}:${start.left}`;
+    }
+    await this.call(context, SCROLL_FN, args(mode));
+    const effect = await this.settle(tab, context, before);
+    try { effect.scroll = unpack(await this.call(context, SCROLL_FN, args("where"))); } catch {}
+    return { tab: describeTab(tab), effect };
   },
 
   async "input.drag"({ tab: id, from, to }) {
@@ -1412,12 +1645,25 @@ const METHODS = {
   async "dialog.handle"({ tab: id, accept = true, text }) {
     const tab = tabById(id);
     const context = contextIdForTab(tab);
-    const prompt = this.prompts.get(context);
+    const prompt = this.dialogOf(context);
     if (!prompt) throw fail("No dialog is open on this tab", "no_dialog");
-    const bidi = await this.engine();
-    await bidi.send("browsingContext.handleUserPrompt", { context, accept: Boolean(accept), ...(text !== undefined ? { userText: String(text) } : {}) });
-    this.prompts.delete(context);
-    return { tab: describeTab(tab), handled: prompt.type, effect: await this.settle(tab, context, null) };
+    const before = Date.now();
+    // Through the dialog's own buttons, as Firefox's automation does: the
+    // engine refuses dialogs with a "don't allow more" box (alertCheck),
+    // which Firefox shows once a site has opened a few.
+    const open = contentDialog(tab);
+    const ui = open?.ui;
+    if (ui?.button0) {
+      if (text !== undefined && accept && ui.loginTextbox && prompt.type === "prompt") ui.loginTextbox.value = String(text);
+      (accept ? ui.button0 : ui.button1 || ui.button0).click();
+      for (let i = 0; i < 100 && contentDialog(tab) === open; i++) await sleep(20);
+    } else {
+      const bidi = await this.engine();
+      await bidi.send("browsingContext.handleUserPrompt", { context, accept: Boolean(accept), ...(text !== undefined ? { userText: String(text) } : {}) });
+    }
+    // The page may open the next dialog at once (confirm, then alert).
+    if (this.prompts.get(context) === prompt) this.prompts.delete(context);
+    return { tab: describeTab(tab), handled: prompt.type, effect: await this.settle(tab, context, null, { since: before }) };
   },
 
   // ---- browser data

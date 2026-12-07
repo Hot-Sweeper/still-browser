@@ -63,7 +63,81 @@ const SITES = {
     <button id=add>Add to cart</button><p id=note></p>`,
   `add.onclick=async()=>{add.disabled=true;const r=await (await fetch('/api/cart',{method:'POST',body:qty.value})).json();count.textContent=r.count;note.textContent='Added '+r.count+' to your cart';add.disabled=false};`),
   '/frame': page('Embedded', `<h1>Embedded payment</h1><iframe src="/frame-inner" style="width:420px;height:200px;border:1px solid #ccc"></iframe><p id=done></p>`),
-  '/frame-inner': page('Inner', `<label>Card number <input id=card></label><button onclick="this.textContent='Paid with '+card.value.slice(-4)">Pay</button>`)
+  '/frame-inner': page('Inner', `<label>Card number <input id=card></label><button onclick="this.textContent='Paid with '+card.value.slice(-4)">Pay</button>`),
+
+  // A custom dropdown: a div combobox whose options are rendered into the
+  // body a moment after the click (like a portal), closed on outside clicks.
+  '/combo': page('Settings', `<h1>Settings</h1><label id=cl>Color</label>
+    <div id=combo class=card role=combobox aria-labelledby=cl aria-expanded=false aria-haspopup=listbox tabindex=0 style="width:200px;cursor:pointer">Choose a color</div>
+    <p id=out></p>`,
+  `let lb=null;const close=()=>{lb?.remove();lb=null;combo.setAttribute('aria-expanded','false')};
+   combo.onclick=()=>{if(lb){close();return}setTimeout(()=>{lb=document.createElement('div');lb.setAttribute('role','listbox');lb.className='card';
+     const r=combo.getBoundingClientRect();lb.style.cssText='position:absolute;left:'+r.left+'px;top:'+(r.bottom+scrollY)+'px;width:200px;margin:0';
+     for(const n of ['Red','Green','Blue','Purple']){const o=document.createElement('div');o.setAttribute('role','option');o.textContent=n;o.style.padding='6px';o.onclick=()=>{combo.textContent=n;out.textContent='Color: '+n;close()};lb.append(o)}
+     document.body.append(lb);combo.setAttribute('aria-expanded','true')},80)};
+   document.addEventListener('mousedown',(e)=>{if(lb&&!lb.contains(e.target)&&e.target!==combo)close()});`),
+
+  // A menu whose submenu opens only on hover, after a short intent delay,
+  // and closes a moment after the pointer leaves.
+  '/menu': page('Store', `<nav><ul style="list-style:none;display:flex;gap:24px;padding:0">
+    <li id=prod style="position:relative"><a href="#" aria-haspopup=true>Products</a>
+      <ul id=sub hidden style="position:absolute;top:100%;left:0;list-style:none;padding:8px;background:#fff;border:1px solid #ddd;width:160px">
+        ${['Laptops', 'Phones', 'Tablets'].map((n) => `<li><a href="#" onclick="event.preventDefault();out.textContent='Showing ${n.toLowerCase()}'">${n}</a></li>`).join('')}</ul></li>
+    <li><a href="#">About</a></li><li><a href="#">Contact</a></li></ul></nav><h1>Welcome</h1><p id=out></p>`,
+  `let t=0;prod.onmouseenter=()=>{clearTimeout(t);t=setTimeout(()=>{sub.hidden=false},150)};prod.onmouseleave=()=>{clearTimeout(t);t=setTimeout(()=>{sub.hidden=true},300)};`),
+
+  // A web component with its form inside an open shadow root.
+  '/shadow': page('Newsletter', `<h1>Newsletter</h1><news-letter></news-letter>`,
+  `customElements.define('news-letter',class extends HTMLElement{constructor(){super();const r=this.attachShadow({mode:'open'});
+     r.innerHTML='<style>input,button{font:inherit;padding:6px;margin:4px}</style><label>Your email <input id=e type=email></label><button id=b>Subscribe</button><p id=o></p>';
+     r.getElementById('b').onclick=()=>{r.getElementById('o').textContent='Subscribed '+r.getElementById('e').value}}});`),
+
+  // A rich text editor: a contenteditable div without a role, like many.
+  '/editor': page('New post', `<h1>New post</h1><div><button>Bold</button><button>Italic</button></div>
+    <div id=ed class=card contenteditable=true style="min-height:80px"><p><br></p></div><button id=pub>Publish</button><p id=out></p>`,
+  `pub.onclick=()=>{out.textContent='Published: '+ed.innerText.trim()};`),
+
+  // A React-style controlled field: state changes only through input events
+  // (a value set directly is ignored and put back, like React's value
+  // tracker), and suggestions come from the server after a debounce.
+  '/react': page('Trip', `<h1>Plan a trip</h1><label>Destination <input id=city role=combobox aria-autocomplete=list aria-expanded=false aria-controls=sugg autocomplete=off></label>
+    <div id=sugg role=listbox aria-label="Suggestions"></div><p id=out></p>`,
+  `const native=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');let state='',tracked='',timer=0;
+   Object.defineProperty(city,'value',{configurable:true,get(){return native.get.call(this)},set(v){tracked=String(v);native.set.call(this,v)}});
+   const render=()=>{city.value=state};
+   city.addEventListener('input',()=>{const v=native.get.call(city);if(v===tracked)return;tracked=v;state=v;queueMicrotask(render);clearTimeout(timer);timer=setTimeout(search,250)});
+   async function search(){const q=state;const names=q?await (await fetch('/api/cities?q='+encodeURIComponent(q))).json():[];if(q!==state)return;
+     sugg.replaceChildren(...names.map((n)=>{const o=document.createElement('div');o.setAttribute('role','option');o.textContent=n;o.onclick=()=>{state=n;render();sugg.replaceChildren();city.setAttribute('aria-expanded','false');out.textContent='Selected '+n+' (state: '+state+')'};return o}));
+     city.setAttribute('aria-expanded',String(names.length>0))}`),
+
+  // A link with target=_blank and a window.open popup.
+  '/popup': page('Help center', `<h1>Help center</h1><p><a href="/terms" target=_blank>Read the terms</a></p>
+    <button onclick="window.open('/chat','chat','width=420,height=480')">Open chat</button>`),
+  '/terms': page('Terms of service', `<h1>Terms of service</h1><p>Version 7.</p><button onclick="this.textContent='Accepted';done.textContent='Terms accepted'">Accept terms</button><p id=done></p>`),
+  '/chat': page('Live chat', `<h1>Live chat</h1><label>Message <input id=m></label><button onclick="log.textContent='You said: '+m.value">Send</button><p id=log></p>`),
+
+  // An endless feed: 20 items at a time, more load from the server when the
+  // end of the list scrolls into view.
+  '/feed': page('Feed', `<h1>Feed</h1><ul id=list style="list-style:none;padding:0"></ul><p id=more>Loading more…</p><p id=out></p>`,
+  `let n=0,busy=false;async function load(){if(busy||n>=100)return;busy=true;const items=await (await fetch('/api/feed?from='+n)).json();
+     for(const i of items){const li=document.createElement('li');li.className='card';li.innerHTML='<b>Item '+i+'</b> <button>Like</button>';li.querySelector('button').onclick=()=>{out.textContent='Liked item '+i};list.append(li)}
+     n+=items.length;busy=false;if(n>=100)more.textContent='End of feed'}
+   load();new IntersectionObserver((e)=>{if(e[0].isIntersecting&&n)load()}).observe(more);`),
+
+  // A form in a frame from another site (a second server).
+  '/xo': ({ base2 }) => page('Booking', `<h1>Book a table</h1><p>Booking by our partner:</p><iframe src="${base2}/xo-inner" style="width:460px;height:260px;border:1px solid #ccc"></iframe>`),
+  '/xo-inner': page('Partner', `<form onsubmit="event.preventDefault();out.textContent='Booked '+this.seats.value+' seats for '+this.who.value">
+    <label>Your name <input name=who></label><label>Seats <select name=seats><option>1</option><option>2</option><option>4</option></select></label><button>Book</button></form><p id=out></p>`),
+
+  // A cookie wall that appears a moment after the page and covers it.
+  '/banner': page('Offer', `<h1>Spring offer</h1><p>Save 20 percent on everything.</p><button onclick="out.textContent='Offer claimed'">Claim offer</button><p id=out></p>`,
+  `setTimeout(()=>{const d=document.createElement('div');d.id='consent';d.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center';
+     d.innerHTML='<div role=dialog aria-label="Cookie consent" style="background:#fff;padding:24px;border-radius:8px;width:360px"><p>We use cookies to make this site work and to measure visits.</p><button id=acc>Accept all</button> <button id=rej>Reject all</button></div>';
+     document.body.append(d);d.querySelectorAll('button').forEach((b)=>b.onclick=()=>d.remove())},100);`),
+
+  // confirm() then alert(), answered with handle_dialog.
+  '/dialogs': page('Files', `<h1>Files</h1><ul>${['notes.txt', 'report.pdf', 'photo.jpg'].map((n) => `<li>${n} <button onclick="del(this,'${n}')">Delete ${n}</button></li>`).join('')}</ul><p id=out></p>`,
+  `function del(b,name){if(confirm('Delete '+name+'?')){b.parentElement.remove();alert('Deleted '+name);out.textContent=name+' was deleted'}else out.textContent='Kept '+name}`)
 };
 
 // ------------------------------------------------------------ MCP client
@@ -223,11 +297,146 @@ const BATCH_TASKS = {
   }
 };
 
+// Harder patterns real sites use. Counted on their own, so the core total
+// stays comparable.
+const newTabOf = (r, after = 0) => {
+  for (let i = r.texts.length - 1; i >= after; i--) {
+    const match = /New (?:tab|popup window) (\d+)/.exec(r.texts[i]);
+    if (match) return Number(match[1]);
+  }
+  return null;
+};
+// An action whose error the agent reads and works around.
+const attempt = (r, name, params) => r.call(name, params).then(() => true, () => false);
+
+const HARD_TASKS = {
+  async combo(r, base) {
+    const tab = tabOf(await r.call('open_tab', { url: `${base}/combo`, visible: VISIBLE }));
+    await r.call('click', { tab, ref: refOf(r, 'combobox "Color"') });
+    if (!seenText(r, /option "Green"/)) await r.call('snapshot', { tab });
+    await r.call('click', { tab, ref: refOf(r, 'option "Green"') });
+    if (!seenText(r, /Color: Green/)) throw new Error('color not chosen');
+    return tab;
+  },
+
+  async hover(r, base) {
+    const tab = tabOf(await r.call('open_tab', { url: `${base}/menu`, visible: VISIBLE }));
+    await r.call('hover', { tab, ref: refOf(r, 'link "Products"') });
+    if (!seenText(r, /link "Laptops"/)) await r.call('snapshot', { tab });
+    await r.call('click', { tab, ref: refOf(r, 'link "Laptops"') });
+    if (!seenText(r, /Showing laptops/)) throw new Error('submenu item not used');
+    return tab;
+  },
+
+  async shadow(r, base) {
+    const tab = tabOf(await r.call('open_tab', { url: `${base}/shadow`, visible: VISIBLE }));
+    await r.call('type', { tab, ref: refOf(r, 'textbox "Your email"'), text: 'tim@example.com' });
+    await r.call('click', { tab, ref: refOf(r, 'button "Subscribe"') });
+    if (!seenText(r, /Subscribed tim@example.com/)) throw new Error('not subscribed');
+    return tab;
+  },
+
+  async editor(r, base) {
+    const tab = tabOf(await r.call('open_tab', { url: `${base}/editor`, visible: VISIBLE }));
+    await r.call('type', { tab, ref: refOf(r, 'textbox'), text: 'Hello from Still' });
+    await r.call('click', { tab, ref: refOf(r, 'button "Publish"') });
+    if (!seenText(r, /Published: Hello from Still/)) throw new Error(`text did not land: ${r.texts.at(-1).slice(-300)}`);
+    return tab;
+  },
+
+  async react(r, base) {
+    const tab = tabOf(await r.call('open_tab', { url: `${base}/react`, visible: VISIBLE }));
+    await r.call('type', { tab, ref: refOf(r, 'combobox "Destination"'), text: 'ber' });
+    if (!seenText(r, /option "Berlin"/)) await r.call('wait_for', { tab, text: 'Berlin' });
+    await r.call('click', { tab, ref: refOf(r, 'option "Berlin"') });
+    if (!seenText(r, /Selected Berlin \(state: Berlin\)/)) throw new Error('state not updated');
+    return tab;
+  },
+
+  async popup(r, base) {
+    const tab = tabOf(await r.call('open_tab', { url: `${base}/popup`, visible: VISIBLE }));
+    let mark = r.texts.length;
+    await r.call('click', { tab, ref: refOf(r, 'link "Read the terms"') });
+    let terms = newTabOf(r, mark);
+    if (!terms) terms = newTabOf(r, r.texts.push(await r.call('tabs', {})) - 1);
+    if (!terms) throw new Error('new tab not reported');
+    try {
+      if (!seenText(r, /button "Accept terms"/)) await r.call('snapshot', { tab: terms });
+      await r.call('click', { tab: terms, ref: refOf(r, 'button "Accept terms"') });
+      if (!seenText(r, /Terms accepted/)) throw new Error('terms not accepted');
+    } finally { await r.call('close_tab', { tab: terms }).catch(() => {}); }
+    mark = r.texts.length;
+    await r.call('click', { tab, ref: refOf(r, 'button "Open chat"') });
+    const chat = newTabOf(r, mark);
+    if (!chat) throw new Error('popup not reported');
+    try {
+      if (!seenText(r, /textbox "Message"/)) await r.call('snapshot', { tab: chat });
+      await r.call('type', { tab: chat, ref: refOf(r, 'textbox "Message"'), text: 'Hi there', submit: false });
+      await r.call('click', { tab: chat, ref: refOf(r, 'button "Send"') });
+      if (!seenText(r, /You said: Hi there/)) throw new Error('chat message not sent');
+    } finally { await r.call('close_tab', { tab: chat }).catch(() => {}); }
+    return tab;
+  },
+
+  async feed(r, base) {
+    const tab = tabOf(await r.call('open_tab', { url: `${base}/feed`, visible: VISIBLE }));
+    for (let i = 0; i < 10 && !seenText(r, /Item 60\b/); i++) await r.call('scroll', { tab, direction: 'down', amount: 2000 });
+    const block = await r.call('find', { tab, text: 'Item 60' });
+    const ref = /button "Like" \[ref=((?:f\d+)?e\d+)\]/.exec(block)?.[1];
+    if (!ref) throw new Error('item 60 not found');
+    await r.call('click', { tab, ref });
+    if (!seenText(r, /Liked item 60/)) throw new Error('wrong item');
+    return tab;
+  },
+
+  async xframe(r, base) {
+    const tab = tabOf(await r.call('open_tab', { url: `${base}/xo`, visible: VISIBLE }));
+    if (!seenText(r, /Your name/)) await r.call('snapshot', { tab });
+    await r.call('fill_form', { tab, fields: [{ ref: refOf(r, 'textbox "Your name"'), value: 'Tim' }, { ref: refOf(r, 'combobox "Seats"'), value: '2' }] });
+    await r.call('click', { tab, ref: refOf(r, 'button "Book"') });
+    if (!seenText(r, /Booked 2 seats for Tim/)) throw new Error('not booked');
+    return tab;
+  },
+
+  async banner(r, base) {
+    const tab = tabOf(await r.call('open_tab', { url: `${base}/banner`, visible: VISIBLE }));
+    if (await attempt(r, 'click', { tab, ref: refOf(r, 'button "Claim offer"') })) throw new Error('click went through the cookie wall');
+    if (!/cookie/i.test(r.texts.at(-1))) throw new Error(`error does not say what covers it: ${r.texts.at(-1).slice(0, 300)}`);
+    await r.call('click', { tab, ref: refOf(r, 'button "Accept all"') });
+    await r.call('click', { tab, ref: refOf(r, 'button "Claim offer"') });
+    if (!seenText(r, /Offer claimed/)) throw new Error('offer not claimed');
+    return tab;
+  },
+
+  async dialogs(r, base) {
+    const tab = tabOf(await r.call('open_tab', { url: `${base}/dialogs`, visible: VISIBLE }));
+    await r.call('click', { tab, ref: refOf(r, 'button "Delete report.pdf"') });
+    if (!/confirm dialog/.test(r.texts.at(-1))) throw new Error(`confirm not reported: ${r.texts.at(-1).slice(0, 300)}`);
+    await r.call('handle_dialog', { tab, accept: true });
+    if (!/alert dialog/.test(r.texts.at(-1))) throw new Error(`alert not reported: ${r.texts.at(-1).slice(0, 300)}`);
+    await r.call('handle_dialog', { tab, accept: true });
+    if (!seenText(r, /report.pdf was deleted/)) throw new Error('not deleted');
+    return tab;
+  }
+};
+
 // ------------------------------------------------------------------- main
 
 async function main() {
-  const server = http.createServer((req, res) => {
-    const route = req.url.split('?')[0];
+  let base2 = '';
+  const handler = (req, res) => {
+    const [route, query = ''] = req.url.split('?');
+    const q = new URLSearchParams(query);
+    if (route === '/api/cities') {
+      const names = ['Berlin', 'Bern', 'Bergen', 'Barcelona', 'Boston'].filter((n) => n.toLowerCase().startsWith((q.get('q') || '').toLowerCase()));
+      setTimeout(() => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(names)); }, 150);
+      return;
+    }
+    if (route === '/api/feed') {
+      const from = Number(q.get('from')) || 0;
+      setTimeout(() => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(Array.from({ length: 20 }, (_, i) => from + i + 1))); }, 200);
+      return;
+    }
     if (route === '/api/reports') {
       setTimeout(() => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(Array.from({ length: 8 }, (_, i) => `Report ${i + 1}`))); }, 450);
       return;
@@ -238,12 +447,18 @@ async function main() {
       req.on('end', () => setTimeout(() => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ count: Number(body) || 1 })); }, 300));
       return;
     }
-    const body = SITES[route];
+    const site = SITES[route];
+    const body = typeof site === 'function' ? site({ base2 }) : site;
     res.writeHead(body ? 200 : 404, { 'Content-Type': 'text/html' });
     res.end(body || 'not found');
-  });
+  };
+  const server = http.createServer(handler);
+  // A second server on another site, for cross-origin frames.
+  const server2 = http.createServer(handler);
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  await new Promise((r) => server2.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
+  base2 = `http://localhost:${server2.address().port}`;
   const s = await launch({ headless: true, marionette: false });
   const results = {};
   let client;
@@ -257,7 +472,7 @@ async function main() {
     await warm.call('tabs', {});
     const toolNames = (await client.listTools()).tools.map((t) => t.name);
     HAS_FIND = toolNames.includes('find');
-    const all = { ...TASKS, ...(toolNames.includes('batch') ? BATCH_TASKS : {}) };
+    const all = { ...TASKS, ...(toolNames.includes('batch') ? BATCH_TASKS : {}), ...(process.env.BENCH_HARD === '0' ? {} : HARD_TASKS) };
     for (const [name, task] of Object.entries(all).filter(([n]) => !process.env.BENCH_ONLY || process.env.BENCH_ONLY.split(',').includes(n))) {
       results[name] = [];
       for (let run = 0; run < RUNS; run++) {
@@ -275,12 +490,13 @@ async function main() {
     await client?.close().catch(() => {});
     await s.stop();
     server.close();
+    server2.close();
   }
 
   // Report: median per task.
   const median = (xs) => { const a = [...xs].sort((x, y) => x - y); return a[Math.floor(a.length / 2)]; };
   const rows = [];
-  let sumMs = 0, sumChars = 0, okAll = true;
+  let sumMs = 0, sumChars = 0, hardMs = 0, hardChars = 0, okAll = true;
   for (const [name, runs] of Object.entries(results)) {
     const ok = runs.every((r) => r.ok);
     okAll &&= ok;
@@ -288,16 +504,18 @@ async function main() {
     const chars = median(runs.map((r) => r.calls.reduce((n, c) => n + c.chars, 0)));
     const calls = median(runs.map((r) => r.calls.length));
     if (name in TASKS) { sumMs += ms; sumChars += chars; }
+    if (name in HARD_TASKS) { hardMs += ms; hardChars += chars; }
     const perTool = {};
     for (const r of runs) for (const c of r.calls) (perTool[c.name] ||= []).push(c.ms);
     rows.push({ task: name, ok, ms: Math.round(ms), calls, chars, perTool: Object.fromEntries(Object.entries(perTool).map(([k, v]) => [k, Math.round(median(v))])), error: runs.find((r) => !r.ok)?.error || '' });
   }
   console.log(`\nStill agent benchmark (${VISIBLE ? 'visible tabs' : 'hidden agent tabs'}, median of ${RUNS})`);
   for (const row of rows) {
-    console.log(`${row.ok ? 'ok  ' : 'FAIL'} ${row.task.padEnd(7)} ${String(row.ms).padStart(6)} ms  ${String(row.calls).padStart(2)} calls  ${String(row.chars).padStart(7)} chars  ${JSON.stringify(row.perTool)}${row.error ? `  ${row.error}` : ''}`);
+    console.log(`${row.ok ? 'ok  ' : 'FAIL'} ${row.task.padEnd(8)} ${String(row.ms).padStart(6)} ms  ${String(row.calls).padStart(2)} calls  ${String(row.chars).padStart(7)} chars  ${JSON.stringify(row.perTool)}${row.error ? `  ${row.error}` : ''}`);
   }
   console.log(`TOTAL (core tasks)  ${Math.round(sumMs)} ms  ${sumChars} chars  ${okAll ? 'all tasks passed' : 'SOME FAILED'}`);
-  if (JSON_OUT) fs.writeFileSync(JSON_OUT, JSON.stringify({ visible: VISIBLE, runs: RUNS, rows, sumMs, sumChars }, null, 2));
+  if (hardMs) console.log(`TOTAL (hard tasks)  ${Math.round(hardMs)} ms  ${hardChars} chars`);
+  if (JSON_OUT) fs.writeFileSync(JSON_OUT, JSON.stringify({ visible: VISIBLE, runs: RUNS, rows, sumMs, sumChars, hardMs, hardChars }, null, 2));
   if (!okAll) process.exitCode = 1;
 }
 

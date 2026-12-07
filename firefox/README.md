@@ -225,9 +225,25 @@ tabs, cookies and saved sign-ins.
   a long page that mention some text, and `batch` runs several steps in one
   call. Tabs the agent works in stay awake while it uses them (hidden tabs
   otherwise run their timers about once a second).
+- Harder pages work the same way: custom dropdowns and hover menus (hover
+  and typing into search or autocomplete fields wait a little longer for
+  menus and suggestions that come after a pause), web components (open
+  shadow roots are watched for changes), rich text editors (a contenteditable
+  area reads as a textbox with its text), cross-origin frames and endless
+  lists (`scroll` says how far down the page is; hidden tabs are scrolled
+  directly, since they ignore the wheel).
+- A link with `target=_blank` or a `window.open` popup comes back with the
+  action that opened it: the new tab's id and its page. A tab opened from
+  an agent tab is an agent tab too. A click on something covered (a cookie
+  wall, a modal) is refused with what covers it and its buttons, plus what
+  changed on the page.
+- Dialogs are seen in Firefox's own dialog manager and answered with their
+  own buttons, so an alert right after a confirm and dialogs with the "don't
+  allow more" box (which the automation engine misses or refuses) work too.
 - `node tools/bench-agent.js [--visible] [--runs 3]` measures this through
   the real MCP server on local test sites: time, calls and characters per
-  task.
+  task, for core tasks and harder patterns (`BENCH_HARD=0` skips those,
+  `BENCH_ONLY=name,name` picks tasks).
 - On the page in front of you the agent has its own pointer: it moves to the
   element the agent is about to use, rings it and says what it does
   ("Clicking “Sign in”"). Pointer and ring travel together on one spring

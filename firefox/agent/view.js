@@ -77,7 +77,9 @@ function diffLines(a, b, limit) {
 // context. null when a full snapshot says it better.
 function diff(before, after) {
   const a = before.split('\n'), b = after.split('\n');
-  const ops = diffLines(a, b, 400);
+  // Focus moving from one element to another is not a change worth lines.
+  const key = (line) => line.replace(' [active]', '');
+  const ops = diffLines(a.map(key), b.map(key), 400);
   if (!ops) return null;
   const added = ops.filter((o) => o.op === '+').length;
   const removed = ops.filter((o) => o.op === '-').length;

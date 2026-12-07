@@ -16,7 +16,8 @@ How to work:
 - When you already know the refs, do several steps in one call with batch (fill a form and submit it, open a menu and pick an item). It is much faster than one call per step.
 - On a long page, find returns just the parts that mention some text, each with its surroundings (a table row with its buttons), instead of the whole snapshot.
 - read_page returns the page text (faster than a snapshot for reading mail or articles). screenshot returns an image.
-- Popups (for example "Sign in with Google") open as new tabs or popup windows; they show up in tabs and in the events after an action. Dialogs (alert, confirm, prompt) must be answered with handle_dialog.
+- Links and popups that open a new tab or window (for example "Sign in with Google") come back with the action that opened them: the new tab's id and its page, so you can go on there. Dialogs (alert, confirm, prompt) must be answered with handle_dialog.
+- If something covers an element (a cookie banner, a modal), the click fails and says what covers it, with its buttons; close it and click again.
 - signed_in_sites tells you where the user is signed in. log_in fills a page's sign-in form from Firefox's saved passwords without revealing them to you; prefer it to asking for passwords.
 - Close the tabs you opened with close_tab as soon as you no longer need them, and when your task is done. Still also closes agent tabs nobody has used for 15 minutes, and the tabs of an agent that disconnects.
 - Be careful with irreversible actions (sending mail, buying, deleting, posting): confirm with the user first unless they clearly asked for it.`;
@@ -53,7 +54,7 @@ function main() {
   function describeEvents(events) {
     const lines = [];
     for (const event of events) {
-      if (event.type === 'dialog') lines.push(`- A ${event.dialog} dialog opened on tab ${event.tab}: "${event.message}". Answer it with handle_dialog.`);
+      if (event.type === 'dialog') lines.push(`- ${/^[aeiou]/.test(event.dialog || '') ? 'An' : 'A'} ${event.dialog} dialog opened on tab ${event.tab}: "${event.message}". Answer it with handle_dialog.`);
       else if (event.type === 'tab-opened') lines.push(`- New ${event.tab.place === 'popup' ? 'popup window' : 'tab'} ${event.tab.id}${event.tab.opener ? ` (opened by tab ${event.tab.opener})` : ''}: ${event.tab.title || event.tab.url}`);
       else if (event.type === 'tab-closed') lines.push('- A tab closed.');
       else if (event.type === 'download') lines.push(`- Download started: ${event.file} (see downloads)`);
@@ -71,9 +72,19 @@ function main() {
   async function run(method, params, format) {
     try {
       const c = await still();
-      const result = await c.call(method, params);
+      let result;
+      try {
+        result = await c.call(method, params);
+      } catch (error) {
+        // Something covers the element (a cookie wall, a modal): show what
+        // changed, so the agent has the refs to close it.
+        if (error.code === 'covered' && params.tab != null) {
+          try { error.message += `\n\n${present(params.tab, await readTab(c, params.tab))}`; } catch {}
+        }
+        throw error;
+      }
       const content = await format(result, c);
-      const events = describeEvents(c.takeEvents());
+      const events = describeEvents(c.takeEvents().filter((event) => !(event.type === 'dialog' && result?.effect?.dialog && event.tab === result?.tab?.id)));
       if (events) {
         const text = content.find((item) => item.type === 'text');
         if (text) text.text += events;
@@ -94,9 +105,15 @@ function main() {
   const seen = new Map();
 
   function effectNote(effect) {
-    if (!effect || effect.dialog) return '';
-    if (effect.loading) return 'The page is still loading; use wait_for if what you need is not there yet.';
-    return '';
+    if (!effect) return '';
+    if (effect.dialog) return `${/^[aeiou]/.test(effect.dialog.type || '') ? 'An' : 'A'} ${effect.dialog.type || ''} dialog is open: "${effect.dialog.message || ''}". Answer it with handle_dialog.`;
+    const notes = [];
+    if (effect.scroll) {
+      const area = effect.scroll.page ? 'page' : 'scroll area';
+      notes.push(effect.scroll.end ? `Scrolled to the end of the ${area}.` : effect.scroll.top <= 2 ? `At the top of the ${area}.` : `Scrolled to ${Math.round(effect.scroll.top / Math.max(1, effect.scroll.max) * 100)}% of the ${area}.`);
+    }
+    if (effect.loading) notes.push('The page is still loading; use wait_for if what you need is not there yet.');
+    return notes.join(' ');
   }
 
   // A page as the agent should get it: whole the first time and after a new
@@ -104,11 +121,11 @@ function main() {
   function present(id, full, { effect = null, max = 20000, whole = false } = {}) {
     const { head, body } = view.split(full);
     const before = seen.get(id);
-    seen.set(id, body);
+    if (body) seen.set(id, body);
     const note = effectNote(effect);
     if (!whole && before !== undefined && !effect?.navigated) {
       const changes = view.diff(before, body);
-      if (changes && !changes.added && !changes.removed) return `${head}\n\n${note || 'Nothing on the page changed.'}`;
+      if (changes && !changes.added && !changes.removed) return `${head}\n\n${note ? `${note} ` : ''}Nothing on the page changed.`;
       if (changes) {
         return `${head}\n\n${note ? `${note}\n` : ''}Changed (+ new, - gone; ${changes.unchanged} lines as before):\n${view.cut(changes.text, max)}`;
       }
@@ -120,15 +137,26 @@ function main() {
     return (await c.call('page.snapshot', { tab: id, max_chars: 0, silent: true })).text;
   }
 
+  // Tabs an action opened (a link with target=_blank, a popup), whole, so
+  // the agent can go on there without another call.
+  async function openedTabs(c, effect, max) {
+    let out = '';
+    for (const id of effect?.opened || []) {
+      try { out += `\n\nThis opened tab ${id}; use tab ${id} to work in it:\n${present(id, await readTab(c, id), { whole: true, max: Math.min(max, 12000) })}`; } catch {}
+    }
+    return out;
+  }
+
   // After an action, show where things stand.
   async function afterAction(result, c, params) {
     if (!result?.tab) return text('Done.');
-    if (params.snapshot === false) {
-      const note = effectNote(result.effect);
-      return text(`${tabLine(result.tab)}${note ? `\n${note}` : ''}`);
+    const note = effectNote(result.effect);
+    if (params.snapshot === false || result.effect?.dialog) {
+      return text(`${tabLine(result.tab)}${note ? `\n${note}` : ''}${params.snapshot === false ? '' : await openedTabs(c, result.effect, 20000)}`);
     }
     try {
-      return text(present(result.tab.id, await readTab(c, result.tab.id), { effect: result.effect, max: params.max_chars || 20000 }));
+      const max = params.max_chars || 20000;
+      return text(present(result.tab.id, await readTab(c, result.tab.id), { effect: result.effect, max }) + await openedTabs(c, result.effect, max));
     } catch (error) {
       return text(`${tabLine(result.tab)}\n(Could not read the page afterwards: ${error.message})`);
     }
@@ -153,7 +181,7 @@ function main() {
         if (!method) throw new Error(`Unknown action "${action}". Use one of: ${Object.keys(STEPS).join(', ')}.`);
         const params = { ...rest, tab: p.tab, ...(action === 'wait_for' ? { time: rest.seconds } : {}) };
         last = await c.call(method, params);
-        if (last?.effect) effect = { ...last.effect, navigated: Boolean(effect?.navigated || last.effect.navigated) };
+        if (last?.effect) effect = { ...last.effect, navigated: Boolean(effect?.navigated || last.effect.navigated), opened: [...(effect?.opened || []), ...(last.effect.opened || [])] };
       } catch (error) {
         failed = true;
         lines.push(`Step ${index + 1} of ${p.steps.length} (${what}) failed: ${error.message}${index ? ` Steps 1 to ${index} were done.` : ''}`);
@@ -162,8 +190,11 @@ function main() {
     }
     if (!failed) lines.push(`Did ${p.steps.length === 1 ? 'the step' : `all ${p.steps.length} steps`}.`);
     let page = '';
-    try { page = present(p.tab, await readTab(c, p.tab), { effect, max: p.max_chars || 20000 }); } catch (error) { page = `(Could not read the page afterwards: ${error.message})`; }
-    const events = describeEvents(c.takeEvents());
+    try {
+      page = effect?.dialog ? `${effectNote(effect)}` : present(p.tab, await readTab(c, p.tab), { effect, max: p.max_chars || 20000 });
+      page += await openedTabs(c, effect, p.max_chars || 20000);
+    } catch (error) { page = `(Could not read the page afterwards: ${error.message})`; }
+    const events = describeEvents(c.takeEvents().filter((event) => !(event.type === 'dialog' && effect?.dialog && event.tab === p.tab)));
     return { content: text(`${lines.join('\n')}\n\n${page}${events}`), ...(failed ? { isError: true } : {}) };
   }
 
