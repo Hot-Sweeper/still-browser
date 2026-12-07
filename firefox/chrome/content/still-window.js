@@ -218,9 +218,26 @@
     try {
       const browser = tab.linkedBrowser;
       const url = browser.currentURI.spec;
+      if (url !== "about:blank") return url;
       // Before the first response Firefox still reports about:blank. Keep
       // the requested site's identity instead of branding it as a start page.
-      return url === "about:blank" && browser.userTypedValue ? browser.userTypedValue : url;
+      if (browser.userTypedValue) return browser.userTypedValue;
+      // A sleeping or restored slot (tiled ones after a restart in
+      // particular) also reports about:blank until it wakes, while
+      // SessionStore still holds its real page.
+      return savedTabUrl(tab) || url;
+    } catch { return savedTabUrl(tab); }
+  }
+
+  // The page SessionStore will restore into a tab that has not loaded yet.
+  function savedTabUrl(tab) {
+    try {
+      if (!tab.hasAttribute("pending") && !window.SessionStore?.isTabRestoring(tab)) return "";
+      const lazy = window.SessionStore?.getLazyTabValue?.(tab, "url");
+      if (lazy && lazy !== "about:blank") return lazy;
+      const saved = JSON.parse(window.SessionStore.getTabState(tab));
+      const entry = saved.entries?.[(saved.index || saved.entries.length) - 1];
+      return entry?.url && entry.url !== "about:blank" ? entry.url : "";
     } catch { return ""; }
   }
 
@@ -6358,6 +6375,55 @@
     Services.tm.dispatchToMainThread(() => { for (const win of peers) if (!win.closed) win.StillChrome?.queueRender?.(); });
   });
   gBrowser.tabContainer.addEventListener("TabOpen", handleTabOpen);
+
+  // A slot on screen that never woke up (still pending, or blank while
+  // SessionStore holds its page) is grey and ignores Reload. Load its saved
+  // page directly instead of leaving it stuck.
+  function stuckSlot(tab) {
+    if (!tab || tab.closing || tab.hasAttribute("busy") || tab.stillDownload) return false;
+    let blank = false;
+    try { blank = tab.linkedBrowser.currentURI.spec === "about:blank"; } catch { blank = true; }
+    return tab.hasAttribute("pending") || (blank && !!savedTabUrl(tab));
+  }
+
+  function wakeStuckSlot(tab) {
+    if (!stuckSlot(tab)) return false;
+    const url = savedTabUrl(tab);
+    try {
+      if (url) loadInTab(tab, url);
+      else gBrowser.reloadTab(tab);
+      return true;
+    } catch (error) { console.error("Still could not wake a slot", error); return false; }
+  }
+
+  function shownTabs() {
+    const selected = gBrowser.selectedTab;
+    return selected.splitview ? gBrowser.tabs.filter((tab) => tab.splitview === selected.splitview) : [selected];
+  }
+
+  let wakeCheck = 0;
+  gBrowser.tabContainer.addEventListener("TabSelect", () => {
+    clearTimeout(wakeCheck);
+    const selected = gBrowser.selectedTab;
+    const check = (attempt) => {
+      if (gBrowser.selectedTab !== selected) return;
+      const waking = shownTabs().filter((tab) => !(tab.hasAttribute("busy") || window.SessionStore?.isTabRestoring(tab) && attempt === 0));
+      for (const tab of waking) wakeStuckSlot(tab);
+      if (attempt === 0) wakeCheck = setTimeout(() => check(1), 6000);
+    };
+    wakeCheck = setTimeout(() => check(0), 4000);
+  });
+
+  // Reload (F5, Ctrl+R, the reload button) on a stuck slot loads its page.
+  for (const name of ["reload", "reloadSkipCache"]) {
+    const original = BrowserCommands[name]?.bind(BrowserCommands);
+    if (!original) continue;
+    BrowserCommands[name] = function stillReload(...args) {
+      if (wakeStuckSlot(gBrowser.selectedTab)) return;
+      return original(...args);
+    };
+  }
+
   gBrowser.tabContainer.addEventListener("TabSelect", (event) => {
     if (state.editingTab && state.editingTab !== gBrowser.selectedTab) finishEdit();
     if (gBrowser.selectedTab.stillDownload) mountDownloadPage(gBrowser.selectedTab.stillDownload);
