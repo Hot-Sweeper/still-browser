@@ -245,7 +245,9 @@ tabs, cookies and saved sign-ins.
   diff against how it was before the menu opened (refs stay with their
   element while its name changes). `mouse` clicks, hovers or drags at
   coordinates of a screenshot, for canvases, maps and drawings; canvases show
-  in the snapshot as `img [canvas 400x300]`. `fill_form` sets sliders to a
+  in the snapshot as `img [canvas 400x300]`. Each point of a drag gets a
+  frame, since drawing apps such as Excalidraw take the pointer once a frame,
+  and a point on a panel over the canvas is refused with what covers it. `fill_form` sets sliders to a
   number, and `drag` works with HTML drag and drop. Results wait for a menu
   that is fading out to be gone. Hidden agent tabs do not have focus, so
   Firefox moves focus there without focus events; Still fires them, so
@@ -265,7 +267,7 @@ tabs, cookies and saved sign-ins.
   `STILL_TEST_LOG=file`, each request writes its engine calls and waits with
   their times to that file. Hidden tabs, median of 3: core tasks 3.4 s, harder
   ones 4.6 s, hands-on ones (a modal dropdown, a search box that wakes on
-  focus, drawing, drag and drop, a slider) 1.9 s, all 24 passing.
+  focus, drawing, drag and drop, a slider) 2.1 s, all 24 passing.
 - On the page in front of you the agent has its own pointer: it moves to the
   element the agent is about to use, rings it and says what it does
   ("Clicking “Sign in”"). Pointer and ring travel together on one spring

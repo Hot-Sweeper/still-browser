@@ -482,7 +482,7 @@ const HANDS_TASKS = {
     const tab = tabOf(await r.call('open_tab', { url: `${base}/draw`, visible: VISIBLE }));
     const canvas = /img \[ref=((?:f\d+)?e\d+)\] \[canvas/.exec(r.texts.at(-1))?.[1];
     if (!canvas) throw new Error('canvas not in the snapshot');
-    await r.call('mouse', { tab, ref: canvas, action: 'drag', strokes: [[[50, 50], [350, 50], [350, 250], [50, 250], [50, 50]], [[100, 100], [300, 200]]] });
+    await r.call('mouse', { tab, ref: canvas, gesture: 'drag', strokes: [[[50, 50], [350, 50], [350, 250], [50, 250], [50, 50]], [[100, 100], [300, 200]]] });
     const drawn = /Drew (\d+) strokes, (\d+) px/.exec(r.texts.at(-1));
     if (!drawn || drawn[1] !== '2' || Math.abs(Number(drawn[2]) - 1224) > 20) throw new Error(`drawing wrong: ${drawn?.[0] || r.texts.at(-1).slice(0, 200)}`);
     return tab;

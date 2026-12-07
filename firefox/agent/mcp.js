@@ -178,7 +178,8 @@ function main() {
   // the first that fails; the page is read once at the end.
   const STEPS = {
     click: 'input.click', type: 'input.type', fill_form: 'input.fill', select_option: 'input.select', press_keys: 'input.press', mouse: 'input.mouse',
-    hover: 'input.hover', scroll: 'input.scroll', wait_for: 'page.wait', navigate: 'tabs.navigate', handle_dialog: 'dialog.handle'
+    hover: 'input.hover', scroll: 'input.scroll', wait_for: 'page.wait', navigate: 'tabs.navigate', handle_dialog: 'dialog.handle',
+    back: 'tabs.navigate', forward: 'tabs.navigate', reload: 'tabs.navigate'
   };
   async function batch(p) {
     let c;
@@ -191,7 +192,7 @@ function main() {
       const what = `${action}${rest.ref ? ` ${rest.ref}` : ''}`;
       try {
         if (!method) throw new Error(`Unknown action "${action}". Use one of: ${Object.keys(STEPS).join(', ')}.`);
-        const params = { ...rest, tab: p.tab, ...(action === 'wait_for' ? { time: rest.seconds } : {}) };
+        const params = { ...rest, tab: p.tab, ...(action === 'wait_for' ? { time: rest.seconds } : {}), ...(/^(back|forward|reload)$/.test(action) ? { action } : {}) };
         last = await c.call(method, params);
         if (last?.effect) effect = { ...last.effect, navigated: Boolean(effect?.navigated || last.effect.navigated), opened: [...(effect?.opened || []), ...(last.effect.opened || [])] };
       } catch (error) {
@@ -275,8 +276,8 @@ function main() {
       (p) => run('input.scroll', p, (r, c) => afterAction(r, c, p))],
     ['drag', 'Drag one element onto another.', { tab, from: ref, to: ref, ...snapshotOption }, act,
       (p) => run('input.drag', p, (r, c) => afterAction(r, c, p))],
-    ['mouse', 'Use the mouse at coordinates, for things without elements to point at: a canvas, a map, a slider track, a drawing. Points are [x, y] pixels of a screenshot of the ref (of the page without a ref). action "drag" presses at the first point, moves through the others and lets go (draw a line, a shape, move a slider); strokes draws several. "click", "double" and "right" click each point; "move" hovers along them.',
-      { tab, ref: ref.optional().describe('Points are relative to this element\'s top left corner'), action: z.enum(['click', 'double', 'right', 'move', 'drag']).optional().describe('Default click'),
+    ['mouse', 'Use the mouse at coordinates, for things without elements to point at: a canvas, a map, a slider track, a drawing. Points are [x, y] pixels of a screenshot of the ref (of the page without a ref). gesture "drag" presses at the first point, moves through the others and lets go (draw a line, a shape, move a slider); strokes draws several. "click", "double" and "right" click each point; "move" hovers along them.',
+      { tab, ref: ref.optional().describe('Points are relative to this element\'s top left corner'), gesture: z.enum(['click', 'double', 'right', 'move', 'drag']).optional().describe('Default click'),
         points: z.array(z.array(z.number()).length(2)).optional().describe('[[x, y], ...]'), strokes: z.array(z.array(z.array(z.number()).length(2))).optional().describe('Several drags: [[[x, y], ...], ...]'),
         modifiers: z.array(z.string()).optional(), ...snapshotOption }, act,
       (p) => run('input.mouse', p, (r, c) => afterAction(r, c, p))],
@@ -289,7 +290,7 @@ function main() {
     ['wait_for', 'Wait until text appears or disappears on a page, or for a number of seconds.',
       { tab, text: z.string().optional(), gone: z.string().optional(), seconds: z.number().optional(), timeout: z.number().optional().describe('Milliseconds, default 15000') }, read,
       (p) => run('page.wait', { ...p, time: p.seconds }, (r, c) => afterAction(r, c, p))],
-    ['batch', 'Do several steps on a tab in one call, in order, stopping at the first that fails. Returns what changed once, at the end. Each step is an object with action and the fields of the tool with that name: click {ref}, type {ref, text, submit}, fill_form {fields}, select_option {ref, values}, press_keys {keys}, mouse {ref, action, points, strokes}, hover {ref}, scroll {ref, direction, amount}, wait_for {text, gone, seconds}, navigate {url, action}, handle_dialog {accept, text}.',
+    ['batch', 'Do several steps on a tab in one call, in order, stopping at the first that fails. Returns what changed once, at the end. Each step is an object with action and the fields of the tool with that name: click {ref}, type {ref, text, submit}, fill_form {fields}, select_option {ref, values}, press_keys {keys}, mouse {ref, gesture, points, strokes}, hover {ref}, scroll {ref, direction, amount}, wait_for {text, gone, seconds}, navigate {url}, back, forward, reload, handle_dialog {accept, text}.',
       { tab, steps: z.array(z.object({ action: z.enum(Object.keys(STEPS)) }).passthrough()).min(1), max_chars: z.number().int().optional() }, act, batch],
     ['evaluate', 'Run JavaScript in a page and return its JSON result. Pass an expression or a function such as "() => document.title".',
       { tab, script: z.string(), args: z.array(z.any()).optional() }, act,

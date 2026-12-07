@@ -1942,9 +1942,9 @@ const METHODS = {
   // The mouse at coordinates, for what has no element to point at: a
   // canvas, a map, a slider's track, a drawing. Points are pixels of a
   // screenshot of the ref (or of the page without one), so what the agent
-  // sees is where it lands. "drag" draws one stroke through the points,
+  // sees is where it lands. The "drag" gesture draws one stroke through the points,
   // `strokes` several.
-  async "input.mouse"({ tab: id, ref, action = "click", points = [], strokes, button = "left", modifiers = [] }) {
+  async "input.mouse"({ tab: id, ref, gesture: action = "click", points = [], strokes, button = "left", modifiers = [] }) {
     const tab = tabById(id);
     let context = contextIdForTab(tab), origin = { x: 0, y: 0 }, dpr = 1, before = null, located = null;
     if (ref) {
@@ -1963,6 +1963,27 @@ const METHODS = {
       return { x: origin.x + Number(x) / dpr, y: origin.y + Number(y) / dpr };
     })).filter((line) => line.length);
     if (!lines.length) throw fail("Give at least one point", "bad_args");
+    // A point on a panel over the canvas would press that panel instead.
+    if (located) {
+      const starts = (action === "drag" ? lines.map((line) => line[0]) : lines.flat()).map((p) => ({ type: "array", value: [{ type: "number", value: p.x }, { type: "number", value: p.y }] }));
+      const blocked = unpack(await this.call(context, `(el, ...points) => {
+        for (const [i, [x, y]] of points.entries()) {
+          const hit = document.elementFromPoint(x, y);
+          if (!hit) return { i, what: "outside the page" };
+          let n = hit;
+          while (n && n !== el) n = n.parentNode || n.host;
+          if (n || hit.contains(el)) continue;
+          const named = hit.closest("[aria-label], [role], button, a, label, h1, h2, h3, [title]") || hit;
+          const name = (named.getAttribute("aria-label") || named.getAttribute("title") || named.innerText || named.tagName).trim().replace(/\\s+/g, " ").slice(0, 60);
+          return { i, what: '"' + name + '"' + (named._ariaRef ? " [ref=" + named._ariaRef.ref + "]" : "") };
+        }
+        return null;
+      }`, [located.element, ...starts]));
+      if (blocked) {
+        const raw = (strokes?.length ? (action === "drag" ? strokes.map((line) => line[0]) : strokes.flat()) : action === "drag" ? [points[0]] : points)[blocked.i];
+        throw fail(`Point ${JSON.stringify(raw)} is on ${blocked.what}, which covers ${ref} there; nothing was done. Pick a point on a free part of ${ref}.`, "covered");
+      }
+    }
     const first = lines[0][0];
     const label = { click: "Clicking", double: "Double-clicking", right: "Right-clicking", move: "Pointing", drag: "Drawing" }[action] || "Clicking";
     const shown = await this.aim(tab, { context, x: first.x, y: first.y, width: 1, height: 1, name: located?.name || "" }, label);
@@ -1971,16 +1992,20 @@ const METHODS = {
     const steps = [];
     if (action === "drag") {
       // Every few pixels along the way, so a canvas draws the line and a
-      // slider follows it, as fast as the page takes events.
+      // slider follows it. Drawing apps often take the pointer once a frame
+      // (Excalidraw does), so each point given, the press and the release
+      // get a frame of their own; the pixels in between go at once.
+      const frame = { type: "pause", duration: 17 };
       for (const line of lines) {
-        steps.push(at(line[0], shown ? 30 : 0), { type: "pointerDown", button: buttonId });
+        steps.push(at(line[0], shown ? 30 : 0), { type: "pointerDown", button: buttonId }, frame);
         for (let i = 1; i < line.length; i++) {
           const a = line[i - 1], b = line[i];
           const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 10));
           for (let k = 1; k <= n; k++) steps.push(at({ x: a.x + (b.x - a.x) * k / n, y: a.y + (b.y - a.y) * k / n }));
+          steps.push(frame);
         }
-        if (line.length === 1) steps.push(at({ x: line[0].x + 1, y: line[0].y }));
-        steps.push({ type: "pointerUp", button: buttonId });
+        if (line.length === 1) steps.push(at({ x: line[0].x + 1, y: line[0].y }), frame);
+        steps.push(frame, { type: "pointerUp", button: buttonId });
       }
     } else if (action === "move") {
       for (const [i, p] of lines[0].entries()) steps.push(at(p, shown && !i ? 30 : 0));
