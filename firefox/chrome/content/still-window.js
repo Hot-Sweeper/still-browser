@@ -6647,13 +6647,19 @@
   gBrowser.tabContainer.addEventListener("TabSelect", () => {
     clearTimeout(wakeCheck);
     const selected = gBrowser.selectedTab;
+    // A healthy sleeping slot starts waking as soon as it is selected, so
+    // one still asleep half a second later never will: until it does, the
+    // window keeps painting the slot you came from. Wake it at once. Slower
+    // trouble (a blank page, a restore that hangs) gets more time.
     const check = (attempt) => {
       if (gBrowser.selectedTab !== selected) return;
-      const waking = shownTabs().filter((tab) => !(tab.hasAttribute("busy") || window.SessionStore?.isTabRestoring(tab) && attempt === 0));
+      const waking = shownTabs().filter((tab) => attempt === 0
+        ? tab.hasAttribute("pending") && !window.SessionStore?.isTabRestoring(tab)
+        : !(tab.hasAttribute("busy") || window.SessionStore?.isTabRestoring(tab) && attempt === 1));
       for (const tab of waking) wakeStuckSlot(tab);
-      if (attempt === 0) wakeCheck = setTimeout(() => check(1), 6000);
+      if (attempt < 2) wakeCheck = setTimeout(() => check(attempt + 1), attempt === 0 ? 3500 : 6000);
     };
-    wakeCheck = setTimeout(() => check(0), 4000);
+    wakeCheck = setTimeout(() => check(0), 500);
   });
 
   // Reopen: the slot keeps its place, tiles and back history, but its page
