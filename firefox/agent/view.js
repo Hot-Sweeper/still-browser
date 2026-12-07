@@ -105,12 +105,21 @@ function diff(before, after) {
 
 // Lines of a page that mention `query` (any case), each shown in the
 // largest block around it that stays short, so a row comes with its cells
-// and buttons. Overlapping blocks are shown once.
+// and buttons. Overlapping blocks are shown once. Whole-word matches in
+// names come first, then parts of words, then text hidden from screen
+// readers (aria-hidden, often a copy of what is shown elsewhere).
 function find(body, query, { maxMatches = 12, blockLines = 14 } = {}) {
   const lines = body.split('\n');
   const needle = query.toLowerCase();
+  const word = new RegExp(`(^|[^\\p{L}\\p{N}])${needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\p{L}\\p{N}])`, 'u');
+  const hidden = hiddenLines(lines);
+  const rank = (i) => {
+    const line = lines[i].toLowerCase();
+    return (word.test(line) ? 0 : 2) + (hidden.has(i) ? 4 : 0) + (/\[ref=/.test(line) ? 0 : 1);
+  };
   const hits = [];
   for (let i = 0; i < lines.length; i++) if (lines[i].toLowerCase().includes(needle)) hits.push(i);
+  hits.sort((a, b) => rank(a) - rank(b) || a - b);
   const blocks = [];
   for (const hit of hits) {
     if (blocks.some(([s, e]) => hit >= s && hit < e)) continue;
@@ -137,6 +146,42 @@ function find(body, query, { maxMatches = 12, blockLines = 14 } = {}) {
   return { count: hits.length, shown: blocks.length, text };
 }
 
+// Lines inside a block marked [aria-hidden].
+function hiddenLines(lines) {
+  const out = new Set();
+  for (let i = 0; i < lines.length; i++) {
+    if (!lines[i].includes('[aria-hidden]')) continue;
+    const end = blockEnd(lines, i);
+    for (let j = i; j < end; j++) out.add(j);
+    i = end - 1;
+  }
+  return out;
+}
+
+const POPUP = /^\s*- (listbox|menu|dialog|alertdialog)\b(?!.*\[aria-hidden\])/;
+
+// A modal menu or dialog hides the rest of the page from screen readers
+// (aria-hidden), and the page behind it cannot be used until it closes.
+// Each large hidden block is cut to one line saying so, so opening a menu
+// shows the menu instead of the whole page again. snapshot with the ref
+// still shows what is inside.
+function collapse(body, { min = 30 } = {}) {
+  const lines = body.split('\n');
+  const popup = lines.find((line, i) => POPUP.test(line) && !lines.slice(0, i).some((l, j) => l.includes('[aria-hidden]') && blockEnd(lines, j) > i));
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    const end = lines[i].includes('[aria-hidden]') ? blockEnd(lines, i) : i + 1;
+    if (end - i <= min) { out.push(lines[i]); continue; }
+    const head = lines[i].replace(/:\s*$/, '');
+    const ref = /\[ref=([^\]]+)\]/.exec(head)?.[1];
+    const what = popup ? `the page behind the open ${popup.trim().replace(/^- /, '').replace(/\s*\[ref=[^\]]+\].*$/, '').replace(/:$/, '')}, inert until it closes`
+      : `hidden from screen readers${ref ? `; snapshot with ref ${ref} to see them` : ''}`;
+    out.push(`${head}: (${end - i - 1} lines, ${what})`);
+    i = end - 1;
+  }
+  return out.join('\n');
+}
+
 // One element's block, by its ref.
 function subtree(body, ref) {
   const lines = body.split('\n');
@@ -155,4 +200,4 @@ function cut(text, max) {
   return `${text.slice(0, head)}\n… ${left} lines left out (the page is ${text.length} characters). Use find to search it, or snapshot with a ref for one part.${tail < 0 ? '' : text.slice(tail)}`;
 }
 
-module.exports = { split, diff, diffLines, find, subtree, cut };
+module.exports = { split, diff, diffLines, find, subtree, cut, collapse };

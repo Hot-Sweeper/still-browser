@@ -14,6 +14,8 @@ How to work:
 - Call snapshot to read a page as an accessibility tree. Elements you can use carry refs like [ref=e12] (refs inside frames look like f2e5). Pass a ref to click, type, fill_form, select_option, hover, drag or upload_files. A ref stays valid as long as its element is on the page.
 - Actions wait until the page has finished reacting, then return only what changed since you last looked: lines marked + are new, lines marked - are gone, each group under its parent line. A new page comes back whole. So you rarely need snapshot or wait_for after an action; use wait_for when the result says the page is still loading.
 - When you already know the refs, do several steps in one call with batch (fill a form and submit it, open a menu and pick an item). It is much faster than one call per step.
+- select_option works on any dropdown, not just select elements: give it the combobox or menu button and the option's text, and it opens the list, types to filter when it is a text field, and picks the match in one call.
+- For a canvas, a map, a slider track or a drawing, use mouse with points from a screenshot of that element: click them, or drag through them to draw or slide.
 - On a long page, find returns just the parts that mention some text, each with its surroundings (a table row with its buttons), instead of the whole snapshot.
 - read_page returns the page text (faster than a snapshot for reading mail or articles). screenshot returns an image.
 - Links and popups that open a new tab or window (for example "Sign in with Google") come back with the action that opened them: the new tab's id and its page, so you can go on there. Dialogs (alert, confirm, prompt) must be answered with handle_dialog.
@@ -100,9 +102,12 @@ function main() {
   const text = (value) => [{ type: 'text', text: value }];
   const json = (value) => text(JSON.stringify(value, null, 2));
 
-  // What each tab looked like when the agent last saw it, so an action can
-  // return only what changed.
+  // What each tab looked like the last few times the agent saw it, newest
+  // first, so an action can return only what changed. A few, not one: when
+  // a menu or dialog closes, the page is compared with how it was before it
+  // opened.
   const seen = new Map();
+  const remember = (id, body) => seen.set(id, [body, ...(seen.get(id) || []).filter((old) => old !== body)].slice(0, 3));
 
   function effectNote(effect) {
     if (!effect) return '';
@@ -119,15 +124,22 @@ function main() {
   // A page as the agent should get it: whole the first time and after a new
   // page loads, otherwise only the changes.
   function present(id, full, { effect = null, max = 20000, whole = false } = {}) {
-    const { head, body } = view.split(full);
-    const before = seen.get(id);
-    if (body) seen.set(id, body);
+    const split = view.split(full);
+    const head = split.head, body = view.collapse(split.body);
+    const before = seen.get(id) || [];
+    if (body) remember(id, body);
     const note = effectNote(effect);
-    if (!whole && before !== undefined && !effect?.navigated) {
-      const changes = view.diff(before, body);
-      if (changes && !changes.added && !changes.removed) return `${head}\n\n${note ? `${note} ` : ''}Nothing on the page changed.`;
-      if (changes) {
-        return `${head}\n\n${note ? `${note}\n` : ''}Changed (+ new, - gone; ${changes.unchanged} lines as before):\n${view.cut(changes.text, max)}`;
+    if (!whole && before.length && !effect?.navigated) {
+      let best = null, age = 0;
+      for (const [index, old] of before.entries()) {
+        const changes = view.diff(old, body);
+        if (changes && (!best || changes.added + changes.removed < best.added + best.removed)) { best = changes; age = index; }
+        if (changes && !changes.added && !changes.removed) break;
+      }
+      if (best && !best.added && !best.removed) return `${head}\n\n${note ? `${note} ` : ''}${age ? 'The page is back to how it was before.' : 'Nothing on the page changed.'}`;
+      if (best) {
+        const since = age ? `, compared with the page ${age + 1} views ago` : '';
+        return `${head}\n\n${note ? `${note}\n` : ''}Changed (+ new, - gone${since}; ${best.unchanged} lines as before):\n${view.cut(best.text, max)}`;
       }
     }
     return `${head}${note ? `\n${note}` : ''}\n\n${view.cut(body, max)}`;
@@ -165,7 +177,7 @@ function main() {
   // Several steps in one call. Each runs as its own tool would, stopping at
   // the first that fails; the page is read once at the end.
   const STEPS = {
-    click: 'input.click', type: 'input.type', fill_form: 'input.fill', select_option: 'input.select', press_keys: 'input.press',
+    click: 'input.click', type: 'input.type', fill_form: 'input.fill', select_option: 'input.select', press_keys: 'input.press', mouse: 'input.mouse',
     hover: 'input.hover', scroll: 'input.scroll', wait_for: 'page.wait', navigate: 'tabs.navigate', handle_dialog: 'dialog.handle'
   };
   async function batch(p) {
@@ -224,7 +236,6 @@ function main() {
       (p) => run('page.snapshot', { tab: p.tab, max_chars: 0 }, (r) => {
         if (!p.ref) return text(present(p.tab, r.text, { whole: true, max: p.max_chars || 60000 }));
         const { head, body } = view.split(r.text);
-        seen.set(p.tab, body);
         const part = view.subtree(body, p.ref);
         if (part === null) throw new Error(`No element ${p.ref} on the page now. Take a snapshot without a ref.`);
         return text(`${head}\n\n${view.cut(part, p.max_chars || 60000)}`);
@@ -233,7 +244,7 @@ function main() {
       { tab, text: z.string().describe('Text to look for: a name, a number, a label') }, read,
       (p) => run('page.snapshot', { tab: p.tab, max_chars: 0 }, (r) => {
         const { head, body } = view.split(r.text);
-        seen.set(p.tab, body);
+        remember(p.tab, view.collapse(body));
         const found = view.find(body, p.text);
         if (!found.count) return text(`${head}\n\nNothing on the page mentions "${p.text}". It may be further down (try scroll) or worded differently.`);
         return text(`${head}\n\n${found.count === 1 ? '1 match' : `${found.count} matches`} for "${p.text}"${found.shown < found.count ? `, ${found.shown} shown` : ''}:\n\n${found.text}`);
@@ -250,20 +261,25 @@ function main() {
     ['type', 'Type text into a field (it is cleared first unless clear is false). Without a ref, types into whatever has focus.',
       { tab, ref: ref.optional(), text: z.string(), clear: z.boolean().optional(), submit: z.boolean().optional().describe('Press Enter afterwards'), slowly: z.boolean().optional().describe('Type one key at a time, for fields that react to each key'), ...snapshotOption }, act,
       (p) => run('input.type', p, (r, c) => afterAction(r, c, p))],
-    ['fill_form', 'Fill several fields at once. Text fields and selects take a string; checkboxes and radio buttons take true or false.',
-      { tab, fields: z.array(z.object({ ref, value: z.union([z.string(), z.boolean()]) })), ...snapshotOption }, act,
+    ['fill_form', 'Fill several fields at once. Text fields and dropdowns take a string; checkboxes and radio buttons take true or false; sliders take a number.',
+      { tab, fields: z.array(z.object({ ref, value: z.union([z.string(), z.boolean(), z.number()]) })), ...snapshotOption }, act,
       (p) => run('input.fill', p, (r, c) => afterAction(r, c, p))],
     ['press_keys', 'Press keys or shortcuts on a tab, separated by spaces: "Enter", "Escape", "Control+a", "ArrowDown ArrowDown Enter".',
       { tab, keys: z.string(), ...snapshotOption }, act, (p) => run('input.press', p, (r, c) => afterAction(r, c, p))],
     ['hover', 'Move the mouse over an element (for menus and tooltips).', { tab, ref, ...snapshotOption }, act,
       (p) => run('input.hover', p, (r, c) => afterAction(r, c, p))],
-    ['select_option', 'Choose option(s) in a select element, by value or label.', { tab, ref, values: z.array(z.string()), ...snapshotOption }, act,
+    ['select_option', 'Choose option(s) in a dropdown, by label or value: a select element, or a custom one (a combobox, a menu button, an autocomplete field), which is opened, typed into when it is a text field, and the matching option clicked, all in one call.', { tab, ref, values: z.array(z.string()), ...snapshotOption }, act,
       (p) => run('input.select', p, (r, c) => afterAction(r, c, p))],
     ['scroll', 'Scroll the page, or the scrollable element under a ref.',
       { tab, ref: ref.optional(), direction: z.enum(['up', 'down', 'left', 'right']).optional(), amount: z.number().optional().describe('Pixels, default 600'), ...snapshotOption }, act,
       (p) => run('input.scroll', p, (r, c) => afterAction(r, c, p))],
     ['drag', 'Drag one element onto another.', { tab, from: ref, to: ref, ...snapshotOption }, act,
       (p) => run('input.drag', p, (r, c) => afterAction(r, c, p))],
+    ['mouse', 'Use the mouse at coordinates, for things without elements to point at: a canvas, a map, a slider track, a drawing. Points are [x, y] pixels of a screenshot of the ref (of the page without a ref). action "drag" presses at the first point, moves through the others and lets go (draw a line, a shape, move a slider); strokes draws several. "click", "double" and "right" click each point; "move" hovers along them.',
+      { tab, ref: ref.optional().describe('Points are relative to this element\'s top left corner'), action: z.enum(['click', 'double', 'right', 'move', 'drag']).optional().describe('Default click'),
+        points: z.array(z.array(z.number()).length(2)).optional().describe('[[x, y], ...]'), strokes: z.array(z.array(z.array(z.number()).length(2))).optional().describe('Several drags: [[[x, y], ...], ...]'),
+        modifiers: z.array(z.string()).optional(), ...snapshotOption }, act,
+      (p) => run('input.mouse', p, (r, c) => afterAction(r, c, p))],
     ['upload_files', 'Put local files into a file input (the ref of an input type=file, or the button that opens it).',
       { tab, ref, paths: z.array(z.string()).describe('Absolute file paths'), ...snapshotOption }, act,
       (p) => run('input.upload', p, (r, c) => afterAction(r, c, p))],
@@ -273,7 +289,7 @@ function main() {
     ['wait_for', 'Wait until text appears or disappears on a page, or for a number of seconds.',
       { tab, text: z.string().optional(), gone: z.string().optional(), seconds: z.number().optional(), timeout: z.number().optional().describe('Milliseconds, default 15000') }, read,
       (p) => run('page.wait', { ...p, time: p.seconds }, (r, c) => afterAction(r, c, p))],
-    ['batch', 'Do several steps on a tab in one call, in order, stopping at the first that fails. Returns what changed once, at the end. Each step is an object with action and the fields of the tool with that name: click {ref}, type {ref, text, submit}, fill_form {fields}, select_option {ref, values}, press_keys {keys}, hover {ref}, scroll {ref, direction, amount}, wait_for {text, gone, seconds}, navigate {url, action}, handle_dialog {accept, text}.',
+    ['batch', 'Do several steps on a tab in one call, in order, stopping at the first that fails. Returns what changed once, at the end. Each step is an object with action and the fields of the tool with that name: click {ref}, type {ref, text, submit}, fill_form {fields}, select_option {ref, values}, press_keys {keys}, mouse {ref, action, points, strokes}, hover {ref}, scroll {ref, direction, amount}, wait_for {text, gone, seconds}, navigate {url, action}, handle_dialog {accept, text}.',
       { tab, steps: z.array(z.object({ action: z.enum(Object.keys(STEPS)) }).passthrough()).min(1), max_chars: z.number().int().optional() }, act, batch],
     ['evaluate', 'Run JavaScript in a page and return its JSON result. Pass an expression or a function such as "() => document.title".',
       { tab, script: z.string(), args: z.array(z.any()).optional() }, act,

@@ -47,10 +47,19 @@ const QUIET_IDLE_MS = 30;
 const SETTLE_MS = 800;
 const LOAD_MS = 10000;
 const FETCH_MS = 3000;
+// A slow page counts as there once its content has been up and unchanged
+// for EARLY_STILL_MS, checked from EARLY_AFTER_MS after the load began.
+const EARLY_AFTER_MS = 700;
+const EARLY_STILL_MS = 400;
 // A click or key press after which nothing at all has changed yet: sites
 // often answer after a short timer (a menu, a modal, a submit), so wait this
 // long for a first change before saying nothing happened.
 const PATIENCE_MS = 600;
+// How long a dropdown gets to show its options after opening (or after
+// typing into an autocomplete field).
+const OPTION_WAIT_MS = 1500;
+// Transitions and animations ending within this long are waited for.
+const ENDING_MS = 700;
 // Requests older than this are long polls or analytics, not the answer to
 // the action.
 const FETCH_FRESH_MS = 1500;
@@ -115,6 +124,7 @@ const PROBE = `const probe = globalThis.__stillProbe || (globalThis.__stillProbe
 
 const QUIET_FN = `(quiet, cap, base, patience, idleQuiet) => new Promise((resolve) => {
   ${PROBE}
+  const ENDING_MS = ${ENDING_MS};
   const start = performance.now();
   // The last time the page's event loop had nothing to do.
   let idleAt = 0, asked = false;
@@ -152,6 +162,24 @@ const QUIET_FN = `(quiet, cap, base, patience, idleQuiet) => new Promise((resolv
     }
     return out;
   };
+  // A menu fading out is still on the page until its CSS transition or
+  // animation ends (no DOM change says so). One that ends in a moment is
+  // waited for, so the answer does not show a closed menu as open.
+  // Things fading in are already there and usable, so they are not.
+  const ending = () => {
+    if (performance.now() - start > ENDING_MS || !document.getAnimations) return false;
+    for (const animation of document.getAnimations()) {
+      if (animation.playState !== "running") continue;
+      const timing = animation.effect?.getComputedTiming?.();
+      if (!timing || !Number.isFinite(timing.endTime) || timing.localTime == null) continue;
+      const left = (timing.endTime - timing.localTime) / Math.abs(animation.playbackRate || 1);
+      if (!(left > 0 && left < ENDING_MS)) continue;
+      const frames = animation.effect.getKeyframes?.() || [];
+      const end = frames[frames.length - 1];
+      if (end && end.opacity !== undefined && parseFloat(end.opacity) < 0.05) return true;
+    }
+    return false;
+  };
   const check = () => {
     const now = performance.now();
     const busy = document.readyState === "loading" || !!document.querySelector('[aria-busy="true"]');
@@ -159,7 +187,7 @@ const QUIET_FN = `(quiet, cap, base, patience, idleQuiet) => new Promise((resolv
     const last = Math.max(probe.last, start);
     const still = now - last;
     const settled = still >= quiet || (still >= idleQuiet && idleAt > last);
-    if ((settled && !busy && !waiting) || now - start >= cap) {
+    if ((settled && !busy && !waiting && !ending()) || now - start >= cap) {
       resolve({ token: probe.token, count: probe.count, busy, url: location.href, boxes: shownBoxes() });
     } else {
       if (idleAt <= last) askIdle();
@@ -168,6 +196,25 @@ const QUIET_FN = `(quiet, cap, base, patience, idleQuiet) => new Promise((resolv
   };
   setTimeout(check, 8);
 })`;
+// A page in a hidden agent tab (or a window in the background) does not
+// have focus, so Firefox moves focus there without any focus, blur,
+// focusin or focusout events, and a search box that sets itself up on
+// focus (suggestions, a date picker) never does. After the agent clicks or
+// presses keys, the events focus would have fired are fired here.
+const FOCUS_FN = `() => {
+  ${PROBE}
+  if (document.hasFocus()) { probe.focused = null; return false; }
+  let active = document.activeElement;
+  while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+  if (active === document.body || active === document.documentElement) active = null;
+  const before = probe.focused?.deref() || null;
+  if (active === before) return false;
+  const fire = (el, type, bubbles, related) => el.dispatchEvent(new FocusEvent(type, { bubbles, composed: true, relatedTarget: related }));
+  if (before?.isConnected) { fire(before, "blur", false, active); fire(before, "focusout", true, active); }
+  if (active) { fire(active, "focus", false, before); fire(active, "focusin", true, before); }
+  probe.focused = active ? new WeakRef(active) : null;
+  return true;
+}`;
 // Scrolling a page or the scroll area around an element. Modes: "where"
 // (position, and a point to aim the wheel at), "scroll" (scroll by the
 // deltas now), "ensure:top:left" (after a wheel from there: once it has
@@ -730,12 +777,39 @@ class Bridge {
     return { promise, cancel: () => clearTimeout(timer) };
   }
 
+  // A page that is still loading but already shows its content: the body
+  // has a real amount in it and has not grown for a moment, while something
+  // slow (a script, an ad, a font) holds back the rest of the load. A person
+  // would start reading here, so the agent can too.
+  async contentUp(top) {
+    try {
+      const value = unpack(await this.call(top, `() => {
+        ${PROBE}
+        return { url: location.href, nodes: document.body ? document.body.getElementsByTagName("*").length : 0, still: performance.now() - probe.last };
+      }`, [], { timeout: 1000 }));
+      return value.url !== "about:blank" && value.nodes >= 30 && value.still >= EARLY_STILL_MS;
+    } catch {
+      return false;
+    }
+  }
+
+  // Until the page has loaded or its content is up (see contentUp).
+  async waitForLoad(tab, top, start) {
+    while (tab.hasAttribute("busy") && Date.now() - start < LOAD_MS) {
+      const waited = Date.now() - start;
+      if (waited >= EARLY_AFTER_MS && await this.contentUp(top)) return "early";
+      await sleep(waited >= EARLY_AFTER_MS ? 120 : 5);
+    }
+    return tab.hasAttribute("busy") ? "slow" : "loaded";
+  }
+
   // After an action: wait until the page has finished reacting to it, then
   // say what happened (a new page, changes, nothing, or still loading).
   async settle(tab, context, before, { navigated = false, patient = false, since = before?.at } = {}) {
     const start = Date.now();
     since ??= start;
     const top = contextIdForTab(tab);
+    let early = false;
     const dialogEffect = () => this.dialogEffect(tab, Date.now() - start);
     if (this.dialogOf(top)) return dialogEffect();
     let after = null;
@@ -758,11 +832,16 @@ class Bridge {
     // A different document, or a load that has just started (a link, a form).
     if (!navigated) navigated = !after || Boolean(before && after.token !== before.token) || tab.hasAttribute("busy");
     if (navigated) {
-      await traced("settle.busy", (async () => { while (tab.hasAttribute("busy") && Date.now() - start < LOAD_MS) await sleep(5); })());
-      after = await traced("settle.loadquiet", this.quiet(top, 1500, { idle: false }).catch(() => null));
+      const load = await traced("settle.busy", this.waitForLoad(tab, top, start));
+      early = load !== "loaded";
+      after = await traced("settle.loadquiet", this.quiet(top, early ? 300 : 1500, { idle: false }).catch(() => null));
     }
-    let fetched = false;
-    await traced("settle.fetch", (async () => { while (this.pendingRequests(top) && Date.now() - start < FETCH_MS) { fetched = true; await sleep(20); } })());
+    let fetched = false, fetching = false;
+    // A page shown early is still fetching plenty; that is what "loading" says.
+    if (!early) await traced("settle.fetch", (async () => { while (this.pendingRequests(top) && Date.now() - start < FETCH_MS) { fetched = true; await sleep(20); } })());
+    // Still waiting when the time ran out; a request that starts after the
+    // answer came is a beacon or a poll, not more of the page.
+    if (!early) fetching = this.pendingRequests(top) > 0;
     if (fetched) {
       const later = await this.quiet(navigated ? top : context, 600).catch(() => null);
       // What arrived with the fetch replaces placeholders seen before it.
@@ -776,7 +855,7 @@ class Bridge {
     return {
       navigated,
       changed: navigated || !before || !after || after.count !== before.count,
-      loading: tab.hasAttribute("busy") || this.pendingRequests(top) > 0 || Boolean(after?.busy),
+      loading: early || fetching || tab.hasAttribute("busy") || Boolean(after?.busy),
       ...(opened.length ? { opened: opened.map((item) => item.linkedBrowser.browserId) } : {}),
       ms: Date.now() - start
     };
@@ -1190,6 +1269,11 @@ class Bridge {
         || (element.type === "password" ? "" : element.innerText || element.value) || "").trim().replace(/\\s+/g, " ").slice(0, 48);
       return { element, x, y, width: rect.width, height: rect.height, covered, name, suggests,
         tag: element.tagName.toLowerCase(), type: element.type || "", disabled: !!element.disabled,
+        editable: (element.tagName === "INPUT" && !/^(button|submit|reset|checkbox|radio|file|image|range|color)$/.test(element.type)) || element.tagName === "TEXTAREA" || element.isContentEditable,
+        dpr: devicePixelRatio,
+        slider: element.type === "range" || role === "slider",
+        draggable: !!element.closest?.("[draggable=true]"),
+        popup: role === "combobox" || /^(listbox|menu|true)$/.test(element.getAttribute("aria-haspopup") || ""),
         probe: { token: probe.token, count: probe.count } };
     }`, [{ type: "string", value: ref }, scroll === "center" ? { type: "string", value: "center" } : { type: "boolean", value: scroll }]);
     const value = unpack(result, true);
@@ -1197,6 +1281,119 @@ class Bridge {
     if (value.missing) throw fail(`Element ${ref} is no longer on the page. Take a new snapshot.`, "stale_ref");
     if (!value.width && !value.height) throw fail(`Element ${ref} is not visible.`, "not_visible");
     return { context, ...value };
+  }
+
+  // A dropdown that is not a <select> (a combobox, a menu button, an
+  // autocomplete field), picked the way a person does, in one call: open it
+  // (or type to filter), wait for its options, click the one that matches.
+  async pickCustom(tab, id, ref, target, values, settle) {
+    if (!values.length) throw fail("Give at least one value to choose", "bad_args");
+    const picked = [];
+    for (const value of values) {
+      // Already open (a list that stays open for several choices)?
+      let found = await this.findOption(target.context, target.element, value, 0);
+      if (!found.match) {
+        if (target.editable) await METHODS["input.type"].call(this, { tab: id, ref, text: value, settle: false });
+        else if (!found.open) await METHODS["input.click"].call(this, { tab: id, ref, settle: false });
+        found = await this.findOption(target.context, target.element, value, OPTION_WAIT_MS);
+      }
+      if (!found.match) {
+        const list = found.names?.length ? ` The options are: ${found.names.map((n) => `"${n}"`).join(", ")}.` : " No options showed up after opening it.";
+        throw fail(`No option matches "${value}".${list}`, "no_option");
+      }
+      const option = { context: target.context, ...found.match };
+      await this.aim(tab, option, "Choosing");
+      const done = await this.pointer(target.context, [
+        { type: "pointerMove", x: Math.round(option.x), y: Math.round(option.y) },
+        { type: "pointerDown", button: 0 }, { type: "pointerUp", button: 0 }
+      ]);
+      if (done === "dialog") return { tab: describeTab(tab), selected: [...picked, option.name], effect: this.dialogEffect(tab) || { dialog: {} } };
+      picked.push(option.name);
+    }
+    const effect = settle ? await this.settle(tab, target.context, target.probe) : null;
+    return { tab: describeTab(tab), selected: picked, effect };
+  }
+
+  // A slider set to a number: a range input directly (as if dragged, with
+  // input and change events), an ARIA slider with its keys the way a
+  // keyboard user does (Home, then one step to learn its size, then the rest).
+  async setSlider(tab, located, value, ref) {
+    if (!Number.isFinite(value)) throw fail(`Slider ${ref} takes a number`, "bad_args");
+    this.touch(tab, "Setting", { target: located.name });
+    const read = async (to) => unpack(await this.call(located.context, `(el, value) => {
+      if (el.type === "range") {
+        if (value !== null) {
+          el.focus();
+          el.value = String(value);
+          el.dispatchEvent(new Event("input", { bubbles: true }));
+          el.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        return { now: Number(el.value), native: true };
+      }
+      if (value !== null) el.focus();
+      const now = Number(el.getAttribute("aria-valuenow"));
+      return { now, min: Number(el.getAttribute("aria-valuemin") ?? 0), max: Number(el.getAttribute("aria-valuemax") ?? 100) };
+    }`, [located.element, to === null ? { type: "null" } : { type: "number", value: to }]));
+    const first = await read(value);
+    if (first.native) return first.now;
+    const press = (key, times = 1) => this.keys(located.context, Array.from({ length: times }, () => keyActions(key)).flat());
+    if (!(value >= first.min && value <= first.max)) throw fail(`Slider ${ref} goes from ${first.min} to ${first.max}`, "bad_args");
+    await press("Home");
+    const low = (await read(null)).now;
+    if (value === low) return low;
+    await press("ArrowRight");
+    const step = (await read(null)).now - low;
+    if (!(step > 0)) throw fail(`Slider ${ref} did not move with the arrow keys; use mouse to drag it`, "no_slide");
+    const rest = Math.round((value - low) / step) - 1;
+    if (rest > 0) await press("ArrowRight", Math.min(rest, 1000));
+    return (await read(null)).now;
+  }
+
+  // The visible option that best matches `wanted` (exact, then start, then
+  // part of the text), waiting up to `wait` ms for the list to show up.
+  // Looks in the list the field controls first, then anywhere open.
+  async findOption(context, element, wanted, wait) {
+    const result = await this.call(context, `async (field, wanted, wait) => {
+      const ROLES = "[role=option], [role=menuitem], [role=menuitemradio], [role=menuitemcheckbox], [role=treeitem], [role=gridcell][aria-selected], datalist option";
+      const norm = (text) => String(text || "").replace(/\\s+/g, " ").trim().toLowerCase();
+      const want = norm(wanted);
+      const shown = (el) => {
+        if (!el.getClientRects().length) return false;
+        const style = getComputedStyle(el);
+        return style.visibility !== "hidden" && style.display !== "none" && !el.closest("[aria-hidden=true], [inert]");
+      };
+      const scopes = () => {
+        const ids = [field.getAttribute("aria-controls"), field.getAttribute("aria-owns"), field.getAttribute("list"),
+          field.querySelector?.("[aria-controls]")?.getAttribute("aria-controls")].filter(Boolean).join(" ").split(/\\s+/).filter(Boolean);
+        const own = ids.map((id) => document.getElementById(id)).filter(Boolean);
+        return own.length ? [...own, document] : [document];
+      };
+      const look = () => {
+        for (const scope of scopes()) {
+          const options = [...scope.querySelectorAll(ROLES)].filter(shown);
+          if (!options.length) continue;
+          const named = options.map((el) => ({ el, name: norm(el.getAttribute("aria-label") || el.innerText || el.textContent),
+            value: norm(el.getAttribute("data-value") ?? el.getAttribute("value") ?? "") }));
+          const match = named.find((o) => o.name === want || o.value === want) || named.find((o) => o.name.startsWith(want))
+            || named.find((o) => o.name.includes(want));
+          return { open: true, match, names: named.map((o) => o.name).filter(Boolean).slice(0, 20) };
+        }
+        return { open: false, names: [] };
+      };
+      const start = performance.now();
+      let found = look();
+      while (!found.match && performance.now() - start < wait) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        found = look();
+      }
+      if (!found.match) return { open: found.open, names: found.names };
+      const el = found.match.el;
+      el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+      const rect = el.getBoundingClientRect();
+      const name = String(el.getAttribute("aria-label") || el.innerText || el.textContent || "").replace(/\\s+/g, " ").trim().slice(0, 48);
+      return { open: true, match: { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, width: rect.width, height: rect.height, name } };
+    }`, [element, { type: "string", value: String(wanted) }, { type: "number", value: wait }], { timeout: wait + 5000 });
+    return unpack(result) || { open: false };
   }
 
   // "Element e5 is covered by the dialog "Cookie consent" ..."
@@ -1222,16 +1419,25 @@ class Bridge {
   }
 
   async pointer(context, steps) {
-    return this.act(context, "input.performActions", {
+    const result = await this.act(context, "input.performActions", {
       context,
       actions: [{ type: "pointer", id: "still-mouse", parameters: { pointerType: "mouse" }, actions: steps }]
     });
+    if (result !== "dialog" && steps.some((step) => step.type === "pointerDown")) await this.syncFocus(context);
+    return result;
   }
 
   async keys(context, actions) {
     const result = await this.act(context, "input.performActions", { context, actions: [{ type: "key", id: "still-keys", actions }] });
-    if (result !== "dialog") await (await this.engine()).send("input.releaseActions", { context });
+    if (result !== "dialog") {
+      await (await this.engine()).send("input.releaseActions", { context });
+      await this.syncFocus(context);
+    }
     return result;
+  }
+
+  async syncFocus(context) {
+    try { await traced("focus", this.call(context, FOCUS_FN)); } catch {}
   }
 
   // Tell the window what the agent is doing. `target` is what it acts on
@@ -1275,10 +1481,25 @@ function contentDialog(tab) {
 // editable element as a textbox with its text.
 function patchPlaywright(source) {
   return source
+    .replace('if (node.role === "img" && !node.name && !node.children.length && !isClickTargetRoot(node, ctx))',
+      'if (node.role === "img" && !node.name && !node.children.length && !isClickTargetRoot(node, ctx) && ariaNodeElement(node)?.nodeName !== "CANVAS")')
     .replace("function getImplicitAriaRole(element) {",
-      '$& if (element.isContentEditable && !element.parentElement?.isContentEditable && element.getAttribute("contenteditable") !== null) return "textbox";')
+      '$& if (element.isContentEditable && !element.parentElement?.isContentEditable && element.getAttribute("contenteditable") !== null) return "textbox";'
+      // A canvas (a drawing, a game, a chart, a map) has no role, so it was
+      // left out; it shows as an image with its size, for the mouse tool.
+      + ' if (element.nodeName === "CANVAS" && element.offsetWidth >= 24 && element.offsetHeight >= 24) return "img";')
+    .replace("    if (options.renderBoxes) {",
+      '    if (ariaNode.role === "img" && ariaNodeElement(ariaNode)?.nodeName === "CANVAS") { const r = ariaNodeElement(ariaNode).getBoundingClientRect(); node.size = Math.round(r.width * devicePixelRatio) + "x" + Math.round(r.height * devicePixelRatio); }\n$&')
+    .replace("    if (node.box)\n",
+      '    if (node.size)\n      key += ` [canvas ${node.size}]`;\n$&')
     .replace('if (ariaNode.role !== "textbox" && text)',
-      'if ((ariaNode.role !== "textbox" || ariaNodeElement(ariaNode)?.isContentEditable) && text)');
+      'if ((ariaNode.role !== "textbox" || ariaNodeElement(ariaNode)?.isContentEditable) && text)')
+    // A ref belongs to its element for as long as the element keeps its
+    // role. Playwright also renews it when the name changes, so a modal menu
+    // that hides the page from screen readers (names go blank) renumbered
+    // every element behind it, and again when it closed.
+    .replace("if (!ariaRef || ariaRef.role !== ariaNode.role || ariaRef.name !== ariaNode.name) {",
+      "if (!ariaRef || ariaRef.role !== ariaNode.role) {");
 }
 
 // Plain JSON to a BiDi argument.
@@ -1421,7 +1642,15 @@ const METHODS = {
     } else {
       if (!url) throw fail("Give a url or an action (back, forward, reload)", "bad_request");
       if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) url = /^[\w-]+(\.[\w-]+)+(:\d+)?(\/|$)/.test(url) ? `https://${url}` : `https://duckduckgo.com/?q=${encodeURIComponent(url)}`;
-      await bidi.send("browsingContext.navigate", { context, url, wait: wait ? "interactive" : "none" }, 45000).catch((error) => { if (error.code !== "timeout") throw error; });
+      // The engine would wait for the whole document (and any slow script in
+      // it); Still waits for the load to start and then watches the page.
+      const since = Date.now();
+      await bidi.send("browsingContext.navigate", { context, url, wait: "none" }, 45000);
+      if (wait) {
+        const started = this.navigationAfter(tab, context, since);
+        await Promise.race([started.promise, sleep(3000)]);
+        started.cancel();
+      }
     }
     const effect = wait ? await this.settle(tab, context, null, { navigated: true }) : null;
     return { tab: describeTab(tab), effect };
@@ -1601,8 +1830,10 @@ const METHODS = {
       if (typeof field.value === "boolean") {
         const checked = unpack(await this.call(located.context, "(el) => !!el.checked", [located.element]));
         if (checked !== field.value) await METHODS["input.click"].call(this, { tab: id, ref: field.ref, settle: false });
-      } else if (located.tag === "select") {
+      } else if (located.tag === "select" || (located.popup && !located.editable)) {
         await METHODS["input.select"].call(this, { tab: id, ref: field.ref, values: [String(field.value)], settle: false });
+      } else if (located.slider) {
+        await this.setSlider(tab, located, Number(field.value), field.ref);
       } else {
         await METHODS["input.type"].call(this, { tab: id, ref: field.ref, text: String(field.value), clear: true, settle: false });
       }
@@ -1623,6 +1854,7 @@ const METHODS = {
   async "input.select"({ tab: id, ref, values = [], settle = true }) {
     const tab = tabById(id);
     const target = await this.locate(tab, ref);
+    if (target.tag !== "select") return this.pickCustom(tab, id, ref, target, values.map(String), settle);
     await this.aim(tab, target, "Choosing in");
     const result = await this.call(target.context, `(el, wanted) => {
       if (el.tagName !== "SELECT") throw new Error("Not a select element; click it and pick from the list instead");
@@ -1676,13 +1908,96 @@ const METHODS = {
     const start = await this.locate(tab, from);
     const end = await this.locate(tab, to, { scroll: false });
     await this.aim(tab, start, "Dragging");
+    // HTML drag and drop (draggable elements) does not start from
+    // automated mouse input, so there the drag's events go to the page
+    // directly, with the same data a real drag carries.
+    if (start.context === end.context && start.draggable) {
+      await this.call(start.context, `(source, target, x, y) => {
+        const data = new DataTransfer();
+        const fire = (el, type, at) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, composed: true, dataTransfer: data, clientX: at.x, clientY: at.y }));
+        const from = source.getBoundingClientRect(), to = target.getBoundingClientRect();
+        const a = { x: from.left + from.width / 2, y: from.top + from.height / 2 }, b = { x, y };
+        if (!fire(source, "dragstart", a)) return false;
+        fire(source, "drag", a);
+        fire(target, "dragenter", b);
+        const accepted = !fire(target, "dragover", b);
+        if (accepted) fire(target, "drop", b);
+        else fire(target, "dragleave", b);
+        fire(source, "dragend", b);
+        return accepted;
+      }`, [start.element, end.element, { type: "number", value: end.x }, { type: "number", value: end.y }]);
+      return { tab: describeTab(tab), effect: await this.settle(tab, start.context, start.probe) };
+    }
+    // A frame's worth per step, so drag libraries that follow the pointer
+    // once a frame see the way, not only the end.
     const steps = [{ type: "pointerMove", x: Math.round(start.x), y: Math.round(start.y) }, { type: "pointerDown", button: 0 }];
     for (let i = 1; i <= 8; i++) {
-      steps.push({ type: "pointerMove", x: Math.round(start.x + (end.x - start.x) * i / 8), y: Math.round(start.y + (end.y - start.y) * i / 8), duration: 30 });
+      steps.push({ type: "pointerMove", x: Math.round(start.x + (end.x - start.x) * i / 8), y: Math.round(start.y + (end.y - start.y) * i / 8), duration: 16 });
     }
     steps.push({ type: "pointerUp", button: 0 });
     await this.pointer(start.context, steps);
     return { tab: describeTab(tab), effect: await this.settle(tab, start.context, start.probe) };
+  },
+
+  // The mouse at coordinates, for what has no element to point at: a
+  // canvas, a map, a slider's track, a drawing. Points are pixels of a
+  // screenshot of the ref (or of the page without one), so what the agent
+  // sees is where it lands. "drag" draws one stroke through the points,
+  // `strokes` several.
+  async "input.mouse"({ tab: id, ref, action = "click", points = [], strokes, button = "left", modifiers = [] }) {
+    const tab = tabById(id);
+    let context = contextIdForTab(tab), origin = { x: 0, y: 0 }, dpr = 1, before = null, located = null;
+    if (ref) {
+      located = await this.locate(tab, ref);
+      context = located.context;
+      origin = { x: located.x - located.width / 2, y: located.y - located.height / 2 };
+      dpr = located.dpr || 1;
+      before = located.probe;
+    } else {
+      dpr = unpack(await this.call(context, "() => devicePixelRatio")) || 1;
+      before = await this.mark(context);
+    }
+    const lines = (strokes?.length ? strokes : [points]).map((line) => (line || []).map((point) => {
+      const [x, y] = Array.isArray(point) ? point : [point?.x, point?.y];
+      if (!Number.isFinite(Number(x)) || !Number.isFinite(Number(y))) throw fail("Points are [x, y] pairs of numbers", "bad_args");
+      return { x: origin.x + Number(x) / dpr, y: origin.y + Number(y) / dpr };
+    })).filter((line) => line.length);
+    if (!lines.length) throw fail("Give at least one point", "bad_args");
+    const first = lines[0][0];
+    const label = { click: "Clicking", double: "Double-clicking", right: "Right-clicking", move: "Pointing", drag: "Drawing" }[action] || "Clicking";
+    const shown = await this.aim(tab, { context, x: first.x, y: first.y, width: 1, height: 1, name: located?.name || "" }, label);
+    const buttonId = action === "right" ? 2 : ({ left: 0, middle: 1, right: 2 }[button] ?? 0);
+    const at = (p, duration = 0) => ({ type: "pointerMove", x: Math.round(p.x), y: Math.round(p.y), duration });
+    const steps = [];
+    if (action === "drag") {
+      // Every few pixels along the way, so a canvas draws the line and a
+      // slider follows it, as fast as the page takes events.
+      for (const line of lines) {
+        steps.push(at(line[0], shown ? 30 : 0), { type: "pointerDown", button: buttonId });
+        for (let i = 1; i < line.length; i++) {
+          const a = line[i - 1], b = line[i];
+          const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 10));
+          for (let k = 1; k <= n; k++) steps.push(at({ x: a.x + (b.x - a.x) * k / n, y: a.y + (b.y - a.y) * k / n }));
+        }
+        if (line.length === 1) steps.push(at({ x: line[0].x + 1, y: line[0].y }));
+        steps.push({ type: "pointerUp", button: buttonId });
+      }
+    } else if (action === "move") {
+      for (const [i, p] of lines[0].entries()) steps.push(at(p, shown && !i ? 30 : 0));
+    } else {
+      for (const p of lines.flat()) {
+        steps.push(at(p, shown ? 30 : 0));
+        for (let i = 0; i < (action === "double" ? 2 : 1); i++) steps.push({ type: "pointerDown", button: buttonId }, { type: "pointerUp", button: buttonId });
+      }
+    }
+    const mods = modifiers.map(keyValue);
+    const bidi = await this.engine();
+    if (mods.length) await bidi.send("input.performActions", { context, actions: [{ type: "key", id: "still-keys", actions: mods.map((value) => ({ type: "keyDown", value })) }] });
+    let done;
+    for (let i = 0; i < steps.length; i += 500) done = await this.pointer(context, steps.slice(i, i + 500));
+    if (mods.length) await bidi.send("input.releaseActions", { context });
+    const effect = done === "dialog" ? this.dialogEffect(tab) || { dialog: {} } : await this.settle(tab, context, before, { patient: action !== "move" });
+    return { tab: describeTab(tab), effect };
   },
 
   async "input.upload"({ tab: id, ref, paths = [] }) {

@@ -237,6 +237,19 @@ tabs, cookies and saved sign-ins.
   area reads as a textbox with its text), cross-origin frames and endless
   lists (`scroll` says how far down the page is; hidden tabs are scrolled
   directly, since they ignore the wheel).
+- Using a page by hand works as for a person. `select_option` takes any
+  dropdown, not only `<select>`: it opens a combobox or menu button (or types
+  into an autocomplete field), waits for the options and clicks the match,
+  in one call. A modal menu that hides the page from screen readers shows as
+  the menu plus one line for the page behind it, and the page comes back as a
+  diff against how it was before the menu opened (refs stay with their
+  element while its name changes). `mouse` clicks, hovers or drags at
+  coordinates of a screenshot, for canvases, maps and drawings; canvases show
+  in the snapshot as `img [canvas 400x300]`. `fill_form` sets sliders to a
+  number, and `drag` works with HTML drag and drop. Results wait for a menu
+  that is fading out to be gone. Hidden agent tabs do not have focus, so
+  Firefox moves focus there without focus events; Still fires them, so
+  search boxes that wake up on focus (Wikipedia's) suggest as they should.
 - A link with `target=_blank` or a `window.open` popup comes back with the
   action that opened it: the new tab's id and its page. A tab opened from
   an agent tab is an agent tab too. A click on something covered (a cookie
@@ -250,8 +263,9 @@ tabs, cookies and saved sign-ins.
   task, for core tasks and harder patterns (`BENCH_HARD=0` skips those,
   `BENCH_ONLY=name,name` picks tasks). With `STILL_AGENT_PROFILE=1` and
   `STILL_TEST_LOG=file`, each request writes its engine calls and waits with
-  their times to that file. Hidden tabs, median of 3: core tasks 3.5 s, harder
-  ones 4.6 s, all 19 passing.
+  their times to that file. Hidden tabs, median of 3: core tasks 3.4 s, harder
+  ones 4.6 s, hands-on ones (a modal dropdown, a search box that wakes on
+  focus, drawing, drag and drop, a slider) 1.9 s, all 24 passing.
 - On the page in front of you the agent has its own pointer: it moves to the
   element the agent is about to use, rings it and says what it does
   ("Clicking “Sign in”"). Pointer and ring travel together on one spring

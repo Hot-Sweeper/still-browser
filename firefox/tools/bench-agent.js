@@ -135,6 +135,41 @@ const SITES = {
      d.innerHTML='<div role=dialog aria-label="Cookie consent" style="background:#fff;padding:24px;border-radius:8px;width:360px"><p>We use cookies to make this site work and to measure visits.</p><button id=acc>Accept all</button> <button id=rej>Reject all</button></div>';
      document.body.append(d);d.querySelectorAll('button').forEach((b)=>b.onclick=()=>d.remove())},100);`),
 
+  // A Material-style select: the menu opens in a portal, hides the page
+  // from screen readers (aria-hidden on everything else, as modal menus
+  // do) and fades out over 200 ms when an option is picked.
+  '/mselect': page('Profile', `<div id=app><h1>Profile</h1>${Array.from({ length: 60 }, (_, i) => `<p>Setting ${i} <button>Change ${i}</button></p>`).join('')}
+    <label id=al>Age</label><div id=age role=combobox aria-labelledby=al aria-haspopup=listbox aria-expanded=false tabindex=0 class=card style="width:200px;cursor:pointer">Choose</div><p id=out></p></div>`,
+  `let menu=null;const close=()=>{const m=menu;menu=null;app.removeAttribute('aria-hidden');age.setAttribute('aria-expanded','false');m.animate([{opacity:1},{opacity:0}],{duration:200}).onfinish=()=>m.remove()};
+   age.onclick=()=>{if(menu)return;menu=document.createElement('div');menu.style.cssText='position:fixed;inset:0';menu.onclick=(e)=>{if(e.target===menu)close()};
+     const lb=document.createElement('ul');lb.setAttribute('role','listbox');lb.setAttribute('aria-label','Age');const r=age.getBoundingClientRect();lb.className='card';lb.style.cssText='position:absolute;list-style:none;margin:0;left:'+r.left+'px;top:'+Math.min(r.top,innerHeight-140)+'px;width:200px';
+     for(const n of ['Ten','Twenty','Thirty']){const o=document.createElement('li');o.setAttribute('role','option');o.textContent=n;o.style.padding='6px';o.onclick=()=>{age.textContent=n;out.textContent='Age: '+n;close()};lb.append(o)}
+     menu.append(lb);document.body.append(menu);app.setAttribute('aria-hidden','true');age.setAttribute('aria-expanded','true');menu.animate([{opacity:0},{opacity:1}],{duration:150})};`),
+
+  // A search box that sets itself up on focus (like Wikipedia's): without
+  // a focus event it never suggests anything.
+  '/lazy': page('Encyclopedia', `<h1>Encyclopedia</h1><input id=q type=search aria-label="Search" role=combobox aria-controls=res aria-expanded=false autocomplete=off><ul id=res role=listbox aria-label="Results"></ul><p id=out></p>`,
+  `let ready=false;q.addEventListener('focus',()=>{if(ready)return;setTimeout(()=>{ready=true;q.addEventListener('input',suggest);suggest()},120)},{once:true});
+   async function suggest(){const v=q.value;const names=v?await (await fetch('/api/cities?q='+encodeURIComponent(v))).json():[];if(v!==q.value)return;
+     res.replaceChildren(...names.map((n)=>{const o=document.createElement('li');o.setAttribute('role','option');o.textContent=n;o.onclick=()=>{q.value=n;res.replaceChildren();out.textContent='Opened '+n};return o}));q.setAttribute('aria-expanded',String(names.length>0))}`),
+
+  // A drawing canvas that counts strokes and the length drawn.
+  '/draw': page('Sketch', `<h1>Sketch</h1><canvas id=c width=400 height=300 style="border:1px solid #ccc;touch-action:none"></canvas><p id=out>Nothing drawn</p>`,
+  `const g=c.getContext('2d');let down=false,last=null,strokes=0,len=0;
+   c.onpointerdown=(e)=>{down=true;last=[e.offsetX,e.offsetY];strokes++};c.onpointermove=(e)=>{if(!down)return;g.beginPath();g.moveTo(...last);g.lineTo(e.offsetX,e.offsetY);g.stroke();len+=Math.hypot(e.offsetX-last[0],e.offsetY-last[1]);last=[e.offsetX,e.offsetY]};
+   onpointerup=()=>{if(!down)return;down=false;out.textContent='Drew '+strokes+' strokes, '+Math.round(len)+' px'};`),
+
+  // HTML drag and drop: draggable cards and a drop zone.
+  '/board': page('Board', `<h1>Board</h1><div style="display:flex;gap:16px"><div id=todo class=card style="width:180px;min-height:120px"><b>To do</b>
+    ${['Write intro', 'Fix login'].map((n) => `<div class=card draggable=true data-n="${n}">${n}</div>`).join('')}</div>
+    <div id=done class=card style="width:180px;min-height:120px" aria-label="Done"><b>Done</b></div></div><p id=out></p>`,
+  `document.querySelectorAll('[draggable]').forEach((d)=>d.ondragstart=(e)=>e.dataTransfer.setData('text/plain',d.dataset.n));
+   done.ondragover=(e)=>e.preventDefault();done.ondrop=(e)=>{e.preventDefault();const n=e.dataTransfer.getData('text/plain');done.append(document.querySelector('[data-n="'+n+'"]'));out.textContent='Moved '+n};`),
+
+  // An ARIA slider moved with its arrow keys (no input underneath).
+  '/volume': page('Player', `<h1>Player</h1><div id=s role=slider tabindex=0 aria-label="Volume" aria-valuemin=0 aria-valuemax=100 aria-valuenow=20 style="width:300px;height:8px;background:#ddd;border-radius:4px"></div><p id=out>Volume 20</p>`,
+  `let v=20;s.onkeydown=(e)=>{const d={ArrowRight:5,ArrowUp:5,ArrowLeft:-5,ArrowDown:-5}[e.key];if(e.key==='Home')v=0;else if(e.key==='End')v=100;else if(d)v=Math.max(0,Math.min(100,v+d));else return;e.preventDefault();s.setAttribute('aria-valuenow',v);out.textContent='Volume '+v};`),
+
   // confirm() then alert(), answered with handle_dialog.
   '/dialogs': page('Files', `<h1>Files</h1><ul>${['notes.txt', 'report.pdf', 'photo.jpg'].map((n) => `<li>${n} <button onclick="del(this,'${n}')">Delete ${n}</button></li>`).join('')}</ul><p id=out></p>`,
   `function del(b,name){if(confirm('Delete '+name+'?')){b.parentElement.remove();alert('Deleted '+name);out.textContent=name+' was deleted'}else out.textContent='Kept '+name}`)
@@ -420,6 +455,55 @@ const HARD_TASKS = {
   }
 };
 
+// Using a page with the mouse and keyboard the way a person does: custom
+// dropdowns, a box that wakes up on focus, drawing, drag and drop, sliders.
+const HANDS_TASKS = {
+  async mselect(r, base) {
+    const tab = tabOf(await r.call('open_tab', { url: `${base}/mselect`, visible: VISIBLE }));
+    await r.call('select_option', { tab, ref: refOf(r, 'combobox "Age"'), values: ['Twenty'] });
+    const last = r.texts.at(-1);
+    if (!/Age: Twenty/.test(last)) throw new Error(`not chosen: ${last.slice(0, 300)}`);
+    if (/option "Twenty"/.test(last)) throw new Error('closed menu still shown');
+    await r.call('click', { tab, ref: refOf(r, 'combobox "Age"') });
+    if (r.texts.at(-1).length > 1500) throw new Error(`open menu returned ${r.texts.at(-1).length} chars`);
+    await r.call('click', { tab, ref: refOf(r, 'option "Thirty"') });
+    if (!/Age: Thirty/.test(r.texts.at(-1)) || /option "Thirty"/.test(r.texts.at(-1))) throw new Error(`second choice wrong: ${r.texts.at(-1).slice(0, 300)}`);
+    return tab;
+  },
+
+  async lazy(r, base) {
+    const tab = tabOf(await r.call('open_tab', { url: `${base}/lazy`, visible: VISIBLE }));
+    await r.call('select_option', { tab, ref: refOf(r, 'combobox "Search"'), values: ['Berlin'] });
+    if (!seenText(r, /Opened Berlin/)) throw new Error(`no suggestion picked: ${r.texts.at(-1).slice(0, 300)}`);
+    return tab;
+  },
+
+  async draw(r, base) {
+    const tab = tabOf(await r.call('open_tab', { url: `${base}/draw`, visible: VISIBLE }));
+    const canvas = /img \[ref=((?:f\d+)?e\d+)\] \[canvas/.exec(r.texts.at(-1))?.[1];
+    if (!canvas) throw new Error('canvas not in the snapshot');
+    await r.call('mouse', { tab, ref: canvas, action: 'drag', strokes: [[[50, 50], [350, 50], [350, 250], [50, 250], [50, 50]], [[100, 100], [300, 200]]] });
+    const drawn = /Drew (\d+) strokes, (\d+) px/.exec(r.texts.at(-1));
+    if (!drawn || drawn[1] !== '2' || Math.abs(Number(drawn[2]) - 1224) > 20) throw new Error(`drawing wrong: ${drawn?.[0] || r.texts.at(-1).slice(0, 200)}`);
+    return tab;
+  },
+
+  async board(r, base) {
+    const tab = tabOf(await r.call('open_tab', { url: `${base}/board`, visible: VISIBLE }));
+    const card = /\[ref=((?:f\d+)?e\d+)\][^\n]*: Fix login/.exec(r.texts.at(-1))?.[1];
+    await r.call('drag', { tab, from: card, to: refOf(r, '"Done"') });
+    if (!seenText(r, /Moved Fix login/)) throw new Error('card not moved');
+    return tab;
+  },
+
+  async volume(r, base) {
+    const tab = tabOf(await r.call('open_tab', { url: `${base}/volume`, visible: VISIBLE }));
+    await r.call('fill_form', { tab, fields: [{ ref: refOf(r, 'slider "Volume"'), value: 65 }] });
+    if (!seenText(r, /Volume 65/)) throw new Error(`slider wrong: ${r.texts.at(-1).slice(0, 200)}`);
+    return tab;
+  }
+};
+
 // ------------------------------------------------------------------- main
 
 async function main() {
@@ -472,7 +556,7 @@ async function main() {
     await warm.call('tabs', {});
     const toolNames = (await client.listTools()).tools.map((t) => t.name);
     HAS_FIND = toolNames.includes('find');
-    const all = { ...TASKS, ...(toolNames.includes('batch') ? BATCH_TASKS : {}), ...(process.env.BENCH_HARD === '0' ? {} : HARD_TASKS) };
+    const all = { ...TASKS, ...(toolNames.includes('batch') ? BATCH_TASKS : {}), ...(process.env.BENCH_HARD === '0' ? {} : HARD_TASKS), ...(toolNames.includes('mouse') ? HANDS_TASKS : {}) };
     for (const [name, task] of Object.entries(all).filter(([n]) => !process.env.BENCH_ONLY || process.env.BENCH_ONLY.split(',').includes(n))) {
       results[name] = [];
       for (let run = 0; run < RUNS; run++) {
@@ -496,7 +580,7 @@ async function main() {
   // Report: median per task.
   const median = (xs) => { const a = [...xs].sort((x, y) => x - y); return a[Math.floor(a.length / 2)]; };
   const rows = [];
-  let sumMs = 0, sumChars = 0, hardMs = 0, hardChars = 0, okAll = true;
+  let sumMs = 0, sumChars = 0, hardMs = 0, hardChars = 0, handsMs = 0, handsChars = 0, okAll = true;
   for (const [name, runs] of Object.entries(results)) {
     const ok = runs.every((r) => r.ok);
     okAll &&= ok;
@@ -505,6 +589,7 @@ async function main() {
     const calls = median(runs.map((r) => r.calls.length));
     if (name in TASKS) { sumMs += ms; sumChars += chars; }
     if (name in HARD_TASKS) { hardMs += ms; hardChars += chars; }
+    if (name in HANDS_TASKS) { handsMs += ms; handsChars += chars; }
     const perTool = {};
     for (const r of runs) for (const c of r.calls) (perTool[c.name] ||= []).push(c.ms);
     rows.push({ task: name, ok, ms: Math.round(ms), calls, chars, perTool: Object.fromEntries(Object.entries(perTool).map(([k, v]) => [k, Math.round(median(v))])), error: runs.find((r) => !r.ok)?.error || '' });
@@ -515,7 +600,8 @@ async function main() {
   }
   console.log(`TOTAL (core tasks)  ${Math.round(sumMs)} ms  ${sumChars} chars  ${okAll ? 'all tasks passed' : 'SOME FAILED'}`);
   if (hardMs) console.log(`TOTAL (hard tasks)  ${Math.round(hardMs)} ms  ${hardChars} chars`);
-  if (JSON_OUT) fs.writeFileSync(JSON_OUT, JSON.stringify({ visible: VISIBLE, runs: RUNS, rows, sumMs, sumChars, hardMs, hardChars }, null, 2));
+  if (handsMs) console.log(`TOTAL (hands-on)    ${Math.round(handsMs)} ms  ${handsChars} chars`);
+  if (JSON_OUT) fs.writeFileSync(JSON_OUT, JSON.stringify({ visible: VISIBLE, runs: RUNS, rows, sumMs, sumChars, hardMs, hardChars, handsMs, handsChars }, null, 2));
   if (!okAll) process.exitCode = 1;
 }
 
