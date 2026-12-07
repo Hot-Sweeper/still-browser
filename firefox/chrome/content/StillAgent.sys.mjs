@@ -33,14 +33,17 @@ const CALL_TIMEOUT_MS = 30000;
 // A long move gets AIM_MS; a short hop right after another step (the next
 // field of a form) gets less, down to AIM_MIN_MS, and the pointer moves
 // faster to match.
-const AIM_MS = 220;
-const AIM_MIN_MS = 90;
+const AIM_MS = 160;
+const AIM_MIN_MS = 60;
 // After an action Still waits for the page to finish reacting, by watching
 // it rather than pausing a fixed time: done once the page has had no DOM
 // change or scrolling for QUIET_MS and no recent request is still loading.
 // SETTLE_MS caps that for a page that keeps moving; a page load gets LOAD_MS,
 // content fetched after the action up to FETCH_MS.
 const QUIET_MS = 80;
+// ...or sooner: QUIET_IDLE_MS without changes once the page's event loop has
+// had an idle moment after the last change (nothing left queued to run).
+const QUIET_IDLE_MS = 30;
 const SETTLE_MS = 800;
 const LOAD_MS = 10000;
 const FETCH_MS = 3000;
@@ -61,7 +64,7 @@ const AWAKE_MS = 30000;
 // count once per element in 200 ms, so animation loops still go quiet.
 // Open shadow roots (web components) are watched too, as they are found.
 const PROBE = `const probe = globalThis.__stillProbe || (globalThis.__stillProbe = (() => {
-  const p = { token: Math.random().toString(36).slice(2), count: 0, last: performance.now(), shown: new Set() };
+  const p = { token: Math.random().toString(36).slice(2), count: 0, version: 0, last: performance.now(), shown: new Set() };
   const styled = new WeakMap();
   const SHOWS = new Set(["hidden", "open", "aria-hidden"]);
   const options = { subtree: true, childList: true, attributes: true, characterData: true, attributeOldValue: true };
@@ -96,17 +99,31 @@ const PROBE = `const probe = globalThis.__stillProbe || (globalThis.__stillProbe
       }
       real++;
     }
-    if (real) { p.count += real; p.last = now; }
+    if (real) { p.count += real; p.version++; p.last = now; }
   });
+  // What a snapshot shows can also change without a DOM change (a typed
+  // value, focus, a CSS hover or transition): those bump the version, so a
+  // kept snapshot is only reused while nothing at all happened.
+  for (const type of ["input", "change", "focusin", "focusout", "mouseover", "mouseout", "transitionend", "animationend", "resize", "toggle", "load", "error"]) {
+    addEventListener(type, () => { p.version++; }, { capture: true, passive: true });
+  }
   observer.observe(document, options);
   shadows(document.documentElement);
   addEventListener("scroll", () => { p.last = performance.now(); }, { capture: true, passive: true });
   return p;
 })());`;
 
-const QUIET_FN = `(quiet, cap, base, patience) => new Promise((resolve) => {
+const QUIET_FN = `(quiet, cap, base, patience, idleQuiet) => new Promise((resolve) => {
   ${PROBE}
   const start = performance.now();
+  // The last time the page's event loop had nothing to do.
+  let idleAt = 0, asked = false;
+  const askIdle = () => {
+    if (asked || typeof requestIdleCallback !== "function") return;
+    asked = true;
+    requestIdleCallback((deadline) => { asked = false; if (!deadline.didTimeout) idleAt = performance.now(); }, { timeout: 250 });
+  };
+  askIdle();
   // Where things appeared since the action: elements that came or were
   // shown, grouped by their parent, the largest few, in the viewport.
   const shownBoxes = () => {
@@ -139,11 +156,17 @@ const QUIET_FN = `(quiet, cap, base, patience) => new Promise((resolve) => {
     const now = performance.now();
     const busy = document.readyState === "loading" || !!document.querySelector('[aria-busy="true"]');
     const waiting = probe.count === base && now - start < patience;
-    if ((now - Math.max(probe.last, start) >= quiet && !busy && !waiting) || now - start >= cap) {
+    const last = Math.max(probe.last, start);
+    const still = now - last;
+    const settled = still >= quiet || (still >= idleQuiet && idleAt > last);
+    if ((settled && !busy && !waiting) || now - start >= cap) {
       resolve({ token: probe.token, count: probe.count, busy, url: location.href, boxes: shownBoxes() });
-    } else setTimeout(check, 16);
+    } else {
+      if (idleAt <= last) askIdle();
+      setTimeout(check, 8);
+    }
   };
-  setTimeout(check, 16);
+  setTimeout(check, 8);
 })`;
 // Scrolling a page or the scroll area around an element. Modes: "where"
 // (position, and a point to aim the wheel at), "scroll" (scroll by the
@@ -380,6 +403,18 @@ function textActions(text) {
 
 // ------------------------------------------------------------ BiDi client
 
+// STILL_AGENT_PROFILE=1: each request prints its engine calls and waits
+// with their times to the browser's output (for tools/bench-agent.js).
+const PROFILE = Services.env.get("STILL_AGENT_PROFILE") === "1";
+let trace = null;
+function traced(label, promise) {
+  if (!trace) return promise;
+  const list = trace, start = ChromeUtils.now();
+  const done = () => list.push(`${label} ${Math.round(ChromeUtils.now() - start)}`);
+  promise.then(done, done);
+  return promise;
+}
+
 class BidiClient {
   constructor(onEvent, onClose) {
     this.onEvent = onEvent;
@@ -442,6 +477,7 @@ class BidiClient {
     const id = ++this.nextId;
     const promise = new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }));
     this.deliver(JSON.stringify({ id, method, params }));
+    if (trace) traced(method === "script.callFunction" ? `call:${String(params.functionDeclaration).replace(/\s+/g, " ").slice(0, 28)}` : method, promise);
     return withTimeout(promise, timeout, method).catch((error) => {
       this.pending.delete(id);
       throw error;
@@ -543,6 +579,7 @@ class Bridge {
     this.engineStarting = null;
     this.idleTimer = null;
     this.frameSeq = new Map();
+    this.snapshots = new Map(); // context -> the last snapshot and the page version it showed
     this.nextSeq = 1;
     this.prompts = new Map();
     this.promptWaiters = new Set();
@@ -674,8 +711,10 @@ class Bridge {
     try { return { ...unpack(await this.call(context, `() => { ${PROBE} probe.shown.clear(); return { token: probe.token, count: probe.count }; }`)), at }; } catch { return null; }
   }
 
-  quiet(context, cap, { base = -1, patience = 0 } = {}) {
-    return this.call(context, QUIET_FN, [QUIET_MS, cap, base, patience].map((value) => ({ type: "number", value })), { timeout: cap + 5000 }).then(unpack);
+  // `idle: false` after a page load: a new page keeps starting things for a
+  // moment (banners, late scripts), so it gets the full quiet time.
+  quiet(context, cap, { base = -1, patience = 0, idle = true } = {}) {
+    return this.call(context, QUIET_FN, [QUIET_MS, cap, base, patience, idle ? QUIET_IDLE_MS : QUIET_MS].map((value) => ({ type: "number", value })), { timeout: cap + 5000 }).then(unpack);
   }
 
   // Resolves when a page load starts in this tab (or frame) after `since`:
@@ -706,7 +745,7 @@ class Bridge {
       const dialog = this.dialogWatch(context);
       const opened = this.openWatch(top, since);
       const quiet = this.quiet(context, SETTLE_MS + (patient ? PATIENCE_MS : 0), { base: before?.count ?? -1, patience: patient ? PATIENCE_MS : 0 }).catch(() => null);
-      after = await Promise.race([quiet, load.promise, dialog.promise, opened.promise]);
+      after = await traced("settle.race", Promise.race([quiet, load.promise, dialog.promise, opened.promise]));
       load.cancel();
       dialog.cancel();
       opened.cancel();
@@ -719,11 +758,11 @@ class Bridge {
     // A different document, or a load that has just started (a link, a form).
     if (!navigated) navigated = !after || Boolean(before && after.token !== before.token) || tab.hasAttribute("busy");
     if (navigated) {
-      while (tab.hasAttribute("busy") && Date.now() - start < LOAD_MS) await sleep(25);
-      after = await this.quiet(top, 1500).catch(() => null);
+      await traced("settle.busy", (async () => { while (tab.hasAttribute("busy") && Date.now() - start < LOAD_MS) await sleep(5); })());
+      after = await traced("settle.loadquiet", this.quiet(top, 1500, { idle: false }).catch(() => null));
     }
     let fetched = false;
-    while (this.pendingRequests(top) && Date.now() - start < FETCH_MS) { fetched = true; await sleep(20); }
+    await traced("settle.fetch", (async () => { while (this.pendingRequests(top) && Date.now() - start < FETCH_MS) { fetched = true; await sleep(20); } })());
     if (fetched) {
       const later = await this.quiet(navigated ? top : context, 600).catch(() => null);
       // What arrived with the fetch replaces placeholders seen before it.
@@ -733,7 +772,7 @@ class Bridge {
     if (!navigated && after?.boxes?.length && (navigated ? top : context) === top) {
       try { stillWindow()?.StillChrome.agent?.changed?.(tab, after.boxes.slice(0, 3)); } catch (error) { console.error(error); }
     }
-    const opened = await this.openedSince(top, since, Date.now() + LOAD_MS);
+    const opened = await traced("settle.opened", this.openedSince(top, since, Date.now() + LOAD_MS));
     return {
       navigated,
       changed: navigated || !before || !after || after.count !== before.count,
@@ -839,7 +878,10 @@ class Bridge {
       clearTimeout(this.idleTimer);
       this.caller = connection;
       if (params.tab != null) { try { this.keepAwake(tabById(params.tab)); } catch {} }
+      const started = PROFILE ? ChromeUtils.now() : 0;
+      if (PROFILE) trace = [];
       const result = await handler.call(this, params, connection);
+      if (PROFILE) { dump(`PROF ${method} ${Math.round(ChromeUtils.now() - started)} | ${trace.join(" | ")}\n`); trace = null; }
       const events = connection.events.splice(0);
       connection.send({ id, result, ...(events.length ? { events } : {}) });
     } catch (error) {
@@ -908,6 +950,7 @@ class Bridge {
     this.prompts.clear();
     this.requests.clear();
     this.netWatched.clear();
+    this.snapshots.clear();
     this.sleepIdleTabs(true);
     if (bidi?.open) {
       try { await bidi.send("session.end", {}, 3000); } catch {}
@@ -967,6 +1010,7 @@ class Bridge {
       setTimeout(describe, 25);
     } else if (method === "browsingContext.contextDestroyed" && !params.parent) {
       this.frameSeq.delete(params.context);
+      this.snapshots.delete(params.context);
       this.netWatched.delete(params.context);
       this.navigations.delete(params.context);
       this.openedBy.delete(params.context);
@@ -1035,19 +1079,26 @@ class Bridge {
   // Snapshot one frame, then each iframe inside it, stitched into one tree.
   async snapshotFrame(context, depth = 0) {
     if (!this.frameSeq.has(context)) this.frameSeq.set(context, depth === 0 ? 0 : this.nextSeq++);
-    const read = () => this.call(context, `() => {
+    // A page that has not changed at all since its last snapshot (same
+    // document, nothing mutated, typed, focused or hovered) gets that
+    // snapshot again, with the same refs, without walking the page.
+    const kept = this.snapshots.get(context);
+    const read = () => this.call(context, `(token, version) => {
+      ${PROBE}
       const agent = globalThis.__stillAgent;
       if (!agent) return { missing: true };
+      if (token && probe.token === token && probe.version === version && agent._lastAriaSnapshotForQuery) return { same: true };
       const root = document.body || document.documentElement;
       if (!root) return { yaml: "", frames: [] };
       const yaml = agent.ariaSnapshot(root, { mode: "ai" });
       const tree = agent._lastAriaSnapshotForQuery;
       const frames = (tree?.iframeRefs || []).map((ref) => [ref, tree.info.get(ref)?.element?.contentWindow || null]);
-      return { yaml, frames };
-    }`);
+      return { yaml, frames, token: probe.token, version: probe.version };
+    }`, [{ type: "string", value: kept?.token || "" }, { type: "number", value: kept?.version ?? -1 }]);
     // One round trip when the page is ready; the script goes in only once
     // per document.
     let value = unpack(await read());
+    if (value?.same) return kept.text;
     if (value?.missing) {
       await this.inject(context, depth === 0, { known: true });
       value = unpack(await read());
@@ -1066,7 +1117,11 @@ class Bridge {
         lines.splice(at + 1, 0, ...child.split("\n").filter(Boolean).map((line) => indent + line));
       }
     }
-    return lines.join("\n");
+    const text = lines.join("\n");
+    // Frames change on their own, so only frameless pages are kept.
+    if (value.token && !(value.frames || []).length) this.snapshots.set(context, { token: value.token, version: value.version, text });
+    else this.snapshots.delete(context);
+    return text;
   }
 
   frameForRef(tab, ref) {
@@ -1196,11 +1251,11 @@ class Bridge {
     const last = this.lastAim;
     let aim = AIM_MS;
     if (box && last?.tab === tab && Date.now() - last.at < 1500) {
-      aim = Math.round(Math.min(AIM_MS, Math.max(AIM_MIN_MS, AIM_MIN_MS + Math.hypot(located.x - last.x, located.y - last.y) * 0.3)));
+      aim = Math.round(Math.min(AIM_MS, Math.max(AIM_MIN_MS, AIM_MIN_MS + Math.hypot(located.x - last.x, located.y - last.y) * 0.22)));
     }
     const shown = this.touch(tab, label, { target: located.name, box, aim });
     if (shown && box) {
-      await sleep(aim);
+      await traced("aim", sleep(aim));
       this.lastAim = { tab, x: located.x, y: located.y, at: Date.now() };
     }
     return shown;
@@ -1319,8 +1374,16 @@ const METHODS = {
     this.keepAwake(tab);
     this.touch(tab, "Opened a tab");
     if (url && url !== "about:blank") {
-      await sleep(50);
-      const { effect } = await METHODS["tabs.navigate"].call(this, { tab: tab.linkedBrowser.browserId, url, wait });
+      let navigated;
+      try {
+        navigated = await METHODS["tabs.navigate"].call(this, { tab: tab.linkedBrowser.browserId, url, wait });
+      } catch (error) {
+        // The engine may not know a tab added this instant yet.
+        if (!/no such frame|context/i.test(error.message || "")) throw error;
+        await sleep(50);
+        navigated = await METHODS["tabs.navigate"].call(this, { tab: tab.linkedBrowser.browserId, url, wait });
+      }
+      const { effect } = navigated;
       return { tab: describeTab(tab), effect };
     }
     return { tab: describeTab(tab) };
@@ -1480,7 +1543,7 @@ const METHODS = {
     const mods = modifiers.map(keyValue);
     if (mods.length) await (await this.engine()).send("input.performActions", { context: target.context, actions: [{ type: "key", id: "still-keys", actions: mods.map((value) => ({ type: "keyDown", value })) }] });
     // The page sees the mouse travel in; with nobody watching it goes straight there.
-    const steps = [{ type: "pointerMove", x: Math.round(target.x), y: Math.round(target.y), duration: shown ? 60 : 0 }];
+    const steps = [{ type: "pointerMove", x: Math.round(target.x), y: Math.round(target.y), duration: shown ? 30 : 0 }];
     for (let i = 0; i < (double ? 2 : 1); i++) steps.push({ type: "pointerDown", button: buttonId }, { type: "pointerUp", button: buttonId });
     const done = await this.pointer(target.context, steps);
     if (mods.length) await (await this.engine()).send("input.releaseActions", { context: target.context });

@@ -220,11 +220,16 @@ tabs, cookies and saved sign-ins.
   steps and where they happened, and stops agent access.
 - After each action Still waits for the page to finish reacting by watching
   it (DOM changes, scrolling, a page load, fetches the action started), not
-  for a fixed time, and the result lists only what changed since the agent
-  last looked (`+` new lines, `-` gone ones). `find` returns just the parts of
-  a long page that mention some text, and `batch` runs several steps in one
-  call. Tabs the agent works in stay awake while it uses them (hidden tabs
-  otherwise run their timers about once a second).
+  for a fixed time: done after 30 ms without changes once the page's event
+  loop has gone idle (80 ms at most, and 80 ms after a new page loads, when
+  banners and late scripts still arrive). The result lists only what changed
+  since the agent last looked (`+` new lines, `-` gone ones). A page that has
+  not changed at all since its last snapshot (no DOM change, typing, focus,
+  hover or transition) returns that snapshot again without reading the page.
+  `find` returns just the parts of a long page that mention some text, and
+  `batch` runs several steps in one call. Tabs the agent works in stay awake
+  while it uses them (hidden tabs otherwise run their timers about once a
+  second).
 - Harder pages work the same way: custom dropdowns and hover menus (hover
   and typing into search or autocomplete fields wait a little longer for
   menus and suggestions that come after a pause), web components (open
@@ -243,7 +248,10 @@ tabs, cookies and saved sign-ins.
 - `node tools/bench-agent.js [--visible] [--runs 3]` measures this through
   the real MCP server on local test sites: time, calls and characters per
   task, for core tasks and harder patterns (`BENCH_HARD=0` skips those,
-  `BENCH_ONLY=name,name` picks tasks).
+  `BENCH_ONLY=name,name` picks tasks). With `STILL_AGENT_PROFILE=1` and
+  `STILL_TEST_LOG=file`, each request writes its engine calls and waits with
+  their times to that file. Hidden tabs, median of 3: core tasks 3.5 s, harder
+  ones 4.6 s, all 19 passing.
 - On the page in front of you the agent has its own pointer: it moves to the
   element the agent is about to use, rings it and says what it does
   ("Clicking “Sign in”"). Pointer and ring travel together on one spring
@@ -260,7 +268,7 @@ tabs, cookies and saved sign-ins.
   bottom right shows that page as it changes, with the agent's pointer on it
   and the current step. "Show" brings it into a slot; the panel's Live view
   switch (pref `still.agent.liveView`) turns it off and on. It captures the
-  page only while the agent works, a few times a second at most.
+  page for the whole run, about five times a second while the agent acts.
 - `log_in` fills a sign-in form from Firefox's saved passwords. The password
   is typed into the page and never returned to the agent. A Primary Password,
   if you set one, still asks you first.

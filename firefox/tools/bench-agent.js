@@ -459,7 +459,7 @@ async function main() {
   await new Promise((r) => server2.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
   base2 = `http://localhost:${server2.address().port}`;
-  const s = await launch({ headless: true, marionette: false });
+  const s = await launch({ headless: true, marionette: false, prefs: process.env.STILL_AGENT_PROFILE ? { 'browser.dom.window.dump.enabled': true } : {} });
   const results = {};
   let client;
   try {
