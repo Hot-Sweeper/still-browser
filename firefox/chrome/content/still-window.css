@@ -84,6 +84,114 @@
   background-color: #000 !important;
 }
 
+/* ------------------------------------------------------ Firefox prompts
+   Permission, security key and save-password prompts (Firefox's
+   notification popup) in Still's look: Still's surface, type and quiet
+   buttons instead of Firefox's blue pills. Placed at the top centre of the
+   page by still-window.js. Native popups need opaque colours. */
+
+:root[still] #still-prompt-anchor {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+
+:root[still] #notification-popup {
+  --still-prompt-bg: #f7f7f4;
+  --still-prompt-edge: rgba(37, 38, 37, .12);
+  --still-prompt-button: rgba(37, 38, 37, .07);
+  --still-prompt-button-hover: rgba(37, 38, 37, .12);
+  --panel-background-color: var(--still-prompt-bg);
+  --panel-text-color: var(--still-text);
+  --panel-border-color: var(--still-prompt-edge);
+  --panel-border-radius: 14px;
+  --panel-padding: 14px;
+  --panel-box-shadow: 0 14px 40px rgba(0, 0, 0, .22), 0 2px 8px rgba(0, 0, 0, .12);
+  --popup-notification-body-width: 320px;
+  --focus-outline-color: color-mix(in srgb, var(--still-accent) 70%, transparent);
+  --link-color: var(--still-text);
+  --link-color-hover: var(--still-text);
+  --button-border-radius: 9px;
+  --button-font-weight: 600;
+  --button-background-color: var(--still-prompt-button);
+  --button-background-color-hover: var(--still-prompt-button-hover);
+  --button-background-color-active: var(--still-prompt-button-hover);
+  --button-text-color: var(--still-text);
+  --button-text-color-hover: var(--still-text);
+  --button-border: 1px solid transparent;
+  --button-border-color: transparent;
+  --button-border-color-hover: transparent;
+  --button-border-color-active: transparent;
+  --button-background-color-primary: var(--still-text);
+  --button-background-color-primary-hover: color-mix(in srgb, var(--still-text) 86%, var(--still-prompt-bg));
+  --button-background-color-primary-active: color-mix(in srgb, var(--still-text) 78%, var(--still-prompt-bg));
+  --button-text-color-primary: var(--still-prompt-bg);
+  --button-text-color-primary-hover: var(--still-prompt-bg);
+  --button-text-color-primary-active: var(--still-prompt-bg);
+  --button-border-color-primary: transparent;
+  --button-border-color-primary-hover: transparent;
+  --checkbox-checked-bgcolor: var(--still-text);
+  --checkbox-checked-color: var(--still-prompt-bg);
+  --checkbox-checked-border-color: transparent;
+  color: var(--still-text);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[still] #notification-popup {
+    --still-prompt-bg: #1c1e1d;
+    --still-prompt-edge: rgba(255, 255, 255, .1);
+    --still-prompt-button: rgba(238, 240, 238, .08);
+    --still-prompt-button-hover: rgba(238, 240, 238, .14);
+    --panel-box-shadow: 0 16px 44px rgba(0, 0, 0, .5), 0 2px 8px rgba(0, 0, 0, .3);
+  }
+}
+
+:root[still][still-theme="oled"] #notification-popup {
+  --still-prompt-bg: #000;
+  --still-prompt-edge: rgba(255, 255, 255, .16);
+  --still-prompt-button: rgba(255, 255, 255, .08);
+  --still-prompt-button-hover: rgba(255, 255, 255, .14);
+  --panel-box-shadow: none;
+}
+
+:root[still] #notification-popup popupnotification {
+  font: 13px/1.4 Inter, "Segoe UI Variable Text", "Segoe UI", sans-serif;
+}
+
+:root[still] #notification-popup .popup-notification-description {
+  font-weight: 560;
+}
+
+:root[still] #notification-popup .popup-notification-description b {
+  font-weight: 680;
+}
+
+:root[still] #notification-popup :is(.popup-notification-origin, .popup-notification-hint-text,
+    .popup-notification-checkbox, .popup-notification-learnmore-link) {
+  color: var(--still-muted);
+}
+
+:root[still] #notification-popup .popup-notification-learnmore-link:hover {
+  color: var(--still-text);
+}
+
+:root[still] #notification-popup .panel-footer {
+  margin: 0;
+  padding: 2px 14px 14px;
+  gap: 8px;
+}
+
+:root[still] #notification-popup .popup-notification-body-container {
+  padding-bottom: 10px;
+}
+
+:root[still] #notification-popup .panel-footer > moz-button {
+  min-height: 32px;
+}
+
 :root[still] browser[type="content"] {
   background-color: var(--tabpanel-background-color, #000);
 }

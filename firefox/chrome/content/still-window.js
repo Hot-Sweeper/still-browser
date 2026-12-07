@@ -6614,6 +6614,36 @@
 
   reducedMotion.addEventListener("change", () => { finishSlide(); finishVertical(true); });
 
+  // ------------------------------------------------------ Firefox prompts
+  // Permission, security key and save-password prompts anchor to icons in
+  // Firefox's address bar, which Still hides, so they hung in the window's
+  // top left corner. They open centred at the top of the page instead (the
+  // look is in still-window.css). Fullscreen pages keep Firefox's placement.
+  const promptAnchor = h("div", { id: "still-prompt-anchor", "aria-hidden": "true" });
+  layer.append(promptAnchor);
+  const PROMPT_POSITION = "bottomcenter topcenter";
+  function promptTarget(anchor) {
+    return promptAnchor.getClientRects().length ? promptAnchor : anchor;
+  }
+  try {
+    const panel = window.PopupNotifications?.panel;
+    if (panel) {
+      const openPopup = panel.openPopup;
+      panel.openPopup = function stillOpenPrompt(anchor, options, ...rest) {
+        const target = promptTarget(anchor);
+        if (target === anchor) return openPopup.call(this, anchor, options, ...rest);
+        const triggerEvent = typeof options === "object" ? options?.triggerEvent : undefined;
+        return openPopup.call(this, target, { position: PROMPT_POSITION, triggerEvent });
+      };
+      const moveToAnchor = panel.moveToAnchor;
+      panel.moveToAnchor = function stillMovePrompt(anchor, position, ...rest) {
+        const target = promptTarget(anchor);
+        if (target === anchor) return moveToAnchor.call(this, anchor, position, ...rest);
+        return moveToAnchor.call(this, target, PROMPT_POSITION, 0, 0);
+      };
+    }
+  } catch (error) { console.error("Still could not place Firefox's prompts", error); }
+
   // ------------------------------------------------------------- startup
 
   window.StillChrome = {
