@@ -178,12 +178,31 @@ async function startExtension() {
   try {
     await writeLocalConfig(dir).catch((error) => console.error("Still could not write its local config", error));
     await lazy.AddonManager.installTemporaryAddon(dir);
+    allowOwnLocalServices();
     await lazy.SessionStore.promiseAllWindowsRestored;
     reopenStartPages();
   } catch (error) {
     console.error("Still could not load its extension", error);
   } finally {
     resolveExtension();
+  }
+}
+
+// Still's start page gets its search results from Still's own search
+// service on 127.0.0.1. Firefox's local network protection would ask about
+// that on every search ("Still wants to access other apps and services on
+// this device"), so Still's own pages are allowed up front. Websites still
+// ask as in Firefox.
+function allowOwnLocalServices() {
+  try {
+    const policy = WebExtensionPolicy.getByID("still-prototype@tim.local");
+    if (!policy) return;
+    const principal = Services.scriptSecurityManager.createContentPrincipal(Services.io.newURI(policy.getURL()), {});
+    for (const type of ["loopback-network", "local-network"]) {
+      Services.perms.addFromPrincipal(principal, type, Services.perms.ALLOW_ACTION, Services.perms.EXPIRE_NEVER);
+    }
+  } catch (error) {
+    console.error("Still could not allow its own local services", error);
   }
 }
 
