@@ -57,7 +57,7 @@ window.doGet=async(uv,allow,rpId)=>{document.documentElement.dataset.out='';try{
     await page(`doGet('required',[])`); t=await sheet(); assert.ok(await m.run(`return !!document.querySelector('#still-passkey-sheet .passkey-password')`),'password field');
     await m.run(`const p=document.querySelector('#still-passkey-sheet .passkey-password'); p.value='definitely-wrong-pw'; p.dispatchEvent(new Event('input'));`); await click('.passkey-button.primary');
     let err=null; for(let i=0;i<60&&!err;i++){await wait(100); err=await m.run(`return document.querySelector('#still-passkey-sheet .passkey-error')?.textContent||null`);} console.log('wrong password ->',err); assert.ok(/Wrong password/.test(err||''));
-    await click('.passkey-button:not(.primary)'); r=await result(); assert.equal(r.name,'NotAllowedError'); console.log('PASS wrong password refused, cancel -> NotAllowedError');
+    await click('.passkey-cancel'); r=await result(); assert.equal(r.name,'NotAllowedError'); console.log('PASS wrong password refused, cancel -> NotAllowedError');
     // 6. abort
     await page(`doCreate('discouraged',[],700)`); await sheet(); r=await result(); assert.equal(r.name,'AbortError'); await wait(300); assert.equal(await m.run(`return !!document.getElementById('still-passkey-sheet')`),false,'sheet stays after abort'); console.log('PASS abort closes the sheet');
     // 7. fallback to security key (Firefox's own flow)

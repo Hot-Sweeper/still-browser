@@ -110,7 +110,10 @@
   --panel-border-color: var(--still-prompt-edge);
   --panel-border-radius: 14px;
   --panel-padding: 14px;
-  --panel-box-shadow: 0 14px 40px rgba(0, 0, 0, .22), 0 2px 8px rgba(0, 0, 0, .12);
+  /* The popup's window only has --panel-box-shadow-margin around the card
+     for its shadow; a shadow wider than that is cut off into a grey box. */
+  --panel-box-shadow-margin: 32px;
+  --panel-box-shadow: 0 6px 18px rgba(0, 0, 0, .16), 0 1px 4px rgba(0, 0, 0, .08);
   --popup-notification-body-width: 320px;
   --focus-outline-color: color-mix(in srgb, var(--still-accent) 70%, transparent);
   --link-color: var(--still-text);
@@ -147,7 +150,7 @@
     --still-prompt-button: rgba(238, 240, 238, .08);
     --still-prompt-button-hover: rgba(238, 240, 238, .14);
     --still-prompt-error: #ef6b62;
-    --panel-box-shadow: 0 16px 44px rgba(0, 0, 0, .5), 0 2px 8px rgba(0, 0, 0, .3);
+    --panel-box-shadow: 0 6px 18px rgba(0, 0, 0, .42), 0 1px 4px rgba(0, 0, 0, .3);
   }
 }
 
@@ -164,59 +167,133 @@
   font: 13px/1.4 Inter, "Segoe UI Variable Text", "Segoe UI", sans-serif;
 }
 
-:root[still] #notification-popup .popup-notification-description {
-  font-weight: 560;
-}
-
-:root[still] #notification-popup .popup-notification-description b {
-  font-weight: 680;
-}
+:root[still] #notification-popup .popup-notification-description { font-weight: 500; }
+:root[still] #notification-popup .popup-notification-description b { font-weight: 680; }
 
 :root[still] #notification-popup :is(.popup-notification-origin, .popup-notification-hint-text,
-    .popup-notification-checkbox, .popup-notification-learnmore-link) {
+    .popup-notification-checkbox) {
   color: var(--still-muted);
 }
 
-:root[still] #notification-popup .popup-notification-learnmore-link:hover {
-  color: var(--still-text);
-}
+/* No "Learn more" anywhere. */
+:root[still] #notification-popup .popup-notification-learnmore-link { display: none; }
 
 :root[still] #notification-popup .panel-footer {
   margin: 0;
   padding: 2px 14px 14px;
-  gap: 8px;
+  gap: 6px;
 }
 
-:root[still] #notification-popup .popup-notification-body-container {
-  padding-bottom: 10px;
+:root[still] #notification-popup .popup-notification-body-container { padding-bottom: 10px; }
+:root[still] #notification-popup .panel-footer > moz-button { min-height: 32px; }
+
+/* One line: "site wants to …", Not now, Allow. A pill like the slots. */
+:root[still] #notification-popup:has(popupnotification[still-line]) {
+  --panel-border-radius: 23px;
+  --button-border-radius: 999px;
 }
 
-:root[still] #notification-popup .panel-footer > moz-button {
-  min-height: 32px;
+:root[still] #notification-popup popupnotification[still-line] {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  min-height: 46px;
+  padding: 6px 6px 6px 7px;
 }
 
-/* --------------------------------------------------------- passkey sheet
-   Still's own passkeys (still-passkeys.js): the same surface and place as
-   Firefox's prompts above, so asking looks the same wherever it comes from. */
+:root[still] #notification-popup .still-prompt-icon { display: none; }
+
+/* The icon bubble, shared with the passkey line. */
+:root[still] #notification-popup popupnotification[still-line] .still-prompt-icon,
+#still-passkey-sheet .passkey-icon {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--still-text);
+  background: var(--still-prompt-button);
+}
+
+:root[still] #notification-popup .still-prompt-icon svg,
+#still-passkey-sheet .passkey-icon svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+:root[still] #notification-popup popupnotification[still-line] :is(.popup-notification-header-container,
+    .popup-notification-footer-container, .popup-notification-origin, .popup-notification-hint-text,
+    .popup-notification-checkbox, .popup-notification-closebutton, .popup-notification-icon) {
+  display: none;
+}
+
+:root[still] #notification-popup popupnotification[still-line] .popup-notification-body-container {
+  flex: 1 1 auto;
+  align-items: center;
+  padding: 0;
+}
+
+:root[still] #notification-popup popupnotification[still-line] .popup-notification-body {
+  width: auto;
+  max-width: 340px;
+}
+
+:root[still] #notification-popup popupnotification[still-line] .popup-notification-description { margin: 0; }
+:root[still] #notification-popup popupnotification[still-line] .popup-notification-description-name { word-break: normal; overflow-wrap: anywhere; }
+
+:root[still] #notification-popup popupnotification[still-line] .panel-footer {
+  flex: 0 0 auto;
+  padding: 0;
+  gap: 2px;
+}
+
+:root[still] #notification-popup popupnotification[still-line] .panel-footer > moz-button {
+  min-height: 34px;
+  margin: 0;
+}
+
+:root[still] #notification-popup popupnotification[still-line] .popup-notification-secondary-button {
+  --button-background-color: transparent;
+  --button-text-color: var(--still-muted);
+  --button-text-color-hover: var(--still-text);
+}
+
+/* --------------------------------------------------------- passkey line
+   Still's own passkeys (still-passkeys.js): the same line in the same place
+   as the prompts above. The password field only opens inside it when the
+   site wants to know it is you. */
 
 #still-passkey-sheet {
   position: absolute;
   top: 10px;
   left: 50%;
-  width: min(380px, calc(100vw - 24px));
-  padding: 16px;
-  display: grid;
-  gap: 12px;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  min-height: 46px;
+  padding: 6px 6px 6px 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  font: 13px/1.4 Inter, "Segoe UI Variable Text", "Segoe UI", sans-serif;
   color: var(--still-text);
   background: var(--still-prompt-bg);
   border: 1px solid var(--still-prompt-edge);
-  border-radius: 14px;
+  border-radius: 23px;
   box-shadow: var(--panel-box-shadow);
   pointer-events: auto;
   -moz-window-dragging: no-drag;
   opacity: 0;
-  transform: translate(-50%, -6px);
-  transition: opacity 160ms var(--still-ease-out), transform 220ms var(--still-ease);
+  transform: translate(-50%, -8px) scale(.97);
+  transform-origin: 50% 0;
+  transition: opacity 150ms var(--still-ease-out), transform 260ms var(--still-ease);
 }
 
 #still-passkey-sheet.visible { opacity: 1; transform: translate(-50%, 0); }
@@ -225,91 +302,130 @@
   #still-passkey-sheet { transition: opacity 120ms linear; transform: translate(-50%, 0); }
 }
 
-#still-passkey-sheet .passkey-head { display: flex; gap: 12px; align-items: flex-start; }
-
-#still-passkey-sheet .passkey-icon {
-  flex: 0 0 auto;
-  width: 34px;
-  height: 34px;
-  display: grid;
-  place-items: center;
-  border-radius: 9px;
-  background: var(--still-prompt-button);
+#still-passkey-sheet .passkey-title {
+  margin: 0 6px 0 6px;
+  font-weight: 500;
+  white-space: nowrap;
 }
 
-#still-passkey-sheet .passkey-icon svg { width: 19px; height: 19px; }
+#still-passkey-sheet .passkey-title b { font-weight: 680; }
 
-#still-passkey-sheet h2 { margin: 1px 0 0; font-size: 14px; font-weight: 680; line-height: 1.3; }
-#still-passkey-sheet .passkey-copy p { margin: 4px 0 0; color: var(--still-muted); font-size: 12.5px; line-height: 1.4; }
+#still-passkey-sheet .passkey-account {
+  position: relative;
+  max-width: 200px;
+  height: 26px;
+  margin-inline-end: 6px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--still-muted);
+  font-size: 12.5px;
+  background: var(--still-prompt-button);
+  border: 0;
+  border-radius: 999px;
+}
 
-#still-passkey-sheet .passkey-accounts {
-  display: grid;
-  gap: 2px;
-  max-height: 188px;
+#still-passkey-sheet .passkey-account span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#still-passkey-sheet button.passkey-account { cursor: pointer; }
+#still-passkey-sheet button.passkey-account:hover { color: var(--still-text); background: var(--still-prompt-button-hover); }
+#still-passkey-sheet .passkey-account svg { flex: 0 0 auto; width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 2; }
+
+#still-passkey-sheet .passkey-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 46px;
+  min-width: 200px;
+  max-height: 220px;
   overflow: auto;
+  padding: 4px;
+  display: grid;
+  gap: 1px;
+  background: var(--still-prompt-bg);
+  border: 1px solid var(--still-prompt-edge);
+  border-radius: 14px;
+  box-shadow: var(--panel-box-shadow);
   scrollbar-width: thin;
 }
 
-#still-passkey-sheet .passkey-account {
-  display: grid;
-  gap: 1px;
-  padding: 8px 10px;
+#still-passkey-sheet .passkey-menu[hidden] { display: none; }
+
+#still-passkey-sheet .passkey-menu button {
+  padding: 7px 10px;
   text-align: start;
+  color: var(--still-text);
   background: transparent;
-  border: 1px solid transparent;
-  border-radius: 9px;
+  border: 0;
+  border-radius: 10px;
   cursor: pointer;
-  transition: background-color 130ms var(--still-ease-out);
 }
 
-#still-passkey-sheet .passkey-account:hover { background: var(--still-prompt-button); }
-#still-passkey-sheet .passkey-account[aria-checked="true"] { background: var(--still-prompt-button-hover); border-color: var(--still-prompt-edge); }
-#still-passkey-sheet .passkey-account-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#still-passkey-sheet .passkey-menu button:hover,
+#still-passkey-sheet .passkey-menu button[aria-checked="true"] { background: var(--still-prompt-button); }
 
+/* The password field opens in the line rather than appearing in it. */
 #still-passkey-sheet .passkey-password {
-  width: 100%;
+  width: 176px;
   height: 34px;
-  padding: 0 11px;
-  background: var(--still-prompt-button);
-  border: 1px solid var(--still-prompt-edge);
-  border-radius: 9px;
-  outline: none;
-}
-
-#still-passkey-sheet .passkey-password:focus-visible { border-color: color-mix(in srgb, var(--still-text) 45%, transparent); }
-#still-passkey-sheet .passkey-error { margin: -4px 0 0; color: var(--still-prompt-error); font-size: 12px; }
-#still-passkey-sheet .passkey-error:empty { display: none; }
-
-#still-passkey-sheet .passkey-actions { display: flex; align-items: center; gap: 8px; }
-#still-passkey-sheet .passkey-spacer { flex: 1; }
-
-#still-passkey-sheet .passkey-button {
-  min-height: 32px;
+  margin-inline-end: 4px;
   padding: 0 14px;
-  font-weight: 600;
   color: var(--still-text);
   background: var(--still-prompt-button);
-  border: 0;
-  border-radius: 9px;
-  cursor: pointer;
-  transition: background-color 130ms var(--still-ease-out);
+  border: 1px solid transparent;
+  border-radius: 999px;
+  outline: none;
+  animation: still-passkey-field 280ms var(--still-ease) both;
 }
 
-#still-passkey-sheet .passkey-button:hover { background: var(--still-prompt-button-hover); }
+@keyframes still-passkey-field {
+  from { width: 0; padding-inline: 0; opacity: 0; }
+}
+
+#still-passkey-sheet .passkey-password::placeholder { color: var(--still-muted); }
+#still-passkey-sheet .passkey-password:focus-visible { outline: none; border-color: color-mix(in srgb, var(--still-text) 28%, transparent); }
+#still-passkey-sheet :is(button, .passkey-menu button):focus-visible { outline: 2px solid color-mix(in srgb, var(--still-text) 28%, transparent); outline-offset: 1px; }
+/* The button focused on opening (Enter presses it) shows no ring until the keyboard moves focus. */
+#still-passkey-sheet[data-fresh] .passkey-button:focus-visible { outline: none; }
+#still-passkey-sheet .passkey-password.wrong { border-color: var(--still-prompt-error); animation: still-passkey-wrong 320ms var(--still-ease-out); }
+#still-passkey-sheet .passkey-password.wrong::placeholder { color: var(--still-prompt-error); }
+
+@keyframes still-passkey-wrong {
+  20% { transform: translateX(-5px); }
+  45% { transform: translateX(4px); }
+  70% { transform: translateX(-2px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #still-passkey-sheet .passkey-password, #still-passkey-sheet .passkey-password.wrong { animation: none; }
+}
+
+#still-passkey-sheet .passkey-button {
+  min-height: 34px;
+  padding: 0 16px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--still-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background-color 130ms var(--still-ease-out), color 130ms var(--still-ease-out);
+}
+
+#still-passkey-sheet .passkey-button:hover { color: var(--still-text); background: var(--still-prompt-button); }
 #still-passkey-sheet .passkey-button.primary { color: var(--still-prompt-bg); background: var(--still-text); }
 #still-passkey-sheet .passkey-button.primary:hover { background: color-mix(in srgb, var(--still-text) 86%, var(--still-prompt-bg)); }
 #still-passkey-sheet .passkey-button:disabled { opacity: .6; cursor: progress; }
 
-#still-passkey-sheet .passkey-link {
-  padding: 4px 2px;
-  color: var(--still-muted);
-  font-size: 12.5px;
-  background: none;
-  border: 0;
-  cursor: pointer;
+/* Security key: a small round button, for the rare times it is needed. */
+#still-passkey-sheet .passkey-key {
+  width: 34px;
+  padding: 0;
+  display: grid;
+  place-items: center;
 }
 
-#still-passkey-sheet .passkey-link:hover { color: var(--still-text); text-decoration: underline; }
+#still-passkey-sheet .passkey-key svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 :root[still] browser[type="content"] {
   background-color: var(--tabpanel-background-color, #000);

@@ -246,3 +246,21 @@ the window controls slide in from the top edge when the pointer reaches it.
   field colour with a hairline edge.
 - An empty 5xx answer shows this page instead of a blank one
   (browser.http.blank_page_with_error_response.enabled set off once).
+
+## Asking: one line
+
+When a site asks for something (location, camera, notifications, a passkey),
+Still shows one line at the top centre of the page instead of a dialog card:
+an icon bubble for what is asked, the site in bold with a short sentence
+("github.com wants to know your location", "Sign in to github.com"), then at
+most "Not now" and one filled button. A pill like the slots, 46px high.
+
+- No titles, "Learn more" links, checkboxes or keyboard letters.
+- Allow is remembered for the site; Not now and Esc only count this time.
+- Passkeys: the account is a quiet chip (a small menu when there are several).
+  The password field opens inside the line only when the site wants to know
+  it is you, shakes and turns red when wrong, and after a right password Still
+  does not ask again for 5 minutes. A security key is a small round button.
+- Prompts with their own fields (saving a password, add-ons) keep a card.
+- The popup's shadow must fit inside `--panel-box-shadow-margin`, or the
+  window cuts it off into a grey box.

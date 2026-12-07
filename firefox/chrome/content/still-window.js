@@ -6800,6 +6800,89 @@
     }
   } catch (error) { console.error("Still could not place Firefox's prompts", error); }
 
+  // A plain question (no form inside) becomes one line: "site wants to use
+  // your camera", Not now, Allow. Allow is remembered; Not now and Esc are
+  // only for this time, so there is no checkbox to think about and no
+  // "Learn more". Prompts with their own fields (save password, add-ons)
+  // keep their layout.
+  // What the prompt is about, as a small icon at the start of the line.
+  const PROMPT_ICONS = [
+    [/location/i, ["M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11Z", "M12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"]],
+    [/notification/i, ["M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15Z", "M10 20.5a2 2 0 0 0 4 0"]],
+    [/screen|window/i, ["M3.5 5h17v11h-17Z", "M9 20h6", "M12 16v4"]],
+    [/camera|video/i, ["M4 7.5h11v9H4Z", "M15 10.5l5-3v9l-5-3"]],
+    [/microphone|audio|speaker/i, ["M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z", "M6 11a6 6 0 0 0 12 0", "M12 17v4"]],
+    [/storage|data|cookie/i, ["M4 7l8-4 8 4-8 4Z", "M4 12l8 4 8-4", "M4 17l8 4 8-4"]],
+    [/key|passkey|security|sign in|log in|password/i, ["M8 11.5a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z", "M10.9 12.6 19.5 4", "M16.5 7l2.2 2.2", "M14.3 9.2l1.7 1.7"]],
+    [/download|file/i, ["M12 4v11", "M7.5 10.5 12 15l4.5-4.5", "M5 20h14"]],
+    [/./, ["M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6Z"]]
+  ];
+  function promptIcon(element) {
+    const text = `${element.getAttribute("popupid") || ""} ${element.getAttribute("endlabel") || ""}`;
+    const paths = PROMPT_ICONS.find(([test]) => test.test(text))[1];
+    let icon = element.querySelector(":scope > .still-prompt-icon");
+    if (!icon) {
+      icon = document.createElementNS("http://www.w3.org/1999/xhtml", "span");
+      icon.className = "still-prompt-icon";
+      icon.setAttribute("aria-hidden", "true");
+      element.prepend(icon);
+    }
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    for (const d of paths) {
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("d", d);
+      svg.append(path);
+    }
+    icon.replaceChildren(svg);
+  }
+
+  function shortenPrompt(element) {
+    const simple = !element.querySelector("popupnotificationcontent:not([hidden]), popupnotificationheader");
+    element.toggleAttribute("still-line", simple);
+    element.removeAttribute("buttonaccesskey");
+    element.removeAttribute("secondarybuttonaccesskey");
+    for (const button of [element.button, element.secondaryButton]) {
+      if (!button) continue;
+      button.removeAttribute("accesskey");
+      if ("accessKey" in button) button.accessKey = "";
+    }
+    if (!simple) return;
+    const start = element.getAttribute("label") || "";
+    const end = element.getAttribute("endlabel") || "";
+    const name = (element.getAttribute("name") || "").replace(/^www\./, "");
+    if (/^\s*Allow\s*$/.test(start) && /^ to /.test(end) && !element.hasAttribute("secondname")) {
+      element.setAttribute("label", "");
+      element.setAttribute("name", name);
+      element.setAttribute("endlabel", ` wants to ${end.slice(4).replace(/\?\s*$/, "")}`
+        .replace("access your location", "know your location"));
+    }
+    if (element.checkboxState) element.setAttribute("secondarybuttonlabel", "Not now");
+    promptIcon(element);
+  }
+  try {
+    const prompts = window.PopupNotifications;
+    if (prompts?._refreshPanel && prompts.panel) {
+      const refreshPanel = prompts._refreshPanel;
+      prompts._refreshPanel = function stillRefreshPrompts(...args) {
+        const result = refreshPanel.apply(this, args);
+        for (const element of this.panel.children) {
+          if (element.localName === "popupnotification" && !element.hidden) {
+            try { shortenPrompt(element); } catch (error) { console.error(error); }
+          }
+        }
+        return result;
+      };
+      // Firefox reads the hidden checkbox when a button runs its action.
+      const remember = (value) => (event) => {
+        const box = event.target?.checkbox;
+        if (event.target?.hasAttribute?.("still-line") && box && !box.hidden) box.checked = value;
+      };
+      prompts.panel.addEventListener("buttoncommand", remember(true));
+      prompts.panel.addEventListener("secondarybuttoncommand", remember(false));
+    }
+  } catch (error) { console.error("Still could not shorten Firefox's prompts", error); }
+
   // ------------------------------------------------------------- startup
 
   window.StillChrome = {
