@@ -19,6 +19,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
 // channel from shared code (page messages) to a window.
 const windowHandlers = new WeakMap();
 const loginLists = new WeakMap();
+const passkeySheets = new WeakMap();
 
 // Keyed by document: a window can reach shared code as different proxy
 // objects, but its document is always the same object.
@@ -817,6 +818,16 @@ export const StillShared = {
     const doc = win.document;
     loginLists.set(doc, handlers);
     win.addEventListener("unload", () => loginLists.delete(doc), { once: true });
+  },
+  // The passkey sheet (still-passkeys.js) of each window.
+  setPasskeySheet(win, handlers) {
+    const doc = win.document;
+    passkeySheets.set(doc, handlers);
+    win.addEventListener("unload", () => passkeySheets.delete(doc), { once: true });
+  },
+  passkeySheetFor(browser) {
+    const doc = browser?.ownerDocument;
+    return doc ? passkeySheets.get(doc) || null : null;
   },
   loginListFor(browser) {
     const doc = browser?.ownerDocument;

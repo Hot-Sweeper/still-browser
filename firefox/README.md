@@ -162,6 +162,23 @@ passwords. Fields for a new password keep Firefox's dropdown, which offers a
 generated password. `npm run firefox:check-logins` tests it with made-up
 logins in a throwaway profile.
 
+### Passkeys
+
+Linux has no passkey store, so Firefox there only offers a USB security key.
+Still keeps passkeys itself, as Chrome does (`StillPasskeys.sys.mjs`, page
+side `StillPasskeyChild`/`StillPasskeyParent`, sheet `still-passkeys.js`).
+"Create passkey" and "Sign in with a passkey" on a site open a short Still
+sheet; sites that want to know it is you get your computer password, checked
+by the system (`unix_chkpwd`). Keys are P-256, made with WebCrypto, encrypted
+with Firefox's OS key store (the system keyring) and saved in the profile
+(`still-passkeys.json`); nothing syncs. The origin comes from Firefox, never
+from the page, and a site may only use its own domain or a parent domain.
+"Security key" in the sheet, a key Still does not have, cross-origin frames
+and autofill-style requests go to Firefox's own flow. Firefox's prompts open
+centred at the top of the page in Still's look. `node
+firefox/tools/check-passkeys.js` checks registration and sign-in against a
+local server that verifies them, in a throwaway profile.
+
 ### YouTube
 
 - Watch pages hide recommendations (beside and under the video, the
@@ -289,7 +306,7 @@ installed Electron Still is unchanged.
 - [ ] YouTube Normal / Selective / Music / Subscriptions / History modes and manager
 - [ ] YouTube download controls (the page buttons have no Firefox handler yet)
 - [ ] Bookmarks, history, downloads, permissions, zoom, keyboard shortcuts
-- [ ] Microphone, camera, passkeys, file uploads, and external app links
+- [ ] Microphone, camera, file uploads, and external app links (passkeys: Still's own, see Passkeys)
 - [ ] Default-browser registration, profile migration, and update/rollback path
 
 ## Not ported yet
