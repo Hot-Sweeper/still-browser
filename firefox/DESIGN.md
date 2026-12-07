@@ -275,10 +275,14 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
 
 - No titles, "Learn more" links, checkboxes or keyboard letters.
 - Allow is remembered for the site; Not now and Esc only count this time.
-- Passkeys: the account is a quiet chip (a small menu when there are several).
-  The password field opens inside the line only when the site wants to know
-  it is you, shakes and turns red when wrong, and after a right password Still
-  does not ask again for 5 minutes. A security key is a small round button.
+- Passkeys read as one sentence: "Sign in to **github.com** as you@example.com ⌄".
+  The account opens a small menu with the other accounts and "Use a security
+  key". The password field opens in the line only when the site wants to know
+  it is you; its own arrow signs in (quiet until something is typed). Wrong
+  shakes it red; while checking, a ring turns around the key; after a right
+  password Still does not ask again for 5 minutes. "Not now" is a small ×.
+  Done: the key turns into a green check, the line shrinks to "Signed in to
+  github.com" and goes.
 - Prompts with their own fields (saving a password, add-ons) keep a card.
 - The popup's shadow must fit inside `--panel-box-shadow-margin`, or the
   window cuts it off into a grey box.

@@ -49,18 +49,30 @@
   let current = null; // { browser, request, resolve, sheet }
   const queue = [];
 
-  function finish(answer) {
+  // `success` keeps the line a moment longer with a check ("Signed in"),
+  // without making the site wait for it.
+  function finish(answer, success) {
     const open = current;
     if (!open) return;
     current = null;
-    open.sheet.classList.remove("visible");
     const sheet = open.sheet;
-    setTimeout(() => sheet.remove(), 160);
+    if (success) {
+      sheet.classList.add("success");
+      setTimeout(() => sheet.classList.remove("visible"), 650);
+      setTimeout(() => sheet.remove(), 900);
+    } else {
+      sheet.classList.remove("visible");
+      setTimeout(() => sheet.remove(), 180);
+    }
     try { open.focusBack?.focus?.(); } catch {}
     open.resolve(answer);
     const next = queue.shift();
     if (next) show(next);
   }
+
+  const checkIcon = () => icon(["M5 12.5 10 17l9-10"]);
+  const arrowIcon = () => icon(["M5 12h13", "M13 7l5 5-5 5"]);
+  const closeIcon = () => icon(["M7 7l10 10", "M17 7 7 17"]);
 
   function show(item) {
     const { browser, req, resolve } = item;
@@ -69,98 +81,119 @@
 
     const site = String(req.rpId || "").replace(/^www\./, "");
     const accountName = (p) => p.userName || p.displayName || "Account";
-    // The title, with the site in bold.
-    const [before, after] = {
-      create: ["Save a passkey for ", ""],
-      get: ["Sign in to ", ""],
-      none: ["No passkey for ", ""],
-      exists: ["Passkey already saved for ", ""]
-    }[req.kind];
-    const title = h("span", { class: "passkey-title", id: "still-passkey-title" }, before, h("b", { text: site }), after);
+    const choosing = req.kind === "create" || req.kind === "get";
 
-    // The account, as a quiet chip; a menu when there are several.
+    // One sentence: "Sign in to github.com as you@example.com".
+    const lead = {
+      create: "Save a passkey for ",
+      get: "Sign in to ",
+      none: "No passkey for ",
+      exists: "Passkey already saved for "
+    }[req.kind];
+    const done = { create: "Saved for ", get: "Signed in to " }[req.kind] || lead;
+    const leadText = document.createTextNode(lead);
+    const title = h("span", { class: "passkey-title", id: "still-passkey-title" }, leadText, h("b", { text: site }));
+
+    // The account, part of the sentence. A small menu holds the other
+    // accounts and the security key.
     let choice = req.passkeys?.[0]?.id || null;
+    const accounts = req.kind === "get" ? req.passkeys : [];
+    const named = { create: req.userName, get: accounts[0] && accountName(accounts[0]), exists: req.userName }[req.kind] || "";
+    const accountLabel = h("span", { class: "passkey-account-name", text: named });
     let account = null, menu = null;
-    const several = req.kind === "get" && req.passkeys.length > 1;
-    const single = { create: req.userName, get: req.passkeys?.length === 1 && accountName(req.passkeys[0]), exists: req.userName }[req.kind];
-    if (several) {
-      const label = h("span", { text: accountName(req.passkeys[0]) });
-      account = h("button", { type: "button", class: "passkey-account", "aria-haspopup": "true", "aria-expanded": "false", title: "Choose account" }, label, chevron());
-      menu = h("div", { class: "passkey-menu", role: "radiogroup", "aria-label": "Accounts", hidden: true },
-        ...req.passkeys.map((passkey, index) => {
-          const row = h("button", { type: "button", role: "radio", "aria-checked": index === 0 ? "true" : "false", text: accountName(passkey) });
-          row.addEventListener("click", () => {
-            choice = passkey.id;
-            label.textContent = accountName(passkey);
-            for (const other of menu.children) other.setAttribute("aria-checked", other === row ? "true" : "false");
-            toggleMenu(false);
-            (password || primary).focus();
-          });
-          return row;
-        }));
+    if (choosing) {
+      account = h("button", { type: "button", class: "passkey-account", "aria-haspopup": "menu", "aria-expanded": "false",
+        title: accounts.length > 1 ? "Choose account" : "More options" },
+        named ? h("span", { class: "passkey-as", text: "as" }) : null, named ? accountLabel : null, chevron());
+      const rows = accounts.length > 1 ? accounts.map((passkey, index) => {
+        const row = h("button", { type: "button", role: "menuitemradio", "aria-checked": index === 0 ? "true" : "false" },
+          h("span", { class: "passkey-menu-check" }, checkIcon()), h("span", { text: accountName(passkey) }));
+        row.addEventListener("click", () => {
+          choice = passkey.id;
+          accountLabel.textContent = accountName(passkey);
+          for (const other of menu.querySelectorAll("[role=menuitemradio]")) other.setAttribute("aria-checked", other === row ? "true" : "false");
+          toggleMenu(false);
+          (password || primary).focus();
+        });
+        return row;
+      }) : [];
+      const keyRow = h("button", { type: "button", role: "menuitem", class: "passkey-menu-key" },
+        h("span", { class: "passkey-menu-check" }, usbIcon()), h("span", { text: "Use a security key" }));
+      keyRow.addEventListener("click", () => { if (current?.sheet === sheet) finish({ action: "fallback" }); });
+      menu = h("div", { class: "passkey-menu", role: "menu", "aria-label": "Options", hidden: true },
+        ...rows, rows.length ? h("hr") : null, keyRow);
       account.addEventListener("click", () => toggleMenu(menu.hidden));
-    } else if (single) {
-      account = h("span", { class: "passkey-account", title: single }, h("span", { text: single }));
+    } else if (named) {
+      account = h("span", { class: "passkey-account static" }, h("span", { class: "passkey-as", text: "as" }), accountLabel);
     }
     function toggleMenu(open) {
       if (!menu) return;
       menu.hidden = !open;
       account.setAttribute("aria-expanded", String(open));
-      if (open) menu.querySelector('[aria-checked="true"]')?.focus();
+      if (open) (menu.querySelector('[aria-checked="true"]') || menu.querySelector("button"))?.focus();
     }
 
     // The password only when the site wants to know it is you, and not
-    // again for a few minutes after it was right.
-    const wantsVerify = req.verify && (req.kind === "create" || req.kind === "get");
+    // again for a few minutes after it was right. Its arrow signs in.
+    const wantsVerify = req.verify && choosing;
     const trusted = wantsVerify && Date.now() < trustedUntil;
     const password = wantsVerify && !trusted ? h("input", { type: "password", class: "passkey-password", autocomplete: "off", spellcheck: "false",
-      placeholder: "Your password", "aria-label": "Your computer password" }) : null;
+      placeholder: "Password", "aria-label": "Your computer password" }) : null;
     // Read out by screen readers; the field itself shows the error.
     const error = h("span", { class: "passkey-error visually-hidden", role: "alert" });
 
-    const primaryLabel = { create: "Save", get: "Sign in", none: "Security key", exists: "OK" }[req.kind];
-    const primary = h("button", { type: "button", class: "passkey-button primary", text: primaryLabel });
-    const cancel = req.kind === "exists" ? null : h("button", { type: "button", class: "passkey-button passkey-cancel", text: "Not now" });
-    const securityKey = req.kind === "create" || req.kind === "get"
-      ? h("button", { type: "button", class: "passkey-button passkey-key", title: "Use a security key", "aria-label": "Use a security key" }, usbIcon()) : null;
+    const primaryLabel = { create: "Save", get: "Sign in", none: "Use a security key", exists: "OK" }[req.kind];
+    const primary = password
+      ? h("button", { type: "button", class: "passkey-button primary passkey-go", title: primaryLabel, "aria-label": primaryLabel }, arrowIcon())
+      : h("button", { type: "button", class: "passkey-button primary", text: primaryLabel });
+    const field = password ? h("span", { class: "passkey-field" }, password, primary) : null;
+    const cancel = req.kind === "exists" ? null
+      : h("button", { type: "button", class: "passkey-button passkey-cancel", title: "Not now (Esc)", "aria-label": "Not now" }, closeIcon());
 
+    const badge = h("span", { class: "passkey-icon" }, keyIcon(), checkIcon());
     const sheet = h("div", { id: "still-passkey-sheet", role: "dialog", "aria-modal": "true", "aria-labelledby": "still-passkey-title" },
-      h("span", { class: "passkey-icon" }, keyIcon()),
-      title, account, menu, password, error, securityKey, cancel, primary);
+      badge, h("span", { class: "passkey-sentence" }, title, account), menu, field || primary, error, cancel);
 
     let busy = false;
     function wrong(message) {
       error.textContent = message;
       password.value = "";
       password.placeholder = message;
-      password.classList.remove("wrong");
-      void password.offsetWidth;
-      password.classList.add("wrong");
+      field.classList.remove("wrong");
+      void field.offsetWidth;
+      field.classList.add("wrong");
       password.focus();
     }
+    function succeed(verified) {
+      leadText.textContent = done;
+      finish({ action: "confirm", id: choice, verified }, true);
+    }
     async function confirm() {
-      if (busy) return;
+      if (busy || current?.sheet !== sheet) return;
       if (req.kind === "none") { finish({ action: "fallback" }); return; }
       if (req.kind === "exists") { finish({ action: "cancel" }); return; }
-      let verified = trusted;
-      if (password) {
-        if (!password.value) { wrong("Your password"); return; }
-        busy = true;
-        primary.disabled = true;
-        verified = await StillPasskeys.verifyPassword(password.value);
-        busy = false;
-        primary.disabled = false;
-        if (current?.sheet !== sheet) return;
-        if (!verified) { wrong("Wrong password"); return; }
-        trustedUntil = Date.now() + TRUST_MS;
-      }
-      finish({ action: "confirm", id: choice, verified });
+      if (!password) { succeed(trusted); return; }
+      if (!password.value) { wrong("Password"); return; }
+      busy = true;
+      sheet.classList.add("busy");
+      primary.disabled = true;
+      const verified = await StillPasskeys.verifyPassword(password.value);
+      busy = false;
+      sheet.classList.remove("busy");
+      primary.disabled = false;
+      if (current?.sheet !== sheet) return;
+      if (!verified) { wrong("Wrong password"); return; }
+      trustedUntil = Date.now() + TRUST_MS;
+      succeed(true);
     }
 
     primary.addEventListener("click", confirm);
-    cancel?.addEventListener("click", () => finish({ action: "cancel" }));
-    securityKey?.addEventListener("click", () => finish({ action: "fallback" }));
-    password?.addEventListener("input", () => { error.textContent = ""; password.classList.remove("wrong"); });
+    cancel?.addEventListener("click", () => { if (current?.sheet === sheet) finish({ action: "cancel" }); });
+    password?.addEventListener("input", () => {
+      error.textContent = "";
+      field.classList.remove("wrong");
+      field.classList.toggle("filled", Boolean(password.value));
+    });
     sheet.toggleAttribute("data-fresh", !password);
     sheet.addEventListener("keydown", (event) => {
       if (event.key === "Tab") sheet.removeAttribute("data-fresh");
@@ -168,13 +201,19 @@
         event.preventDefault();
         if (menu && !menu.hidden) { toggleMenu(false); account.focus(); }
         else finish({ action: "cancel" });
-      } else if (event.key === "Enter" && !event.target.closest?.(".passkey-account, .passkey-menu, .passkey-button:not(.primary)")) {
+      } else if (event.key === "Enter" && !event.target.closest?.(".passkey-account, .passkey-menu, .passkey-cancel")) {
         event.preventDefault();
         confirm();
       }
     });
+    // A click anywhere else on the line closes the menu.
+    sheet.addEventListener("pointerdown", (event) => {
+      if (menu && !menu.hidden && !event.target.closest(".passkey-menu, .passkey-account")) toggleMenu(false);
+    });
 
     current = { browser, request: req.request, resolve, sheet, focusBack: document.activeElement };
+    // A line still saying "Signed in" makes way at once.
+    document.getElementById("still-passkey-sheet")?.remove();
     layer.append(sheet);
     window.requestAnimationFrame(() => sheet.classList.add("visible"));
     (password || primary).focus();

@@ -302,56 +302,94 @@
   #still-passkey-sheet { transition: opacity 120ms linear; transform: translate(-50%, 0); }
 }
 
-#still-passkey-sheet .passkey-title {
-  margin: 0 6px 0 6px;
-  font-weight: 500;
+/* The badge holds the key and, once it worked, a check. While the password
+   is checked a thin ring turns around it. */
+#still-passkey-sheet .passkey-icon { position: relative; transition: color 200ms var(--still-ease-out), background-color 200ms var(--still-ease-out); }
+#still-passkey-sheet .passkey-icon svg { grid-area: 1 / 1; transition: opacity 160ms var(--still-ease-out), scale 320ms var(--still-ease-overshoot); }
+#still-passkey-sheet .passkey-icon svg:last-child { opacity: 0; scale: .4; stroke-width: 2.4; }
+#still-passkey-sheet.success .passkey-icon { color: rgb(var(--still-agent-rgb)); background: rgba(var(--still-agent-rgb), .16); }
+#still-passkey-sheet.success .passkey-icon svg:first-child { opacity: 0; scale: .4; }
+#still-passkey-sheet.success .passkey-icon svg:last-child { opacity: 1; scale: 1; }
+#still-passkey-sheet.busy .passkey-icon::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  border-top-color: currentColor;
+  animation: still-agent-spin 700ms linear infinite;
+}
+
+#still-passkey-sheet .passkey-sentence {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+  margin: 0 8px 0 6px;
   white-space: nowrap;
 }
 
+#still-passkey-sheet .passkey-title { font-weight: 500; }
 #still-passkey-sheet .passkey-title b { font-weight: 680; }
 
+/* "as you@example.com ⌄", quieter than the site. */
 #still-passkey-sheet .passkey-account {
-  position: relative;
-  max-width: 200px;
-  height: 26px;
-  margin-inline-end: 6px;
-  padding: 0 10px;
+  min-width: 0;
+  max-width: 230px;
+  margin: 0 0 0 5px;
+  padding: 2px 6px 2px 0;
   display: inline-flex;
-  align-items: center;
+  align-items: baseline;
   gap: 4px;
+  font: inherit;
   color: var(--still-muted);
-  font-size: 12.5px;
-  background: var(--still-prompt-button);
+  background: none;
   border: 0;
-  border-radius: 999px;
+  border-radius: 6px;
 }
-
-#still-passkey-sheet .passkey-account span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#still-passkey-sheet button.passkey-account { cursor: pointer; }
-#still-passkey-sheet button.passkey-account:hover { color: var(--still-text); background: var(--still-prompt-button-hover); }
-#still-passkey-sheet .passkey-account svg { flex: 0 0 auto; width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 2; }
+#still-passkey-sheet .passkey-account-name { overflow: hidden; text-overflow: ellipsis; color: color-mix(in srgb, var(--still-text) 78%, var(--still-muted)); }
+#still-passkey-sheet button.passkey-account { cursor: pointer; transition: color 130ms var(--still-ease-out); }
+#still-passkey-sheet button.passkey-account:hover,
+#still-passkey-sheet button.passkey-account[aria-expanded="true"] { color: var(--still-text); }
+#still-passkey-sheet .passkey-account > svg {
+  flex: 0 0 auto;
+  align-self: center;
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: rotate 200ms var(--still-ease);
+}
+#still-passkey-sheet .passkey-account[aria-expanded="true"] > svg { rotate: 180deg; }
 
 #still-passkey-sheet .passkey-menu {
   position: absolute;
   top: calc(100% + 6px);
-  left: 46px;
-  min-width: 200px;
-  max-height: 220px;
+  left: 44px;
+  min-width: 220px;
+  max-height: 240px;
   overflow: auto;
   padding: 4px;
   display: grid;
-  gap: 1px;
   background: var(--still-prompt-bg);
   border: 1px solid var(--still-prompt-edge);
   border-radius: 14px;
   box-shadow: var(--panel-box-shadow);
   scrollbar-width: thin;
+  transform-origin: 20% 0;
+  animation: still-passkey-menu 200ms var(--still-ease) both;
 }
-
+@keyframes still-passkey-menu { from { opacity: 0; transform: translateY(-4px) scale(.97); } }
 #still-passkey-sheet .passkey-menu[hidden] { display: none; }
-
+#still-passkey-sheet .passkey-menu hr { width: calc(100% - 16px); margin: 4px auto; border: 0; border-top: 1px solid var(--still-prompt-edge); }
 #still-passkey-sheet .passkey-menu button {
-  padding: 7px 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px 7px 8px;
+  font: inherit;
   text-align: start;
   color: var(--still-text);
   background: transparent;
@@ -359,44 +397,47 @@
   border-radius: 10px;
   cursor: pointer;
 }
+#still-passkey-sheet .passkey-menu button:hover { background: var(--still-prompt-button); }
+#still-passkey-sheet .passkey-menu-check { width: 16px; height: 16px; display: grid; place-items: center; color: var(--still-muted); }
+#still-passkey-sheet .passkey-menu-check svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#still-passkey-sheet [role="menuitemradio"] .passkey-menu-check svg { stroke-width: 2.2; color: var(--still-text); opacity: 0; }
+#still-passkey-sheet [role="menuitemradio"][aria-checked="true"] .passkey-menu-check svg { opacity: 1; }
 
-#still-passkey-sheet .passkey-menu button:hover,
-#still-passkey-sheet .passkey-menu button[aria-checked="true"] { background: var(--still-prompt-button); }
-
-/* The password field opens in the line rather than appearing in it. */
-#still-passkey-sheet .passkey-password {
-  width: 176px;
+/* The password field, with its own arrow. It opens in the line. */
+#still-passkey-sheet .passkey-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 210px;
   height: 34px;
-  margin-inline-end: 4px;
-  padding: 0 14px;
-  color: var(--still-text);
+  padding: 0 3px 0 0;
   background: var(--still-prompt-button);
   border: 1px solid transparent;
   border-radius: 999px;
+  transition: border-color 130ms var(--still-ease-out);
+  animation: still-passkey-field 300ms var(--still-ease) both;
+}
+@keyframes still-passkey-field { from { width: 0; opacity: 0; } }
+#still-passkey-sheet .passkey-field:focus-within { border-color: color-mix(in srgb, var(--still-text) 24%, transparent); }
+#still-passkey-sheet .passkey-password {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0 6px 0 14px;
+  font: inherit;
+  color: var(--still-text);
+  background: none;
+  border: 0;
   outline: none;
-  animation: still-passkey-field 280ms var(--still-ease) both;
 }
-
-@keyframes still-passkey-field {
-  from { width: 0; padding-inline: 0; opacity: 0; }
-}
-
 #still-passkey-sheet .passkey-password::placeholder { color: var(--still-muted); }
-#still-passkey-sheet .passkey-password:focus-visible { outline: none; border-color: color-mix(in srgb, var(--still-text) 28%, transparent); }
-#still-passkey-sheet :is(button, .passkey-menu button):focus-visible { outline: 2px solid color-mix(in srgb, var(--still-text) 28%, transparent); outline-offset: 1px; }
-/* The button focused on opening (Enter presses it) shows no ring until the keyboard moves focus. */
-#still-passkey-sheet[data-fresh] .passkey-button:focus-visible { outline: none; }
-#still-passkey-sheet .passkey-password.wrong { border-color: var(--still-prompt-error); animation: still-passkey-wrong 320ms var(--still-ease-out); }
-#still-passkey-sheet .passkey-password.wrong::placeholder { color: var(--still-prompt-error); }
-
+#still-passkey-sheet .passkey-password:focus-visible { outline: none !important; }
+#still-passkey-sheet .passkey-field.wrong { border-color: var(--still-prompt-error); animation: still-passkey-wrong 320ms var(--still-ease-out); }
+#still-passkey-sheet .passkey-field.wrong .passkey-password::placeholder { color: var(--still-prompt-error); }
 @keyframes still-passkey-wrong {
   20% { transform: translateX(-5px); }
   45% { transform: translateX(4px); }
   70% { transform: translateX(-2px); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  #still-passkey-sheet .passkey-password, #still-passkey-sheet .passkey-password.wrong { animation: none; }
 }
 
 #still-passkey-sheet .passkey-button {
@@ -409,23 +450,50 @@
   border: 0;
   border-radius: 999px;
   cursor: pointer;
-  transition: background-color 130ms var(--still-ease-out), color 130ms var(--still-ease-out);
+  transition: background-color 130ms var(--still-ease-out), color 130ms var(--still-ease-out), scale 160ms var(--still-ease-out-strong), opacity 160ms var(--still-ease-out);
 }
-
 #still-passkey-sheet .passkey-button:hover { color: var(--still-text); background: var(--still-prompt-button); }
+#still-passkey-sheet .passkey-button:active { scale: .95; }
 #still-passkey-sheet .passkey-button.primary { color: var(--still-prompt-bg); background: var(--still-text); }
 #still-passkey-sheet .passkey-button.primary:hover { background: color-mix(in srgb, var(--still-text) 86%, var(--still-prompt-bg)); }
-#still-passkey-sheet .passkey-button:disabled { opacity: .6; cursor: progress; }
+#still-passkey-sheet .passkey-button:disabled { opacity: .55; cursor: progress; }
+#still-passkey-sheet .passkey-button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
-/* Security key: a small round button, for the rare times it is needed. */
-#still-passkey-sheet .passkey-key {
+/* The arrow inside the field: quiet until there is something to send. */
+#still-passkey-sheet .passkey-button.passkey-go {
+  flex: 0 0 auto;
+  width: 28px;
+  min-height: 28px;
+  height: 28px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  color: var(--still-muted);
+  background: transparent;
+}
+#still-passkey-sheet .passkey-button.passkey-go:hover { color: var(--still-text); background: var(--still-prompt-button-hover); }
+#still-passkey-sheet .passkey-field.filled .passkey-button.passkey-go { color: var(--still-prompt-bg); background: var(--still-text); }
+
+#still-passkey-sheet .passkey-cancel {
   width: 34px;
   padding: 0;
   display: grid;
   place-items: center;
+  margin-inline-start: 2px;
 }
 
-#still-passkey-sheet .passkey-key svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+/* Done: the controls step back and the line reads "Signed in to …". */
+#still-passkey-sheet.success :is(.passkey-account, .passkey-field, .passkey-button, .passkey-menu) { display: none; }
+#still-passkey-sheet.success { padding-inline-end: 12px; }
+
+@media (prefers-reduced-motion: reduce) {
+  #still-passkey-sheet :is(.passkey-field, .passkey-field.wrong, .passkey-menu) { animation: none; }
+  #still-passkey-sheet.busy .passkey-icon::after { animation-duration: 2s; }
+}
+
+#still-passkey-sheet :is(button, .passkey-menu button):focus-visible { outline: 2px solid color-mix(in srgb, var(--still-text) 28%, transparent); outline-offset: 1px; }
+/* The button focused on opening (Enter presses it) shows no ring until the keyboard moves focus. */
+#still-passkey-sheet[data-fresh] .passkey-button:focus-visible { outline: none; }
 
 :root[still] browser[type="content"] {
   background-color: var(--tabpanel-background-color, #000);
