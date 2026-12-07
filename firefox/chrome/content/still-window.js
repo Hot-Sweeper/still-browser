@@ -6414,15 +6414,66 @@
     wakeCheck = setTimeout(() => check(0), 4000);
   });
 
+  // Reopen: the slot keeps its place, tiles and back history, but its page
+  // gets a brand new frame and process and loads its address fresh, past the
+  // cache. What closing the tab and pasting the URL into a new one did.
+  function reopenSlot(tab) {
+    if (!tab || tab.closing) return;
+    const url = tabUrl(tab);
+    const target = !url || isHomeUrl(url) ? BROWSER_NEW_TAB_URL : url;
+    if (!tab.linkedPanel) {
+      // A sleeping slot has no page yet; opening it wakes it fresh anyway.
+      if (tab !== gBrowser.selectedTab) activate(tab, 0);
+      else wakeStuckSlot(tab);
+      return;
+    }
+    const browser = tab.linkedBrowser;
+    try { browser.stop(); } catch {}
+    try {
+      gBrowser.updateBrowserRemoteness(browser, { remoteType: browser.remoteType || E10SUtils.DEFAULT_REMOTE_TYPE, newFrameloader: true });
+    } catch (error) { console.error("Still could not give the slot a fresh page", error); }
+    browser.fixupAndLoadURIString(target, {
+      triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+      loadFlags: Ci.nsIWebNavigation.LOAD_FLAGS_BYPASS_CACHE | Ci.nsIWebNavigation.LOAD_FLAGS_REPLACE_HISTORY
+    });
+    queueRender();
+  }
+
   // Reload (F5, Ctrl+R, the reload button) on a stuck slot loads its page.
+  // Ctrl+Shift+R (hard reload) reopens the slot fresh.
   for (const name of ["reload", "reloadSkipCache"]) {
     const original = BrowserCommands[name]?.bind(BrowserCommands);
     if (!original) continue;
     BrowserCommands[name] = function stillReload(...args) {
+      if (name === "reloadSkipCache") { reopenSlot(gBrowser.selectedTab); return; }
       if (wakeStuckSlot(gBrowser.selectedTab)) return;
       return original(...args);
     };
   }
+
+  // Right-click a slot: reopen or close it.
+  const slotMenu = document.createXULElement("menupopup");
+  slotMenu.id = "still-slot-menu";
+  const slotMenuItem = (label, run) => {
+    const item = document.createXULElement("menuitem");
+    item.setAttribute("label", label);
+    item.addEventListener("command", () => { const tab = slotMenu.stillTab; slotMenu.stillTab = null; if (tab && !tab.closing) run(tab); });
+    return item;
+  };
+  slotMenu.append(
+    slotMenuItem("Reopen slot (Ctrl+Shift+R)", reopenSlot),
+    slotMenuItem("Close slot", closeSlot));
+  (document.getElementById("mainPopupSet") || document.documentElement).append(slotMenu);
+  slotRow.addEventListener("contextmenu", (event) => {
+    let node = event.target;
+    while (node && node !== slotRow && !node.stillTab) node = node.parentNode;
+    const tab = node?.stillTab;
+    if (!tab) return;
+    event.preventDefault();
+    event.stopPropagation();
+    slotMenu.stillTab = tab;
+    slotMenu.openPopupAtScreen(event.screenX, event.screenY, true, event);
+  });
 
   gBrowser.tabContainer.addEventListener("TabSelect", (event) => {
     if (state.editingTab && state.editingTab !== gBrowser.selectedTab) finishEdit();
