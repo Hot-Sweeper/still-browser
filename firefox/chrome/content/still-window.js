@@ -6782,7 +6782,69 @@
     }
   }
   window.setInterval(checkSlotHealth, 1000);
-  gBrowser.tabContainer.addEventListener("TabSelect", () => health.clear());
+
+  // Firefox keeps the painted image of up to five slots so switching is
+  // instant. When the screens sleep (NVIDIA on Wayland logs "flip event
+  // timeout" then), those images can be lost on the graphics card while
+  // Firefox still believes it has them, so the slot you come back to an hour
+  // later is black although its page is fine. A slot unseen for a while, or
+  // any slot after the window was hidden for a minute, is asked for a fresh
+  // paint as soon as it is shown. That costs one repaint, never a reload.
+  const staleAfterMs = () => Services.prefs.getIntPref("still.slots.repaintAfterSeconds", 300) * 1000;
+  const lastShown = new WeakMap();
+  const watchStarted = Date.now();
+  let hiddenSince = 0;
+  let unhiddenAt = 0;
+  function freshPaint(tab, reason) {
+    const browser = tab?.linkedBrowser;
+    if (!browser?.isRemoteBrowser || !browser.frameLoader?.remoteTab || tab.hasAttribute("pending")) return;
+    try {
+      browser.preserveLayers(false);
+      browser.renderLayers = false;
+      browser.renderLayers = true;
+      browser.docShellIsActive = true;
+      healthLog(tab, reason, "fresh paint");
+    } catch (error) { console.error("Still could not repaint a slot", error); }
+  }
+  function windowHidden() {
+    return document.hidden || window.isFullyOccluded || window.windowState === window.STATE_MINIMIZED;
+  }
+  function onWindowVisibility() {
+    if (windowHidden()) { hiddenSince ||= Date.now(); return; }
+    if (hiddenSince && Date.now() - hiddenSince >= 60 * 1000) {
+      unhiddenAt = Date.now();
+      // The slot already on screen needs it too; the others when shown.
+      window.setTimeout(() => { for (const tab of shownTabs()) freshPaint(tab, "window-was-hidden"); }, 300);
+    }
+    hiddenSince = 0;
+  }
+  window.addEventListener("occlusionstatechange", onWindowVisibility);
+  window.addEventListener("sizemodechange", onWindowVisibility);
+  document.addEventListener("visibilitychange", onWindowVisibility);
+  // The window can stay "visible" while the screens are off; a check that
+  // did not run for a minute (the system slept) counts as hidden too.
+  let lastTick = Date.now();
+  window.setInterval(() => {
+    const now = Date.now();
+    if (now - lastTick > 60 * 1000) { unhiddenAt = now; for (const tab of shownTabs()) freshPaint(tab, "system-slept"); }
+    lastTick = now;
+    for (const tab of shownTabs()) lastShown.set(tab, now);
+  }, 5000);
+
+  gBrowser.tabContainer.addEventListener("TabSelect", (event) => {
+    health.clear();
+    const previous = event.detail?.previousTab;
+    if (previous) lastShown.set(previous, Date.now());
+    const now = Date.now();
+    for (const tab of shownTabs()) {
+      const seen = lastShown.get(tab) ?? watchStarted;
+      const reason = now - seen > staleAfterMs() ? "unseen-for-a-while" : seen < unhiddenAt ? "window-was-hidden" : "";
+      lastShown.set(tab, now);
+      // After Firefox's own switch has shown it, so a healthy page never
+      // blinks: the old image stays up until the new paint arrives.
+      if (reason) window.setTimeout(() => { if (shownTabs().includes(tab)) freshPaint(tab, reason); }, 250);
+    }
+  });
 
   // Right-click a slot: reopen or close it.
   const slotMenu = document.createXULElement("menupopup");
