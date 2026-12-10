@@ -6699,6 +6699,91 @@
     };
   }
 
+  // Watchdog for the slot on screen. A slot can have its page loaded and
+  // still show nothing: Firefox never got (or dropped) the page's painted
+  // layers, or a slide left the page parked off screen. Before, the only
+  // way back was closing the slot and pasting its address into a new one.
+  // Every second the slots on screen are checked; one that stays dark gets
+  // its painting turned back on, and if that does not help it is reopened
+  // fresh, like Ctrl+Shift+R. Each repair is logged to still-slot-health.log
+  // in the profile so the cause can be traced later.
+  const HEALTH_LOG = PathUtils.join(PathUtils.profileDir, "still-slot-health.log");
+  function healthLog(tab, problem, fix) {
+    let host = "";
+    try { host = new URL(tabUrl(tab)).host; } catch {}
+    const line = `${new Date().toISOString()} ${host || "?"} ${problem} -> ${fix}\n`;
+    IOUtils.writeUTF8(HEALTH_LOG, line, { mode: "appendOrCreate" }).catch(() => {});
+  }
+
+  function slotProblem(tab) {
+    if (!tab || tab.closing || !tab.linkedPanel || tab.hasAttribute("pending") || tab.stillDownload) return "";
+    const panel = panelOf(tab);
+    const strip = state.strip;
+    if (strip?.duration && performance.now() - strip.start > strip.duration * 1000 + 1500
+        && Math.abs(strip.target - Math.round(strip.target)) < 0.001) return "slide-stuck";
+    if (!strip && panel?.matches(".still-slide-in, .still-slide-out")) return "slide-left-over";
+    if (strip) return "";
+    const browser = tab.linkedBrowser;
+    if (!browser?.isRemoteBrowser || !browser.frameLoader?.remoteTab) return "";
+    if (!browser.renderLayers) return "not-painting";
+    if (!browser.hasLayers) return "no-layers";
+    if (!tab.splitview && panel && !panel.classList.contains("deck-selected")) return "not-shown";
+    return "";
+  }
+
+  function repairSlot(tab, problem, step) {
+    if (problem.startsWith("slide")) {
+      finishSlide();
+      const panel = panelOf(tab);
+      panel?.getAnimations().forEach((animation) => animation.cancel());
+      panel?.classList.remove("still-slide-in", "still-slide-out");
+      document.documentElement.removeAttribute("still-moving");
+      return "slide ended";
+    }
+    const browser = tab.linkedBrowser;
+    if (step === 0) {
+      try {
+        browser.preserveLayers(false);
+        browser.renderLayers = false;
+        browser.renderLayers = true;
+        browser.docShellIsActive = true;
+      } catch (error) { console.error("Still could not repaint a slot", error); }
+      return "painting restarted";
+    }
+    reopenSlot(tab);
+    return "slot reopened";
+  }
+
+  const health = new Map();
+  function checkSlotHealth() {
+    if (document.hidden || window.isFullyOccluded || window.windowState === window.STATE_MINIMIZED) { health.clear(); return; }
+    const now = Date.now();
+    const shown = shownTabs();
+    for (const tab of health.keys()) if (!shown.includes(tab)) health.delete(tab);
+    for (const tab of shown) {
+      const problem = slotProblem(tab);
+      if (!problem) { health.delete(tab); continue; }
+      let entry = health.get(tab);
+      if (!entry || entry.problem !== problem && !entry.repaired) {
+        entry = { problem, since: now, step: 0, repaired: 0 };
+        health.set(tab, entry);
+      }
+      // Give a normal switch time to paint; then repaint, then reopen.
+      const due = entry.step === 0 ? 1200 : 3500;
+      if (now - (entry.repaired || entry.since) < due) continue;
+      if (entry.step > 1) continue; // already reopened; leave it to load
+      // A page still loading may simply not have painted yet: repaint at
+      // most, never reopen it in the middle of its load.
+      if (entry.step === 1 && tab.hasAttribute("busy")) continue;
+      const fix = repairSlot(tab, problem, entry.step);
+      healthLog(tab, problem, fix);
+      entry.step = problem.startsWith("slide") ? 0 : entry.step + 1;
+      entry.repaired = now;
+    }
+  }
+  window.setInterval(checkSlotHealth, 1000);
+  gBrowser.tabContainer.addEventListener("TabSelect", () => health.clear());
+
   // Right-click a slot: reopen or close it.
   const slotMenu = document.createXULElement("menupopup");
   slotMenu.id = "still-slot-menu";
