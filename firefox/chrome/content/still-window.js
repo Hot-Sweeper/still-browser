@@ -2955,7 +2955,11 @@
   function activate(tab, direction = null) {
     if (!tab || tab.closing) return;
     cancelEdgeEffects();
-    if (tab === gBrowser.selectedTab) return;
+    if (tab === gBrowser.selectedTab) {
+      showSlotPanel(tab);
+      wakeStuckSlot(tab);
+      return;
+    }
     state.nextDirection = direction;
     gBrowser.selectedTab = tab;
   }
@@ -5450,7 +5454,7 @@
       settingSwitch("Block ads", "Uses uBlock Origin, added from Mozilla's add-on site the first time",
         Boolean(adBlocker?.isActive), (on, row) => setAdBlock(on, row)),
       settingSwitch("Sites can ask to send notifications", "Sites you already allowed keep sending them",
-        Services.prefs.getIntPref("permissions.default.desktop-notification", 2) !== 2,
+        Services.prefs.getIntPref("permissions.default.desktop-notification", 0) !== 2,
         (on) => Services.prefs.setIntPref("permissions.default.desktop-notification", on ? 0 : 2)));
 
     // ---- more
@@ -6628,12 +6632,56 @@
     return tab.hasAttribute("pending") || (blank && !!savedTabUrl(tab));
   }
 
+  // Brings the selected slot's panel to the front of Firefox's deck and
+  // ensures its browser is painting. Fixes states where the tab bar points
+  // at one slot while another slot's panel still holds .deck-selected.
+  function showSlotPanel(tab) {
+    if (!tab || tab.closing || !shownTabs().includes(tab)) return false;
+    if (!tab.linkedPanel && tab === gBrowser.selectedTab) {
+      try { gBrowser.insertBrowser(tab); } catch (error) { console.error("Still could not attach a slot panel", error); }
+    }
+    const panel = panelOf(tab);
+    if (!panel) return false;
+    if (!tab.splitview) {
+      const panels = gBrowser.tabpanels;
+      const index = Array.prototype.indexOf.call(panels.children, panel);
+      const selectedPanels = panels.querySelectorAll(":scope > .deck-selected");
+      const wrongDeck = !panel.classList.contains("deck-selected")
+        || selectedPanels.length !== 1
+        || panels._selectedPanel !== panel;
+      if (index !== -1 && wrongDeck) {
+        finishSlide();
+        for (const other of selectedPanels) if (other !== panel) other.classList.remove("deck-selected");
+        state.nextDirection = 0;
+        panels._selectedPanel = panel;
+        panels.updateSelectedIndex(index);
+      }
+      if (!state.strip && panel.matches(".still-slide-in, .still-slide-out")) {
+        panel.getAnimations().forEach((animation) => animation.cancel());
+        panel.classList.remove("still-slide-in", "still-slide-out");
+      }
+    }
+    const browser = tab.linkedBrowser;
+    if (browser?.isRemoteBrowser && browser.frameLoader?.remoteTab) {
+      try {
+        browser.preserveLayers(false);
+        if (!browser.renderLayers) browser.renderLayers = true;
+        if (!browser.docShellIsActive) browser.docShellIsActive = true;
+      } catch (error) { console.error("Still could not activate a slot", error); }
+    }
+    if (gBrowser._switcher && gBrowser._switcher.requestedTab !== gBrowser.selectedTab) {
+      try { gBrowser._switcher.requestTab(gBrowser.selectedTab); } catch {}
+    }
+    return true;
+  }
+
   function wakeStuckSlot(tab) {
     if (!stuckSlot(tab)) return false;
     const url = savedTabUrl(tab);
     try {
       if (url) loadInTab(tab, url);
       else gBrowser.reloadTab(tab);
+      showSlotPanel(tab);
       return true;
     } catch (error) { console.error("Still could not wake a slot", error); return false; }
   }
@@ -6684,6 +6732,7 @@
       triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
       loadFlags: Ci.nsIWebNavigation.LOAD_FLAGS_BYPASS_CACHE | Ci.nsIWebNavigation.LOAD_FLAGS_REPLACE_HISTORY
     });
+    if (shownTabs().includes(tab)) showSlotPanel(tab);
     queueRender();
   }
 
@@ -6694,6 +6743,7 @@
     if (!original) continue;
     BrowserCommands[name] = function stillReload(...args) {
       if (name === "reloadSkipCache") { reopenSlot(gBrowser.selectedTab); return; }
+      showSlotPanel(gBrowser.selectedTab);
       if (wakeStuckSlot(gBrowser.selectedTab)) return;
       return original(...args);
     };
@@ -6701,16 +6751,18 @@
 
   // Watchdog for the slot on screen. A slot can have its page loaded and
   // still show nothing: Firefox never got (or dropped) the page's painted
-  // layers, or a slide left the page parked off screen. Before, the only
-  // way back was closing the slot and pasting its address into a new one.
-  // Every second the slots on screen are checked; one that stays dark gets
-  // its painting turned back on, and if that does not help it is reopened
-  // fresh, like Ctrl+Shift+R. Each repair is logged to still-slot-health.log
-  // in the profile so the cause can be traced later.
+  // layers, or a slide left the page parked off screen, or Firefox's deck
+  // kept .deck-selected on the previous slot. Before, the only way back was
+  // closing the slot and pasting its address into a new one. Every second the
+  // slots on screen are checked; a mismatched deck is synced at once, a slot
+  // that stays dark gets its painting turned back on, and if that does not
+  // help it is reopened fresh, like Ctrl+Shift+R. Each repair is logged to
+  // still-slot-health.log in the profile so the cause can be traced later.
   const HEALTH_LOG = PathUtils.join(PathUtils.profileDir, "still-slot-health.log");
-  function healthLog(tab, problem, fix) {
-    let host = "";
-    try { host = new URL(tabUrl(tab)).host; } catch {}
+  function tabHost(tab) {
+    try { return new URL(tabUrl(tab)).host; } catch { return ""; }
+  }
+  function healthLog(tab, problem, fix, host = tabHost(tab)) {
     const line = `${new Date().toISOString()} ${host || "?"} ${problem} -> ${fix}\n`;
     IOUtils.writeUTF8(HEALTH_LOG, line, { mode: "appendOrCreate" }).catch(() => {});
   }
@@ -6723,11 +6775,14 @@
         && Math.abs(strip.target - Math.round(strip.target)) < 0.001) return "slide-stuck";
     if (!strip && panel?.matches(".still-slide-in, .still-slide-out")) return "slide-left-over";
     if (strip) return "";
+    if (!tab.splitview && panel) {
+      const selectedPanels = gBrowser.tabpanels.querySelectorAll(":scope > .deck-selected");
+      if (!panel.classList.contains("deck-selected") || selectedPanels.length !== 1) return "not-shown";
+    }
     const browser = tab.linkedBrowser;
     if (!browser?.isRemoteBrowser || !browser.frameLoader?.remoteTab) return "";
     if (!browser.renderLayers) return "not-painting";
     if (!browser.hasLayers) return "no-layers";
-    if (!tab.splitview && panel && !panel.classList.contains("deck-selected")) return "not-shown";
     return "";
   }
 
@@ -6739,6 +6794,10 @@
       panel?.classList.remove("still-slide-in", "still-slide-out");
       document.documentElement.removeAttribute("still-moving");
       return "slide ended";
+    }
+    if (problem === "not-shown") {
+      showSlotPanel(tab);
+      return "panel shown";
     }
     const browser = tab.linkedBrowser;
     if (step === 0) {
@@ -6763,21 +6822,23 @@
     for (const tab of shown) {
       const problem = slotProblem(tab);
       if (!problem) { health.delete(tab); continue; }
+      const instantFix = problem.startsWith("slide") || problem === "not-shown";
       let entry = health.get(tab);
-      if (!entry || entry.problem !== problem && !entry.repaired) {
+      if (!entry || (entry.problem !== problem && (!entry.repaired || instantFix))) {
         entry = { problem, since: now, step: 0, repaired: 0 };
         health.set(tab, entry);
       }
-      // Give a normal switch time to paint; then repaint, then reopen.
-      const due = entry.step === 0 ? 1200 : 3500;
+      // Give a normal switch time to paint; then fix deck / repaint / reopen.
+      const due = problem === "not-shown" ? 500 : entry.step === 0 ? 1200 : 3500;
       if (now - (entry.repaired || entry.since) < due) continue;
       if (entry.step > 1) continue; // already reopened; leave it to load
       // A page still loading may simply not have painted yet: repaint at
       // most, never reopen it in the middle of its load.
       if (entry.step === 1 && tab.hasAttribute("busy")) continue;
+      const host = tabHost(tab);
       const fix = repairSlot(tab, problem, entry.step);
-      healthLog(tab, problem, fix);
-      entry.step = problem.startsWith("slide") ? 0 : entry.step + 1;
+      healthLog(tab, problem, fix, host);
+      entry.step = instantFix ? 0 : entry.step + 1;
       entry.repaired = now;
     }
   }
