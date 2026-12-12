@@ -2955,13 +2955,31 @@
   function activate(tab, direction = null) {
     if (!tab || tab.closing) return;
     cancelEdgeEffects();
+    // If AsyncTabSwitcher was left pointing at a closed/missing browser,
+    // clear it so Firefox's updateCurrentBrowser cannot throw mid-switch.
+    const switcher = gBrowser._switcher;
+    if (switcher && (!switcher.requestedTab?.linkedBrowser || switcher.requestedTab?.closing)) {
+      try { switcher.destroy(); } catch {}
+      try { gBrowser._switcher = null; } catch {}
+    }
     if (tab === gBrowser.selectedTab) {
-      showSlotPanel(tab);
-      wakeStuckSlot(tab);
+      if (tab === gBrowser.tabContainer.selectedItem) {
+        showSlotPanel(tab);
+        wakeStuckSlot(tab);
+      } else {
+        gBrowser.updateCurrentBrowser(true);
+      }
       return;
     }
     state.nextDirection = direction;
-    gBrowser.selectedTab = tab;
+    if (tab.selected) {
+      // tabContainer already marks this tab selected, so setting
+      // gBrowser.selectedTab would be a no-op in MozTabs.selectedItem.
+      gBrowser.updateCurrentBrowser(true);
+      showSlotPanel(tab);
+    } else {
+      gBrowser.selectedTab = tab;
+    }
   }
 
   function openNewSlot({ edit = false, direction = null, url = "" } = {}) {
@@ -6632,11 +6650,12 @@
     return tab.hasAttribute("pending") || (blank && !!savedTabUrl(tab));
   }
 
-  // Brings the selected slot's panel to the front of Firefox's deck and
-  // ensures its browser is painting. Fixes states where the tab bar points
-  // at one slot while another slot's panel still holds .deck-selected.
+  // Brings the user-selected slot's panel to the front of Firefox's deck.
+  // Only acts when gBrowser.selectedTab and tabContainer.selectedItem agree,
+  // so it can never fight a tab switch or teleport the user to a stale tab.
   function showSlotPanel(tab) {
     if (!tab || tab.closing || !shownTabs().includes(tab)) return false;
+    if (tab === gBrowser.selectedTab && gBrowser.tabContainer.selectedItem !== tab) return false;
     if (!tab.linkedPanel && tab === gBrowser.selectedTab) {
       try { gBrowser.insertBrowser(tab); } catch (error) { console.error("Still could not attach a slot panel", error); }
     }
@@ -6669,9 +6688,6 @@
         if (!browser.docShellIsActive) browser.docShellIsActive = true;
       } catch (error) { console.error("Still could not activate a slot", error); }
     }
-    if (gBrowser._switcher && gBrowser._switcher.requestedTab !== gBrowser.selectedTab) {
-      try { gBrowser._switcher.requestTab(gBrowser.selectedTab); } catch {}
-    }
     return true;
   }
 
@@ -6695,23 +6711,17 @@
   gBrowser.tabContainer.addEventListener("TabSelect", () => {
     clearTimeout(wakeCheck);
     const selected = gBrowser.selectedTab;
-    // A healthy sleeping slot starts waking as soon as it is selected, so
-    // one still asleep half a second later never will: until it does, the
-    // window keeps painting the slot you came from. Wake it at once. Slower
-    // trouble (a blank page, a restore that hangs) gets more time.
+    // Only wake genuinely pending/sleeping slots (e.g. if the user opted into
+    // sleep in Settings). Never touch healthy live tabs or force deck changes.
     const check = (attempt) => {
       if (gBrowser.selectedTab !== selected) return;
-      for (const tab of shownTabs()) {
-        const panel = panelOf(tab);
-        if (!tab.splitview && panel && !panel.classList.contains("deck-selected")) showSlotPanel(tab);
-      }
       const waking = shownTabs().filter((tab) => attempt === 0
         ? tab.hasAttribute("pending") && !window.SessionStore?.isTabRestoring(tab)
         : tab.hasAttribute("pending") || !tab.hasAttribute("busy"));
       for (const tab of waking) wakeStuckSlot(tab);
       if (attempt < 2) wakeCheck = setTimeout(() => check(attempt + 1), attempt === 0 ? 1200 : 3000);
     };
-    wakeCheck = setTimeout(() => check(0), 400);
+    wakeCheck = setTimeout(() => check(0), 500);
   });
 
   // Reopen: the slot keeps its place, tiles and back history, but its page
@@ -6747,170 +6757,28 @@
     if (!original) continue;
     BrowserCommands[name] = function stillReload(...args) {
       if (name === "reloadSkipCache") { reopenSlot(gBrowser.selectedTab); return; }
-      showSlotPanel(gBrowser.selectedTab);
       if (wakeStuckSlot(gBrowser.selectedTab)) return;
       return original(...args);
     };
   }
 
-  // Watchdog for the slot on screen. A slot can have its page loaded and
-  // still show nothing: Firefox never got (or dropped) the page's painted
-  // layers, or a slide left the page parked off screen, or Firefox's deck
-  // kept .deck-selected on the previous slot. Before, the only way back was
-  // closing the slot and pasting its address into a new one. Every second the
-  // slots on screen are checked; a mismatched deck is synced at once, a slot
-  // that stays dark gets its painting turned back on, and if that does not
-  // help it is reopened fresh, like Ctrl+Shift+R. Each repair is logged to
-  // still-slot-health.log in the profile so the cause can be traced later.
-  const HEALTH_LOG = PathUtils.join(PathUtils.profileDir, "still-slot-health.log");
-  function tabHost(tab) {
-    try { return new URL(tabUrl(tab)).host; } catch { return ""; }
-  }
-  function healthLog(tab, problem, fix, host = tabHost(tab)) {
-    const line = `${new Date().toISOString()} ${host || "?"} ${problem} -> ${fix}\n`;
-    IOUtils.writeUTF8(HEALTH_LOG, line, { mode: "appendOrCreate" }).catch(() => {});
-  }
-
-  function slotProblem(tab) {
-    if (!tab || tab.closing || !tab.linkedPanel || tab.stillDownload) return "";
-    const panel = panelOf(tab);
+  // Slide cleanup only: if a strip animation ever gets left behind, clear its
+  // classes so no panel stays parked off screen. Never switch tabs, touch
+  // .deck-selected, toggle renderLayers, or reopen tabs from a timer.
+  window.setInterval(() => {
     const strip = state.strip;
     if (strip?.duration && performance.now() - strip.start > strip.duration * 1000 + 1500
-        && Math.abs(strip.target - Math.round(strip.target)) < 0.001) return "slide-stuck";
-    if (!strip && panel?.matches(".still-slide-in, .still-slide-out")) return "slide-left-over";
-    if (strip) return "";
-    if (!tab.splitview && panel) {
-      const selectedPanels = gBrowser.tabpanels.querySelectorAll(":scope > .deck-selected");
-      if (!panel.classList.contains("deck-selected") || selectedPanels.length !== 1) return "not-shown";
-    }
-    if (tab.hasAttribute("pending")) return "";
-    const browser = tab.linkedBrowser;
-    if (!browser?.isRemoteBrowser || !browser.frameLoader?.remoteTab) return "";
-    if (!browser.renderLayers) return "not-painting";
-    if (!browser.hasLayers) return "no-layers";
-    return "";
-  }
-
-  function repairSlot(tab, problem, step) {
-    if (problem.startsWith("slide")) {
+        && Math.abs(strip.target - Math.round(strip.target)) < 0.001) {
       finishSlide();
-      const panel = panelOf(tab);
-      panel?.getAnimations().forEach((animation) => animation.cancel());
-      panel?.classList.remove("still-slide-in", "still-slide-out");
-      document.documentElement.removeAttribute("still-moving");
-      return "slide ended";
+      return;
     }
-    if (problem === "not-shown") {
-      showSlotPanel(tab);
-      return "panel shown";
+    if (strip) return;
+    for (const panel of gBrowser.tabpanels.querySelectorAll(":scope > :is(.still-slide-in, .still-slide-out)")) {
+      panel.getAnimations().forEach((animation) => animation.cancel());
+      panel.classList.remove("still-slide-in", "still-slide-out");
     }
-    const browser = tab.linkedBrowser;
-    if (step === 0) {
-      try {
-        browser.preserveLayers(false);
-        browser.renderLayers = false;
-        browser.renderLayers = true;
-        browser.docShellIsActive = true;
-      } catch (error) { console.error("Still could not repaint a slot", error); }
-      return "painting restarted";
-    }
-    reopenSlot(tab);
-    return "slot reopened";
-  }
-
-  const health = new Map();
-  function checkSlotHealth() {
-    if (document.hidden || window.isFullyOccluded || window.windowState === window.STATE_MINIMIZED) { health.clear(); return; }
-    const now = Date.now();
-    const shown = shownTabs();
-    for (const tab of health.keys()) if (!shown.includes(tab)) health.delete(tab);
-    for (const tab of shown) {
-      const problem = slotProblem(tab);
-      if (!problem) { health.delete(tab); continue; }
-      const instantFix = problem.startsWith("slide") || problem === "not-shown";
-      let entry = health.get(tab);
-      if (!entry || (entry.problem !== problem && (!entry.repaired || instantFix))) {
-        entry = { problem, since: now, step: 0, repaired: 0 };
-        health.set(tab, entry);
-      }
-      // Give a normal switch time to paint; then fix deck / repaint / reopen.
-      const due = problem === "not-shown" ? 500 : entry.step === 0 ? 1200 : 3500;
-      if (now - (entry.repaired || entry.since) < due) continue;
-      if (entry.step > 1) continue; // already reopened; leave it to load
-      // A page still loading may simply not have painted yet: repaint at
-      // most, never reopen it in the middle of its load.
-      if (entry.step === 1 && tab.hasAttribute("busy")) continue;
-      const host = tabHost(tab);
-      const fix = repairSlot(tab, problem, entry.step);
-      healthLog(tab, problem, fix, host);
-      entry.step = instantFix ? 0 : entry.step + 1;
-      entry.repaired = now;
-    }
-  }
-  window.setInterval(checkSlotHealth, 1000);
-
-  // Firefox keeps the painted image of up to five slots so switching is
-  // instant. When the screens sleep (NVIDIA on Wayland logs "flip event
-  // timeout" then), those images can be lost on the graphics card while
-  // Firefox still believes it has them, so the slot you come back to an hour
-  // later is black although its page is fine. A slot unseen for a while, or
-  // any slot after the window was hidden for a minute, is asked for a fresh
-  // paint as soon as it is shown. That costs one repaint, never a reload.
-  const staleAfterMs = () => Services.prefs.getIntPref("still.slots.repaintAfterSeconds", 300) * 1000;
-  const lastShown = new WeakMap();
-  const watchStarted = Date.now();
-  let hiddenSince = 0;
-  let unhiddenAt = 0;
-  function freshPaint(tab, reason) {
-    const browser = tab?.linkedBrowser;
-    if (!browser?.isRemoteBrowser || !browser.frameLoader?.remoteTab || tab.hasAttribute("pending")) return;
-    try {
-      browser.preserveLayers(false);
-      browser.renderLayers = false;
-      browser.renderLayers = true;
-      browser.docShellIsActive = true;
-      healthLog(tab, reason, "fresh paint");
-    } catch (error) { console.error("Still could not repaint a slot", error); }
-  }
-  function windowHidden() {
-    return document.hidden || window.isFullyOccluded || window.windowState === window.STATE_MINIMIZED;
-  }
-  function onWindowVisibility() {
-    if (windowHidden()) { hiddenSince ||= Date.now(); return; }
-    if (hiddenSince && Date.now() - hiddenSince >= 60 * 1000) {
-      unhiddenAt = Date.now();
-      // The slot already on screen needs it too; the others when shown.
-      window.setTimeout(() => { for (const tab of shownTabs()) freshPaint(tab, "window-was-hidden"); }, 300);
-    }
-    hiddenSince = 0;
-  }
-  window.addEventListener("occlusionstatechange", onWindowVisibility);
-  window.addEventListener("sizemodechange", onWindowVisibility);
-  document.addEventListener("visibilitychange", onWindowVisibility);
-  // The window can stay "visible" while the screens are off; a check that
-  // did not run for a minute (the system slept) counts as hidden too.
-  let lastTick = Date.now();
-  window.setInterval(() => {
-    const now = Date.now();
-    if (now - lastTick > 60 * 1000) { unhiddenAt = now; for (const tab of shownTabs()) freshPaint(tab, "system-slept"); }
-    lastTick = now;
-    for (const tab of shownTabs()) lastShown.set(tab, now);
-  }, 5000);
-
-  gBrowser.tabContainer.addEventListener("TabSelect", (event) => {
-    health.clear();
-    const previous = event.detail?.previousTab;
-    if (previous) lastShown.set(previous, Date.now());
-    const now = Date.now();
-    for (const tab of shownTabs()) {
-      const seen = lastShown.get(tab) ?? watchStarted;
-      const reason = now - seen > staleAfterMs() ? "unseen-for-a-while" : seen < unhiddenAt ? "window-was-hidden" : "";
-      lastShown.set(tab, now);
-      // After Firefox's own switch has shown it, so a healthy page never
-      // blinks: the old image stays up until the new paint arrives.
-      if (reason) window.setTimeout(() => { if (shownTabs().includes(tab)) freshPaint(tab, reason); }, 250);
-    }
-  });
+    document.documentElement.removeAttribute("still-moving");
+  }, 1500);
 
   // Right-click a slot: reopen or close it.
   const slotMenu = document.createXULElement("menupopup");
