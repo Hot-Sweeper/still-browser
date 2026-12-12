@@ -4463,7 +4463,7 @@
 
   let sleepingSlots = false;
   async function sleepSlots() {
-    if (sleepingSlots || !state.restored || !Services.prefs.getBoolPref(PREF_SLEEP, true)) return;
+    if (sleepingSlots || !state.restored || !Services.prefs.getBoolPref(PREF_SLEEP, false)) return;
     const minutes = Services.prefs.prefHasUserValue(PREF_SLEEP_MINUTES) ? Services.prefs.getIntPref(PREF_SLEEP_MINUTES, 30)
       : powerSaving() ? 10 : 30;
     const after = Math.max(1, minutes) * 60 * 1000;
@@ -5469,7 +5469,7 @@
           Services.prefs.getBoolPref("still.power.saver", true), (on) => Services.prefs.setBoolPref("still.power.saver", on));
       })(),
       settingSwitch("Sleep unused slots", "Slots you have not opened for 30 minutes (10 on battery) free their memory and reload when you open them",
-        Services.prefs.getBoolPref("still.slots.sleep", true), (on) => Services.prefs.setBoolPref("still.slots.sleep", on)),
+        Services.prefs.getBoolPref("still.slots.sleep", false), (on) => Services.prefs.setBoolPref("still.slots.sleep", on)),
       settingSwitch("Show how far you have read", "Each slot fills as you scroll down its page",
         boolPref("still.slots.progress", true), (on) => {
           Services.prefs.setBoolPref("still.slots.progress", on);
@@ -6701,13 +6701,17 @@
     // trouble (a blank page, a restore that hangs) gets more time.
     const check = (attempt) => {
       if (gBrowser.selectedTab !== selected) return;
+      for (const tab of shownTabs()) {
+        const panel = panelOf(tab);
+        if (!tab.splitview && panel && !panel.classList.contains("deck-selected")) showSlotPanel(tab);
+      }
       const waking = shownTabs().filter((tab) => attempt === 0
         ? tab.hasAttribute("pending") && !window.SessionStore?.isTabRestoring(tab)
-        : !(tab.hasAttribute("busy") || window.SessionStore?.isTabRestoring(tab) && attempt === 1));
+        : tab.hasAttribute("pending") || !tab.hasAttribute("busy"));
       for (const tab of waking) wakeStuckSlot(tab);
-      if (attempt < 2) wakeCheck = setTimeout(() => check(attempt + 1), attempt === 0 ? 3500 : 6000);
+      if (attempt < 2) wakeCheck = setTimeout(() => check(attempt + 1), attempt === 0 ? 1200 : 3000);
     };
-    wakeCheck = setTimeout(() => check(0), 500);
+    wakeCheck = setTimeout(() => check(0), 400);
   });
 
   // Reopen: the slot keeps its place, tiles and back history, but its page
@@ -6768,7 +6772,7 @@
   }
 
   function slotProblem(tab) {
-    if (!tab || tab.closing || !tab.linkedPanel || tab.hasAttribute("pending") || tab.stillDownload) return "";
+    if (!tab || tab.closing || !tab.linkedPanel || tab.stillDownload) return "";
     const panel = panelOf(tab);
     const strip = state.strip;
     if (strip?.duration && performance.now() - strip.start > strip.duration * 1000 + 1500
@@ -6779,6 +6783,7 @@
       const selectedPanels = gBrowser.tabpanels.querySelectorAll(":scope > .deck-selected");
       if (!panel.classList.contains("deck-selected") || selectedPanels.length !== 1) return "not-shown";
     }
+    if (tab.hasAttribute("pending")) return "";
     const browser = tab.linkedBrowser;
     if (!browser?.isRemoteBrowser || !browser.frameLoader?.remoteTab) return "";
     if (!browser.renderLayers) return "not-painting";

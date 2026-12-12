@@ -35,7 +35,8 @@ async function main() {
     await m.chrome();
     await m.run(`window.workTab = gBrowser.selectedTab; window.homeTab = gBrowser.addTrustedTab('about:newtab'); gBrowser.selectedTab = homeTab;`);
     // Age just the window's idle clock, with no minute-long real sleep.
-    await m.run(`window.realNow = window.Date.now; window.Date.now = () => realNow() + 2 * 60 * 60 * 1000;
+    await m.run(`Services.prefs.setBoolPref('still.slots.sleep', true);
+      window.realNow = window.Date.now; window.Date.now = () => realNow() + 2 * 60 * 60 * 1000;
       window.originalPrepare = gBrowser.prepareDiscardBrowser; window.flushed = 0;
       gBrowser.prepareDiscardBrowser = async function(tab) { window.flushed++; return window.originalPrepare.call(this, tab); };`);
     await m.runAsync(`const done=arguments[0]; StillChrome.sleepSlots().then(()=>done(true), e=>done(String(e)));`);
