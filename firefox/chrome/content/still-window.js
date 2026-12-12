@@ -294,6 +294,32 @@
     return search.href;
   }
 
+  const preconnectedOrigins = new Map();
+  function speculativeConnectUrl(rawUrl, tab = gBrowser.selectedTab) {
+    if (!rawUrl || !Services.prefs.getBoolPref("still.speed.preconnect", true)) return;
+    let origin;
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return;
+      origin = `${parsed.origin}/`;
+    } catch { return; }
+    const now = Date.now();
+    if (now - (preconnectedOrigins.get(origin) || 0) < 5000) return;
+    preconnectedOrigins.set(origin, now);
+    if (preconnectedOrigins.size > 64) {
+      for (const [key, at] of preconnectedOrigins) if (now - at >= 5000) preconnectedOrigins.delete(key);
+    }
+    try {
+      const uri = Services.io.newURI(origin);
+      const attrs = tab?.linkedBrowser?.contentPrincipal?.originAttributes || {};
+      const principal = Services.scriptSecurityManager.createContentPrincipal(uri, {
+        userContextId: attrs.userContextId || 0,
+        privateBrowsingId: attrs.privateBrowsingId || 0
+      });
+      Services.io.speculativeConnect(uri, principal, null, false);
+    } catch {}
+  }
+
   function loadInTab(tab, url) {
     const browser = tab.linkedBrowser;
     browser.fixupAndLoadURIString(url, {
@@ -411,30 +437,30 @@
       bars.forEach((bar, index) => {
         const [, side, order] = MARK_BARS[index];
         bar.animate([
-          { transform: `translate3d(${side * 96}px, 0, 0) scaleX(.5)`, opacity: 0 },
+          { transform: `translate3d(${side * 72}px, 0, 0) scaleX(.55)`, opacity: 0 },
           { opacity: 1, offset: 0.45 },
           { transform: "translate3d(0, 0, 0) scaleX(1)", opacity: 1 }
-        ], { duration: 720, delay: 60 + order * 75, easing: "cubic-bezier(.22, 1.22, .36, 1)", fill: "both" });
+        ], { duration: 340, delay: 20 + order * 35, easing: "cubic-bezier(.22, 1.18, .36, 1)", fill: "both" });
       });
-      mark.animate([{ transform: "scale(.9)" }, { transform: "scale(1)" }], { duration: 1100, easing: EASE, fill: "both" });
-      glow.animate([{ opacity: 0, transform: "scale(.6)" }, { opacity: 1, transform: "scale(1)" }],
-        { duration: 1200, delay: 250, easing: EASE, fill: "both" });
-      // While Firefox finishes starting, a slow wave passes down the bars so
-      // the wait reads as work in progress, not a frozen picture.
+      mark.animate([{ transform: "scale(.94)" }, { transform: "scale(1)" }], { duration: 420, easing: EASE, fill: "both" });
+      glow.animate([{ opacity: 0, transform: "scale(.7)" }, { opacity: 1, transform: "scale(1)" }],
+        { duration: 460, delay: 60, easing: EASE, fill: "both" });
+      // While Firefox finishes starting, a gentle wave passes down the bars so
+      // any slower wait reads as work in progress, not a frozen picture.
       state.splashBreathing = bars.map((bar, index) => bar.animate(
-        [{ opacity: 1 }, { opacity: 0.5 }, { opacity: 1 }],
-        { duration: 1500, delay: 1150 + index * 120, iterations: Infinity, easing: "ease-in-out" }));
+        [{ opacity: 1 }, { opacity: 0.55 }, { opacity: 1 }],
+        { duration: 1200, delay: 480 + index * 90, iterations: Infinity, easing: "ease-in-out" }));
     } else {
-      mark.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, fill: "both" });
+      mark.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120, fill: "both" });
     }
 
-    const minimum = new Promise((resolve) => setTimeout(resolve, motion ? 1050 : 250));
+    const minimum = new Promise((resolve) => setTimeout(resolve, motion ? 320 : 120));
     const pageReady = new Promise((resolve) => { state.splashPageReady = resolve; });
     const ready = lazy.StillShared.extensionReady.then(() => Promise.race([
       pageReady,
-      new Promise((resolve) => setTimeout(resolve, 500))
+      new Promise((resolve) => setTimeout(resolve, 350))
     ]));
-    const latest = new Promise((resolve) => setTimeout(resolve, 3200));
+    const latest = new Promise((resolve) => setTimeout(resolve, 2200));
     Promise.race([Promise.all([minimum, ready]), latest]).then(() => finishSplash(splash, motion, started));
   }
 
@@ -449,10 +475,10 @@
       document.documentElement.removeAttribute("still-starting");
       // The slots drop in once, so it is clear where they live.
       showChrome(0.5);
-      scheduleChromeHide(1500);
+      scheduleChromeHide(1200);
     };
     if (!motion) {
-      splash.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, fill: "both" }).finished.then(done, done);
+      splash.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, fill: "both" }).finished.then(done, done);
       return;
     }
     const mark = splash.querySelector(".still-mark");
@@ -460,16 +486,16 @@
       const [, side, order] = MARK_BARS[index];
       bar.animate([
         { transform: "translate3d(0, 0, 0)" },
-        { transform: `translate3d(${-side * 18}px, 0, 0)` }
-      ], { duration: 420, delay: (2 - order) * 30, easing: "cubic-bezier(.4, 0, .2, 1)", fill: "both" });
+        { transform: `translate3d(${-side * 14}px, 0, 0)` }
+      ], { duration: 220, delay: (2 - order) * 16, easing: "cubic-bezier(.4, 0, .2, 1)", fill: "both" });
     });
     mark.animate([
       { transform: "scale(1)", opacity: 1 },
-      { transform: "scale(1.12)", opacity: 0 }
-    ], { duration: 460, easing: "cubic-bezier(.4, 0, .2, 1)", fill: "both" });
-    const fade = splash.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 520, delay: 120, easing: "ease-out", fill: "both" });
+      { transform: "scale(1.08)", opacity: 0 }
+    ], { duration: 220, easing: "cubic-bezier(.4, 0, .2, 1)", fill: "both" });
+    const fade = splash.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 240, easing: "ease-out", fill: "both" });
     const panel = panelOf(gBrowser.selectedTab);
-    panel?.animate([{ transform: "scale(1.035)" }, { transform: "scale(1)" }], { duration: 760, delay: 80, easing: EASE });
+    panel?.animate([{ transform: "scale(1.02)" }, { transform: "scale(1)" }], { duration: 300, easing: EASE });
     fade.finished.then(done, done);
   }
 
@@ -480,15 +506,20 @@
     clearTimeout(state.hideTimer);
     const ratio = Number.isFinite(cursorRatio) ? Math.max(0, Math.min(1, cursorRatio)) : 0.5;
     const cursorX = window.innerWidth * ratio;
-    for (const element of chrome.querySelectorAll(".slot, .top-control")) {
+    // Batch all layout reads before any style writes so opening the bar never
+    // causes per-element forced synchronous reflows.
+    const items = [...chrome.querySelectorAll(".slot, .top-control")].map((element) => {
       const bounds = element.getBoundingClientRect();
-      const center = bounds.left + bounds.width / 2;
+      return { element, center: bounds.left + bounds.width / 2 };
+    });
+    for (const { element, center } of items) {
       const distance = Math.abs(center - cursorX);
-      element.style.setProperty("--enter-delay", `${Math.min(90, Math.round(distance / 9))}ms`);
-      element.style.setProperty("--entry-x", `${Math.max(-18, Math.min(18, (cursorX - center) / 24))}px`);
+      element.style.setProperty("--enter-delay", `${Math.min(45, Math.round(distance / 16))}ms`);
+      element.style.setProperty("--entry-x", `${Math.max(-14, Math.min(14, (cursorX - center) / 28))}px`);
     }
     const opening = !chrome.classList.contains("open");
     chrome.classList.add("open");
+    if (opening) warmNeighbors();
     if (opening && Services.prefs.getBoolPref("still.debug.frames", false)) reportFrames("Bar");
   }
 
@@ -702,6 +733,7 @@
       else if (event.key === " ") { event.preventDefault(); activate(pill.stillTab); }
     });
     pill.addEventListener("mouseenter", () => warmTab(pill.stillTab));
+    pill.addEventListener("pointerdown", () => warmTab(pill.stillTab));
     attachReorder(pill);
     return pill;
   }
@@ -2850,6 +2882,8 @@
       });
       if (selected === 0) list.scrollTop = 0;
       else rows()[selected]?.scrollIntoView({ block: "nearest" });
+      const active = selected >= 0 ? suggestions[selected] : null;
+      if (active?.url && active.kind !== "search") speculativeConnectUrl(active.url, tab);
     };
 
     const commit = (chosenUrl = "") => {
@@ -3025,11 +3059,17 @@
   }
 
   // Each slot's place in the row, which the soul's drawing reads (below).
+  // Read all offsets first, then write only changed values (zero reflow churn).
   function placeShimmerAnchors() {
+    const measures = [];
     for (const pill of slotRow.children) {
-      pill.style.setProperty("--pill-x", `${pill.offsetLeft}px`);
+      const pillX = pill.offsetLeft;
       const title = pill.querySelector(".slot-title");
-      if (title) title.style.setProperty("--title-x", `${pill.offsetLeft + title.offsetLeft}px`);
+      measures.push({ pill, pillX: `${pillX}px`, title, titleX: title ? `${pillX + title.offsetLeft}px` : "" });
+    }
+    for (const { pill, pillX, title, titleX } of measures) {
+      if (pill.style.getPropertyValue("--pill-x") !== pillX) pill.style.setProperty("--pill-x", pillX);
+      if (title && title.style.getPropertyValue("--title-x") !== titleX) title.style.setProperty("--title-x", titleX);
     }
   }
 
@@ -3183,9 +3223,9 @@
   // keeps up to five tabs painted (browser.tabs.remote.tabCacheSize), so the
   // pages on the strip are live, not screenshots.
 
-  // Critically damped: the strip keeps its momentum but lands exactly on the
-  // slot, never past it, so nothing beyond the last page is ever exposed.
-  const SPRING = { omega: 16 };            // ~0.3 s to 95%, no overshoot
+  // Critically damped: the strip keeps its momentum but lands crisp and
+  // exact on the slot, never past it, so nothing beyond the last page shows.
+  const SPRING = { omega: 22 };            // ~0.21 s to 95%, no overshoot
   // Edges stretch the page instead of sliding it (no gap behind the page).
   const STRETCH = { omega: 17, kick: 0.9, max: 0.075, hold: 0.018 };
 
@@ -3538,7 +3578,7 @@
     if (rect.width < 10 || rect.height < 10) return null;
     // Only seen while it moves away, so a lighter capture is enough; it keeps
     // heavy pages (video) fast enough to capture in time.
-    const scale = 0.6;
+    const scale = 0.5;
     const bitmap = await browser.drawSnapshot(0, 0, rect.width, rect.height, scale, "rgb(0,0,0)");
     if (!bitmap) return null;
     const canvas = h("canvas", { class: "still-nav-shot" });
@@ -3559,7 +3599,7 @@
     try {
       shot = await Promise.race([
         captureBrowser(browser),
-        new Promise((resolve) => setTimeout(() => resolve(null), 140))
+        new Promise((resolve) => setTimeout(() => resolve(null), 55))
       ]);
     } catch {}
     if (!shot || state.verticalCounter !== navigationId || tab !== gBrowser.selectedTab) return false;
@@ -3595,6 +3635,7 @@
   }
 
   async function navigateWithSlide(tab, url) {
+    speculativeConnectUrl(url, tab);
     if (tab === gBrowser.selectedTab && !isHomeUrl(url)) await prepareVertical(tab, "forward");
     loadInTab(tab, url);
     gBrowser.selectedBrowser.focus();
@@ -3628,6 +3669,11 @@
       const possible = name === "back" ? browser.canGoBack : browser.canGoForward;
       const where = event ? BrowserUtils.whereToOpenLink(event, false, true) : "current";
       if (possible && where === "current" && !state.historyPending && historyChangesSite(browser, name)) {
+        try {
+          const history = browser.browsingContext?.sessionHistory;
+          const entry = history?.getEntryAtIndex(history.index + (name === "back" ? -1 : 1));
+          if (entry?.URI?.spec) speculativeConnectUrl(entry.URI.spec, gBrowser.selectedTab);
+        } catch {}
         state.historyPending = true;
         try { await prepareVertical(gBrowser.selectedTab, name); } finally { state.historyPending = false; }
       }

@@ -65,21 +65,22 @@ export class StillPageChild extends JSWindowActorChild {
     } catch {}
   }
 
-  // Hovering a link to another site opens a connection to it (DNS, TCP and
-  // TLS) before the click, so the page starts loading sooner. Nothing is
-  // requested; each site is connected once per page.
-  preconnect(event) {
+  // Hovering or pressing a link to another site opens a connection to it
+  // (DNS, TCP and TLS) before the click completes, so the page starts loading
+  // immediately. Nothing is requested; each site is connected once per page.
+  preconnect(event, urgent = false) {
+    if (urgent && event.button !== 0 && event.button !== 1) return;
     const link = event.target?.closest?.("a[href]");
-    if (!link || link === this.lastLink) return;
+    if (!link || (!urgent && link === this.lastLink)) return;
     this.lastLink = link;
     if (typeof link.href !== "string") return;
     let url;
     try { url = new URL(link.href); } catch { return; }
     if ((url.protocol !== "https:" && url.protocol !== "http:") || url.origin === this.contentWindow?.location.origin) return;
     this.connected ||= new Set();
-    if (this.connected.has(url.origin) || this.connected.size >= 40) return;
+    if (!urgent && (this.connected.has(url.origin) || this.connected.size >= 40)) return;
     this.connected.add(url.origin);
-    this.sendAsyncMessage("Still:Preconnect", { url: `${url.origin}/` });
+    this.sendAsyncMessage("Still:Preconnect", { url: `${url.origin}/`, urgent });
   }
 
   receiveMessage(message) {
@@ -138,7 +139,10 @@ export class StillPageChild extends JSWindowActorChild {
         if (event.target === this.document) this.queueProgress();
         break;
       case "mouseover":
-        this.preconnect(event);
+        this.preconnect(event, false);
+        break;
+      case "pointerdown":
+        this.preconnect(event, true);
         break;
       case "wheel": {
         if (!event.ctrlKey || event.metaKey || !event.deltaY) break;

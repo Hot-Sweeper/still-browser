@@ -759,7 +759,7 @@
   background: linear-gradient(to bottom, rgba(0, 0, 0, .84) 0%, rgba(0, 0, 0, .64) 28%, rgba(0, 0, 0, .38) 54%, rgba(0, 0, 0, .14) 76%, transparent 100%);
   transform: translateY(-26px);
   will-change: transform, opacity;
-  transition: opacity 260ms ease, transform 420ms var(--still-ease);
+  transition: opacity 160ms ease, transform 240ms var(--still-ease);
 }
 
 #still-chrome.open,
@@ -797,12 +797,12 @@
   transform: translateX(var(--entry-x, 0px)) translateY(-64px) scale(.96);
   -moz-window-dragging: no-drag;
   transition:
-    transform 430ms var(--still-ease),
-    opacity 210ms ease,
-    color 170ms ease,
-    background 170ms ease,
-    border-color 170ms ease,
-    box-shadow 170ms ease;
+    transform 250ms var(--still-ease),
+    opacity 140ms ease,
+    color 140ms ease,
+    background 140ms ease,
+    border-color 140ms ease,
+    box-shadow 140ms ease;
 }
 
 #still-chrome:is(.open, :focus-within) :is(.slot, .top-control) {
@@ -818,10 +818,10 @@
   transition-delay: var(--enter-delay, 0ms);
 }
 
-#still-chrome:not(.open) .slot:nth-child(1) { transition-delay: 96ms; }
-#still-chrome:not(.open) .slot:nth-child(2) { transition-delay: 72ms; }
-#still-chrome:not(.open) .slot:nth-child(3) { transition-delay: 48ms; }
-#still-chrome:not(.open) .slot:nth-child(4) { transition-delay: 24ms; }
+#still-chrome:not(.open) .slot:nth-child(1) { transition-delay: 48ms; }
+#still-chrome:not(.open) .slot:nth-child(2) { transition-delay: 36ms; }
+#still-chrome:not(.open) .slot:nth-child(3) { transition-delay: 24ms; }
+#still-chrome:not(.open) .slot:nth-child(4) { transition-delay: 12ms; }
 #still-chrome:not(.open) .slot:nth-child(5) { transition-delay: 0ms; }
 #still-chrome:not(.open) .top-control:nth-child(1) { transition-delay: 48ms; }
 #still-chrome:not(.open) .top-control:nth-child(2) { transition-delay: 32ms; }
