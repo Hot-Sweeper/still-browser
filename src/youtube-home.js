@@ -1,5 +1,5 @@
 (() => {
-  const VERSION = 28;
+  const VERSION = 29;
   const existing = window.__stillYouTubeHome;
   if (existing?.version === VERSION) {
     existing.update(window.__stillLearningFilterConfig || {});
@@ -156,6 +156,7 @@
       location.href = url.href;
       return;
     }
+    clearAccountRequest();
     if (url.href !== location.href) {
       history[replace ? 'replaceState' : 'pushState']({ stillYouTubeRoute: true }, '', url.href);
     }
@@ -174,8 +175,7 @@
   }
 
   function handleNativeNavigateFinish() {
-    clearChannelLookup();
-    document.querySelector('#still-youtube-channel-error')?.remove();
+    clearAccountRequest();
     if (location.pathname === '/' && nativeDataUrl !== location.href) nativePicks.clear();
     nativeDataUrl = location.href;
     if (window.ytInitialData) pageDataCache.set(location.href, window.ytInitialData);
@@ -183,8 +183,7 @@
   }
 
   function handleHistoryChange() {
-    clearChannelLookup();
-    document.querySelector('#still-youtube-channel-error')?.remove();
+    clearAccountRequest();
     renderedSignature = '';
     renderHome();
     ensureRouteData();
@@ -694,77 +693,80 @@
     return endpoint?.url || '';
   }
 
-  let channelMenuObserver;
-  let channelMenuTimer;
-  function clearChannelLookup() {
-    channelMenuObserver?.disconnect();
-    clearTimeout(channelMenuTimer);
-    channelMenuObserver = null;
+  let accountTimer;
+  function clearAccountRequest() {
     document.documentElement.classList.remove('still-youtube-account-menu');
-    const button = document.querySelector('#still-youtube-my-channel');
-    if (button) button.disabled = false;
+    document.removeEventListener('pointerdown', dismissAccountRequest, true);
+    document.removeEventListener('keydown', dismissAccountRequest, true);
+    clearTimeout(accountTimer);
+    document.querySelector('#still-youtube-channel-error')?.remove();
+    document.querySelector('#still-youtube-my-channel[aria-busy]')?.removeAttribute('aria-busy');
   }
 
-  function openMyChannel(button) {
+  function showAccountHelp(message) {
+    document.querySelector('#still-youtube-my-channel')?.removeAttribute('aria-busy');
+    const status = document.createElement('div');
+    status.id = 'still-youtube-channel-error';
+    status.setAttribute('role', 'status');
+    const switcher = document.createElement('a');
+    switcher.href = '/channel_switcher';
+    switcher.textContent = 'Switch account';
+    status.append(message, ' ', switcher);
+    document.body.appendChild(status);
+  }
+
+  function openAccountMenu(button) {
+    clearAccountRequest();
+    document.addEventListener('pointerdown', dismissAccountRequest, true);
+    document.addEventListener('keydown', dismissAccountRequest, true);
+    // Resolve the current masthead on each request. YouTube can replace it
+    // during navigation and reuse a hidden menu from a previous account.
     const avatar = document.querySelector('ytd-masthead #avatar-btn, #masthead-container #avatar-btn');
     if (!avatar) {
       const signIn = document.querySelector('ytd-masthead a[href*="accounts.google.com"], ytd-masthead a[href*="ServiceLogin"]');
       if (signIn) { location.href = signIn.href; return; }
-      showChannelError('Your YouTube account is still loading. Try My channel again.');
+      showAccountHelp('Your YouTube account is still loading.');
       return;
     }
-    clearChannelLookup();
-    button.disabled = true;
-    document.querySelector('#still-youtube-channel-error')?.remove();
-    // Open a fresh menu, avoiding a stale channel after an account switch.
-    const oldMenu = document.querySelector('ytd-popup-container ytd-multi-page-menu-renderer');
-    oldMenu?.closest('tp-yt-iron-dropdown')?.close?.();
     document.documentElement.classList.add('still-youtube-account-menu');
+    button.setAttribute('aria-busy', 'true');
     avatar.click();
-    const read = () => {
-      const menu = document.querySelector('ytd-popup-container ytd-multi-page-menu-renderer');
-      if (!menu) return;
-      const endpoint = findEndpoint(menu.data, (node) => /^UC[\w-]{22}$/.test(node.browseEndpoint?.browseId || ''));
-      const anchor = [...menu.querySelectorAll('a[href]')].find((link) => {
-        try { return new URL(link.href).origin === location.origin && /^\/(?:@[^/]+|channel\/UC[\w-]{22})\/?$/.test(new URL(link.href).pathname); } catch { return false; }
-      });
-      const target = endpoint ? `/channel/${endpoint.browseEndpoint.browseId}` : anchor?.href;
-      if (!target) return;
-      clearChannelLookup();
-      // Full navigation also refreshes the native header and owner controls.
-      location.href = new URL(target, location.origin).href;
+    // Leave the active identity, channel link and switcher entirely to
+    // YouTube. Never follow the first channel endpoint in cached menu data.
+    const deadline = performance.now() + 3000;
+    const check = () => {
+      for (const menu of document.querySelectorAll('ytd-popup-container ytd-multi-page-menu-renderer')) {
+        const rect = menu.getBoundingClientRect();
+        if (rect.width && rect.height && menu.contains(document.elementFromPoint(
+          rect.left + rect.width / 2, rect.top + Math.min(32, rect.height / 2)
+        ))) {
+          button.removeAttribute('aria-busy');
+          return;
+        }
+      }
+      if (performance.now() >= deadline) showAccountHelp('YouTube could not open the account menu.');
+      else accountTimer = setTimeout(check, 100);
     };
-    channelMenuObserver = new MutationObserver(read);
-    channelMenuObserver.observe(document.documentElement, { childList: true, subtree: true });
-    channelMenuTimer = setTimeout(() => {
-      clearChannelLookup();
-      document.documentElement.classList.add('still-youtube-account-menu');
-      showChannelError('Choose View your channel in the YouTube account menu, or try My channel again.');
-    }, 8000);
-    read();
+    accountTimer = setTimeout(check, 100);
   }
 
-  function showChannelError(message) {
-    let status = document.querySelector('#still-youtube-channel-error');
-    if (!status) {
-      status = document.createElement('div');
-      status.id = 'still-youtube-channel-error';
-      status.setAttribute('role', 'status');
-      document.body.appendChild(status);
-    }
-    status.textContent = message;
+  function dismissAccountRequest(event) {
+    if (event.type === 'keydown' && event.key !== 'Escape') return;
+    if (event.type === 'pointerdown' && event.target.closest?.('#still-youtube-channel-error, ytd-popup-container')) return;
+    clearAccountRequest();
   }
 
   function mountMyChannel() {
     const show = (feedMode !== 'normal' && isCustomRoute(location.href)) || location.pathname === '/watch' || isHome();
     let button = document.querySelector('#still-youtube-my-channel');
-    if (!show) { button?.remove(); clearChannelLookup(); return; }
+    if (!show) { button?.remove(); clearAccountRequest(); return; }
     if (button) return;
     button = document.createElement('button');
     button.id = 'still-youtube-my-channel';
     button.type = 'button';
-    button.setAttribute('aria-label', 'My channel');
-    button.title = 'My channel';
+    button.setAttribute('aria-haspopup', 'menu');
+    button.setAttribute('aria-label', 'YouTube account');
+    button.title = 'YouTube account';
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('viewBox', '0 0 24 24');
     svg.setAttribute('aria-hidden', 'true');
@@ -776,7 +778,12 @@
     shoulders.setAttribute('d', 'M4 22v-3a8 8 0 0 1 16 0v3');
     svg.append(head, shoulders);
     button.appendChild(svg);
-    button.addEventListener('click', () => openMyChannel(button));
+    button.addEventListener('click', (event) => {
+      // The outer click must not reach YouTube's outside-click handler
+      // after the nested native avatar click opens the menu.
+      event.stopPropagation();
+      openAccountMenu(button);
+    });
     document.body.appendChild(button);
   }
 
@@ -1825,13 +1832,17 @@
       style.id = 'still-youtube-home-style';
       style.textContent = `
         html.still-youtube-account-menu ytd-popup-container { position:relative;z-index:2147483500 }
+        /* Watch hides the native anchor entirely. Keep the dropdown in its
+           original DOM so YouTube can replace its contents for switching. */
+        html.still-youtube-account-menu ytd-popup-container tp-yt-iron-dropdown:has(ytd-multi-page-menu-renderer) { position:fixed !important;inset:72px 16px auto auto !important;max-height:calc(100dvh - 84px) !important;overflow-y:auto }
+        #still-youtube-channel-error a { color:#3ea6ff }
         /* Mirror the watch Home corner, including its timing and inward motion. */
         #still-youtube-my-channel { position:fixed;z-index:2147483150;top:0;right:0;display:grid;place-items:start end;width:112px;height:78px;padding:18px 20px 0 0;box-sizing:border-box;border:0;border-radius:0 0 0 22px;background:transparent;color:#f5f5f5;cursor:pointer }
         #still-youtube-my-channel svg { width:30px;height:30px;padding:6px;border-radius:50%;background:rgba(0,0,0,.8);fill:none;stroke:currentColor;stroke-width:1.8;opacity:0;transform:translate(10px,-7px) scale(.78);transition:opacity 160ms cubic-bezier(0,0,.58,1),transform 190ms cubic-bezier(.2,.8,.2,1) }
-        #still-youtube-my-channel:hover svg,#still-youtube-my-channel:focus-visible svg,#still-youtube-my-channel:disabled svg { opacity:1;transform:translate(0,0) scale(1) }
+        #still-youtube-my-channel:hover svg,#still-youtube-my-channel:focus-visible svg,#still-youtube-my-channel[aria-busy] svg { opacity:1;transform:translate(0,0) scale(1) }
         #still-youtube-my-channel:active svg { transform:scale(.94) }
         #still-youtube-my-channel:focus-visible { outline:2px solid #3ea6ff;outline-offset:-5px }
-        #still-youtube-my-channel:disabled { cursor:progress }
+        #still-youtube-my-channel[aria-busy] { cursor:progress }
         #still-youtube-channel-error { position:fixed;z-index:2147483600;top:82px;right:20px;max-width:min(360px,80vw);padding:16px;border:1px solid #666;border-radius:12px;background:#181818;color:#f5f5f5;font:14px/1.5 Roboto,Arial,sans-serif }
         .still-channel-studio { display:inline-block;text-decoration:none;text-align:center }
         .still-channel-studio:focus-visible,.still-channel-tabs a:focus-visible { outline:2px solid #3ea6ff;outline-offset:3px }
@@ -2014,9 +2025,8 @@
       document.querySelector('#still-youtube-search')?.remove();
       document.querySelector('#still-youtube-channel')?.remove();
       document.querySelector('#still-youtube-native-mode')?.remove();
-      clearChannelLookup();
+      clearAccountRequest();
       document.querySelector('#still-youtube-my-channel')?.remove();
-      document.querySelector('#still-youtube-channel-error')?.remove();
       document.querySelector('#still-youtube-home-style')?.remove();
     }
   };

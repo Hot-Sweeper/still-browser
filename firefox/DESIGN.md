@@ -147,12 +147,12 @@ and stays until the run is over, never closing and reopening between steps.
 - Reduced motion keeps the colour changes and drops movement.
 
 ## YouTube creator navigation
-- My channel sits in the top right of Still's custom YouTube views and watch
+- The account button sits in the top right of Still's custom YouTube views and watch
   pages. It mirrors the Home corner's inward reveal: 160 ms opacity, 190 ms
   transform, mirrored 10 px horizontal and 7 px vertical offset, scale .78.
   Keyboard focus reveals it too; touch keeps it visible; reduced motion
   removes movement. A dark backing keeps the glyph readable over video.
-- It opens YouTube's own active account menu and follows its channel endpoint.
+- It opens YouTube's own active account menu for channel access and switching.
   Account identity is never stored, so switching Brand Accounts stays native.
 - Channel owners see the Studio destination supplied by YouTube's header
   instead of Subscribe. Other channels keep their subscription control.

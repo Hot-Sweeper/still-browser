@@ -18,7 +18,31 @@ const server = http.createServer((req, res) => {
   const data = { metadata: { channelMetadataRenderer: { title: own ? 'My channel' : 'Other channel', channelUrl: `http://127.0.0.1:${server.address().port}/channel/${own ? first : second}` } }, header: own ? { pageHeaderRenderer: { actions: [{ url: `https://studio.youtube.com/channel/${first}` }] } } : {}, contents: { twoColumnBrowseResultsRenderer: { tabs: [ { tabRenderer: { title: 'Videos', selected: true, endpoint: { commandMetadata: { webCommandMetadata: { url: `/channel/${own ? first : second}/videos` } } } } }, { tabRenderer: { title: 'Beiträge', endpoint: { commandMetadata: { webCommandMetadata: { url: `/channel/${own ? first : second}/posts` } } } } } ] } } };
   res.end(`<!doctype html><html><head><style>${css}</style><script>window.ytInitialData=${JSON.stringify(data)};</script><script>${early}</script><script>${source}</script></head><body><ytd-app><ytd-masthead><button id="avatar-btn">Account</button></ytd-masthead><ytd-page-manager><form id="composer"><label>Post<textarea></textarea></label><button>Post</button></form></ytd-page-manager><ytd-popup-container></ytd-popup-container></ytd-app><script>
   window.activeChannel=${JSON.stringify(first)};
-  document.querySelector('#avatar-btn').onclick=()=>{document.querySelector('ytd-popup-container').replaceChildren();setTimeout(()=>{const menu=document.createElement('ytd-multi-page-menu-renderer');menu.data={header:{activeAccountHeaderRenderer:{navigationEndpoint:{browseEndpoint:{browseId:window.activeChannel}}}}};document.querySelector('ytd-popup-container').append(menu)},100)};
+  const dropdown = document.createElement('tp-yt-iron-dropdown');
+  dropdown.style.cssText = 'position:fixed;left:-500px;top:0;width:280px;background:#282828;color:white';
+  dropdown.hidden = true;
+  const menu = document.createElement('ytd-multi-page-menu-renderer');
+  menu.style.cssText = 'display:grid;gap:12px;padding:20px;font:16px sans-serif';
+  dropdown.append(menu);
+  document.querySelector('ytd-popup-container').append(dropdown);
+  document.addEventListener('click', event => {
+    if (event.target.id !== 'avatar-btn' && !dropdown.contains(event.target)) dropdown.hidden = true;
+  });
+  document.querySelector('#avatar-btn').onclick = () => {
+    setTimeout(() => {
+      const channel = window.activeChannel;
+      menu.data = { header: { activeAccountHeaderRenderer: { browseEndpoint: { browseId: channel } } } };
+      const link = document.createElement('a');
+      link.textContent = 'View your channel';
+      link.style.color = '#3ea6ff';
+      link.href = '/channel/' + channel;
+      const switcher = document.createElement('button');
+      switcher.textContent = 'Switch account';
+      switcher.onclick = () => menu.replaceChildren('Choose account');
+      menu.replaceChildren(channel === ${JSON.stringify(first)} ? 'Account A' : 'Account B', link, switcher);
+      dropdown.hidden = false;
+    }, 100);
+  };
   </script></body></html>`);
 });
 async function main() {
@@ -32,7 +56,26 @@ async function main() {
     const navigate = async route => { await m.send('WebDriver:Navigate', { url: base + route }); await wait(250); };
     await navigate('/watch?v=abcdefghijk');
     assert.equal(await m.run('return !!document.querySelector("#still-youtube-my-channel")'), true);
-    await m.run('document.querySelector("#still-youtube-my-channel").click()'); await wait(700);
+    const click = async selector => {
+      const element = await m.send('WebDriver:FindElement', { using: 'css selector', value: selector });
+      await m.send('WebDriver:ElementClick', { id: Object.values(element.value)[0] });
+    };
+    const openAccount = async name => {
+      const before = await m.run('return location.href');
+      await click('#still-youtube-my-channel');
+      await wait(400);
+      assert.equal(await m.run('return location.href'), before);
+      assert.equal(await m.run(`const menu = document.querySelector('ytd-multi-page-menu-renderer');
+        const rect = menu.getBoundingClientRect();
+        return menu.contains(document.elementFromPoint(rect.x + 30, rect.y + 20)) && menu.firstChild.textContent`), name);
+      assert.equal(await m.run('return document.querySelector("#still-youtube-my-channel").hasAttribute("aria-busy")'), false);
+    };
+    await openAccount('Account A');
+    await click('ytd-multi-page-menu-renderer button');
+    assert.equal(await m.run('return document.querySelector("ytd-multi-page-menu-renderer").innerText'), 'Choose account');
+    await m.run('document.body.click()');
+    await openAccount('Account A');
+    await click('ytd-multi-page-menu-renderer a'); await wait(500);
     assert.equal(await m.run('return location.pathname'), `/channel/${first}`);
     assert.equal(await m.run('return document.querySelector(".still-channel-studio").href'), `https://studio.youtube.com/channel/${first}`);
     assert.equal(await m.run('return !!document.querySelector(".still-channel-subscribe:not(.still-channel-studio)")'), false);
@@ -41,11 +84,22 @@ async function main() {
     assert.equal(await m.run('return getComputedStyle(document.querySelector("#still-youtube-my-channel svg")).opacity'), '1');
     const size = await m.run('const r=document.querySelector("#still-youtube-my-channel").getBoundingClientRect();return [r.width,r.height]');
     assert.deepEqual(size, [112,78]);
-    fs.writeFileSync('/tmp/still-creator-check.png', Buffer.from(await m.screenshot(), 'base64'));
+
     await navigate(`/channel/${second}/videos`);
     assert.equal(await m.run('return !!document.querySelector(".still-channel-studio")'), false);
     assert.equal(await m.run('return !!document.querySelector(".still-channel-subscribe")'), true);
-    await m.run(`window.activeChannel=${JSON.stringify(second)};document.querySelector('#still-youtube-my-channel').click()`); await wait(700);
+    await openAccount('Account A');
+    await m.run(`document.body.click();
+      history.pushState({}, '', '/watch?v=secondvideo');
+      const old = document.querySelector('#avatar-btn');
+      const fresh = old.cloneNode(true);
+      fresh.onclick = old.onclick;
+      old.replaceWith(fresh);
+      window.activeChannel = ${JSON.stringify(second)};
+      document.dispatchEvent(new Event('yt-navigate-finish'));`);
+    await wait(250);
+    await openAccount('Account B');
+    await click('ytd-multi-page-menu-renderer a'); await wait(500);
     assert.equal(await m.run('return location.pathname'), `/channel/${second}`);
     await navigate(`/channel/${first}/posts`);
     assert.equal(await m.run('return document.documentElement.dataset.stillYoutubeSurface'), 'native');
@@ -56,8 +110,16 @@ async function main() {
     await navigate(`/channel/${first}/community`);
     assert.equal(await m.run('return !!document.querySelector("#still-youtube-channel")'), false);
     await navigate('/');
+    await openAccount('Account A');
+    await m.run('document.body.click();document.querySelector("#avatar-btn").onclick = null');
+    await click('#still-youtube-my-channel');
+    await wait(3400);
+    assert.match(await m.run('return document.querySelector("#still-youtube-channel-error").textContent'), /could not open/);
+    await m.run('document.dispatchEvent(new KeyboardEvent("keydown", {key:"Escape"}))');
+    assert.equal(await m.run('return !!document.querySelector("#still-youtube-channel-error")'), false);
     await m.run('document.querySelector("#avatar-btn").remove();document.querySelector("#still-youtube-my-channel").click()');
     assert.match(await m.run('return document.querySelector("#still-youtube-channel-error").textContent'), /still loading/);
+    assert.equal(await m.run('return document.querySelector("#still-youtube-channel-error a").pathname'), '/channel_switcher');
     if (process.argv.includes('--live')) {
       await m.send('WebDriver:Navigate', { url: 'https://www.youtube.com/@YouTube/videos' });
       await wait(2500);
@@ -80,7 +142,7 @@ async function main() {
       assert.equal(await m.run('return !!document.querySelector("#still-youtube-channel")'), false);
       console.log('PASS: live YouTube Posts route remains native');
     }
-    console.log('PASS: watch shortcut, active channel and account switch, owner Studio, visitor subscribe, localized Posts link, native Posts/Community composer, keyboard reveal, target size, account loading error');
+    console.log('PASS: account menu on watch and channel, reopen, switcher, SPA navigation with cached menu, owner Studio, visitor subscribe, localized Posts link, native Posts/Community composer, keyboard reveal, target size, account loading error');
   } finally {
     if (m) { try { await m.send('Marionette:Quit', { flags: ['eForceQuit'] }); } catch {} m.close(); }
     if (child && child.exitCode === null) child.kill();
