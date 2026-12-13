@@ -185,6 +185,19 @@ async function currentChannels() {
   return { source, learning: source.learningChannels.filter((channel) => enabled.has(channel.id)) };
 }
 
+function channelInfo({ id, name }) {
+  return { id, name, avatar: avatarCache.get(id)?.url || '' };
+}
+
+async function managerChannels() {
+  await cacheReady;
+  const { source, learning } = await currentChannels();
+  const enabled = new Set(learning.map(({ id }) => id));
+  return source.learningChannels.map((channel) => ({
+    ...channelInfo(channel), enabled: enabled.has(channel.id)
+  }));
+}
+
 async function inject(tabId, config) {
   const applied = await browser.scripting.executeScript({
     target: { tabId }, world: 'MAIN',
@@ -204,33 +217,45 @@ async function inject(tabId, config) {
   }
 }
 
-const refreshing = new Map();
+let refreshing = null;
+let selectionVersion = 0;
 
 async function refreshTab(tabId, url) {
   if (!YOUTUBE_URL.test(url || '')) return;
   await cacheReady;
+  const version = selectionVersion;
   const { source, learning } = await currentChannels();
-  const base = {
-    enabled: learning.map(({ id, name }) => ({ id, name })),
-    musicChannels: source.musicChannels.map(({ id, name }) => ({ id, name })),
+  if (version !== selectionVersion) return;
+  // Refreshes can populate avatars that weren't cached on the first injection.
+  const base = () => ({
+    enabled: learning.map(channelInfo),
+    musicChannels: source.musicChannels.map(channelInfo),
     learnPageUrl: browser.runtime.getURL('manage.html')
-  };
+  });
   // Show what is cached immediately.
   try {
-    await inject(tabId, { ...base, homeFeed: cachedFeed(learning), musicHomeFeed: cachedFeed(source.musicChannels) });
+    await inject(tabId, { ...base(), homeFeed: cachedFeed(learning), musicHomeFeed: cachedFeed(source.musicChannels) });
   } catch { return; }
   // Only the home page shows these feeds, so only it refreshes them.
   let path = '';
   try { path = new URL(url).pathname; } catch {}
   if (path !== '/') return;
-  const channels = [...learning, ...source.musicChannels];
-  if (!feedStale(channels)) return;
-  if (!refreshing.has('all')) {
-    refreshing.set('all', Promise.all([feedFor(learning), feedFor(source.musicChannels)])
-      .finally(() => refreshing.delete('all')));
+  if (version !== selectionVersion || !feedStale([...learning, ...source.musicChannels])) return;
+  // Share in-flight requests. Re-evaluate the new selection against the updated
+  // cache before issuing requests for any newly enabled channels.
+  if (refreshing && refreshing.version !== version) {
+    await refreshing.job;
+    if (version === selectionVersion) return refreshTab(tabId, url);
+    return;
   }
-  const [homeFeed, musicHomeFeed] = await refreshing.get('all');
-  try { await inject(tabId, { ...base, homeFeed, musicHomeFeed }); } catch {}
+  if (!refreshing) {
+    const job = Promise.all([feedFor(learning), feedFor(source.musicChannels)])
+      .finally(() => { refreshing = null; });
+    refreshing = { version, job };
+  }
+  const [homeFeed, musicHomeFeed] = await refreshing.job;
+  if (version !== selectionVersion) return;
+  try { await inject(tabId, { ...base(), homeFeed, musicHomeFeed }); } catch {}
 }
 
 browser.tabs.onUpdated.addListener((tabId, change, tab) => {
@@ -241,6 +266,7 @@ browser.tabs.onUpdated.addListener((tabId, change, tab) => {
 
 browser.storage.onChanged.addListener(async (changes, area) => {
   if (area !== 'local' || !changes.enabledChannelIds) return;
+  selectionVersion++;
   const tabs = await browser.tabs.query({ url: ['*://*.youtube.com/*'] });
   tabs.forEach((tab) => refreshTab(tab.id, tab.url).catch(console.error));
 });
@@ -249,7 +275,7 @@ browser.action.onClicked.addListener(() => browser.runtime.openOptionsPage());
 browser.runtime.onMessage.addListener((message, sender) => {
   if (message?.type === 'youtube-ready' && sender.tab?.id && YOUTUBE_URL.test(sender.url || '')) return refreshTab(sender.tab.id, sender.url);
   if (message?.type === 'open-manager') return browser.runtime.openOptionsPage();
-  if (message?.type === 'get-catalog') return currentChannels();
+  if (message?.type === 'get-catalog' && sender.url === browser.runtime.getURL('manage.html')) return managerChannels();
   // The summary endpoint for Still's SearXNG pages (searxng-summary.js).
   if (message?.type === 'local-config') return fetch('local-config.json', { cache: 'no-store' }).then((response) => (response.ok ? response.json() : {})).catch(() => ({}));
   if (message?.type === 'history-search' && typeof message.text === 'string') {

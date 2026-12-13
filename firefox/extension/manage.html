@@ -3,12 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Still Channels</title>
+  <title>Manage sources · Still</title>
   <link rel="stylesheet" href="manage.css">
 </head>
 <body>
   <main>
-    <header><h1>Still Channels</h1><p>Choose what appears in your Selective feed.</p></header>
+    <h1>Manage sources</h1>
+    <p>Choose channels for your Selective feed.</p>
+    <header>
+      <label for="search">Search channels</label>
+      <input type="search" id="search" autocomplete="off" disabled>
+      <p role="status" id="count">Loading channels…</p>
+      <p role="alert" id="error"></p>
+    </header>
     <section id="channels" aria-label="Channels"></section>
   </main>
   <script src="manage.js"></script>

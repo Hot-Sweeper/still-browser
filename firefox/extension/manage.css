@@ -1,10 +1,42 @@
-:root { color-scheme: dark; font: 15px/1.45 system-ui, sans-serif; }
+:root {
+  color-scheme: dark;
+  font: 16px/1.45 Roboto, Arial, sans-serif;
+  color: #f1f1f1;
+  background: #000;
+  --muted: #aaa;
+  --line: #292929;
+  --focus: #65baff;
+}
 * { box-sizing: border-box; }
-body { margin: 0; color: #f1f1f1; background: #000; }
-main { width: min(880px, calc(100% - 40px)); margin: 55px auto; }
-h1 { margin: 0; font-size: 36px; letter-spacing: -.05em; }
-p { margin: 5px 0 30px; color: #999; }
-#channels { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
-label { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 12px 14px; border: 1px solid #282828; border-radius: 13px; background: #111; cursor: pointer; }
-label:hover { border-color: #555; background: #171717; }
-input { width: 18px; height: 18px; accent-color: #f33; }
+main { width: min(640px, calc(100% - 32px)); margin: clamp(24px, 6vh, 68px) auto; }
+h1 { margin: 0; font-size: 2rem; line-height: 1.2; letter-spacing: -.025em; }
+p { margin: 6px 0 0; color: var(--muted); }
+header { background: #000; padding: 22px 0 10px; font-size: .875rem; border-bottom: 1px solid var(--line); }
+#search {
+  width: 100%; margin: 6px 0 4px; padding: 9px 12px;
+  background: #080808; border: 1px solid #666; border-radius: 8px;
+  font: 1rem/1.4 Roboto, Arial, sans-serif; color: inherit;
+}
+#count { font-variant-numeric: tabular-nums; }
+#error { color: #ffaaa6; }
+#error:empty { margin: 0; }
+#channels label:not([hidden]) {
+  display: flex; align-items: center; gap: 14px; padding: 10px 8px;
+  min-height: 54px; border-bottom: 1px solid var(--line); cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.avatar {
+  display: grid; place-items: center; width: 32px; height: 32px;
+  flex: none; overflow: hidden; border-radius: 50%; background: #222; font-size: .875rem;
+}
+.avatar img { width: 100%; height: 100%; object-fit: cover; }
+input[type=checkbox] { margin: 0 0 0 auto; width: 20px; height: 20px; flex: none; accent-color: #f1f1f1; cursor: pointer; }
+#channels label:hover, #channels label:focus-within { background: #141414; }
+input:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+@media (min-height: 540px) {
+  header { position: sticky; top: 0; }
+  input[type=checkbox] { scroll-margin-block-start: 10rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #channels label { transition: background-color 140ms ease-out; }
+}
