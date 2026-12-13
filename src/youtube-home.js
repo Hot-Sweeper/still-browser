@@ -1,5 +1,5 @@
 (() => {
-  const VERSION = 32;
+  const VERSION = 33;
   const existing = window.__stillYouTubeHome;
   if (existing?.version === VERSION) {
     existing.update(window.__stillLearningFilterConfig || {});
@@ -185,11 +185,14 @@
     customNavigate(anchor.href);
   }
 
-  function handleNativeNavigateFinish() {
+  function handleNativeNavigateFinish(event) {
     clearAccountRequest();
+    document.querySelector('.still-post-status')?.remove();
     if (location.pathname === '/' && nativeDataUrl !== location.href) nativePicks.clear();
     nativeDataUrl = location.href;
-    if (window.ytInitialData) pageDataCache.set(location.href, window.ytInitialData);
+    // On a tab change ytInitialData can still be the page we left.
+    const data = event.detail?.response?.response || window.ytInitialData;
+    if (data) pageDataCache.set(location.href, data);
     scheduleRender(0);
   }
 
@@ -884,11 +887,13 @@
     return promise;
   }
 
-  function resolveProfileLinks(menu, profile, edit, channel) {
+  function resolveProfileLinks(menu, profile, edit, post, channel) {
     const apply = id => {
       if (!/^UC[\w-]{22}$/.test(id)) return;
       profile.href = '/channel/' + id;
       profile.lastChild.textContent = 'My channel';
+      post.href = profile.href + '/posts#still-create-post';
+      edit.after(post);
       edit.href = 'https://studio.youtube.com/channel/' + id + '/editing/profile';
     };
     if (channel !== '/feed/you') return apply(channel.split('/').pop());
@@ -928,7 +933,9 @@
       const profile = add(channel === '/feed/you' ? 'YouTube profile' : 'My channel', channel, accountIcon);
       add('YouTube Studio', 'https://studio.youtube.com/', 'M12 2 21 7v10l-9 5-9-5V7ZM10 8.5v7l6-3.5Z');
       const edit = add('Customize channel', 'https://studio.youtube.com/channel/UC/editing/profile', 'm4 16 12-12a2.83 2.83 0 0 1 4 4L8 20l-5 1ZM14 6l4 4');
-      resolveProfileLinks(menu, profile, edit, channel);
+      const post = document.createElement('a');
+      post.append(staticIcon('M12 5v14M5 12h14'), 'Create post');
+      resolveProfileLinks(menu, profile, edit, post, channel);
       menu.appendChild(document.createElement('hr'));
     }
     add('Switch account', '/channel_switcher', 'M3 8h17l-4-4M21 16H4l4 4');
@@ -1116,9 +1123,7 @@
       || header?.querySelector('yt-description-preview-view-model')?.textContent,
       900
     );
-    const baseUrl = cleanText(metadata.vanityChannelUrl || metadata.ownerUrls?.[0] || metadata.channelUrl || location.origin + location.pathname.split('/').slice(0, 3).join('/'), 1000)
-      .replace(/^http:/i, 'https:')
-      .replace(/\/(?:featured|videos|shorts|streams|posts|community|playlists)\/?$/, '');
+    const baseUrl = location.origin + location.pathname.match(/^\/(?:@[^/]+|(?:channel|c|user)\/[^/]+)/i)[0];
     const subscribeButton = useNativeDom && nativeSubscribeButton();
     const subscribeLabel = cleanText(subscribeButton?.textContent, 80) || 'Subscribe';
     let tabs = [...(useNativeDom ? document.querySelectorAll('yt-tab-group-shape yt-tab-shape[tab-title]') : [])]
@@ -1133,12 +1138,16 @@
       if (!href) return [];
       try {
         const url = new URL(href, location.origin);
-        if (url.origin !== location.origin || !/^\/(?:@[^/]+|channel\/[^/]+|c\/[^/]+|user\/[^/]+)(?:\/(?:featured|videos|shorts|streams|playlists|posts|community))?\/?$/.test(url.pathname)) return [];
+        if (url.origin !== location.origin || !tab.title || !/^\/(?:@[^/]+|channel\/[^/]+|c\/[^/]+|user\/[^/]+)(?:\/(?:featured|videos|shorts|streams|playlists|posts|community|podcasts|releases|courses|store|channels|membership))?\/?$/.test(url.pathname)) return [];
         // Featured is YouTube's native Home URL; Still's Home uses the base.
         return [{ label: cleanText(tab.title, 60), href: url.href.replace(/\/featured\/?$/, ''), selected: tab.selected === true }];
       } catch { return []; }
     });
     if (dataTabs.length) tabs = dataTabs;
+    const posts = tabs.find(tab => tab.href && /\/posts\/?$/.test(new URL(tab.href).pathname));
+    const owner = data.header?.c4TabbedHeaderRenderer?.isChannelOwner
+      || (metadata.externalId && myChannelUrl() === '/channel/' + metadata.externalId);
+    const studioUrl = studioEndpoint(data.header) || (owner ? 'https://studio.youtube.com/' : '');
     return {
       title,
       handle,
@@ -1147,9 +1156,11 @@
       banner,
       description,
       baseUrl,
-      studioUrl: studioEndpoint(data.header) || (data.header?.c4TabbedHeaderRenderer?.isChannelOwner
-        || (metadata.externalId && myChannelUrl() === '/channel/' + metadata.externalId) ? 'https://studio.youtube.com/' : ''),
+      studioUrl,
+      postsUrl: posts?.href || baseUrl + '/posts',
+      channelId: metadata.externalId,
       subscribeLabel,
+      canSubscribe: Boolean(subscribeButton && !subscribeButton.disabled),
       subscribed: /subscribed|abonniert/i.test(subscribeLabel),
       tabs
     };
@@ -1777,22 +1788,23 @@
     close.focus({ preventScroll: true });
   }
 
-  function youtubeSearch(initialValue = '') {
+  function youtubeSearch(initialValue = '', channel = null) {
     const form = document.createElement('form');
     form.className = 'still-home-search';
-    form.action = 'https://www.youtube.com/results';
+    if (channel) form.classList.add('still-channel-search');
+    form.action = channel ? channel.baseUrl + '/search' : 'https://www.youtube.com/results';
     form.method = 'get';
     form.setAttribute('role', 'search');
 
     const input = document.createElement('input');
     input.type = 'search';
-    input.name = 'search_query';
-    input.placeholder = 'Search YouTube';
+    input.name = channel ? 'query' : 'search_query';
+    input.placeholder = channel ? 'Search this channel' : 'Search YouTube';
     input.value = cleanText(initialValue, 300);
     input.autocomplete = 'off';
     input.spellcheck = false;
     input.enterKeyHint = 'search';
-    input.setAttribute('aria-label', 'Search YouTube');
+    input.setAttribute('aria-label', input.placeholder);
 
     const lens = staticIcon('M10.8 4.5a6.3 6.3 0 1 0 0 12.6 6.3 6.3 0 0 0 0-12.6m4.6 10.9 4.1 4.1');
     lens.classList.add('still-home-search-icon');
@@ -1808,8 +1820,12 @@
     });
 
     form.addEventListener('submit', (event) => {
-      event.preventDefault();
       const query = input.value.trim();
+      if (channel && query) {
+        input.value = query;
+        return; // Normal GET navigation to YouTube's channel results.
+      }
+      event.preventDefault();
       if (!query) {
         input.focus({ preventScroll: true });
         return;
@@ -1825,7 +1841,7 @@
     const target = event.target;
     if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target?.isContentEditable) return;
     if (document.querySelector('.still-shelf:popover-open,#still-youtube-account-menu:not([hidden])')) return;
-    const input = document.querySelector('#still-youtube-home .still-home-search input,#still-youtube-search .still-home-search input');
+    const input = document.querySelector('.still-home-search input');
     if (!input) return;
     event.preventDefault();
     input.scrollIntoView({ block: 'center' });
@@ -1984,6 +2000,57 @@
     return `${channel.baseUrl.replace(/\/+$/, '')}${suffixes[label.toLocaleLowerCase()] || ''}`;
   }
 
+  // Only an explicit creator shortcut requests focus. Leave the entire editor,
+  // attachments, scheduling and publishing in YouTube's native page.
+  let cancelPostFocus;
+  function focusPostEditor() {
+    if (!isChannel() || !/\/posts\/?$/.test(location.pathname) || location.hash !== '#still-create-post') return;
+    history.replaceState(history.state, '', location.pathname + location.search);
+    const route = location.href;
+    const deadline = Date.now() + 8000;
+    let timer;
+    let revealed = false;
+    const cancel = () => {
+      clearTimeout(timer);
+      for (const type of ['pointerdown', 'keydown', 'pagehide', 'popstate']) window.removeEventListener(type, cancel, true);
+      cancelPostFocus = null;
+    };
+    cancelPostFocus = cancel;
+    for (const type of ['pointerdown', 'keydown', 'pagehide', 'popstate']) window.addEventListener(type, cancel, true);
+    function findEditor() {
+      if (destroyed || location.href !== route || document.activeElement !== document.body) return cancel();
+      const box = [...document.querySelectorAll('ytd-backstage-post-creation-box-renderer, ytd-post-creation-box-renderer, yt-post-creation-box-view-model')]
+        .find(node => !node.closest('[hidden], [inert], [aria-hidden="true"]'));
+      const editor = [...(box?.querySelectorAll('[contenteditable="true"], [contenteditable="plaintext-only"], textarea:not(:disabled)') || [])]
+        .find(node => node.getClientRects().length && getComputedStyle(node).visibility === 'visible');
+      if (editor) {
+        cancel();
+        editor.scrollIntoView({ block: 'center' });
+        editor.focus({ preventScroll: true });
+        return;
+      }
+      // Some layouts mount the editable field only after opening the prompt.
+      const prompt = box?.querySelector('#create-post-trigger, #placeholder');
+      if (!revealed && prompt?.getClientRects().length && !prompt.closest('a,button,input,[type="submit"]')) {
+        revealed = true;
+        prompt.scrollIntoView({ block: 'center' });
+        prompt.click();
+      }
+      if (Date.now() >= deadline) {
+        cancel();
+        const status = document.createElement('div');
+        status.className = 'still-post-status';
+        status.setAttribute('role', 'status');
+        status.textContent = 'Post editor unavailable. Check your channel or try Create at the top of YouTube.';
+        document.body.appendChild(status);
+        setTimeout(() => status.remove(), 6000);
+        return;
+      }
+      timer = setTimeout(findEditor, 160);
+    }
+    findEditor();
+  }
+
   function channelHeader(channel) {
     const hero = document.createElement('header');
     hero.className = 'still-channel-hero';
@@ -1994,6 +2061,7 @@
       banner.alt = '';
       banner.decoding = 'async';
       banner.referrerPolicy = 'no-referrer';
+      banner.onerror = () => banner.remove();
       hero.appendChild(banner);
     }
 
@@ -2010,6 +2078,11 @@
       image.alt = `${channel.title} profile picture`;
       image.decoding = 'async';
       image.referrerPolicy = 'no-referrer';
+      image.onerror = () => {
+        avatar.disabled = true;
+        avatar.textContent = channel.title.slice(0, 1).toLocaleUpperCase();
+        avatar.setAttribute('aria-label', channel.title);
+      };
       avatar.appendChild(image);
     } else {
       avatar.textContent = channel.title.slice(0, 1).toLocaleUpperCase();
@@ -2025,43 +2098,59 @@
     const description = document.createElement('button');
     description.type = 'button';
     description.className = 'still-channel-description';
-    description.textContent = channel.description;
-    description.setAttribute('aria-label', 'Expand channel description');
+    const summary = document.createElement('span');
+    summary.textContent = channel.description;
+    description.append(summary, staticIcon('M9 6l6 6-6 6'));
+    description.setAttribute('aria-label', 'Show channel details');
+    description.setAttribute('aria-expanded', 'false');
     description.addEventListener('click', () => {
+      const about = document.querySelector('ytd-browse:not([hidden]) yt-description-preview-view-model button.ytTruncatedTextAbsoluteButton:not(:disabled)');
+      if (about && nativeDataUrl === location.href) {
+        about.click();
+        return;
+      }
       const expanded = description.classList.toggle('expanded');
+      description.setAttribute('aria-expanded', String(expanded));
       description.setAttribute('aria-label', expanded ? 'Collapse channel description' : 'Expand channel description');
     });
     copy.append(title, metadata);
     if (channel.description) copy.appendChild(description);
 
-    const subscribe = document.createElement('button');
-    subscribe.type = 'button';
-    subscribe.className = 'still-channel-subscribe';
-    subscribe.classList.toggle('subscribed', channel.subscribed);
-    subscribe.textContent = channel.subscribeLabel;
-    subscribe.setAttribute('aria-label', channel.subscribed ? `${channel.title} subscription settings` : `Subscribe to ${channel.title}`);
-    subscribe.addEventListener('click', () => {
-      const native = nativeSubscribeButton();
-      if (!native) return;
-      native.click();
-      renderedSignature = '';
-      scheduleRender(500);
-    });
     if (channel.studioUrl) {
-      const studio = document.createElement('a');
-      studio.className = 'still-channel-subscribe still-channel-studio';
-      studio.href = channel.studioUrl;
-      studio.textContent = 'YouTube Studio';
       const actions = document.createElement('div');
       actions.className = 'still-channel-actions';
+      const create = document.createElement('a');
+      create.className = 'still-channel-create';
+      create.href = channel.postsUrl;
+      create.hash = 'still-create-post';
+      create.append(staticIcon('M12 5v14M5 12h14'), 'Create post');
       const edit = document.createElement('a');
-      edit.className = 'still-channel-subscribe still-channel-edit';
-      const id = new URL(channel.studioUrl).pathname.match(/^\/channel\/(UC[\w-]{22})(?:\/|$)/)?.[1] || 'UC';
-      edit.href = 'https://studio.youtube.com/channel/' + id + '/editing/profile';
+      edit.className = 'still-channel-edit';
+      const studio = document.createElement('a');
+      studio.className = 'still-channel-studio';
+      const id = /^UC[\w-]{22}$/.test(channel.channelId) ? channel.channelId
+        : new URL(channel.studioUrl).pathname.match(/^\/channel\/(UC[\w-]{22})(?:\/|$)/)?.[1];
+      edit.href = 'https://studio.youtube.com/channel/' + (id || 'UC') + '/editing/profile';
       edit.textContent = 'Customize channel';
-      actions.append(edit, studio);
+      studio.href = id ? 'https://studio.youtube.com/channel/' + id : 'https://studio.youtube.com/';
+      studio.textContent = 'YouTube Studio';
+      actions.append(create, edit, studio);
       identity.append(avatar, copy, actions);
     } else {
+      const subscribe = document.createElement('button');
+      subscribe.type = 'button';
+      subscribe.className = 'still-channel-subscribe';
+      subscribe.disabled = !channel.canSubscribe;
+      subscribe.classList.toggle('subscribed', channel.subscribed);
+      subscribe.textContent = channel.subscribeLabel;
+      subscribe.setAttribute('aria-label', channel.subscribed ? `${channel.title} subscription settings` : `Subscribe to ${channel.title}`);
+      subscribe.addEventListener('click', () => {
+        const native = nativeSubscribeButton();
+        if (!native) return;
+        native.click();
+        renderedSignature = '';
+        scheduleRender(500);
+      });
       identity.append(avatar, copy, subscribe);
     }
     hero.appendChild(identity);
@@ -2079,7 +2168,9 @@
       { label: 'Live', selected: /\/streams\/?$/i.test(location.pathname) }
     ];
     const visibleTabs = [...tabs];
-    if (channel.studioUrl && !visibleTabs.some((tab) => /\/(?:posts|community)\/?$/.test(tab.href || '') || /^(?:Posts|Community)$/i.test(tab.label))) visibleTabs.push({ label: 'Posts' });
+    if (channel.studioUrl && !tabs.some(tab => tab.href === channel.postsUrl || (!tab.href && /^Posts$/i.test(tab.label)))) {
+      visibleTabs.push({ label: 'Posts', href: channel.postsUrl });
+    }
     visibleTabs.filter((tab) => tab.href || /^(?:Home|Videos|Shorts|Live|Playlists|Posts|Community)$/i.test(tab.label)).forEach((tab) => {
       const link = document.createElement('a');
       link.href = tab.href || channelTabHref(channel, tab.label);
@@ -2182,16 +2273,10 @@
     const videos = channelVideos(channel);
     const route = location.href;
     const shorts = /\/shorts\/?$/i.test(location.pathname);
+    const headerSignature = JSON.stringify(channel);
     const signature = JSON.stringify({
       route,
-      title: channel.title,
-      handle: channel.handle,
-      stats: channel.stats,
-      avatar: channel.avatar,
-      banner: channel.banner,
-      subscribeLabel: channel.subscribeLabel,
-      studioUrl: channel.studioUrl,
-      tabs: channel.tabs,
+      headerSignature,
       videos: videos.map((video) => `${video.id}:${video.thumbnail}:${video.meta}`)
     });
     if (signature === renderedSignature && document.querySelector('#still-youtube-channel')) return;
@@ -2209,8 +2294,18 @@
     }
     const previousRoute = root.dataset.route;
     const previousScrollTop = root.scrollTop;
-    root.dataset.route = route;
-    root.replaceChildren();
+    if (previousRoute !== route) {
+      root.dataset.route = route;
+      root.replaceChildren(youtubeSearch('', channel), cornerHomeButton());
+    }
+    // A continuation should never reset a partially typed search or close a panel.
+    if (previousRoute !== route || root.headerSignature !== headerSignature) {
+      root.headerSignature = headerSignature;
+      root.querySelector('.still-channel-hero')?.remove();
+      root.querySelector('.still-channel-tabs')?.remove();
+      root.append(channelHeader(channel), channelTabs(channel));
+    }
+    root.querySelector('.still-channel-feed')?.remove();
     const feed = document.createElement('section');
     feed.className = 'still-channel-feed';
     feed.classList.toggle('still-channel-shorts-feed', shorts);
@@ -2225,7 +2320,7 @@
     } else {
       for (let index = 0; index < 12; index += 1) feed.appendChild(loadingCard({ channelView: true, shorts }));
     }
-    root.append(channelHeader(channel), channelTabs(channel), feed, cornerHomeButton());
+    root.appendChild(feed);
     updateShelves(root, mixedVideos());
     root.scrollTop = previousRoute === route ? previousScrollTop : 0;
     root.onscroll = () => requestMoreChannelVideos(root);
@@ -2235,6 +2330,7 @@
   function renderHome() {
     if (destroyed || !document.body) return;
     clearTimeout(renderTimer);
+    focusPostEditor();
     mountMyChannel();
     syncNativeModes();
     if (isHome() && feedMode === 'subscriptions' && subscriptionState === 'idle') loadSubscriptions();
@@ -2375,7 +2471,10 @@
       style = document.createElement('style');
       style.id = 'still-youtube-home-style';
       style.textContent = `
-        html.still-youtube-account-menu ytd-popup-container { position:relative;z-index:2147483500 }
+        html:is(.still-youtube-account-menu,.still-youtube-custom-channel) ytd-popup-container { position:relative;z-index:2147483500 }
+        html.still-youtube-custom-channel tp-yt-iron-overlay-backdrop[opened] { z-index:2147483400 !important }
+        html.still-youtube-custom-channel tp-yt-paper-dialog:has(ytd-about-channel-renderer) { background:#000 !important;border:1px solid #383838;box-shadow:none !important }
+        html.still-youtube-custom-channel tp-yt-paper-dialog:has(ytd-about-channel-renderer) :is(#header,#content,ytd-engagement-panel-title-header-renderer) { background:#000 !important }
         /* Watch hides the native anchor entirely. Keep the dropdown in its
            original DOM so YouTube can replace its contents for switching. */
         html.still-youtube-account-menu ytd-popup-container tp-yt-iron-dropdown:has(ytd-multi-page-menu-renderer) { position:fixed !important;inset:72px 16px auto auto !important;max-height:calc(100dvh - 84px) !important;overflow-y:auto }
@@ -2397,13 +2496,6 @@
         #still-youtube-account-menu p { margin:8px 13px;color:#bfbfbf }
         @keyframes still-account-in { from { opacity:0;transform:translateY(-8px) scale(.97) } }
         @media(prefers-reduced-motion:reduce) { #still-youtube-my-channel,#still-youtube-account-menu,#still-youtube-account-menu :is(a,button) { animation:none;transition:none;transform:none !important } }
-        .still-channel-actions { display:flex;flex-wrap:wrap;gap:8px }
-        .still-channel-actions a { display:inline-block;box-sizing:border-box;text-decoration:none;text-align:center }
-        .still-channel-actions .still-channel-edit { color:#eee;background:#000;box-shadow:inset 0 0 0 1px #555 }
-        .still-channel-actions .still-channel-edit:hover { background:#222 }
-        @media(max-width:900px) { .still-channel-actions { grid-column:2 } }
-        @media(max-width:560px) { .still-channel-actions { grid-column:1/-1 } }
-        .still-channel-studio:focus-visible,.still-channel-tabs a:focus-visible { outline:2px solid #3ea6ff;outline-offset:3px }
         html.still-youtube-custom-home,html.still-youtube-custom-home body,html.still-youtube-custom-search,html.still-youtube-custom-search body,html.still-youtube-custom-channel,html.still-youtube-custom-channel body { overflow:hidden !important;background:#000 !important }
         :is(#still-youtube-home,#still-youtube-search,#still-youtube-channel) {
           --still-ink:#f1f1f1;--still-muted:#aaa;--still-line:#292929;--still-hover:#181818;
@@ -2518,25 +2610,53 @@
         .still-search-heading { position:relative;z-index:2;display:flex;align-items:baseline;justify-content:space-between;gap:24px;box-sizing:border-box;width:min(1840px,calc(100% - 76px));min-height:52px;margin:0 auto 26px;padding-top:12px;overflow:visible }
         .still-search-heading h1 { margin:0;color:#f3f3f3;font:650 clamp(24px,2.2vw,36px)/1.2 Roboto,Arial,sans-serif;letter-spacing:-.025em }.still-search-heading span { flex:none;color:#aaa;font:500 13px/1 Roboto,Arial,sans-serif }
         .still-search-feed { display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:36px 18px;width:min(1840px,calc(100% - 76px));min-height:440px;margin:0 auto;padding:0 0 110px }
-        .still-channel-hero { position:relative;min-height:clamp(470px,54vh,620px);overflow:hidden;background:#000 }
-        .still-channel-hero::before { content:'';position:absolute;z-index:1;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.22) 0%,rgba(0,0,0,.05) 32%,rgba(0,0,0,.68) 72%,#000 100%),linear-gradient(90deg,rgba(0,0,0,.28),transparent 32%,transparent 68%,rgba(0,0,0,.28));pointer-events:none }
-        .still-channel-banner { position:absolute;inset:0 0 auto;width:100%;height:min(31vw,430px);object-fit:cover;object-position:center;transform:scale(1.015);transition:filter 210ms ease }
-        .still-channel-identity { position:absolute;z-index:2;right:max(38px,calc((100% - 1840px)/2));bottom:34px;left:max(38px,calc((100% - 1840px)/2));display:grid;grid-template-columns:132px minmax(0,1fr) auto;align-items:end;gap:24px }
-        .still-channel-hero-avatar { display:grid;place-items:center;width:132px;height:132px;padding:0;overflow:hidden;border:4px solid rgba(255,255,255,.92);border-radius:50%;color:#fff;background:#171717;font-size:42px;font-weight:700;box-shadow:0 18px 48px rgba(0,0,0,.55);cursor:zoom-in;transition:transform 180ms cubic-bezier(.2,.8,.2,1),border-color 140ms ease }
-        .still-channel-hero-avatar:hover { transform:scale(1.025);border-color:#fff }.still-channel-hero-avatar:focus-visible { outline:3px solid #3ea6ff;outline-offset:3px }.still-channel-hero-avatar:disabled { cursor:default }
+        #still-youtube-channel { --channel-width:min(1680px,calc(100% - 76px)) }
+        .still-home-search.still-channel-search { gap:10px;width:min(460px,calc(100% - 400px));height:40px;margin:16px auto;padding:0 4px 0 15px;border-color:#363636 }
+        .still-channel-search:focus-within { border-color:#aaa }
+        .still-home-search.still-channel-search input { font-size:15px }
+        .still-home-search.still-channel-search button:not([hidden]) { width:30px;height:30px }
+        .still-channel-search svg,.still-channel-create svg { width:19px;height:19px;flex:none;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round }
+        .still-channel-hero { width:var(--channel-width);margin:0 auto }
+        .still-channel-banner { display:block;width:100%;aspect-ratio:6.2;object-fit:cover;border-radius:16px }
+        .still-channel-identity { display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:22px;padding:24px 0 12px }
+        .still-channel-hero-avatar { display:grid;place-items:center;width:108px;aspect-ratio:1;padding:0;overflow:hidden;border:0;border-radius:50%;color:#fff;background:#191919;font:600 36px Roboto,Arial,sans-serif;cursor:zoom-in }
+        .still-channel-hero-avatar:disabled { cursor:default }
         .still-channel-hero-avatar img { width:100%;height:100%;object-fit:cover }
-        .still-channel-copy { min-width:0;padding-bottom:3px;text-shadow:0 2px 18px rgba(0,0,0,.8) }
-        .still-channel-copy h1 { overflow:hidden;margin:0;color:#fff;font:700 clamp(34px,4vw,58px)/1.03 Roboto,Arial,sans-serif;letter-spacing:-.035em;text-overflow:ellipsis;white-space:nowrap }
-        .still-channel-metadata { margin:10px 0 0;color:#d0d0d0;font:500 14px/20px Roboto,Arial,sans-serif }
-        .still-channel-description { display:-webkit-box;overflow:hidden;max-width:820px;margin:8px 0 0;padding:0;border:0;color:#aaa;background:transparent;font:400 14px/20px Roboto,Arial,sans-serif;text-align:left;text-shadow:0 2px 12px #000;cursor:pointer;-webkit-box-orient:vertical;-webkit-line-clamp:1 }
-        .still-channel-description:hover { color:#ddd }.still-channel-description.expanded { -webkit-line-clamp:5 }
-        .still-channel-subscribe { min-width:118px;height:44px;margin-bottom:5px;padding:0 21px;border:0;border-radius:22px;color:#0f0f0f;background:#f1f1f1;font:600 14px/44px Roboto,Arial,sans-serif;cursor:pointer;box-shadow:0 10px 28px rgba(0,0,0,.35);transition:background-color 140ms ease,transform 160ms cubic-bezier(.2,.8,.2,1) }
-        .still-channel-subscribe:hover { background:#fff;transform:translateY(-1px) }.still-channel-subscribe.subscribed { color:#f1f1f1;background:rgba(255,255,255,.15);backdrop-filter:blur(14px) }.still-channel-subscribe.subscribed:hover { background:rgba(255,255,255,.22) }
-        .still-channel-tabs { position:sticky;z-index:20;top:0;display:flex;align-items:center;gap:28px;height:66px;padding:0 max(38px,calc((100% - 1840px)/2));border-bottom:1px solid rgba(255,255,255,.075);background:#000;overflow-x:auto;scrollbar-width:none;padding-right:88px }
-        .still-channel-tabs a { position:relative;display:grid;align-items:center;height:100%;color:#8f8f8f;font:600 14px/1 Roboto,Arial,sans-serif;text-decoration:none;transition:color 140ms ease }.still-channel-tabs a:hover { color:#e8e8e8 }.still-channel-tabs a.selected { color:#fff }
+        .still-channel-copy { min-width:0;overflow-wrap:anywhere }
+        .still-channel-copy h1 { margin:0;color:#fff;font:700 clamp(28px,3vw,40px)/1.12 Roboto,Arial,sans-serif;letter-spacing:-.03em }
+        .still-channel-metadata { margin:6px 0 0;color:#ccc;font:500 14px/20px Roboto,Arial,sans-serif }
+        .still-channel-description { display:flex;align-items:center;gap:4px;max-width:min(760px,100%);margin:5px 0 0;padding:0;border:0;color:#aaa;background:transparent;font:400 14px/20px Roboto,Arial,sans-serif;text-align:start;cursor:pointer }
+        .still-channel-description span { text-overflow:ellipsis;white-space:nowrap;overflow:hidden }
+        .still-channel-description svg { width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8 }
+        .still-channel-description:hover { color:#eee }
+        .still-channel-description.expanded span { overflow-wrap:anywhere;white-space:pre-line }
+        .still-channel-description.expanded svg { transform:rotate(-90deg) }
+        .still-channel-actions { display:flex;flex-wrap:wrap;gap:8px }
+        .still-channel-subscribe,.still-channel-actions a { display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;padding:0 17px;border:0;border-radius:22px;color:#0b0b0b;background:#f1f1f1;font:600 14px/1.25 Roboto,Arial,sans-serif;text-decoration:none;cursor:pointer;transition:background-color 140ms ease }
+        .still-channel-subscribe:hover,.still-channel-actions a:hover { background:#fff }
+        .still-channel-subscribe:disabled { opacity:.55;cursor:default }
+        .still-channel-subscribe.subscribed,.still-channel-actions a:not(.still-channel-create) { color:#eee;background:#1a1a1a }
+        .still-channel-subscribe.subscribed:hover,.still-channel-actions a:not(.still-channel-create):hover { background:#2b2b2b }
+        .still-channel-hero :is(button,a):focus-visible,.still-channel-tabs a:focus-visible { outline:2px solid #eee;outline-offset:3px }
+        .still-channel-tabs { position:sticky;z-index:20;top:0;display:flex;align-items:center;gap:28px;height:56px;padding:0 max(38px,calc((100% - 1680px)/2));padding-right:max(80px,calc((100% - 1680px)/2));border-bottom:1px solid var(--still-line);background:#000;overflow-x:auto;scrollbar-width:thin;scrollbar-color:#454545 #000 }
+        .still-channel-tabs a { position:relative;display:grid;align-items:center;flex:none;height:100%;color:#aaa;font:500 16px/1 Roboto,Arial,sans-serif;text-decoration:none;transition:color 140ms ease }
+        .still-channel-tabs a:hover,.still-channel-tabs a.selected { color:#fff }
+        .still-channel-tabs a:focus-visible { outline-offset:-2px }
         .still-channel-tabs a.selected::after { content:'';position:absolute;right:0;bottom:0;left:0;height:3px;border-radius:3px 3px 0 0;background:#f1f1f1 }
-        .still-channel-feed { display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:36px 18px;width:min(1840px,calc(100% - 76px));min-height:440px;margin:0 auto;padding:38px 0 110px }
-        .still-channel-shorts-feed { grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:34px 16px;width:min(1760px,calc(100% - 76px)) }
+        .still-channel-feed { display:grid;grid-template-columns:repeat(auto-fill,minmax(min(280px,100%),1fr));gap:32px 18px;width:var(--channel-width);min-height:440px;margin:0 auto;padding:24px 0 110px }
+        .still-channel-shorts-feed { grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:32px 16px }
+        .still-post-status { position:fixed;z-index:2147483200;bottom:24px;left:50%;transform:translateX(-50%);width:max-content;max-width:80vw;pointer-events:none;border:1px solid #444;border-radius:12px;padding:14px 18px;background:#000;color:#eee;font:500 15px/1.4 Roboto,Arial,sans-serif }
+        /* Preserve the native editor and media controls on Posts, channel search
+           and collections. Only compact the header when actions fit beside it. */
+        @media(min-width:1100px) {
+          html[data-still-youtube-surface="native"] ytd-browse[page-subtype="channels"] .ytPageHeaderViewModelHeadlineInfo { display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:20px;align-items:center }
+          html[data-still-youtube-surface="native"] ytd-browse[page-subtype="channels"] .ytPageHeaderViewModelHeadlineInfo > * { grid-column:1 }
+          html[data-still-youtube-surface="native"] ytd-browse[page-subtype="channels"] .ytPageHeaderViewModelHeadlineInfo > yt-flexible-actions-view-model { grid-column:2;grid-row:1/5;max-width:38vw }
+          html[data-still-youtube-surface="native"] ytd-browse[page-subtype="channels"] .ytSpecAvatarShapeAvatarSizeGiant { width:112px;height:112px }
+        }
+        ytd-browse[page-subtype="channels"] ytd-backstage-items { margin-inline:auto !important;max-width:min(780px,100%) !important }
+        ytd-browse[page-subtype="channels"] :is(ytd-backstage-post-creation-box-renderer,ytd-post-creation-box-renderer,yt-post-creation-box-view-model) { background:#000 !important;color:#eee !important;border-color:#393939 !important;scroll-margin-block:120px }
+        ytd-browse[page-subtype="channels"] :is(ytd-backstage-post-creation-box-renderer,ytd-post-creation-box-renderer,yt-post-creation-box-view-model):focus-within { border-color:#999 !important }
         .still-channel-shorts-feed .still-video-picture { aspect-ratio:9/16;border-radius:12px }.still-channel-shorts-feed .still-video-info h2 { -webkit-line-clamp:2 }
         .still-channel-corner-home { position:absolute;z-index:25;top:16px;left:68px;display:grid;place-items:center;width:48px;height:40px;border-radius:9px;background:#000 }
         .still-channel-corner-home svg { width:32px;height:24px }
@@ -2564,12 +2684,32 @@
         }
         @media(max-width:365px) { .still-home-hero .still-feed-mode button { flex:1 0 30%;font-size:13px } }
         @media(max-height:320px) { .still-shelf { overflow-y:auto }.still-shelf-scroll { flex:none } }
-        @media(max-width:900px) { .still-channel-hero { min-height:520px }.still-channel-identity { right:24px;bottom:28px;left:24px;grid-template-columns:96px minmax(0,1fr);gap:18px }.still-channel-hero-avatar { width:96px;height:96px }.still-channel-copy h1 { font-size:34px }.still-channel-description { -webkit-line-clamp:2 }.still-channel-subscribe { grid-column:2;justify-self:start;margin:3px 0 0 }.still-channel-tabs { gap:23px;padding:0 88px 0 24px;overflow-x:auto;scrollbar-width:none }.still-channel-feed { width:calc(100% - 36px) }.still-channel-shorts-feed { grid-template-columns:repeat(auto-fill,minmax(170px,1fr)) } }
-        @media(max-width:560px) { .still-channel-hero { min-height:550px }.still-channel-identity { grid-template-columns:76px minmax(0,1fr) }.still-channel-hero-avatar { width:76px;height:76px;border-width:3px }.still-channel-copy h1 { font-size:29px }.still-channel-metadata { margin-top:6px }.still-channel-description { grid-column:1/-1 }.still-channel-subscribe { grid-column:1/-1 }.still-channel-feed { grid-template-columns:1fr }.still-channel-shorts-feed { grid-template-columns:repeat(2,minmax(0,1fr));gap:26px 10px }.still-channel-avatar-viewer { padding:22px } }
-        .still-channel-hero:not(:has(.still-channel-banner)) { min-height:0;padding:clamp(88px,13vh,152px) 0 24px }
-        .still-channel-hero:not(:has(.still-channel-banner)) .still-channel-identity { position:relative;inset:auto;width:min(1840px,calc(100% - 76px));margin:auto }
-        .still-channel-hero:not(:has(.still-channel-banner))::before { display:none }
-        @media(max-width:900px) { .still-channel-hero:not(:has(.still-channel-banner)) .still-channel-identity { width:calc(100% - 40px) } }
+        @media(max-width:1060px) {
+          .still-channel-actions { grid-column:2 }
+          .still-channel-identity:has(.still-channel-actions) { grid-template-columns:auto minmax(0,1fr);row-gap:14px }
+        }
+        @media(max-width:900px) {
+          #still-youtube-channel { --channel-width:calc(100% - 40px) }
+          .still-channel-identity { gap:16px;padding-top:18px }
+          .still-channel-hero-avatar { width:84px }
+          .still-channel-tabs { gap:22px;padding-inline:20px 76px }
+          .still-channel-shorts-feed { grid-template-columns:repeat(auto-fill,minmax(160px,1fr)) }
+        }
+        @media(max-width:700px) {
+          .still-home-search.still-channel-search { width:calc(100% - 256px) }
+          .still-channel-identity { grid-template-columns:auto minmax(0,1fr) }
+          .still-channel-hero-avatar { width:72px }
+          .still-channel-subscribe,.still-channel-actions { grid-column:1/-1;justify-self:start }
+          .still-channel-subscribe,.still-channel-actions a { padding-inline:13px }
+          .still-channel-banner { border-radius:10px }
+          .still-channel-tabs a { font-size:15px }
+          .still-channel-avatar-viewer { padding:22px }
+        }
+        @media(max-width:470px) {
+          .still-home-search.still-channel-search { width:var(--channel-width);margin:72px auto 16px }
+          .still-channel-shorts-feed { grid-template-columns:repeat(2,minmax(0,1fr));gap:26px 10px }
+          .still-channel-actions a { font-size:13px;padding-inline:12px }
+        }
         @media(prefers-reduced-motion:reduce) { #still-youtube-home *,#still-youtube-search *,#still-youtube-channel * { animation:none !important;transition:none !important } }
       `;
       (document.head || document.documentElement).appendChild(style);
@@ -2625,6 +2765,8 @@
     update,
     destroy() {
       destroyed = true;
+      cancelPostFocus?.();
+      document.querySelector('.still-post-status')?.remove();
       destroyAvatars();
       clearTimeout(renderTimer);
       observer?.disconnect();

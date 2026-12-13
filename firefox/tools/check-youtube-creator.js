@@ -32,11 +32,57 @@ const server = http.createServer((req, res) => {
   }
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.setHeader('Content-Security-Policy', "require-trusted-types-for 'script'");
-  const data = { metadata: { channelMetadataRenderer: { title: own ? 'My channel' : 'Other channel', channelUrl: `http://127.0.0.1:${server.address().port}/channel/${own ? first : second}` } }, header: own ? { pageHeaderRenderer: { actions: [{ url: `https://studio.youtube.com/channel/${first}` }] } } : {}, contents: { twoColumnBrowseResultsRenderer: { tabs: [ { tabRenderer: { title: 'Videos', selected: true, endpoint: { commandMetadata: { webCommandMetadata: { url: `/channel/${own ? first : second}/videos` } } } } }, { tabRenderer: { title: 'Beiträge', endpoint: { commandMetadata: { webCommandMetadata: { url: `/channel/${own ? first : second}/posts` } } } } } ] } } };
+  const id = own ? first : second;
+  const tab = (title, path, selected = false) => ({ tabRenderer: {
+    title, selected, endpoint: { commandMetadata: { webCommandMetadata: { url: `/channel/${id}/${path}` } } }
+  } });
+  const data = {
+    metadata: { channelMetadataRenderer: { title: own ? 'My channel' : 'Other channel', externalId: id } },
+    header: own ? { pageHeaderRenderer: { actions: [{ url: `https://studio.youtube.com/channel/${first}/editing/profile` }] } } : {},
+    contents: { twoColumnBrowseResultsRenderer: { tabs: [
+      tab('Videos', 'videos', true), tab('Podcasts', 'podcasts'), tab('Beiträge', 'posts?view=published')
+    ] } }
+  };
   data.topbar = { desktopTopbarRenderer: { topbarButtons: [
     { topbarMenuButtonRenderer: { avatar: { thumbnails: [{ url: '/photo-a', width: 96 }] } } }
   ] } };
-  res.end(`<!doctype html><html><head><style>${css}</style><script>window.ytInitialData=${JSON.stringify(data)};</script><script>${early}</script><script>${source}</script></head><body><ytd-app><ytd-masthead><button id="avatar-btn"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></button></ytd-masthead><ytd-page-manager><form id="composer"><label>Post<textarea></textarea></label><button>Post</button></form></ytd-page-manager><ytd-popup-container></ytd-popup-container></ytd-app><script>
+  res.end(`<!doctype html><html><head><style>${css}</style><script>window.ytInitialData=${JSON.stringify(data)};</script><script>${early}</script><script>${source}</script></head><body><ytd-app><ytd-masthead><button id="avatar-btn"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></button></ytd-masthead><ytd-page-manager><ytd-browse page-subtype="channels"></ytd-browse></ytd-page-manager><ytd-popup-container></ytd-popup-container></ytd-app><script>
+  window.published = false;
+  if (location.pathname.endsWith('/posts')) setTimeout(() => {
+    const box = document.createElement('ytd-backstage-post-creation-box-renderer');
+    const editor = document.createElement('div');
+    editor.id = 'contenteditable-root';
+    editor.contentEditable = 'true';
+    editor.setAttribute('role', 'textbox');
+    const publish = document.createElement('button');
+    publish.textContent = 'Post';
+    publish.onclick = () => { window.published = true; };
+    if (${own} && location.search) {
+      const prompt = document.createElement('div');
+      prompt.id = 'placeholder';
+      prompt.textContent = 'Write a post';
+      prompt.onclick = () => prompt.replaceWith(editor);
+      box.append(prompt);
+    } else {
+      box.append(editor);
+    }
+    box.append(publish);
+    document.querySelector('ytd-browse').append(box);
+  }, 300);
+  if (!${own}) {
+    const header = document.createElement('yt-page-header-renderer');
+    const subscribe = document.createElement('button');
+    subscribe.textContent = 'Subscribe';
+    subscribe.onclick = () => {
+      const dialog = document.createElement('div');
+      dialog.id = 'signin-dialog';
+      dialog.style.cssText = 'position:fixed;inset:30%;background:black;color:white';
+      dialog.textContent = 'Sign in';
+      document.querySelector('ytd-popup-container').append(dialog);
+    };
+    header.append(subscribe);
+    document.querySelector('ytd-browse').append(header);
+  }
   window.activeChannel=${JSON.stringify(first)};
   window.ytcfg = { get: key => key === 'CHANNEL_ID' ? window.activeChannel : undefined };
   const dropdown = document.createElement('tp-yt-iron-dropdown');
@@ -88,6 +134,7 @@ async function main() {
       assert.equal(urls[0], base + '/channel/' + (name === 'Account A' ? first : second));
       assert.ok(urls.includes('https://studio.youtube.com/'));
       assert.ok(urls.some(url => url.startsWith('https://studio.youtube.com/channel/') && url.endsWith('/editing/profile')));
+      assert.ok(urls.includes(urls[0] + '/posts#still-create-post'));
       assert.ok(urls.includes(base + '/channel_switcher'));
       await click('#still-youtube-account-menu button');
       await wait(400);
@@ -120,9 +167,24 @@ async function main() {
     const size = await m.run('const r=document.querySelector("#still-youtube-my-channel").getBoundingClientRect();return [r.width,r.height]');
     assert.deepEqual(size, [40,40]);
 
+    assert.equal(await m.run('return document.querySelector(".still-channel-tabs a[href*=podcasts]")?.pathname'), `/channel/${first}/podcasts`);
+    await click('.still-channel-create');
+    await wait(800);
+    assert.equal(await m.run('return location.pathname + location.search + location.hash'), `/channel/${first}/posts?view=published`);
+    assert.equal(await m.run('return document.documentElement.dataset.stillYoutubeSurface'), 'native');
+    assert.equal(await m.run('return document.activeElement.id'), 'contenteditable-root');
+    const editor = await m.send('WebDriver:FindElement', { using: 'css selector', value: '#contenteditable-root' });
+    await m.send('WebDriver:ElementSendKeys', { id: Object.values(editor.value)[0], text: 'Unpublished / draft' });
+    assert.equal(await m.run('return document.activeElement.innerText'), 'Unpublished / draft');
+    assert.equal(await m.run('return window.published'), false);
+
     await navigate(`/channel/${second}/videos`);
+    assert.equal(await m.run('return !!document.querySelector(".still-channel-create")'), false);
     assert.equal(await m.run('return !!document.querySelector(".still-channel-studio")'), false);
     assert.equal(await m.run('return !!document.querySelector(".still-channel-subscribe")'), true);
+    await click('.still-channel-subscribe');
+    assert.equal(await m.run('return document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.id'), 'signin-dialog');
+    await m.run('document.querySelector("#signin-dialog").remove()');
     await openAccount('Account A');
     await m.run(`document.body.click();
       history.pushState({}, '', '/watch?v=secondvideo');
@@ -138,12 +200,22 @@ async function main() {
     await openAccount('Account B');
     await click('ytd-multi-page-menu-renderer a'); await wait(500);
     assert.equal(await m.run('return location.pathname'), `/channel/${second}`);
-    await navigate(`/channel/${first}/posts`);
+    await click('.still-channel-tabs a[href*="/posts"]');
+    await wait(650);
     assert.equal(await m.run('return document.documentElement.dataset.stillYoutubeSurface'), 'native');
     assert.equal(await m.run('return !!document.querySelector("#still-youtube-channel")'), false);
-    assert.equal(await m.run('return getComputedStyle(document.querySelector("#composer")).visibility'), 'visible');
-    await m.run('document.querySelector("textarea").value="Unpublished draft"');
-    assert.equal(await m.run('return document.querySelector("textarea").value'), 'Unpublished draft');
+    assert.equal(await m.run('return getComputedStyle(document.querySelector("#contenteditable-root")).visibility'), 'visible');
+    assert.equal(await m.run('return document.activeElement.id'), '');
+    await m.run(`history.pushState({}, '', '/channel/${first}/videos');
+      const response = { metadata: { channelMetadataRenderer: { title: 'Active channel', externalId: '${first}' } } };
+      document.dispatchEvent(new CustomEvent('yt-navigate-finish', { detail: { response: { response } } }));`);
+    await wait(200);
+    assert.equal(await m.run('return document.querySelector(".still-channel-copy h1")?.textContent'), 'Active channel');
+    await click('.still-channel-search input');
+    const search = await m.send('WebDriver:FindElement', { using: 'css selector', value: '.still-channel-search input' });
+    await m.send('WebDriver:ElementSendKeys', { id: Object.values(search.value)[0], text: 'my music\uE007' });
+    await wait(350);
+    assert.equal(await m.run('return location.pathname + location.search'), `/channel/${first}/search?query=my+music`);
     await navigate(`/channel/${first}/community`);
     assert.equal(await m.run('return !!document.querySelector("#still-youtube-channel")'), false);
     await navigate('/');
@@ -217,6 +289,11 @@ async function main() {
     await click('#still-youtube-account-menu a');
     await wait(300);
     assert.equal(await m.run('return location.pathname'), '/channel/' + first);
+    await click('#still-youtube-my-channel');
+    await click('#still-youtube-account-menu a[href*="#still-create-post"]');
+    await wait(750);
+    assert.equal(await m.run('return document.activeElement.id'), 'contenteditable-root');
+    assert.equal(await m.run('return window.published'), false);
     console.log('PASS: account image loading, broken image recovery, photo switch, single search icon and submit, direct account links, sign-in, keyboard dismissal, panel refresh and filtering, subscriptions, Normal search');
     if (process.argv.includes('--live')) {
       await m.send('WebDriver:Navigate', { url: 'https://www.youtube.com/@YouTube/videos' });
@@ -251,7 +328,7 @@ async function main() {
       assert.ok(await photoWidth() >= 40);
       console.log('PASS: public YouTube photo displayed in the local account control');
     }
-    console.log('PASS: account menu on watch and channel, reopen, switcher, SPA navigation with cached menu, owner Studio, visitor subscribe, localized Posts link, native Posts/Community composer, keyboard reveal, target size, account loading error');
+    console.log('PASS: account menu on watch and channel, reopen, switcher, SPA navigation with cached menu, owner Studio, visitor subscribe, localized Posts link, Create post focus and typed draft, native Posts/Community, channel search, keyboard reveal, target size, account loading error');
   } finally {
     if (m) { try { await m.send('Marionette:Quit', { flags: ['eForceQuit'] }); } catch {} m.close(); }
     if (child && child.exitCode === null) child.kill();

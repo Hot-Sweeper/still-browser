@@ -174,10 +174,16 @@ and switching. YouTube handles sign-in and account changes. Still reads the acti
 and keeps the native menu available for other account actions. With no
 channel ID, the profile link opens YouTube's You page.
 
-Owners see Customize channel and Studio in their channel header. Other
-channels retain YouTube's subscription controls. Channel tabs preserve
-YouTube's labels and destinations. Posts, Community and Playlists stay
-native so the editors remain usable.
+Channel pages use a wide banner above a compact identity row. The rounded
+search field searches within that channel. Clicking the description opens
+YouTube's About panel with the creator's links. Native dialogs sit above
+the video grid. Channel tabs keep YouTube's labels and destinations.
+
+Owners can create a post, customize their channel or open Studio. Create
+post also appears in the account menu when Still knows the active channel.
+It opens the native Posts tab and focuses the editor once. Browsing Posts
+normally leaves focus alone. YouTube handles drafts, media and publishing.
+Community, playlists, podcasts and channel search results also stay native.
 
 ## Side chat
 - A panel on the right of the page (`#still-chat`, last in Firefox's
