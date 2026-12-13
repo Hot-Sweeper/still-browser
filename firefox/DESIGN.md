@@ -150,8 +150,11 @@ and stays until the run is over, never closing and reopening between steps.
 
 Home, search, channels, the account menu and both side panels use an OLED
 black canvas. Text is Roboto or Arial, #f1f1f1 for primary information and
-#aaa for secondary text. Panels have a single #292929 edge. The search
-field and feed buttons sit above the grid. A keyboard shortcut (/) brings
+#aaa for secondary text. Panels have a single #292929 edge. A red glow
+behind the YouTube logo fades to black before the first row of videos.
+The round search field has one magnifier on the left. A submit arrow
+appears on the right when the query contains text. Enter also submits.
+The current feed has a light fill and dark text. The / shortcut brings
 search into view even after scrolling. Normal uses YouTube's native search
 and channel views, with a feed selector at the left edge.
 
@@ -163,9 +166,10 @@ outside click and the close button dismiss it. The panel enters over
 250 ms on the drawer curve. Reduced motion skips the movement. Channels
 reuse feed images, with initials while loading or if an image fails.
 
-The account picture sits beside Channels. It opens shortcuts for channel
-management, Studio, Google Account and switching. YouTube handles sign-in
-and account changes. Still reads the active channel when the menu opens
+The account picture sits beside Channels. Still waits for the image to decode
+before replacing the generic icon and ignores one-pixel placeholders.
+The button opens shortcuts for channel management, Studio, Google Account
+and switching. YouTube handles sign-in and account changes. Still reads the active channel when the menu opens
 and keeps the native menu available for other account actions. With no
 channel ID, the profile link opens YouTube's You page.
 

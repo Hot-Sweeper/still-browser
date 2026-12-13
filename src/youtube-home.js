@@ -1,5 +1,5 @@
 (() => {
-  const VERSION = 30;
+  const VERSION = 31;
   const existing = window.__stillYouTubeHome;
   if (existing?.version === VERSION) {
     existing.update(window.__stillLearningFilterConfig || {});
@@ -803,7 +803,9 @@
     button?.setAttribute('aria-expanded', 'false');
     if (destroyed || !button) {
       accountObserver.disconnect();
+      accountMasthead?.removeEventListener('load', onAccountImageLoad, true);
       accountMasthead = null;
+      accountPhotoJob = null;
     }
   }
 
@@ -868,6 +870,20 @@
     return '/feed/you';
   }
 
+  // The account button and its menu can request the same missing profile.
+  // Only share an in-flight lookup for the current button, never save it.
+  let viewerRequest;
+  function viewerData(avatar) {
+    if (viewerRequest && viewerRequest.avatar === avatar) return viewerRequest.promise;
+    const promise = fetch('/feed/you', {
+      credentials: 'same-origin', mode: 'same-origin',
+      signal: AbortSignal.any([avatarAbort.signal, AbortSignal.timeout(6000)])
+    }).then(async response => response.ok ? assignedJson(await response.text()) : null)
+      .finally(() => { if (viewerRequest?.promise === promise) viewerRequest = null; });
+    viewerRequest = { avatar, promise };
+    return promise;
+  }
+
   function resolveProfileLinks(menu, profile, edit, channel) {
     const apply = id => {
       if (!/^UC[\w-]{22}$/.test(id)) return;
@@ -880,16 +896,13 @@
     // identity section on You, never browse IDs in history or recommendations.
     const avatar = nativeAccountButton();
     if (!avatar) return;
-    fetch('/feed/you', { credentials: 'same-origin', signal: AbortSignal.timeout(6000) })
-      .then(response => response.ok ? response.text() : '')
-      .then(html => {
-        if (!menu.isConnected || nativeAccountButton() !== avatar) return;
-        const data = assignedJson(html);
-        const header = data?.header || data?.contents?.twoColumnBrowseResultsRenderer?.secondaryContents
-          ?.browseSecondaryContentsRenderer?.contents?.find(item => item.profileColumnRenderer);
-        const endpoint = findEndpoint(header, item => /^UC[\w-]{22}$/.test(item.browseEndpoint?.browseId));
-        apply(endpoint?.browseEndpoint.browseId);
-      }).catch(() => {}); // The profile and Studio links already work without the ID.
+    viewerData(avatar).then(data => {
+      if (!menu.isConnected || nativeAccountButton() !== avatar) return;
+      const header = data?.header || data?.contents?.twoColumnBrowseResultsRenderer?.secondaryContents
+        ?.browseSecondaryContentsRenderer?.contents?.find(item => item.profileColumnRenderer);
+      const endpoint = findEndpoint(header, item => /^UC[\w-]{22}$/.test(item.browseEndpoint?.browseId));
+      apply(endpoint?.browseEndpoint.browseId);
+    }).catch(() => {}); // The profile and Studio links already work without the ID.
   }
 
   function openAccountMenu(button, nativeFailed = false) {
@@ -949,6 +962,97 @@
     menu.querySelector('a').focus({ preventScroll: true });
   }
 
+  // The hidden masthead can leave a transparent pixel in #avatar-btn. Its
+  // account renderer and YouTube's initial topbar often have the photo first.
+  function accountPhotos(avatar, topbar) {
+    const source = avatar?.querySelector('img');
+    const renderer = avatar?.closest('ytd-topbar-menu-button-renderer')?.data;
+    const buttons = topbar?.desktopTopbarRenderer?.topbarButtons || [];
+    const initial = buttons.find(item => item.topbarMenuButtonRenderer?.avatar)?.topbarMenuButtonRenderer;
+    const photos = new Set();
+    function add(value) {
+      if (!value) return;
+      let url;
+      try { url = new URL(value, location.origin); } catch { return; }
+      if (url.origin !== location.origin && !(url.protocol === 'https:' &&
+          /^(?:yt3\.(?:ggpht|googleusercontent)|lh\d+\.googleusercontent)\.com$/i.test(url.hostname))) return;
+      if (url.protocol === 'https:' && url.origin !== location.origin && !url.search) {
+        photos.add(url.href.replace(/=s\d+(?=-|$)/, '=s96'));
+      }
+      photos.add(url.href);
+    }
+    function addRenderer(data) {
+      const images = data?.avatar?.thumbnails || data?.avatar?.avatarViewModel?.image?.sources;
+      if (Array.isArray(images)) [...images].sort((a, b) => b.width - a.width).forEach(item => add(item.url));
+    }
+    if (source?.srcset) add(source.currentSrc);
+    add(source?.getAttribute('src'));
+    add(source?.getAttribute('data-thumb'));
+    add(source?.getAttribute('data-src'));
+    addRenderer(renderer);
+    // Initial data can describe a previous account after a switch.
+    if (!photos.size) addRenderer(initial);
+    return [...photos];
+  }
+
+  let accountPhotoJob;
+  function syncAccountPhoto(button) {
+    const avatar = nativeAccountButton();
+    const signedOut = window.ytcfg?.get?.('LOGGED_IN') === false || (!avatar &&
+      document.querySelector('ytd-masthead a[href*="accounts.google.com"], ytd-masthead a[href^="/signin"]'));
+    const channel = !signedOut && (avatar || window.ytcfg?.get?.('LOGGED_IN')) ? myChannelUrl() : '';
+    const photos = signedOut ? [] : accountPhotos(avatar, window.ytInitialData?.topbar);
+    const key = JSON.stringify([channel, photos]);
+    if (accountPhotoJob?.button === button && accountPhotoJob.key === key) return;
+    const job = { button, key };
+    accountPhotoJob = job;
+    const active = () => !destroyed && accountPhotoJob === job && button.isConnected;
+    const previous = button.querySelector('img');
+    if (!photos.includes(previous?.src)) previous?.remove();
+    if (previous?.isConnected && photos[0] === previous.src) return;
+
+    async function tryPhoto(url) {
+      const image = new Image();
+      image.alt = '';
+      image.referrerPolicy = 'no-referrer';
+      image.src = url;
+      try { await image.decode(); } catch { return false; }
+      if (!active() || image.naturalWidth < 8 || image.naturalHeight < 8) return false;
+      previous?.remove();
+      button.appendChild(image);
+      return true;
+    }
+    async function load() {
+      for (const url of photos) {
+        if (!active() || await tryPhoto(url)) return;
+      }
+      if (!active() || !channel) return;
+      // Use the viewer's own channel, never the channel currently on screen.
+      if (channel !== '/feed/you') {
+        const url = await fetchChannelAvatar(channel);
+        if (active() && url && !photos.includes(url)) await tryPhoto(url);
+      } else {
+        const data = await viewerData(avatar);
+        if (!active() || !data) return;
+        const profile = findEndpoint(data?.contents, item => item.profileColumnUserInfoRenderer)?.profileColumnUserInfoRenderer;
+        const alternatives = [
+          ...accountPhotos(null, data.topbar),
+          largestImage(profile?.thumbnail?.thumbnails),
+          largestImage(data.header?.pageHeaderRenderer?.content?.pageHeaderViewModel
+            ?.image?.decoratedAvatarViewModel?.avatar?.avatarViewModel?.image?.sources)
+        ];
+        for (const url of new Set(alternatives)) {
+          if (!active() || (url && !photos.includes(url) && await tryPhoto(url))) return;
+        }
+      }
+    }
+    load().catch(() => {}); // Keep the account icon usable if YouTube is unavailable.
+  }
+
+  function onAccountImageLoad(event) {
+    if (event.target.closest?.('#avatar-btn')) mountMyChannel();
+  }
+
   function mountMyChannel() {
     const show = (feedMode !== 'normal' && isCustomRoute(location.href)) || location.pathname === '/watch' || isHome();
     let button = document.querySelector('#still-youtube-my-channel');
@@ -972,26 +1076,12 @@
     const masthead = document.querySelector('ytd-masthead, #masthead-container') || document.body;
     if (masthead !== accountMasthead) {
       accountObserver.disconnect();
+      accountMasthead?.removeEventListener('load', onAccountImageLoad, true);
       accountMasthead = masthead;
-      accountObserver.observe(masthead, { childList: true, subtree: true, attributeFilter: ['src', 'data-thumb'] });
+      accountMasthead.addEventListener('load', onAccountImageLoad, true);
+      accountObserver.observe(masthead, { childList: true, subtree: true, attributeFilter: ['src', 'srcset', 'data-thumb', 'data-src'] });
     }
-    const avatar = nativeAccountButton();
-    const source = avatar?.querySelector('img');
-    const topbar = window.ytInitialData?.topbar?.desktopTopbarRenderer?.topbarButtons;
-    const url = source?.getAttribute('data-thumb') || safeAvatar(source?.getAttribute('src'))
-      || largestImage(avatar?.closest('ytd-topbar-menu-button-renderer')?.data?.avatar?.thumbnails)
-      || (avatar && largestImage(topbar?.find(item => item.topbarMenuButtonRenderer?.avatar)?.topbarMenuButtonRenderer.avatar.thumbnails))
-      || source?.getAttribute('src');
-    const previous = button.querySelector('img');
-    if (url && previous?.getAttribute('src') !== url) {
-      const image = document.createElement('img');
-      image.alt = '';
-      image.referrerPolicy = 'no-referrer';
-      image.onerror = () => { image.hidden = true; };
-      image.src = url;
-      previous?.remove();
-      button.appendChild(image);
-    } else if (!url) previous?.remove();
+    syncAccountPhoto(button);
   }
 
   function channelPageData() {
@@ -1704,10 +1794,18 @@
     input.enterKeyHint = 'search';
     input.setAttribute('aria-label', 'Search YouTube');
 
+    const lens = staticIcon('M10.8 4.5a6.3 6.3 0 1 0 0 12.6 6.3 6.3 0 0 0 0-12.6m4.6 10.9 4.1 4.1');
+    lens.classList.add('still-home-search-icon');
     const submit = document.createElement('button');
     submit.type = 'submit';
     submit.setAttribute('aria-label', 'Search');
-    submit.appendChild(staticIcon('M10.8 4.5a6.3 6.3 0 1 0 0 12.6 6.3 6.3 0 0 0 0-12.6m4.6 10.9 4.1 4.1'));
+    submit.appendChild(staticIcon('M5 12h14m-6-6 6 6-6 6'));
+    const syncSubmit = () => { submit.hidden = !input.value.trim(); };
+    input.addEventListener('input', syncSubmit);
+    syncSubmit();
+    form.addEventListener('click', event => {
+      if (event.target === form || lens.contains(event.target)) input.focus();
+    });
 
     form.addEventListener('submit', (event) => {
       event.preventDefault();
@@ -1718,7 +1816,7 @@
       }
       customNavigate(`/results?search_query=${encodeURIComponent(query)}`);
     });
-    form.append(input, submit);
+    form.append(lens, input, submit);
     return form;
   }
 
@@ -2283,7 +2381,7 @@
         html.still-youtube-account-menu ytd-popup-container tp-yt-iron-dropdown:has(ytd-multi-page-menu-renderer) { position:fixed !important;inset:72px 16px auto auto !important;max-height:calc(100dvh - 84px) !important;overflow-y:auto }
         #still-youtube-my-channel { position:fixed;z-index:2147483150;top:16px;right:20px;display:grid;place-items:center;box-sizing:border-box;width:40px;height:40px;padding:0;border:0;border-radius:50%;background:#000;color:#ededed;box-shadow:0 0 0 1px #fff4;cursor:pointer;transition:opacity 160ms cubic-bezier(0,0,.58,1),transform 140ms cubic-bezier(.2,.8,.2,1) }
         #still-youtube-my-channel img { position:absolute;inset:0;width:100%;height:100%;border-radius:50%;object-fit:cover }
-        #still-youtube-my-channel:has(img:not([hidden])) svg { visibility:hidden }
+        #still-youtube-my-channel:has(img) svg { visibility:hidden }
         #still-youtube-my-channel:hover { box-shadow:0 0 0 2px #ffffffa6 }
         #still-youtube-my-channel:focus-visible { outline:2px solid #ededed;outline-offset:4px }
         #still-youtube-my-channel:active { transform:scale(.94) }
@@ -2314,20 +2412,31 @@
           background:#000;color:var(--still-ink);color-scheme:dark;font:400 15px/1.4 Roboto,Arial,sans-serif;
           scrollbar-color:#555 #000;scrollbar-width:thin;
         }
-        .still-home-hero,.still-search-hero { display:grid;place-items:center;position:relative;background:#000;padding:clamp(64px,9vh,118px) 0 clamp(32px,5vh,68px) }
-        .still-home-hero-content,.still-search-hero-content { display:flex;flex-direction:column;align-items:center;width:min(720px,calc(100% - 48px));min-width:0 }
-        .still-home-logo { display:block;width:clamp(190px,22vw,350px);max-width:80%;text-decoration:none }
-        .still-home-logo img { display:block;width:100%;height:auto }
-        .still-home-search { display:flex;align-items:center;box-sizing:border-box;overflow:hidden;width:100%;height:52px;margin-top:26px;padding-left:17px;border:1px solid #646464;border-radius:14px;background:#000;transition:border-color 150ms var(--still-ease-out) }
-        .still-home-search:hover { border-color:#737373 }
+        .still-home-hero,.still-search-hero {
+          display:grid;place-items:center;position:relative;isolation:isolate;
+          padding:clamp(78px,11vh,148px) 0 clamp(36px,6vh,78px);
+          background:radial-gradient(ellipse 72% 68% at 50% -4%,rgba(255,0,51,.24),transparent 68%),linear-gradient(180deg,#101010 0%,#070707 43%,#000 100%);
+        }
+        .still-home-hero::before,.still-search-hero::before { content:'';position:absolute;inset:0;z-index:-1;background:radial-gradient(ellipse at 50% 32%,rgba(255,0,51,.085),transparent 62%);pointer-events:none }
+        .still-home-hero-content,.still-search-hero-content { display:flex;flex-direction:column;align-items:center;width:min(782px,calc(100% - 48px));min-width:0 }
+        .still-home-logo { display:block;width:clamp(390px,38vw,720px);max-width:92%;text-decoration:none;filter:drop-shadow(0 30px 72px rgba(255,0,51,.14)) }
+        .still-home-logo img { display:block;width:100%;height:auto;aspect-ratio:4.5 }
+        .still-search-hero { padding:72px 0 32px }
+        .still-search-hero .still-home-logo { width:clamp(220px,25vw,410px) }
+        .still-home-search { display:flex;align-items:center;box-sizing:border-box;cursor:text;width:100%;height:62px;margin-top:34px;padding:0 9px 0 20px;gap:14px;border:1px solid #ffffff30;border-radius:32px;background:rgba(13,10,11,.88);transition:border-color 150ms var(--still-ease-out) }
+        .still-home-search:hover { border-color:#ffffff58 }
         .still-home-search:focus-within { border-color:#aaa }
-        .still-home-search input { flex:1;min-width:0;height:100%;padding:0 12px 0 0;border:0;outline:0;color:var(--still-ink);background:transparent;font:400 17px/1.3 Roboto,Arial,sans-serif;caret-color:#fff }
-        .still-home-search input::placeholder { color:var(--still-muted);opacity:1 }
-        .still-home-search button { display:grid;place-items:center;align-self:stretch;width:57px;margin:0;padding:0;border:0;border-left:1px solid var(--still-line);color:var(--still-ink);background:#000;cursor:pointer;transition:background-color 130ms var(--still-ease-out) }
-        .still-home-search button:hover { background:var(--still-hover) }
-        .still-home-search button:focus-visible { outline:2px solid #eee;outline-offset:-4px }
-        .still-home-search button svg { width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round }
-        .still-feed-mode { display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px;margin-top:16px;max-width:100% }
+        .still-home-search svg { flex:none;width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round }
+        .still-home-search-icon { color:var(--still-muted) }
+        .still-home-search:focus-within .still-home-search-icon { color:var(--still-ink) }
+        .still-home-search input { appearance:none;flex:1;min-width:0;height:100%;padding:0 6px 0 0;border:0;outline:0;color:var(--still-ink);background:transparent;font:400 19px/1.3 Roboto,Arial,sans-serif;caret-color:#fff }
+        .still-home-search input::placeholder { color:#a59fa1;opacity:1 }
+        .still-home-search button:not([hidden]) { display:grid;place-items:center;flex:none;width:42px;height:42px;margin:0;padding:0;border:0;border-radius:50%;color:var(--still-ink);background:#ffffff17;cursor:pointer;animation:still-search-in 150ms var(--still-ease-out);transition:background-color 130ms var(--still-ease-out) }
+        .still-home-search button[hidden] { display:none }
+        .still-home-search button:hover { background:#ffffff30 }
+        .still-home-search button:focus-visible { outline:2px solid #eee;outline-offset:2px }
+        @keyframes still-search-in { from { opacity:0;transform:translateX(-4px) } }
+        .still-feed-mode { display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:3px;box-sizing:border-box;margin-top:18px;padding:4px;max-width:100%;border:1px solid #ffffff22;border-radius:23px;background:#0c0c0c }
         #still-youtube-native-mode { --still-ink:#f1f1f1;--still-hover:#181818;--still-ease-out:cubic-bezier(0,0,.58,1) }
         #still-youtube-native-mode > button { position:fixed;z-index:2147482000;top:calc(50% - 24px);left:0;display:grid;place-items:center;width:24px;height:48px;padding:0;border:0;border-radius:0 8px 8px 0;color:#aaa;background:#000;cursor:pointer }
         #still-youtube-native-mode svg { width:20px;fill:none;stroke:currentColor;stroke-width:1.75 }
@@ -2335,8 +2444,10 @@
         #still-youtube-native-mode .still-feed-mode:popover-open { display:grid }
         html:has(.html5-video-player.playing-mode.ytp-autohide) #still-youtube-native-mode > button:not(:hover,:focus-visible) { opacity:0 }
         .still-feed-mode button { position:relative;min-height:38px;padding:0 16px;border:0;border-radius:9px;color:#b1b1b1;background:transparent;font:500 15px/1.4 Roboto,Arial,sans-serif;cursor:pointer;transition:color 130ms var(--still-ease-out),background-color 130ms var(--still-ease-out) }
+        .still-home-hero .still-feed-mode button { min-width:90px;min-height:34px;border-radius:18px;padding:0 15px;font-size:14px }
         .still-feed-mode button:hover { color:var(--still-ink);background:var(--still-hover) }
         .still-feed-mode button.selected { color:var(--still-ink);background:#222;font-weight:600 }
+        .still-home-hero .still-feed-mode button.selected { color:#0b0b0b;background:var(--still-ink) }
         .still-feed-mode button:focus-visible,.still-home-logo:focus-visible,.still-video-link:focus-visible .still-video-picture,.still-channel-avatar:focus-visible { outline:2px solid #eee;outline-offset:3px }
         .still-home-feed { position:relative;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(310px,100%),1fr));gap:32px 20px;width:min(1900px,calc(100% - 80px));margin:0 auto 100px }
         .still-video-card { display:block;min-width:0;color:inherit;outline:none }
@@ -2366,6 +2477,7 @@
         .still-edge :is(button,a,input,[role=separator]):focus-visible { outline:2px solid #eee;outline-offset:-2px }
         .still-edge [hidden] { display:none !important }
         .still-shelf-trigger { position:absolute;z-index:25;top:16px;display:flex;align-items:center;justify-content:center;gap:9px;height:40px;padding:0 12px }
+        :is(#still-youtube-home,#still-youtube-search) .still-edge .still-shelf-trigger:not(:hover,:active) { background:transparent }
         .still-edge-left .still-shelf-trigger { left:20px;width:40px;padding:0 }
         .still-edge-left .still-shelf-trigger svg { width:24px;height:24px }
         .still-edge-right .still-shelf-trigger { right:68px }
@@ -2436,11 +2548,20 @@
           .still-home-hero,.still-search-hero { padding:76px 0 26px }
           .still-home-hero-content,.still-search-hero-content,.still-search-heading,.still-search-feed,.still-home-feed { width:calc(100% - 32px) }
           .still-edge-right .still-shelf-trigger span,.still-shelf-rail,.still-search-heading span { display:none }
-          .still-home-search { height:46px;margin-top:20px }
+          .still-home-hero .still-home-logo { width:min(76vw,460px) }
+          .still-home-search { height:52px;margin-top:24px;padding:0 6px 0 15px;gap:10px }
+          .still-home-search input { font-size:17px }
+          .still-home-search button:not([hidden]) { width:38px;height:38px }
+          .still-home-hero .still-feed-mode button { min-width:0;padding:0 10px;font-size:13px }
           .still-feed-mode { gap:2px;margin-top:12px }
           .still-feed-mode button { padding:0 9px;font-size:14px }
           .still-home-feed { gap:26px 16px }
         }
+        @media(max-width:455px) {
+          .still-home-hero .still-feed-mode { width:100%;gap:0 }
+          .still-home-hero .still-feed-mode button { flex:auto;padding:0 5px;font-size:12px }
+        }
+        @media(max-width:365px) { .still-home-hero .still-feed-mode button { flex:1 0 30%;font-size:13px } }
         @media(max-height:320px) { .still-shelf { overflow-y:auto }.still-shelf-scroll { flex:none } }
         @media(max-width:900px) { .still-channel-hero { min-height:520px }.still-channel-identity { right:24px;bottom:28px;left:24px;grid-template-columns:96px minmax(0,1fr);gap:18px }.still-channel-hero-avatar { width:96px;height:96px }.still-channel-copy h1 { font-size:34px }.still-channel-description { -webkit-line-clamp:2 }.still-channel-subscribe { grid-column:2;justify-self:start;margin:3px 0 0 }.still-channel-tabs { gap:23px;padding:0 88px 0 24px;overflow-x:auto;scrollbar-width:none }.still-channel-feed { width:calc(100% - 36px) }.still-channel-shorts-feed { grid-template-columns:repeat(auto-fill,minmax(170px,1fr)) } }
         @media(max-width:560px) { .still-channel-hero { min-height:550px }.still-channel-identity { grid-template-columns:76px minmax(0,1fr) }.still-channel-hero-avatar { width:76px;height:76px;border-width:3px }.still-channel-copy h1 { font-size:29px }.still-channel-metadata { margin-top:6px }.still-channel-description { grid-column:1/-1 }.still-channel-subscribe { grid-column:1/-1 }.still-channel-feed { grid-template-columns:1fr }.still-channel-shorts-feed { grid-template-columns:repeat(2,minmax(0,1fr));gap:26px 10px }.still-channel-avatar-viewer { padding:22px } }

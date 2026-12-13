@@ -13,6 +13,16 @@ const early = fs.readFileSync(path.join(__dirname, '../extension/youtube-early.j
 const css = fs.readFileSync(path.join(__dirname, '../extension/youtube-early.css'), 'utf8');
 const server = http.createServer((req, res) => {
   const own = req.url.includes(first);
+  if (req.url === '/broken-photo') {
+    res.writeHead(404).end();
+    return;
+  }
+  if (req.url === '/photo-a' || req.url === '/photo-b') {
+    const size = req.url === '/photo-a' ? 96 : 120;
+    res.setHeader('Content-Type', 'image/svg+xml');
+    res.end(`<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}"><rect width="100%" height="100%" fill="teal"/></svg>`);
+    return;
+  }
   if (req.url === '/feed/subscriptions') {
     res.end('<script>var ytInitialData = ' + JSON.stringify({ contents: [{ videoRenderer: {
       videoId: 'abcdefghijk', title: { simpleText: 'Recent upload' },
@@ -23,6 +33,9 @@ const server = http.createServer((req, res) => {
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.setHeader('Content-Security-Policy', "require-trusted-types-for 'script'");
   const data = { metadata: { channelMetadataRenderer: { title: own ? 'My channel' : 'Other channel', channelUrl: `http://127.0.0.1:${server.address().port}/channel/${own ? first : second}` } }, header: own ? { pageHeaderRenderer: { actions: [{ url: `https://studio.youtube.com/channel/${first}` }] } } : {}, contents: { twoColumnBrowseResultsRenderer: { tabs: [ { tabRenderer: { title: 'Videos', selected: true, endpoint: { commandMetadata: { webCommandMetadata: { url: `/channel/${own ? first : second}/videos` } } } } }, { tabRenderer: { title: 'Beiträge', endpoint: { commandMetadata: { webCommandMetadata: { url: `/channel/${own ? first : second}/posts` } } } } } ] } } };
+  data.topbar = { desktopTopbarRenderer: { topbarButtons: [
+    { topbarMenuButtonRenderer: { avatar: { thumbnails: [{ url: '/photo-a', width: 96 }] } } }
+  ] } };
   res.end(`<!doctype html><html><head><style>${css}</style><script>window.ytInitialData=${JSON.stringify(data)};</script><script>${early}</script><script>${source}</script></head><body><ytd-app><ytd-masthead><button id="avatar-btn"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></button></ytd-masthead><ytd-page-manager><form id="composer"><label>Post<textarea></textarea></label><button>Post</button></form></ytd-page-manager><ytd-popup-container></ytd-popup-container></ytd-app><script>
   window.activeChannel=${JSON.stringify(first)};
   window.ytcfg = { get: key => key === 'CHANNEL_ID' ? window.activeChannel : undefined };
@@ -84,6 +97,13 @@ async function main() {
         return menu.contains(document.elementFromPoint(rect.x + 30, rect.y + 20)) && menu.firstChild.textContent`), name);
       assert.equal(await m.run('return document.querySelector("#still-youtube-my-channel").hasAttribute("aria-busy")'), false);
     };
+    const photoWidth = () => m.run('return document.querySelector("#still-youtube-my-channel img")?.naturalWidth || 0');
+    // Watch hides the masthead. A transparent lazy pixel must never replace a real photo.
+    assert.equal(await photoWidth(), 96);
+    await m.run(`const img = document.querySelector('#avatar-btn img');
+      img.src = '/broken-photo'; img.setAttribute('data-src','/photo-b');`);
+    await wait(180);
+    assert.equal(await photoWidth(), 120);
     await openAccount('Account A');
     await click('ytd-multi-page-menu-renderer button');
     assert.equal(await m.run('return document.querySelector("ytd-multi-page-menu-renderer").innerText'), 'Choose account');
@@ -96,7 +116,7 @@ async function main() {
     assert.equal(await m.run('return document.querySelector(".still-channel-edit").href'), `https://studio.youtube.com/channel/${first}/editing/profile`);
     assert.equal(await m.run('return [...document.querySelectorAll(".still-channel-tabs a")].find(a=>a.textContent==="Beiträge").pathname'), `/channel/${first}/posts`);
     await m.run('document.querySelector("#still-youtube-my-channel").focus()'); await wait(250);
-    assert.equal(await m.run('return document.querySelector("#still-youtube-my-channel img").naturalWidth'), 1);
+    assert.equal(await photoWidth(), 96);
     const size = await m.run('const r=document.querySelector("#still-youtube-my-channel").getBoundingClientRect();return [r.width,r.height]');
     assert.deepEqual(size, [40,40]);
 
@@ -109,10 +129,12 @@ async function main() {
       const old = document.querySelector('#avatar-btn');
       const fresh = old.cloneNode(true);
       fresh.onclick = old.onclick;
+      fresh.querySelector('img').srcset = '/photo-b 1x';
       old.replaceWith(fresh);
       window.activeChannel = ${JSON.stringify(second)};
       document.dispatchEvent(new Event('yt-navigate-finish'));`);
     await wait(250);
+    assert.equal(await photoWidth(), 120);
     await openAccount('Account B');
     await click('ytd-multi-page-menu-renderer a'); await wait(500);
     assert.equal(await m.run('return location.pathname'), `/channel/${second}`);
@@ -141,6 +163,7 @@ async function main() {
     assert.equal(await m.run('return document.activeElement.id'), 'still-youtube-my-channel');
     await m.run('document.querySelector("#avatar-btn").remove();window.ytcfg.get=()=>false;');
     await click('#still-youtube-my-channel');
+    assert.equal(await photoWidth(), 0);
     assert.equal(await m.run('return document.querySelector("#still-youtube-account-menu a").pathname'), '/signin');
     await escape();
 
@@ -172,7 +195,16 @@ async function main() {
     assert.equal(await m.run('return document.querySelector(".still-source")?.title'), 'Subscribed channel');
     await escape();
     await click('.still-feed-mode [data-mode=normal]');
-    await m.run('const input=document.querySelector(".still-home-search input");input.value="fixture";input.form.requestSubmit()');
+    const searchState = value => m.run(`
+      const input=document.querySelector('.still-home-search input');
+      input.value=arguments[0];
+      input.dispatchEvent(new Event('input'));
+      return [input.form.querySelectorAll('.still-home-search-icon').length, input.form.querySelector('button').offsetWidth > 0];
+    `, [value]);
+    assert.deepEqual(await searchState(''), [1, false]);
+    assert.deepEqual(await searchState('   '), [1, false]);
+    assert.deepEqual(await searchState('fixture'), [1, true]);
+    await click('.still-home-search button');
     await wait(500);
     assert.equal(await m.run('return document.documentElement.dataset.stillYoutubeSurface'), 'native');
     assert.equal(await m.run('return location.pathname'), '/results');
@@ -185,7 +217,7 @@ async function main() {
     await click('#still-youtube-account-menu a');
     await wait(300);
     assert.equal(await m.run('return location.pathname'), '/channel/' + first);
-    console.log('PASS: direct account links, sign-in, keyboard dismissal, panel refresh and filtering, subscriptions, Normal search');
+    console.log('PASS: account image loading, broken image recovery, photo switch, single search icon and submit, direct account links, sign-in, keyboard dismissal, panel refresh and filtering, subscriptions, Normal search');
     if (process.argv.includes('--live')) {
       await m.send('WebDriver:Navigate', { url: 'https://www.youtube.com/@YouTube/videos' });
       await wait(2500);
@@ -200,6 +232,8 @@ async function main() {
       const live = await m.run('return {url:location.href,title:document.title,channel:!!document.querySelector("#still-youtube-channel"),tabs:[...document.querySelectorAll(".still-channel-tabs a")].map(a=>({text:a.textContent,href:a.href}))}');
       console.log('Live anonymous channel:', JSON.stringify(live));
       assert.equal(live.channel, true);
+      const publicPhoto = await m.run('return document.querySelector(".still-channel-hero-avatar img")?.src');
+      assert.ok(publicPhoto, 'Public channel photo missing');
       const posts = live.tabs.find(tab => /\/(?:posts|community)$/.test(tab.href));
       assert.ok(posts, 'Live Posts endpoint was not discovered');
       await m.send('WebDriver:Navigate', { url: posts.href });
@@ -207,6 +241,15 @@ async function main() {
       assert.equal(await m.run('return document.documentElement.dataset.stillYoutubeSurface'), 'native');
       assert.equal(await m.run('return !!document.querySelector("#still-youtube-channel")'), false);
       console.log('PASS: live YouTube Posts route remains native');
+
+      // Exercise a real CDN URL in the local account control without signing in.
+      await navigate('/');
+      await m.run('document.querySelector("#avatar-btn img").src = arguments[0]', [publicPhoto]);
+      const deadline = Date.now() + 5000;
+      while (Date.now() < deadline && !await m.run('return document.querySelector("#still-youtube-my-channel img")?.src.startsWith("https://")')) await wait(100);
+      assert.equal(await m.run('return document.querySelector("#still-youtube-my-channel img")?.src.startsWith("https://")'), true);
+      assert.ok(await photoWidth() >= 40);
+      console.log('PASS: public YouTube photo displayed in the local account control');
     }
     console.log('PASS: account menu on watch and channel, reopen, switcher, SPA navigation with cached menu, owner Studio, visitor subscribe, localized Posts link, native Posts/Community composer, keyboard reveal, target size, account loading error');
   } finally {
