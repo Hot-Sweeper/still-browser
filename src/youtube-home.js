@@ -1,5 +1,5 @@
 (() => {
-  const VERSION = 34;
+  const VERSION = 35;
   const existing = window.__stillYouTubeHome;
   if (existing?.version === VERSION) {
     existing.update(window.__stillLearningFilterConfig || {});
@@ -887,14 +887,18 @@
     return promise;
   }
 
-  function resolveProfileLinks(menu, profile, edit, post, channel) {
+  function resolveProfileLinks(menu, profile, studio, channel) {
     const apply = id => {
       if (!/^UC[\w-]{22}$/.test(id)) return;
       profile.href = '/channel/' + id;
       profile.lastChild.textContent = 'My channel';
-      post.href = profile.href + '/posts#still-create-post';
-      edit.after(post);
+      const edit = document.createElement('a');
       edit.href = 'https://studio.youtube.com/channel/' + id + '/editing/profile';
+      edit.append(staticIcon('m4 16 12-12a2.83 2.83 0 0 1 4 4L8 20l-5 1ZM14 6l4 4'), 'Customize channel');
+      const post = document.createElement('a');
+      post.href = profile.href + '/posts#still-create-post';
+      post.append(staticIcon('M12 5v14M5 12h14'), 'Create post');
+      studio.after(edit, post);
     };
     if (channel !== '/feed/you') return apply(channel.split('/').pop());
     // Some Brand Accounts have no CHANNEL_ID in the masthead. Read only the
@@ -931,11 +935,8 @@
       // Let YouTube resolve the active channel, even after switching Brand Accounts.
       const channel = myChannelUrl();
       const profile = add(channel === '/feed/you' ? 'YouTube profile' : 'My channel', channel, accountIcon);
-      add('YouTube Studio', 'https://studio.youtube.com/', 'M12 2 21 7v10l-9 5-9-5V7ZM10 8.5v7l6-3.5Z');
-      const edit = add('Customize channel', 'https://studio.youtube.com/channel/UC/editing/profile', 'm4 16 12-12a2.83 2.83 0 0 1 4 4L8 20l-5 1ZM14 6l4 4');
-      const post = document.createElement('a');
-      post.append(staticIcon('M12 5v14M5 12h14'), 'Create post');
-      resolveProfileLinks(menu, profile, edit, post, channel);
+      const studio = add('YouTube Studio', 'https://studio.youtube.com/', 'M12 2 21 7v10l-9 5-9-5V7ZM10 8.5v7l6-3.5Z');
+      resolveProfileLinks(menu, profile, studio, channel);
       menu.appendChild(document.createElement('hr'));
     }
     add('Switch account', '/channel_switcher', 'M3 8h17l-4-4M21 16H4l4 4');
@@ -1009,9 +1010,14 @@
       document.querySelector('ytd-masthead a[href*="accounts.google.com"], ytd-masthead a[href^="/signin"]'));
     const channel = !signedOut && (avatar || window.ytcfg?.get?.('LOGGED_IN')) ? myChannelUrl() : '';
     const photos = signedOut ? [] : accountPhotos(avatar, window.ytInitialData?.topbar);
-    const key = JSON.stringify([channel, photos]);
-    if (accountPhotoJob?.button === button && accountPhotoJob.key === key) return;
-    const job = { button, key };
+    const key = JSON.stringify(photos);
+    if (accountPhotoJob?.button === button) {
+      // Lazy image loads change the photo without changing the owner of the links.
+      if (accountPhotoJob.channel !== channel || (channel === '/feed/you' && accountPhotoJob.avatar !== avatar)) {
+        clearAccountRequest();
+      } else if (accountPhotoJob.key === key) return;
+    }
+    const job = { button, key, channel, avatar };
     accountPhotoJob = job;
     const active = () => !destroyed && accountPhotoJob === job && button.isConnected;
     const previous = button.querySelector('img');
@@ -2158,11 +2164,13 @@
       studio.className = 'still-channel-studio';
       const id = /^UC[\w-]{22}$/.test(channel.channelId) ? channel.channelId
         : new URL(channel.studioUrl).pathname.match(/^\/channel\/(UC[\w-]{22})(?:\/|$)/)?.[1];
-      edit.href = 'https://studio.youtube.com/channel/' + (id || 'UC') + '/editing/profile';
+      if (id) edit.href = 'https://studio.youtube.com/channel/' + id + '/editing/profile';
       edit.textContent = 'Customize channel';
       studio.href = id ? 'https://studio.youtube.com/channel/' + id : 'https://studio.youtube.com/';
       studio.textContent = 'YouTube Studio';
-      actions.append(create, edit, studio);
+      actions.append(create);
+      if (id) actions.append(edit);
+      actions.append(studio);
       identity.append(avatar, copy, actions);
     } else {
       const subscribe = document.createElement('button');

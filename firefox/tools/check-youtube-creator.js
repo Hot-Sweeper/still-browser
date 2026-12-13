@@ -163,10 +163,30 @@ async function main() {
     const photoWidth = () => m.run('return document.querySelector("#still-youtube-my-channel img")?.naturalWidth || 0');
     // Watch hides the masthead. A transparent lazy pixel must never replace a real photo.
     assert.equal(await photoWidth(), 96);
+    await click('#still-youtube-my-channel');
+    await move(width / 2, height / 2);
     await m.run(`const img = document.querySelector('#avatar-btn img');
       img.src = '/broken-photo'; img.setAttribute('data-src','/photo-b');`);
     await wait(180);
     assert.equal(await photoWidth(), 120);
+    assert.equal(await opacity('#still-youtube-my-channel'), 1);
+    assert.equal(await m.run('return document.querySelector("#still-youtube-account-menu a")?.pathname'), '/channel/' + first);
+    // The channel can change even when both accounts use the same picture.
+    const switchChannel = id => m.run(`window.activeChannel = arguments[0];
+      window.__stillYouTubeHome.update({});`, [id]);
+    await switchChannel(second);
+    assert.equal(await m.run('return !!document.querySelector("#still-youtube-account-menu")'), false);
+    await click('#still-youtube-my-channel');
+    assert.equal(await m.run('return document.querySelector("#still-youtube-account-menu a")?.pathname'), '/channel/' + second);
+    await switchChannel(null);
+    await click('#still-youtube-my-channel');
+    await wait(250);
+    const unresolved = await m.run('return [...document.querySelectorAll("#still-youtube-account-menu a")].map(a=>a.href)');
+    assert.ok(unresolved.includes(base + '/feed/you'));
+    assert.equal(unresolved.filter(url => url.startsWith('https://studio.youtube.com/')).length, 1);
+    assert.ok(!unresolved.some(url => url.includes('/editing/profile') || url.includes('still-create-post')));
+    await switchChannel(first);
+    console.log('PASS: photo refresh preserves the menu, account change closes it, unresolved channel keeps Studio only');
     await openAccount('Account A');
     await click('ytd-multi-page-menu-renderer button');
     assert.equal(await m.run('return document.querySelector("ytd-multi-page-menu-renderer").innerText'), 'Choose account');

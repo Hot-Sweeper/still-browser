@@ -170,8 +170,10 @@ The account picture sits beside Channels. Still waits for the image to decode
 before replacing the generic icon and ignores one-pixel placeholders.
 The button opens shortcuts for channel management, Studio, Google Account
 and switching. YouTube handles sign-in and account changes. Still reads the active channel when the menu opens
-and keeps the native menu available for other account actions. With no
-channel ID, the profile link opens YouTube's You page.
+and keeps the native menu available for other account actions. A profile
+image refresh keeps the menu open. Changing accounts closes it. Until the
+channel ID resolves, the profile link opens YouTube's You page and Studio
+remains available. Channel editing and posting links need a confirmed ID.
 
 Channel pages use a wide banner above a compact identity row. The rounded
 search field searches within that channel. Clicking the description opens
