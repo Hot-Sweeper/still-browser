@@ -1,5 +1,5 @@
 (() => {
-  const VERSION = 29;
+  const VERSION = 30;
   const existing = window.__stillYouTubeHome;
   if (existing?.version === VERSION) {
     existing.update(window.__stillLearningFilterConfig || {});
@@ -137,22 +137,28 @@
   }
 
   function ensureRouteData() {
-    if (isHome() || routeData() || (!isChannel() && !isSearch())) return;
+    if (isHome() || routeData() || (!isChannel() && !isSearch()) || pageDataJobs.has(location.href)) return;
     const requestedUrl = location.href;
     fetchRouteData(requestedUrl).then(() => {
       if (location.href !== requestedUrl) return;
       renderedSignature = '';
       renderHome();
     }).catch(() => {
-      if (location.href !== requestedUrl) return;
-      renderedSignature = '';
-      renderHome();
+      if (destroyed || location.href !== requestedUrl || routeData()) return;
+      const feed = document.querySelector('.still-search-feed,.still-channel-feed');
+      if (!feed || feed.querySelector('.still-video-link')) return;
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'still-home-retry';
+      retry.textContent = 'Could not load videos. Try again';
+      retry.onclick = () => { renderedSignature = ''; renderHome(); };
+      feed.replaceChildren(retry);
     });
   }
 
   function customNavigate(value, { replace = false } = {}) {
     const url = new URL(value, location.origin);
-    if (!isCustomRoute(url.href)) {
+    if (!isCustomRoute(url.href) || (feedMode === 'normal' && url.pathname !== '/')) {
       location.href = url.href;
       return;
     }
@@ -160,15 +166,20 @@
     if (url.href !== location.href) {
       history[replace ? 'replaceState' : 'pushState']({ stillYouTubeRoute: true }, '', url.href);
     }
+    window.dispatchEvent(new Event('still-youtube-route-change'));
     renderedSignature = '';
     renderHome();
-    ensureRouteData();
   }
 
   function handleCustomLinkClick(event) {
     if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     const anchor = event.target?.closest?.('#still-youtube-home a[href],#still-youtube-search a[href],#still-youtube-channel a[href]');
     if (!anchor || anchor.target === '_blank' || !isCustomRoute(anchor.href)) return;
+    // Channel actions belong to the native page underneath Still. Let YouTube
+    // load that page so Subscribe never acts on the last channel visited.
+    if (anchor.pathname !== '/' && anchor.pathname !== '/results') return;
+    if (anchor.pathname === '/' && isChannel()) return;
+    anchor.closest('.still-shelf:popover-open')?.hidePopover();
     event.preventDefault();
     event.stopPropagation();
     customNavigate(anchor.href);
@@ -186,7 +197,6 @@
     clearAccountRequest();
     renderedSignature = '';
     renderHome();
-    ensureRouteData();
   }
 
   function cleanText(value, limit = 300) {
@@ -233,82 +243,162 @@
   }
 
   function safeAvatar(value) {
-    const decoded = cleanText(value, 1800).replace(/\\u0026/g, '&').replace(/\\\//g, '/').replace(/&amp;/g, '&');
+    const decoded = cleanText(value, 1800).replace(/\\u0026/g, '&').replace(/\\\//g, '/')
+      .replace(/&amp;/g, '&').replace(/^\/\//, 'https://');
     return /^https:\/\/yt3\.(?:googleusercontent\.com|ggpht\.com)\//i.test(decoded)
       && !badAvatarUrls.has(decoded) ? decoded : '';
   }
 
-  function avatarFromHtml(html) {
-    const source = String(html || '');
-    const data = assignedJson(source);
-    const candidates = [
-      largestImage(data?.metadata?.channelMetadataRenderer?.avatar?.thumbnails),
-      largestImage(data?.header?.c4TabbedHeaderRenderer?.avatar?.thumbnails),
-      largestImage(data?.header?.pageHeaderRenderer?.content?.pageHeaderViewModel
-        ?.image?.decoratedAvatarViewModel?.avatar?.avatarViewModel?.image?.sources),
-      source.match(/<meta\s+property="og:image"\s+content="([^"]+)/i)?.[1],
-      source.match(/<meta\s+content="([^"]+)"\s+property="og:image"/i)?.[1],
-      source.match(/<meta\s+name="twitter:image"\s+content="([^"]+)/i)?.[1],
-      source.match(/"avatar":\{"thumbnails":\[\{"url":"([^"]+)/)?.[1],
-      source.match(/"avatarViewModel":\{"image":\{"sources":\[\{"url":"([^"]+)/)?.[1],
-      source.match(/"decoratedAvatarViewModel":\{"avatar":\{"avatarViewModel":\{"image":\{"sources":\[\{"url":"([^"]+)/)?.[1]
-    ];
-    return candidates.map(safeAvatar).find(Boolean) || '';
+  function channelPath(value) {
+    if (!value) return '';
+    try {
+      const url = new URL(value, location.origin);
+      if (!/^(?:www\.|m\.|music\.)?youtube\.com$/i.test(url.hostname)) return '';
+      return url.pathname.match(/^\/(?:@[^/]+|channel\/UC[\w-]{22}|(?:c|user)\/[^/]+)(?=\/|$)/)?.[0] || '';
+    } catch { return ''; }
   }
 
   function avatarCacheKey(video) {
-    return video.channelId || video.channelUrl || normalize(video.channel) || video.id;
+    if (/^UC[\w-]{22}$/.test(video.channelId)) return `/channel/${video.channelId}`;
+    return channelPath(video.channelUrl) || (/^[\w-]{11}$/.test(video.id) ? video.id : '');
   }
 
-  function fetchChannelAvatar(video) {
+  function knownAvatar(video) {
     const key = avatarCacheKey(video);
-    if (!key) return Promise.resolve('');
-    if (channelAvatarCache.has(key)) return Promise.resolve(channelAvatarCache.get(key));
-    if (channelAvatarJobs.has(key)) return channelAvatarJobs.get(key);
-    const target = video.channelUrl || (video.channelId ? `/channel/${video.channelId}` : '');
-    const targetJob = target ? Promise.resolve(target) : fetch(
-      `/oembed?url=${encodeURIComponent(video.url)}&format=json`,
-      { credentials: 'include', signal: AbortSignal.timeout(10000) }
-    ).then((response) => response.ok ? response.json() : null)
-      .then((data) => data?.author_url || '');
-    const job = targetJob.then((channelPage) => {
-      if (!channelPage) return '';
-      return fetch(channelPage, {
-        credentials: 'include',
-        headers: { Accept: 'text/html,application/xhtml+xml' },
-        signal: AbortSignal.timeout(10000)
+    const supplied = safeAvatar(video.avatar);
+    if (supplied && key) {
+      channelAvatarCache.set(key, supplied);
+      if (video.channelId && video.channelUrl) {
+        const path = channelPath(video.channelUrl);
+        if (path) channelAvatarCache.set(path, supplied);
+      }
+      while (channelAvatarCache.size > 800) channelAvatarCache.delete(channelAvatarCache.keys().next().value);
+    }
+    return supplied || safeAvatar(channelAvatarCache.get(key));
+  }
+
+  // Read only as far as the public channel image, usually in the HTML head.
+  async function channelImage(response) {
+    if (!response.ok) return '';
+    const reader = response.body?.getReader();
+    const decoder = new TextDecoder();
+    let html = '';
+    try {
+      while (html.length < 512 * 1024) {
+        const chunk = await reader?.read();
+        if (chunk?.done) break;
+        html += reader ? decoder.decode(chunk.value, { stream: true }) : await response.text();
+        const meta = html.match(/<meta\b[^>]*(?:property="og:image"|name="twitter:image")[^>]*>/i)?.[0];
+        const avatar = safeAvatar(meta?.match(/content="([^"]+)"/i)?.[1]);
+        if (avatar) return avatar;
+        if (!reader) break;
+      }
+    } finally { reader?.cancel().catch(() => {}); }
+    const data = assignedJson(html);
+    return safeAvatar(largestImage(data?.metadata?.channelMetadataRenderer?.avatar?.thumbnails))
+      || safeAvatar(largestImage(data?.header?.c4TabbedHeaderRenderer?.avatar?.thumbnails))
+      || safeAvatar(largestImage(data?.header?.pageHeaderRenderer?.content?.pageHeaderViewModel
+        ?.image?.decoratedAvatarViewModel?.avatar?.avatarViewModel?.image?.sources));
+  }
+
+  const avatarQueue = new Map();
+  const avatarTargets = new WeakMap();
+  const avatarAbort = new AbortController();
+  const avatarRetryAfter = new Map();
+
+  async function fetchChannelAvatar(key) {
+    const options = {
+      credentials: 'same-origin', mode: 'same-origin', referrerPolicy: 'no-referrer',
+      signal: AbortSignal.any([avatarAbort.signal, AbortSignal.timeout(10000)])
+    };
+    let path = key;
+    if (!key.startsWith('/')) {
+      const videoUrl = `https://www.youtube.com/watch?v=${key}`;
+      const response = await fetch(`/oembed?url=${encodeURIComponent(videoUrl)}&format=json`, options);
+      path = response.ok && channelPath((await response.json()).author_url);
+      if (!path) return '';
+    }
+    return safeAvatar(channelAvatarCache.get(path)) || channelImage(await fetch(path, options));
+  }
+
+  function drainAvatarQueue() {
+    if (destroyed) return;
+    for (const [element, video] of avatarQueue) {
+      if (!element.isConnected) {
+        avatarQueue.delete(element);
+        continue;
+      }
+      const key = avatarCacheKey(video);
+      const avatar = knownAvatar(video);
+      if (avatar || !key || avatarRetryAfter.get(key) > Date.now()) {
+        avatarQueue.delete(element);
+        avatarObserver?.unobserve(element);
+        if (avatar) showAvatar(element, video, avatar);
+        continue;
+      }
+      if (channelAvatarJobs.has(key)) continue;
+      if (channelAvatarJobs.size >= 2) continue;
+      const job = fetchChannelAvatar(key).catch(() => '').then((url) => {
+        if (destroyed) return;
+        if (url) knownAvatar({ ...video, avatar: url });
+        else {
+          avatarRetryAfter.set(key, Date.now() + 60000);
+          if (avatarRetryAfter.size > 400) avatarRetryAfter.delete(avatarRetryAfter.keys().next().value);
+        }
+        channelAvatarJobs.delete(key);
+        drainAvatarQueue();
       });
-    }).then((response) => {
-      if (!response) return '';
-      if (!response.ok) throw new Error(`YouTube returned ${response.status}`);
-      return response.text();
-    }).then((html) => {
-      const avatar = avatarFromHtml(html);
-      if (avatar) channelAvatarCache.set(key, avatar);
-      return avatar;
-    }).catch(() => '').finally(() => channelAvatarJobs.delete(key));
-    channelAvatarJobs.set(key, job);
-    return job;
+      channelAvatarJobs.set(key, job);
+    }
+  }
+
+  const avatarObserver = typeof IntersectionObserver === 'function' ? new IntersectionObserver((entries) => {
+    for (const { target, isIntersecting } of entries) {
+      const video = avatarTargets.get(target);
+      if (isIntersecting && video) avatarQueue.set(target, video);
+      else avatarQueue.delete(target);
+    }
+    drainAvatarQueue();
+  }, { rootMargin: '100px 0px' }) : null;
+
+  function destroyAvatars() {
+    avatarObserver?.disconnect();
+    avatarAbort.abort();
+    avatarQueue.clear();
+    channelAvatarJobs.clear();
+  }
+
+  function showAvatar(element, video, avatar) {
+    const image = document.createElement('img');
+    image.alt = '';
+    image.decoding = 'async';
+    image.referrerPolicy = 'no-referrer';
+    image.addEventListener('load', () => {
+      if (destroyed || avatarTargets.get(element) !== video) return;
+      element.replaceChildren(image);
+      element.classList.remove('still-channel-avatar-fallback');
+    }, { once: true });
+    image.addEventListener('error', () => {
+      if (destroyed || avatarTargets.get(element) !== video) return;
+      badAvatarUrls.add(avatar);
+      hydrateAvatar(element, video);
+    }, { once: true });
+    image.src = avatar;
   }
 
   function hydrateAvatar(element, video) {
-    if (!element) return;
-    fetchChannelAvatar(video).then((avatar) => {
-      if (!avatar || !element.isConnected || element.querySelector('img')) return;
-      const image = document.createElement('img');
-      image.src = avatar;
-      image.alt = `${video.channel} profile picture`;
-      image.loading = 'lazy';
-      image.decoding = 'async';
-      image.addEventListener('error', () => {
-        badAvatarUrls.add(image.src);
-        channelAvatarCache.delete(avatarCacheKey(video));
-        element.textContent = video.channel.slice(0, 1).toLocaleUpperCase();
-        element.classList.add('still-channel-avatar-fallback');
-      }, { once: true });
-      element.replaceChildren(image);
-      element.classList.remove('still-channel-avatar-fallback');
-    });
+    if (!element || destroyed) return;
+    element.textContent = Array.from(cleanText(video.channel).replace(/^@/, ''))[0]?.toLocaleUpperCase() || '';
+    element.classList.add('still-channel-avatar-fallback');
+    avatarTargets.set(element, video);
+    if (video.avatar) knownAvatar(video);
+    if (avatarObserver) {
+      avatarObserver.unobserve(element);
+      avatarObserver.observe(element);
+    } else {
+      avatarQueue.set(element, video);
+      queueMicrotask(drainAvatarQueue);
+    }
   }
 
   function safeVideo(value, source = 'selected') {
@@ -318,8 +408,7 @@
     const channel = cleanText(value?.channel, 160);
     if (!/^[\w-]{11}$/.test(id) || !title || !channel) return null;
     const published = Number.isFinite(Date.parse(value?.published)) ? new Date(value.published).toISOString() : '';
-    const avatar = safeAvatar(value?.avatar)
-      || channelAvatarCache.get(channelId || value?.channelUrl || normalize(channel)) || '';
+    const avatar = safeAvatar(value?.avatar);
     const suppliedThumbnail = cleanText(value?.thumbnail, 1400);
     const suppliedUrl = cleanText(value?.url, 1000);
     const suppliedChannelUrl = cleanText(value?.channelUrl, 1000);
@@ -339,6 +428,7 @@
         channelUrl = parsed.href;
       }
     } catch {}
+    if (avatar) knownAvatar({ id, channelId, channelUrl, avatar });
     return {
       id,
       channelId: /^UC[\w-]{22}$/.test(channelId) ? channelId : '',
@@ -413,7 +503,9 @@
       const sample = [...id].reduce((sum, character) => sum + character.charCodeAt(0), 0);
       if (sample % 5 !== 0) return null;
     }
-    const avatar = card.querySelector('#avatar img, ytd-channel-name img, yt-img-shadow img, img.yt-spec-avatar-shape__image, .ytLockupMetadataViewModelAvatar img, yt-avatar-shape img')?.src || '';
+    const avatarImage = card.querySelector('#avatar img, #channel-thumbnail img, ytd-channel-name img, img.yt-spec-avatar-shape__image, .ytLockupMetadataViewModelAvatar img, yt-avatar-shape img, yt-decorated-avatar-view-model img');
+    const avatar = safeAvatar(avatarImage?.currentSrc) || safeAvatar(avatarImage?.src)
+      || safeAvatar(avatarImage?.getAttribute('data-src'));
     const channelId = cleanText(channelElement?.href?.match(/\/channel\/(UC[\w-]{22})/)?.[1], 32);
     const meta = cleanText(card.querySelector('#metadata-line, .inline-metadata-item, yt-content-metadata-view-model, .ytLockupMetadataViewModelMetadata')?.textContent, 220);
     const duration = cleanText(card.querySelector('ytd-thumbnail-overlay-time-status-renderer, badge-shape')?.textContent, 24);
@@ -458,6 +550,7 @@
     const thumbnail = largestImage(renderer?.thumbnail?.thumbnails);
     const avatar = largestImage(
       renderer?.channelThumbnailSupportedRenderers?.channelThumbnailWithLinkRenderer?.thumbnail?.thumbnails
+      || renderer?.channelThumbnail?.thumbnails
       || renderer?.avatar?.decoratedAvatarViewModel?.avatar?.avatarViewModel?.image?.sources
     ) || fallbackChannel?.avatar || '';
     const meta = [textValue(renderer?.viewCountText), textValue(renderer?.publishedTimeText)].filter(Boolean).join(' · ');
@@ -510,6 +603,8 @@
     const avatar = largestImage(
       metadata.avatar?.decoratedAvatarViewModel?.avatar?.avatarViewModel?.image?.sources
       || metadata.image?.decoratedAvatarViewModel?.avatar?.avatarViewModel?.image?.sources
+      || metadata.image?.avatarViewModel?.image?.sources
+      || metadata.avatar?.avatarViewModel?.image?.sources
       || model.avatar?.decoratedAvatarViewModel?.avatar?.avatarViewModel?.image?.sources
       || model.channelAvatar?.avatarViewModel?.image?.sources
     );
@@ -694,45 +789,53 @@
   }
 
   let accountTimer;
+  let accountMasthead;
+  const accountObserver = new MutationObserver(mountMyChannel);
+
   function clearAccountRequest() {
     document.documentElement.classList.remove('still-youtube-account-menu');
-    document.removeEventListener('pointerdown', dismissAccountRequest, true);
-    document.removeEventListener('keydown', dismissAccountRequest, true);
+    for (const type of ['pointerdown', 'keydown', 'focusin']) document.removeEventListener(type, dismissAccountRequest, true);
     clearTimeout(accountTimer);
-    document.querySelector('#still-youtube-channel-error')?.remove();
-    document.querySelector('#still-youtube-my-channel[aria-busy]')?.removeAttribute('aria-busy');
+    document.querySelector('#still-youtube-account-menu')?.remove();
+    const button = document.querySelector('#still-youtube-my-channel');
+    button?.removeAttribute('aria-busy');
+    button?.removeAttribute('aria-controls');
+    button?.setAttribute('aria-expanded', 'false');
+    if (destroyed || !button) {
+      accountObserver.disconnect();
+      accountMasthead = null;
+    }
   }
 
-  function showAccountHelp(message) {
-    document.querySelector('#still-youtube-my-channel')?.removeAttribute('aria-busy');
-    const status = document.createElement('div');
-    status.id = 'still-youtube-channel-error';
-    status.setAttribute('role', 'status');
-    const switcher = document.createElement('a');
-    switcher.href = '/channel_switcher';
-    switcher.textContent = 'Switch account';
-    status.append(message, ' ', switcher);
-    document.body.appendChild(status);
-  }
-
-  function openAccountMenu(button) {
-    clearAccountRequest();
-    document.addEventListener('pointerdown', dismissAccountRequest, true);
-    document.addEventListener('keydown', dismissAccountRequest, true);
-    // Resolve the current masthead on each request. YouTube can replace it
-    // during navigation and reuse a hidden menu from a previous account.
-    const avatar = document.querySelector('ytd-masthead #avatar-btn, #masthead-container #avatar-btn');
-    if (!avatar) {
-      const signIn = document.querySelector('ytd-masthead a[href*="accounts.google.com"], ytd-masthead a[href*="ServiceLogin"]');
-      if (signIn) { location.href = signIn.href; return; }
-      showAccountHelp('Your YouTube account is still loading.');
+  function dismissAccountRequest(event) {
+    const menu = document.querySelector('#still-youtube-account-menu');
+    if (event.type === 'keydown') {
+      if (event.key !== 'Escape') return;
+      if (menu) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      clearAccountRequest();
+      document.querySelector('#still-youtube-my-channel')?.focus({ preventScroll: true });
       return;
     }
-    document.documentElement.classList.add('still-youtube-account-menu');
+    if (event.target.closest?.('#still-youtube-account-menu,#still-youtube-my-channel')) return;
+    if (!menu && (event.type === 'focusin' || event.target.closest?.('ytd-popup-container'))) return;
+    clearAccountRequest();
+  }
+
+  function nativeAccountButton() {
+    return document.querySelector('ytd-masthead #avatar-btn, #masthead-container #avatar-btn');
+  }
+
+  function openNativeAccount(button) {
+    const avatar = nativeAccountButton();
+    if (!avatar) return;
+    document.querySelector('#still-youtube-account-menu')?.remove();
+    button.removeAttribute('aria-controls');
     button.setAttribute('aria-busy', 'true');
+    document.documentElement.classList.add('still-youtube-account-menu');
     avatar.click();
-    // Leave the active identity, channel link and switcher entirely to
-    // YouTube. Never follow the first channel endpoint in cached menu data.
     const deadline = performance.now() + 3000;
     const check = () => {
       for (const menu of document.querySelectorAll('ytd-popup-container ytd-multi-page-menu-renderer')) {
@@ -744,47 +847,151 @@
           return;
         }
       }
-      if (performance.now() >= deadline) showAccountHelp('YouTube could not open the account menu.');
+      if (performance.now() >= deadline) openAccountMenu(button, true);
       else accountTimer = setTimeout(check, 100);
     };
     accountTimer = setTimeout(check, 100);
   }
 
-  function dismissAccountRequest(event) {
-    if (event.type === 'keydown' && event.key !== 'Escape') return;
-    if (event.type === 'pointerdown' && event.target.closest?.('#still-youtube-channel-error, ytd-popup-container')) return;
+  const accountIcon = 'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21a8 7 0 0 1 16 0';
+
+  function myChannelUrl() {
+    // CHANNEL_ID belongs to the viewer. Page metadata belongs to the creator being viewed.
+    const id = window.ytcfg?.get?.('CHANNEL_ID');
+    if (/^UC[\w-]{22}$/.test(id)) return '/channel/' + id;
+    for (const entry of document.querySelectorAll('ytd-guide-entry-renderer')) {
+      const data = entry.data;
+      if (data?.icon?.iconType !== 'ACCOUNT_BOX' && data?.icon?.iconType !== 'MY_CHANNEL') continue;
+      const channel = data.navigationEndpoint?.browseEndpoint?.browseId;
+      if (/^UC[\w-]{22}$/.test(channel)) return '/channel/' + channel;
+    }
+    return '/feed/you';
+  }
+
+  function resolveProfileLinks(menu, profile, edit, channel) {
+    const apply = id => {
+      if (!/^UC[\w-]{22}$/.test(id)) return;
+      profile.href = '/channel/' + id;
+      profile.lastChild.textContent = 'My channel';
+      edit.href = 'https://studio.youtube.com/channel/' + id + '/editing/profile';
+    };
+    if (channel !== '/feed/you') return apply(channel.split('/').pop());
+    // Some Brand Accounts have no CHANNEL_ID in the masthead. Read only the
+    // identity section on You, never browse IDs in history or recommendations.
+    const avatar = nativeAccountButton();
+    if (!avatar) return;
+    fetch('/feed/you', { credentials: 'same-origin', signal: AbortSignal.timeout(6000) })
+      .then(response => response.ok ? response.text() : '')
+      .then(html => {
+        if (!menu.isConnected || nativeAccountButton() !== avatar) return;
+        const data = assignedJson(html);
+        const header = data?.header || data?.contents?.twoColumnBrowseResultsRenderer?.secondaryContents
+          ?.browseSecondaryContentsRenderer?.contents?.find(item => item.profileColumnRenderer);
+        const endpoint = findEndpoint(header, item => /^UC[\w-]{22}$/.test(item.browseEndpoint?.browseId));
+        apply(endpoint?.browseEndpoint.browseId);
+      }).catch(() => {}); // The profile and Studio links already work without the ID.
+  }
+
+  function openAccountMenu(button, nativeFailed = false) {
     clearAccountRequest();
+    const menu = document.createElement('nav');
+    menu.id = 'still-youtube-account-menu';
+    menu.setAttribute('aria-label', 'YouTube account');
+    const add = (label, href, icon) => {
+      const row = document.createElement(href ? 'a' : 'button');
+      if (href) row.href = href;
+      else row.type = 'button';
+      row.append(staticIcon(icon), label);
+      menu.appendChild(row);
+      return row;
+    };
+    const avatar = nativeAccountButton();
+    const signIn = document.querySelector('ytd-masthead a[href*="accounts.google.com"], ytd-masthead a[href*="ServiceLogin"], ytd-masthead a[href^="/signin"]');
+    if (!avatar && (signIn || window.ytcfg?.get?.('LOGGED_IN') === false)) {
+      add('Sign in', signIn?.href || '/signin', accountIcon);
+    } else {
+      // Let YouTube resolve the active channel, even after switching Brand Accounts.
+      const channel = myChannelUrl();
+      const profile = add(channel === '/feed/you' ? 'YouTube profile' : 'My channel', channel, accountIcon);
+      add('YouTube Studio', 'https://studio.youtube.com/', 'M12 2 21 7v10l-9 5-9-5V7ZM10 8.5v7l6-3.5Z');
+      const edit = add('Customize channel', 'https://studio.youtube.com/channel/UC/editing/profile', 'm4 16 12-12a2.83 2.83 0 0 1 4 4L8 20l-5 1ZM14 6l4 4');
+      resolveProfileLinks(menu, profile, edit, channel);
+      menu.appendChild(document.createElement('hr'));
+    }
+    add('Switch account', '/channel_switcher', 'M3 8h17l-4-4M21 16H4l4 4');
+    add('Google Account', 'https://myaccount.google.com/', 'M13 4h7v7M20 4 10 14M10 5H4v15h15v-6');
+    if (avatar) {
+      const native = add('YouTube account menu', '', 'M4 6h16M4 12h16M4 18h16');
+      native.addEventListener('click', event => {
+        event.stopPropagation();
+        openNativeAccount(button);
+      });
+    }
+    if (nativeFailed) {
+      const status = document.createElement('p');
+      status.setAttribute('role', 'status');
+      status.textContent = 'YouTube could not open its menu.';
+      menu.appendChild(status);
+    }
+    menu.addEventListener('keydown', event => {
+      const items = [...menu.querySelectorAll('a,button')];
+      const index = items.indexOf(document.activeElement);
+      const next = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: items.length - 1 }[event.key];
+      if (next === undefined) return;
+      event.stopPropagation();
+      event.preventDefault();
+      items[(next + items.length) % items.length].focus();
+    });
+    button.after(menu);
+    button.setAttribute('aria-controls', menu.id);
+    button.setAttribute('aria-expanded', 'true');
+    for (const type of ['pointerdown', 'keydown', 'focusin']) document.addEventListener(type, dismissAccountRequest, true);
+    menu.querySelector('a').focus({ preventScroll: true });
   }
 
   function mountMyChannel() {
     const show = (feedMode !== 'normal' && isCustomRoute(location.href)) || location.pathname === '/watch' || isHome();
     let button = document.querySelector('#still-youtube-my-channel');
-    if (!show) { button?.remove(); clearAccountRequest(); return; }
-    if (button) return;
-    button = document.createElement('button');
-    button.id = 'still-youtube-my-channel';
-    button.type = 'button';
-    button.setAttribute('aria-haspopup', 'menu');
-    button.setAttribute('aria-label', 'YouTube account');
-    button.title = 'YouTube account';
-    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('viewBox', '0 0 24 24');
-    svg.setAttribute('aria-hidden', 'true');
-    const head = document.createElementNS(svg.namespaceURI, 'circle');
-    head.setAttribute('cx', '12');
-    head.setAttribute('cy', '8');
-    head.setAttribute('r', '4');
-    const shoulders = document.createElementNS(svg.namespaceURI, 'path');
-    shoulders.setAttribute('d', 'M4 22v-3a8 8 0 0 1 16 0v3');
-    svg.append(head, shoulders);
-    button.appendChild(svg);
-    button.addEventListener('click', (event) => {
-      // The outer click must not reach YouTube's outside-click handler
-      // after the nested native avatar click opens the menu.
-      event.stopPropagation();
-      openAccountMenu(button);
-    });
-    document.body.appendChild(button);
+    if (!show || destroyed) { button?.remove(); clearAccountRequest(); return; }
+    if (!button) {
+      button = document.createElement('button');
+      button.id = 'still-youtube-my-channel';
+      button.type = 'button';
+      button.setAttribute('aria-expanded', 'false');
+      button.setAttribute('aria-label', 'YouTube account');
+      button.title = 'YouTube account';
+      button.appendChild(staticIcon(accountIcon));
+      button.addEventListener('click', () => {
+        if (document.querySelector('#still-youtube-account-menu')) clearAccountRequest();
+        else openAccountMenu(button);
+      });
+      document.body.appendChild(button);
+    }
+    button.classList.toggle('still-account-watch', location.pathname === '/watch');
+    // Watch renders skip playback mutations. Observe only the masthead once it arrives.
+    const masthead = document.querySelector('ytd-masthead, #masthead-container') || document.body;
+    if (masthead !== accountMasthead) {
+      accountObserver.disconnect();
+      accountMasthead = masthead;
+      accountObserver.observe(masthead, { childList: true, subtree: true, attributeFilter: ['src', 'data-thumb'] });
+    }
+    const avatar = nativeAccountButton();
+    const source = avatar?.querySelector('img');
+    const topbar = window.ytInitialData?.topbar?.desktopTopbarRenderer?.topbarButtons;
+    const url = source?.getAttribute('data-thumb') || safeAvatar(source?.getAttribute('src'))
+      || largestImage(avatar?.closest('ytd-topbar-menu-button-renderer')?.data?.avatar?.thumbnails)
+      || (avatar && largestImage(topbar?.find(item => item.topbarMenuButtonRenderer?.avatar)?.topbarMenuButtonRenderer.avatar.thumbnails))
+      || source?.getAttribute('src');
+    const previous = button.querySelector('img');
+    if (url && previous?.getAttribute('src') !== url) {
+      const image = document.createElement('img');
+      image.alt = '';
+      image.referrerPolicy = 'no-referrer';
+      image.onerror = () => { image.hidden = true; };
+      image.src = url;
+      previous?.remove();
+      button.appendChild(image);
+    } else if (!url) previous?.remove();
   }
 
   function channelPageData() {
@@ -822,7 +1029,7 @@
     const baseUrl = cleanText(metadata.vanityChannelUrl || metadata.ownerUrls?.[0] || metadata.channelUrl || location.origin + location.pathname.split('/').slice(0, 3).join('/'), 1000)
       .replace(/^http:/i, 'https:')
       .replace(/\/(?:featured|videos|shorts|streams|posts|community|playlists)\/?$/, '');
-    const subscribeButton = nativeSubscribeButton();
+    const subscribeButton = useNativeDom && nativeSubscribeButton();
     const subscribeLabel = cleanText(subscribeButton?.textContent, 80) || 'Subscribe';
     let tabs = [...(useNativeDom ? document.querySelectorAll('yt-tab-group-shape yt-tab-shape[tab-title]') : [])]
       .map((tab) => ({
@@ -850,7 +1057,8 @@
       banner,
       description,
       baseUrl,
-      studioUrl: studioEndpoint(data.header) || (data.header?.c4TabbedHeaderRenderer?.isChannelOwner ? "https://studio.youtube.com/" : ""),
+      studioUrl: studioEndpoint(data.header) || (data.header?.c4TabbedHeaderRenderer?.isChannelOwner
+        || (metadata.externalId && myChannelUrl() === '/channel/' + metadata.externalId) ? 'https://studio.youtube.com/' : ''),
       subscribeLabel,
       subscribed: /subscribed|abonniert/i.test(subscribeLabel),
       tabs
@@ -1038,17 +1246,18 @@
     }
     renderedSignature = '';
     renderHome();
+    document.querySelector('#still-youtube-home')?.scrollTo(0, 0);
   }
 
-  function feedModeControl(native = false) {
+  function feedModeControl() {
     const control = document.createElement('nav');
-    control.className = `still-feed-mode${native ? ' still-feed-mode-native' : ''}`;
-    control.setAttribute('aria-label', 'YouTube feed algorithm');
+    control.className = 'still-feed-mode';
+    control.setAttribute('aria-label', 'YouTube feeds');
     [
       ['normal', 'Normal'],
       ['selective', 'Selective'],
       ['music', 'Music'],
-      ['subscriptions', 'Subscribed'],
+      ['subscriptions', 'Subscriptions'],
       ['history', 'History']
     ].forEach(([value, label]) => {
       const button = document.createElement('button');
@@ -1063,89 +1272,351 @@
     return control;
   }
 
-  function showNativeModeControl() {
-    let control = document.querySelector('#still-youtube-native-mode');
-    if (control) return;
-    control = feedModeControl(true);
-    control.id = 'still-youtube-native-mode';
-    (document.body || document.documentElement).appendChild(control);
+  // Keep the Normal-mode shortcut off the native toolbar and account menus.
+  function syncNativeModes() {
+    const current = document.querySelector('#still-youtube-native-mode');
+    if (feedMode !== 'normal' || isHome()) {
+      current?.remove();
+      return;
+    }
+    if (current) return;
+    const edge = document.createElement('div');
+    edge.id = 'still-youtube-native-mode';
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.title = 'YouTube feeds';
+    trigger.setAttribute('aria-label', trigger.title);
+    trigger.append(staticIcon('M9 6l6 6-6 6'));
+    const modes = feedModeControl();
+    modes.popover = 'auto';
+    trigger.popoverTargetElement = modes;
+    modes.addEventListener('click', () => { if (modes.matches(':popover-open')) modes.hidePopover(); });
+    edge.append(trigger, modes);
+    document.body.appendChild(edge);
   }
 
-  function hideNativeModeControl() {
-    document.querySelector('#still-youtube-native-mode')?.remove();
+  function shelfAction(label, icon, action) {
+    const link = typeof action === 'string';
+    const item = document.createElement(link ? 'a' : 'button');
+    item.className = 'still-shelf-link';
+    if (link) item.href = action;
+    else {
+      item.type = 'button';
+      item.addEventListener('click', action);
+    }
+    item.append(staticIcon(icon), document.createTextNode(label));
+    return item;
   }
 
-  function navLink(label, href, iconPath) {
-    const link = document.createElement('a');
-    link.className = 'still-shelf-link';
-    link.href = href;
-    link.append(staticIcon(iconPath), document.createTextNode(label));
-    return link;
+  function manageSources() {
+    window.postMessage({ type: 'still-open-learn' }, location.origin);
+  }
+
+  function navigationList() {
+    const nav = document.createElement('nav');
+    nav.className = 'still-shelf-scroll';
+    nav.setAttribute('aria-label', 'YouTube navigation');
+    const group = (...items) => {
+      const section = document.createElement('div');
+      section.className = 'still-shelf-group';
+      section.append(...items);
+      nav.appendChild(section);
+    };
+    const mode = (label, icon, value) => {
+      const row = shelfAction(label, icon, () => {
+        setFeedMode(value);
+        if (!isHome()) customNavigate('/');
+      });
+      row.dataset.feed = value;
+      return row;
+    };
+    const home = shelfAction('Home', 'M3 10 12 3l9 7v11h-6v-7H9v7H3z', () => {
+      if (!['normal', 'selective'].includes(feedMode)) setFeedMode('selective');
+      if (!isHome()) location.assign('/');
+      else document.querySelector('#still-youtube-home')?.scrollTo(0, 0);
+    });
+    home.dataset.feed = 'home';
+    group(
+      home,
+      mode('Subscriptions', 'M8 3h8M5 6h14M3 10h18v11H3zM10 13l4 2.5-4 2.5z', 'subscriptions'),
+      mode('Music', 'M9 17V5l11-2v12M9 17a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0Zm11-2a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0Z', 'music')
+    );
+    group(
+      mode('History', 'M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l4 2', 'history'),
+      shelfAction('Playlists', 'M3 5h16M3 10h11M3 15h8m5-2 6 4-6 4z', '/feed/playlists'),
+      shelfAction('Watch later', 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 7v5l4 2', '/playlist?list=WL'),
+      shelfAction('Liked videos', 'M7 10v11H3V10zm0 0 5-7q3 0 2 4l-1 3h6q3 0 2 3l-2 6q-.6 2-3 2H7', '/playlist?list=LL')
+    );
+    group(
+      shelfAction('YouTube Studio', 'M12 2l9 5v10l-9 5-9-5V7zM10 8l6 4-6 4z', 'https://studio.youtube.com/'),
+      shelfAction('Manage sources', 'M3 6h5m4 0h9M3 12h11m4 0h3M3 18h3m4 0h11M8 4h4v4H8zM14 10h4v4h-4zM6 16h4v4H6z', manageSources),
+      colorToggle(),
+      shelfAction('YouTube settings', 'M10 3h4l.6 2.4 2 .9 2.2-1.1 2 3.6-1.8 1.7v3l1.8 1.7-2 3.6-2.2-1.1-2 .9L14 21h-4l-.6-2.4-2-.9-2.2 1.1-2-3.6L5 13.5v-3L3.2 8.8l2-3.6 2.2 1.1 2-.9zM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z', '/account')
+    );
+    return nav;
+  }
+
+  function shelfChannels(videos) {
+    const channels = new Map();
+    const sources = feedMode === 'music' ? config.musicChannels : feedMode === 'selective' ? config.enabled : [];
+    for (const { id, name, avatar } of sources) {
+      channels.set(id, { channelId: id, channel: name, avatar, channelUrl: '/channel/' + id });
+    }
+    for (const video of videos) {
+      const key = video.channelId || video.channelUrl;
+      if (!key || !video.channelUrl) continue;
+      const known = channels.get(key);
+      if (known) known.avatar ||= video.avatar;
+      else if (feedMode !== 'selective') channels.set(key, {
+        channelId: video.channelId, channel: video.channel, avatar: video.avatar, channelUrl: video.channelUrl
+      });
+    }
+    return [...channels.values()];
+  }
+
+  function channelList(shelf) {
+    const input = document.createElement('input');
+    input.type = 'search';
+    input.className = 'still-source-search';
+    input.placeholder = 'Find a channel';
+    input.setAttribute('aria-label', input.placeholder);
+    const list = document.createElement('div');
+    list.className = 'still-source-list still-shelf-scroll';
+    const message = document.createElement('p');
+    message.className = 'still-source-message';
+    message.setAttribute('role', 'status');
+    const filter = () => {
+      const query = normalize(input.value);
+      let found = 0;
+      for (const link of list.querySelectorAll('.still-source')) {
+        link.hidden = !normalize(link.title).includes(query);
+        if (!link.hidden) found++;
+      }
+      message.hidden = found > 0;
+      message.textContent = found ? '' : query ? 'No matching channels.' : list.dataset.empty;
+    };
+    input.addEventListener('input', filter);
+    shelf.addEventListener('beforetoggle', (event) => {
+      if (event.newState === 'closed' && input.value) {
+        input.value = '';
+        filter();
+      }
+    });
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        list.querySelector('.still-source:not([hidden])')?.focus();
+      }
+    });
+    const footer = document.createElement('div');
+    footer.className = 'still-shelf-group';
+    const subscriptions = shelfAction('All subscriptions', 'M3 5h18M3 12h18M3 19h18', '/feed/channels');
+    const manage = shelfAction('Manage sources', 'M4 5h16M4 12h16M4 19h16M9 3v4m7 3v4m-9 3v4', manageSources);
+    const refresh = shelfAction('Refresh feed', 'M20 5v6h-6M4 19v-6h6M20 11a8 8 0 0 0-14-4M4 13a8 8 0 0 0 14 4', () => {
+      if (feedMode === 'subscriptions') loadSubscriptions(true);
+      else if (feedMode === 'history') loadHistory(true);
+      else location.reload();
+    });
+    refresh.hidden = !isHome();
+    footer.append(subscriptions, manage, refresh);
+    list.append(message);
+    shelf.append(input, list, footer);
+    let last = '';
+    return (videos) => {
+      const channels = shelfChannels(videos);
+      const loading = feedMode === 'selective' ? config.homeFeed.loading :
+        feedMode === 'music' ? config.musicHomeFeed.loading || musicDiscoveryState === 'loading' :
+        feedMode === 'subscriptions' ? subscriptionState === 'loading' : feedMode === 'history' && historyState === 'loading';
+      const key = JSON.stringify([feedMode, loading, channels]);
+      if (last === key) return;
+      last = key;
+      shelf.querySelector('h2').textContent = ({
+        normal: 'In your feed', music: 'Music channels', subscriptions: 'Subscribed channels',
+        history: 'Recently watched', selective: 'Your sources'
+      })[feedMode];
+      subscriptions.hidden = feedMode !== 'subscriptions';
+      manage.hidden = feedMode === 'subscriptions';
+      list.dataset.empty = loading ? 'Loading channels…' : feedMode === 'selective' ? 'Choose sources to fill this list.' : 'No channels in this feed yet.';
+      const rows = new Map([...list.querySelectorAll('.still-source')].map(row => [row.href, row]));
+      const keep = new Set();
+      let previous = message;
+      for (const channel of channels) {
+        const url = new URL(channel.channelUrl, location.origin).href;
+        let row = rows.get(url);
+        if (!row) {
+          row = document.createElement('a');
+          row.href = url;
+          row.className = 'still-source';
+          const avatar = document.createElement('span');
+          avatar.className = 'still-channel-avatar';
+          avatar.setAttribute('aria-hidden', 'true');
+          row.append(avatar, document.createElement('span'));
+        }
+        if (row.title !== channel.channel || row.dataset.avatar !== channel.avatar) {
+          row.title = row.lastChild.textContent = channel.channel;
+          row.dataset.avatar = channel.avatar || '';
+          hydrateAvatar(row.firstChild, channel);
+        }
+        if (previous.nextSibling !== row) previous.after(row);
+        previous = row;
+        keep.add(row);
+      }
+      for (const row of rows.values()) if (!keep.has(row)) row.remove();
+      filter();
+    };
+  }
+
+  function resizeShelf(shelf, side) {
+    const grip = document.createElement('div');
+    grip.className = 'still-shelf-grip';
+    grip.setAttribute('role', 'separator');
+    grip.setAttribute('aria-label', 'Panel width');
+    grip.setAttribute('aria-orientation', 'vertical');
+    grip.tabIndex = 0;
+    const direction = side === 'left' ? 1 : -1;
+    const setWidth = (width) => {
+      const maximum = Math.min(540, Math.max(0, innerWidth - 16));
+      const minimum = Math.min(260, maximum);
+      const next = Math.max(minimum, Math.min(maximum, Math.round(width)));
+      shelf.style.width = next + 'px';
+      grip.setAttribute('aria-valuemin', minimum);
+      grip.setAttribute('aria-valuemax', maximum);
+      grip.setAttribute('aria-valuenow', next);
+    };
+    grip.onpointerdown = (event) => {
+      if (event.button !== 0) return;
+      const start = event.clientX;
+      const width = shelf.offsetWidth;
+      grip.setPointerCapture(event.pointerId);
+      grip.onpointermove = move => setWidth(width + direction * (move.clientX - start));
+    };
+    grip.onlostpointercapture = () => { grip.onpointermove = null; };
+    grip.onkeydown = (event) => {
+      if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+      event.preventDefault();
+      setWidth(shelf.offsetWidth + direction * (event.key === 'ArrowLeft' ? -16 : 16));
+    };
+    grip.ondblclick = () => setWidth(320);
+    shelf.addEventListener('beforetoggle', (event) => {
+      if (event.newState === 'open') setWidth(parseFloat(shelf.style.width) || 320);
+    });
+    shelf.appendChild(grip);
   }
 
   function createShelf(side) {
+    const left = side === 'left';
     const edge = document.createElement('div');
-    edge.className = `still-edge still-edge-${side}`;
+    edge.className = 'still-edge still-edge-' + side;
     const shelf = document.createElement('aside');
     shelf.className = 'still-shelf';
-    shelf.setAttribute('aria-label', side === 'left' ? 'YouTube navigation' : 'Curated sources');
-
-    if (side === 'left') {
-      const title = document.createElement('strong');
-      title.className = 'still-shelf-title';
-      title.textContent = 'YouTube';
-      const subscriptionsLink = navLink('Subscriptions', 'https://www.youtube.com/', 'M4 5h16v2H4zm2 4h12v2H6zm-2 4h16v7H4z');
-      subscriptionsLink.addEventListener('click', (event) => {
-        event.preventDefault();
-        setFeedMode('subscriptions');
-        if (!isHome()) customNavigate('https://www.youtube.com/');
-      });
-      shelf.append(
-        title,
-        navLink('Home', 'https://www.youtube.com/', 'M3 11.2 12 4l9 7.2V21h-6v-6H9v6H3z'),
-        subscriptionsLink
-      );
-      if (feedMode === 'selective') {
-        const manage = document.createElement('button');
-        manage.className = 'still-shelf-link';
-        manage.type = 'button';
-        manage.append(staticIcon('M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8m9 4-2.1-1 .1-2.3-2.1-2.1-2.3.1L14 3h-4L9 5.1l-2.3-.1-2.1 2.1.1 2.3L3 12l1.7 2.6-.1 2.3L6.7 19l2.3-.1 1 2.1h4l1-2.1 2.3.1 2.1-2.1-.1-2.3z'), document.createTextNode('Manage sources'));
-        manage.addEventListener('click', () => window.postMessage({ type: 'still-open-learn' }, location.origin));
-        shelf.appendChild(manage);
-      }
-    } else {
-      const title = document.createElement('strong');
-      title.className = 'still-shelf-title';
-      title.textContent = feedMode === 'music' ? 'Music sources'
-        : feedMode === 'subscriptions' ? 'Subscribed channels' : 'Your sources';
-      const list = document.createElement('div');
-      list.className = 'still-source-list';
-      const sourceChannels = feedMode === 'music'
-        ? [...config.musicChannels, ...personalMusicVideos.map((video) => ({ id: video.channelId, name: video.channel }))]
-        : feedMode === 'subscriptions'
-          ? subscriptionVideos.map((video) => ({ id: video.channelId, name: video.channel }))
-          : config.enabled;
-      const seenSources = new Set();
-      sourceChannels.forEach((channel) => {
-        if (!/^UC[\w-]{22}$/.test(channel.id) || seenSources.has(channel.id)) return;
-        seenSources.add(channel.id);
-        const link = document.createElement('a');
-        link.href = `https://www.youtube.com/channel/${channel.id}`;
-        link.className = 'still-source';
-        const dot = document.createElement('span');
-        dot.textContent = channel.name.slice(0, 1).toLocaleUpperCase();
-        link.append(dot, document.createTextNode(channel.name));
-        list.appendChild(link);
-      });
-      const refresh = document.createElement('button');
-      refresh.type = 'button';
-      refresh.className = 'still-shelf-link still-refresh';
-      refresh.append(staticIcon('M20 6v5h-5M4 18v-5h5M18.7 9A7 7 0 0 0 6.2 6.2L4 8m16 8-2.2 2.2A7 7 0 0 1 5.3 15'), document.createTextNode('Refresh feed'));
-      refresh.addEventListener('click', () => location.reload());
-      shelf.append(title, list, refresh);
+    shelf.id = 'still-shelf-' + side;
+    shelf.popover = 'auto';
+    const label = left ? 'YouTube navigation' : 'Channels';
+    shelf.setAttribute('aria-label', label);
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.className = 'still-shelf-trigger';
+    trigger.title = label;
+    trigger.setAttribute('aria-label', label);
+    trigger.setAttribute('aria-controls', shelf.id);
+    trigger.setAttribute('aria-expanded', 'false');
+    trigger.popoverTargetElement = shelf;
+    trigger.append(staticIcon(left ? 'M3 6h18M3 12h18M3 18h18' : 'M3 5h18v12H3zM7 21h10M10 8l5 3-5 3z'));
+    if (!left) {
+      const caption = document.createElement('span');
+      caption.textContent = label;
+      trigger.append(caption);
     }
-    edge.appendChild(shelf);
+    const header = document.createElement('header');
+    const title = document.createElement('h2');
+    title.textContent = 'YouTube';
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.setAttribute('aria-label', 'Close ' + label);
+    close.append(staticIcon('M6 6l12 12M6 18 18 6'));
+    close.popoverTargetElement = shelf;
+    close.popoverTargetAction = 'hide';
+    header.append(title, close);
+    shelf.append(header);
+    if (left) shelf.append(navigationList());
+    const updateList = left ? null : channelList(shelf);
+    resizeShelf(shelf, side);
+    const rail = document.createElement('div');
+    rail.className = 'still-shelf-rail';
+    rail.setAttribute('aria-hidden', 'true');
+    rail.append(staticIcon(left ? 'M9 6l6 6-6 6' : 'M15 6l-6 6 6 6'));
+    let hoverTimer;
+    let peek = false;
+    rail.onpointerenter = (event) => {
+      if (event.pointerType !== 'mouse') return;
+      hoverTimer = setTimeout(() => {
+        if (!shelf.isConnected || document.querySelector('.still-shelf:popover-open,#still-youtube-my-channel[aria-expanded=true],.still-channel-avatar-viewer')) return;
+        peek = true;
+        shelf.showPopover();
+      }, 320);
+    };
+    rail.onpointerleave = () => clearTimeout(hoverTimer);
+    rail.onclick = () => { clearTimeout(hoverTimer); shelf.showPopover(); };
+    shelf.onpointerenter = () => clearTimeout(hoverTimer);
+    shelf.onpointerleave = () => {
+      if (peek) hoverTimer = setTimeout(() => { if (peek && shelf.isConnected) shelf.hidePopover(); }, 280);
+    };
+    shelf.onpointerdown = () => { peek = false; };
+    shelf.addEventListener('focusin', () => { peek = false; });
+    shelf.addEventListener('beforetoggle', (event) => {
+      const open = event.newState === 'open';
+      trigger.setAttribute('aria-expanded', String(open));
+      if (!open) peek = false;
+      else if (updateList) updateList(edge.videos);
+    });
+    shelf.addEventListener('toggle', (event) => {
+      if (event.newState === 'open' && !peek) {
+        (shelf.querySelector('input,.still-shelf-link') || close).focus({ preventScroll: true });
+      }
+    });
+    shelf.addEventListener('click', (event) => {
+      if (shelf.matches(':popover-open') && event.target.closest('.still-shelf-link:not(.still-home-color-toggle),a.still-source')) shelf.hidePopover();
+    });
+    shelf.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        shelf.hidePopover();
+        trigger.focus({ preventScroll: true });
+        return;
+      }
+      if (!['ArrowDown','ArrowUp'].includes(event.key) || event.target.matches('input')) return;
+      const rows = [...shelf.querySelectorAll('a:not([hidden]),button:not([hidden])')];
+      const index = rows.indexOf(document.activeElement);
+      event.preventDefault();
+      rows[(index + (event.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length]?.focus();
+    });
+    edge.append(trigger, rail, shelf);
+    edge.update = (videos) => {
+      if (left) {
+        applyMutedColors(edge.closest('main'), shelf.querySelector('.still-home-color-toggle'));
+        for (const item of shelf.querySelectorAll('[data-feed]')) {
+          const selected = isHome() && (item.dataset.feed === 'home' ? ['normal','selective'].includes(feedMode) : item.dataset.feed === feedMode);
+          if (selected) item.setAttribute('aria-current', 'page');
+          else item.removeAttribute('aria-current');
+        }
+      } else {
+        edge.videos = videos;
+        if (shelf.matches(':popover-open')) updateList(videos);
+      }
+    };
     return edge;
+  }
+
+  function updateShelves(root, videos) {
+    for (const side of ['left','right']) {
+      let edge = root.querySelector('.still-edge-' + side);
+      if (!edge) {
+        edge = createShelf(side);
+        root.insertBefore(edge, root.querySelector(':scope > header'));
+      }
+      edge.update(videos);
+    }
   }
 
   function youtubeLogo() {
@@ -1223,9 +1694,6 @@
     form.method = 'get';
     form.setAttribute('role', 'search');
 
-    const searchIcon = staticIcon('M10.8 4.5a6.3 6.3 0 1 0 0 12.6 6.3 6.3 0 0 0 0-12.6m4.6 10.9 4.1 4.1');
-    searchIcon.classList.add('still-home-search-icon');
-
     const input = document.createElement('input');
     input.type = 'search';
     input.name = 'search_query';
@@ -1250,7 +1718,7 @@
       }
       customNavigate(`/results?search_query=${encodeURIComponent(query)}`);
     });
-    form.append(searchIcon, input, submit);
+    form.append(input, submit);
     return form;
   }
 
@@ -1258,9 +1726,11 @@
     if ((!isHome() && !isChannel() && !isSearch()) || event.defaultPrevented || event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
     const target = event.target;
     if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target?.isContentEditable) return;
+    if (document.querySelector('.still-shelf:popover-open,#still-youtube-account-menu:not([hidden])')) return;
     const input = document.querySelector('#still-youtube-home .still-home-search input,#still-youtube-search .still-home-search input');
     if (!input) return;
     event.preventDefault();
+    input.scrollIntoView({ block: 'center' });
     input.focus({ preventScroll: true });
   }
 
@@ -1271,11 +1741,9 @@
   }
 
   function colorToggle() {
-    const edge = document.createElement('div');
-    edge.className = 'still-home-color-edge';
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = 'still-home-color-toggle';
+    button.className = 'still-shelf-link still-home-color-toggle';
     button.setAttribute('aria-pressed', 'false');
     const moon = staticIcon('M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z');
     moon.classList.add('still-color-moon');
@@ -1288,8 +1756,7 @@
       applyMutedColors(document.querySelector('#still-youtube-home,#still-youtube-search,#still-youtube-channel'), button);
     });
     applyMutedColors(document.querySelector('#still-youtube-home,#still-youtube-search,#still-youtube-channel'), button);
-    edge.appendChild(button);
-    return edge;
+    return button;
   }
 
   function videoCard(video, { channelView = false, shorts = false } = {}) {
@@ -1335,26 +1802,7 @@
         avatar.href = video.channelUrl;
         avatar.setAttribute('aria-label', `Open ${video.channel} channel`);
       }
-      if (video.avatar) {
-        const avatarImage = document.createElement('img');
-        avatarImage.src = video.avatar;
-        avatarImage.alt = `${video.channel} profile picture`;
-        avatarImage.loading = 'lazy';
-        avatarImage.decoding = 'async';
-        avatarImage.referrerPolicy = 'no-referrer';
-        avatarImage.addEventListener('error', () => {
-          badAvatarUrls.add(avatarImage.src);
-          avatar.classList.add('still-channel-avatar-fallback');
-          avatar.textContent = video.channel.slice(0, 1).toLocaleUpperCase();
-          channelAvatarCache.delete(avatarCacheKey(video));
-          hydrateAvatar(avatar, video);
-        }, { once: true });
-        avatar.appendChild(avatarImage);
-      } else {
-        avatar.classList.add('still-channel-avatar-fallback');
-        avatar.textContent = video.channel.slice(0, 1).toLocaleUpperCase();
-        hydrateAvatar(avatar, video);
-      }
+      hydrateAvatar(avatar, video);
       details.appendChild(avatar);
     }
     const info = document.createElement('div');
@@ -1388,7 +1836,7 @@
 
   function homeCards(videos) {
     const cards = videos.map((video) => {
-      const key = [video.id, video.source, video.avatar, video.meta, video.duration, video.progress, feedMode].join('|');
+      const key = [video.id, video.title, video.thumbnail, video.channel, video.channelUrl, video.source, video.avatar, video.meta, video.duration, video.progress, feedMode].join('|');
       let entry = cardCache.get(video.id);
       if (!entry || entry.key !== key) {
         entry = { key, card: videoCard(video) };
@@ -1506,7 +1954,15 @@
       studio.className = 'still-channel-subscribe still-channel-studio';
       studio.href = channel.studioUrl;
       studio.textContent = 'YouTube Studio';
-      identity.append(avatar, copy, studio);
+      const actions = document.createElement('div');
+      actions.className = 'still-channel-actions';
+      const edit = document.createElement('a');
+      edit.className = 'still-channel-subscribe still-channel-edit';
+      const id = new URL(channel.studioUrl).pathname.match(/^\/channel\/(UC[\w-]{22})(?:\/|$)/)?.[1] || 'UC';
+      edit.href = 'https://studio.youtube.com/channel/' + id + '/editing/profile';
+      edit.textContent = 'Customize channel';
+      actions.append(edit, studio);
+      identity.append(avatar, copy, actions);
     } else {
       identity.append(avatar, copy, subscribe);
     }
@@ -1617,9 +2073,8 @@
       empty.textContent = 'No videos found. Try another search.';
       feed.appendChild(empty);
     }
-    const colorControl = colorToggle();
-    root.append(hero, heading, feed, colorControl, createShelf('left'), createShelf('right'));
-    applyMutedColors(root, colorControl.querySelector('.still-home-color-toggle'));
+    root.append(hero, heading, feed);
+    updateShelves(root, mixedVideos());
     root.scrollTop = previousRoute === route ? previousScrollTop : 0;
     ensureRouteData();
   }
@@ -1672,9 +2127,8 @@
     } else {
       for (let index = 0; index < 12; index += 1) feed.appendChild(loadingCard({ channelView: true, shorts }));
     }
-    const colorControl = colorToggle();
-    root.append(channelHeader(channel), channelTabs(channel), feed, cornerHomeButton(), colorControl, createShelf('left'), createShelf('right'));
-    applyMutedColors(root, colorControl.querySelector('.still-home-color-toggle'));
+    root.append(channelHeader(channel), channelTabs(channel), feed, cornerHomeButton());
+    updateShelves(root, mixedVideos());
     root.scrollTop = previousRoute === route ? previousScrollTop : 0;
     root.onscroll = () => requestMoreChannelVideos(root);
     ensureRouteData();
@@ -1684,27 +2138,18 @@
     if (destroyed || !document.body) return;
     clearTimeout(renderTimer);
     mountMyChannel();
+    syncNativeModes();
     if (isHome() && feedMode === 'subscriptions' && subscriptionState === 'idle') loadSubscriptions();
-    if (isHome() && feedMode === 'history') loadHistory();
+    if (isHome() && feedMode === 'history' && historyState !== 'error') loadHistory();
     if (isHome() && feedMode === 'music') {
       if (subscriptionState === 'idle') loadSubscriptions();
       if (musicDiscoveryState === 'idle') loadMusicDiscovery();
     }
-    if (feedMode === 'normal' && !isHome()) {
-      renderedSignature = '';
-      document.documentElement.classList.remove('still-youtube-custom-home', 'still-youtube-custom-search', 'still-youtube-custom-channel');
-      document.querySelector('#still-youtube-home')?.remove();
-      document.querySelector('#still-youtube-search')?.remove();
-      document.querySelector('#still-youtube-channel')?.remove();
-      showNativeModeControl();
-      return;
-    }
-    hideNativeModeControl();
-    if (isSearch()) {
+    if (feedMode !== 'normal' && isSearch()) {
       renderSearch();
       return;
     }
-    if (isChannel() && isCustomRoute(location.href)) {
+    if (feedMode !== 'normal' && isChannel() && isCustomRoute(location.href)) {
       renderChannel();
       return;
     }
@@ -1724,8 +2169,8 @@
     const activeChannels = feedMode === 'music' ? config.musicChannels : config.enabled;
     const signature = JSON.stringify({
       mode: feedMode,
-      ids: videos.map((video) => `${video.id}:${video.source}:${video.avatar || ''}:${video.meta || ''}`),
-      enabled: activeChannels.map((channel) => channel.id),
+      ids: videos.map((video) => [video.id, video.title, video.channel, video.channelUrl, video.thumbnail, video.source, video.avatar, video.meta, video.duration, video.progress]),
+      enabled: activeChannels,
       loading: activeFeed.loading,
       subscriptionState,
       historyState,
@@ -1745,7 +2190,6 @@
       root.id = 'still-youtube-home';
       document.body.appendChild(root);
     }
-    root.classList.toggle('still-home-music', feedMode === 'music');
     let hero = root.querySelector('.still-home-hero');
     if (!hero) {
       hero = document.createElement('header');
@@ -1790,9 +2234,16 @@
             : 'Videos you watch will show up here.'
         : feedMode === 'normal'
           ? 'YouTube did not provide recommendations for this page.'
-          : 'No fresh uploads yet. Hover on the left edge to manage your sources.';
+          : 'No fresh uploads yet.';
       feed.appendChild(empty);
-      if (feedMode === 'normal') {
+      if (feedMode === 'selective') {
+        const manage = document.createElement('button');
+        manage.type = 'button';
+        manage.className = 'still-home-retry';
+        manage.textContent = 'Manage sources';
+        manage.onclick = manageSources;
+        empty.appendChild(manage);
+      } else if (feedMode === 'normal') {
         const retry = document.createElement('button');
         retry.type = 'button';
         retry.className = 'still-home-retry';
@@ -1815,13 +2266,8 @@
         empty.appendChild(retry);
       }
     }
-    const colorControl = root.querySelector('.still-home-color-edge') || colorToggle();
-    const previousScrollTop = root.scrollTop;
-    const leftShelf = root.querySelector('.still-edge-left') || createShelf('left');
-    const rightShelf = root.querySelector('.still-edge-right') || createShelf('right');
-    root.replaceChildren(hero, feed, colorControl, leftShelf, rightShelf);
-    applyMutedColors(root, colorControl.querySelector('.still-home-color-toggle'));
-    root.scrollTop = previousScrollTop;
+    if (!hero.isConnected) root.append(hero, feed);
+    updateShelves(root, videos);
     root.onscroll = () => requestMoreHomeVideos(root);
   }
 
@@ -1835,48 +2281,64 @@
         /* Watch hides the native anchor entirely. Keep the dropdown in its
            original DOM so YouTube can replace its contents for switching. */
         html.still-youtube-account-menu ytd-popup-container tp-yt-iron-dropdown:has(ytd-multi-page-menu-renderer) { position:fixed !important;inset:72px 16px auto auto !important;max-height:calc(100dvh - 84px) !important;overflow-y:auto }
-        #still-youtube-channel-error a { color:#3ea6ff }
-        /* Mirror the watch Home corner, including its timing and inward motion. */
-        #still-youtube-my-channel { position:fixed;z-index:2147483150;top:0;right:0;display:grid;place-items:start end;width:112px;height:78px;padding:18px 20px 0 0;box-sizing:border-box;border:0;border-radius:0 0 0 22px;background:transparent;color:#f5f5f5;cursor:pointer }
-        #still-youtube-my-channel svg { width:30px;height:30px;padding:6px;border-radius:50%;background:rgba(0,0,0,.8);fill:none;stroke:currentColor;stroke-width:1.8;opacity:0;transform:translate(10px,-7px) scale(.78);transition:opacity 160ms cubic-bezier(0,0,.58,1),transform 190ms cubic-bezier(.2,.8,.2,1) }
-        #still-youtube-my-channel:hover svg,#still-youtube-my-channel:focus-visible svg,#still-youtube-my-channel[aria-busy] svg { opacity:1;transform:translate(0,0) scale(1) }
-        #still-youtube-my-channel:active svg { transform:scale(.94) }
-        #still-youtube-my-channel:focus-visible { outline:2px solid #3ea6ff;outline-offset:-5px }
+        #still-youtube-my-channel { position:fixed;z-index:2147483150;top:16px;right:20px;display:grid;place-items:center;box-sizing:border-box;width:40px;height:40px;padding:0;border:0;border-radius:50%;background:#000;color:#ededed;box-shadow:0 0 0 1px #fff4;cursor:pointer;transition:opacity 160ms cubic-bezier(0,0,.58,1),transform 140ms cubic-bezier(.2,.8,.2,1) }
+        #still-youtube-my-channel img { position:absolute;inset:0;width:100%;height:100%;border-radius:50%;object-fit:cover }
+        #still-youtube-my-channel:has(img:not([hidden])) svg { visibility:hidden }
+        #still-youtube-my-channel:hover { box-shadow:0 0 0 2px #ffffffa6 }
+        #still-youtube-my-channel:focus-visible { outline:2px solid #ededed;outline-offset:4px }
+        #still-youtube-my-channel:active { transform:scale(.94) }
         #still-youtube-my-channel[aria-busy] { cursor:progress }
-        #still-youtube-channel-error { position:fixed;z-index:2147483600;top:82px;right:20px;max-width:min(360px,80vw);padding:16px;border:1px solid #666;border-radius:12px;background:#181818;color:#f5f5f5;font:14px/1.5 Roboto,Arial,sans-serif }
-        .still-channel-studio { display:inline-block;text-decoration:none;text-align:center }
+        #still-youtube-my-channel svg,#still-youtube-account-menu svg { width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round }
+        @media(hover:hover) { html:has(.html5-video-player.playing-mode.ytp-autohide) #still-youtube-my-channel.still-account-watch[aria-expanded=false]:not(:hover,:focus-visible) { opacity:0 } }
+        #still-youtube-account-menu { position:fixed;z-index:2147483200;top:66px;right:20px;box-sizing:border-box;width:min(254px,calc(100vw - 40px));max-height:calc(100dvh - 82px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#555 #000;padding:6px;border:1px solid #383838;border-radius:16px;background:#000;color:#ededed;font:500 14px/1.4 Roboto,Arial,sans-serif;transform-origin:top right;animation:still-account-in 160ms cubic-bezier(0,0,.58,1) }
+        #still-youtube-account-menu :is(a,button) { display:flex;gap:14px;align-items:center;width:100%;min-height:44px;box-sizing:border-box;padding:9px 13px;border:0;border-radius:10px;background:transparent;color:inherit;text-decoration:none;text-align:start;overflow-wrap:anywhere;cursor:pointer;font:inherit;transition:background-color 120ms cubic-bezier(0,0,.58,1) }
+        #still-youtube-account-menu :is(a,button):hover { background:#191919 }
+        #still-youtube-account-menu :is(a,button):active { background:#2b2b2b }
+        #still-youtube-account-menu :is(a,button):focus-visible { outline:2px solid #ededed;outline-offset:-2px }
+        #still-youtube-account-menu hr { border:0;border-top:1px solid #282828;margin:5px 12px }
+        #still-youtube-account-menu p { margin:8px 13px;color:#bfbfbf }
+        @keyframes still-account-in { from { opacity:0;transform:translateY(-8px) scale(.97) } }
+        @media(prefers-reduced-motion:reduce) { #still-youtube-my-channel,#still-youtube-account-menu,#still-youtube-account-menu :is(a,button) { animation:none;transition:none;transform:none !important } }
+        .still-channel-actions { display:flex;flex-wrap:wrap;gap:8px }
+        .still-channel-actions a { display:inline-block;box-sizing:border-box;text-decoration:none;text-align:center }
+        .still-channel-actions .still-channel-edit { color:#eee;background:#000;box-shadow:inset 0 0 0 1px #555 }
+        .still-channel-actions .still-channel-edit:hover { background:#222 }
+        @media(max-width:900px) { .still-channel-actions { grid-column:2 } }
+        @media(max-width:560px) { .still-channel-actions { grid-column:1/-1 } }
         .still-channel-studio:focus-visible,.still-channel-tabs a:focus-visible { outline:2px solid #3ea6ff;outline-offset:3px }
-        @media(hover:none) { #still-youtube-my-channel svg { opacity:1;transform:none } }
-        @media(prefers-reduced-motion:reduce) { #still-youtube-my-channel svg { transform:none !important;transition:opacity 150ms cubic-bezier(0,0,.58,1) } }
         html.still-youtube-custom-home,html.still-youtube-custom-home body,html.still-youtube-custom-search,html.still-youtube-custom-search body,html.still-youtube-custom-channel,html.still-youtube-custom-channel body { overflow:hidden !important;background:#000 !important }
-        #still-youtube-home,#still-youtube-search,#still-youtube-channel { position:fixed;z-index:2147482000;inset:0;overflow-x:hidden;overflow-y:auto;background:#000;color:#f5f5f5;font-family:Roboto,Arial,sans-serif;font-feature-settings:'kern';scrollbar-color:#000 #000;isolation:isolate }
-        #still-youtube-home::-webkit-scrollbar,#still-youtube-home::-webkit-scrollbar-track,#still-youtube-home::-webkit-scrollbar-thumb,#still-youtube-search::-webkit-scrollbar,#still-youtube-search::-webkit-scrollbar-track,#still-youtube-search::-webkit-scrollbar-thumb,#still-youtube-channel::-webkit-scrollbar,#still-youtube-channel::-webkit-scrollbar-track,#still-youtube-channel::-webkit-scrollbar-thumb { width:10px;background:#000 }
-        .still-home-hero { position:relative;display:grid;place-items:center;height:clamp(430px,56vh,680px);overflow:hidden;background:radial-gradient(ellipse 72% 62% at 50% -4%,rgba(255,0,51,.25),transparent 64%),linear-gradient(180deg,#101010 0%,#070707 43%,#000 100%) }
-        .still-home-hero::before { content:'';position:absolute;inset:0;background:linear-gradient(115deg,transparent 20%,rgba(255,255,255,.022) 42%,transparent 64%),radial-gradient(ellipse at 50% 32%,rgba(255,0,51,.085),transparent 58%);pointer-events:none }
-        .still-home-hero::after { content:'';position:absolute;inset:auto 0 0;height:56%;background:linear-gradient(transparent,#000 88%);pointer-events:none }
-        .still-home-hero-content { position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;width:min(920px,calc(100% - 40px));margin-top:-5vh }
-        .still-home-logo { display:block;width:clamp(390px,38vw,720px);text-decoration:none;filter:drop-shadow(0 34px 82px rgba(255,0,51,.15));opacity:.99 }
+        :is(#still-youtube-home,#still-youtube-search,#still-youtube-channel) {
+          --still-ink:#f1f1f1;--still-muted:#aaa;--still-line:#292929;--still-hover:#181818;
+          --still-ease-out:cubic-bezier(0,0,.58,1);--still-drawer:cubic-bezier(.32,.72,0,1);
+          position:fixed;z-index:2147482000;inset:0;overflow-x:hidden;overflow-y:auto;isolation:isolate;
+          background:#000;color:var(--still-ink);color-scheme:dark;font:400 15px/1.4 Roboto,Arial,sans-serif;
+          scrollbar-color:#555 #000;scrollbar-width:thin;
+        }
+        .still-home-hero,.still-search-hero { display:grid;place-items:center;position:relative;background:#000;padding:clamp(64px,9vh,118px) 0 clamp(32px,5vh,68px) }
+        .still-home-hero-content,.still-search-hero-content { display:flex;flex-direction:column;align-items:center;width:min(720px,calc(100% - 48px));min-width:0 }
+        .still-home-logo { display:block;width:clamp(190px,22vw,350px);max-width:80%;text-decoration:none }
         .still-home-logo img { display:block;width:100%;height:auto }
-        .still-home-search { display:grid;grid-template-columns:26px minmax(0,1fr) 58px;align-items:center;overflow:hidden;width:min(760px,82vw);height:62px;margin-top:34px;padding-left:20px;border:1px solid rgba(255,255,255,.16);border-radius:31px;background:rgba(10,10,10,.96);box-shadow:0 18px 54px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.055);transition:border-color 160ms ease,background-color 160ms ease,box-shadow 180ms ease;backdrop-filter:none }
-        .still-home-search:hover { border-color:rgba(255,255,255,.26);background:rgba(14,14,14,.91) }
-        .still-home-search:focus-within { border-color:#3ea6ff;background:#0d0d0d;box-shadow:0 18px 54px rgba(0,0,0,.5),0 0 0 1px rgba(62,166,255,.24) }
-        .still-home-search-icon { width:23px;height:23px;fill:none;stroke:#aaa;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;transition:stroke 150ms ease }
-        .still-home-search:focus-within .still-home-search-icon { stroke:#e7e7e7 }
-        .still-home-search input { min-width:0;height:100%;padding:0 14px;border:0;outline:0;color:#f7f7f7;background:transparent;font:400 19px/1 Roboto,Arial,sans-serif;caret-color:#fff }
-        .still-home-search input::placeholder { color:#898989;opacity:1 }
-        .still-home-search input::-webkit-search-cancel-button { filter:invert(1);opacity:.62;cursor:pointer }
-        .still-home-search button { display:grid;place-items:center;align-self:stretch;width:58px;margin:0;padding:0;border:0;border-left:1px solid rgba(255,255,255,.12);border-radius:0;color:#e9e9e9;background:#202020;cursor:pointer;transition:background-color 140ms ease,color 140ms ease }
-        .still-home-search button:hover { color:#fff;background:#2b2b2b }.still-home-search button:focus-visible { outline:2px solid #3ea6ff;outline-offset:-4px }
-        .still-home-search button svg { width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round }
-        .still-feed-mode { display:inline-flex;align-items:center;gap:3px;margin-top:18px;padding:4px;border:1px solid rgba(255,255,255,.12);border-radius:22px;background:rgba(12,12,12,.96);box-shadow:0 12px 34px rgba(0,0,0,.34);font-family:Roboto,Arial,sans-serif;backdrop-filter:none }
-        .still-feed-mode button { min-width:94px;height:34px;padding:0 15px;border:0;border-radius:17px;color:#999;background:transparent;font:500 14px/34px Roboto,Arial,sans-serif;cursor:pointer;transition:color 130ms ease,background-color 130ms ease }
-        .still-feed-mode button:hover { color:#f1f1f1;background:rgba(255,255,255,.07) }.still-feed-mode button.selected { color:#0b0b0b;background:#f1f1f1 }.still-feed-mode button:focus-visible { outline:2px solid #3ea6ff;outline-offset:1px }
-        .still-feed-mode-native { position:fixed;z-index:2147483400;top:12px;right:92px;margin:0;background:rgba(8,8,8,.92);box-shadow:0 10px 38px rgba(0,0,0,.55);opacity:0;transform:translateY(-7px);transition:opacity 160ms ease,transform 160ms ease }
-        .still-feed-mode-native:hover,.still-feed-mode-native:focus-within { opacity:1;transform:none }
-        #still-youtube-home.still-home-music .still-home-hero { background:radial-gradient(ellipse 72% 62% at 50% -4%,rgba(130,66,255,.24),transparent 64%),linear-gradient(180deg,#0d0a12 0%,#050407 43%,#000 100%) }
-        #still-youtube-home.still-home-music .still-home-hero::before { background:linear-gradient(115deg,transparent 20%,rgba(255,255,255,.022) 42%,transparent 64%),radial-gradient(ellipse at 50% 32%,rgba(113,74,255,.1),transparent 58%) }
-        #still-youtube-home.still-home-music .still-home-logo { filter:drop-shadow(0 34px 82px rgba(123,78,255,.16)) }
-        .still-home-feed { position:relative;z-index:2;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(330px,100%),1fr));gap:34px 18px;width:min(1900px,calc(100% - 64px));margin:-54px auto 100px }
+        .still-home-search { display:flex;align-items:center;box-sizing:border-box;overflow:hidden;width:100%;height:52px;margin-top:26px;padding-left:17px;border:1px solid #646464;border-radius:14px;background:#000;transition:border-color 150ms var(--still-ease-out) }
+        .still-home-search:hover { border-color:#737373 }
+        .still-home-search:focus-within { border-color:#aaa }
+        .still-home-search input { flex:1;min-width:0;height:100%;padding:0 12px 0 0;border:0;outline:0;color:var(--still-ink);background:transparent;font:400 17px/1.3 Roboto,Arial,sans-serif;caret-color:#fff }
+        .still-home-search input::placeholder { color:var(--still-muted);opacity:1 }
+        .still-home-search button { display:grid;place-items:center;align-self:stretch;width:57px;margin:0;padding:0;border:0;border-left:1px solid var(--still-line);color:var(--still-ink);background:#000;cursor:pointer;transition:background-color 130ms var(--still-ease-out) }
+        .still-home-search button:hover { background:var(--still-hover) }
+        .still-home-search button:focus-visible { outline:2px solid #eee;outline-offset:-4px }
+        .still-home-search button svg { width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round }
+        .still-feed-mode { display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px;margin-top:16px;max-width:100% }
+        #still-youtube-native-mode { --still-ink:#f1f1f1;--still-hover:#181818;--still-ease-out:cubic-bezier(0,0,.58,1) }
+        #still-youtube-native-mode > button { position:fixed;z-index:2147482000;top:calc(50% - 24px);left:0;display:grid;place-items:center;width:24px;height:48px;padding:0;border:0;border-radius:0 8px 8px 0;color:#aaa;background:#000;cursor:pointer }
+        #still-youtube-native-mode svg { width:20px;fill:none;stroke:currentColor;stroke-width:1.75 }
+        #still-youtube-native-mode .still-feed-mode { display:none;position:fixed;inset:50% auto auto 30px;margin:0;padding:6px;max-width:calc(100vw - 56px);max-height:85dvh;transform:translateY(-50%);border:1px solid #333;border-radius:12px;background:#000 }
+        #still-youtube-native-mode .still-feed-mode:popover-open { display:grid }
+        html:has(.html5-video-player.playing-mode.ytp-autohide) #still-youtube-native-mode > button:not(:hover,:focus-visible) { opacity:0 }
+        .still-feed-mode button { position:relative;min-height:38px;padding:0 16px;border:0;border-radius:9px;color:#b1b1b1;background:transparent;font:500 15px/1.4 Roboto,Arial,sans-serif;cursor:pointer;transition:color 130ms var(--still-ease-out),background-color 130ms var(--still-ease-out) }
+        .still-feed-mode button:hover { color:var(--still-ink);background:var(--still-hover) }
+        .still-feed-mode button.selected { color:var(--still-ink);background:#222;font-weight:600 }
+        .still-feed-mode button:focus-visible,.still-home-logo:focus-visible,.still-video-link:focus-visible .still-video-picture,.still-channel-avatar:focus-visible { outline:2px solid #eee;outline-offset:3px }
+        .still-home-feed { position:relative;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(310px,100%),1fr));gap:32px 20px;width:min(1900px,calc(100% - 80px));margin:0 auto 100px }
         .still-video-card { display:block;min-width:0;color:inherit;outline:none }
         .still-video-link,.still-video-title-link { display:block;color:inherit;text-decoration:none;outline:none }
         .still-video-picture { position:relative;overflow:hidden;width:100%;aspect-ratio:16/9;border-radius:12px;background:#080808;box-shadow:0 0 0 1px rgba(255,255,255,.045);transition:border-radius 180ms ease,box-shadow 180ms ease,transform 220ms cubic-bezier(.2,.8,.2,1) }
@@ -1884,7 +2346,7 @@
         .still-video-progress { position:absolute;left:0;right:0;bottom:0;height:4px;background:linear-gradient(90deg,#f03 var(--still-progress),rgba(255,255,255,.28) var(--still-progress));pointer-events:none }
         .still-video-progress ~ .still-video-duration,.still-video-duration:has(~ .still-video-progress) { bottom:11px }
         .still-video-duration { position:absolute;right:7px;bottom:7px;padding:3px 5px;border-radius:4px;color:#fff;background:rgba(0,0,0,.82);font:600 12px/15px Roboto,Arial,sans-serif;letter-spacing:.01em }
-        .still-video-card:hover .still-video-picture,.still-video-link:focus-visible .still-video-picture { border-radius:9px;box-shadow:0 0 0 1px rgba(255,255,255,.14);transform:translateY(-2px) }
+        .still-video-card:hover .still-video-picture,.still-video-link:focus-visible .still-video-picture { border-radius:9px;box-shadow:0 0 0 1px rgba(255,255,255,.14) }
         .still-video-card:hover .still-video-picture img,.still-video-link:focus-visible .still-video-picture img { filter:brightness(1.045);transform:scale(1.018) }
         #still-youtube-home.still-home-muted-colors .still-video-picture img,#still-youtube-search.still-home-muted-colors .still-video-picture img,#still-youtube-channel.still-home-muted-colors .still-video-picture img,#still-youtube-channel.still-home-muted-colors .still-channel-banner { filter:saturate(.28) contrast(1.04) brightness(.97) }
         #still-youtube-home.still-home-muted-colors .still-video-card:hover .still-video-picture img,#still-youtube-search.still-home-muted-colors .still-video-card:hover .still-video-picture img,#still-youtube-channel.still-home-muted-colors .still-video-card:hover .still-video-picture img { filter:saturate(.28) contrast(1.04) brightness(1.01) }
@@ -1897,41 +2359,53 @@
         .still-video-title-link:focus-visible h2 { color:#fff;text-decoration:underline;text-underline-offset:3px }
         .still-video-channel-link { color:#aaa;text-decoration:none }.still-video-channel-link:hover,.still-video-channel-link:focus-visible { color:#fff;text-decoration:underline;text-underline-offset:2px;outline:none }
         .still-video-card-channel .still-video-details { grid-template-columns:minmax(0,1fr);padding-right:2px;padding-left:2px }
-        .still-home-color-edge { position:fixed;z-index:2147483100;top:0;right:0;width:190px;height:82px;background:transparent }
-        .still-home-color-toggle { position:absolute;top:20px;right:28px;display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 16px;border:0;border-radius:20px;color:#f1f1f1;background:rgba(255,255,255,.1);font:500 14px/40px Roboto,Arial,sans-serif;cursor:pointer;box-shadow:none;backdrop-filter:none;opacity:0;pointer-events:none;transform:translate(8px,-7px) scale(.94);transition:opacity 150ms ease,transform 180ms cubic-bezier(.2,.8,.2,1),background-color 140ms ease }
-        .still-home-color-edge:hover .still-home-color-toggle,.still-home-color-edge:focus-within .still-home-color-toggle { opacity:1;pointer-events:auto;transform:translate(0,0) scale(1) }
-        .still-home-color-toggle:hover { background:rgba(255,255,255,.2) }.still-home-color-toggle:focus-visible { outline:2px solid #3ea6ff;outline-offset:2px }
-        .still-home-color-toggle svg { width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round }
-        .still-home-color-toggle .still-color-sun { display:none }.still-home-color-toggle[aria-pressed='true'] .still-color-moon { display:none }.still-home-color-toggle[aria-pressed='true'] .still-color-sun { display:block }
-        .still-edge { position:fixed;z-index:2147483000;top:0;bottom:0;width:18px }
-        .still-edge-left { left:0 }.still-edge-right { right:0 }
-        .still-edge::before { content:'';position:absolute;top:42%;width:3px;height:84px;border-radius:4px;background:rgba(255,255,255,.13);opacity:.45;transition:opacity 160ms ease }
-        .still-edge-left::before { left:4px }.still-edge-right::before { right:4px }
-        .still-edge:hover::before,.still-edge:focus-within::before { opacity:0 }
-        .still-shelf { position:absolute;top:18px;bottom:18px;width:min(330px,86vw);padding:24px 14px;border:1px solid rgba(255,255,255,.1);border-radius:18px;background:rgba(14,14,14,.98);box-shadow:0 24px 90px rgba(0,0,0,.8);backdrop-filter:none;transition:transform 220ms cubic-bezier(.2,.8,.2,1);overflow:auto;scrollbar-width:none }
-        .still-shelf::-webkit-scrollbar { display:none }.still-edge-left .still-shelf { left:8px;transform:translateX(calc(-100% - 24px)) }.still-edge-right .still-shelf { right:8px;transform:translateX(calc(100% + 24px)) }
-        .still-edge:hover .still-shelf,.still-edge:focus-within .still-shelf { transform:translateX(0) }
-        .still-shelf-title { display:block;padding:4px 14px 18px;color:#fff;font-size:22px;font-weight:700;letter-spacing:-.03em }
-        .still-shelf-link { display:flex;align-items:center;gap:14px;width:100%;min-height:48px;padding:0 14px;border:0;border-radius:11px;color:#e8e8e8;background:transparent;font:500 14px/1 Roboto,Arial,sans-serif;text-align:left;text-decoration:none;cursor:pointer }
-        .still-shelf-link:hover,.still-shelf-link:focus-visible { color:#fff;background:#242424;outline:none }.still-shelf-link svg { width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round }
-        .still-source-list { display:grid;gap:3px }.still-source { display:flex;align-items:center;gap:12px;min-height:43px;padding:5px 10px;border-radius:10px;color:#cfcfcf;font-size:13px;text-decoration:none }.still-source:hover { color:#fff;background:#232323 }
-        .still-source span { display:grid;place-items:center;flex:none;width:29px;height:29px;border-radius:50%;color:#fff;background:#292929;font-size:11px;font-weight:700 }
-        .still-refresh { margin-top:16px;border-top:1px solid rgba(255,255,255,.08);border-radius:0;padding-top:12px }
+        .still-edge svg { flex:none;width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round }
+        .still-edge :is(button,a) { cursor:pointer;box-sizing:border-box;border:0;border-radius:9px;color:inherit;background:#000;font:500 15px/1.4 Roboto,Arial,sans-serif;text-decoration:none;transition:background-color 130ms var(--still-ease-out) }
+        .still-edge :is(button,a):hover { background:var(--still-hover) }
+        .still-edge :is(button,a):active { background:#303030 }
+        .still-edge :is(button,a,input,[role=separator]):focus-visible { outline:2px solid #eee;outline-offset:-2px }
+        .still-edge [hidden] { display:none !important }
+        .still-shelf-trigger { position:absolute;z-index:25;top:16px;display:flex;align-items:center;justify-content:center;gap:9px;height:40px;padding:0 12px }
+        .still-edge-left .still-shelf-trigger { left:20px;width:40px;padding:0 }
+        .still-edge-left .still-shelf-trigger svg { width:24px;height:24px }
+        .still-edge-right .still-shelf-trigger { right:68px }
+        .still-shelf-rail { position:fixed;z-index:21;top:calc(50% - 48px);display:grid;place-items:center;width:24px;height:96px;color:#898989;cursor:pointer;transition:color 130ms var(--still-ease-out) }
+        .still-edge-left .still-shelf-rail { left:0 }
+        .still-edge-right .still-shelf-rail { right:0 }
+        .still-shelf-rail:hover { color:var(--still-ink) }
+        .still-shelf { position:fixed;inset:0 auto 0 0;box-sizing:border-box;margin:0;padding:0 12px 12px;border:0;border-right:1px solid var(--still-line);width:320px;max-width:calc(100vw - 16px);height:100dvh;max-height:none;overflow:hidden;flex-flow:column;background:#000;color:var(--still-ink);--still-from:-24px }
+        .still-edge-right .still-shelf { inset:0 0 0 auto;--still-from:24px;border:0;border-left:1px solid var(--still-line) }
+        .still-shelf:popover-open { display:flex;animation:still-shelf-in 250ms var(--still-drawer) }
+        @keyframes still-shelf-in { from { opacity:0;transform:translateX(var(--still-from)) } }
+        .still-shelf header { flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:68px;padding:0 4px 0 12px }
+        .still-shelf header button { display:grid;place-items:center;width:38px;height:38px;flex:none }
+        .still-shelf h2 { margin:0;color:inherit;font:600 20px/1.25 Roboto,Arial,sans-serif;letter-spacing:-.025em;overflow-wrap:anywhere }
+        .still-shelf-scroll { flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#555 #000 }
+        .still-shelf-group { padding:10px 0;border-top:1px solid var(--still-line) }
+        .still-shelf-group:first-child { padding-top:0;border:0 }
+        .still-shelf :is(.still-shelf-link,.still-source) { display:flex;align-items:center;gap:16px;min-height:46px;width:100%;padding:10px 13px;text-align:start }
+        .still-shelf-link:is([aria-current=page],[aria-pressed=true]) { background:#222;font-weight:600 }
+        .still-home-color-toggle .still-color-sun,.still-home-color-toggle[aria-pressed=true] .still-color-moon { display:none }
+        .still-home-color-toggle[aria-pressed=true] .still-color-sun { display:block }
+        .still-source-search { box-sizing:border-box;flex:none;height:42px;width:calc(100% - 16px);margin:0 8px 14px;padding:0 12px;border:1px solid #646464;border-radius:9px;background:#000;color:inherit;font:400 15px/1.4 Roboto,Arial,sans-serif }
+        .still-source-search::placeholder { color:var(--still-muted);opacity:1 }
+        .still-shelf .still-source { gap:13px;padding:8px 12px }
+        .still-source .still-channel-avatar { flex:none;width:36px;height:36px;margin:0 }
+        .still-source span:last-child { overflow-wrap:anywhere }
+        .still-source-message { margin:10px 12px;color:var(--still-muted) }
+        .still-shelf-grip { position:absolute;top:0;bottom:0;right:0;width:8px;cursor:ew-resize;touch-action:none }
+        .still-edge-right .still-shelf-grip { left:0;right:auto }
+        .still-shelf-grip:active { background:#fff3 }
         .still-skeleton .still-video-picture,.still-skeleton .still-channel-avatar,.still-skeleton .still-video-info i { display:block;background:linear-gradient(100deg,#080808 25%,#151515 43%,#080808 61%);background-size:300% 100%;animation:still-shimmer 1.4s linear infinite }
         .still-skeleton .still-video-info i { height:14px;margin:0 0 0;border-radius:5px }.still-skeleton .still-video-info i:last-child { width:56%;height:10px;margin-top:9px }
         @keyframes still-shimmer { to { background-position:-150% 0 } }
-        .still-home-empty { grid-column:1/-1;min-height:280px;display:grid;place-items:center;color:#777;font-size:16px;text-align:center }
+        .still-home-empty { grid-column:1/-1;min-height:280px;display:grid;place-items:center;color:#aaa;font-size:16px;text-align:center;align-content:center }
         .still-home-retry { display:block;margin:12px auto 0;padding:10px 16px;border:1px solid #333;border-radius:10px;background:#171717;color:#eee;font:500 13px Roboto,Arial,sans-serif;cursor:pointer }
         .still-home-retry:hover { background:#242424 }
-        .still-search-hero { position:relative;display:grid;place-items:center;min-height:430px;overflow:hidden;background:radial-gradient(ellipse 72% 78% at 50% -14%,rgba(255,0,51,.2),transparent 66%),linear-gradient(180deg,#101010 0%,#070707 48%,#000 100%) }
-        .still-search-hero::after { content:'';position:absolute;right:0;bottom:0;left:0;height:48%;background:linear-gradient(transparent,#000 92%);pointer-events:none }
-        .still-search-hero-content { position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;justify-content:center;width:min(980px,calc(100% - 60px));padding:34px 0 38px }
-        .still-search-hero-content .still-home-logo { flex:none;width:clamp(380px,34vw,590px);filter:drop-shadow(0 28px 70px rgba(255,0,51,.13)) }
-        .still-search-hero-content .still-home-search { flex:none;width:min(760px,82vw);max-width:none;margin:30px 0 0 }
         .still-search-heading { position:relative;z-index:2;display:flex;align-items:baseline;justify-content:space-between;gap:24px;box-sizing:border-box;width:min(1840px,calc(100% - 76px));min-height:52px;margin:0 auto 26px;padding-top:12px;overflow:visible }
-        .still-search-heading h1 { margin:0;color:#f3f3f3;font:650 clamp(24px,2.2vw,36px)/1.2 Roboto,Arial,sans-serif;letter-spacing:-.025em }.still-search-heading span { flex:none;color:#777;font:500 13px/1 Roboto,Arial,sans-serif }
+        .still-search-heading h1 { margin:0;color:#f3f3f3;font:650 clamp(24px,2.2vw,36px)/1.2 Roboto,Arial,sans-serif;letter-spacing:-.025em }.still-search-heading span { flex:none;color:#aaa;font:500 13px/1 Roboto,Arial,sans-serif }
         .still-search-feed { display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:36px 18px;width:min(1840px,calc(100% - 76px));min-height:440px;margin:0 auto;padding:0 0 110px }
-        .still-channel-hero { position:relative;min-height:clamp(470px,54vh,620px);overflow:hidden;background:radial-gradient(ellipse 70% 65% at 50% 0,rgba(255,0,51,.13),transparent 70%),#050505 }
+        .still-channel-hero { position:relative;min-height:clamp(470px,54vh,620px);overflow:hidden;background:#000 }
         .still-channel-hero::before { content:'';position:absolute;z-index:1;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.22) 0%,rgba(0,0,0,.05) 32%,rgba(0,0,0,.68) 72%,#000 100%),linear-gradient(90deg,rgba(0,0,0,.28),transparent 32%,transparent 68%,rgba(0,0,0,.28));pointer-events:none }
         .still-channel-banner { position:absolute;inset:0 0 auto;width:100%;height:min(31vw,430px);object-fit:cover;object-position:center;transform:scale(1.015);transition:filter 210ms ease }
         .still-channel-identity { position:absolute;z-index:2;right:max(38px,calc((100% - 1840px)/2));bottom:34px;left:max(38px,calc((100% - 1840px)/2));display:grid;grid-template-columns:132px minmax(0,1fr) auto;align-items:end;gap:24px }
@@ -1945,22 +2419,35 @@
         .still-channel-description:hover { color:#ddd }.still-channel-description.expanded { -webkit-line-clamp:5 }
         .still-channel-subscribe { min-width:118px;height:44px;margin-bottom:5px;padding:0 21px;border:0;border-radius:22px;color:#0f0f0f;background:#f1f1f1;font:600 14px/44px Roboto,Arial,sans-serif;cursor:pointer;box-shadow:0 10px 28px rgba(0,0,0,.35);transition:background-color 140ms ease,transform 160ms cubic-bezier(.2,.8,.2,1) }
         .still-channel-subscribe:hover { background:#fff;transform:translateY(-1px) }.still-channel-subscribe.subscribed { color:#f1f1f1;background:rgba(255,255,255,.15);backdrop-filter:blur(14px) }.still-channel-subscribe.subscribed:hover { background:rgba(255,255,255,.22) }
-        .still-channel-tabs { position:sticky;z-index:20;top:0;display:flex;align-items:center;gap:28px;height:66px;padding:0 max(38px,calc((100% - 1840px)/2));border-bottom:1px solid rgba(255,255,255,.075);background:rgba(0,0,0,.92);backdrop-filter:blur(20px) }
+        .still-channel-tabs { position:sticky;z-index:20;top:0;display:flex;align-items:center;gap:28px;height:66px;padding:0 max(38px,calc((100% - 1840px)/2));border-bottom:1px solid rgba(255,255,255,.075);background:#000;overflow-x:auto;scrollbar-width:none;padding-right:88px }
         .still-channel-tabs a { position:relative;display:grid;align-items:center;height:100%;color:#8f8f8f;font:600 14px/1 Roboto,Arial,sans-serif;text-decoration:none;transition:color 140ms ease }.still-channel-tabs a:hover { color:#e8e8e8 }.still-channel-tabs a.selected { color:#fff }
         .still-channel-tabs a.selected::after { content:'';position:absolute;right:0;bottom:0;left:0;height:3px;border-radius:3px 3px 0 0;background:#f1f1f1 }
         .still-channel-feed { display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:36px 18px;width:min(1840px,calc(100% - 76px));min-height:440px;margin:0 auto;padding:38px 0 110px }
         .still-channel-shorts-feed { grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:34px 16px;width:min(1760px,calc(100% - 76px)) }
         .still-channel-shorts-feed .still-video-picture { aspect-ratio:9/16;border-radius:12px }.still-channel-shorts-feed .still-video-info h2 { -webkit-line-clamp:2 }
-        .still-channel-corner-home { position:fixed;z-index:2147483150;top:0;left:0;display:grid;place-items:start;width:112px;height:78px;padding:18px 0 0 20px;box-sizing:border-box;overflow:hidden;border-radius:0 0 22px 0;background:transparent;text-decoration:none;cursor:pointer }
-        .still-channel-corner-home svg { width:42px;height:30px;opacity:0;filter:none;transform:translate(-10px,-7px) scale(.78);transition:opacity 160ms ease,transform 190ms cubic-bezier(.2,.8,.2,1) }
-        .still-channel-corner-home:hover svg,.still-channel-corner-home:focus-visible svg { opacity:1;transform:translate(0,0) scale(1) }.still-channel-corner-home:focus-visible { outline:2px solid #3ea6ff;outline-offset:-5px }
+        .still-channel-corner-home { position:absolute;z-index:25;top:16px;left:68px;display:grid;place-items:center;width:48px;height:40px;border-radius:9px;background:#000 }
+        .still-channel-corner-home svg { width:32px;height:24px }
+        .still-channel-corner-home:focus-visible { outline:2px solid #eee;outline-offset:2px }
         .still-channel-avatar-viewer { position:fixed;z-index:2147483600;inset:0;display:grid;place-items:center;padding:48px;background:rgba(0,0,0,.9);backdrop-filter:none;cursor:zoom-out;animation:still-avatar-in 150ms ease-out }
         .still-channel-avatar-viewer img { display:block;width:min(720px,78vw,78vh);height:min(720px,78vw,78vh);border-radius:50%;object-fit:cover;box-shadow:0 28px 100px rgba(0,0,0,.8) }
         .still-channel-avatar-close { position:fixed;top:24px;right:28px;display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:50%;color:#fff;background:#202020;font:300 32px/1 Arial,sans-serif;cursor:pointer }.still-channel-avatar-close:hover { background:#303030 }.still-channel-avatar-close:focus-visible { outline:2px solid #3ea6ff;outline-offset:3px }
         @keyframes still-avatar-in { from { opacity:0 } to { opacity:1 } }
-        @media(max-width:700px) { .still-home-hero { height:410px }.still-home-hero-content { margin-top:-3vh }.still-home-logo { width:min(76vw,460px) }.still-home-search { grid-template-columns:23px minmax(0,1fr) 48px;width:min(92vw,620px);height:54px;margin-top:26px;padding-left:16px }.still-home-search input { padding:0 10px;font-size:17px }.still-home-search button { width:48px }.still-feed-mode button { min-width:78px;padding:0 11px;font-size:13px }.still-feed-mode-native { top:auto;right:14px;bottom:18px }.still-home-feed { width:calc(100% - 28px);gap:28px;margin-top:-30px }.still-video-picture { border-radius:11px }.still-home-color-edge { width:76px;height:68px }.still-home-color-toggle { top:14px;right:16px;width:40px;padding:0;justify-content:center;font-size:0;gap:0 }.still-search-hero { min-height:360px }.still-search-hero-content { width:calc(100% - 28px);padding:30px 0 }.still-search-hero-content .still-home-logo { width:min(76vw,430px) }.still-search-hero-content .still-home-search { width:100%;margin-top:24px }.still-search-heading,.still-search-feed { width:calc(100% - 28px) }.still-search-heading { padding-top:10px }.still-search-heading span { display:none } }
-        @media(max-width:900px) { .still-channel-hero { min-height:520px }.still-channel-identity { right:24px;bottom:28px;left:24px;grid-template-columns:96px minmax(0,1fr);gap:18px }.still-channel-hero-avatar { width:96px;height:96px }.still-channel-copy h1 { font-size:34px }.still-channel-description { -webkit-line-clamp:2 }.still-channel-subscribe { grid-column:2;justify-self:start;margin:3px 0 0 }.still-channel-tabs { gap:23px;padding:0 24px;overflow-x:auto;scrollbar-width:none }.still-channel-feed { width:calc(100% - 36px) }.still-channel-shorts-feed { grid-template-columns:repeat(auto-fill,minmax(170px,1fr)) } }
+        @media(max-width:700px) {
+          .still-home-hero,.still-search-hero { padding:76px 0 26px }
+          .still-home-hero-content,.still-search-hero-content,.still-search-heading,.still-search-feed,.still-home-feed { width:calc(100% - 32px) }
+          .still-edge-right .still-shelf-trigger span,.still-shelf-rail,.still-search-heading span { display:none }
+          .still-home-search { height:46px;margin-top:20px }
+          .still-feed-mode { gap:2px;margin-top:12px }
+          .still-feed-mode button { padding:0 9px;font-size:14px }
+          .still-home-feed { gap:26px 16px }
+        }
+        @media(max-height:320px) { .still-shelf { overflow-y:auto }.still-shelf-scroll { flex:none } }
+        @media(max-width:900px) { .still-channel-hero { min-height:520px }.still-channel-identity { right:24px;bottom:28px;left:24px;grid-template-columns:96px minmax(0,1fr);gap:18px }.still-channel-hero-avatar { width:96px;height:96px }.still-channel-copy h1 { font-size:34px }.still-channel-description { -webkit-line-clamp:2 }.still-channel-subscribe { grid-column:2;justify-self:start;margin:3px 0 0 }.still-channel-tabs { gap:23px;padding:0 88px 0 24px;overflow-x:auto;scrollbar-width:none }.still-channel-feed { width:calc(100% - 36px) }.still-channel-shorts-feed { grid-template-columns:repeat(auto-fill,minmax(170px,1fr)) } }
         @media(max-width:560px) { .still-channel-hero { min-height:550px }.still-channel-identity { grid-template-columns:76px minmax(0,1fr) }.still-channel-hero-avatar { width:76px;height:76px;border-width:3px }.still-channel-copy h1 { font-size:29px }.still-channel-metadata { margin-top:6px }.still-channel-description { grid-column:1/-1 }.still-channel-subscribe { grid-column:1/-1 }.still-channel-feed { grid-template-columns:1fr }.still-channel-shorts-feed { grid-template-columns:repeat(2,minmax(0,1fr));gap:26px 10px }.still-channel-avatar-viewer { padding:22px } }
+        .still-channel-hero:not(:has(.still-channel-banner)) { min-height:0;padding:clamp(88px,13vh,152px) 0 24px }
+        .still-channel-hero:not(:has(.still-channel-banner)) .still-channel-identity { position:relative;inset:auto;width:min(1840px,calc(100% - 76px));margin:auto }
+        .still-channel-hero:not(:has(.still-channel-banner))::before { display:none }
+        @media(max-width:900px) { .still-channel-hero:not(:has(.still-channel-banner)) .still-channel-identity { width:calc(100% - 40px) } }
         @media(prefers-reduced-motion:reduce) { #still-youtube-home *,#still-youtube-search *,#still-youtube-channel * { animation:none !important;transition:none !important } }
       `;
       (document.head || document.documentElement).appendChild(style);
@@ -1977,10 +2464,10 @@
     ensureStyle();
     config = {
       enabled: Array.isArray(nextConfig?.enabled)
-        ? nextConfig.enabled.filter((channel) => /^UC[\w-]{22}$/.test(channel?.id) && cleanText(channel?.name)).slice(0, 80).map((channel) => ({ id: channel.id, name: cleanText(channel.name, 160) }))
+        ? nextConfig.enabled.filter((channel) => /^UC[\w-]{22}$/.test(channel?.id) && cleanText(channel?.name)).slice(0, 80).map((channel) => ({ id: channel.id, name: cleanText(channel.name, 160), avatar: safeAvatar(channel.avatar) }))
         : [],
       musicChannels: Array.isArray(nextConfig?.musicChannels)
-        ? nextConfig.musicChannels.filter((channel) => /^UC[\w-]{22}$/.test(channel?.id) && cleanText(channel?.name)).slice(0, 80).map((channel) => ({ id: channel.id, name: cleanText(channel.name, 160) }))
+        ? nextConfig.musicChannels.filter((channel) => /^UC[\w-]{22}$/.test(channel?.id) && cleanText(channel?.name)).slice(0, 80).map((channel) => ({ id: channel.id, name: cleanText(channel.name, 160), avatar: safeAvatar(channel.avatar) }))
         : [],
       homeFeed: {
         videos: Array.isArray(nextConfig?.homeFeed?.videos) ? nextConfig.homeFeed.videos.slice(0, 200) : [],
@@ -1994,13 +2481,16 @@
       }
     };
     renderHome();
+    const other = document.querySelector('#still-youtube-channel,#still-youtube-search');
+    if (other) updateShelves(other, mixedVideos());
   }
 
-  observer = new MutationObserver(() => {
+  observer = new MutationObserver((mutations) => {
     if (waitingForBody && document.body) { waitingForBody = false; renderHome(); return; }
     // Watch-page playback and comment mutations cannot update a feed which
     // is not mounted. Route events still handle entering/leaving watch pages.
-    if (isHome() || isSearch() || isChannel()) scheduleRender();
+    if ((isHome() || isSearch() || isChannel()) && mutations.some(({ target }) =>
+      !target.closest?.('#still-youtube-home,#still-youtube-search,#still-youtube-channel,#still-youtube-account-menu'))) scheduleRender();
   });
   observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
   document.addEventListener('DOMContentLoaded', renderHome, { once: true });
@@ -2013,6 +2503,7 @@
     update,
     destroy() {
       destroyed = true;
+      destroyAvatars();
       clearTimeout(renderTimer);
       observer?.disconnect();
       document.removeEventListener('DOMContentLoaded', renderHome);
@@ -2024,8 +2515,8 @@
       document.querySelector('#still-youtube-home')?.remove();
       document.querySelector('#still-youtube-search')?.remove();
       document.querySelector('#still-youtube-channel')?.remove();
-      document.querySelector('#still-youtube-native-mode')?.remove();
       clearAccountRequest();
+      document.querySelector('#still-youtube-native-mode')?.remove();
       document.querySelector('#still-youtube-my-channel')?.remove();
       document.querySelector('#still-youtube-home-style')?.remove();
     }

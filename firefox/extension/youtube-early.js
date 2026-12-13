@@ -51,4 +51,5 @@
   for (const name of ['yt-navigate-start', 'yt-page-data-updated', 'yt-navigate-finish']) document.addEventListener(name, routeSurface);
   window.addEventListener('popstate', routeSurface);
   window.addEventListener('still-youtube-mode-change', routeSurface);
+  window.addEventListener('still-youtube-route-change', routeSurface);
 })();

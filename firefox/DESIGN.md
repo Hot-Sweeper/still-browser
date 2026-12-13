@@ -146,19 +146,33 @@ and stays until the run is over, never closing and reopening between steps.
   page. It loops by exactly one tile, so it never jumps.
 - Reduced motion keeps the colour changes and drops movement.
 
-## YouTube creator navigation
-- The account button sits in the top right of Still's custom YouTube views and watch
-  pages. It mirrors the Home corner's inward reveal: 160 ms opacity, 190 ms
-  transform, mirrored 10 px horizontal and 7 px vertical offset, scale .78.
-  Keyboard focus reveals it too; touch keeps it visible; reduced motion
-  removes movement. A dark backing keeps the glyph readable over video.
-- It opens YouTube's own active account menu for channel access and switching.
-  Account identity is never stored, so switching Brand Accounts stays native.
-- Channel owners see the Studio destination supplied by YouTube's header
-  instead of Subscribe. Other channels keep their subscription control.
-- Channel tabs preserve YouTube's supplied labels and destinations, including
-  Posts and Playlists. Posts/Community and other native sections never receive
-  Still's video-grid overlay, keeping YouTube's real editor and controls usable.
+## YouTube
+
+Home, search, channels, the account menu and both side panels use an OLED
+black canvas. Text is Roboto or Arial, #f1f1f1 for primary information and
+#aaa for secondary text. Panels have a single #292929 edge. The search
+field and feed buttons sit above the grid. A keyboard shortcut (/) brings
+search into view even after scrolling. Normal uses YouTube's native search
+and channel views, with a feed selector at the left edge.
+
+The top left menu opens navigation and the top right Channels button opens
+a searchable list for the current feed. Hovering over an edge chevron for
+320 ms previews its panel. Clicking keeps it open. Each panel starts at
+320 px and can be resized using the inner edge or arrow keys. Escape,
+outside click and the close button dismiss it. The panel enters over
+250 ms on the drawer curve. Reduced motion skips the movement. Channels
+reuse feed images, with initials while loading or if an image fails.
+
+The account picture sits beside Channels. It opens shortcuts for channel
+management, Studio, Google Account and switching. YouTube handles sign-in
+and account changes. Still reads the active channel when the menu opens
+and keeps the native menu available for other account actions. With no
+channel ID, the profile link opens YouTube's You page.
+
+Owners see Customize channel and Studio in their channel header. Other
+channels retain YouTube's subscription controls. Channel tabs preserve
+YouTube's labels and destinations. Posts, Community and Playlists stay
+native so the editors remain usable.
 
 ## Side chat
 - A panel on the right of the page (`#still-chat`, last in Firefox's

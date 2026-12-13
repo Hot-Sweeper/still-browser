@@ -13,11 +13,19 @@ const early = fs.readFileSync(path.join(__dirname, '../extension/youtube-early.j
 const css = fs.readFileSync(path.join(__dirname, '../extension/youtube-early.css'), 'utf8');
 const server = http.createServer((req, res) => {
   const own = req.url.includes(first);
+  if (req.url === '/feed/subscriptions') {
+    res.end('<script>var ytInitialData = ' + JSON.stringify({ contents: [{ videoRenderer: {
+      videoId: 'abcdefghijk', title: { simpleText: 'Recent upload' },
+      ownerText: { runs: [{ text: 'Subscribed channel', navigationEndpoint: { browseEndpoint: { browseId: second } } }] }
+    } }] }) + ';</script>');
+    return;
+  }
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.setHeader('Content-Security-Policy', "require-trusted-types-for 'script'");
   const data = { metadata: { channelMetadataRenderer: { title: own ? 'My channel' : 'Other channel', channelUrl: `http://127.0.0.1:${server.address().port}/channel/${own ? first : second}` } }, header: own ? { pageHeaderRenderer: { actions: [{ url: `https://studio.youtube.com/channel/${first}` }] } } : {}, contents: { twoColumnBrowseResultsRenderer: { tabs: [ { tabRenderer: { title: 'Videos', selected: true, endpoint: { commandMetadata: { webCommandMetadata: { url: `/channel/${own ? first : second}/videos` } } } } }, { tabRenderer: { title: 'Beiträge', endpoint: { commandMetadata: { webCommandMetadata: { url: `/channel/${own ? first : second}/posts` } } } } } ] } } };
-  res.end(`<!doctype html><html><head><style>${css}</style><script>window.ytInitialData=${JSON.stringify(data)};</script><script>${early}</script><script>${source}</script></head><body><ytd-app><ytd-masthead><button id="avatar-btn">Account</button></ytd-masthead><ytd-page-manager><form id="composer"><label>Post<textarea></textarea></label><button>Post</button></form></ytd-page-manager><ytd-popup-container></ytd-popup-container></ytd-app><script>
+  res.end(`<!doctype html><html><head><style>${css}</style><script>window.ytInitialData=${JSON.stringify(data)};</script><script>${early}</script><script>${source}</script></head><body><ytd-app><ytd-masthead><button id="avatar-btn"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></button></ytd-masthead><ytd-page-manager><form id="composer"><label>Post<textarea></textarea></label><button>Post</button></form></ytd-page-manager><ytd-popup-container></ytd-popup-container></ytd-app><script>
   window.activeChannel=${JSON.stringify(first)};
+  window.ytcfg = { get: key => key === 'CHANNEL_ID' ? window.activeChannel : undefined };
   const dropdown = document.createElement('tp-yt-iron-dropdown');
   dropdown.style.cssText = 'position:fixed;left:-500px;top:0;width:280px;background:#282828;color:white';
   dropdown.hidden = true;
@@ -63,6 +71,12 @@ async function main() {
     const openAccount = async name => {
       const before = await m.run('return location.href');
       await click('#still-youtube-my-channel');
+      const urls = await m.run('return [...document.querySelectorAll("#still-youtube-account-menu a")].map(a=>a.href)');
+      assert.equal(urls[0], base + '/channel/' + (name === 'Account A' ? first : second));
+      assert.ok(urls.includes('https://studio.youtube.com/'));
+      assert.ok(urls.some(url => url.startsWith('https://studio.youtube.com/channel/') && url.endsWith('/editing/profile')));
+      assert.ok(urls.includes(base + '/channel_switcher'));
+      await click('#still-youtube-account-menu button');
       await wait(400);
       assert.equal(await m.run('return location.href'), before);
       assert.equal(await m.run(`const menu = document.querySelector('ytd-multi-page-menu-renderer');
@@ -78,12 +92,13 @@ async function main() {
     await click('ytd-multi-page-menu-renderer a'); await wait(500);
     assert.equal(await m.run('return location.pathname'), `/channel/${first}`);
     assert.equal(await m.run('return document.querySelector(".still-channel-studio").href'), `https://studio.youtube.com/channel/${first}`);
-    assert.equal(await m.run('return !!document.querySelector(".still-channel-subscribe:not(.still-channel-studio)")'), false);
+    assert.equal(await m.run('return !!document.querySelector("button.still-channel-subscribe")'), false);
+    assert.equal(await m.run('return document.querySelector(".still-channel-edit").href'), `https://studio.youtube.com/channel/${first}/editing/profile`);
     assert.equal(await m.run('return [...document.querySelectorAll(".still-channel-tabs a")].find(a=>a.textContent==="Beiträge").pathname'), `/channel/${first}/posts`);
     await m.run('document.querySelector("#still-youtube-my-channel").focus()'); await wait(250);
-    assert.equal(await m.run('return getComputedStyle(document.querySelector("#still-youtube-my-channel svg")).opacity'), '1');
+    assert.equal(await m.run('return document.querySelector("#still-youtube-my-channel img").naturalWidth'), 1);
     const size = await m.run('const r=document.querySelector("#still-youtube-my-channel").getBoundingClientRect();return [r.width,r.height]');
-    assert.deepEqual(size, [112,78]);
+    assert.deepEqual(size, [40,40]);
 
     await navigate(`/channel/${second}/videos`);
     assert.equal(await m.run('return !!document.querySelector(".still-channel-studio")'), false);
@@ -113,13 +128,64 @@ async function main() {
     await openAccount('Account A');
     await m.run('document.body.click();document.querySelector("#avatar-btn").onclick = null');
     await click('#still-youtube-my-channel');
+    await click('#still-youtube-account-menu button');
     await wait(3400);
-    assert.match(await m.run('return document.querySelector("#still-youtube-channel-error").textContent'), /could not open/);
-    await m.run('document.dispatchEvent(new KeyboardEvent("keydown", {key:"Escape"}))');
-    assert.equal(await m.run('return !!document.querySelector("#still-youtube-channel-error")'), false);
-    await m.run('document.querySelector("#avatar-btn").remove();document.querySelector("#still-youtube-my-channel").click()');
-    assert.match(await m.run('return document.querySelector("#still-youtube-channel-error").textContent'), /still loading/);
-    assert.equal(await m.run('return document.querySelector("#still-youtube-channel-error a").pathname'), '/channel_switcher');
+    assert.match(await m.run('return document.querySelector("#still-youtube-account-menu [role=status]").textContent'), /could not open/);
+    const escape = async () => {
+      await m.send('WebDriver:PerformActions', { actions: [{ type: 'key', id: 'kbd', actions: [
+        { type: 'keyDown', value: '\uE00C' }, { type: 'keyUp', value: '\uE00C' }
+      ] }] });
+      await wait(100);
+    };
+    await escape();
+    assert.equal(await m.run('return document.activeElement.id'), 'still-youtube-my-channel');
+    await m.run('document.querySelector("#avatar-btn").remove();window.ytcfg.get=()=>false;');
+    await click('#still-youtube-my-channel');
+    assert.equal(await m.run('return document.querySelector("#still-youtube-account-menu a").pathname'), '/signin');
+    await escape();
+
+    const updateSources = async names => m.run(`
+      window.__stillYouTubeHome.update({enabled:arguments[0].map((name,i)=>({name,id:"UC"+String(i).padStart(22,"0")})),homeFeed:{loading:false,videos:[]}});
+    `, [names]);
+    await updateSources(['Alpha', 'Beta']);
+    const openShelf = async side => {
+      await click('.still-edge-' + side + ' .still-shelf-trigger');
+      await wait(300);
+      assert.equal(await m.run('return document.querySelector(".still-shelf:popover-open")?.id'), 'still-shelf-' + side);
+    };
+    await openShelf('right');
+    assert.equal(await m.run('return document.activeElement.className'), 'still-source-search');
+    await m.run('const input=document.activeElement;input.value="bet";input.dispatchEvent(new Event("input"));');
+    await updateSources(['Alpha','Beta','Beta Two']);
+    assert.deepEqual(await m.run('return [...document.querySelectorAll(".still-source:not([hidden])")].map(a=>a.title)'), ['Beta','Beta Two']);
+    assert.equal(await m.run('return document.activeElement.value'), 'bet');
+    await escape();
+    assert.equal(await m.run('return !!document.querySelector(".still-shelf:popover-open")'), false);
+    await openShelf('left');
+    assert.equal(await m.run('const grip=document.querySelector("#still-shelf-left .still-shelf-grip");grip.dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight"}));return grip.parentElement.offsetWidth'), 336);
+    await click('.still-home-color-toggle');
+    assert.equal(await m.run('return document.querySelector(".still-home-color-toggle").ariaPressed'), 'true');
+    await click('.still-shelf-link[data-feed=subscriptions]');
+    await wait(400);
+    assert.equal(await m.run('return document.querySelector(".still-feed-mode .selected").dataset.mode'), 'subscriptions');
+    await openShelf('right');
+    assert.equal(await m.run('return document.querySelector(".still-source")?.title'), 'Subscribed channel');
+    await escape();
+    await click('.still-feed-mode [data-mode=normal]');
+    await m.run('const input=document.querySelector(".still-home-search input");input.value="fixture";input.form.requestSubmit()');
+    await wait(500);
+    assert.equal(await m.run('return document.documentElement.dataset.stillYoutubeSurface'), 'native');
+    assert.equal(await m.run('return location.pathname'), '/results');
+    await click('#still-youtube-native-mode > button');
+    await click('#still-youtube-native-mode [data-mode=selective]');
+    assert.equal(await m.run('return document.documentElement.dataset.stillYoutubeSurface'), 'custom');
+    await m.run('localStorage.removeItem("still-youtube-feed-mode");localStorage.removeItem("still-youtube-muted-colors")');
+    await navigate('/');
+    await click('#still-youtube-my-channel');
+    await click('#still-youtube-account-menu a');
+    await wait(300);
+    assert.equal(await m.run('return location.pathname'), '/channel/' + first);
+    console.log('PASS: direct account links, sign-in, keyboard dismissal, panel refresh and filtering, subscriptions, Normal search');
     if (process.argv.includes('--live')) {
       await m.send('WebDriver:Navigate', { url: 'https://www.youtube.com/@YouTube/videos' });
       await wait(2500);
