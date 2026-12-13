@@ -1,5 +1,5 @@
 (() => {
-  const VERSION = 31;
+  const VERSION = 32;
   const existing = window.__stillYouTubeHome;
   if (existing?.version === VERSION) {
     existing.update(window.__stillLearningFilterConfig || {});
@@ -2415,15 +2415,16 @@
         .still-home-hero,.still-search-hero {
           display:grid;place-items:center;position:relative;isolation:isolate;
           padding:clamp(78px,11vh,148px) 0 clamp(36px,6vh,78px);
-          background:radial-gradient(ellipse 72% 68% at 50% -4%,rgba(255,0,51,.24),transparent 68%),linear-gradient(180deg,#101010 0%,#070707 43%,#000 100%);
+          /* Only the red channel emits light. Keep the outer pixels at OLED black. */
+          background:#000 radial-gradient(ellipse 50% 94% at 50% -6% in srgb,
+            #800000 0%,#620000 20%,#300000 45%,#0c0000 72%,#000 100%);
         }
-        .still-home-hero::before,.still-search-hero::before { content:'';position:absolute;inset:0;z-index:-1;background:radial-gradient(ellipse at 50% 32%,rgba(255,0,51,.085),transparent 62%);pointer-events:none }
         .still-home-hero-content,.still-search-hero-content { display:flex;flex-direction:column;align-items:center;width:min(782px,calc(100% - 48px));min-width:0 }
-        .still-home-logo { display:block;width:clamp(390px,38vw,720px);max-width:92%;text-decoration:none;filter:drop-shadow(0 30px 72px rgba(255,0,51,.14)) }
+        .still-home-logo { display:block;width:clamp(390px,38vw,720px);max-width:92%;text-decoration:none }
         .still-home-logo img { display:block;width:100%;height:auto;aspect-ratio:4.5 }
         .still-search-hero { padding:72px 0 32px }
         .still-search-hero .still-home-logo { width:clamp(220px,25vw,410px) }
-        .still-home-search { display:flex;align-items:center;box-sizing:border-box;cursor:text;width:100%;height:62px;margin-top:34px;padding:0 9px 0 20px;gap:14px;border:1px solid #ffffff30;border-radius:32px;background:rgba(13,10,11,.88);transition:border-color 150ms var(--still-ease-out) }
+        .still-home-search { display:flex;align-items:center;box-sizing:border-box;cursor:text;width:100%;height:62px;margin-top:34px;padding:0 9px 0 20px;gap:14px;border:1px solid #ffffff30;border-radius:32px;background:rgb(0 0 0 / 85%);transition:border-color 150ms var(--still-ease-out) }
         .still-home-search:hover { border-color:#ffffff58 }
         .still-home-search:focus-within { border-color:#aaa }
         .still-home-search svg { flex:none;width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round }
@@ -2436,7 +2437,7 @@
         .still-home-search button:hover { background:#ffffff30 }
         .still-home-search button:focus-visible { outline:2px solid #eee;outline-offset:2px }
         @keyframes still-search-in { from { opacity:0;transform:translateX(-4px) } }
-        .still-feed-mode { display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:3px;box-sizing:border-box;margin-top:18px;padding:4px;max-width:100%;border:1px solid #ffffff22;border-radius:23px;background:#0c0c0c }
+        .still-feed-mode { display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:3px;box-sizing:border-box;margin-top:18px;padding:4px;max-width:100%;border:1px solid #ffffff22;border-radius:23px;background:#000 }
         #still-youtube-native-mode { --still-ink:#f1f1f1;--still-hover:#181818;--still-ease-out:cubic-bezier(0,0,.58,1) }
         #still-youtube-native-mode > button { position:fixed;z-index:2147482000;top:calc(50% - 24px);left:0;display:grid;place-items:center;width:24px;height:48px;padding:0;border:0;border-radius:0 8px 8px 0;color:#aaa;background:#000;cursor:pointer }
         #still-youtube-native-mode svg { width:20px;fill:none;stroke:currentColor;stroke-width:1.75 }

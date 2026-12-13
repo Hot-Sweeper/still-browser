@@ -150,8 +150,9 @@ and stays until the run is over, never closing and reopening between steps.
 
 Home, search, channels, the account menu and both side panels use an OLED
 black canvas. Text is Roboto or Arial, #f1f1f1 for primary information and
-#aaa for secondary text. Panels have a single #292929 edge. A red glow
-behind the YouTube logo fades to black before the first row of videos.
+#aaa for secondary text. Panels have a single #292929 edge. The header
+glow fades from #800000 to #000 in sRGB before the first row of videos.
+Green and blue stay at zero throughout the gradient. The logo has no shadow.
 The round search field has one magnifier on the left. A submit arrow
 appears on the right when the query contains text. Enter also submits.
 The current feed has a light fill and dark text. The / shortcut brings
