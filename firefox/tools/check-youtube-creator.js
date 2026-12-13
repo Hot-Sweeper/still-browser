@@ -123,7 +123,23 @@ async function main() {
     const navigate = async route => { await m.send('WebDriver:Navigate', { url: base + route }); await wait(250); };
     await navigate('/watch?v=abcdefghijk');
     assert.equal(await m.run('return !!document.querySelector("#still-youtube-my-channel")'), true);
+    const move = async (x, y) => {
+      await m.send('WebDriver:PerformActions', { actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' },
+        actions: [{ type: 'pointerMove', origin: 'viewport', x: Math.round(x), y: Math.round(y) }] }] });
+      await wait(190);
+    };
+    const opacity = selector => m.run('return Number(getComputedStyle(document.querySelector(arguments[0])).opacity)', [selector]);
+    const [width, height] = await m.run('return [innerWidth, innerHeight]');
+    await move(width / 2, height / 2);
+    assert.equal(await opacity('#still-youtube-my-channel'), 0);
+    await move(width - 72, 65);
+    assert.equal(await opacity('#still-youtube-my-channel'), 1);
     const click = async selector => {
+      if (['#still-youtube-my-channel', '#still-youtube-native-mode > button'].includes(selector) || selector.endsWith('.still-shelf-trigger')) {
+        const [x, y] = await m.run('const r=document.querySelector(arguments[0]).getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]', [selector]);
+        await move(x, y + 6);
+        await move(x, y);
+      }
       const element = await m.send('WebDriver:FindElement', { using: 'css selector', value: selector });
       await m.send('WebDriver:ElementClick', { id: Object.values(element.value)[0] });
     };
@@ -219,6 +235,24 @@ async function main() {
     await navigate(`/channel/${first}/community`);
     assert.equal(await m.run('return !!document.querySelector("#still-youtube-channel")'), false);
     await navigate('/');
+    const controls = ['.still-edge-left .still-shelf-trigger', '.still-edge-right .still-shelf-trigger', '#still-youtube-my-channel',
+      '.still-edge-left .still-shelf-rail', '.still-edge-right .still-shelf-rail'];
+    const checkControls = async (x, y, expected) => {
+      await move(x, y);
+      assert.deepEqual(await m.run('return arguments[0].map(selector => Number(getComputedStyle(document.querySelector(selector)).opacity))', [controls]), expected);
+    };
+    await checkControls(width / 2, height / 2, [0,0,0,0,0]);
+    await checkControls(85, 72, [1,0,0,0,0]);
+    await checkControls(width - 95, 72, [0,1,1,0,0]);
+    await checkControls(46, height / 2, [0,0,0,1,0]);
+    await checkControls(width - 46, height / 2, [0,0,0,0,1]);
+    await checkControls(width / 2, height / 2, [0,0,0,0,0]);
+    await move(10, height / 2);
+    await wait(300);
+    assert.equal(await m.run('return document.querySelector(".still-shelf:popover-open")?.id'), 'still-shelf-left');
+    await move(width / 2, height / 2);
+    await wait(320);
+    assert.equal(await m.run('return !!document.querySelector(".still-shelf:popover-open")'), false);
     await openAccount('Account A');
     await m.run('document.body.click();document.querySelector("#avatar-btn").onclick = null');
     await click('#still-youtube-my-channel');

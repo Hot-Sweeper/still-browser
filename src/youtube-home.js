@@ -1,5 +1,5 @@
 (() => {
-  const VERSION = 33;
+  const VERSION = 34;
   const existing = window.__stillYouTubeHome;
   if (existing?.version === VERSION) {
     existing.update(window.__stillLearningFilterConfig || {});
@@ -1078,7 +1078,6 @@
       });
       document.body.appendChild(button);
     }
-    button.classList.toggle('still-account-watch', location.pathname === '/watch');
     // Watch renders skip playback mutations. Observe only the masthead once it arrives.
     const masthead = document.querySelector('ytd-masthead, #masthead-container') || document.body;
     if (masthead !== accountMasthead) {
@@ -1602,6 +1601,35 @@
       if (event.newState === 'open') setWidth(parseFloat(shelf.style.width) || 320);
     });
     shelf.appendChild(grip);
+  }
+
+  // Reveal controls before the pointer reaches them, without laying invisible
+  // hit areas over thumbnails, links or the video player.
+  let nearControls = '';
+  function setControlZone(zone) {
+    if (zone === nearControls) return;
+    nearControls = zone;
+    if (zone) document.documentElement.dataset.stillYoutubeNear = zone;
+    else delete document.documentElement.dataset.stillYoutubeNear;
+  }
+
+  function trackControls(event) {
+    if (event.pointerType === 'touch') return;
+    const { clientX: x, clientY: y } = event;
+    const right = innerWidth - x;
+    if (y < 88) {
+      if (x < Math.min(148, innerWidth / 2)) return setControlZone('top-left');
+      if (right < (innerWidth > 700 ? 228 : 132)) return setControlZone('top-right');
+    }
+    if (Math.abs(y - innerHeight / 2) < 112) {
+      if (x < 64) return setControlZone('left');
+      if (right < 64) return setControlZone('right');
+    }
+    setControlZone('');
+  }
+
+  function clearControlZone() {
+    setControlZone('');
   }
 
   function createShelf(side) {
@@ -2486,7 +2514,6 @@
         #still-youtube-my-channel:active { transform:scale(.94) }
         #still-youtube-my-channel[aria-busy] { cursor:progress }
         #still-youtube-my-channel svg,#still-youtube-account-menu svg { width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round }
-        @media(hover:hover) { html:has(.html5-video-player.playing-mode.ytp-autohide) #still-youtube-my-channel.still-account-watch[aria-expanded=false]:not(:hover,:focus-visible) { opacity:0 } }
         #still-youtube-account-menu { position:fixed;z-index:2147483200;top:66px;right:20px;box-sizing:border-box;width:min(254px,calc(100vw - 40px));max-height:calc(100dvh - 82px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#555 #000;padding:6px;border:1px solid #383838;border-radius:16px;background:#000;color:#ededed;font:500 14px/1.4 Roboto,Arial,sans-serif;transform-origin:top right;animation:still-account-in 160ms cubic-bezier(0,0,.58,1) }
         #still-youtube-account-menu :is(a,button) { display:flex;gap:14px;align-items:center;width:100%;min-height:44px;box-sizing:border-box;padding:9px 13px;border:0;border-radius:10px;background:transparent;color:inherit;text-decoration:none;text-align:start;overflow-wrap:anywhere;cursor:pointer;font:inherit;transition:background-color 120ms cubic-bezier(0,0,.58,1) }
         #still-youtube-account-menu :is(a,button):hover { background:#191919 }
@@ -2535,7 +2562,6 @@
         #still-youtube-native-mode svg { width:20px;fill:none;stroke:currentColor;stroke-width:1.75 }
         #still-youtube-native-mode .still-feed-mode { display:none;position:fixed;inset:50% auto auto 30px;margin:0;padding:6px;max-width:calc(100vw - 56px);max-height:85dvh;transform:translateY(-50%);border:1px solid #333;border-radius:12px;background:#000 }
         #still-youtube-native-mode .still-feed-mode:popover-open { display:grid }
-        html:has(.html5-video-player.playing-mode.ytp-autohide) #still-youtube-native-mode > button:not(:hover,:focus-visible) { opacity:0 }
         .still-feed-mode button { position:relative;min-height:38px;padding:0 16px;border:0;border-radius:9px;color:#b1b1b1;background:transparent;font:500 15px/1.4 Roboto,Arial,sans-serif;cursor:pointer;transition:color 130ms var(--still-ease-out),background-color 130ms var(--still-ease-out) }
         .still-home-hero .still-feed-mode button { min-width:90px;min-height:34px;border-radius:18px;padding:0 15px;font-size:14px }
         .still-feed-mode button:hover { color:var(--still-ink);background:var(--still-hover) }
@@ -2661,6 +2687,20 @@
         .still-channel-corner-home { position:absolute;z-index:25;top:16px;left:68px;display:grid;place-items:center;width:48px;height:40px;border-radius:9px;background:#000 }
         .still-channel-corner-home svg { width:32px;height:24px }
         .still-channel-corner-home:focus-visible { outline:2px solid #eee;outline-offset:2px }
+        @media(hover:hover) and (pointer:fine) {
+          .still-edge .still-shelf-trigger,.still-shelf-rail,.still-channel-corner-home,#still-youtube-native-mode > button {
+            transition:opacity 140ms ease-out,background-color 130ms ease-out,color 130ms ease-out;
+          }
+          html:not([data-still-youtube-near="top-left"]) :is(.still-edge-left .still-shelf-trigger,.still-channel-corner-home):not(:focus-visible,[aria-expanded=true]),
+          html:not([data-still-youtube-near="top-right"]) :is(.still-edge-right .still-shelf-trigger,#still-youtube-my-channel):not(:focus-visible,[aria-expanded=true]),
+          html:not([data-still-youtube-near="left"]) #still-youtube-native-mode:not(:has(:popover-open)) > button:not(:focus-visible) {
+            opacity:0;pointer-events:none;
+          }
+          /* A fast move can land directly on the rail. Its first pointerenter
+             starts the preview timer even before the arrow fades in. */
+          html:not([data-still-youtube-near="left"]) .still-edge-left .still-shelf-rail,
+          html:not([data-still-youtube-near="right"]) .still-edge-right .still-shelf-rail { opacity:0 }
+        }
         .still-channel-avatar-viewer { position:fixed;z-index:2147483600;inset:0;display:grid;place-items:center;padding:48px;background:rgba(0,0,0,.9);backdrop-filter:none;cursor:zoom-out;animation:still-avatar-in 150ms ease-out }
         .still-channel-avatar-viewer img { display:block;width:min(720px,78vw,78vh);height:min(720px,78vw,78vh);border-radius:50%;object-fit:cover;box-shadow:0 28px 100px rgba(0,0,0,.8) }
         .still-channel-avatar-close { position:fixed;top:24px;right:28px;display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:50%;color:#fff;background:#202020;font:300 32px/1 Arial,sans-serif;cursor:pointer }.still-channel-avatar-close:hover { background:#303030 }.still-channel-avatar-close:focus-visible { outline:2px solid #3ea6ff;outline-offset:3px }
@@ -2710,7 +2750,7 @@
           .still-channel-shorts-feed { grid-template-columns:repeat(2,minmax(0,1fr));gap:26px 10px }
           .still-channel-actions a { font-size:13px;padding-inline:12px }
         }
-        @media(prefers-reduced-motion:reduce) { #still-youtube-home *,#still-youtube-search *,#still-youtube-channel * { animation:none !important;transition:none !important } }
+        @media(prefers-reduced-motion:reduce) { #still-youtube-home *,#still-youtube-search *,#still-youtube-channel *,#still-youtube-native-mode > button { animation:none !important;transition:none !important } }
       `;
       (document.head || document.documentElement).appendChild(style);
     }
@@ -2758,6 +2798,9 @@
   document.addEventListener('DOMContentLoaded', renderHome, { once: true });
   document.addEventListener('yt-navigate-finish', handleNativeNavigateFinish);
   document.addEventListener('keydown', focusSearchShortcut);
+  document.addEventListener('pointermove', trackControls, { capture: true, passive: true });
+  document.addEventListener('pointerleave', clearControlZone);
+  window.addEventListener('blur', clearControlZone);
   document.addEventListener('click', handleCustomLinkClick, true);
   window.addEventListener('popstate', handleHistoryChange);
   window.__stillYouTubeHome = {
@@ -2772,6 +2815,10 @@
       observer?.disconnect();
       document.removeEventListener('DOMContentLoaded', renderHome);
       document.removeEventListener('keydown', focusSearchShortcut);
+      document.removeEventListener('pointermove', trackControls, true);
+      document.removeEventListener('pointerleave', clearControlZone);
+      window.removeEventListener('blur', clearControlZone);
+      clearControlZone();
       document.removeEventListener('yt-navigate-finish', handleNativeNavigateFinish);
       document.removeEventListener('click', handleCustomLinkClick, true);
       window.removeEventListener('popstate', handleHistoryChange);

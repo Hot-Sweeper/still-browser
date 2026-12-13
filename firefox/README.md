@@ -280,11 +280,10 @@ tabs, cookies and saved sign-ins.
   controls (its star and those tabs' icons; click it for the gallery).
   Other steps are told at the bottom left, and a thin light runs along the
   top edge.
-- When the agent works in a tab you are not looking at, a live view at the
-  bottom right shows that page as it changes, with the agent's pointer on it
-  and the current step. "Show" brings it into a slot; the panel's Live view
-  switch (pref `still.agent.liveView`) turns it off and on. It captures the
-  page for the whole run, about five times a second while the agent acts.
+- The agent panel's Live view switch (pref `still.agent.liveView`, off by
+  default) enables a floating preview of background work. "Show" brings
+  the tab into a slot. The preview stays off while you browse YouTube so
+  it never covers player controls. Agent tabs remain available in the bar.
 - `log_in` fills a sign-in form from Firefox's saved passwords. The password
   is typed into the page and never returned to the agent. A Primary Password,
   if you set one, still asks you first.

@@ -5824,7 +5824,7 @@
 
   // --- the live view: what the agent sees in a tab you are not looking at
   // Agents mostly work in hidden agent tabs (or in a slot behind the current
-  // one). While they do, a small card at the bottom right streams that page:
+  // one). When enabled outside YouTube, a bottom right card streams that page:
   // one card for the whole run, from the agent's first step until it is
   // done, never closing and reopening between steps. About five frames a
   // second while it acts, one a second while it thinks, each new frame
@@ -5865,10 +5865,16 @@
         icon([["path", { class: "agent-star", d: starPath }]], "agent-view-star"),
         icon([["path", { d: "M5 12.5 10 17l9-10" }]], "agent-view-check")),
       agentViewStep, agentViewClock));
+  agentView.inert = true;
   layer.append(agentView);
 
   function agentViewEnabled() {
-    return Services.prefs.getBoolPref(PREF_AGENT_VIEW, true);
+    return Services.prefs.getBoolPref(PREF_AGENT_VIEW, false);
+  }
+
+  // Keep the foreground player's controls clear even when Live view is on.
+  function isYouTubePage(uri) {
+    return /^https?$/.test(uri?.scheme) && /(^|\.)youtube(?:-nocookie)?\.com$/i.test(uri.asciiHost);
   }
 
   function viewClockText() {
@@ -5877,7 +5883,7 @@
   }
 
   function showAgentView(tab, activity) {
-    if (!agentViewEnabled() || !tab || tab.closing) return;
+    if (!agentViewEnabled() || isYouTubePage(gBrowser.selectedBrowser.currentURI) || !tab || tab.closing) return;
     if (!view.run) view.run = { started: Date.now(), steps: 0 };
     view.run.steps++;
     clearTimeout(view.idle);
@@ -5901,6 +5907,7 @@
       agentView.querySelector(".agent-view-heading").animate([{ opacity: 0, translate: "0 3px" }, { opacity: 1, translate: "0 0" }],
         { duration: 220, easing: "cubic-bezier(.16, 1, .3, 1)" });
     }
+    agentView.inert = false;
     agentView.classList.add("visible", "working");
     agentView.classList.remove("thinking");
     placeViewPointer();
@@ -5963,6 +5970,7 @@
       view.run = null;
       view.dismissed = false;
     }
+    agentView.inert = true;
     agentView.classList.remove("visible", "working", "thinking", "done");
   }
 
@@ -6089,7 +6097,8 @@
   // Your switching away takes the agent's pointer off the page it was on.
   gBrowser.tabContainer.addEventListener("TabSelect", () => {
     hideAgentOverlays();
-    if (view.tab === gBrowser.selectedTab) hideAgentView({ keepRun: true });
+    if (isYouTubePage(gBrowser.selectedBrowser.currentURI)) hideAgentView();
+    else if (view.tab === gBrowser.selectedTab) hideAgentView({ keepRun: true });
   });
   gBrowser.tabContainer.addEventListener("TabClose", (event) => {
     // The agent closed the tab it worked in: done, unless it carries on in
@@ -6871,6 +6880,7 @@
   gBrowser.addTabsProgressListener({
     onLocationChange(browser, webProgress, request, location, flags) {
       if (!webProgress.isTopLevel) return;
+      if (browser === gBrowser.selectedBrowser && isYouTubePage(location)) hideAgentView();
       if (state.overflow && browser === state.overflow.tab.linkedBrowser) state.overflow.update();
       const tab = gBrowser.getTabForBrowser(browser);
       if (tab?.stillDownload && location?.spec !== "about:blank") removeDownloadPage(tab);

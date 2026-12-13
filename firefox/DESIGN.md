@@ -76,9 +76,11 @@ the window controls slide in from the top edge when the pointer reaches it.
 
 ### Live view: one stream per run
 
-When the agent works in a tab you are not looking at, the card at the
-bottom right streams that page for the whole run: it opens at the first step
-and stays until the run is over, never closing and reopening between steps.
+Live view is off by default. When enabled in the agent gallery, the card at
+the bottom right streams a background tab for the duration of a run.
+Opening YouTube or switching to a YouTube tab stops the stream and clears
+the card so the player remains fully clickable. The gallery and slot lights
+still show agent activity.
 
 - About 5 frames a second while the agent acts, 1 a second while it thinks;
   each frame fades in over the last (two canvases), so pages move like video.
@@ -128,14 +130,8 @@ and stays until the run is over, never closing and reopening between steps.
   you switch slots.
 - Steps without an element ("Reading the page") are told in a line at the
   bottom left, with a turning star.
-- Live view: when the agent works in a tab you are not looking at (its
-  hidden tabs, or a slot behind the current one), a 340 px card at the bottom
-  right shows that page at its own proportions, refreshed at most every
-  350 ms and once more 750 ms after the last step, only while the agent
-  works. The agent's pointer and ring are drawn on it where it acts, the step
-  is written under it, and "Show" brings the tab into a slot. It leaves 6 s
-  after the agent stops unless you point at it. Its close button turns it
-  off (`still.agent.liveView`); a switch in the agent panel turns it on.
+- The optional 340 px live view shows the agent's pointer, the target ring
+  and the current step. "Show" brings the tab into a slot.
 - A slot behind the current one that the agent works in is outlined, and a
   small light pulses on its icon (it dims to 45%, never off).
 - The agent panel reuses the utility panel's surface: a live status line
@@ -159,6 +155,9 @@ The current feed has a light fill and dark text. The / shortcut brings
 search into view even after scrolling. Normal uses YouTube's native search
 and channel views, with a feed selector at the left edge.
 
+With a mouse, approaching a top corner reveals just that corner's controls.
+Approaching the middle of either edge reveals its arrow. Keyboard focus
+also reveals a control, and touch screens keep the buttons visible.
 The top left menu opens navigation and the top right Channels button opens
 a searchable list for the current feed. Hovering over an edge chevron for
 320 ms previews its panel. Clicking keeps it open. Each panel starts at

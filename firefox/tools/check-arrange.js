@@ -151,6 +151,12 @@ async function main() {
     assert.ok(await m.run('return !!document.querySelector(".slot.agent-busy");'), 'a slot behind is marked');
     const opened = { tab: { id: agentTab } };
 
+    // The gallery and slot lights work without a floating preview. Only an
+    // explicit opt-in should start streaming a background tab.
+    assert.ok(await m.run(`const view = document.querySelector("#still-agent-view");
+      return view.inert && !view.classList.contains("visible") && getComputedStyle(view).pointerEvents === "none";`),
+      'background work leaves the page unobstructed by default');
+    await m.run('Services.prefs.setBoolPref("still.agent.liveView", true);');
     // ---- the live view: the agent works in its hidden tab
     await send({ tab: agentTab, label: "Clicking", target: "Sign in", box: { x: 520, y: 330, width: 240, height: 70 } });
     await wait(1200);
