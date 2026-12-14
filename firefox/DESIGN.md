@@ -612,14 +612,23 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   Google's 128 px "G"), then /apple-touch-icon.png, then the computer's,
   favicon.ico and the icon service. A host left with a small icon is asked
   again after a day; small icons from earlier versions were dropped once.
-- The page is the whole screen. Reading down puts the bar away entirely
-  (no pill is left behind) and scrolling back up does not bring it back.
-  It comes back when it is needed: arriving on a slot, an open place, a
-  tap on the status bar, or a short swipe up (28 dp) that starts just above
-  the bottom edge, with a tick. That touch also reaches the page, and the
-  bar is not there at all while gone, so the page's own bottom keeps every
-  tap. A page with its own tab bar along the bottom (YouTube) shows Still's
-  bar for a moment, then puts it away, so two bars never stack.
+- The page is the whole screen, always: Gecko gets the full height (no
+  dynamic toolbar room), so a site's own bottom bar sits at the bottom and
+  a video fills down to the edge. Still's bar floats over the page only
+  while it is there. Reading down puts it away entirely, and it also goes
+  by itself: 2.4 s after arriving on a page, 1.2 s after a thumb leaves
+  the edge, 1.6 s after the bar was last touched (a touch on the bar keeps
+  it, and catches it on its way out). An open place keeps its bar.
+- The bottom edge (56 dp above the system's gesture area) belongs to the
+  bar even while it is gone. A thumb there brings the bar up like a dock:
+  the slots rise one after another outward from the thumb, each on its
+  own part of the entrance (the far ones start up to 42% later), and the
+  shade fades in under them. A plain tap still reaches the page too, so a
+  site's bottom tabs keep working. Sliding along the edge makes the touch
+  the bar's (the page is let go): the slots nearest the thumb lift up to
+  7 dp and grow up to 5% on a quick spring, a tick as the thumb crosses
+  each one, and lifting the thumb on a slot goes there (an open place
+  lifts its search on the way). Going away, the far slots leave first.
 - The sheet's row for the page: Reload (Stop while loading), Bookmark and
   Share together on the left; closing the slot sits apart at the far end
   as a red bin (desktop's error colour on a 13% red circle). No back and

@@ -18,6 +18,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -84,6 +86,30 @@ fun soulLight(distance: Float): Float {
 }
 
 /**
+ * A thumb at the bottom edge: where the bar's slots rise from, and where
+ * they lean while the thumb slides along it, the way a dock follows the
+ * pointer. The bar writes where its slots sit, so the edge can tell which
+ * slot is under the thumb.
+ */
+class BarReach {
+    /** The thumb's x in the window (px) while it slides along the edge, or null. */
+    var x by mutableStateOf<Float?>(null)
+    /** Where the slots rise from (window px), or null for the middle. */
+    var origin by mutableStateOf<Float?>(null)
+    internal var rowLeft = 0f
+    internal var gap = 0f
+    internal val lefts = FloatArray(5)
+    internal val widths = FloatArray(5)
+
+    /** The slot under window x [at], or null past either end of the row. */
+    fun slotAt(at: Float): Int? {
+        val x = at - rowLeft
+        if (widths[4] <= 0f || x < lefts[0] - gap || x > lefts[4] + widths[4] + gap) return null
+        return (0..4).minBy { abs(lefts[it] + widths[it] / 2 - x) }
+    }
+}
+
+/**
  * The five slots, at the bottom within thumb reach. The lit one (the soul)
  * is wider and shows its title; the light hands over on the page strip's
  * timing, so a jump across slots briefly lights the ones in between.
@@ -105,6 +131,10 @@ fun SlotBar(
     /** Where the page strip holds the light while pages slide (a slot position), or null at rest. */
     follow: () -> Float? = { null },
     enabled: Boolean = true,
+    /** The thumb at the bottom edge, if the bar follows one. */
+    reach: BarReach = remember { BarReach() },
+    /** How far the bar has come in (0 gone, 1 there); each slot rises in its own part of it. */
+    reveal: () -> Float = { 1f },
 ) {
     val haptics = LocalHapticFeedback.current
     val feel = rememberFeel()
@@ -127,14 +157,19 @@ fun SlotBar(
 
     // ---- Carrying a slot. Where each pill sat when it was picked up, the
     // one in your hand, where it would land, and how far the others step aside.
-    val lefts = remember { FloatArray(5) }
-    val widths = remember { FloatArray(5) }
+    val lefts = reach.lefts
+    val widths = reach.widths
     var held by remember { mutableStateOf<Int?>(null) }
     var landing by remember { mutableIntStateOf(-1) }
     val heldX = remember { Animatable(0f) }
     val lift = remember { Animatable(0f) }
     val aside = remember { List(5) { Animatable(0f) } }
-    val gap = with(LocalDensity.current) { 6.dp.toPx() }
+    val density = LocalDensity.current
+    val gap = with(density) { 6.dp.toPx() }
+    reach.gap = gap
+    val rise = with(density) { 56.dp.toPx() }
+    val leanPx = with(density) { 7.dp.toPx() }
+    val leanReach = with(density) { 64.dp.toPx() }
     val drag = remember { FloatArray(1) }   // how far the finger has carried it
 
     fun asideFor(i: Int, from: Int, to: Int): Float {
@@ -207,7 +242,8 @@ fun SlotBar(
     Row(
         modifier
             .fillMaxWidth()
-            .height(48.dp),
+            .height(48.dp)
+            .onGloballyPositioned { reach.rowLeft = it.positionInWindow().x },
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -215,6 +251,13 @@ fun SlotBar(
             val light = soulLight(slot.index - shown)
             val place = slot.index
             val isHeld = held == place
+            // Leaning toward a thumb sliding along the edge, on a quick spring.
+            val thumb = reach.x
+            val leanTo = if (thumb == null || widths[4] <= 0f) 0f else {
+                val d = (lefts[place] + widths[place] / 2) - (thumb - reach.rowLeft)
+                kotlin.math.exp(-(d / leanReach) * (d / leanReach))
+            }
+            val lean by androidx.compose.animation.core.animateFloatAsState(leanTo, StillTokens.followSpring.spec(), label = "lean")
             SlotPill(
                 slot = slot,
                 light = light,
@@ -242,12 +285,25 @@ fun SlotBar(
                         onDrop = { drop() },
                     )
                     .graphicsLayer {
+                        // Rising in: the slots nearest where the bar was called come
+                        // first, the rest follow outward, each on its own share of the entrance.
+                        val row = lefts[4] + widths[4]
+                        val from = reach.origin?.let { it - reach.rowLeft } ?: (row / 2)
+                        val far = if (row > 0f) (kotlin.math.abs(lefts[place] + widths[place] / 2 - from) / row).coerceIn(0f, 1f) else 0f
+                        val k = StillTokens.ease.transform(((reveal() - 0.42f * far) / 0.58f).coerceIn(0f, 1f))
+                        alpha = (k * 1.4f).coerceAtMost(1f)
+                        translationY = (1f - k) * rise - lean * leanPx
                         if (isHeld) {
                             translationX = heldX.value
                             val s = 1f + 0.035f * lift.value
                             scaleX = s
                             scaleY = s
-                        } else translationX = aside[place].value
+                        } else {
+                            translationX = aside[place].value
+                            val s = 1f + 0.05f * lean
+                            scaleX = s
+                            scaleY = s
+                        }
                     },
                 onTap = {
                     if (!enabled) return@SlotPill

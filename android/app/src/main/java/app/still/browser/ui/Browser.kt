@@ -31,6 +31,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -68,6 +69,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -224,7 +226,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
 
     fun showBar(show: Boolean) = scope.launch {
         val target = if (show) 0f else 1f
-        if (compact.targetValue != target) compact.animateTo(target, tween(StillTokens.barEntranceMs - 130, easing = StillTokens.ease))
+        if (compact.targetValue != target) compact.animateTo(target, tween(if (show) StillTokens.barEntranceMs + 90 else StillTokens.barEntranceMs - 110, easing = if (show) LinearEasing else StillTokens.ease))
     }
 
     fun openSheet(slot: Int, tab: Int = 0) { sheetByHand = false; sheet = SheetFor(slot, tab) }
@@ -343,38 +345,26 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     LaunchedEffect(slots.current, current.ownFooter) {
         if (current.ownFooter && sheet == null) { delay(900); showBar(false) }
     }
-    // The bar comes back with a short swipe up that starts just above the
-    // bottom edge (the system's own gesture area stays the system's). The
-    // page gets the touch as well, so nothing there stops working.
+    // The bottom edge belongs to the bar, even while it is gone: a thumb
+    // there brings it up, the slots rising one after another outward from
+    // where the thumb is, and following the thumb like a dock. Sliding along
+    // the edge picks the slot under the thumb when it lifts; a plain tap
+    // still reaches the page too. Let go and the bar goes again a moment later.
     val navBottom = WindowInsets.navigationBars.getBottom(density)
-    DisposableEffect(geckoView, navBottom) {
-        val page = geckoView
-        val zone = with(density) { 64.dp.toPx() } + navBottom
-        val reach = with(density) { 28.dp.toPx() }
-        var from = -1f
-        var fromX = 0f
-        page?.setOnTouchListener { view, event ->
-            when (event.actionMasked) {
-                android.view.MotionEvent.ACTION_DOWN -> {
-                    from = if (compact.targetValue == 1f && sheet == null && event.y > view.height - zone) event.y else -1f
-                    fromX = event.x
-                }
-                android.view.MotionEvent.ACTION_MOVE -> if (from >= 0f) {
-                    val up = from - event.y
-                    if (up > reach && up > abs(event.x - fromX) * 1.5f) {
-                        from = -1f
-                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                        showBar(true)
-                    }
-                }
-                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> from = -1f
-            }
-            false
+    val reach = remember { BarReach() }
+    val feel = rememberFeel()
+    var hideJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    fun hideSoon(ms: Long) {
+        hideJob?.cancel()
+        hideJob = scope.launch {
+            delay(ms)
+            if (sheet == null && !slots.currentSlot.empty && !fullScreen) showBar(false)
         }
-        onDispose { page?.setOnTouchListener(null) }
     }
     LaunchedEffect(slots.current) {
+        reach.origin = null
         showBar(true)
+        hideSoon(2400)
         // Find and the menu belong to the page you were on.
         finding = null
         pressed = null
@@ -496,11 +486,57 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                         showBar(true)
                     }
             )
-            Box(Modifier.fillMaxSize().onSizeChanged { pageWidth = it.width.coerceAtLeast(1) }) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .onSizeChanged { pageWidth = it.width.coerceAtLeast(1) }
+                    // The bottom edge, while the bar is gone (when it is there it takes its own touches).
+                    .pointerInput(navBottom) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                            val zone = 56.dp.toPx() + navBottom
+                            if (down.position.y < size.height - zone || sheet != null || fullScreen || stripOn || slots.currentSlot.empty) return@awaitEachGesture
+                            hideJob?.cancel()
+                            reach.origin = down.position.x
+                            if (compact.targetValue != 0f) { feel.tick(0.35f); showBar(true) }
+                            // Moving along the edge makes it the bar's: the page lets go of the touch.
+                            var taken = false
+                            var total = Offset.Zero
+                            var under: Int? = null
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) { if (taken) change.consume(); break }
+                                    total += change.position - change.previousPosition
+                                    if (!taken && total.getDistance() > viewConfiguration.touchSlop) taken = true
+                                    if (taken) {
+                                        change.consume()
+                                        reach.x = change.position.x
+                                        val at = reach.slotAt(change.position.x)
+                                        if (at != under) { under = at; if (at != null) feel.tick(0.4f) }
+                                    }
+                                }
+                            } finally {
+                                reach.x = null
+                            }
+                            val pick = under
+                            if (taken && pick != null) {
+                                when {
+                                    slots.all[pick].empty -> { reach.origin = null; slideTo(pick); scope.launch { delay(OVERLAP_MS); if (slots.current == pick) startSearch = true } }
+                                    pick != slots.current -> { feel.click(0.55f); slideTo(pick) }
+                                }
+                            }
+                            hideSoon(1200)
+                        }
+                    }
+            ) {
                 val session = current.session
                 if (session != null) {
-                    val visible = if (fullScreen) 0f else barHeight * (1f - compact.value) * enter.value
-                    GeckoPage(session, maxToolbar = if (fullScreen) 0 else barHeight, visibleToolbar = visible.toInt(), onView = { geckoView = it })
+                    // The page always has the whole height: the bar floats over
+                    // it when it is there, so nothing on the page is pushed up
+                    // (a site's own bottom bar) or left a gap for it (a video).
+                    GeckoPage(session, onView = { geckoView = it })
                 } else {
                     StartPage(
                         app,
@@ -691,18 +727,26 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                 }
         ) {
             val c = compact.value
-            // The full bar.
+            // The full bar: its shade fades, and each slot rises on its own
+            // (SlotBar), outward from the thumb that called it.
+            val scrimBrush = Brush.verticalGradient(0f to t.scrim.copy(alpha = 0f), 0.28f to t.scrim.copy(alpha = 0.9f), 1f to t.scrim)
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .graphicsLayer {
-                        alpha = (1f - c * 1.25f).coerceIn(0f, 1f)
-                        translationY = c * size.height
-                        val s = 1f - 0.06f * c
-                        scaleX = s
-                        scaleY = s
+                    .drawBehind { drawRect(scrimBrush, alpha = (1f - compact.value * 1.15f).coerceIn(0f, 1f)) }
+                    // Touching the bar keeps it; letting go starts the short wait before it goes.
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                            hideJob?.cancel()
+                            // Caught on its way out, it comes back.
+                            if (compact.targetValue != 0f) showBar(true)
+                            do {
+                                val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                            } while (event.changes.any { it.pressed })
+                            hideSoon(1600)
+                        }
                     }
-                    .background(Brush.verticalGradient(0f to t.scrim.copy(alpha = 0f), 0.28f to t.scrim.copy(alpha = 0.9f), 1f to t.scrim))
                     .navigationBarsPadding()
                     .padding(start = 8.dp, end = 8.dp, top = 14.dp, bottom = 6.dp)
             ) {
@@ -710,6 +754,8 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                     slots = slots.all,
                     current = slots.current,
                     follow = follow,
+                    reach = reach,
+                    reveal = { 1f - compact.value },
                     onSelect = { slideTo(it) },
                     onOpenCurrent = { openSheet(slots.current) },
                     onOpenEmpty = { index ->
@@ -874,7 +920,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
 }
 
 @Composable
-private fun GeckoPage(session: GeckoSession, maxToolbar: Int, visibleToolbar: Int, onView: (GeckoView) -> Unit) {
+private fun GeckoPage(session: GeckoSession, onView: (GeckoView) -> Unit) {
     AndroidView(
         factory = { context -> GeckoView(context).also(onView) },
         // A view going away lets go of its page, so the next view can take it.
@@ -887,8 +933,8 @@ private fun GeckoPage(session: GeckoSession, maxToolbar: Int, visibleToolbar: In
                     session.setActive(true)
                 }
             }
-            view.setDynamicToolbarMaxHeight(maxToolbar)
-            view.setVerticalClipping(-visibleToolbar)
+            view.setDynamicToolbarMaxHeight(0)
+            view.setVerticalClipping(0)
         },
         modifier = Modifier.fillMaxSize(),
     )
