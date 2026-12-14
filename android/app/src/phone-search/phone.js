@@ -140,6 +140,13 @@
   // phone's Gemma when it does not, or answers with an error.
   let computerRestUntil = 0;
   async function summary(input, init, known) {
+    // Phone first: Gemma answers, the computer only when Gemma cannot start.
+    if (known.gemma && known.gemmaFirst) {
+      const own = await gemma(init);
+      if (own.ok) return own;
+      note("Gemma could not start, the computer answers");
+      return pageFetch(input, init);
+    }
     if (!known.gemma || Date.now() >= computerRestUntil) {
       const limit = new AbortController();
       const follow = () => limit.abort(init.signal.reason);
@@ -193,6 +200,106 @@
     const answer = await ask({ type: "icons", urls }).catch(() => null);
     if (answer?.icons) window.dispatchEvent(new CustomEvent("still-favicons", { detail: JSON.stringify(answer.icons) }));
   });
+
+  // Swiping the results sideways goes to the next kind of results (All,
+  // Images, Videos, News), as tapping its name does. The results follow
+  // the finger, the underline glides along, and the last kind at either
+  // end gives like a rubber band. A swipe that starts in a field, in
+  // something that scrolls sideways or in the image preview stays its own.
+  const swipeBetweenKinds = () => {
+    const layout = document.querySelector("#layout");
+    const tabs = document.querySelector("#tabs");
+    const indicator = tabs?.querySelector(".tab-indicator");
+    if (!layout || !tabs || !indicator) return;
+    const motion = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const EASE = "cubic-bezier(.16, 1, .3, 1)";
+    const SLOP = 12;
+    let touch = null;
+
+    const kinds = () => [...tabs.querySelectorAll('[role="tab"]')];
+    const sideways = (node) => {
+      for (let n = node; n && n !== document.body; n = n.parentElement) {
+        if (n.matches?.("input, textarea, select, .lightbox, [contenteditable]")) return true;
+        const style = getComputedStyle(n);
+        if (/(auto|scroll)/.test(style.overflowX) && n.scrollWidth > n.clientWidth + 2) return true;
+      }
+      return false;
+    };
+    const place = (left, width) => { indicator.style.transform = `translateX(${left}px) scaleX(${width / 100})`; };
+
+    document.addEventListener("touchstart", (event) => {
+      touch = null;
+      if (root.dataset.view !== "results" || event.touches.length !== 1 || tabs.hidden) return;
+      if (!document.querySelector("#lightbox")?.hidden || sideways(event.target)) return;
+      const all = kinds();
+      const from = all.findIndex((tab) => tab.getAttribute("aria-selected") === "true");
+      if (from < 0) return;
+      const t = event.touches[0];
+      touch = { x: t.clientX, y: t.clientY, at: performance.now(), dx: 0, mode: null, all, from, last: [t.clientX, performance.now()], v: 0 };
+    }, { passive: true });
+
+    document.addEventListener("touchmove", (event) => {
+      if (!touch || event.touches.length !== 1) return;
+      const t = event.touches[0];
+      const dx = t.clientX - touch.x;
+      const dy = t.clientY - touch.y;
+      if (!touch.mode) {
+        if (Math.hypot(dx, dy) < SLOP) return;
+        touch.mode = Math.abs(dx) > Math.abs(dy) * 1.3 ? "side" : "scroll";
+        if (touch.mode === "side") { indicator.style.transition = "none"; layout.getAnimations().forEach((a) => a.cancel()); }
+      }
+      if (touch.mode !== "side") return;
+      const now = performance.now();
+      const [lastX, lastAt] = touch.last;
+      if (now > lastAt) touch.v = 0.7 * ((t.clientX - lastX) / (now - lastAt)) + 0.3 * touch.v;
+      touch.last = [t.clientX, now];
+      const to = touch.from + (dx < 0 ? 1 : -1);
+      // Past the first or last kind the results give a little, then hold.
+      const edge = to < 0 || to >= touch.all.length;
+      touch.dx = edge ? dx * 0.22 : dx;
+      layout.style.transform = `translateX(${touch.dx}px)`;
+      layout.style.opacity = String(1 - Math.min(Math.abs(touch.dx) / innerWidth, 1) * 0.5);
+      if (!edge) {
+        const a = touch.all[touch.from];
+        const b = touch.all[to];
+        const p = Math.min(Math.abs(dx) / (innerWidth * 0.6), 1);
+        place(a.offsetLeft + (b.offsetLeft - a.offsetLeft) * p, a.offsetWidth + (b.offsetWidth - a.offsetWidth) * p);
+      }
+    }, { passive: true });
+
+    const release = () => {
+      const done = touch;
+      touch = null;
+      if (!done || done.mode !== "side") return;
+      const to = done.from + (done.dx < 0 ? 1 : -1);
+      const far = Math.abs(done.dx) > innerWidth * 0.22;
+      const quick = Math.abs(done.v) > 0.35 && Math.sign(done.v) === Math.sign(done.dx);
+      const go = to >= 0 && to < done.all.length && (far || quick);
+      const start = { transform: `translateX(${done.dx}px)`, opacity: layout.style.opacity || "1" };
+      layout.style.transform = "";
+      layout.style.opacity = "";
+      indicator.style.transition = "";
+      if (!go) {
+        // Back where it was: the underline returns to its kind.
+        const a = done.all[done.from];
+        place(a.offsetLeft, a.offsetWidth);
+        if (motion) layout.animate([start, { transform: "none", opacity: 1 }], { duration: 320, easing: EASE });
+        return;
+      }
+      const sign = done.dx < 0 ? -1 : 1;
+      const out = () => {
+        done.all[to].click();
+        if (motion) layout.animate([{ transform: `translateX(${-sign * innerWidth * 0.18}px)`, opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 300, easing: EASE });
+      };
+      if (!motion) { out(); return; }
+      const leaving = layout.animate([start, { transform: `translateX(${sign * innerWidth * 0.35}px)`, opacity: 0 }], { duration: 110, easing: "cubic-bezier(.4, 0, 1, 1)", fill: "forwards" });
+      leaving.finished.catch(() => {}).then(() => { leaving.cancel(); out(); });
+    };
+    document.addEventListener("touchend", release, { passive: true });
+    document.addEventListener("touchcancel", release, { passive: true });
+  };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", swipeBetweenKinds, { once: true });
+  else swipeBetweenKinds();
 
   // The app's theme changed while this page was open.
   document.addEventListener("visibilitychange", () => {

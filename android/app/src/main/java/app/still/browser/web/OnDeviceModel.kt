@@ -15,6 +15,9 @@ import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.SamplerConfig
+import com.google.ai.edge.litertlm.SpeculativeDecodingConfig
+import com.google.ai.edge.litertlm.SpeculativeDecodingMode
+import com.google.ai.edge.litertlm.ThinkingConfig
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,10 +47,27 @@ import java.util.concurrent.atomic.AtomicInteger
  * stream it would get from the computer.
  */
 object OnDeviceModel {
-    enum class Variant(val id: String, val label: String, val file: String, val bytes: Long) {
-        E2B("e2b", "Gemma 4 E2B", "gemma-4-E2B-it.litertlm", 2_588_147_712L),
-        E4B("e4b", "Gemma 4 E4B", "gemma-4-E4B-it.litertlm", 3_659_530_240L);
+    /** One download of a model: its file in the Hugging Face repository and its exact size. */
+    class ModelFile(val file: String, val bytes: Long)
 
+    /**
+     * A size of Gemma. Phones with a Google Tensor chip it was built for get
+     * that build, which runs on the chip's NPU (on a Pixel 10, the first
+     * words of a summary come after about half a second and the whole of it
+     * within three); the rest get the general build, on the GPU or CPU.
+     */
+    enum class Variant(val id: String, val label: String, private val generic: ModelFile, private val chips: Map<String, ModelFile> = emptyMap()) {
+        E2B("e2b", "Gemma 4 E2B", ModelFile("gemma-4-E2B-it.litertlm", 2_588_147_712L), mapOf(
+            "Tensor G5" to ModelFile("gemma-4-E2B-it_Google_Tensor_G5.litertlm", 3_206_299_658L),
+            "Tensor G6" to ModelFile("gemma-4-E2B-it_Google_Tensor_G6.litertlm", 3_453_960_202L),
+        )),
+        E4B("e4b", "Gemma 4 E4B", ModelFile("gemma-4-E4B-it.litertlm", 3_659_530_240L));
+
+        private val pick get() = chips[android.os.Build.SOC_MODEL] ?: generic
+        val file get() = pick.file
+        val bytes get() = pick.bytes
+        /** Whether this phone gets the build for its NPU. */
+        val npu get() = pick !== generic
         val url get() = "https://huggingface.co/litert-community/gemma-4-${name}-it-litert-lm/resolve/main/$file"
     }
 
@@ -97,8 +117,7 @@ object OnDeviceModel {
                     DownloadManager.STATUS_SUCCESSFUL -> {
                         app.store.gemmaDownload = -1; app.store.changed()
                         if (file(app, v).length() == v.bytes) {
-                            // The other size, if it was here, is not needed any more.
-                            Variant.entries.filter { it != v }.forEach { file(app, it).delete() }
+                            tidy(app, v)
                             Status.Ready
                         } else {
                             file(app, v).delete()
@@ -117,9 +136,16 @@ object OnDeviceModel {
                 }
             }
         }
-        if (file(app, v).length() == v.bytes) return Status.Ready
+        if (file(app, v).length() == v.bytes) { tidy(app, v); return Status.Ready }
         val free = freeSpace(app)
         return if (free < v.bytes + SPARE) Status.NoRoom(free) else Status.Missing
+    }
+
+    // Once a model is whole, any other in the folder (the other size, an
+    // older build) is not needed any more.
+    private fun tidy(app: StillApp, keep: Variant) {
+        if (app.store.gemmaDownload >= 0) return
+        dir(app).listFiles()?.filter { it.name != keep.file && engineFile != it.path }?.forEach { it.delete() }
     }
 
     private fun freeSpace(app: StillApp): Long = runCatching { StatFs(dir(app).path).availableBytes }.getOrDefault(0L)
@@ -149,7 +175,7 @@ object OnDeviceModel {
         app.store.changed()
         scope.launch {
             lock.withLock { closeEngine() }
-            Variant.entries.forEach { file(app, it).delete() }
+            dir(app).listFiles()?.forEach { it.delete() }
         }
     }
 
@@ -171,6 +197,9 @@ object OnDeviceModel {
     private var engine: Engine? = null
     private var engineFile: String? = null
     private var unload: Job? = null
+    /** Where the model runs, once it has started: "GPU" or "CPU". */
+    @Volatile var usedBackend: String? = null
+        private set
 
     /** Starts answering a chat (OpenAI-style messages); null when the model is not here. */
     fun start(app: StillApp, messages: JSONArray, maxTokens: Int): Int? {
@@ -219,11 +248,23 @@ object OnDeviceModel {
         engine?.let { if (engineFile == path && it.isInitialized()) return it }
         closeEngine()
         val cache = File(app.cacheDir, "litertlm").also { it.mkdirs() }.path
-        // The GPU writes much faster; a phone whose GPU will not take it uses the CPU.
-        val made = listOf<() -> Backend>({ Backend.GPU() }, { Backend.CPU() }).firstNotNullOfOrNull { backend ->
+        // The Tensor build runs on the NPU; the general one on the GPU, else the CPU.
+        val v = variant(app)
+        val backends: List<Pair<String, () -> Backend>> =
+            if (v.npu) listOf("NPU" to { Backend.NPU(app.applicationInfo.nativeLibraryDir) })
+            else listOf("GPU" to { Backend.GPU() }, "CPU" to { Backend.CPU() })
+        // Speculative decoding writes about half again as fast where the model
+        // carries its drafter; without one the plain way is used.
+        val made = backends.flatMap { b -> listOf(b to "on", b to "off") }.firstNotNullOfOrNull { (b, spec) ->
+            val (name, backend) = b
+            val started = System.nanoTime()
             runCatching {
-                Engine(EngineConfig(modelPath = path, backend = backend(), maxNumTokens = 4096, cacheDir = cache)).also { it.initialize() }
-            }.onFailure { Log.w("Still", "Gemma did not start on ${backend()}", it) }.getOrNull()
+                Engine(EngineConfig(modelPath = path, backend = backend(), maxNumTokens = 4096, cacheDir = cache,
+                    speculativeDecodingConfig = speculative(spec))).also { it.initialize() }
+            }.onSuccess {
+                usedBackend = name
+                Log.i("Still", "Gemma ${v.label} started on the $name (speculative $spec) in ${(System.nanoTime() - started) / 1_000_000} ms")
+            }.onFailure { Log.w("Still", "Gemma did not start on the $name (speculative $spec)", it) }.getOrNull()
         } ?: error("the model did not start")
         engine = made
         engineFile = path
@@ -262,8 +303,12 @@ object OnDeviceModel {
             initialMessages = earlier,
             samplerConfig = SamplerConfig(40, 0.95, 0.3, 0),
             maxOutputToken = maxTokens.coerceIn(16, 1024),
+            // A summary is wanted at once: no thinking aloud first.
+            thinkingConfig = ThinkingConfig(false),
         )
         val conversation = engine.createConversation(config)
+        val started = System.nanoTime()
+        var first = 0L
         try {
             answer.conversation = conversation
             conversation.sendMessageAsync(last.optString("content")).collect { piece ->
@@ -276,11 +321,99 @@ object OnDeviceModel {
                         answer.text.append(text, answer.text.length, text.length)
                     } else answer.text.append(text)
                 }
+                if (first == 0L) first = System.nanoTime()
                 answer.poke()
             }
+            val total = (System.nanoTime() - started) / 1e9
+            Log.i("Still", "Gemma answered on the $usedBackend: first words after %.1f s, %d characters in %.1f s".format(
+                if (first == 0L) 0.0 else (first - started) / 1e9, answer.text.length, total))
         } finally {
             answer.conversation = null
             runCatching { conversation.close() }
         }
+    }
+
+    // ------------------------------------------------------------ measuring
+
+    private fun backendNamed(app: StillApp, name: String): Backend = when (name) {
+        "cpu" -> Backend.CPU()
+        "npu" -> Backend.NPU(app.applicationInfo.nativeLibraryDir)
+        "tensor" -> Backend.GOOGLE_TENSOR()
+        else -> Backend.GPU()
+    }
+
+    private fun speculative(name: String) = SpeculativeDecodingConfig(when (name) {
+        "on" -> SpeculativeDecodingMode.ON
+        "adaptive" -> SpeculativeDecodingMode.ADAPTIVE
+        else -> SpeculativeDecodingMode.OFF
+    })
+
+    /**
+     * Measures a model file in the models folder on one backend, for choosing
+     * what runs here (ModelBench, from USB debugging only). "bench" is
+     * LiteRT-LM's own 1,024-token prefill and 256-token decode; "answer" is
+     * a real search summary, timed as the page would see it.
+     */
+    @OptIn(com.google.ai.edge.litertlm.ExperimentalApi::class)
+    fun bench(app: StillApp, fileName: String, backend: String, spec: String, mode: String, think: Boolean) = scope.launch {
+        lock.withLock {
+            closeEngine()
+            val path = File(dir(app), fileName).path
+            val cache = File(app.cacheDir, "litertlm").also { it.mkdirs() }.path
+            val label = "$fileName on $backend, speculative $spec"
+            Log.i("StillBench", "start $label ($mode)")
+            runCatching {
+                if (mode == "bench") {
+                    val info = com.google.ai.edge.litertlm.benchmark(
+                        modelPath = path, backend = backendNamed(app, backend), prefillTokens = 1024, decodeTokens = 256,
+                        cacheDir = cache, maxNumTokens = 4096, speculativeDecodingConfig = speculative(spec),
+                    )
+                    Log.i("StillBench", "RESULT $label: init %.1f s, first token %.2f s, prefill %.0f tok/s, decode %.1f tok/s".format(
+                        info.initTimeInSecond, info.timeToFirstTokenInSecond, info.lastPrefillTokensPerSecond, info.lastDecodeTokensPerSecond))
+                } else {
+                    var started = System.nanoTime()
+                    val engine = Engine(EngineConfig(modelPath = path, backend = backendNamed(app, backend), maxNumTokens = 4096, cacheDir = cache,
+                        speculativeDecodingConfig = speculative(spec))).also { it.initialize() }
+                    val init = (System.nanoTime() - started) / 1e9
+                    try {
+                        val conversation = engine.createConversation(ConversationConfig(
+                            systemInstruction = Contents.of(BENCH_SYSTEM), samplerConfig = SamplerConfig(40, 0.95, 0.3, 0),
+                            maxOutputToken = 400, thinkingConfig = ThinkingConfig(think),
+                        ))
+                        try {
+                            started = System.nanoTime()
+                            var first = 0L
+                            val text = StringBuilder()
+                            var thought = 0
+                            conversation.sendMessageAsync(BENCH_QUESTION).collect { piece ->
+                                val t = textOf(piece)
+                                thought += piece.channels.values.sumOf { it.length }
+                                if (t.isNotEmpty() && first == 0L) first = System.nanoTime()
+                                text.append(t)
+                            }
+                            val total = (System.nanoTime() - started) / 1e9
+                            Log.i("StillBench", "RESULT $label, thinking $think: init %.1f s, first words %.2f s, done %.2f s, %d characters, %d thought characters: %s".format(
+                                init, if (first == 0L) -1.0 else (first - started) / 1e9, total, text.length, thought, text.toString().replace("\n", " ").take(300)))
+                        } finally { runCatching { conversation.close() } }
+                    } finally { runCatching { engine.close() } }
+                }
+            }.onFailure { Log.w("StillBench", "FAILED $label", it) }
+        }
+    }
+
+    private const val BENCH_SYSTEM = "You answer web searches inside a browser. Use only the numbered search results. " +
+        "Answer in the language of the query, in 2 to 4 short sentences of plain text. Wrap the exact fact the query asks for in **double asterisks**. " +
+        "Put citations like [1] right after the sentence they support."
+    private val BENCH_QUESTION = buildString {
+        append("Query: how tall is the eiffel tower\n\nSearch results:\n\n")
+        val facts = listOf(
+            "Eiffel Tower - Wikipedia" to "The Eiffel Tower is a wrought-iron lattice tower on the Champ de Mars in Paris, France. It is named after the engineer Gustave Eiffel, whose company designed and built the tower from 1887 to 1889. The tower is 330 metres (1,083 ft) tall, about the same height as an 81-storey building, and the tallest structure in Paris.",
+            "How Tall Is the Eiffel Tower? - WorldAtlas" to "The Eiffel Tower in Paris, France was designed by engineer and architect Gustave Eiffel. Originally 312 metres, antennas added over the years brought it to its current height of 330 metres including the broadcast antenna at the top.",
+            "Eiffel Tower information: facts, height in feet, weight" to "The Eiffel Tower was built by Gustave Eiffel for the 1889 Exposition Universelle. It weighs about 10,100 tonnes and the top floor is 276 metres above the ground, the highest observation deck accessible to the public in the European Union.",
+            "Eiffel Tower | History, Height, & Facts | Britannica" to "Eiffel Tower, Parisian landmark that is also a technological masterpiece in building-construction history. Its height, originally 300 metres, now reaches 330 metres with antennas. It held the title of tallest man-made structure in the world until 1930.",
+            "Key figures - Official Eiffel Tower website" to "Height: 330 m. Weight of the iron structure: 7,300 tonnes. Number of steps to the top: 1,665. Number of rivets: 2,500,000. The tower can grow by up to 15 cm in summer as the iron expands in the heat.",
+            "Eiffel Tower - Simple English Wikipedia" to "The Eiffel Tower is a tower made of iron in Paris, France. It was built for the World Fair in 1889 and is now one of the most visited monuments in the world, with about seven million visitors a year.",
+        )
+        facts.forEachIndexed { i, (title, body) -> append("[${i + 1}] $title\nhttps://example.org/${i + 1}\n$body\n\n") }
     }
 }

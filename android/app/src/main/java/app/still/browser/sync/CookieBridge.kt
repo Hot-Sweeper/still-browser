@@ -14,6 +14,14 @@ import org.mozilla.geckoview.WebExtension
  */
 class CookieBridge(runtime: GeckoRuntime) {
     private var port: WebExtension.Port? = null
+    private var dark: JSONObject? = null
+
+    /** Dark pages: the theme pages darken in ("dark", "oled", or null while Still is light), or off. */
+    fun darkPages(mode: String?, off: Boolean) {
+        val message = JSONObject().put("type", "dark").put("mode", mode ?: JSONObject.NULL).put("off", off)
+        dark = message
+        runCatching { port?.postMessage(message) }
+    }
 
     /** Still's built-in extension, once loaded; pages talk to it too (reading progress). */
     var extension: WebExtension? = null
@@ -45,6 +53,7 @@ class CookieBridge(runtime: GeckoRuntime) {
 
                     override fun onConnect(port: WebExtension.Port) {
                         this@CookieBridge.port = port
+                        dark?.let { runCatching { port.postMessage(it) } }
                         port.setDelegate(object : WebExtension.PortDelegate {
                             override fun onPortMessage(message: Any, port: WebExtension.Port) {
                                 val json = message as? JSONObject ?: return

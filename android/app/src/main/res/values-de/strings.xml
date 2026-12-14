@@ -135,6 +135,7 @@
     <string name="gemma_wifi">Wartet auf WLAN</string>
     <string name="gemma_downloading">%1$s von %2$s</string>
     <string name="gemma_ready">Ist da. Antwortet, wenn der Computer nicht kann</string>
+    <string name="gemma_ready_npu">Ist da, auf dem Tensor-Chip des Handys. Antwortet, wenn der Computer nicht kann</string>
     <string name="gemma_failed">Der Download hat aufgehört. Nochmal versuchen</string>
     <string name="gemma_failed_space">Auf dem Handy war kein Platz mehr</string>
     <string name="gemma_download">Laden</string>
@@ -142,9 +143,14 @@
     <string name="gemma_remove">Entfernen</string>
     <string name="gemma_e2b">E2B, schneller</string>
     <string name="gemma_e4b">E4B, besser</string>
+    <string name="gemma_first">Zuerst das Handy</string>
+    <string name="gemma_first_on">Zusammenfassungen bleiben auf dem Handy; der Computer hilft nur, wenn das Handy nicht kann</string>
+    <string name="gemma_first_off">Der Computer antwortet zuerst, das Handy, wenn er nicht kann</string>
     <string name="browsing">Surfen</string>
     <string name="reading_progress">Zeigen, wie weit du gelesen hast</string>
     <string name="reading_progress_detail">Jeder Platz füllt sich, während du seine Seite herunterscrollst</string>
+    <string name="dark_pages">Dunkle Seiten</string>
+    <string name="dark_pages_detail">Helle Seiten werden dunkel, solange Still dunkel ist</string>
     <string name="site_notifications_setting">Seiten dürfen fragen, ob sie Mitteilungen senden</string>
     <string name="site_notifications_detail">Seiten, die du schon erlaubt hast, senden weiter</string>
 </resources>

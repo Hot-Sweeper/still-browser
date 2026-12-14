@@ -63,3 +63,7 @@ html[data-phone] .video-thumb { width: 100%; border-radius: 14px; }
 html[data-phone] .result.video h3 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 html[data-phone] .result.news.has-thumb { grid-template-columns: minmax(0, 1fr) 92px; gap: 12px; }
 html[data-phone] .result .thumb { width: 92px; height: 68px; }
+
+/* Results swipe sideways between All, Images, Videos and News (phone.js);
+   the page keeps its own up-and-down scrolling. */
+html[data-phone][data-view="results"] #layout { touch-action: pan-y pinch-zoom; }

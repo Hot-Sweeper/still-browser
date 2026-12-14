@@ -1207,7 +1207,7 @@ private fun StartPage(
             if (field.text.isBlank()) settle()
         })
 
-        // Still Search's own brand, the mark on its tile and the name; it
+        // Still Search's own brand, the bare mark and the name; it
         // rides up with the box and fades on the way.
         Row(
             Modifier.fillMaxWidth().offset(y = top - 80.dp).height(52.dp).graphicsLayer {
@@ -1217,7 +1217,7 @@ private fun StartPage(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            StillMarkTile(52)
+            StillGlyph(52)
             Spacer(Modifier.width(13.dp))
             BasicText("Still", style = Type.body.copy(
                 color = t.c.text, fontSize = 42.sp, lineHeight = 46.sp,

@@ -500,6 +500,10 @@ private fun SettingsList(app: StillApp, onPair: () -> Unit) {
                 store.readingProgress = it; store.changed()
             }
             Hairline()
+            SwitchRow(Glyph.Palette, stringResource(R.string.dark_pages), stringResource(R.string.dark_pages_detail), store.darkPages) {
+                store.darkPages = it; store.changed()
+            }
+            Hairline()
             SwitchRow(Glyph.Bell, stringResource(R.string.site_notifications_setting), stringResource(R.string.site_notifications_detail), store.siteNotifications) {
                 store.siteNotifications = it; store.changed()
             }
@@ -663,7 +667,7 @@ private fun PhoneModel(app: StillApp) {
         is OnDeviceModel.Status.NoRoom -> stringResource(R.string.gemma_no_room, size(variant.bytes), size(now.free))
         is OnDeviceModel.Status.WaitingForWifi -> stringResource(R.string.gemma_wifi)
         is OnDeviceModel.Status.Downloading -> stringResource(R.string.gemma_downloading, size(now.done), size(now.total))
-        is OnDeviceModel.Status.Ready -> stringResource(R.string.gemma_ready)
+        is OnDeviceModel.Status.Ready -> stringResource(if (variant.npu) R.string.gemma_ready_npu else R.string.gemma_ready)
         is OnDeviceModel.Status.Failed -> stringResource(if (now.reason == "space") R.string.gemma_failed_space else R.string.gemma_failed)
     }
     val refresh = { status = model.status(app) }
@@ -692,6 +696,12 @@ private fun PhoneModel(app: StillApp) {
         { i -> if (!busy && sizes[i] != variant) { store.gemmaModel = sizes[i].id; store.changed(); refresh() } },
         Modifier.padding(start = 52.dp, end = 14.dp, bottom = 12.dp),
     )
+    if (now is OnDeviceModel.Status.Ready) {
+        Hairline()
+        SwitchRow(Glyph.Phone, stringResource(R.string.gemma_first), stringResource(if (store.gemmaFirst) R.string.gemma_first_on else R.string.gemma_first_off), store.gemmaFirst) {
+            store.gemmaFirst = it; store.changed()
+        }
+    }
 }
 
 /** Asks the summary model for one token: its name and how long it took, as desktop Settings shows. */
@@ -772,7 +782,7 @@ private fun EnginePicker(engines: List<StillSearch.Engine>, chosen: String, deta
                         contentAlignment = Alignment.Center,
                     ) {
                         when {
-                            engine.id == "still" -> StillMarkTile(26)
+                            engine.id == "still" -> StillGlyph(22)
                             hasEngineLogo(engine.id) -> EngineLogo(engine.id, 26)
                             else -> SiteIcon(engine.site, "https://${engine.site}/", t.c.text, 26)
                         }

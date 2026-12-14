@@ -102,8 +102,12 @@ class Store(context: Context) {
     // which size, and the phone's download of it while one is running.
     var gemmaModel by mutableStateOf("e2b")
     var gemmaDownload by mutableStateOf(-1L)
+    // Summaries from the phone first, the computer only when the phone cannot.
+    var gemmaFirst by mutableStateOf(false)
     // Browsing
     var readingProgress by mutableStateOf(true)
+    // Bright sites turn dark while Still is dark, as on the computer.
+    var darkPages by mutableStateOf(true)
     var siteNotifications by mutableStateOf(true)
 
     /** Bumped by changes worth syncing soon (bookmarks, passwords). */
@@ -264,7 +268,9 @@ class Store(context: Context) {
         put("searchConfig", searchConfig)
         put("gemmaModel", gemmaModel)
         put("gemmaDownload", gemmaDownload)
+        put("gemmaFirst", gemmaFirst)
         put("readingProgress", readingProgress)
+        put("darkPages", darkPages)
         put("siteNotifications", siteNotifications)
         put("slots", JSONArray().apply {
             slots.forEach { s ->
@@ -302,7 +308,9 @@ class Store(context: Context) {
             searchConfig = o.optString("searchConfig", "{}")
             gemmaModel = o.optString("gemmaModel", "e2b")
             gemmaDownload = o.optLong("gemmaDownload", -1L)
+            gemmaFirst = o.optBoolean("gemmaFirst", false)
             readingProgress = o.optBoolean("readingProgress", true)
+            darkPages = o.optBoolean("darkPages", true)
             siteNotifications = o.optBoolean("siteNotifications", true)
             o.optJSONArray("slots")?.let { a ->
                 for (i in 0 until minOf(5, a.length())) {

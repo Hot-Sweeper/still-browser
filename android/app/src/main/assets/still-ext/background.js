@@ -64,6 +64,7 @@ port.onMessage.addListener(async (message) => {
     asking.delete(message.answer);
     return;
   }
+  if (message.type === "dark") return; // below
   try {
     let result = null;
     if (message.type === "getAll") {
@@ -92,3 +93,46 @@ browser.webRequest.onBeforeSendHeaders.addListener((details) => {
   requestHeaders.push({ name: "Referer", value: "https://duckduckgo.com/" });
   return { requestHeaders };
 }, { urls: ["https://duckduckgo.com/i.js*", "https://duckduckgo.com/v.js*", "https://duckduckgo.com/news.js*"] }, ["blocking", "requestHeaders"]);
+
+// Dark pages (dark-pages.js and Dark Reader, from desktop Still): the app
+// says its theme ({ mode: "dark" | "oled" | null, off }), kept here and
+// given to every page at its very start, so nothing flashes white.
+const DARK_LEAVE = [
+  "*://*.youtube.com/*", "*://youtube.com/*", "*://docs.google.com/*", "*://*.figma.com/*",
+  "*://127.0.0.1/*", "*://localhost/*"
+];
+let darkScripts = null;
+async function darkPages(state) {
+  const registering = browser.contentScripts.register({
+    matches: ["http://*/*", "https://*/*"],
+    excludeMatches: DARK_LEAVE,
+    js: [{ code: `globalThis.stillDarkState = ${JSON.stringify(state || null)};` }, { file: "darkreader.js" }, { file: "dark-phone.js" }, { file: "dark-pages.js" }],
+    allFrames: true,
+    runAt: "document_start"
+  });
+  const before = darkScripts;
+  darkScripts = await registering;
+  await before?.unregister();
+}
+browser.storage.local.get("dark").then(({ dark }) => darkPages(dark)).catch((error) => console.error("Still dark pages", error));
+port.onMessage.addListener((message) => {
+  if (message?.type !== "dark") return;
+  const state = { mode: message.mode || null, off: !!message.off };
+  browser.storage.local.get("dark").then(({ dark }) => {
+    if (JSON.stringify(dark) === JSON.stringify(state)) return;
+    browser.storage.local.set({ dark: state });
+    darkPages(state).catch((error) => console.error("Still dark pages", error));
+  });
+});
+
+// Stylesheets and images from other sites come through here for Dark
+// Reader, which may read them (the page could not).
+browser.runtime.onMessage.addListener((message, sender) => {
+  if (message?.type === "dark-pages-load") return Promise.resolve(true);
+  if (message?.type !== "dark-pages-fetch" || !sender.tab || !/^https?:/.test(String(message.url))) return undefined;
+  return fetch(message.url, { credentials: "omit", cache: "force-cache" }).then(async (response) => {
+    if (!response.ok) return null;
+    const data = await response.arrayBuffer();
+    return data.byteLength > 8 * 1024 * 1024 ? null : { type: response.headers.get("content-type") || "", data };
+  }).catch(() => null);
+});

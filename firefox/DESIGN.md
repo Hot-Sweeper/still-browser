@@ -190,7 +190,8 @@ activity.
   is already dark is left alone. Canvas tools, maps, video and school
   sites that break when recoloured are left out (YouTube, Google Docs and
   Maps, Figma, Canva, Excalidraw, GeoGebra, bettermarks and a few more;
-  `extension/dark-pages.js`).
+  `extension/dark-pages.js`). Wikipedia and its sister sites get their own
+  night theme (the `skin-theme-clientpref-night` class) instead of Dark Reader.
 - The rest get Dark Reader's dynamic theme (MIT, `extension/darkreader.js`,
   loaded only into pages that need it) in Still's colours: #151716 with
   #e8eae8 text in Dark, pure black with #e4e5e3 in OLED. Until the page is
@@ -663,7 +664,7 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   the way down to rest, it counts as settled at once, even when the
   release never arrives (the list under the finger used to vanish as the
   box reached rest, which cut the drag off and left the keyboard up).
-- An open place shows Still Search's own brand (the mark on its dark tile
+- An open place shows Still Search's own brand (the bare mark in the text colour
   and the name) over the pill. Tapping the pill, or the + of an open place,
   lifts that same pill to the top on DROP_SPRING while the brand rides up
   and fades and the keyboard comes. A swipe up does it by hand: the pill
@@ -701,9 +702,16 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   builds one into `android/wheels/`. The computer only supplies the
   engines added in its Settings and the summary model's address
   (`/v1/search/config`), which the phone keeps for when the computer is off.
-- Summaries on the phone itself: Gemma 4 (E2B by default, 2.6 GB; E4B,
-  3.7 GB, writes better) runs with LiteRT-LM on the phone's GPU, else its
-  CPU (`web/OnDeviceModel.kt`). Settings, under AI summaries, downloads it
+- Summaries on the phone itself: Gemma 4 (E2B by default; E4B, 3.7 GB,
+  writes better) runs with LiteRT-LM (`web/OnDeviceModel.kt`). Phones with
+  a Google Tensor chip Gemma was built for (G5, G6) get that build, 3.2 GB,
+  on the chip's NPU; the rest get the general one, 2.6 GB, on the GPU, else
+  the CPU. Speculative decoding is on where the model allows it, thinking
+  is off. Measured on a Pixel 10 Pro XL with a real summary prompt: NPU,
+  first words 0.44 s and done in 2.85 s; GPU 1.5 s and 5 s; CPU 3.1 s and
+  6.4 s. LFM3 1.7B (LiteRT-LM) was slower there (6.6 tokens/s on the GPU
+  against Gemma's 13.5 without speculative decoding), so it is not offered.
+  `web/ModelBench.kt` measures model files from USB debugging only. Settings, under AI summaries, downloads it
   once over Wi-Fi with the phone's own progress notice, needs 1.5 GB to
   spare beyond it, and removes it with one tap. The computer's model still
   answers first: when it has not started answering within 4 s, answers with
@@ -712,7 +720,23 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   app for the answer as it grows (`gemma-start`, `gemma-read`,
   `gemma-stop`) and streams it out as the same server events the computer
   sends, so newtab.js is unchanged. The model leaves memory after 3 minutes
-  unused. Nothing leaves the phone.
+  unused. Nothing leaves the phone. "Phone first" in Settings turns it
+  round: Gemma answers, and the computer only when Gemma cannot start.
+- Dark pages on the phone are the computer's (`dark-pages.js` with Dark
+  Reader, copied into the app's extension at build time): the app tells the
+  extension its theme, which every page gets before anything else runs
+  (`assets/still-ext/dark-phone.js`), so nothing flashes white. Settings >
+  Browsing > Dark pages turns it off. Wikipedia and its sister sites get
+  their own night theme instead of Dark Reader, on both.
+- Results on the phone swipe sideways between All, Images, Videos and
+  News, as tapping their names does: the results follow the finger, the
+  underline glides between the two names, the first and last kind give
+  like a rubber band (0.22), and a release past 22 % of the width or a
+  quick flick (0.35 px/ms) goes on, the old results leaving in the swipe's
+  direction (110 ms) and the new ones arriving from the other side
+  (300 ms, Still's ease). Up-and-down scrolling stays the page's own
+  (`touch-action: pan-y`); swipes that start in a field, in something that
+  scrolls sideways or in the image preview are left alone.
 - Typing in the sheet: the first row is what Go does (search with the
   chosen engine, or open the address), then at most five pages ranked as
   desktop's suggestions are, with the typed words in bold, then "Find on

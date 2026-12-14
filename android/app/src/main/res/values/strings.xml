@@ -136,6 +136,7 @@
     <string name="gemma_wifi">Waiting for Wi-Fi</string>
     <string name="gemma_downloading">%1$s of %2$s</string>
     <string name="gemma_ready">Here. It answers when the computer can\'t</string>
+    <string name="gemma_ready_npu">Here, on the phone\'s Tensor chip. It answers when the computer can\'t</string>
     <string name="gemma_failed">The download stopped. Try again</string>
     <string name="gemma_failed_space">The phone ran out of room</string>
     <string name="gemma_download">Download</string>
@@ -143,9 +144,14 @@
     <string name="gemma_remove">Remove</string>
     <string name="gemma_e2b">E2B, quicker</string>
     <string name="gemma_e4b">E4B, better</string>
+    <string name="gemma_first">Phone first</string>
+    <string name="gemma_first_on">Summaries stay on the phone; the computer only helps when the phone can\'t</string>
+    <string name="gemma_first_off">The computer answers first; the phone when it can\'t</string>
     <string name="browsing">Browsing</string>
     <string name="reading_progress">Show how far you have read</string>
     <string name="reading_progress_detail">Each slot fills as you scroll down its page</string>
+    <string name="dark_pages">Dark pages</string>
+    <string name="dark_pages_detail">Bright sites turn dark while Still is dark</string>
     <string name="site_notifications_setting">Sites can ask to send notifications</string>
     <string name="site_notifications_detail">Sites you already allowed keep sending them</string>
 </resources>

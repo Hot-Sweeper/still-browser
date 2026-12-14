@@ -80,12 +80,14 @@ html[data-view="results"] main {
   user-select: none;
 }
 
-.brand img {
-  width: 58px;
-  height: 58px;
-  border-radius: 15px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, .25), 0 8px 18px -10px rgba(0, 0, 0, .55);
+/* Still's mark on its own: the five bars in the text colour, no tile. */
+.still-glyph {
+  display: block;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='201 200 622 622'%3E%3Cg fill='%23000'%3E%3Cpath d='M382 212H641A49 49 0 0 1 641 310H382A49 49 0 0 1 382 212Z'/%3E%3Cpath d='M296.5 336H617A49.5 49.5 0 0 0 617 435H296.5A49.5 49.5 0 0 1 296.5 336Z'/%3E%3Cpath d='M257 461H766A49 49 0 0 1 766 559H257A49 49 0 0 1 257 461Z'/%3E%3Cpath d='M405.5 584H722.5A49.5 49.5 0 0 1 722.5 683H405.5A49.5 49.5 0 0 0 405.5 584Z'/%3E%3Cpath d='M395 709H641A49.5 49.5 0 0 1 641 808H395A49.5 49.5 0 0 1 395 709Z'/%3E%3C/g%3E%3C/svg%3E") center / contain no-repeat;
 }
+
+.brand .still-glyph { width: 56px; height: 56px; }
 
 .brand span {
   font-size: clamp(38px, 5vw, 54px);
@@ -113,13 +115,14 @@ form {
 .bar form { flex: 1 1 auto; min-width: 0; }
 
 .home-mark {
+  color: var(--text);
   display: none;
   flex: 0 0 auto;
   border-radius: 10px;
   transition: transform 160ms var(--ease);
 }
 
-.home-mark img { display: block; width: 34px; height: 34px; border-radius: 10px; }
+.home-mark .still-glyph { width: 30px; height: 30px; margin: 2px; }
 .home-mark:hover { transform: scale(1.05); }
 .home-mark:focus-visible { outline: 2px solid color-mix(in srgb, var(--muted) 60%, transparent); outline-offset: 2px; }
 

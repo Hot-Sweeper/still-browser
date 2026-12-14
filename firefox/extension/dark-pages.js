@@ -22,6 +22,40 @@
   if (LEAVE.some((site) => host === site || host.endsWith(`.${site}`))) return;
   if (/^(www\.)?google\.[a-z.]+$/.test(host) && location.pathname.startsWith("/maps")) return;
 
+  // Sites with a dark theme of their own, switched on by a class on <html>:
+  // theirs is drawn for their pages (logos, maps, formulas), so they get it
+  // instead of Dark Reader. Wikipedia and its sister sites: Minerva on the
+  // phone, Vector on the computer, both with "night".
+  const WIKIS = ["wikipedia.org", "wiktionary.org", "wikimedia.org", "mediawiki.org", "wikidata.org", "wikivoyage.org",
+    "wikiquote.org", "wikibooks.org", "wikinews.org", "wikisource.org", "wikiversity.org", "wikifunctions.org"];
+  const OWN_DARK = WIKIS.some((site) => host === site || host.endsWith(`.${site}`))
+    ? { theirs: /\bskin-theme-clientpref-(?:day|os)\b/, night: "skin-theme-clientpref-night" }
+    : null;
+  let ownDarkWatch = null;
+  let ownDarkBefore = null;
+  function ownDark(onNow) {
+    const root = document.documentElement;
+    if (!root) return;
+    const set = () => {
+      const now = root.className;
+      if (onNow) {
+        const match = OWN_DARK.theirs.exec(now);
+        if (match) { ownDarkBefore = match[0]; root.className = now.replace(OWN_DARK.theirs, OWN_DARK.night); }
+        else if (!now.includes(OWN_DARK.night)) root.classList.add(OWN_DARK.night);
+      } else if (ownDarkBefore && now.includes(OWN_DARK.night)) {
+        root.className = now.replace(OWN_DARK.night, ownDarkBefore);
+      }
+    };
+    set();
+    ownDarkWatch?.disconnect();
+    ownDarkWatch = null;
+    // The site sets its own classes while it loads; night stays.
+    if (onNow) {
+      ownDarkWatch = new MutationObserver(set);
+      ownDarkWatch.observe(root, { attributes: true, attributeFilter: ["class"] });
+    }
+  }
+
   const COLORS = {
     dark: { bg: "#151716", text: "#e8eae8" },
     oled: { bg: "#000000", text: "#e4e5e3" }
@@ -30,6 +64,12 @@
   // Still's answer: { mode: "dark" | "oled" | null, off: kept bright }.
   function ask() {
     let answer = null;
+    // Still for Android answers from its own content script (dark-phone.js),
+    // since it cannot send trusted events.
+    if (typeof globalThis.stillDarkAnswer === "function") {
+      answer = globalThis.stillDarkAnswer();
+      return answer?.mode && !answer.off ? COLORS[answer.mode] || COLORS.dark : null;
+    }
     const take = (event) => { if (event.isTrusted) try { answer = JSON.parse(String(event.detail)); } catch {} };
     window.addEventListener("still-dark-answer", take);
     window.dispatchEvent(new CustomEvent("still-dark-request"));
@@ -102,6 +142,11 @@
   // or the setting changes.
   async function apply() {
     const colors = ask();
+    if (OWN_DARK) {
+      ownDark(!!colors);
+      guard.remove();
+      return;
+    }
     if (!colors) {
       if (on) { DarkReader.disable(); on = null; }
       guard.remove();
@@ -120,9 +165,13 @@
 
   const first = ask();
   if (first) placeGuard(first);
+  // A site's own dark theme from the very start, before it paints.
+  if (first && OWN_DARK) ownDark(true);
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => { if (first) apply(); }, { once: true });
   else if (first) apply();
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => apply());
+  // Still for Android says its theme or the setting changed (dark-phone.js).
+  globalThis.stillDarkApply = () => apply();
   // Still says the setting changed (StillPageChild, on its message).
   window.addEventListener("still-dark-changed", (event) => { if (event.isTrusted) apply(); });
 })();

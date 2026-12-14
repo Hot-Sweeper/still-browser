@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Still",
-  "version": "1.4",
+  "version": "1.5",
   "description": "Lets Still for Android keep site sign-ins in step with the computer, fill a slot as you read, and run Still Search on the phone.",
   "browser_specific_settings": {
     "gecko": {
@@ -17,6 +17,7 @@
     "cookies",
     "nativeMessaging",
     "geckoViewAddons",
+    "storage",
     "webRequest",
     "webRequestBlocking",
     "<all_urls>"

@@ -18,8 +18,8 @@ android {
         applicationId = "app.still.browser"
         minSdk = 31
         targetSdk = 35 // what Firefox for Android targets; GeckoView is tested against it
-        versionCode = 30
-        versionName = "0.7.9"
+        versionCode = 31
+        versionName = "0.8.0"
         // The computer this phone usually pairs with; the code screen fills it in.
         buildConfigField("String", "DEFAULT_HOST", "\"${project.findProperty("still.defaultHost") ?: ""}\"")
         // Phones are arm64; `-Pstill.abis=x86_64` builds one for the emulator.
@@ -79,6 +79,8 @@ dependencies {
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     // Gemma on the phone for search summaries (web/OnDeviceModel.kt); the model itself is downloaded on request.
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.1")
+    // The Tensor NPU's runtime (Pixel 9 and 10), for Gemma's Tensor builds.
+    implementation("com.google.ai.edge.litert:litert-npu-runtime-google-tensor:2.4.1")
 }
 
 // Still Search on the phone is the computer's own page (firefox/extension),
@@ -112,9 +114,31 @@ val stillSearchPage = tasks.register<StillSearchPage>("stillSearchPage") {
     phone.from(layout.projectDirectory.dir("src/phone-search").asFileTree)
 }
 
+// Dark pages are desktop Still's too (dark-pages.js with Dark Reader, MIT),
+// copied in beside the phone's own answer to them (assets/still-ext/dark-phone.js).
+abstract class StillDarkPages : DefaultTask() {
+    @get:InputFiles abstract val files: ConfigurableFileCollection
+    @get:OutputDirectory abstract val output: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val dir = output.get().asFile.resolve("still-ext")
+        dir.deleteRecursively()
+        dir.mkdirs()
+        files.files.forEach { it.copyTo(dir.resolve(it.name), overwrite = true) }
+        check("globalThis.stillDarkAnswer" in dir.resolve("dark-pages.js").readText()) { "dark-pages.js lost the phone's hook; see assets/still-ext/dark-phone.js" }
+    }
+}
+
+val stillDarkPages = tasks.register<StillDarkPages>("stillDarkPages") {
+    val desktop = rootProject.layout.projectDirectory.dir("../firefox/extension")
+    files.from(listOf("dark-pages.js", "darkreader.js", "darkreader-LICENSE.txt").map { desktop.file(it) })
+}
+
 androidComponents {
     onVariants { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(stillSearchPage, StillSearchPage::output)
+        variant.sources.assets?.addGeneratedSourceDirectory(stillDarkPages, StillDarkPages::output)
     }
 }
 

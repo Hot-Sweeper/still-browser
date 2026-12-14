@@ -32,6 +32,11 @@
         <uses-native-library android:name="libOpenCL-pixel.so" android:required="false" />
         <uses-native-library android:name="libOpenCL-car.so" android:required="false" />
         <uses-native-library android:name="libvndksupport.so" android:required="false" />
+        <!-- Measuring the on-phone summary models, from USB debugging only. -->
+        <receiver
+            android:name=".web.ModelBench"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

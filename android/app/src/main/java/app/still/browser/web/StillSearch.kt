@@ -99,7 +99,7 @@ object StillSearch {
             scope.launch {
                 withTimeoutOrNull(2500) { refresh(app) }
                 result.complete(JSONObject().put("aiEndpoint", aiEndpoint(app)).put("theme", themeName(app)).put("local", LocalSearch.state.name)
-                    .put("gemma", app.store.searchAi && OnDeviceModel.ready(app)))
+                    .put("gemma", app.store.searchAi && OnDeviceModel.ready(app)).put("gemmaFirst", app.store.gemmaFirst))
             }
         }
         // Gemma on the phone: start an answer, read it as it grows, or stop it.

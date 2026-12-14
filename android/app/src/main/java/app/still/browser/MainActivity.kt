@@ -71,6 +71,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             StillThemed(app.store.theme) {
                 val theme = LocalStill.current
+                // Bright sites turn dark with Still (dark pages, assets/still-ext/dark-phone.js).
+                LaunchedEffect(theme.dark, theme.name, app.store.darkPages) {
+                    app.cookies.darkPages(if (!theme.dark) null else if (theme.name == "oled") "oled" else "dark", !app.store.darkPages)
+                }
                 LaunchedEffect(theme.dark, theme.name) {
                     iconLook = when { theme.name == "oled" -> "oled"; theme.dark -> "dark"; else -> "light" }
                     val style = if (theme.dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
