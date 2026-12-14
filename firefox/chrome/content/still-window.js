@@ -5168,11 +5168,11 @@
 
   const LOGO = (file) => `resource://still/logos/${file}`;
   const AGENT_LOGOS = { codex: LOGO("openai.svg"), claude: LOGO("claude.svg"), t3: LOGO("t3.png"), gemini: LOGO("gemini.svg"),
-    opencode: LOGO("opencode.svg"), qwen: LOGO("qwen.svg") };
+    antigravity: LOGO("antigravity.svg"), opencode: LOGO("opencode.svg"), qwen: LOGO("qwen.svg") };
   // T3 Code's providers. T3 numbers further instances of one provider
   // (codex_2, claudeAgent_2), so the logo goes by the provider itself.
   // Grok, Kiro and Pi have no free mark yet and show their initial.
-  const HARNESS_LOGOS = { codex: AGENT_LOGOS.codex, claudeAgent: AGENT_LOGOS.claude, antigravity: AGENT_LOGOS.gemini, gemini: AGENT_LOGOS.gemini,
+  const HARNESS_LOGOS = { codex: AGENT_LOGOS.codex, claudeAgent: AGENT_LOGOS.claude, antigravity: AGENT_LOGOS.antigravity, gemini: AGENT_LOGOS.gemini,
     opencode: AGENT_LOGOS.opencode, cursor: LOGO("cursor.svg"), qwen: AGENT_LOGOS.qwen };
   const harnessLogo = (id) => HARNESS_LOGOS[String(id).replace(/_\d+$/, "")] || "";
 
@@ -5197,76 +5197,106 @@
       .replace(/^maximum$/i, "Max").replace(/^(\w+)\s+(\w+)$/, (whole, a) => whole.length > 7 ? a : whole);
   }
 
-  // Reasoning as a segmented control of words, the same design as the side
-  // chat's: one pill track at 8% text with 3 px padding, a word per level,
-  // and a filled pill behind the chosen word that slides 240 ms between
-  // segments on --still-ease-in-out. A radio group: arrow keys, Home and
-  // End choose. Too many words for the row wrap into two balanced rows.
-  // The full name is the tooltip and the accessible name; the level's
-  // description sits under the label.
-  function effortSegments(label, choice, value, onChange) {
-    const values = choice.values;
+  // Reasoning as a meter of rising steps that is also the slider: one step
+  // per level, taller as effort grows, the level names under their steps.
+  // Press, drag or click anywhere on it; Left/Right, Home and End. Hovering
+  // shows where a click would take it. Steps fill from the foot one after
+  // another and empty from the top down, so a choice reads as effort
+  // rising or settling (still-window.css, "Reasoning"). The side chat uses
+  // the same meter (window.StillChrome.effortMeter).
+  // "Ultrathink" is Max asked for in the prompt, so it stays off the scale
+  // unless it is the level in use.
+  function effortLevels(values, current) {
+    return values.filter((item) => !/ultra\s*think/i.test(`${item.value} ${item.name}`) || item.value === current);
+  }
+  function effortMeter({ label, values, value, onChange, onShow }) {
+    const count = values.length;
     const full = (item) => item.name.replace(/^Default.*$/i, "Auto");
     let index = Math.max(0, values.findIndex((item) => item.value === value));
-    const name = h("strong", { class: "effort-name" });
-    const note = h("small", { class: "effort-note" });
-    const glide = h("span", { class: "effort-glide", "aria-hidden": "true" });
-    const segments = values.map((item, i) => {
-      const segment = h("button", { type: "button", role: "radio", class: "effort-seg", title: full(item), "aria-label": full(item), text: effortShort(full(item)) });
-      segment.addEventListener("click", () => choose(i));
-      return segment;
-    });
-    const group = h("div", { class: "effort-segments", role: "radiogroup", "aria-label": label }, glide, ...segments);
-    group.style.setProperty("--columns", String(Math.ceil(values.length / 2)));
-    // The highlight follows the chosen segment's box; the first placement
-    // and reduced motion jump, every other change glides.
-    const place = () => {
-      const segment = segments[index];
-      if (!segment?.offsetWidth) return;
-      glide.style.translate = `${segment.offsetLeft}px ${segment.offsetTop}px`;
-      glide.style.width = `${segment.offsetWidth}px`;
-      glide.style.height = `${segment.offsetHeight}px`;
-      if (!glide.classList.contains("placed")) requestAnimationFrame(() => glide.classList.add("placed"));
-    };
-    // Measured by the words, not the group's scroll width, which the
-    // highlight's own glide would stretch.
-    const fit = () => {
-      if (!group.isConnected || !group.offsetWidth) return;
-      group.classList.remove("two-rows");
-      if (segments.at(-1).getBoundingClientRect().right > group.getBoundingClientRect().right - 3 + 0.5) group.classList.add("two-rows");
-      place();
-    };
-    const select = (i) => {
-      index = i;
-      segments.forEach((segment, n) => {
-        segment.setAttribute("aria-checked", String(n === i));
-        segment.tabIndex = n === i ? 0 : -1;
+    let committed = index;
+    let dragging = false;
+    const steps = values.map((item, i) => h("span", { class: "effort-step", style: `--i: ${i}` }, h("i")));
+    const words = values.map((item) => h("span", { class: "effort-word", title: full(item), text: effortShort(full(item)) }));
+    const meter = h("div", {
+      class: "effort-meter", role: "slider", tabindex: "0", "aria-label": label,
+      "aria-valuemin": "0", "aria-valuemax": String(count - 1), style: `--n: ${count}; --last: ${Math.max(1, count - 1)}`
+    }, h("div", { class: "effort-steps", "aria-hidden": "true" }, ...steps), h("div", { class: "effort-words", "aria-hidden": "true" }, ...words));
+    const paint = (to, from) => {
+      steps.forEach((step, i) => {
+        const lit = i <= to;
+        if (step.classList.contains("lit") !== lit) step.style.setProperty("--delay", `${Math.max(0, lit ? i - from - 1 : from - i) * 34}ms`);
+        step.classList.toggle("lit", lit);
       });
-      name.textContent = full(values[i]);
-      note.textContent = values[i].description || "";
-      note.hidden = !note.textContent;
-      place();
+      words.forEach((word, i) => word.classList.toggle("on", i === to));
+      meter.setAttribute("aria-valuenow", String(to));
+      meter.setAttribute("aria-valuetext", full(values[to]));
+      onShow?.(values[to], full(values[to]), effortShort(full(values[to])));
     };
-    function choose(i) {
-      if (i === index) return;
-      select(i);
-      onChange(values[i].value);
-    }
-    group.addEventListener("keydown", (event) => {
-      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
-      const jump = event.key === "Home" ? 0 : event.key === "End" ? values.length - 1 : null;
+    const select = (i) => { if (i === index) return; const from = index; index = i; paint(i, from); };
+    const commit = () => { if (index !== committed) { committed = index; onChange(values[index].value); } };
+    const levelAt = (event) => {
+      const box = meter.getBoundingClientRect();
+      return Math.max(0, Math.min(count - 1, Math.floor(((event.clientX - box.left) / Math.max(1, box.width)) * count)));
+    };
+    const preview = (to) => {
+      steps.forEach((step, i) => step.classList.toggle("ghost", to !== null && i > index && i <= to));
+      words.forEach((word, i) => word.classList.toggle("ghost", to !== null && i === to && i !== index));
+    };
+    meter.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      meter.focus({ focusVisible: false });
+      meter.setPointerCapture(event.pointerId);
+      dragging = true;
+      preview(null);
+      select(levelAt(event));
+    });
+    meter.addEventListener("pointermove", (event) => { if (dragging) select(levelAt(event)); else preview(levelAt(event)); });
+    const release = () => { if (!dragging) return; dragging = false; commit(); };
+    meter.addEventListener("pointerup", release);
+    meter.addEventListener("pointercancel", release);
+    meter.addEventListener("lostpointercapture", release);
+    meter.addEventListener("pointerleave", () => { if (!dragging) preview(null); });
+    meter.addEventListener("keydown", (event) => {
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+      const jump = event.key === "Home" ? 0 : event.key === "End" ? count - 1 : null;
       if (step === undefined && jump === null) return;
       event.preventDefault();
-      const next = jump ?? Math.max(0, Math.min(values.length - 1, index + step));
-      choose(next);
-      segments[next].focus();
+      event.stopPropagation();
+      select(jump ?? Math.max(0, Math.min(count - 1, index + step)));
+      commit();
     });
-    select(index);
-    requestAnimationFrame(fit);
-    new ResizeObserver(fit).observe(group);
+    // The steps rise in turn when the meter first shows.
+    paint(index, -1);
+    return {
+      node: meter,
+      set(next) {
+        const i = values.findIndex((item) => item.value === next);
+        if (i >= 0 && !dragging) { select(i); committed = i; }
+      }
+    };
+  }
+  // What a level does, for harnesses that do not say (T3's don't).
+  const EFFORT_NOTES = {
+    minimal: "Answers at once, barely thinks.",
+    low: "Quick answers for simple asks.",
+    medium: "Thinks when it helps. A good default.",
+    high: "Thinks things through before acting.",
+    xhigh: "Thinks longer on hard problems.",
+    max: "Thinks as long as it needs. The slowest."
+  };
+  const effortNote = (item) => item.description
+    || EFFORT_NOTES[String(item.value).toLowerCase().replace(/[\s_-]+/g, "").replace(/^extrahigh$/, "xhigh").replace(/^maximum$/, "max")] || "";
+  // Settings' row: the label and what the level does on the left, the
+  // meter on the right.
+  function effortRow(label, choice, value, onChange) {
+    const note = h("small", { class: "effort-note" });
+    const meter = effortMeter({
+      label, values: effortLevels(choice.values, value), value, onChange,
+      onShow: (item) => { note.textContent = effortNote(item); note.hidden = !note.textContent; }
+    });
     return h("div", { class: "settings-row effort-row" },
-      h("span", { class: "settings-copy" }, h("strong", { text: label }), h("span", { class: "effort-readout" }, name, note)),
-      group);
+      h("span", { class: "settings-copy" }, h("strong", { text: label }), note), meter.node);
   }
 
   // Models by class: the newest of each family (Opus, Sonnet, Sol, Luna...)
@@ -5896,12 +5926,16 @@
               // T3's options belong to the model: show the new model's own.
               if (agent.kind === "t3" && choice.category === "model") reload();
             };
-            if (choice.category === "thought_level") return effortSegments("Reasoning", choice, current, apply);
+            if (choice.category === "thought_level") return effortRow("Reasoning", choice, current, apply);
             const pair = switchPair(choice);
             if (pair) {
-              const row = settingSwitch(pair.label, pair.note, current === pair.on, (on) => apply(on ? pair.on : pair.off));
-              // Ultracode turns purple when on, as in the side chat.
-              if (/ultracode/i.test(`${choice.id} ${choice.name}`)) row.classList.add("ultracode");
+              // Ultracode is not a reasoning level: it lets the agent hand a
+              // big task to many agents at once. Its note says so, and it
+              // turns purple when on, as in the side chat.
+              const ultracode = /ultracode/i.test(`${choice.id} ${choice.name}`);
+              const note = pair.note || (ultracode ? "Hands big tasks to many agents at once. Uses more of your limits." : "");
+              const row = settingSwitch(pair.label, note, current === pair.on, (on) => apply(on ? pair.on : pair.off));
+              if (ultracode) row.classList.add("ultracode");
               return row;
             }
             return iconSelect(choice.category === "model" ? "Model" : choice.name,
@@ -6282,7 +6316,7 @@
     const name = client || (new Set(agentState.clients).size === 1 ? agentState.clients[0] : "");
     const key = /^(codex|openai|claude(?:agent)?|gemini|antigravity|opencode|qwen|t3)(?:\b|_)/i.exec(name)?.[1].toLowerCase();
     const logo = key === "openai" ? AGENT_LOGOS.codex : key === "claudeagent" ? AGENT_LOGOS.claude
-      : key === "antigravity" ? AGENT_LOGOS.gemini : AGENT_LOGOS[key];
+      : key === "antigravity" ? AGENT_LOGOS.antigravity : AGENT_LOGOS[key];
     const previous = mark.querySelector(".agent-client-logo");
     if (previous?.getAttribute("src") === logo) return;
     previous?.remove();
@@ -7722,6 +7756,8 @@
     state,
     captureBrowser,
     applyTheme,
+    effortMeter,
+    effortLevels,
     replaySplash: () => runSplash({ force: true }),
     runImport,
     slotIndex,

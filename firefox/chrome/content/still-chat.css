@@ -291,52 +291,10 @@
 .chat-effort-label { color: var(--chat-muted); }
 .chat-effort-name { font-weight: 620; }
 
-/* The segmented control, the same design as Settings: one pill track at 8%
-   text, 3 px padding, a word per level; a filled pill behind the chosen
-   word slides 240 ms on --still-ease-in-out. No bars, ticks or glow. */
-.chat-effort {
-  position: relative;
-  display: flex;
-  min-width: 0;
-  padding: 3px;
-  overflow: hidden;
-  background: color-mix(in srgb, var(--still-text) 8%, transparent);
-  border-radius: 17px;
-}
-/* Too wide for one line: two balanced rows, never a scroll. */
-.chat-effort.two-rows { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); row-gap: 2px; }
-#still-chat .chat-effort-seg {
-  position: relative;
-  z-index: 1;
-  flex: 1 0 auto;
-  min-width: 0;
-  height: 28px;
-  padding: 0 5px;
-  color: var(--chat-muted);
-  font: inherit;
-  font-weight: 580;
-  white-space: nowrap;
-  background: transparent;
-  border: 0;
-  border-radius: 14px;
-  cursor: pointer;
-  transition: color 160ms var(--still-ease-out);
-}
-#still-chat .chat-effort-seg:hover { color: var(--chat-ink); }
-#still-chat .chat-effort-seg[aria-checked="true"] { color: var(--chat-ink); }
-#still-chat .chat-effort-seg:focus-visible { outline: 2px solid color-mix(in srgb, var(--still-text) 55%, transparent); outline-offset: -2px; }
-.chat-effort-glide {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 0;
-  height: 28px;
-  background: var(--chat-solid);
-  border-radius: 14px;
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--still-text) 10%, transparent);
-}
-.chat-effort-glide.placed { transition: translate 240ms var(--still-ease-in-out), width 240ms var(--still-ease-in-out), height 240ms var(--still-ease-in-out); }
-:root:is([still-theme="dark"], [still-theme="oled"]) .chat-effort-glide { background: color-mix(in srgb, var(--still-text) 22%, #000); box-shadow: none; }
+/* The reasoning meter (still-window.css, "Reasoning"), a little lower
+   here: steps from 7 px to 22 px, inset to line up with the head. */
+#still-chat .chat-menu-footer .effort-meter { --lo: 7px; --hi: 22px; gap: 6px; margin: 0 12px 2px; }
+#still-chat .chat-menu-footer .effort-word { font-size: 11.5px; }
 
 /* Switches for the model's on/off options. Ultracode turns purple, the same
    purple Settings uses for it. */
@@ -727,6 +685,6 @@
 @media (prefers-reduced-motion: reduce) {
   #still-chat :is(.chat-user, .chat-turn > *, .chat-step, .chat-hint.shown, .chat-step-glyph svg, .chat-send svg) { animation: none; }
   .chat-spinner { animation-duration: 2.4s; }
-  .chat-effort-glide.placed, .chat-switch i { transition: none; }
+  .chat-switch i { transition: none; }
   #still-chat .chat-island > :is(.chat-send, .chat-mic) { transition: none; }
 }

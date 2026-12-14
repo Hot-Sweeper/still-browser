@@ -87,13 +87,23 @@ the window controls slide in from the top edge when the pointer reaches it.
   carry its 12 px corners (`:nth-child(1 of :not([hidden]))`), so hover fills
   follow them; an opened import picker takes the bottom corners from its row.
   Popup menus are not clipped.
-- Reasoning is a segmented control of words, the same design as the side
-  chat's: one pill track at 8% text, 3 px padding, radii concentric (track
-  17, segments 14). A filled pill behind the chosen word slides 240 ms on
-  `--still-ease-in-out`; reduced motion jumps. Short words (Low, Medium,
-  High, XHigh, Max, Ultra) with the full name as tooltip and accessible
-  name; a radio group with arrow keys, Home and End. More words than fit
-  wrap into two balanced rows, never a scroll. No bars, ticks, thumb or glow.
+- Reasoning is a meter of rising steps that is also the slider, the same
+  in Settings and the side chat. One step per level, 9 to 30 px tall
+  (side chat 7 to 22), 5 px apart, 3 px corners. Lit steps are the text
+  colour toned from 62% (first) to full (last); unlit 10%. Press, drag or
+  click anywhere; Left/Right, Home and End. Hover brightens the unlit
+  steps up to the pointer (24%) and its word. A step fills from its foot
+  in 260 ms on `--still-ease-out-strong`, 34 ms after the one before it,
+  and empties from the top down the same way, so a choice reads as effort
+  rising or settling; the steps rise in turn when the meter first shows.
+  Short words sit centred under their steps (Low, Medium, High, XHigh,
+  Max; the full name on hover and as aria-valuetext), the chosen one in
+  the text colour. No hue, glow or thumb. Ultrathink stays off the scale
+  unless it is in use (it is Max asked for in the prompt). In Settings
+  the meter sits right of the label, and under the label a line says
+  what the level does (the harness's own words, else Still's).
+- Ultracode is a switch, not a level: its note says it hands big tasks to
+  many agents at once and uses more of your limits.
 - Ultracode's switch is purple when on (#8b5cf6, the side chat's
   `--chat-ultracode`); other switches keep their green.
 - Import from browser: one row opening a picker of every browser with data,
@@ -298,19 +308,11 @@ Community, playlists, podcasts and channel search results also stay native.
   per group, then "N more"; the search field shows past ten models, and
   typing anywhere in the sheet goes there.
 - Reasoning is its own section under the list (10 px below, no hairline):
-  "Reasoning" and the level share a line, and under them a segmented
-  control of words, the same design as Settings. Each level shows a short
-  name (Low, Medium, High, XHigh, Max, Ultra; the full name in the tooltip
-  and aria). The track is one pill at 8% text with 3 px padding; a filled
-  pill sits behind the chosen word (the sheet colour with a 10% ring;
-  dark and OLED: 22% text) and slides 240 ms on `--still-ease-in-out`
-  (it jumps under reduced motion). The chosen word is the text colour, the
-  others muted. No bars, ticks, thumb or glow. Radii run concentric from
-  the sheet in: 24, track 17, segments 14. Six levels fit 260 px (5 px word
-  padding); more wrap into two balanced rows, never a scroll. A radio
-  group: Left/Right/Home/End choose, Up/Down move between the rows, the
-  chosen word and the switches. Answers from the agent update it in place,
-  so a slide is never cut, and the sheet stays open while it changes.
+  "Reasoning" and, when the step's word shortens it, the level's full
+  name share a line; under them the reasoning meter from Settings (steps
+  7 to 22 px, inset 12 px to line up with the head). Up/Down move between
+  the rows, the meter and the switches. Answers from the agent update it
+  in place, and the sheet stays open while it changes.
 - A model's on/off options (T3 Code's Ultracode and Fast Mode) are 34 px
   pill rows with a switch (30 x 18 px, 14 px knob) under the reasoning: on is the text colour, except
   Ultracode, which is purple (`--chat-ultracode: #8b5cf6`, the same as

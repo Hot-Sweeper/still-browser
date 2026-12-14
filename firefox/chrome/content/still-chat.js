@@ -392,7 +392,7 @@
   }
 
   menu.addEventListener("keydown", (event) => {
-    const items = [...menu.querySelectorAll('.chat-menu-item:not([hidden]), .chat-menu-more:not([hidden]), .chat-effort-seg[aria-checked="true"], .chat-toggle')];
+    const items = [...menu.querySelectorAll('.chat-menu-item:not([hidden]), .chat-menu-more:not([hidden]), .effort-meter, .chat-toggle')];
     const index = items.indexOf(document.activeElement);
     const search = menu.querySelector(".chat-menu-search input");
     if (event.key === "Escape") {
@@ -406,7 +406,7 @@
       items[next]?.focus();
       items[next]?.scrollIntoView({ block: "nearest" });
     } else if (event.key === "Home" || event.key === "End") {
-      if (document.activeElement === search || document.activeElement?.closest?.(".chat-effort")) return;
+      if (document.activeElement === search || document.activeElement?.closest?.(".effort-meter")) return;
       event.preventDefault();
       (event.key === "Home" ? items[0] : items[items.length - 1])?.focus();
     } else if (event.key === "Tab") {
@@ -565,76 +565,28 @@
     state.chat?.choose(choice.id, value).catch(showError);
   }
 
-  // A level's short name for the segments ("Extra high" is "XHigh").
+  // A level's short name, as under the meter's steps ("Extra high" is "XHigh").
   function effortShort(item) {
     const name = effortName(item);
     return name.replace(/^extra[\s-]*high$/i, "XHigh").replace(/^ultra\s*think$/i, "Ultra").replace(/^minimal$/i, "Min")
       .replace(/^maximum$/i, "Max").replace(/^(\w+)\s+(\w+)$/, (whole, a, b) => whole.length > 7 ? a : whole);
   }
 
-  // Reasoning as a segmented control of words, the same design as Settings:
-  // one pill track at 8% text with 3 px padding, a filled pill behind the
-  // chosen word that slides 240 ms between segments. Arrow keys move the
-  // choice (a radio group); six levels fit 260 px, more wrap into two
-  // balanced rows instead of scrolling.
+  // Reasoning: the same meter of rising steps as Settings (effortMeter in
+  // still-window.js), full width in the picker's footer. The head names
+  // the level in full only when the step's word shortens it ("XHigh").
   function effortSegments(choice) {
-    const values = choice.values;
-    let index = Math.max(0, values.findIndex((item) => item.value === choice.value));
+    const chrome = window.StillChrome;
     const name = h("span", { class: "chat-effort-name", "aria-hidden": "true" });
-    const glide = h("span", { class: "chat-effort-glide", "aria-hidden": "true" });
-    const segments = values.map((item, i) => {
-      const segment = h("button", { type: "button", role: "radio", class: "chat-effort-seg", title: item.name, "aria-label": item.name, text: effortShort(item) });
-      segment.addEventListener("click", () => { select(i); pickEffort(values[i].value); });
-      return segment;
+    const meter = chrome.effortMeter({
+      label: choice.name || "Reasoning",
+      values: chrome.effortLevels(choice.values, choice.value),
+      value: choice.value,
+      onChange: (value) => pickEffort(value),
+      onShow: (item, full, short) => { name.textContent = full === short ? "" : full; }
     });
-    const group = h("div", { class: "chat-effort", role: "radiogroup", "aria-label": choice.name || "Reasoning" }, glide, ...segments);
-    group.style.setProperty("--columns", String(Math.ceil(values.length / 2)));
-    // The highlight follows the chosen segment's box; the first placement
-    // and reduced motion jump, every other change glides.
-    const place = () => {
-      const segment = segments[index];
-      if (!segment?.offsetWidth) return;
-      glide.style.translate = `${segment.offsetLeft}px ${segment.offsetTop}px`;
-      glide.style.width = `${segment.offsetWidth}px`;
-      glide.style.height = `${segment.offsetHeight}px`;
-      if (!glide.classList.contains("placed")) requestAnimationFrame(() => glide.classList.add("placed"));
-    };
-    const fit = () => {
-      if (!group.isConnected || !group.offsetWidth) return;
-      group.classList.remove("two-rows");
-      if (group.scrollWidth > group.clientWidth + 1) group.classList.add("two-rows");
-      place();
-    };
-    function select(i) {
-      index = i;
-      segments.forEach((segment, n) => {
-        segment.setAttribute("aria-checked", String(n === i));
-        segment.tabIndex = n === i ? 0 : -1;
-      });
-      // The full name only when the segment shortens it ("Ultrathink").
-      name.textContent = effortName(values[i]) === effortShort(values[i]) ? "" : effortName(values[i]);
-      place();
-    }
-    group.addEventListener("keydown", (event) => {
-      // Left and right choose; up and down leave for the rows.
-      const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
-      const jump = event.key === "Home" ? 0 : event.key === "End" ? values.length - 1 : null;
-      if (step === undefined && jump === null) return;
-      event.preventDefault();
-      event.stopPropagation();
-      const next = jump ?? Math.max(0, Math.min(values.length - 1, index + step));
-      select(next);
-      segments[next].focus();
-      pickEffort(values[next].value);
-    });
-    select(index);
-    requestAnimationFrame(fit);
     const head = h("div", { class: "chat-effort-head" }, h("span", { class: "chat-effort-label", text: "Reasoning" }), name);
-    const update = (fresh) => {
-      const i = fresh.values.findIndex((item) => item.value === fresh.value);
-      if (i >= 0 && i !== index) select(i);
-    };
-    return { parts: [head, group], update };
+    return { parts: [head, meter.node], update: (fresh) => meter.set(fresh.value) };
   }
 
   function toggleRow(choice) {

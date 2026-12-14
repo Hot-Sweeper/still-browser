@@ -385,7 +385,7 @@ export class AcpChat {
 // Logos by harness (T3 provider instances like "codex_2" share their
 // driver's). Files that are missing fall back to a letter in the window.
 const LOGOS = { codex: "openai.svg", openai: "openai.svg", claude: "claude.svg", claudeAgent: "claude.svg", t3: "t3.png", gemini: "gemini.svg",
-  antigravity: "gemini.svg", opencode: "opencode.svg", cursor: "cursor.svg", qwen: "qwen.svg", grok: "grok.svg", kiro: "kiro.svg", pi: "pi.svg" };
+  antigravity: "antigravity.svg", opencode: "opencode.svg", cursor: "cursor.svg", qwen: "qwen.svg", grok: "grok.svg", kiro: "kiro.svg", pi: "pi.svg" };
 export function harnessLogo(id) {
   const file = LOGOS[String(id || "").replace(/_\d+$/, "")];
   return file ? `resource://still/logos/${file}` : "";

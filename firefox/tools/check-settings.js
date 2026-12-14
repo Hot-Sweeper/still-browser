@@ -158,46 +158,54 @@ async function main() {
       if (harness) await shot(`${name}-harness-list`, '#still-settings .icon-select-menu:not([hidden])', 14);
       await m.run('document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); document.querySelector("#still-settings .icon-select-menu:not([hidden])") && document.querySelector("#still-settings .icon-select").click();');
       await wait(300);
-      const hasEffort = await m.run('const s = document.querySelector("#still-settings .effort-segments"); if (!s) return false; s.scrollIntoView({ block: "center" }); return true;');
+      const hasEffort = await m.run('const s = document.querySelector("#still-settings .effort-meter"); if (!s) return false; s.scrollIntoView({ block: "center" }); return true;');
       if (hasEffort) {
-        await wait(400);
-        const segs = () => m.run(`const g = document.querySelector("#still-settings .effort-segments"); const glide = g.querySelector(".effort-glide").getBoundingClientRect();
-          const on = g.querySelector('[aria-checked="true"]'); const r = on.getBoundingClientRect();
-          return { role: g.getAttribute("role"), words: [...g.querySelectorAll(".effort-seg")].map((b) => b.textContent), labels: [...g.querySelectorAll(".effort-seg")].map((b) => b.getAttribute("aria-label")),
-            on: on.textContent, name: document.querySelector("#still-settings .effort-name").textContent, rows: g.classList.contains("two-rows"),
-            glideOff: Math.abs(glide.left - r.left) + Math.abs(glide.width - r.width),
-            wider: [...g.querySelectorAll(".effort-seg")].some((b) => b.scrollWidth > b.clientWidth + 1 || b.getBoundingClientRect().right > g.getBoundingClientRect().right) };`);
-        const rest = await segs();
-        console.log('reasoning segments:', JSON.stringify(rest));
-        assert.equal(rest.role, 'radiogroup');
-        assert.equal(rest.wider, false, 'the words fit (one row or two)');
-        assert.ok(rest.glideOff < 1, 'the highlight sits behind the chosen word');
-        await shot(`${name}-segments-rest`, '#still-settings .effort-row', 10);
-        // Click another word with Marionette's pointer and catch the glide.
-        const target = await m.run(`const g = document.querySelector("#still-settings .effort-segments"); const all = [...g.querySelectorAll(".effort-seg")];
-          const at = all.findIndex((b) => b.getAttribute("aria-checked") === "true"); const b = all[at === all.length - 1 ? 0 : all.length - 1].getBoundingClientRect();
-          return [b.left + b.width / 2, b.top + b.height / 2];`);
+        await wait(700);
+        const meter = () => m.run(`const g = document.querySelector("#still-settings .effort-meter");
+          const steps = [...g.querySelectorAll(".effort-step")], words = [...g.querySelectorAll(".effort-word")];
+          return { role: g.getAttribute("role"), now: Number(g.getAttribute("aria-valuenow")), text: g.getAttribute("aria-valuetext"),
+            words: words.map((w) => w.textContent), on: words.findIndex((w) => w.classList.contains("on")),
+            lit: steps.map((s) => s.classList.contains("lit")), heights: steps.map((s) => Math.round(s.getBoundingClientRect().height)),
+            ultrathink: words.some((w) => /ultra/i.test(w.title)),
+            wider: words.some((w) => w.scrollWidth > w.clientWidth + 1) };`);
+        const rest = await meter();
+        console.log('reasoning meter:', JSON.stringify(rest));
+        assert.equal(rest.role, 'slider');
+        assert.equal(rest.on, rest.now, 'the chosen word is the level');
+        assert.deepEqual(rest.lit, rest.lit.map((_, i) => i <= rest.now), 'steps up to the level are lit');
+        assert.ok(rest.heights.every((h, i) => i === 0 || h > rest.heights[i - 1]), 'each step is taller than the one before');
+        assert.equal(rest.wider, false, 'the words fit under their steps');
+        await shot(`${name}-meter-rest`, '#still-settings .effort-row', 10);
+        // Drag with Marionette's pointer from the first step to the last and
+        // catch the fill on its way up.
+        const ends = await m.run(`const steps = [...document.querySelectorAll("#still-settings .effort-step")];
+          return steps.map((s) => { const b = s.getBoundingClientRect(); return [Math.round(b.left + b.width / 2), Math.round(b.bottom - 3)]; });`);
         await m.send('WebDriver:PerformActions', { actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [
-          { type: 'pointerMove', x: Math.round(target[0]), y: Math.round(target[1]) }, { type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }] }] });
-        await wait(110);
-        await shot(`${name}-segments-glide`, '#still-settings .effort-row', 10);
-        const mid = await segs();
-        await wait(400);
-        const after = await segs();
-        await shot(`${name}-segments-after`, '#still-settings .effort-row', 10);
-        console.log('mid glide offset', Math.round(mid.glideOff), 'after:', after.on, after.name);
-        assert.notEqual(after.on, rest.on);
-        assert.ok(after.glideOff < 1);
+          { type: 'pointerMove', x: ends[0][0], y: ends[0][1] }, { type: 'pointerDown', button: 0 },
+          { type: 'pointerMove', duration: 160, x: ends.at(-1)[0], y: ends.at(-1)[1] }, { type: 'pointerUp', button: 0 }] }] });
+        await wait(90);
+        await shot(`${name}-meter-rising`, '#still-settings .effort-row', 10);
+        await wait(600);
+        const top = await meter();
+        await shot(`${name}-meter-top`, '#still-settings .effort-row', 10);
+        console.log('after drag to the end:', top.text);
+        assert.equal(top.now, rest.words.length - 1);
+        // A click lands on the step under it.
+        await m.send('WebDriver:PerformActions', { actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [
+          { type: 'pointerMove', x: ends[1][0], y: ends[1][1] }, { type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }] }] });
+        await wait(500);
+        assert.equal((await meter()).now, 1);
+        // Hovering previews: unlit steps up to the pointer brighten.
+        await m.send('WebDriver:PerformActions', { actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [
+          { type: 'pointerMove', x: ends.at(-2)[0], y: ends.at(-2)[1] }] }] });
+        await wait(250);
+        assert.ok(await m.run('return document.querySelectorAll("#still-settings .effort-step.ghost").length > 0;'), 'hover previews the level');
+        await shot(`${name}-meter-hover`, '#still-settings .effort-row', 10);
         await m.send('WebDriver:PerformActions', { actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [{ type: 'pointerMove', x: 5, y: 600 }] }] });
         await m.send('WebDriver:ReleaseActions', {});
-        // Keys: Home goes to the first level and focus follows.
-        await m.run('const g = document.querySelector("#still-settings .effort-segments"); g.querySelector(\'[aria-checked="true"]\').focus(); g.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));');
-        assert.equal(await m.run('const g = document.querySelector("#still-settings .effort-segments"); const first = g.querySelector(".effort-seg"); return first.getAttribute("aria-checked") === "true" && document.activeElement === first;'), true);
-        // Six or more words in a narrow row: two balanced rows, no scroll.
-        const narrow = await m.run(`const g = document.querySelector("#still-settings .effort-segments"); g.style.maxWidth = "220px";
-          return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => { const out = [g.classList.contains("two-rows"), [...g.querySelectorAll(".effort-seg")].some((b) => b.scrollWidth > b.clientWidth + 1 || b.getBoundingClientRect().right > g.getBoundingClientRect().right), g.children.length - 1]; g.style.maxWidth = ""; r(out); })));`);
-        console.log('narrow (two rows, overflow, words):', narrow);
-        if (narrow[2] > 3) { assert.equal(narrow[0], true); assert.equal(narrow[1], false); }
+        // Keys: Home goes to the first level, ArrowRight one up.
+        await m.run('const g = document.querySelector("#still-settings .effort-meter"); g.focus(); g.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })); g.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));');
+        assert.equal((await meter()).now, 1);
       } else console.log('no reasoning choice for this harness and model');
 
       // Ultracode: purple when on, the plain switch colour when off.

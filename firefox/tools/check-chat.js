@@ -151,23 +151,17 @@ async function main() {
     await wait(300);
     const sheet = await m.run(`const menu = document.querySelector("#still-chat .chat-menu"), picker = document.querySelector("#still-chat .chat-picker");
       const box = (n) => n.getBoundingClientRect(), css = (n) => getComputedStyle(n);
-      const slider = menu.querySelector(".chat-effort");
+      const meter = menu.querySelector(".effort-meter");
       const footer = menu.querySelector(".chat-menu-footer"), list = menu.querySelector(".chat-menu-list");
+      const steps = [...meter.querySelectorAll(".effort-step")], words = [...meter.querySelectorAll(".effort-word")];
       return { above: menu.classList.contains("above") && box(menu).bottom <= box(picker).top,
         group: menu.querySelector(".chat-menu-group > span:last-child")?.textContent, rows: [...menu.querySelectorAll(".chat-menu-item:not([hidden])")].map((n) => n.textContent),
         more: menu.querySelector(".chat-menu-more")?.textContent, search: !!menu.querySelector(".chat-menu-search input"),
-        effort: slider.querySelector('[aria-checked="true"]')?.getAttribute("aria-label"), role: slider.getAttribute("role"), focused: document.activeElement?.textContent,
+        role: meter.getAttribute("role"), now: meter.getAttribute("aria-valuenow"), valueText: meter.getAttribute("aria-valuetext"), focused: document.activeElement?.textContent,
         radius: css(menu).borderTopLeftRadius, sheetBg: css(menu).backgroundColor, rowRadius: css(menu.querySelector(".chat-menu-item")).borderTopLeftRadius, rowHeight: Math.round(box(menu.querySelector(".chat-menu-item")).height),
-        footer: { bg: css(footer).backgroundColor, rule: css(footer).borderTopWidth, gap: Math.round(box(footer).top - box(list).bottom),
-          headAbove: box(footer.querySelector(".chat-effort-head")).bottom <= box(slider).top },
-        track: { h: Math.round(box(slider).height), w: Math.round(box(slider).width), radius: css(slider).borderTopLeftRadius, pad: css(slider).paddingTop, bg: css(slider).backgroundColor,
-          inset: Math.round(box(menu).right - box(slider).right), text: css(menu).color, muted: css(menu.querySelector('.chat-effort-seg[aria-checked="false"]')).color },
-        segments: [...slider.querySelectorAll(".chat-effort-seg")].map((n) => ({ text: n.textContent, label: n.getAttribute("aria-label"), checked: n.getAttribute("aria-checked"), role: n.getAttribute("role"),
-          h: Math.round(box(n).height), radius: css(n).borderTopLeftRadius, color: css(n).color })),
-        glide: { left: Math.round(box(slider.querySelector(".chat-effort-glide")).left - box(slider.querySelector('.chat-effort-seg[aria-checked="true"]')).left),
-          w: Math.round(box(slider.querySelector(".chat-effort-glide")).width - box(slider.querySelector('.chat-effort-seg[aria-checked="true"]')).width),
-          transition: css(slider.querySelector(".chat-effort-glide")).transitionDuration + " " + css(slider.querySelector(".chat-effort-glide")).transitionTimingFunction },
-        ticks: slider.querySelectorAll(".chat-effort-ticks, .chat-effort-thumb, .chat-effort-bars").length,
+        footer: { rule: css(footer).borderTopWidth, gap: Math.round(box(footer).top - box(list).bottom), headAbove: box(footer.querySelector(".chat-effort-head")).bottom <= box(meter).top },
+        words: words.map((w) => ({ text: w.textContent, title: w.title, on: w.classList.contains("on"), color: css(w).color, wide: w.scrollWidth > w.clientWidth + 1 })),
+        lit: steps.map((n) => n.classList.contains("lit")), heights: steps.map((n) => Math.round(box(n).height)), text: css(menu).color,
         toggle: menu.querySelector(".chat-toggle") && { name: menu.querySelector(".chat-toggle").textContent, role: menu.querySelector(".chat-toggle").getAttribute("role"), checked: menu.querySelector(".chat-toggle").getAttribute("aria-checked") } };`);
     console.log('picker menu', JSON.stringify(sheet));
     assert.ok(sheet.above, 'the picker opens upward from the composer');
@@ -175,63 +169,51 @@ async function main() {
     assert.deepEqual(sheet.rows, ['Fast model', 'Deep model', 'Archive model 1', 'Archive model 2', 'Archive model 3']);
     assert.equal(sheet.more, '6 more');
     assert.ok(sheet.search, 'a long list can be searched');
-    assert.equal(sheet.effort, 'Medium');
     assert.equal(sheet.focused, 'Fast model', 'focus starts on the current model');
     assert.equal(parseFloat(sheet.radius), parseFloat(sheet.rowRadius) + 7, "the sheet is concentric with its pill rows");
     assert.equal(parseFloat(sheet.rowRadius), sheet.rowHeight / 2, "rows are pills");
     assert.match(sheet.sheetBg, /^(rgb\(\d+, \d+, \d+\)|color\(srgb [\d.]+ [\d.]+ [\d.]+\))$/, "the sheet is opaque");
-    // Reasoning: its own section, a segmented control of words.
+    // Reasoning: its own section, the meter of rising steps from Settings.
     assert.equal(sheet.footer.rule, '0px', 'no hairline above reasoning');
     assert.ok(sheet.footer.gap >= 8, 'space between the list and reasoning');
-    assert.ok(sheet.footer.headAbove, 'label and level on one line above the control');
-    assert.equal(sheet.role, 'radiogroup');
-    assert.match(sheet.track.bg, /(rgba\(.+, |\/ )0\.08\)$/, 'the track is 8% text');
-    assert.equal(sheet.track.pad, '3px');
-    assert.equal(parseFloat(sheet.track.radius), sheet.track.h / 2, 'the track is a pill');
-    assert.equal(parseFloat(sheet.radius), parseFloat(sheet.track.radius) + sheet.track.inset, 'the track is concentric with the sheet');
-    assert.deepEqual(sheet.segments.map((n) => n.text), ['Low', 'Medium', 'High', 'XHigh'], 'a short word per level');
-    assert.equal(sheet.segments[3].label, 'Extra high', 'the full name in aria');
-    assert.ok(sheet.segments.every((n) => n.role === 'radio' && parseFloat(n.radius) + 3 === parseFloat(sheet.track.radius)), 'segments are concentric with the track');
-    assert.deepEqual(sheet.segments.map((n) => n.checked), ['false', 'true', 'false', 'false']);
-    assert.equal(sheet.segments[1].color, sheet.track.text, 'the chosen word is the text colour');
-    assert.notEqual(sheet.track.muted, sheet.track.text, 'the others are muted');
-    assert.deepEqual([sheet.glide.left, sheet.glide.w], [0, 0], 'the highlight sits behind the chosen word');
-    assert.match(sheet.glide.transition, /^0\.24s.*cubic-bezier\(0\.77, 0, 0\.175, 1\)/, 'it slides 240 ms on the ease-in-out curve');
-    assert.equal(sheet.ticks, 0, 'no bars, ticks or thumb');
+    assert.ok(sheet.footer.headAbove, 'label and level on one line above the meter');
+    assert.equal(sheet.role, 'slider');
+    assert.deepEqual([sheet.now, sheet.valueText], ['1', 'Medium']);
+    assert.deepEqual(sheet.words.map((n) => n.text), ['Low', 'Medium', 'High', 'XHigh'], 'a short word per level');
+    assert.equal(sheet.words[3].title, 'Extra high', 'the full name on hover');
+    assert.ok(sheet.words.every((n) => !n.wide), 'the words fit under their steps');
+    assert.deepEqual(sheet.words.map((n) => n.on), [false, true, false, false]);
+    assert.equal(sheet.words[1].color, sheet.text, 'the chosen word is the text colour');
+    assert.notEqual(sheet.words[0].color, sheet.text, 'the others are muted');
+    assert.deepEqual(sheet.lit, [true, true, false, false], 'steps up to the level are lit');
+    assert.ok(sheet.heights.every((h, i) => i === 0 || h > sheet.heights[i - 1]), 'each step is taller than the one before');
     assert.deepEqual(sheet.toggle, { name: 'Ultracode', role: 'switch', checked: 'false' });
     await capture('picker');
     // Typing finds a model.
     await m.run(`const field = document.querySelector("#still-chat .chat-menu-search input"); field.focus(); field.value = "model 7"; field.dispatchEvent(new Event("input"));`);
     assert.deepEqual(await m.run('return [...document.querySelectorAll("#still-chat .chat-menu-item:not([hidden])")].map((n) => n.textContent);'), ['Archive model 7']);
     await m.run(`const field = document.querySelector("#still-chat .chat-menu-search input"); field.value = ""; field.dispatchEvent(new Event("input"));`);
-    // Reasoning: the arrow key chooses the next word; the highlight slides,
-    // and the same control stays (the agent's answer updates it in place).
-    const glide = await m.run(`const group = document.querySelector("#still-chat .chat-effort"); group.querySelector('[aria-checked="true"]').focus(); group.dataset.mark = "kept";
-      group.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
-      return { sliding: group.querySelector(".chat-effort-glide").getAnimations().length, checked: group.querySelector('[aria-checked="true"]').getAttribute("aria-label"),
-        focused: document.activeElement?.textContent, level: document.querySelector("#still-chat .chat-effort-name").textContent };`);
-    console.log('reasoning', JSON.stringify(glide));
-    assert.ok(glide.sliding > 0, 'the highlight slides to the next word');
-    assert.deepEqual([glide.checked, glide.focused, glide.level], ['High', 'High', 'High']);
+    // Reasoning: the arrow key raises the level; the next step fills, and the
+    // same meter stays (the agent's answer updates it in place).
+    const raised = await m.run(`const meter = document.querySelector("#still-chat .effort-meter"); meter.focus(); meter.dataset.mark = "kept";
+      meter.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+      return { filling: meter.querySelectorAll(".effort-step.lit")[2].querySelector("i").getAnimations().length, now: meter.getAttribute("aria-valuenow"),
+        focused: document.activeElement === meter, level: document.querySelector("#still-chat .chat-effort-name").textContent };`);
+    console.log('reasoning', JSON.stringify(raised));
+    assert.ok(raised.filling > 0, 'the next step fills');
+    assert.deepEqual([raised.now, raised.focused], ['2', true]);
     await until(m, 'return Services.prefs.getStringPref("still.chat.choice.fake.effort", "") === "high";');
     await until(m, 'return document.querySelector("#still-chat .chat-picker-level")?.textContent === "High";');
     await wait(400);
-    assert.equal(await m.run('return document.querySelector("#still-chat .chat-effort")?.dataset.mark;'), 'kept', 'the control is updated in place, not rebuilt');
+    assert.equal(await m.run('return document.querySelector("#still-chat .effort-meter")?.dataset.mark;'), 'kept', 'the meter is updated in place, not rebuilt');
     assert.ok(await m.run('return !document.querySelector("#still-chat .chat-menu").hidden;'), 'the picker stays open while reasoning changes');
-    // A click chooses a word.
-    await m.run('document.querySelector("#still-chat .chat-effort-seg").click();');
+    await capture('picker-high');
+    // A press on the first step chooses Low.
+    const first = await m.run('const b = document.querySelector("#still-chat .effort-step").getBoundingClientRect(); return [Math.round(b.left + b.width / 2), Math.round(b.bottom - 2)];');
+    await m.send('WebDriver:PerformActions', { actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [
+      { type: 'pointerMove', x: first[0], y: first[1] }, { type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }] }] });
+    await m.send('WebDriver:ReleaseActions', {});
     await until(m, 'return Services.prefs.getStringPref("still.chat.choice.fake.effort", "") === "low";');
-    // Six levels (T3's Claude) fit 260 px; more wrap into two balanced rows.
-    const fits = await m.run(`const probe = (names, width) => { const sheet = document.querySelector("#still-chat .chat-menu"), group = sheet.querySelector(".chat-effort");
-        const copy = group.cloneNode(false); copy.style.width = width + "px"; copy.style.setProperty("--columns", String(Math.ceil(names.length / 2)));
-        for (const n of names) { const b = document.createElement("button"); b.className = "chat-effort-seg"; b.textContent = n; copy.append(b); }
-        group.after(copy); copy.classList.remove("two-rows"); const one = copy.scrollWidth <= copy.clientWidth + 1, need = copy.scrollWidth;
-        copy.classList.add("two-rows"); const rows = new Set([...copy.children].map((b) => Math.round(b.getBoundingClientRect().top))).size; const flat = copy.scrollWidth <= copy.clientWidth + 1;
-        copy.remove(); return { one, need, rows, flat }; };
-      return { six: probe(["Low", "Medium", "High", "XHigh", "Max", "Ultra"], 260), eight: probe(["Minimal", "Low", "Medium", "High", "XHigh", "Max", "Ultra", "Auto"], 260) };`);
-    console.log('fit', JSON.stringify(fits));
-    assert.ok(fits.six.one, 'six levels fit 260 px on one line');
-    assert.ok(!fits.eight.one && fits.eight.rows === 2 && fits.eight.flat, 'more wrap into two rows, never a scroll');
     // Ultracode: a switch that turns purple.
     await m.run('document.querySelector("#still-chat .chat-toggle").click();');
     await until(m, 'return Services.prefs.getStringPref("still.chat.choice.fake.ultracode", "") === "true";');
@@ -244,7 +226,7 @@ async function main() {
     await m.run('document.querySelector("#still-chat .chat-menu-item").focus(); document.querySelector("#still-chat .chat-menu").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));');
     assert.ok(await m.run('return document.activeElement?.classList.contains("chat-toggle");'), 'arrow up from the first row wraps to the switch');
     await m.run('document.querySelector("#still-chat .chat-menu").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));');
-    assert.equal(await m.run('return document.activeElement?.getAttribute("role") + " " + document.activeElement?.textContent;'), 'radio Low', 'and up again reaches the chosen reasoning word');
+    assert.equal(await m.run('return document.activeElement?.getAttribute("role") + " " + document.activeElement?.getAttribute("aria-valuetext");'), 'slider Low', 'and up again reaches the reasoning meter');
     await m.run('[...document.querySelectorAll("#still-chat .chat-menu-item")].find((n) => n.textContent === "Deep model").click();');
     await until(m, 'return document.querySelector("#still-chat .chat-picker-name")?.textContent === "Deep model";');
     assert.equal(await m.run('return Services.prefs.getStringPref("still.chat.choice.fake.model", "");'), 'deep', 'the choice is remembered');

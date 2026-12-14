@@ -2,6 +2,8 @@ Logos shown in Still's settings to name the search engines, chat agents
 and harnesses they stand for. The SVGs come from Simple Icons
 (https://simpleicons.org, CC0), recolored in each brand's color; t3.png is
 T3 Code's own site icon.
+antigravity.svg is Google Antigravity's own mark in its colours, from
+antigravity.google/favicon.svg with the round background removed.
 
 From Simple Icons 16.41.0: brave, claude, cursor, duckduckgo, gemini
 (Google Gemini), openai, opencode, qwen, searxng. OpenAI, OpenCode and
