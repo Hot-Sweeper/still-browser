@@ -1,5 +1,21 @@
 package app.still.browser.ui
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.runtime.derivedStateOf
@@ -152,6 +168,8 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     var noRoom by remember { mutableStateOf<String?>(null) }
     var finding by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<Notice?>(null) }
+    // An open place's start page is searching (its box risen to the top).
+    var startSearch by remember { mutableStateOf(false) }
 
     fun pictureOf(index: Int): ImageBitmap? = picture?.takeIf { it.slot == index }?.image ?: slots.all[index].shot
 
@@ -420,6 +438,9 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     BackHandler(enabled = fullScreen) { current.session?.exitFullScreen() }
     BackHandler(enabled = sheet == null && !pairOpen && !fullScreen && current.canGoBack) { current.session?.goBack() }
     BackHandler(enabled = sheet != null) { closeSheet() }
+    BackHandler(enabled = startSearch && sheet == null) { startSearch = false }
+    // Another slot, or the place got a page: the start page rests again.
+    LaunchedEffect(slots.current, current.empty) { if (!current.empty) startSearch = false }
     BackHandler(enabled = slots.prompts.ask != null) { slots.prompts.dismiss() }
 
     Box(Modifier.fillMaxSize().background(t.canvas)) {
@@ -440,7 +461,13 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                     val visible = if (fullScreen) 0f else (barHeight * (1f - compact.value) + compactPx * compact.value) * enter.value
                     GeckoPage(session, maxToolbar = if (fullScreen) 0 else barHeight, visibleToolbar = visible.toInt(), onView = { geckoView = it })
                 } else {
-                    StartPage(app, onSearch = { openSheet(current.index) }, onPair = { onPairOpen(true) })
+                    StartPage(
+                        app,
+                        searching = startSearch,
+                        onSearching = { startSearch = it },
+                        onGo = { url -> startSearch = false; slots.open(current.index, url) },
+                        onPair = { onPairOpen(true) },
+                    )
                 }
 
                 // The sheet is up: the page steps back behind it.
@@ -642,7 +669,15 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                     follow = follow,
                     onSelect = { slideTo(it) },
                     onOpenCurrent = { openSheet(slots.current) },
-                    onOpenEmpty = { openSheet(it) },
+                    onOpenEmpty = { index ->
+                        // The open place's own box lifts into the search, once the slide has landed.
+                        if (index == slots.current) startSearch = true
+                        else {
+                            slideTo(index)
+                            val sliding = stripJob
+                            scope.launch { sliding?.join(); if (slots.current == index) startSearch = true }
+                        }
+                    },
                     onLongPress = { index -> if (!slots.all[index].empty) openSheet(index) },
                     onCloseSlot = { closeSlot(it) },
                     enabled = c < 0.5f,
@@ -805,7 +840,7 @@ private fun StripPage(app: StillApp, slot: Slot, image: ImageBitmap?, modifier: 
     val t = LocalStill.current
     Box(modifier.fillMaxSize().background(t.canvas)) {
         when {
-            slot.empty -> StartPage(app, onSearch = {}, onPair = {})
+            slot.empty -> StartPage(app)
             image != null -> Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
             else -> Column(
                 Modifier.fillMaxSize(),
@@ -859,34 +894,179 @@ private fun topTint(bitmap: android.graphics.Bitmap): Int? = runCatching {
     if (near < n * 0.85f) null else (0xFF shl 24) or (r shl 16) or (g shl 8) or b
 }.getOrNull()
 
+/**
+ * An open place's start page: Still's mark over one search box. Tapping the
+ * box (or the + of an open place) lifts that same box to the top on a spring
+ * while the mark rides up and fades, and the keyboard comes with it; under it
+ * your sites wait as tiles, and typing turns them into suggestions. Back, or a
+ * tap on the empty space, lets it settle again.
+ */
 @Composable
-private fun StartPage(app: StillApp, onSearch: () -> Unit, onPair: () -> Unit) {
+private fun StartPage(
+    app: StillApp,
+    searching: Boolean = false,
+    onSearching: (Boolean) -> Unit = {},
+    onGo: (String) -> Unit = {},
+    onPair: () -> Unit = {},
+) {
     val t = LocalStill.current
-    Column(
-        Modifier.fillMaxSize().padding(horizontal = 24.dp).padding(bottom = 120.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        StillMark(44)
-        Spacer(Modifier.height(28.dp))
+    val focus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    var field by remember { mutableStateOf(TextFieldValue("")) }
+    // Starts from rest even when the page arrives already searching, so the lift always plays.
+    val lift = remember { Animatable(0f) }
+    LaunchedEffect(searching) {
+        if (searching) {
+            focus.requestFocus()
+            lift.animateTo(1f, StillTokens.dropSpring.spec())
+        } else {
+            focusManager.clearFocus()
+            keyboard?.hide()
+            field = TextFieldValue("")
+            lift.animateTo(0f, StillTokens.roomSpring.spec())
+        }
+    }
+    val paired = app.sync.paired
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+        val k = lift.value
+        // At rest: mark, 28 dp, box (and the pair button), centred above the bar.
+        val restHeight = 52.dp + 28.dp + 52.dp + if (paired) 0.dp else 54.dp
+        val restTop = ((maxHeight - 120.dp - restHeight) / 2).coerceAtLeast(16.dp) + 80.dp
+        val top = androidx.compose.ui.unit.lerp(restTop, 10.dp, k)
+        val side = androidx.compose.ui.unit.lerp(24.dp, 14.dp, k)
+        val height = androidx.compose.ui.unit.lerp(52.dp, 48.dp, k)
+        val rest = (1f - k * 1.7f).coerceIn(0f, 1f)
+
+        // The empty space puts the search away when nothing is typed.
+        if (searching) Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null) {
+            if (field.text.isBlank()) onSearching(false)
+        })
+
+        // Still Search's own brand, the mark on its tile and the name; it
+        // rides up with the box and fades on the way.
+        Row(
+            Modifier.fillMaxWidth().offset(y = top - 80.dp).height(52.dp).graphicsLayer {
+                alpha = rest
+                scaleX = 1f - 0.18f * k; scaleY = scaleX
+            },
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            StillMarkTile(52)
+            Spacer(Modifier.width(13.dp))
+            BasicText("Still", style = Type.body.copy(
+                color = t.c.text, fontSize = 42.sp, lineHeight = 46.sp,
+                fontWeight = androidx.compose.ui.text.font.FontWeight(620), letterSpacing = (-0.055).em,
+            ))
+        }
+
         Row(
             Modifier
+                .offset(y = top)
+                .padding(horizontal = side)
                 .fillMaxWidth()
-                .height(52.dp)
-                .clip(RoundedCornerShape(26.dp))
-                .background(t.c.text.copy(alpha = 0.06f))
-                .border(1.dp, t.c.text.copy(alpha = 0.1f), RoundedCornerShape(26.dp))
-                .clickable(onClick = onSearch)
-                .padding(horizontal = 18.dp),
+                .height(height)
+                .clip(RoundedCornerShape(height / 2))
+                .background(t.c.text.copy(alpha = 0.06f + 0.02f * k))
+                .border(1.dp, t.c.text.copy(alpha = 0.1f + 0.04f * k), RoundedCornerShape(height / 2))
+                .then(if (searching) Modifier else Modifier.clickable { onSearching(true) })
+                .padding(start = 18.dp - 2.dp * k, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             GlyphIcon(Glyph.Search, t.c.muted, 18.dp)
             Spacer(Modifier.width(10.dp))
-            BasicText(stringResource(R.string.search_hint), style = Type.body.copy(color = t.c.muted))
+            Box(Modifier.weight(1f)) {
+                if (field.text.isEmpty()) BasicText(stringResource(R.string.search_hint), style = Type.body.copy(color = t.c.muted), maxLines = 1)
+                BasicTextField(
+                    value = field,
+                    onValueChange = { field = it },
+                    enabled = searching,
+                    singleLine = true,
+                    textStyle = Type.body.copy(color = t.c.text),
+                    cursorBrush = SolidColor(t.c.text),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
+                    keyboardActions = KeyboardActions(onGo = { if (field.text.isNotBlank()) onGo(addressFor(app, field.text)) }),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                )
+            }
+            if (searching) RoundButton(
+                Glyph.Clear, stringResource(R.string.cancel),
+                { if (field.text.isNotEmpty()) { field = TextFieldValue(""); focus.requestFocus() } else onSearching(false) },
+                size = 36.dp, fill = Color.Transparent, tint = t.c.muted,
+            )
         }
-        if (!app.sync.paired) {
-            Spacer(Modifier.height(14.dp))
-            PillButton(stringResource(R.string.pair_computer), onPair, height = 40.dp)
+
+        if (!paired && rest > 0f) Box(
+            Modifier.fillMaxWidth().offset(y = top + height + 14.dp).graphicsLayer { alpha = rest },
+            contentAlignment = Alignment.Center,
+        ) { PillButton(stringResource(R.string.pair_computer), onPair, height = 40.dp) }
+
+        // Under the risen box: your sites, then suggestions as you type.
+        if (k > 0.01f) Box(
+            Modifier
+                .fillMaxSize()
+                .padding(top = top + height + 14.dp, start = 14.dp, end = 14.dp)
+                .imePadding()
+                .graphicsLayer { alpha = ((k - 0.35f) / 0.65f).coerceIn(0f, 1f); translationY = (1f - k) * 24.dp.toPx() },
+        ) {
+            if (field.text.isNotBlank()) Suggestions(app, field.text, onOpen = onGo, onSearch = { onGo(addressFor(app, it)) }, onFind = null)
+            else SiteTiles(app, onGo)
         }
     }
+}
+
+/** Your sites as tiles: bookmarks first, then the sites you open most (from every device). */
+@Composable
+private fun SiteTiles(app: StillApp, onOpen: (String) -> Unit) {
+    val t = LocalStill.current
+    val sites = remember(app.store.version) { quickSites(app) }
+    if (sites.isEmpty()) return
+    androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+        columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(4),
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        items(sites.size) { i ->
+            val (url, name) = sites[i]
+            val host = runCatching { android.net.Uri.parse(url).host.orEmpty() }.getOrDefault("").removePrefix("www.")
+            Column(
+                Modifier.clip(RoundedCornerShape(18.dp)).clickable { onOpen(url) }.padding(vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    Modifier.size(56.dp).clip(RoundedCornerShape(18.dp)).background(t.c.text.copy(alpha = 0.07f))
+                        .border(1.dp, t.c.text.copy(alpha = 0.08f), RoundedCornerShape(18.dp)),
+                    contentAlignment = Alignment.Center,
+                ) { SiteIcon(host, url, t.c.muted, 28) }
+                Spacer(Modifier.height(6.dp))
+                BasicText(name, style = Type.small.copy(color = t.c.text.copy(alpha = 0.8f)), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
+            }
+        }
+    }
+}
+
+/** Up to eight sites: bookmarked ones first, then the most opened. */
+private fun quickSites(app: StillApp): List<Pair<String, String>> {
+    val out = LinkedHashMap<String, Pair<String, String>>()
+    fun hostOf(url: String) = runCatching { android.net.Uri.parse(url).host.orEmpty() }.getOrDefault("").removePrefix("www.")
+    fun nameOf(host: String, title: String) = title.replace(Regex("^\\(\\d+\\+?\\)\\s*"), "").substringBefore(" - ").substringBefore(" | ").trim()
+        .takeIf { it.isNotEmpty() && it.length <= 18 } ?: host.substringBefore('.').replaceFirstChar { it.uppercase() }
+    app.store.bookmarks.values.filter { it.kind == "bookmark" && it.url?.startsWith("http") == true }.sortedByDescending { it.added }.forEach { mark ->
+        val host = hostOf(mark.url!!)
+        if (host.isNotEmpty() && host !in out) out[host] = mark.url to nameOf(host, mark.title)
+    }
+    val counts = HashMap<String, Int>()
+    val titles = HashMap<String, String>()
+    for (visit in app.store.history) {
+        if (!visit.url.startsWith("http")) continue
+        val host = hostOf(visit.url).ifEmpty { continue }
+        counts[host] = (counts[host] ?: 0) + 1
+        val path = runCatching { android.net.Uri.parse(visit.url).encodedPath.orEmpty() }.getOrDefault("")
+        if ((path.isEmpty() || path == "/") && visit.title.isNotBlank()) titles[host] = visit.title
+    }
+    counts.entries.sortedByDescending { it.value }.forEach { (host, _) ->
+        if (host !in out) out[host] = "https://$host/" to nameOf(host, titles[host].orEmpty())
+    }
+    return out.values.take(8)
 }

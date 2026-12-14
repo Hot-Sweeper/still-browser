@@ -344,6 +344,54 @@ async function fetchResults(query, category, page, signal) {
   }
 }
 
+// Found results, kept for a while per search and kind, so switching between
+// kinds never searches again. One request per search and kind, whoever asks.
+const RESULTS_KEEP_MS = 10 * 60 * 1000;
+const resultCache = new Map();         // "kind\nquery" -> { at, promise, data }
+
+function knownResults(query, category) {
+  const hit = resultCache.get(`${category}\n${query}`);
+  return hit && Date.now() - hit.at < RESULTS_KEEP_MS ? hit.data || null : null;
+}
+
+function cachedResults(query, category, signal) {
+  const key = `${category}\n${query}`;
+  let hit = resultCache.get(key);
+  if (!hit || Date.now() - hit.at > RESULTS_KEEP_MS) {
+    // Its own controller: a search that is replaced does not cancel what another one waits for.
+    hit = { at: Date.now(), data: null, promise: null };
+    hit.promise = fetchResults(query, category, 1, new AbortController().signal).then((data) => {
+      // An answer with nothing in it is not kept, so the next look tries again.
+      if (data?.results?.length) hit.data = data; else resultCache.delete(key);
+      return data;
+    }, (error) => { resultCache.delete(key); throw error; });
+    resultCache.set(key, hit);
+    if (resultCache.size > 40) resultCache.delete(resultCache.keys().next().value);
+  }
+  if (!signal) return hit.promise;
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(signal.reason);
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    hit.promise.then(resolve, reject);
+  });
+}
+
+// Moves [nodes] from where they were to where [change] puts them, on a soft
+// spring with a hair of overshoot, instead of a jump.
+function glide(nodes, change) {
+  const before = nodes.map((node) => node.getBoundingClientRect());
+  change();
+  if (!motion) return;
+  nodes.forEach((node, index) => {
+    const after = node.getBoundingClientRect();
+    const dx = before[index].left - after.left;
+    const dy = before[index].top - after.top;
+    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
+    node.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }],
+      { duration: 520, easing: 'cubic-bezier(.2, 1.12, .32, 1)' });
+  });
+}
+
 function arrive(node, index) {
   if (!motion) return node;
   node.classList.add('arrive');
@@ -588,16 +636,21 @@ async function search(query, { category = 'general', push = true, animate = true
   const controller = new AbortController();
   searchController = controller;
   // Respond at once: the bar moves and result shapes appear immediately.
-  results.replaceChildren(...skeleton(category));
+  // Results already found for this search (switching back from Images, say)
+  // come straight back, with no shapes and no new search.
+  const known = knownResults(query, category);
+  if (!known) results.replaceChildren(...skeleton(category));
   infobox.hidden = true;
   layout.classList.remove('has-infobox');
-  root.dataset.category = category;
   const wasResults = root.dataset.view === 'results';
+  // Images use the whole width: the bar and the kinds glide to their new place.
+  if (wasResults && root.dataset.category !== category) glide([bar, tabs], () => { root.dataset.category = category; });
+  else root.dataset.category = category;
   setView('results', { animate });
   paintTabs(wasResults);
   window.scrollTo({ top: 0 });
   try {
-    const data = await fetchResults(query, category, 1, controller.signal);
+    const data = known || await cachedResults(query, category, controller.signal);
     if (controller.signal.aborted || current.query !== query || current.category !== category) return;
     const { nodes, count } = renderPage(data, query, category, 1);
     const extra = [];
@@ -619,6 +672,9 @@ async function search(query, { category = 'general', push = true, animate = true
     }
     if (category === 'general') { renderInfobox(data); renderSummary(data, query); }
     requestIcons(results);
+    // Images are the next thing most often wanted: found quietly, so the
+    // switch shows them at once.
+    if (category === 'general') setTimeout(() => { if (current.query === query) cachedResults(query, 'images').catch(() => {}); }, 900);
   } catch {
     if (controller.signal.aborted || current.query !== query) return;
     results.replaceChildren(notice('Still Search is not responding',

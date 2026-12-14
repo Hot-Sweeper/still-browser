@@ -346,6 +346,18 @@ Community, playlists, podcasts and channel search results also stay native.
   while the card stays in front, then the card grows 3.5% and fades as the
   slot shows the same page. With every slot in use, the slot chooser decides.
 
+## Still Search
+- The search box is a pill at every height (58 px at home, 50 px over
+  results), the same on the computer and the phone. Its suggestions float
+  as their own card 8 px below (24 px corners, rows 18 px, concentric with
+  the card's 6 px inset), entering with a 4 px drop and a hair of scale.
+- Switching kinds of results never searches again: page-one answers are
+  kept per search and kind for ten minutes and come straight back without
+  placeholder shapes. After an All search, Images are found quietly, so the
+  first switch to Images is instant too. Images use the whole width; the
+  box and the kinds glide there (520 ms, a hair of overshoot) instead of
+  jumping.
+
 ## Reading progress
 - A slot fills from the left (6% of the text colour) as you scroll down its
   page, and empties as you scroll back. Only pages with at least one and a
@@ -498,8 +510,16 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   with a ring of progress, then Open. A video filling the screen hides the
   bar and the system bars and turns the phone sideways when the video is wide.
 - Tapping the slot opens the sheet ready to type. While the keyboard is up
-  only the field, its suggestions and the words Bookmarks, History and
-  Settings show; picking one puts the keyboard away and opens that list.
+  only the field, its suggestions and three glyphs (Bookmarks, History,
+  Settings, drawn as desktop's panel icons) show; picking one puts the
+  keyboard away and opens that list. Theme is four round swatches as on
+  desktop (System split diagonally), the chosen one ringed, its name below.
+- An open place shows Still Search's own brand (the mark on its dark tile
+  and the name) over the pill. Tapping the pill, or the + of an open place,
+  lifts that same pill to the top on DROP_SPRING while the brand rides up
+  and fades and the keyboard comes; under it your sites wait as tiles
+  (bookmarks first, then the most opened), and typing turns them into
+  suggestions. Back, or a tap on the empty space, lets it settle again.
 - Still Search on the phone is the computer's own results page
   (firefox/extension/newtab.*), copied into the app at build time with
   `android/app/src/phone-search`. SearXNG runs inside the app: the

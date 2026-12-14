@@ -141,12 +141,13 @@ html[data-view="results"] .home-mark { display: block; }
   color: var(--muted);
   background: var(--field);
   border: 1px solid var(--border);
-  border-radius: 18px;
+  /* A pill, on the computer and the phone alike, at every height. */
+  border-radius: 999px;
   box-shadow: var(--edge-light), var(--shadow);
-  transition: border-color 180ms ease, box-shadow 220ms ease, background-color 180ms ease, height 260ms var(--ease);
+  transition: border-color 180ms ease, box-shadow 220ms ease, background-color 180ms ease, height 260ms var(--ease), padding 260ms var(--ease);
 }
 
-html[data-view="results"] .search-box { height: 50px; border-radius: 16px; }
+html[data-view="results"] .search-box { height: 50px; padding: 0 17px; }
 
 .search-box:focus-within {
   border-color: color-mix(in srgb, var(--muted) 34%, transparent);
@@ -178,40 +179,24 @@ input::placeholder { color: var(--muted); }
 
 /* ------------------------------------------------------- suggestions */
 
+/* The list floats as its own rounded card just under the pill. */
 .suggestions {
   position: absolute;
-  top: calc(100% - 1px);
+  top: calc(100% + 8px);
   left: 0;
   right: 0;
-  padding: 0 6px 6px;
+  padding: 6px;
   background: var(--field);
-  border: 1px solid color-mix(in srgb, var(--muted) 34%, transparent);
-  border-top: 0;
-  border-radius: 0 0 18px 18px;
-  box-shadow: var(--shadow-focus);
-  clip-path: inset(0 -40px -40px -40px);
+  border: 1px solid color-mix(in srgb, var(--muted) 26%, transparent);
+  border-radius: 24px;
+  box-shadow: var(--edge-light), var(--shadow-focus);
+  transform-origin: top center;
+  animation: still-card-in 180ms var(--ease) both;
 }
 
 .suggestions[hidden] { display: none; }
 
-/* Open: the box and its list read as one surface, split by a hairline. */
-form.open .search-box,
-form.open .search-box:focus-within {
-  border-bottom-color: transparent;
-  border-radius: 18px 18px 0 0;
-  box-shadow: var(--edge-light), 0 -1px 2px rgba(0, 0, 0, .12);
-}
-
-html[data-view="results"] form.open .search-box { border-radius: 16px 16px 0 0; }
-html[data-view="results"] .suggestions { border-radius: 0 0 16px 16px; }
-
-.suggestions::before {
-  content: "";
-  display: block;
-  height: 1px;
-  margin: 0 12px 6px;
-  background: var(--border);
-}
+@keyframes still-card-in { from { opacity: 0; transform: translateY(-4px) scale(.985); } }
 
 .suggestion {
   width: 100%;
@@ -224,7 +209,7 @@ html[data-view="results"] .suggestions { border-radius: 0 0 16px 16px; }
   text-align: start;
   background: transparent;
   border: 0;
-  border-radius: 11px;
+  border-radius: 18px;
   font: inherit;
   cursor: pointer;
   animation: still-row-in 140ms var(--ease) both;

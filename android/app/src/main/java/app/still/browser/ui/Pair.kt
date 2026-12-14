@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.geometry.Size
@@ -83,6 +84,16 @@ fun StillMark(size: Int = 56) {
         scale(u, u, pivot = Offset.Zero) {
             STILL_MARK.forEach { drawPath(it, t.c.text) }
         }
+    }
+}
+
+/** The mark as Still Search shows it (still-mark.svg): light bars on its own dark rounded tile, in every theme. */
+@Composable
+fun StillMarkTile(size: Int = 48) {
+    Canvas(Modifier.size(size.dp)) {
+        val u = this.size.width / 1024f
+        drawRoundRect(Color(0xFF1D1D1E), Offset(8f * u, 8f * u), Size(1008f * u, 1008f * u), CornerRadius(236f * u))
+        scale(u, u, pivot = Offset.Zero) { STILL_MARK.forEach { drawPath(it, Color(0xFFF1F1EE)) } }
     }
 }
 

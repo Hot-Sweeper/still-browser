@@ -29,6 +29,15 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.layout.isImeVisible
@@ -189,6 +198,7 @@ fun AddressSheet(
                 if (keyboardUp) -1 else tab,
                 { tab = it; focusManager.clearFocus(); keyboard?.hide() },
                 Modifier.fillMaxWidth(),
+                glyphs = listOf(Glyph.Star, Glyph.History, Glyph.Settings),
             )
             Spacer(Modifier.height(10.dp))
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -306,7 +316,7 @@ private fun shortUrl(url: String): String = runCatching {
 }.getOrDefault(url)
 
 @Composable
-private fun Suggestions(app: StillApp, query: String, onOpen: (String) -> Unit, onSearch: (String) -> Unit, onFind: ((String) -> Unit)?) {
+internal fun Suggestions(app: StillApp, query: String, onOpen: (String) -> Unit, onSearch: (String) -> Unit, onFind: ((String) -> Unit)?) {
     val t = LocalStill.current
     val words = query.trim()
     val address = addressIn(words)
@@ -428,11 +438,7 @@ private fun SettingsList(app: StillApp, onPair: () -> Unit) {
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(bottom = 12.dp)) {
         SectionTitle(stringResource(R.string.theme))
-        val themes = listOf("system", "light", "dark", "oled")
-        Segmented(
-            listOf(stringResource(R.string.theme_system), stringResource(R.string.theme_light), stringResource(R.string.theme_dark), stringResource(R.string.theme_oled)),
-            themes.indexOf(store.theme).coerceAtLeast(0), { store.theme = themes[it]; store.changed() }, Modifier.fillMaxWidth(),
-        )
+        ThemeSwatches(store.theme) { store.theme = it; store.changed() }
         val group = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(t.c.text.copy(alpha = 0.05f))
         Spacer(Modifier.height(20.dp))
         SearchSettings(app, group)
@@ -614,6 +620,61 @@ private suspend fun checkSummaryModel(endpoint: String): String = kotlinx.corout
             connection.disconnect()
         }
     }.getOrElse { "Not answering" }
+}
+
+/**
+ * The theme as four round swatches, as on desktop: System is split
+ * diagonally into light and dark. The chosen one is whole and ringed, the
+ * others step back; its name sits under the row.
+ */
+@Composable
+private fun ThemeSwatches(chosen: String, onPick: (String) -> Unit) {
+    val t = LocalStill.current
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val themes = listOf(
+        Triple("system", R.string.theme_system, Color(0xFFF3F3F0) to Color(0xFF161716)),
+        Triple("light", R.string.theme_light, Color(0xFFF3F3F0) to Color(0xFFF3F3F0)),
+        Triple("dark", R.string.theme_dark, Color(0xFF2A2C2B) to Color(0xFF2A2C2B)),
+        Triple("oled", R.string.theme_oled, Color.Black to Color.Black),
+    )
+    val name = stringResource(themes.firstOrNull { it.first == chosen }?.second ?: R.string.theme_system)
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            themes.forEach { (id, label, colors) ->
+                val on = id == chosen
+                val ring by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, tween(StillTokens.segmentSlideMs, easing = StillTokens.easeOut), label = "ring")
+                val description = stringResource(label)
+                Box(
+                    Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .semantics { contentDescription = description; selected = on; role = Role.RadioButton }
+                        .clickable { if (!on) { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick); onPick(id) } },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Canvas(Modifier.size(52.dp)) {
+                        val r = 18.dp.toPx()
+                        val c = center
+                        // The swatch: one colour, or System's two halves.
+                        val swatch = androidx.compose.ui.graphics.Path().apply { addOval(androidx.compose.ui.geometry.Rect(c, r)) }
+                        clipPath(swatch) {
+                            drawRect(colors.first)
+                            drawPath(androidx.compose.ui.graphics.Path().apply {
+                                moveTo(size.width, 0f); lineTo(size.width, size.height); lineTo(0f, size.height); close()
+                            }, colors.second)
+                        }
+                        drawCircle(t.c.text.copy(alpha = 0.3f * (1f - ring)), r, c, style = Stroke(1.dp.toPx()))
+                        // The chosen one: a ring around it with a little air between.
+                        if (ring > 0.01f) drawCircle(t.c.text.copy(alpha = ring), r + 4.5.dp.toPx(), c, style = Stroke(1.5.dp.toPx()))
+                    }
+                    if (!on) Box(Modifier.matchParentSize().background(t.canvas.copy(alpha = 0.3f), CircleShape))
+                }
+            }
+        }
+        androidx.compose.animation.Crossfade(name, animationSpec = tween(StillTokens.segmentSlideMs), label = "theme name") { shown ->
+            BasicText(shown, style = Type.small.copy(color = t.c.muted), modifier = Modifier.padding(top = 4.dp))
+        }
+    }
 }
 
 @Composable

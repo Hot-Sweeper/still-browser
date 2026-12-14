@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 enum class Glyph {
     Back, Forward, Reload, Stop, Star, StarFilled, Share, Close, Phone, Desktop, Key, Check, Chevron, Search, Clear, Download,
     Mic, Camera, Location, Bell, Play, Network, Cookie, Storage, Link, Copy, Image, Eye, NewSlot, File, Up, Down, Palette, Calendar,
+    History, Settings,
 }
 
 // Outlines from a 24-unit path, stroked like the rest.
@@ -76,6 +77,9 @@ private val outlines = mapOf(
     Glyph.Up to "M6.5 14.5 12 9l5.5 5.5",
     Glyph.Down to "M6.5 9.5 12 15l5.5-5.5",
     Glyph.Palette to "M12 3.5a8.5 8.5 0 0 0 0 17c.9 0 1.4-.6 1.4-1.4 0-.4-.2-.7-.4-1-.2-.3-.4-.6-.4-1 0-.8.6-1.4 1.4-1.4h1.6a4.9 4.9 0 0 0 4.9-4.9c0-4-3.8-7.3-8.5-7.3Z M7.5 11.5h.01 M10 7.5h.01 M14.5 7.5h.01",
+    // Desktop's panel icons (still-window.js utilityMeta), so both read the same.
+    Glyph.History to "M4.5 5.8v4.4h4.4M5 10a7.5 7.5 0 1 1 .8 5.2M12 7.6V12l3.1 1.8",
+    Glyph.Settings to "M12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8Z M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.4-2.3.9a7.5 7.5 0 0 0-2.6-1.5L14.1 2.6h-4.2L9.5 5a7.5 7.5 0 0 0-2.6 1.5l-2.3-.9-2 3.4 2 1.5a7.6 7.6 0 0 0 0 3l-2 1.5 2 3.4 2.3-.9A7.5 7.5 0 0 0 9.5 19l.4 2.4h4.2l.4-2.4a7.5 7.5 0 0 0 2.6-1.5l2.3.9 2-3.4Z",
     Glyph.Calendar to "M5.5 5h13A1.5 1.5 0 0 1 20 6.5v12a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5v-12A1.5 1.5 0 0 1 5.5 5Z M4 10h16 M8.5 3v4 M15.5 3v4",
 )
 private val parsed = HashMap<Glyph, Path>()
@@ -185,7 +189,11 @@ fun PillButton(text: String, onClick: () -> Unit, filled: Boolean = false, heigh
  * each word, and settles on the nearest one.
  */
 @Composable
-fun Segmented(options: List<String>, chosen: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+fun Segmented(
+    options: List<String>, chosen: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier,
+    /** Pictures in place of the words; the words stay for TalkBack. */
+    glyphs: List<Glyph>? = null,
+) {
     val t = LocalStill.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -262,10 +270,12 @@ fun Segmented(options: List<String>, chosen: Int, onSelect: (Int) -> Unit, modif
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(17.dp))
                         .clickable(role = Role.RadioButton) { onSelect(i) }
-                        .semantics { selected = i == chosen; role = Role.RadioButton },
+                        .semantics { selected = i == chosen; role = Role.RadioButton; contentDescription = label },
                     contentAlignment = Alignment.Center,
                 ) {
-                    BasicText(label, style = Type.title.copy(color = if (hidden || i == near) t.c.text else t.c.muted, fontSize = Type.small.fontSize))
+                    val color = if (hidden || i == near) t.c.text else t.c.muted
+                    if (glyphs != null) GlyphIcon(glyphs[i], color, 20.dp)
+                    else BasicText(label, style = Type.title.copy(color = color, fontSize = Type.small.fontSize))
                 }
             }
         }
