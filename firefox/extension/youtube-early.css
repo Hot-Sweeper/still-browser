@@ -8,3 +8,9 @@ html[data-still-youtube-surface="custom"] :is(ytd-page-manager, ytd-masthead, #m
 html[data-still-youtube-surface="custom"] :is(ytd-popup-container, tp-yt-paper-dialog, dialog[open]),
 html[data-still-youtube-surface="custom"] :is(ytd-popup-container, tp-yt-paper-dialog, dialog[open]) * { visibility:visible !important; }
 html[data-still-youtube-surface="watch"] :is(ytd-masthead, #masthead-container, #cinematics, ytd-cinematic-container-renderer) { display:none !important; }
+/* With YouTube set to light, forcing its dark palette (youtube-early.js)
+   leaves filled mono buttons (Subscribe) one colour on both sides: a blank
+   pill. Give them the dark theme's own pairing. */
+html[dark] .ytSpecButtonShapeNextMono.ytSpecButtonShapeNextFilled { background:#f1f1f1 !important; color:#0f0f0f !important; }
+html[dark] .ytSpecButtonShapeNextMono.ytSpecButtonShapeNextFilled:hover { background:#d9d9d9 !important; }
+html[dark] .ytSpecButtonShapeNextMonoInverse.ytSpecButtonShapeNextFilled { background:#0f0f0f !important; color:#f1f1f1 !important; }

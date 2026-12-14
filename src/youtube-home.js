@@ -1622,8 +1622,11 @@
   function trackControls(event) {
     if (event.pointerType === 'touch') return;
     const { clientX: x, clientY: y } = event;
-    const right = innerWidth - x;
-    if (y < 88) {
+    // Beside a watch page's chat or playlist column, the top right controls
+    // sit at the column's edge (see --still-side-panel-inset).
+    const inset = parseFloat(document.documentElement.style.getPropertyValue('--still-side-panel-inset')) || 0;
+    const right = innerWidth - inset - x;
+    if (y < 88 && right >= 0) {
       if (x < Math.min(148, innerWidth / 2)) return setControlZone('top-left');
       if (right < (innerWidth > 700 ? 228 : 132)) return setControlZone('top-right');
     }
@@ -2517,6 +2520,7 @@
         #still-youtube-my-channel { position:fixed;z-index:2147483150;top:16px;right:20px;display:grid;place-items:center;box-sizing:border-box;width:40px;height:40px;padding:0;border:0;border-radius:50%;background:#000;color:#ededed;box-shadow:0 0 0 1px #fff4;cursor:pointer;transition:opacity 160ms cubic-bezier(0,0,.58,1),transform 140ms cubic-bezier(.2,.8,.2,1) }
         #still-youtube-my-channel img { position:absolute;inset:0;width:100%;height:100%;border-radius:50%;object-fit:cover }
         #still-youtube-my-channel:has(img) svg { visibility:hidden }
+        html.still-youtube-side-panel #still-youtube-my-channel { right:calc(var(--still-side-panel-inset,0px) + 20px) }
         #still-youtube-my-channel:hover { box-shadow:0 0 0 2px #ffffffa6 }
         #still-youtube-my-channel:focus-visible { outline:2px solid #ededed;outline-offset:4px }
         #still-youtube-my-channel:active { transform:scale(.94) }

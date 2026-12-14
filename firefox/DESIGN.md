@@ -317,6 +317,14 @@ raw parts (a huge chevron, columns of digits, bare buttons). Still notices,
 loads the sheet again and, if that fails, reloads the chat once a minute at
 most. `firefox/tools/check-youtube-chat.js` covers this on a real stream.
 
+YouTube always runs on its dark palette in Still, even when YouTube itself is
+set to light (signed out with a light system theme): the root keeps YouTube's
+`dark` attribute from the first paint, so titles, channel names and actions
+never turn dark on black. Filled mono buttons (Subscribe) keep the dark
+theme's light pill with dark text. While a chat or playlist column is open,
+the account button sits at the column's edge instead of over the chat's menu
+and close buttons.
+
 ## Side chat
 - A panel on the right of the page (`#still-chat`, last in Firefox's
   `#browser` row), default 400 px, 320 px to 60% of the window, resized from

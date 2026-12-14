@@ -1270,6 +1270,7 @@
   window.addEventListener('resize', positionCurrentTooltip);
   window.addEventListener('resize', positionPlayerLabPanel);
   window.addEventListener('resize', () => startEdgeMirror());
+  window.addEventListener('resize', () => { if (!sidePanelFrame) sidePanelFrame = requestAnimationFrame(updateSidePanel); });
   document.addEventListener('fullscreenchange', () => startEdgeMirror());
   document.addEventListener('visibilitychange', () => startEdgeMirror());
   let panelPositionFrame = 0;
@@ -1290,8 +1291,16 @@
     sidePanelFrame = 0;
     const secondary = isWatchPage() && document.querySelector('ytd-watch-flexy #secondary');
     const playlist = secondary?.querySelector('ytd-playlist-panel-renderer:not([hidden]) #items > *');
-    const chat = secondary?.querySelector('ytd-live-chat-frame:not([hidden])');
-    document.documentElement.classList.toggle('still-youtube-side-panel', Boolean(playlist || chat));
+    // Theater and full-bleed layouts move the chat out of #secondary.
+    const chat = isWatchPage() && document.querySelector('ytd-watch-flexy ytd-live-chat-frame:not([hidden])');
+    const root = document.documentElement;
+    root.classList.toggle('still-youtube-side-panel', Boolean(playlist || chat));
+    // The account button keeps to the page beside the column, never over
+    // the chat's own menu and close buttons (youtube-home.js).
+    const column = (chat || (playlist && secondary))?.getBoundingClientRect();
+    const inset = column && column.width ? Math.max(0, Math.round(innerWidth - column.left)) : 0;
+    if (inset) root.style.setProperty('--still-side-panel-inset', inset + 'px');
+    else root.style.removeProperty('--still-side-panel-inset');
   }
   // YouTube's fullscreen grid of more videos opens on scroll. Keep the wheel
   // away from the player in fullscreen so it never slides up.

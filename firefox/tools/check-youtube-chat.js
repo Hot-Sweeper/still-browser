@@ -78,10 +78,27 @@ async function main() {
     assert.equal(chat.feedUi, false, 'feed UI injected into the chat frame');
     await shot('chat');
 
+    // The watch page around the chat stays readable even when YouTube itself
+    // is set to light (a signed-out headless run is), and the account button
+    // keeps clear of the chat's menu and close buttons.
+    await m.send('WebDriver:SwitchToParentFrame');
+    const page = await until(() => m.run(`const title = document.querySelector('ytd-watch-metadata h1');
+      const subscribe = document.querySelector('ytd-watch-metadata #subscribe-button button');
+      const account = document.querySelector('#still-youtube-my-channel');
+      const chat = document.querySelector('ytd-live-chat-frame');
+      if (!title || !subscribe || !account || !chat) return null;
+      const s = getComputedStyle(subscribe);
+      return { title: getComputedStyle(title).color, subscribe: [s.color, s.backgroundColor],
+        accountRight: account.getBoundingClientRect().right, chatLeft: chat.getBoundingClientRect().left };`), 20000, 'watch page parts');
+    assert.equal(page.title, 'rgb(241, 241, 241)', 'video title is not light on black');
+    assert.notEqual(page.subscribe[0], page.subscribe[1], 'Subscribe is a blank pill');
+    assert.ok(page.accountRight <= page.chatLeft, 'account button covers the chat header');
+
     // Top chat <-> Live chat.
     await enterChat();
     const before = chat.mode;
-    await m.run('document.querySelector("#view-selector #label, #live-chat-view-selector-sub-menu #label").click()');
+    await until(() => m.run('return Boolean(document.querySelector("#view-selector #label"))'), 20000, 'chat mode button');
+    await m.run('document.querySelector("#view-selector #label").click()');
     await wait(600);
     await m.run(`const items = [...document.querySelectorAll('#view-selector tp-yt-paper-listbox > a')];
       items.find((item) => !item.classList.contains('iron-selected')).click();`);

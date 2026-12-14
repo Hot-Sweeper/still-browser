@@ -53,3 +53,16 @@
   window.addEventListener('still-youtube-mode-change', routeSurface);
   window.addEventListener('still-youtube-route-change', routeSurface);
 })();
+
+// Still's YouTube is always dark (OLED black, see youtube-filter.js). When
+// YouTube itself is set to light (signed out with a light system theme, or
+// "Appearance: Light"), its text, buttons and chips keep their light-theme
+// colours: dark text on Still's black. YouTube keys its dark palette on the
+// root's dark attribute, so keep that set from the first paint on.
+(() => {
+  const root = document.documentElement;
+  if (!root) return;
+  const keepDark = () => { if (!root.hasAttribute('dark')) root.setAttribute('dark', ''); };
+  keepDark();
+  new MutationObserver(keepDark).observe(root, { attributes: true, attributeFilter: ['dark'] });
+})();
