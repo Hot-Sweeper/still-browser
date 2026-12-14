@@ -39,6 +39,10 @@ class CookieBridge(runtime: GeckoRuntime) {
                     whenLoaded.clear()
                 }
                 extension?.setMessageDelegate(object : WebExtension.MessageDelegate {
+                    // Still Search's page asks the app for its theme, history and icons.
+                    override fun onMessage(nativeApp: String, message: Any, sender: WebExtension.MessageSender): org.mozilla.geckoview.GeckoResult<Any>? =
+                        (message as? JSONObject)?.let { app.still.browser.web.StillSearch.answer(app.still.browser.StillApp.instance, it) }
+
                     override fun onConnect(port: WebExtension.Port) {
                         this@CookieBridge.port = port
                         port.setDelegate(object : WebExtension.PortDelegate {

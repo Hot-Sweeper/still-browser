@@ -65,6 +65,26 @@ class SyncClient(private val store: Store, private val cookies: CookieBridge) {
             }
         }
 
+    /** What the computer's Settings say about search (engines added there, the summary model). */
+    suspend fun searchConfig(): JSONObject? {
+        val pairing = store.pairing ?: return null
+        return withContext(Dispatchers.IO) {
+            val connection = URL("https://${pairing.host}:${pairing.port}/v1/search/config").openConnection() as HttpURLConnection
+            try {
+                connection.connectTimeout = 5000
+                connection.readTimeout = 8000
+                connection.setRequestProperty("Authorization", "Bearer ${pairing.deviceId}.${pairing.secret}")
+                connection.setRequestProperty("Still-App", "${app.still.browser.BuildConfig.VERSION_NAME} (${app.still.browser.BuildConfig.VERSION_CODE})")
+                if (connection.responseCode !in 200..299) return@withContext null
+                JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+            } catch (error: Exception) {
+                null
+            } finally {
+                connection.disconnect()
+            }
+        }
+    }
+
     // Crash and freeze reports go to the computer, where they can be read and fixed.
     suspend fun sendReports() {
         val pairing = store.pairing ?: return

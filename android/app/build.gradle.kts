@@ -13,8 +13,8 @@ android {
         applicationId = "app.still.browser"
         minSdk = 31
         targetSdk = 35 // what Firefox for Android targets; GeckoView is tested against it
-        versionCode = 15
-        versionName = "0.4.0"
+        versionCode = 16
+        versionName = "0.5.0"
         // The computer this phone usually pairs with; the code screen fills it in.
         buildConfigField("String", "DEFAULT_HOST", "\"${project.findProperty("still.defaultHost") ?: ""}\"")
         // Phones are arm64; `-Pstill.abis=x86_64` builds one for the emulator.
@@ -72,4 +72,41 @@ dependencies {
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("androidx.work:work-runtime-ktx:2.12.0")
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+}
+
+// Still Search on the phone is the computer's own page (firefox/extension),
+// copied in at build time with the phone's small additions, so both stay one page.
+abstract class StillSearchPage : DefaultTask() {
+    @get:InputFiles abstract val page: ConfigurableFileCollection
+    @get:InputFiles abstract val phone: ConfigurableFileCollection
+    @get:OutputDirectory abstract val output: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val dir = output.get().asFile.resolve("still-ext/search")
+        dir.deleteRecursively()
+        dir.mkdirs()
+        (page.files + phone.files).forEach { file ->
+            var text = file.readText()
+            if (file.name == "newtab.html") {
+                text = text
+                    .replace("<link rel=\"stylesheet\" href=\"newtab.css\">", "<link rel=\"stylesheet\" href=\"newtab.css\">\n  <link rel=\"stylesheet\" href=\"phone.css\">")
+                    .replace("<script src=\"newtab.js\"></script>", "<script src=\"phone-engines.js\"></script>\n  <script src=\"phone.js\"></script>\n  <script src=\"newtab.js\"></script>")
+                check("phone.js" in text && "phone.css" in text) { "newtab.html changed; update the phone's search page copy" }
+            }
+            dir.resolve(file.name).writeText(text)
+        }
+    }
+}
+
+val stillSearchPage = tasks.register<StillSearchPage>("stillSearchPage") {
+    val desktop = rootProject.layout.projectDirectory.dir("../firefox/extension")
+    page.from(listOf("newtab.html", "newtab.js", "newtab.css", "still-mark.svg").map { desktop.file(it) })
+    phone.from(layout.projectDirectory.dir("src/phone-search").asFileTree)
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(stillSearchPage, StillSearchPage::output)
+    }
 }

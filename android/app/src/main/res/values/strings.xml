@@ -113,4 +113,19 @@
     <string name="clear">Clear</string>
     <string name="set">Set</string>
     <string name="no_app_for_link">No app on this phone opens this link</string>
+    <string name="search">Search</string>
+    <string name="search_with">Search with %1$s</string>
+    <string name="open_address">Open this address</string>
+    <string name="still_search_detail">Runs on this phone, also with the computer off</string>
+    <string name="added_on_computer">Added on the computer</string>
+    <string name="ai_summaries">AI summaries</string>
+    <string name="ai_summaries_off">Off</string>
+    <string name="ai_summaries_unknown">Set the model\'s address below, or sync once with the computer</string>
+    <string name="summary_checking">Checking the model…</string>
+    <string name="summary_endpoint">Summary model address</string>
+    <string name="browsing">Browsing</string>
+    <string name="reading_progress">Show how far you have read</string>
+    <string name="reading_progress_detail">Each slot fills as you scroll down its page</string>
+    <string name="site_notifications_setting">Sites can ask to send notifications</string>
+    <string name="site_notifications_detail">Sites you already allowed keep sending them</string>
 </resources>

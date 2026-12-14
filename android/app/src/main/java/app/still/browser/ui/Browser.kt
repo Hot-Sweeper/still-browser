@@ -155,11 +155,24 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
 
     fun pictureOf(index: Int): ImageBitmap? = picture?.takeIf { it.slot == index }?.image ?: slots.all[index].shot
 
-    /** Takes a picture of the live page: kept full size for the strip, and small in its slot for later. */
+    // When the picture was taken, so a page that has not moved is not taken again.
+    var capturedTick by remember { mutableIntStateOf(-1) }
+    var capturedAt by remember { mutableStateOf(0L) }
+    var stripJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+
+    /** A picture of the current page taken since it last moved, if there is one. */
+    fun freshPicture(): ImageBitmap? = picture?.takeIf {
+        it.slot == slots.current && capturedTick == scrollTick && !slots.currentSlot.loading &&
+            android.os.SystemClock.uptimeMillis() - capturedAt < 4000
+    }?.image
+
+    /** Takes a picture of the live page: kept full size for the strip, and on disk for later. */
     suspend fun capture(): ImageBitmap? {
+        freshPicture()?.let { return it }
         val view = geckoView ?: return null
         val slot = slots.currentSlot
         if (slot.empty || view.session !== slot.session) return null
+        val tick = scrollTick
         val bitmap = withTimeoutOrNull(160) {
             suspendCancellableCoroutine<android.graphics.Bitmap?> { done ->
                 runCatching { view.capturePixels().accept({ done.resume(it) }, { done.resume(null) }) }
@@ -170,19 +183,17 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         bitmap.prepareToDraw()
         val image = bitmap.asImageBitmap()
         picture = Picture(slot.index, image)
+        capturedTick = tick
+        capturedAt = android.os.SystemClock.uptimeMillis()
+        // The same full-size picture is the slot's, so when the strip lands
+        // on this page later it matches the live page to the pixel.
+        slot.shot = image
         scope.launch {
-            val (small, tint) = withContext(Dispatchers.Default) {
-                // Full size (in 16-bit colour, half the memory), so when the
-                // strip lands on this page later its picture matches the live page.
-                val small = runCatching { bitmap.copy(android.graphics.Bitmap.Config.RGB_565, false) }.getOrNull()
-                small?.prepareToDraw()
-                small to topTint(bitmap)
-            }
+            val tint = withContext(Dispatchers.Default) { topTint(bitmap) }
             if (slot.session != null) {
-                small?.let { slot.shot = it.asImageBitmap() }
                 slot.tint = tint
                 // Kept on disk too, so the strip has every page's picture after a restart.
-                small?.let { keepShot(app, slot.index, it, tint) }
+                keepShot(app, slot.index, bitmap, tint)
             }
         }
         return image
@@ -221,22 +232,36 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         scope.launch { stripX.snapTo(0f); stretch.snapTo(0f); veil.snapTo(1f) }
     }
 
+    /** One strip motion at a time: a new swipe or tap ends the last one where it was going. */
+    fun runStrip(block: suspend kotlinx.coroutines.CoroutineScope.() -> Unit) {
+        stripJob?.cancel()
+        stripJob = scope.launch(block = block)
+    }
+    fun settleStrip() {
+        if (stripJob?.isActive != true) return
+        stripJob?.cancel()
+        stripJob = null
+        endStrip()
+    }
+
     /** The strip glides on to [target] (from wherever it is), which becomes the slot you are on. */
     suspend fun land(target: Int, velocity: Float) {
         slots.select(target)
         stripX.animateTo(1f, stripSpring.spec(), initialVelocity = velocity)
         // The live page has had the whole glide to paint; the picture fades off it.
-        if (!slots.all[target].empty) delay(70)
-        veil.animateTo(0f, tween(150, easing = StillTokens.easeOut))
+        if (!slots.all[target].empty) delay(60)
+        veil.animateTo(0f, tween(110, easing = StillTokens.easeOut))
         endStrip()
     }
 
     /** A tap on another slot: its page arrives from that side, as on desktop. */
     fun slideTo(target: Int) {
         if (target == slots.current) return
-        scope.launch {
+        settleStrip()
+        runStrip {
             val from = slots.current
-            capture()
+            // A picture from the finger going down is already here; else a short wait.
+            freshPicture() ?: withTimeoutOrNull(90) { capture() }
             stripFrom = from
             stripTo = target
             stripX.snapTo(0f)
@@ -458,7 +483,8 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         // page a new slot opens), pull it up and the sheet comes with it, push
         // it down to tuck it away. Reading down a page tucks it into a small
         // pill with the site's name; tap the pill to bring it back.
-        val follow = if (stripOn) stripTo?.let { stripFrom + (it - stripFrom) * stripX.value } ?: stripFrom.toFloat() else null
+        // Read by the bar itself, so a slide redraws the bar and not the whole screen.
+        val follow: () -> Float? = { if (stripOn) stripTo?.let { stripFrom + (it - stripFrom) * stripX.value } ?: stripFrom.toFloat() else null }
         if (!fullScreen) Box(
             Modifier
                 .align(Alignment.BottomCenter)
@@ -475,8 +501,10 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                         val down = awaitFirstDown(requireUnconsumed = false)
                         tracker.resetTracking()
                         tracker.addPosition(down.uptimeMillis, down.position)
-                        // A picture of the page now, so a slide or the sheet can start from it.
-                        scope.launch { capture() }
+                        // A slide still landing finishes now, so this one starts clean.
+                        settleStrip()
+                        // A picture of the page now (unless it has not moved), so a slide or the sheet can start from it.
+                        if (freshPicture() == null) scope.launch { capture() }
                         var axis = 0
                         var total = Offset.Zero
                         val width = pageWidth.toFloat()
@@ -535,7 +563,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                             val newSlot = target != null && slots.all[target].empty
                             val reach = if (newSlot) 0.38f else 0.28f
                             val go = target != null && (stripX.value > reach || (v > 0.75f && stripX.value > 0.04f))
-                            scope.launch {
+                            runStrip {
                                 if (go && target != null) {
                                     haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                                     if (newSlot) showBar(true)

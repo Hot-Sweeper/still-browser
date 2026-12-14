@@ -493,3 +493,15 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   the page is the first suggestion while you type. Downloads show one line
   with a ring of progress, then Open. A video filling the screen hides the
   bar and the system bars and turns the phone sideways when the video is wide.
+- Still Search on the phone is the computer's own results page
+  (firefox/extension/newtab.*), copied into the app at build time with
+  `android/app/src/phone-search`. SearXNG cannot run on a phone, so
+  phone-engines.js asks DuckDuckGo and Bing (web), DuckDuckGo (images,
+  videos, news) and Wikipedia (topic panel) from the phone, without
+  cookies, and answers in SearXNG's JSON. The computer only supplies the
+  engines added in its Settings and the summary model's address
+  (`/v1/search/config`), which the phone keeps for when the computer is off.
+- Typing in the sheet: the first row is what Go does (search with the
+  chosen engine, or open the address), then at most five pages ranked as
+  desktop's suggestions are, with the typed words in bold, then "Find on
+  this page".

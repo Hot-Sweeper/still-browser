@@ -60,3 +60,15 @@ port.onMessage.addListener(async (message) => {
     port.postMessage({ id: message.id, ok: false, error: String(error) });
   }
 });
+
+// Still Search on the phone (search/phone-engines.js) asks DuckDuckGo for
+// images, videos and news; those lists answer only with DuckDuckGo's own
+// page as the referrer, which a page cannot set for another site. Only the
+// search page's own requests get it.
+browser.webRequest.onBeforeSendHeaders.addListener((details) => {
+  const from = String(details.documentUrl || details.originUrl || "");
+  if (!from.startsWith(location.origin)) return {};
+  const requestHeaders = details.requestHeaders.filter((header) => header.name.toLowerCase() !== "referer");
+  requestHeaders.push({ name: "Referer", value: "https://duckduckgo.com/" });
+  return { requestHeaders };
+}, { urls: ["https://duckduckgo.com/i.js*", "https://duckduckgo.com/v.js*", "https://duckduckgo.com/news.js*"] }, ["blocking", "requestHeaders"]);

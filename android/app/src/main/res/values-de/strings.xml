@@ -112,4 +112,19 @@
     <string name="clear">Leeren</string>
     <string name="set">Übernehmen</string>
     <string name="no_app_for_link">Keine App auf diesem Handy öffnet diesen Link</string>
+    <string name="search">Suche</string>
+    <string name="search_with">Mit %1$s suchen</string>
+    <string name="open_address">Diese Adresse öffnen</string>
+    <string name="still_search_detail">Läuft auf diesem Handy, auch wenn der Computer aus ist</string>
+    <string name="added_on_computer">Auf dem Computer hinzugefügt</string>
+    <string name="ai_summaries">KI-Zusammenfassungen</string>
+    <string name="ai_summaries_off">Aus</string>
+    <string name="ai_summaries_unknown">Adresse des Modells unten eintragen oder einmal mit dem Computer abgleichen</string>
+    <string name="summary_checking">Modell wird geprüft…</string>
+    <string name="summary_endpoint">Adresse des Zusammenfassungsmodells</string>
+    <string name="browsing">Surfen</string>
+    <string name="reading_progress">Zeigen, wie weit du gelesen hast</string>
+    <string name="reading_progress_detail">Jeder Platz füllt sich, während du seine Seite herunterscrollst</string>
+    <string name="site_notifications_setting">Seiten dürfen fragen, ob sie Mitteilungen senden</string>
+    <string name="site_notifications_detail">Seiten, die du schon erlaubt hast, senden weiter</string>
 </resources>

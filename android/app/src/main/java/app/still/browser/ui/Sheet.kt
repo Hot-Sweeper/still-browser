@@ -41,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -50,22 +51,29 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import app.still.browser.BuildConfig
 import app.still.browser.R
 import app.still.browser.StillApp
 import app.still.browser.data.Visit
 import app.still.browser.web.Slot
+import app.still.browser.web.StillSearch
 import kotlinx.coroutines.launch
 
 /** What the address field turns into a page: an address, or a search. */
-fun addressFor(text: String): String {
+/** An address typed in, or null when the words are a search. */
+fun addressIn(text: String): String? {
     val t = text.trim()
-    if (t.isEmpty()) return "about:blank"
+    if (t.isEmpty()) return null
     if (Regex("^[a-zA-Z][a-zA-Z0-9+.-]*://").containsMatchIn(t) || t.startsWith("about:")) return t
     if (!t.contains(' ') && (t.contains('.') || t.startsWith("localhost")) && !t.endsWith('.')) return "https://$t"
-    return "https://duckduckgo.com/?q=" + java.net.URLEncoder.encode(t, "UTF-8")
+    return null
 }
+
+/** Where the words in the field go: the address, or a search with the chosen engine. */
+fun addressFor(app: StillApp, text: String): String =
+    addressIn(text) ?: if (text.isBlank()) "about:blank" else StillSearch.urlFor(app, text.trim())
 
 /**
  * The sheet that rises from the bar: the address field with the slot's
@@ -92,11 +100,13 @@ fun AddressSheet(
     val context = LocalContext.current
     val store = app.store
     store.version // redraw on changes
-    var field by remember { mutableStateOf(TextFieldValue(if (slot.empty) "" else slot.url, TextRange(0, if (slot.empty) 0 else slot.url.length))) }
+    // A Still Search page shows what was searched, not its inner address.
+    val shownUrl = if (slot.empty) "" else StillSearch.queryOf(slot.url) ?: slot.url
+    var field by remember { mutableStateOf(TextFieldValue(shownUrl, TextRange(0, shownUrl.length))) }
     var tab by rememberSaveable { mutableIntStateOf(startTab) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(focusReady) { if (focusReady && startTab == 0 && slot.empty) focus.requestFocus() }
-    val typing = field.text.isNotBlank() && field.text != slot.url
+    val typing = field.text.isNotBlank() && field.text != shownUrl
 
     Column(Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
         // Grab handle
@@ -147,7 +157,7 @@ fun AddressSheet(
                     textStyle = Type.body.copy(color = t.c.text),
                     cursorBrush = SolidColor(t.c.text),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
-                    keyboardActions = KeyboardActions(onGo = { if (field.text.isNotBlank()) onGo(addressFor(field.text)) }),
+                    keyboardActions = KeyboardActions(onGo = { if (field.text.isNotBlank()) onGo(addressFor(app, field.text)) }),
                     modifier = Modifier.fillMaxWidth().focusRequester(focus),
                 )
             }
@@ -157,7 +167,7 @@ fun AddressSheet(
 
         // The lists run to the bottom of the sheet.
         if (typing) {
-            Box(Modifier.weight(1f).fillMaxWidth()) { Suggestions(app, field.text, onOpen, onFind.takeIf { !slot.empty }) }
+            Box(Modifier.weight(1f).fillMaxWidth()) { Suggestions(app, field.text, onOpen, { onGo(addressFor(app, it)) }, onFind.takeIf { !slot.empty }) }
         } else {
             Segmented(
                 listOf(stringResource(R.string.bookmarks), stringResource(R.string.history), stringResource(R.string.settings)),
@@ -212,17 +222,146 @@ private fun Empty(text: String) {
     }
 }
 
+private class Match(val url: String, val title: String, val score: Double, val device: String?, val deviceKind: String?)
+
+/**
+ * Pages for the words typed, ranked like desktop Still Search's suggestions:
+ * the site you are typing the name of first, then pages whose address or
+ * title starts with the words, each page title once, five at most.
+ */
+private fun matches(app: StillApp, query: String): List<Match> {
+    val lower = query.trim().lowercase()
+    if (lower.isEmpty()) return emptyList()
+    class Seen(var title: String, var visits: Int, var bonus: Int, var device: String?, var deviceKind: String?)
+    val pages = LinkedHashMap<String, Seen>()
+    for (visit in app.store.history.asReversed()) {
+        if (!visit.url.startsWith("http")) continue
+        if (lower !in visit.url.lowercase() && lower !in visit.title.lowercase()) continue
+        val seen = pages.getOrPut(visit.url) { Seen(visit.title, 0, 0, visit.device, visit.deviceKind) }
+        seen.visits++
+        if (seen.title.isBlank()) seen.title = visit.title
+        if (pages.size > 400) break
+    }
+    for (mark in app.store.bookmarks.values) {
+        val url = mark.url ?: continue
+        if (lower !in url.lowercase() && lower !in mark.title.lowercase()) continue
+        val seen = pages.getOrPut(url) { Seen(mark.title, 0, 0, null, null) }
+        seen.bonus += 120
+        if (seen.title.isBlank()) seen.title = mark.title
+    }
+    val scored = HashMap<String, Match>()
+    class Site(val root: String, val host: String, var visits: Int, var title: String)
+    val sites = LinkedHashMap<String, Site>()
+    for ((url, seen) in pages) {
+        val uri = runCatching { android.net.Uri.parse(url) }.getOrNull() ?: continue
+        val host = uri.host?.removePrefix("www.") ?: continue
+        val path = uri.encodedPath.orEmpty()
+        val title = seen.title.replace(Regex("^\\(\\d+\\+?\\)\\s*"), "").trim()
+        var score = minOf(160.0, Math.log(seen.visits + 1.0) / Math.log(2.0) * 24) + seen.bonus
+        score += when { host.startsWith(lower) -> 900; lower in host -> 500; else -> 0 }
+        score += when { title.lowercase().startsWith(lower) -> 400; lower in title.lowercase() -> 250; else -> 0 }
+        score -= minOf(260, path.length * 4 + uri.encodedQuery.orEmpty().length * 2)
+        if (host.substringBefore('.').startsWith(lower) || host.startsWith(lower)) {
+            val root = "${uri.scheme}://${uri.host}/"
+            val site = sites.getOrPut(root) { Site(root, host, 0, "") }
+            site.visits += seen.visits
+            if ((path.isEmpty() || path == "/") && title.isNotBlank()) site.title = title
+        }
+        val key = "$host|${title.lowercase().ifBlank { path }}"
+        if ((scored[key]?.score ?: Double.MIN_VALUE) < score) scored[key] = Match(url, title.ifBlank { host }, score, seen.device, seen.deviceKind)
+    }
+    for (site in sites.values) {
+        val name = site.title.ifBlank { site.host.substringBefore('.').replaceFirstChar { it.uppercase() } }
+        scored["${site.host}|site"] = Match(site.root, name, 1400 + minOf(300.0, Math.log(site.visits + 1.0) / Math.log(2.0) * 40), null, null)
+    }
+    val unique = LinkedHashMap<String, Match>()
+    for (match in scored.values.sortedByDescending { it.score }) {
+        val key = match.url.replace(Regex("^https?://(www\\.)?"), "").trimEnd('/')
+        if (key !in unique) unique[key] = match
+    }
+    return unique.values.take(5)
+}
+
+/** "youtube.com/@Cytrena": the part that tells pages on one site apart. */
+private fun shortUrl(url: String): String = runCatching {
+    val uri = android.net.Uri.parse(url)
+    "${uri.host.orEmpty().removePrefix("www.")}${android.net.Uri.decode(uri.encodedPath.orEmpty()).trimEnd('/')}"
+}.getOrDefault(url)
+
 @Composable
-private fun Suggestions(app: StillApp, query: String, onOpen: (String) -> Unit, onFind: ((String) -> Unit)?) {
-    val q = query.trim().lowercase()
-    val bookmarks = app.store.bookmarks.values.filter { it.url != null && (it.title.lowercase().contains(q) || it.url.lowercase().contains(q)) }.take(4)
-    val history = app.store.history.asReversed().asSequence()
-        .filter { (it.title.lowercase().contains(q) || it.url.lowercase().contains(q)) && bookmarks.none { b -> b.url == it.url } }
-        .distinctBy { it.url }.take(8).toList()
+private fun Suggestions(app: StillApp, query: String, onOpen: (String) -> Unit, onSearch: (String) -> Unit, onFind: ((String) -> Unit)?) {
+    val t = LocalStill.current
+    val words = query.trim()
+    val address = addressIn(words)
+    val found = remember(words, app.store.version) { if (address != null) emptyList() else matches(app, words) }
+    val engine = StillSearch.engine(app)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 8.dp)) {
-        if (onFind != null) item(key = "find") { FindRow(query.trim()) { onFind(query.trim()) } }
-        items(bookmarks, key = { "b" + it.guid }) { Row42(it.title.ifBlank { it.url!! }, it.url!!) { onOpen(it.url) } }
-        items(history, key = { "h" + it.url }) { Row42(it.title.ifBlank { it.url }, it.url, it.device, it.deviceKind) { onOpen(it.url) } }
+        // What Go does, first: open the address, or search with the chosen engine.
+        item(key = "go") {
+            SuggestionRow(
+                icon = {
+                    when {
+                        address != null -> SiteIcon(runCatching { android.net.Uri.parse(address).host.orEmpty() }.getOrDefault("").removePrefix("www."), address, t.c.muted, 26)
+                        engine.id == "still" -> StillMark(24)
+                        else -> SiteIcon(engine.site, "https://${engine.site}/", t.c.muted, 26)
+                    }
+                },
+                title = highlighted(words, words, t.c.text),
+                detail = if (address != null) stringResource(R.string.open_address) else stringResource(R.string.search_with, engine.name),
+                strong = true,
+            ) { if (address != null) onOpen(address) else onSearch(words) }
+        }
+        items(found, key = { "m" + it.url }) { match ->
+            SuggestionRow(
+                icon = { SiteIcon(runCatching { android.net.Uri.parse(match.url).host.orEmpty() }.getOrDefault("").removePrefix("www."), match.url, t.c.muted, 26) },
+                title = highlighted(match.title, words, t.c.text),
+                detail = shortUrl(match.url),
+                device = match.device, deviceKind = match.deviceKind,
+            ) { onOpen(match.url) }
+        }
+        if (onFind != null) item(key = "find") { FindRow(words) { onFind(words) } }
+    }
+}
+
+/** The title with the typed words in bold, the way desktop marks them. */
+private fun highlighted(title: String, words: String, color: androidx.compose.ui.graphics.Color) = androidx.compose.ui.text.buildAnnotatedString {
+    val at = if (words.isBlank()) -1 else title.lowercase().indexOf(words.lowercase())
+    if (at < 0) { append(title); return@buildAnnotatedString }
+    append(title.substring(0, at))
+    withStyle(androidx.compose.ui.text.SpanStyle(fontWeight = androidx.compose.ui.text.font.FontWeight(680), color = color)) { append(title.substring(at, at + words.length)) }
+    append(title.substring(at + words.length))
+}
+
+@Composable
+private fun SuggestionRow(
+    icon: @Composable () -> Unit, title: androidx.compose.ui.text.AnnotatedString, detail: String,
+    strong: Boolean = false, device: String? = null, deviceKind: String? = null, onClick: () -> Unit,
+) {
+    val t = LocalStill.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp)
+            .heightIn(min = 56.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .then(if (strong) Modifier.background(t.c.text.copy(alpha = 0.07f)) else Modifier)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) { icon() }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            BasicText(title, style = Type.body.copy(color = if (strong) t.c.text else t.c.text.copy(alpha = 0.86f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            BasicText(detail, style = Type.small.copy(color = t.c.muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (device != null) {
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.semanticsDescription(stringResource(R.string.opened_on, device))) {
+                GlyphIcon(if (deviceKind == "phone") Glyph.Phone else Glyph.Desktop, t.c.muted, 16.dp)
+            }
+        }
+        if (strong) GlyphIcon(Glyph.Chevron, t.c.muted, 16.dp)
     }
 }
 
@@ -277,9 +416,22 @@ private fun SettingsList(app: StillApp, onPair: () -> Unit) {
             listOf(stringResource(R.string.theme_system), stringResource(R.string.theme_light), stringResource(R.string.theme_dark), stringResource(R.string.theme_oled)),
             themes.indexOf(store.theme).coerceAtLeast(0), { store.theme = themes[it]; store.changed() }, Modifier.fillMaxWidth(),
         )
+        val group = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(t.c.text.copy(alpha = 0.05f))
+        Spacer(Modifier.height(20.dp))
+        SearchSettings(app, group)
+        Spacer(Modifier.height(20.dp))
+        SectionTitle(stringResource(R.string.browsing))
+        Column(group) {
+            SwitchRow(Glyph.Eye, stringResource(R.string.reading_progress), stringResource(R.string.reading_progress_detail), store.readingProgress) {
+                store.readingProgress = it; store.changed()
+            }
+            Hairline()
+            SwitchRow(Glyph.Bell, stringResource(R.string.site_notifications_setting), stringResource(R.string.site_notifications_detail), store.siteNotifications) {
+                store.siteNotifications = it; store.changed()
+            }
+        }
         Spacer(Modifier.height(20.dp))
         SectionTitle(stringResource(R.string.computer))
-        val group = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(t.c.text.copy(alpha = 0.05f))
         val pairing = store.pairing
         Column(group) {
             if (pairing == null) {
@@ -329,6 +481,132 @@ private fun SettingsList(app: StillApp, onPair: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/**
+ * Search, as in desktop Settings: the engine (Still Search runs on this
+ * phone), then AI summaries from the same model the computer uses.
+ */
+@Composable
+private fun SearchSettings(app: StillApp, group: Modifier) {
+    val t = LocalStill.current
+    val store = app.store
+    LaunchedEffect(Unit) { StillSearch.refresh(app) }
+    SectionTitle(stringResource(R.string.search))
+    val engines = StillSearch.engines(app)
+    val chosen = StillSearch.engine(app).id
+    Column(group) {
+        engines.forEachIndexed { index, engine ->
+            if (index > 0) Hairline()
+            val pick = { store.searchEngine = engine.id; store.changed() }
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = pick).padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                    if (engine.id == "still") StillMark(22) else SiteIcon(engine.site, "https://${engine.site}/", t.c.muted, 22)
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    BasicText(engine.name, style = Type.body.copy(color = t.c.text, fontWeight = androidx.compose.ui.text.font.FontWeight(560)))
+                    if (engine.id == "still") BasicText(stringResource(R.string.still_search_detail), style = Type.small.copy(color = t.c.muted))
+                    else if (engine.custom) BasicText(stringResource(R.string.added_on_computer), style = Type.small.copy(color = t.c.muted))
+                }
+                if (engine.id == chosen) GlyphIcon(Glyph.Check, t.c.text, 18.dp)
+            }
+        }
+    }
+    if (chosen != "still") return
+    Spacer(Modifier.height(12.dp))
+    val endpoint = StillSearch.aiEndpoint(app)
+    var model by remember { mutableStateOf<String?>(null) }
+    val checking = stringResource(R.string.summary_checking)
+    LaunchedEffect(endpoint) {
+        model = null
+        if (endpoint.isBlank()) return@LaunchedEffect
+        model = checking
+        model = checkSummaryModel(endpoint)
+    }
+    Column(group) {
+        SwitchRow(
+            Glyph.Search, stringResource(R.string.ai_summaries),
+            when {
+                !store.searchAi -> stringResource(R.string.ai_summaries_off)
+                endpoint.isBlank() -> stringResource(R.string.ai_summaries_unknown)
+                else -> model ?: checking
+            },
+            store.searchAi,
+        ) { store.searchAi = it; store.changed() }
+        if (store.searchAi) {
+            Hairline()
+            var draft by remember { mutableStateOf(store.searchEndpoint) }
+            val computer = runCatching { org.json.JSONObject(store.searchConfig).optString("aiEndpoint") }.getOrDefault("")
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { GlyphIcon(Glyph.Link, t.c.muted, 20.dp) }
+                Spacer(Modifier.width(14.dp))
+                Box(Modifier.weight(1f)) {
+                    if (draft.isEmpty()) BasicText(computer.ifBlank { "https://your-server/" }, style = Type.body.copy(color = t.c.muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    BasicTextField(
+                        draft, { draft = it }, singleLine = true,
+                        textStyle = Type.body.copy(color = t.c.text), cursorBrush = SolidColor(t.c.text),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done, autoCorrectEnabled = false),
+                        keyboardActions = KeyboardActions(onDone = {
+                            val value = draft.trim()
+                            if (value.isEmpty() || value.startsWith("http")) { store.searchEndpoint = value; store.changed() }
+                        }),
+                        modifier = Modifier.fillMaxWidth().semanticsDescription(stringResource(R.string.summary_endpoint)),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Asks the summary model for one token: its name and how long it took, as desktop Settings shows. */
+private suspend fun checkSummaryModel(endpoint: String): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    val started = System.nanoTime()
+    runCatching {
+        val connection = java.net.URL(java.net.URL(endpoint), "v1/chat/completions").openConnection() as java.net.HttpURLConnection
+        try {
+            connection.requestMethod = "POST"
+            connection.connectTimeout = 8000
+            connection.readTimeout = 15000
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.setRequestProperty("X-GridAPI-Project", "Still")
+            connection.setRequestProperty("X-GridAPI-Title", "Settings check")
+            connection.outputStream.use {
+                it.write("""{"messages":[{"role":"user","content":"Reply with OK."}],"max_tokens":1}""".toByteArray())
+            }
+            if (connection.responseCode !in 200..299) return@runCatching "Not answering (error ${connection.responseCode})"
+            val name = org.json.JSONObject(connection.inputStream.bufferedReader().use { it.readText() }).optString("model").ifBlank { "unknown model" }
+            "%s · %.1f s".format(name, (System.nanoTime() - started) / 1e9)
+        } finally {
+            connection.disconnect()
+        }
+    }.getOrElse { "Not answering" }
+}
+
+@Composable
+private fun SwitchRow(glyph: Glyph, title: String, detail: String?, on: Boolean, onChange: (Boolean) -> Unit) {
+    SettingsRow(glyph, title, detail, onClick = { onChange(!on) }) { StillSwitch(on) }
+}
+
+/** Desktop's switch: a pill track, green when on, the knob sliding on Still's curve. */
+@Composable
+private fun StillSwitch(on: Boolean) {
+    val t = LocalStill.current
+    val k by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, androidx.compose.animation.core.tween(StillTokens.segmentSlideMs, easing = StillTokens.easeInOut), label = "switch")
+    val track = androidx.compose.ui.graphics.lerp(t.c.text.copy(alpha = 0.16f), t.c.agent, k)
+    Box(Modifier.width(44.dp).height(26.dp).clip(RoundedCornerShape(13.dp)).background(track).padding(3.dp)) {
+        Box(
+            Modifier
+                .graphicsLayer { translationX = 18.dp.toPx() * k }
+                .size(20.dp)
+                .clip(androidx.compose.foundation.shape.CircleShape)
+                .background(if (t.dark) androidx.compose.ui.graphics.Color(0xFFF1F2F0) else androidx.compose.ui.graphics.Color.White)
+        )
     }
 }
 

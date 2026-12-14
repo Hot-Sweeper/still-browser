@@ -85,7 +85,7 @@ fun SlotBar(
     onLongPress: (Int) -> Unit,
     modifier: Modifier = Modifier,
     /** Where the page strip holds the light while pages slide (a slot position), or null at rest. */
-    follow: Float? = null,
+    follow: () -> Float? = { null },
     enabled: Boolean = true,
 ) {
     val haptics = LocalHapticFeedback.current
@@ -94,13 +94,14 @@ fun SlotBar(
     var lastShown by remember { mutableFloatStateOf(current.toFloat()) }
     // The strip carries the light while pages slide; on its own (a jump the
     // strip does not draw) the light glides there by itself.
-    val following = follow != null
+    val followed = follow()
+    val following = followed != null
     LaunchedEffect(current, following) {
         if (following) return@LaunchedEffect
         soul.snapTo(lastShown)
         soul.animateTo(current.toFloat(), tween(StillTokens.slideMs + 80, easing = StillTokens.ease))
     }
-    val shown = follow ?: soul.value
+    val shown = followed ?: soul.value
     SideEffect { lastShown = shown }
     Row(
         modifier
@@ -207,7 +208,7 @@ private fun SlotPill(slot: Slot, light: Float, isCurrent: Boolean, modifier: Mod
         val read by androidx.compose.animation.core.animateFloatAsState(
             if (slot.loading) 0f else slot.reading, tween(StillTokens.slideMs, easing = StillTokens.easeOut), label = "read",
         )
-        if (!slot.loading && read > 0.005f && light > 0.01f) {
+        if (!slot.loading && read > 0.005f && light > 0.01f && app.still.browser.StillApp.instance.store.readingProgress) {
             Box(
                 Modifier
                     .fillMaxHeight()
@@ -277,6 +278,11 @@ fun CompactPill(slot: Slot, shown: Float, modifier: Modifier, onTap: () -> Unit)
 /** The site's icon, or its round letter until there is one. */
 @Composable
 fun SiteIcon(host: String, page: String, color: Color, size: Int = 20) {
+    // Still Search's own page wears Still's mark.
+    if (page.startsWith("moz-extension://")) {
+        Box(Modifier.size(size.dp), contentAlignment = Alignment.Center) { StillMark((size * 0.86f).toInt()) }
+        return
+    }
     val image = app.still.browser.StillApp.instance.favicons.get(host, page)
     if (image == null) {
         Monogram(host, color, size)

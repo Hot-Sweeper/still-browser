@@ -1,0 +1,65 @@
+/* Still Search on the phone: the computer's page (newtab.css) in the app's
+   theme, with room for the slot bar at the bottom of the screen. */
+
+html[data-theme="light"] {
+  color-scheme: light;
+  --background: #f7f7f5;
+  --text: #202220;
+  --muted: #858a86;
+  --link: #24539c;
+  --field: rgba(255, 255, 253, .96);
+  --hover: rgba(25, 28, 26, .055);
+  --border: rgba(26, 29, 27, .10);
+  --skeleton: rgba(25, 28, 26, .07);
+  --skeleton-shine: rgba(25, 28, 26, .13);
+  --shadow: 0 1px 2px rgba(29, 33, 30, .06), 0 8px 20px -10px rgba(29, 33, 30, .22);
+  --shadow-focus: 0 1px 2px rgba(29, 33, 30, .06), 0 12px 26px -12px rgba(29, 33, 30, .3);
+  --edge-light: inset 0 1px 0 rgba(255, 255, 255, .7);
+}
+
+html[data-theme="dark"], html[data-theme="oled"] {
+  color-scheme: dark;
+  --background: #111312;
+  --text: #eceeec;
+  --muted: #8c918d;
+  --link: #a9c2ee;
+  --field: rgba(27, 30, 28, .97);
+  --hover: rgba(255, 255, 255, .075);
+  --border: rgba(255, 255, 255, .09);
+  --skeleton: rgba(255, 255, 255, .055);
+  --skeleton-shine: rgba(255, 255, 255, .11);
+  --shadow: 0 1px 2px rgba(0, 0, 0, .5), 0 10px 22px -12px rgba(0, 0, 0, .8);
+  --shadow-focus: 0 1px 2px rgba(0, 0, 0, .5), 0 12px 26px -12px rgba(0, 0, 0, .85);
+  --edge-light: inset 0 1px 0 rgba(255, 255, 255, .05);
+}
+
+/* OLED: true black, the field a step above it. */
+html[data-theme="oled"] {
+  --background: #000;
+  --field: rgba(20, 21, 20, .98);
+  --skeleton: rgba(255, 255, 255, .07);
+}
+
+html[data-phone] {
+  -webkit-tap-highlight-color: transparent;
+  --column: calc(100vw - 32px);
+}
+
+html[data-phone][data-view="results"] main {
+  width: calc(100vw - 32px);
+  padding-top: 14px;
+  /* The slot bar floats over the last part of the page. */
+  padding-bottom: 132px;
+}
+
+html[data-phone][data-view="results"] .bar { top: 10px; }
+html[data-phone] .home-mark:hover { transform: none; }
+html[data-phone] .result h3 { font-size: 17px; line-height: 1.3; }
+html[data-phone] .result p { font-size: 14px; }
+
+/* Videos: the picture across the column, the words under it. */
+html[data-phone] .result.video { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+html[data-phone] .video-thumb { width: 100%; border-radius: 14px; }
+html[data-phone] .result.video h3 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+html[data-phone] .result.news.has-thumb { grid-template-columns: minmax(0, 1fr) 92px; gap: 12px; }
+html[data-phone] .result .thumb { width: 92px; height: 68px; }

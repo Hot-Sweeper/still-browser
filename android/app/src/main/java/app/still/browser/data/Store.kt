@@ -91,6 +91,17 @@ class Store(context: Context) {
     var lastSync by mutableStateOf(0L)
     var welcomed = false
 
+    // Search, as in desktop Settings: the engine ("still" is Still Search on
+    // the phone), AI summaries and their model's address (blank: the one the
+    // computer uses), and what the computer last told about both.
+    var searchEngine by mutableStateOf("still")
+    var searchAi by mutableStateOf(true)
+    var searchEndpoint by mutableStateOf("")
+    var searchConfig by mutableStateOf("{}")
+    // Browsing
+    var readingProgress by mutableStateOf(true)
+    var siteNotifications by mutableStateOf(true)
+
     /** Bumped by changes worth syncing soon (bookmarks, passwords). */
     var syncDirty by mutableIntStateOf(0)
         private set
@@ -243,6 +254,12 @@ class Store(context: Context) {
         put("currentSlot", currentSlot)
         put("welcomed", welcomed)
         put("lastSync", lastSync)
+        put("searchEngine", searchEngine)
+        put("searchAi", searchAi)
+        put("searchEndpoint", searchEndpoint)
+        put("searchConfig", searchConfig)
+        put("readingProgress", readingProgress)
+        put("siteNotifications", siteNotifications)
         put("slots", JSONArray().apply {
             slots.forEach { s ->
                 put(if (s == null) JSONObject.NULL else JSONObject().put("url", s.url).put("title", s.title).put("sessionState", s.sessionState ?: JSONObject.NULL))
@@ -273,6 +290,12 @@ class Store(context: Context) {
             currentSlot = o.optInt("currentSlot", 0)
             welcomed = o.optBoolean("welcomed", false)
             lastSync = o.optLong("lastSync", 0)
+            searchEngine = o.optString("searchEngine", "still")
+            searchAi = o.optBoolean("searchAi", true)
+            searchEndpoint = o.optString("searchEndpoint", "")
+            searchConfig = o.optString("searchConfig", "{}")
+            readingProgress = o.optBoolean("readingProgress", true)
+            siteNotifications = o.optBoolean("siteNotifications", true)
             o.optJSONArray("slots")?.let { a ->
                 for (i in 0 until minOf(5, a.length())) {
                     val s = a.optJSONObject(i) ?: continue

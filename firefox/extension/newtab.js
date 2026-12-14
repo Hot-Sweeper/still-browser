@@ -147,7 +147,9 @@ function tidyTitle(title) {
 
 async function historyMatches(query) {
   const lower = query.toLowerCase();
-  const items = await browser.runtime.sendMessage({ type: 'history-search', text: query }).catch(() => []);
+  // On the phone (android/.../still-ext/search/phone.js) history comes from the app.
+  const ask = globalThis.stillPhone?.history || ((text) => browser.runtime.sendMessage({ type: 'history-search', text }));
+  const items = await ask(query).catch(() => []);
   const scored = new Map();
   const sites = new Map();
   for (const item of items || []) {

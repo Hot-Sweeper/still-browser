@@ -21,6 +21,7 @@
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
+  StillShared: "resource://still/StillShared.sys.mjs",
   Sqlite: "resource://gre/modules/Sqlite.sys.mjs",
   Subprocess: "resource://gre/modules/Subprocess.sys.mjs"
 });
@@ -684,6 +685,7 @@ class Hub {
     }
     if (request.method === "POST" && url.pathname === "/v1/report") return { status: 200, body: await this.#report(device, json()) };
     if (request.method === "POST" && url.pathname === "/v1/icons") return { status: 200, body: await this.#icons(json()) };
+    if (request.method === "GET" && url.pathname === "/v1/search/config") return { status: 200, body: await this.#searchConfig() };
     if (request.method === "POST" && url.pathname === "/v1/unpair") {
       await this.revoke(device.id);
       return { status: 200, body: { ok: true } };
@@ -739,6 +741,20 @@ class Hub {
       icons[url] = { type: favicon.mimeType, data: b64url(new Uint8Array(favicon.rawData)) };
     }
     return { icons };
+  }
+
+  // The phone searches by itself; from here it takes only the engines added
+  // in Settings and the address of the model that writes summaries
+  // (GridAPI, or the one set here), and keeps them for when this computer is off.
+  async #searchConfig() {
+    const shared = lazy.StillShared;
+    const choice = Services.prefs.getStringPref("still.search.ai", "").trim();
+    let aiEndpoint = "";
+    if (choice !== "off") aiEndpoint = /^https?:\/\//.test(choice) ? choice : await shared.gridApiServer().catch(() => "");
+    const engines = (shared.searchEngines || [])
+      .filter((engine) => engine.id !== "searxng")
+      .map(({ id, name, url, custom }) => ({ id, name, url: url || "", custom: Boolean(custom) }));
+    return { engine: shared.searchEngine?.().id || "still", aiEndpoint: aiEndpoint ? aiEndpoint.replace(/\/*$/, "/") : "", engines };
   }
 
   #serial(task) {

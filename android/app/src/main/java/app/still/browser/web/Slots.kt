@@ -248,8 +248,12 @@ class Slots(private val app: StillApp) {
             session.webExtensionController.setMessageDelegate(extension, object : org.mozilla.geckoview.WebExtension.MessageDelegate {
                 override fun onMessage(nativeApp: String, message: Any, sender: org.mozilla.geckoview.WebExtension.MessageSender): GeckoResult<Any>? {
                     val json = message as? org.json.JSONObject ?: return null
-                    if (json.optString("type") == "read") slot.reading = json.optDouble("p", 0.0).toFloat().coerceIn(0f, 1f)
-                    return null
+                    if (json.optString("type") == "read") {
+                        slot.reading = json.optDouble("p", 0.0).toFloat().coerceIn(0f, 1f)
+                        return null
+                    }
+                    // Still Search's page in this slot.
+                    return StillSearch.answer(app, json)
                 }
             }, "still")
         }

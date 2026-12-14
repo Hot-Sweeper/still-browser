@@ -57,6 +57,24 @@ class Favicons(context: Context, private val sync: SyncClient) {
         return null
     }
 
+    /**
+     * The icon for [host] as a data: address, for Still Search's result rows,
+     * when it is already here; otherwise it is fetched for next time.
+     */
+    fun dataUri(host: String, page: String): String? {
+        if (host.isBlank()) return null
+        val bytes = File(dir, key(host)).takeIf { it.length() > 0 }?.readBytes()
+        if (bytes == null) { get(host, page); return null }
+        val type = when {
+            bytes.size > 3 && bytes[0] == 0x89.toByte() && bytes[1] == 'P'.code.toByte() -> "image/png"
+            bytes.size > 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() -> "image/jpeg"
+            bytes.size > 3 && bytes[0] == 'G'.code.toByte() && bytes[1] == 'I'.code.toByte() -> "image/gif"
+            bytes.size > 11 && String(bytes, 8, 4) == "WEBP" -> "image/webp"
+            else -> "image/x-icon"
+        }
+        return "data:$type;base64," + android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+    }
+
     private suspend fun flush() {
         delay(50) // gather one screen of rows into one request
         val batch: Map<String, String>

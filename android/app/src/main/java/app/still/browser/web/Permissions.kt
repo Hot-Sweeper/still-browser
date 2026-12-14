@@ -37,6 +37,8 @@ class SitePermissions(private val app: StillApp, private val prompts: Prompts) :
             PermissionDelegate.PERMISSION_AUTOPLAY_AUDIBLE -> return GeckoResult.fromValue(ContentPermission.VALUE_DENY)
             else -> return GeckoResult.fromValue(ContentPermission.VALUE_DENY)
         }
+        // Settings > Browsing can stop sites asking to notify at all.
+        if (asked == Asked.Notifications && !app.store.siteNotifications) return GeckoResult.fromValue(ContentPermission.VALUE_DENY)
         val result = GeckoResult<Int>()
         val site = hostOf(perm.uri)
         val other = if (asked == Asked.StorageAccess) hostOf(perm.thirdPartyOrigin) else null
