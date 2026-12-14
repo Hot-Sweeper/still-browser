@@ -619,13 +619,14 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   by itself: 2.4 s after arriving on a page, 1.2 s after a thumb leaves
   the edge, 1.6 s after the bar was last touched (a touch on the bar keeps
   it, and catches it on its way out). An open place keeps its bar.
-- The bottom edge (56 dp above the system's gesture area) belongs to the
-  bar even while it is gone. A thumb there brings the bar up like a dock:
-  the slots rise one after another outward from the thumb, each on its
-  own part of the entrance (the far ones start up to 42% later), and the
-  shade fades in under them. A plain tap still reaches the page too, so a
-  site's bottom tabs keep working. Sliding along the edge makes the touch
-  the bar's (the page is let go): the slots nearest the thumb lift up to
+- The bottom edge (56 dp above the system's gesture area) can call the
+  bar even while it is gone, but a plain tap there is only the page's, so
+  a site's own bottom bar or floating island keeps working. A swipe up
+  from the edge brings the bar while the page scrolls on. Sliding along
+  the edge brings it like a dock: the slots rise one after another
+  outward from the thumb, each on its own part of the entrance (the far
+  ones start up to 42% later), the shade fades in under them, and the
+  touch becomes the bar's (the page is let go): the slots nearest the thumb lift up to
   7 dp and grow up to 5% on a quick spring, a tick as the thumb crosses
   each one, and lifting the thumb on a slot goes there (an open place
   lifts its search on the way). Going away, the far slots leave first.
@@ -641,7 +642,7 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   with a notch; the row takes the new order in that same frame, and each
   slot keeps its page, picture and saved state. Open places move the same
   way. TalkBack offers Move left and Move right. Swiping between pages
-  still skips open places. Holding no longer opens the sheet; a tap does.
+  goes to the slot beside, open place or not (nothing is skipped). Holding no longer opens the sheet; a tap does.
 - The + of an open place you are not on starts its slide and, 120 ms in,
   the search starts to lift: one motion, not a slide and then a lift. The
   strip's picture of the open place lifts in step with the real one, so
@@ -649,7 +650,10 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
 - The keyboard goes with the search box every way it settles (a slow drag
   held down, a throw, the list pulled past its top, a tap on the empty
   space, Back): focus leaves the field before the field is switched off,
-  and the window is asked to hide the keyboard directly as well.
+  and the window is asked to hide the keyboard directly as well. Drawn all
+  the way down to rest, it counts as settled at once, even when the
+  release never arrives (the list under the finger used to vanish as the
+  box reached rest, which cut the drag off and left the keyboard up).
 - An open place shows Still Search's own brand (the mark on its dark tile
   and the name) over the pill. Tapping the pill, or the + of an open place,
   lifts that same pill to the top on DROP_SPRING while the brand rides up

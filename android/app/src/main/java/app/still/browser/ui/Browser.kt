@@ -236,20 +236,8 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         sheetByHand = false
     }
 
-    /** The next slot with a page in direction [dir] (+1 right, -1 left), if any. */
-    fun neighbour(dir: Int): Int? {
-        var i = slots.current + dir
-        while (i in 0..4) { if (!slots.all[i].empty) return i; i += dir }
-        return null
-    }
-
-    /** Past the last page: the nearest open place that way, for a new slot (as on desktop). */
-    fun newPlace(dir: Int): Int? {
-        if (slots.currentSlot.empty) return null
-        var i = slots.current + dir
-        while (i in 0..4) { if (slots.all[i].empty) return i; i += dir }
-        return null
-    }
+    /** The slot beside this one in direction [dir] (+1 right, -1 left), open place or page. */
+    fun neighbour(dir: Int): Int? = (slots.current + dir).takeIf { it in 0..4 }
 
     fun endStrip() {
         stripOn = false
@@ -496,11 +484,10 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                             val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
                             val zone = 56.dp.toPx() + navBottom
                             if (down.position.y < size.height - zone || sheet != null || fullScreen || stripOn || slots.currentSlot.empty) return@awaitEachGesture
-                            hideJob?.cancel()
-                            reach.origin = down.position.x
-                            if (compact.targetValue != 0f) { feel.tick(0.35f); showBar(true) }
-                            // Moving along the edge makes it the bar's: the page lets go of the touch.
+                            // A plain tap is the page's (a site's own bottom bar keeps
+                            // working); only a slide along the edge or a swipe up is the bar's.
                             var taken = false
+                            var summoned = false
                             var total = Offset.Zero
                             var under: Int? = null
                             try {
@@ -509,7 +496,20 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                     if (!change.pressed) { if (taken) change.consume(); break }
                                     total += change.position - change.previousPosition
-                                    if (!taken && total.getDistance() > viewConfiguration.touchSlop) taken = true
+                                    if (!summoned && total.getDistance() > viewConfiguration.touchSlop) {
+                                        if (abs(total.x) > abs(total.y)) {
+                                            // Along the edge: the bar rises from the thumb and follows it; the page lets go.
+                                            taken = true
+                                        } else if (total.y >= 0f) {
+                                            // Down: the page's.
+                                            return@awaitEachGesture
+                                        }
+                                        summoned = true
+                                        hideJob?.cancel()
+                                        reach.origin = down.position.x
+                                        if (compact.targetValue != 0f) { feel.tick(0.35f); showBar(true) }
+                                        // Up: the bar comes, and the page scrolls on as well (nothing is taken from it).
+                                    }
                                     if (taken) {
                                         change.consume()
                                         reach.x = change.position.x
@@ -520,6 +520,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                             } finally {
                                 reach.x = null
                             }
+                            if (!summoned) return@awaitEachGesture
                             val pick = under
                             if (taken && pick != null) {
                                 when {
@@ -658,7 +659,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                             change.consume()
                             if (axis == 1) {
                                 val dir = if (total.x < 0) 1 else -1
-                                val target = neighbour(dir) ?: newPlace(dir)
+                                val target = neighbour(dir)
                                 if (target != stripTo) stripTo = target
                                 scope.launch {
                                     if (target != null) {
@@ -1082,6 +1083,7 @@ private fun StartPage(
 
     // Lifted and pulled down by [down] px: the box comes with the finger.
     fun settleBy(down: Float) {
+        if (!searchingNow) return
         val p = (1f - down.coerceAtLeast(0f) / travel[0]).coerceIn(0f, 1f)
         scope.launch { lift.snapTo(p) }
         val n = ((1f - p) * 10f).toInt()
@@ -1089,6 +1091,10 @@ private fun StartPage(
         drag.notch = n
         val past = p < lineDown
         if (past != drag.past) { drag.past = past; if (past) feel.click(0.6f) else feel.tick(0.3f) }
+        // Brought all the way down by hand: it has settled, whether or not the
+        // finger's release ever reaches us (a list under the finger can let go
+        // of the drag without a fling).
+        if (p <= 0.02f && searchingNow) settle()
     }
 
     fun endSettle(velocity: Float) {
@@ -1100,6 +1106,7 @@ private fun StartPage(
         object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
             var pulled = 0f
             override fun onPreScroll(available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
+                if (!searchingNow) { pulled = 0f; return Offset.Zero }
                 // Pushed back up while pulled: the box goes back first, then the list scrolls.
                 if (pulled <= 0f || available.y >= 0f || source != androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput) return Offset.Zero
                 val take = maxOf(available.y, -pulled)
@@ -1108,7 +1115,8 @@ private fun StartPage(
                 return Offset(0f, take)
             }
             override fun onPostScroll(consumed: Offset, available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
-                if (!searchingNow || available.y <= 0f || source != androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput) return Offset.Zero
+                if (!searchingNow) { pulled = 0f; return Offset.Zero }
+                if (available.y <= 0f || source != androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput) return Offset.Zero
                 if (pulled == 0f) begin()
                 pulled += available.y
                 settleBy(pulled)
@@ -1259,7 +1267,7 @@ private fun StartPage(
         ) { PillButton(stringResource(R.string.pair_computer), onPair, height = 40.dp) }
 
         // Under the risen box: your sites, then suggestions as you type.
-        if (k > 0.01f) Box(
+        if (k > 0.01f || searching) Box(
             Modifier
                 .fillMaxSize()
                 .padding(top = top + height + 14.dp, start = 14.dp, end = 14.dp)
