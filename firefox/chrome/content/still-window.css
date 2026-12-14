@@ -838,6 +838,8 @@
   border-color: var(--still-slot-edge);
   box-shadow: var(--still-slot-shadow);
   transform: translateX(var(--entry-x, 0px)) translateY(-64px) scale(.96);
+  /* Like a dock: the places nearest the cursor lean toward it (still-window.js sets --near). */
+  translate: 0 calc(var(--near, 0) * 5px);
   -moz-window-dragging: no-drag;
   transition:
     transform 250ms var(--still-ease),
@@ -845,7 +847,8 @@
     color 140ms ease,
     background 140ms ease,
     border-color 140ms ease,
-    box-shadow 140ms ease;
+    box-shadow 140ms ease,
+    translate 180ms var(--still-ease-out);
 }
 
 #still-chrome:is(.open, :focus-within) :is(.slot, .top-control) {
@@ -857,8 +860,9 @@
   pointer-events: auto;
 }
 
-#still-chrome.open :is(.slot, .top-control) {
-  transition-delay: var(--enter-delay, 0ms);
+/* The entrance waves out from the cursor; the lean toward it never waits. */
+#still-chrome.open .slot {
+  transition-delay: var(--enter-delay, 0ms), var(--enter-delay, 0ms), 0ms, 0ms, 0ms, 0ms, 0ms;
 }
 
 #still-chrome:not(.open) .slot:nth-child(1) { transition-delay: 48ms; }
@@ -1106,11 +1110,12 @@
     background-color 130ms var(--still-ease-out),
     border-color 130ms var(--still-ease-out),
     color 130ms var(--still-ease-out),
-    box-shadow 130ms var(--still-ease-out);
+    box-shadow 130ms var(--still-ease-out),
+    translate 180ms var(--still-ease-out);
 }
-/* The entrance stagger delays only the slide in, never hover or press. */
+/* The entrance stagger delays only the slide in, never hover, press or the lean. */
 #still-chrome.open .top-control {
-  transition-delay: var(--enter-delay, 0ms), var(--enter-delay, 0ms), 0ms, 0ms, 0ms, 0ms, 0ms;
+  transition-delay: var(--enter-delay, 0ms), var(--enter-delay, 0ms), 0ms, 0ms, 0ms, 0ms, 0ms, 0ms;
 }
 #still-chrome .top-control { --still-control-lift: 13%; }
 :root[still-theme="dark"] #still-chrome .top-control,
@@ -1125,7 +1130,7 @@
 #still-chrome .top-control:active {
   scale: .93;
   --still-glass-tint: color-mix(in srgb, var(--still-text) calc(var(--still-control-lift) + 7%), var(--still-pill-hover));
-  transition-duration: 430ms, 210ms, 70ms, 70ms, 70ms, 70ms, 70ms;
+  transition-duration: 430ms, 210ms, 70ms, 70ms, 70ms, 70ms, 70ms, 180ms;
 }
 #still-chrome .top-control.danger:is(:hover, :focus-visible) {
   --still-glass-tint: #c84646;
@@ -4131,3 +4136,7 @@
 #still-layer .history-device { grid-column: 2; grid-row: 1 / span 2; display: grid; place-items: center; color: var(--still-muted); }
 #still-layer .history-device svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
 @media (max-width: 560px) { #still-layer .pair-card { grid-template-columns: 1fr; justify-items: center; padding: 8px 8px 16px; } #still-layer .pair-copy { text-align: center; } .pair-foot { justify-content: center; } }
+
+@media (prefers-reduced-motion: reduce) {
+  #still-chrome :is(.slot, .top-control) { translate: none; }
+}

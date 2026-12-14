@@ -504,6 +504,9 @@
 
   // ------------------------------------------------------------ chrome bar
 
+  // The bar's places and their centres as it last opened (for the lean toward the cursor).
+  let nearItems = [];
+  let leaning = false;
   function showChrome(cursorRatio = 0.5) {
     if (state.starting) return;
     clearTimeout(state.hideTimer);
@@ -515,11 +518,14 @@
       const bounds = element.getBoundingClientRect();
       return { element, center: bounds.left + bounds.width / 2 };
     });
+    // Like a dock: the places nearest the cursor come down first and the
+    // rest follow outward one after another, leaning in from the side.
     for (const { element, center } of items) {
       const distance = Math.abs(center - cursorX);
-      element.style.setProperty("--enter-delay", `${Math.min(45, Math.round(distance / 16))}ms`);
-      element.style.setProperty("--entry-x", `${Math.max(-14, Math.min(14, (cursorX - center) / 28))}px`);
+      element.style.setProperty("--enter-delay", `${Math.min(140, Math.round(distance / 6))}ms`);
+      element.style.setProperty("--entry-x", `${Math.max(-18, Math.min(18, (cursorX - center) / 22))}px`);
     }
+    nearItems = items;
     const opening = !chrome.classList.contains("open");
     if (opening) state.chromeShownAt = performance.now();
     chrome.classList.add("open");
@@ -586,6 +592,20 @@
   // starts on the very frame the cursor arrives and the frame clock is
   // already running when it does.
   let nearFrame = 0;
+  // While the bar is open, the places nearest the cursor lean a few pixels
+  // toward it and the rest settle back, the way a dock follows the pointer.
+  // Centres are read once as the bar opens, so following never reads layout.
+  function leanToward(x, fromTop) {
+    const open = chrome.classList.contains("open") && !state.draggedTab && !state.editingTab;
+    const band = open && x !== null ? Math.max(0, Math.min(1, 1 - (fromTop - 70) / 90)) : 0;
+    if (!band && !leaning) return;
+    leaning = band > 0;
+    for (const item of nearItems) {
+      const near = band ? band * Math.exp(-(((item.center - x) / 120) ** 2)) : 0;
+      const value = Math.round(near * 100) / 100;
+      if (item.near !== value) { item.near = value; item.element.style.setProperty("--near", value); }
+    }
+  }
   function pollReveal() {
     if (document.hidden || state.starting) return false;
     const cursor = lazy.StillShared.cursorInWindow(window);
@@ -603,7 +623,9 @@
       revealOpen = false;
       if (!chromeBusy()) scheduleChromeHide();
     }
-    return across && fromTop >= -2 && fromTop <= 160;
+    const near = across && fromTop >= -2 && fromTop <= 160;
+    leanToward(near ? cursor.x / cursor.width * window.innerWidth : null, fromTop);
+    return near;
   }
   function nearLoop() {
     nearFrame = pollReveal() ? window.requestAnimationFrame(nearLoop) : 0;
