@@ -5,6 +5,8 @@
     <string name="slot_open">Open slot %1$d</string>
     <string name="slot_current">%1$s, slot %2$d, showing</string>
     <string name="slot_page">%1$s, slot %2$d</string>
+    <string name="slot_move_left">Move left</string>
+    <string name="slot_move_right">Move right</string>
     <string name="search_hint">Search or type an address</string>
     <string name="go">Go</string>
     <string name="reload">Reload</string>

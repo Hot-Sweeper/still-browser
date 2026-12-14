@@ -568,9 +568,10 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   with a ring of progress, then Open. A video filling the screen hides the
   bar and the system bars and turns the phone sideways when the video is wide.
 - Tapping the slot opens the sheet ready to type. While the keyboard is up
-  only the field, its suggestions and three glyphs (Bookmarks, History,
-  Settings, drawn as desktop's panel icons) show; picking one puts the
-  keyboard away and opens that list. Bookmarks, History and Settings are
+  and nothing new is typed, your bookmarks wait under the field (Bookmarks
+  lit in the three glyphs, drawn as desktop's panel icons), so a page you
+  keep is one tap away; typing turns them into suggestions. Picking a
+  glyph puts the keyboard away and opens that list. Bookmarks, History and Settings are
   pages side by side: swipe across the sheet to move between them, and the
   pill rides along with the swipe; drag or throw the pill itself to pick.
   The sheet's outline runs over the top and down the sides, never along
@@ -604,6 +605,22 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   as a red bin (desktop's error colour on a 13% red circle). No back and
   forward: the system's back gesture does that.
 - Swiping across the sheet's pages ticks as each page takes over.
+- Holding a slot in the bar picks it up (scale 1.035 over 240 ms, a
+  click): it follows the finger along the row, pushing back softly past
+  either end, and the others step aside on ROOM_SPRING with a tick as
+  each place changes. Let go and it settles into its place on DROP_SPRING
+  with a notch; the row takes the new order in that same frame, and each
+  slot keeps its page, picture and saved state. Open places move the same
+  way. TalkBack offers Move left and Move right. Swiping between pages
+  still skips open places. Holding no longer opens the sheet; a tap does.
+- The + of an open place you are not on starts its slide and, 120 ms in,
+  the search starts to lift: one motion, not a slide and then a lift. The
+  strip's picture of the open place lifts in step with the real one, so
+  when the strip hands over nothing jumps.
+- The keyboard goes with the search box every way it settles (a slow drag
+  held down, a throw, the list pulled past its top, a tap on the empty
+  space, Back): focus leaves the field before the field is switched off,
+  and the window is asked to hide the keyboard directly as well.
 - An open place shows Still Search's own brand (the mark on its dark tile
   and the name) over the pill. Tapping the pill, or the + of an open place,
   lifts that same pill to the top on DROP_SPRING while the brand rides up

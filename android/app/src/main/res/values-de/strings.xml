@@ -4,6 +4,8 @@
     <string name="slot_open">Platz %1$d öffnen</string>
     <string name="slot_current">%1$s, Platz %2$d, sichtbar</string>
     <string name="slot_page">%1$s, Platz %2$d</string>
+    <string name="slot_move_left">Nach links schieben</string>
+    <string name="slot_move_right">Nach rechts schieben</string>
     <string name="search_hint">Suchen oder Adresse eingeben</string>
     <string name="go">Los</string>
     <string name="reload">Neu laden</string>

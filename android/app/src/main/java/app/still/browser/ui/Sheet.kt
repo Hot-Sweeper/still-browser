@@ -224,11 +224,12 @@ fun AddressSheet(
         if (typing) {
             Box(Modifier.weight(1f).fillMaxWidth()) { Suggestions(app, field.text, onOpen, { onGo(addressFor(app, it)) }, onFind.takeIf { !slot.empty }) }
         } else {
-            // While the keyboard is up the sheet is for typing: the lists wait
-            // behind their names, and choosing one puts the keyboard away.
+            // While the keyboard is up and nothing new is typed, your
+            // bookmarks wait under the field, ready to tap; the other lists
+            // wait behind their names, and choosing one puts the keyboard away.
             Segmented(
                 listOf(stringResource(R.string.bookmarks), stringResource(R.string.history), stringResource(R.string.settings)),
-                if (keyboardUp) -1 else pages.targetPage,
+                if (keyboardUp) 0 else pages.targetPage,
                 { i ->
                     val wasTyping = keyboardUp
                     focusManager.clearFocus(); keyboard?.hide()
@@ -243,7 +244,8 @@ fun AddressSheet(
             )
             Spacer(Modifier.height(10.dp))
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                if (!keyboardUp) androidx.compose.foundation.pager.HorizontalPager(
+                if (keyboardUp) BookmarkList(app, onOpen)
+                else androidx.compose.foundation.pager.HorizontalPager(
                     pages,
                     Modifier.fillMaxSize(),
                     beyondViewportPageCount = 1,

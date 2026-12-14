@@ -17,7 +17,9 @@ import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoSessionSettings
 
 /** One of the five places. Empty until something opens in it. */
-class Slot(val index: Int) {
+class Slot(index: Int) {
+    /** Where it sits in the row (0 to 4); changes when you move it. */
+    var index by mutableIntStateOf(index)
     // State, so the bar redraws when a slot gets or loses its page.
     var session by mutableStateOf<GeckoSession?>(null)
     var url by mutableStateOf("")
@@ -46,7 +48,8 @@ class Slot(val index: Int) {
  * slot, or into the current one when all five are in use.
  */
 class Slots(private val app: StillApp) {
-    val all = List(5) { Slot(it) }
+    private val order = androidx.compose.runtime.mutableStateListOf<Slot>().apply { repeat(5) { add(Slot(it)) } }
+    val all: List<Slot> get() = order
     var current by mutableIntStateOf(app.store.currentSlot.coerceIn(0, 4))
         private set
 
@@ -151,6 +154,37 @@ class Slots(private val app: StillApp) {
         slot.tint = null
         java.io.File(app.cacheDir, "shots").listFiles { f -> f.name.startsWith("slot-$index.") }?.forEach { it.delete() }
         app.store.saveSlot(index, null)
+    }
+
+    /**
+     * Moves the slot at [from] to [to]; the ones between step aside. Each
+     * slot keeps its page, its picture and what it saved, and the slot you
+     * are on stays the one you are on.
+     */
+    fun move(from: Int, to: Int) {
+        if (from == to || from !in 0..4 || to !in 0..4) return
+        val was = current
+        val onSlot = order[was]
+        order.add(to, order.removeAt(from))
+        val saved = app.store.slots.copyOf()
+        val shots = java.io.File(app.cacheDir, "shots")
+        // Pictures on disk follow their slot: first out of the way, then to their new place.
+        val moved = order.mapIndexedNotNull { place, slot ->
+            val old = slot.index
+            if (old == place) return@mapIndexedNotNull null
+            app.store.slots[place] = saved[old]
+            shots.listFiles { f -> f.name.startsWith("slot-$old.") }?.map { f ->
+                val temp = java.io.File(shots, "move-" + f.name.replaceFirst("slot-$old.", "slot-$place."))
+                f.renameTo(temp)
+                temp
+            }.orEmpty()
+        }.flatten()
+        moved.forEach { it.renameTo(java.io.File(shots, it.name.removePrefix("move-"))) }
+        order.forEachIndexed { place, slot -> slot.index = place }
+        revivals.clear()
+        current = onSlot.index
+        app.store.currentSlot = current
+        app.store.changed()
     }
 
     fun firstEmpty(): Int? = all.firstOrNull { it.empty }?.index

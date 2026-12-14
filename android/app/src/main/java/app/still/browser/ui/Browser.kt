@@ -547,9 +547,10 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                             transformOrigin = TransformOrigin(if (stretch.value > 0f) 1f else 0f, 0.5f)
                         })
                         if (to != null) {
+                            // An open place you are sliding to lifts its search on the way, in step with the real one.
                             StripPage(app, slots.all[to], pictureOf(to), Modifier.graphicsLayer {
                                 translationX = dir * size.width * (1f - stripX.value)
-                            })
+                            }, searching = startSearch && to == slots.current)
                         }
                     }
                 }
@@ -712,15 +713,23 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                     onSelect = { slideTo(it) },
                     onOpenCurrent = { openSheet(slots.current) },
                     onOpenEmpty = { index ->
-                        // The open place's own box lifts into the search, once the slide has landed.
+                        // The open place's own box lifts into the search while
+                        // the slide is still settling: one motion, not two.
                         if (index == slots.current) startSearch = true
                         else {
                             slideTo(index)
                             val sliding = stripJob
-                            scope.launch { sliding?.join(); if (slots.current == index) startSearch = true }
+                            scope.launch {
+                                withTimeoutOrNull(OVERLAP_MS) { sliding?.join() }
+                                if (slots.current == index) startSearch = true
+                            }
                         }
                     },
-                    onLongPress = { index -> if (!slots.all[index].empty) openSheet(index) },
+                    onMove = { from, to ->
+                        slots.move(from, to)
+                        // The picture in hand belonged to a place, not a page.
+                        picture = null
+                    },
                     onCloseSlot = { closeSlot(it) },
                     enabled = c < 0.5f,
                 )
@@ -887,11 +896,11 @@ private fun GeckoPage(session: GeckoSession, maxToolbar: Int, visibleToolbar: In
 
 /** One page on the strip: its picture, or its icon and name when there is none yet, or the start page of an open place. */
 @Composable
-private fun StripPage(app: StillApp, slot: Slot, image: ImageBitmap?, modifier: Modifier) {
+private fun StripPage(app: StillApp, slot: Slot, image: ImageBitmap?, modifier: Modifier, searching: Boolean = false) {
     val t = LocalStill.current
     Box(modifier.fillMaxSize().background(t.canvas)) {
         when {
-            slot.empty -> StartPage(app)
+            slot.empty -> StartPage(app, searching = searching, standIn = true)
             image != null -> Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
             else -> Column(
                 Modifier.fillMaxSize(),
@@ -905,6 +914,9 @@ private fun StripPage(app: StillApp, slot: Slot, image: ImageBitmap?, modifier: 
         }
     }
 }
+
+/** How far into a slide to an open place its search starts to rise. */
+private const val OVERLAP_MS = 120L
 
 private fun shotFile(app: StillApp, index: Int) = java.io.File(java.io.File(app.cacheDir, "shots").apply { mkdirs() }, "slot-$index.jpg")
 
@@ -959,24 +971,41 @@ private fun StartPage(
     onSearching: (Boolean) -> Unit = {},
     onGo: (String) -> Unit = {},
     onPair: () -> Unit = {},
+    /** A picture of the page for the strip: it moves like the real one, but never takes the keyboard or a touch. */
+    standIn: Boolean = false,
 ) {
     val t = LocalStill.current
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val view = androidx.compose.ui.platform.LocalView.current
     var field by remember { mutableStateOf(TextFieldValue("")) }
     // Starts from rest even when the page arrives already searching, so the lift always plays.
     val lift = remember { Animatable(0f) }
+
+    // The keyboard goes with the box, every way the box can settle. Focus
+    // leaves the field before the field is switched off (a switched-off
+    // field that still holds focus kept the keyboard up), and the window is
+    // asked directly as well as through Compose.
+    fun dropKeyboard() {
+        if (standIn) return
+        focusManager.clearFocus(force = true)
+        keyboard?.hide()
+        view.windowInsetsController?.hide(android.view.WindowInsets.Type.ime())
+        (view.context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)
+            ?.hideSoftInputFromWindow(view.windowToken, 0)
+    }
+    fun settle() { dropKeyboard(); onSearching(false) }
+
     LaunchedEffect(searching) {
         if (searching) {
             // What was typed before stays, with the cursor at its end.
             field = field.copy(selection = androidx.compose.ui.text.TextRange(field.text.length))
-            focus.requestFocus()
+            if (!standIn) focus.requestFocus()
             lift.animateTo(1f, StillTokens.dropSpring.spec())
         } else {
             // Settling keeps the words: the box at rest still shows them.
-            focusManager.clearFocus()
-            keyboard?.hide()
+            dropKeyboard()
             lift.animateTo(0f, StillTokens.roomSpring.spec())
         }
     }
@@ -1017,7 +1046,7 @@ private fun StartPage(
     }
 
     fun endSettle(velocity: Float) {
-        if (lift.value < lineDown || velocity > 900f) onSearching(false)
+        if (lift.value < lineDown || velocity > 900f) settle()
         else scope.launch { lift.animateTo(1f, StillTokens.dropSpring.spec(), initialVelocity = -velocity / travel[0]) }
     }
 
@@ -1052,7 +1081,8 @@ private fun StartPage(
         Modifier
             .fillMaxSize()
             .nestedScroll(pullBack)
-            .pointerInput(Unit) {
+            .pointerInput(standIn) {
+                if (standIn) return@pointerInput
                 val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
                 var lifting = false
                 detectVerticalDragGestures(
@@ -1119,8 +1149,8 @@ private fun StartPage(
         val rest = (1f - k * 1.7f).coerceIn(0f, 1f)
 
         // The empty space puts the search away when nothing is typed.
-        if (searching) Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null) {
-            if (field.text.isBlank()) onSearching(false)
+        if (searching && !standIn) Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null) {
+            if (field.text.isBlank()) settle()
         })
 
         // Still Search's own brand, the mark on its tile and the name; it
@@ -1150,7 +1180,7 @@ private fun StartPage(
                 .clip(RoundedCornerShape(height / 2))
                 .background(t.c.text.copy(alpha = 0.06f + 0.02f * k))
                 .border(1.dp, t.c.text.copy(alpha = 0.1f + 0.04f * k), RoundedCornerShape(height / 2))
-                .then(if (searching) Modifier else Modifier.clickable { onSearching(true) })
+                .then(if (searching || standIn) Modifier else Modifier.clickable { onSearching(true) })
                 .padding(start = 18.dp - 2.dp * k, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1161,7 +1191,7 @@ private fun StartPage(
                 BasicTextField(
                     value = field,
                     onValueChange = { field = it },
-                    enabled = searching,
+                    enabled = searching && !standIn,
                     singleLine = true,
                     textStyle = Type.body.copy(color = t.c.text),
                     cursorBrush = SolidColor(t.c.text),
@@ -1172,7 +1202,7 @@ private fun StartPage(
             }
             if (searching) RoundButton(
                 Glyph.Clear, stringResource(R.string.cancel),
-                { if (field.text.isNotEmpty()) { field = TextFieldValue(""); focus.requestFocus() } else onSearching(false) },
+                { if (field.text.isNotEmpty()) { field = TextFieldValue(""); focus.requestFocus() } else settle() },
                 size = 36.dp, fill = Color.Transparent, tint = t.c.muted,
             )
         }

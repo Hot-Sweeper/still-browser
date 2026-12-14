@@ -10,7 +10,20 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -53,7 +66,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,7 +87,8 @@ fun soulLight(distance: Float): Float {
  * The five slots, at the bottom within thumb reach. The lit one (the soul)
  * is wider and shows its title; the light hands over on the page strip's
  * timing, so a jump across slots briefly lights the ones in between.
- * Drag along the row to scrub through slots.
+ * Hold a slot to pick it up, then slide it to another place: the others
+ * step aside, and it settles where you let go.
  */
 @Composable
 fun SlotBar(
@@ -84,7 +97,8 @@ fun SlotBar(
     onSelect: (Int) -> Unit,
     onOpenCurrent: () -> Unit,
     onOpenEmpty: (Int) -> Unit,
-    onLongPress: (Int) -> Unit,
+    /** A slot was carried from one place to another. */
+    onMove: (from: Int, to: Int) -> Unit,
     /** The close button on the slot you are on. */
     onCloseSlot: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -93,6 +107,8 @@ fun SlotBar(
     enabled: Boolean = true,
 ) {
     val haptics = LocalHapticFeedback.current
+    val feel = rememberFeel()
+    val scope = rememberCoroutineScope()
     val soul = remember { Animatable(current.toFloat()) }
     // The strip carries the light while pages slide; on its own (a jump the
     // strip does not draw) the light glides there by itself. While following,
@@ -108,6 +124,86 @@ fun SlotBar(
         soul.animateTo(current.toFloat(), tween(StillTokens.slideMs + 80, easing = StillTokens.ease))
     }
     val shown = followed ?: soul.value
+
+    // ---- Carrying a slot. Where each pill sat when it was picked up, the
+    // one in your hand, where it would land, and how far the others step aside.
+    val lefts = remember { FloatArray(5) }
+    val widths = remember { FloatArray(5) }
+    var held by remember { mutableStateOf<Int?>(null) }
+    var landing by remember { mutableIntStateOf(-1) }
+    val heldX = remember { Animatable(0f) }
+    val lift = remember { Animatable(0f) }
+    val aside = remember { List(5) { Animatable(0f) } }
+    val gap = with(LocalDensity.current) { 6.dp.toPx() }
+    val drag = remember { FloatArray(1) }   // how far the finger has carried it
+
+    fun asideFor(i: Int, from: Int, to: Int): Float {
+        val step = widths[from] + gap
+        return when {
+            i == from -> 0f
+            from < to && i in (from + 1)..to -> -step
+            to < from && i in to until from -> step
+            else -> 0f
+        }
+    }
+    fun pickUp(index: Int) {
+        held = index
+        landing = index
+        drag[0] = 0f
+        feel.click(0.6f)
+        scope.launch { heldX.snapTo(0f) }
+        scope.launch { lift.animateTo(1f, tween(240, easing = StillTokens.ease)) }
+    }
+    fun carry(dx: Float) {
+        val from = held ?: return
+        drag[0] += dx
+        val dragged = drag[0]
+        // It follows the finger, and pushes back softly past either end.
+        val min = lefts[0] - lefts[from]
+        val max = (lefts[4] + widths[4]) - (lefts[from] + widths[from])
+        val x = when {
+            dragged < min -> min + (dragged - min) * 0.22f
+            dragged > max -> max + (dragged - max) * 0.22f
+            else -> dragged
+        }
+        val centre = lefts[from] + widths[from] / 2 + x
+        var to = from
+        for (i in from + 1..4) if (centre > lefts[i] + widths[i] / 2) to = i
+        for (i in from - 1 downTo 0) if (centre < lefts[i] + widths[i] / 2) to = i
+        scope.launch { heldX.snapTo(x) }
+        if (to != landing) {
+            landing = to
+            feel.tick(0.45f)
+            for (i in 0..4) if (i != from) scope.launch { aside[i].animateTo(asideFor(i, from, to), StillTokens.roomSpring.spec()) }
+        }
+    }
+    fun drop() {
+        val from = held ?: return
+        val to = landing
+        scope.launch {
+            // Into its new place, then the row takes the new order in one frame.
+            val place = if (to > from) lefts[to] + widths[to] - widths[from] else lefts[to]
+            launch { lift.animateTo(0f, StillTokens.dropSpring.spec()) }
+            heldX.animateTo(place - lefts[from], StillTokens.dropSpring.spec())
+            if (to != from) {
+                feel.notch(0.5f)
+                val now = when {
+                    current == from -> to
+                    current in (from + 1)..to -> current - 1
+                    current in to until from -> current + 1
+                    else -> current
+                }
+                onMove(from, to)
+                soul.snapTo(now.toFloat())
+            }
+            aside.forEach { it.snapTo(0f) }
+            heldX.snapTo(0f)
+            lift.snapTo(0f)
+            held = null
+            landing = -1
+        }
+    }
+
     Row(
         modifier
             .fillMaxWidth()
@@ -117,26 +213,51 @@ fun SlotBar(
     ) {
         slots.forEach { slot ->
             val light = soulLight(slot.index - shown)
+            val place = slot.index
+            val isHeld = held == place
             SlotPill(
                 slot = slot,
                 light = light,
                 isCurrent = slot.index == current,
-                modifier = Modifier.weight(1f + 1.9f * light),
+                modifier = Modifier
+                    .weight(1f + 1.9f * light)
+                    .onPlaced { if (held == null) { lefts[place] = it.positionInParent().x; widths[place] = it.size.width.toFloat() } }
+                    .zIndex(if (isHeld) 1f else 0f)
+                    // Outside the layer, so the finger is measured against the
+                    // row and not against the pill that moves under it.
+                    .slotPress(
+                        enabled = enabled && (held == null || isHeld),
+                        onTap = {
+                            when {
+                                slot.empty -> onOpenEmpty(slot.index)
+                                slot.index == current -> onOpenCurrent()
+                                else -> {
+                                    onSelect(slot.index)
+                                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                }
+                            }
+                        },
+                        onPickUp = { pickUp(place) },
+                        onCarry = { carry(it) },
+                        onDrop = { drop() },
+                    )
+                    .graphicsLayer {
+                        if (isHeld) {
+                            translationX = heldX.value
+                            val s = 1f + 0.035f * lift.value
+                            scaleX = s
+                            scaleY = s
+                        } else translationX = aside[place].value
+                    },
                 onTap = {
                     if (!enabled) return@SlotPill
                     when {
                         slot.empty -> onOpenEmpty(slot.index)
                         slot.index == current -> onOpenCurrent()
-                        else -> {
-                            onSelect(slot.index)
-                            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                        }
+                        else -> onSelect(slot.index)
                     }
                 },
-                onLongPress = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onLongPress(slot.index)
-                },
+                onMoveBy = { step -> val to = (place + step).coerceIn(0, 4); if (to != place) { feel.tick(0.45f); onMove(place, to) } },
                 onClose = {
                     if (!enabled) return@SlotPill
                     haptics.performHapticFeedback(HapticFeedbackType.Confirm)
@@ -148,19 +269,31 @@ fun SlotBar(
 }
 
 @Composable
-private fun SlotPill(slot: Slot, light: Float, isCurrent: Boolean, modifier: Modifier, onTap: () -> Unit, onLongPress: () -> Unit, onClose: () -> Unit) {
+private fun SlotPill(
+    slot: Slot,
+    light: Float,
+    isCurrent: Boolean,
+    modifier: Modifier,
+    onTap: () -> Unit,
+    onMoveBy: (Int) -> Unit,
+    onClose: () -> Unit,
+) {
     val t = LocalStill.current
     val shape = RoundedCornerShape(24.dp)
     val description = if (slot.empty) stringResource(R.string.slot_open, slot.index + 1)
     else if (isCurrent) stringResource(R.string.slot_current, slot.label, slot.index + 1)
     else stringResource(R.string.slot_page, slot.label, slot.index + 1)
+    val moveLeft = stringResource(R.string.slot_move_left)
+    val moveRight = stringResource(R.string.slot_move_right)
     val gestures = Modifier
         .semantics(mergeDescendants = true) {
             contentDescription = description
             onClick { onTap(); true }
-            onLongClick { onLongPress(); true }
+            customActions = listOfNotNull(
+                CustomAccessibilityAction(moveLeft) { onMoveBy(-1); true }.takeIf { slot.index > 0 },
+                CustomAccessibilityAction(moveRight) { onMoveBy(1); true }.takeIf { slot.index < 4 },
+            )
         }
-        .pointerInput(slot.index, slot.empty, isCurrent) { detectTapGestures(onTap = { onTap() }, onLongPress = { onLongPress() }) }
 
     if (slot.empty) {
         // An open place, not a slot: no fill of its own, a dashed outline, a plus.
@@ -255,6 +388,43 @@ private fun SlotPill(slot: Slot, light: Float, isCurrent: Boolean, modifier: Mod
                 GlyphIcon(Glyph.Close, titleColor.copy(alpha = titleColor.alpha * 0.75f), 14.dp)
             }
         }
+        }
+    }
+}
+
+/**
+ * A tap, or a hold that picks the slot up: then every move of the finger
+ * carries it until it is let go (or the touch is taken away).
+ */
+@Composable
+private fun Modifier.slotPress(enabled: Boolean, onTap: () -> Unit, onPickUp: () -> Unit, onCarry: (Float) -> Unit, onDrop: () -> Unit): Modifier {
+    val tap by rememberUpdatedState(onTap)
+    val pickUp by rememberUpdatedState(onPickUp)
+    val carry by rememberUpdatedState(onCarry)
+    val drop by rememberUpdatedState(onDrop)
+    return pointerInput(enabled) {
+        if (!enabled) return@pointerInput
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            var up: androidx.compose.ui.input.pointer.PointerInputChange? = null
+            val ended = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) { up = waitForUpOrCancellation(); true }
+            if (ended != null) {
+                up?.let { it.consume(); tap() }
+                return@awaitEachGesture
+            }
+            pickUp()
+            try {
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    val dx = change.position.x - change.previousPosition.x
+                    change.consume()
+                    if (!change.pressed) break
+                    if (dx != 0f) carry(dx)
+                }
+            } finally {
+                drop()
+            }
         }
     }
 }
