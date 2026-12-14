@@ -1,0 +1,62 @@
+// Bridge between Still for Android and the cookie jar: GeckoView has no
+// cookie API of its own, so the app reads and writes cookies through here.
+const port = browser.runtime.connectNative("still");
+
+const sameSiteName = (value) => ({ 0: "no_restriction", 1: "lax", 2: "strict" })[value] || "no_restriction";
+const sameSiteValue = (name) => ({ no_restriction: 0, lax: 1, strict: 2 })[name] ?? 0;
+
+function toRecord(cookie) {
+  return {
+    host: cookie.domain,
+    name: cookie.name,
+    path: cookie.path,
+    value: cookie.value,
+    secure: cookie.secure,
+    httpOnly: cookie.httpOnly,
+    session: cookie.session,
+    expiry: cookie.session ? 0 : Math.round(cookie.expirationDate * 1000),
+    sameSite: sameSiteValue(cookie.sameSite),
+    schemeMap: cookie.secure ? 2 : 1
+  };
+}
+
+async function setOne(record) {
+  const bare = record.host.replace(/^\./, "");
+  const details = {
+    url: `${record.secure ? "https" : "http"}://${bare}${record.path || "/"}`,
+    name: record.name,
+    value: record.value ?? "",
+    path: record.path || "/",
+    secure: !!record.secure,
+    httpOnly: !!record.httpOnly,
+    sameSite: sameSiteName(record.sameSite)
+  };
+  if (record.host.startsWith(".")) details.domain = bare;
+  if (!record.session && record.expiry) details.expirationDate = record.expiry / 1000;
+  await browser.cookies.set(details);
+}
+
+async function removeOne(record) {
+  const bare = record.host.replace(/^\./, "");
+  for (const scheme of ["https", "http"]) {
+    await browser.cookies.remove({ url: `${scheme}://${bare}${record.path || "/"}`, name: record.name }).catch(() => {});
+  }
+}
+
+port.onMessage.addListener(async (message) => {
+  try {
+    let result = null;
+    if (message.type === "getAll") {
+      result = (await browser.cookies.getAll({})).map(toRecord);
+    } else if (message.type === "apply") {
+      let failed = 0;
+      for (const record of message.cookies || []) {
+        try { record.deleted ? await removeOne(record) : await setOne(record); } catch { failed++; }
+      }
+      result = { failed };
+    }
+    port.postMessage({ id: message.id, ok: true, result });
+  } catch (error) {
+    port.postMessage({ id: message.id, ok: false, error: String(error) });
+  }
+});

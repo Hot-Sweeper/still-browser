@@ -1,0 +1,219 @@
+package app.still.browser.sync
+
+import android.os.Build
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import app.still.browser.data.Pairing
+import app.still.browser.data.Store
+import app.still.browser.data.Visit
+import app.still.browser.data.forEachObject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+
+class SyncException(message: String) : Exception(message)
+
+/**
+ * Talks to the sync hub in Still on the computer (StillSync.sys.mjs) over
+ * the tailnet: pairing, then bookmarks, logins, sign-ins (cookies) and
+ * history both ways. Tabs never leave the phone.
+ *
+ * The phone remembers, per collection, the hash of every record both sides
+ * last agreed on; anything whose hash differs changed here and goes up.
+ * The hub settles conflicts and answers with what changed there.
+ */
+class SyncClient(private val store: Store, private val cookies: CookieBridge) {
+    var syncing by mutableStateOf(false)
+        private set
+    var problem by mutableStateOf<String?>(null)
+        private set
+    private val lock = Mutex()
+
+    val paired get() = store.pairing != null
+
+    // ---------------------------------------------------------------- HTTP
+
+    private suspend fun post(host: String, port: Int, path: String, body: JSONObject, auth: String? = null): JSONObject =
+        withContext(Dispatchers.IO) {
+            val connection = URL("https://$host:$port$path").openConnection() as HttpURLConnection
+            try {
+                connection.requestMethod = "POST"
+                connection.connectTimeout = 12000
+                connection.readTimeout = 90000
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json")
+                if (auth != null) connection.setRequestProperty("Authorization", "Bearer $auth")
+                connection.outputStream.use { it.write(body.toString().toByteArray()) }
+                val status = connection.responseCode
+                val text = (if (status in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
+                val json = runCatching { JSONObject(text) }.getOrDefault(JSONObject())
+                if (status !in 200..299) throw SyncException(json.optString("error").ifBlank { "The computer answered $status." })
+                json
+            } catch (error: IOException) {
+                throw SyncException("unreachable")
+            } finally {
+                connection.disconnect()
+            }
+        }
+
+    // ------------------------------------------------------------- pairing
+
+    /** Pairs with the computer; returns its name. [expectedKey] comes from a scanned code. */
+    suspend fun pair(host: String, port: Int, code: String, expectedKey: String?): String {
+        val keys = SyncCrypto.newKeyPair()
+        val answer = post(host, port, "/v1/pair", JSONObject()
+            .put("code", code.trim())
+            .put("name", Build.MODEL)
+            .put("model", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
+            .put("publicKey", SyncCrypto.b64(SyncCrypto.rawPublic(keys.public))))
+        val desktop = answer.getJSONObject("desktop")
+        val desktopKey = desktop.getString("publicKey")
+        if (expectedKey != null && expectedKey != desktopKey) throw SyncException("The computer's key does not match the code. Pair again.")
+        store.pairing = Pairing(host, port, answer.getString("device"), answer.getString("secret"), desktopKey,
+            desktop.optString("name", "Computer"), SyncCrypto.b64(keys.private.encoded))
+        store.agreed.clear()
+        store.lastSync = 0
+        store.changed()
+        return desktop.optString("name", "Computer")
+    }
+
+    suspend fun unpair() {
+        val pairing = store.pairing ?: return
+        runCatching { post(pairing.host, pairing.port, "/v1/unpair", JSONObject(), "${pairing.deviceId}.${pairing.secret}") }
+        store.pairing = null
+        store.agreed.clear()
+        store.changed()
+    }
+
+    // ---------------------------------------------------------------- sync
+
+    private fun shape(collection: String, o: JSONObject): String = when (collection) {
+        "bookmarks" -> JSONObject().put("kind", o.optString("kind")).put("parent", o.optString("parent")).put("title", o.optString("title"))
+            .put("url", o.opt("url") ?: JSONObject.NULL).put("children", o.opt("children") ?: JSONObject.NULL)
+        "logins" -> JSONObject().put("origin", o.optString("origin")).put("formActionOrigin", o.opt("formActionOrigin") ?: JSONObject.NULL)
+            .put("httpRealm", o.opt("httpRealm") ?: JSONObject.NULL).put("username", o.optString("username")).put("password", o.optString("password"))
+            .put("usernameField", o.optString("usernameField")).put("passwordField", o.optString("passwordField"))
+        else -> JSONObject().put("host", o.optString("host")).put("name", o.optString("name")).put("path", o.optString("path"))
+            .put("value", o.optString("value")).put("secure", o.optBoolean("secure")).put("httpOnly", o.optBoolean("httpOnly"))
+            .put("session", o.optBoolean("session")).put("expiry", o.optLong("expiry")).put("sameSite", o.optInt("sameSite"))
+    }.toString().let(SyncCrypto::hash)
+
+    private fun cookieKey(o: JSONObject) = "${o.optString("host")}\t${o.optString("name")}\t${o.optString("path")}"
+
+    private fun current(collection: String, cookieList: JSONArray?): Map<String, JSONObject> = when (collection) {
+        "bookmarks" -> store.bookmarks.values.associate { it.guid to Store.bookmarkJson(it) }
+        "logins" -> store.logins.values.associate { it.guid to Store.loginJson(it) }
+        else -> buildMap { cookieList?.forEachObject { put(cookieKey(it), it) } }
+    }
+
+    private fun outgoing(collection: String, now: Map<String, JSONObject>): JSONArray {
+        val agreed = store.agreed[collection] ?: emptyMap()
+        val out = JSONArray()
+        for ((key, record) in now) if (agreed[key] != shape(collection, record)) out.put(record)
+        for (key in agreed.keys - now.keys) {
+            out.put(when (collection) {
+                "cookies" -> key.split("\t").let { JSONObject().put("host", it[0]).put("name", it.getOrElse(1) { "" }).put("path", it.getOrElse(2) { "/" }) }
+                else -> JSONObject().put("guid", key)
+            }.put("deleted", true))
+        }
+        return out
+    }
+
+    private fun remember(collection: String, now: Map<String, JSONObject>) {
+        store.agreed[collection] = HashMap(now.mapValues { shape(collection, it.value) })
+    }
+
+    /** One full sync with the computer. Runs on the main thread; network on IO. */
+    suspend fun sync() = lock.withLock {
+        val pairing = store.pairing ?: return@withLock
+        syncing = true
+        problem = null
+        try {
+            val key = SyncCrypto.deviceKey(SyncCrypto.privateKey(SyncCrypto.unb64(pairing.privateKey)), SyncCrypto.unb64(pairing.desktopKey), pairing.deviceId)
+            val auth = "${pairing.deviceId}.${pairing.secret}"
+            var rounds = 0
+            do {
+                val cookieList = runCatching { cookies.all() }.getOrNull()
+                val bookmarksNow = current("bookmarks", null)
+                val loginsNow = current("logins", null)
+                val cookiesNow = if (cookieList != null) current("cookies", cookieList) else null
+                val sentVisits = ArrayList(store.pendingVisits)
+                val sentRemoved = ArrayList(store.pendingRemoved)
+                val body = JSONObject()
+                    .put("protocol", 1)
+                    .put("bookmarks", JSONObject().put("changes", outgoing("bookmarks", bookmarksNow)))
+                    .put("logins", JSONObject().put("sealed", SyncCrypto.seal(key, "logins", JSONObject().put("changes", outgoing("logins", loginsNow)))))
+                    .put("history", JSONObject()
+                        .put("changes", JSONArray().apply { sentVisits.forEach { put(JSONObject().put("url", it.url).put("title", it.title).put("at", it.at)) } })
+                        .put("removed", JSONArray(sentRemoved)))
+                if (cookiesNow != null) body.put("cookies", JSONObject().put("sealed", SyncCrypto.seal(key, "cookies", JSONObject().put("changes", outgoing("cookies", cookiesNow)))))
+
+                val answer = post(pairing.host, pairing.port, "/v1/sync", body, auth)
+
+                // Bookmarks and logins from the computer.
+                answer.optJSONObject("bookmarks")?.optJSONArray("changes")?.forEachObject {
+                    if (it.optBoolean("deleted")) store.bookmarks.remove(it.getString("guid"))
+                    else Store.bookmarkFrom(it).let { b -> store.bookmarks[b.guid] = b }
+                }
+                answer.optJSONObject("logins")?.optString("sealed")?.takeIf { it.isNotBlank() }?.let { sealed ->
+                    SyncCrypto.open(key, "logins", sealed).optJSONArray("changes")?.forEachObject {
+                        if (it.optBoolean("deleted")) store.logins.remove(it.getString("guid"))
+                        else Store.loginFrom(it).let { l -> store.logins[l.guid] = l }
+                    }
+                }
+                remember("bookmarks", current("bookmarks", null))
+                remember("logins", current("logins", null))
+
+                // Sign-ins: into the cookie jar, then remember what it holds.
+                if (cookiesNow != null) {
+                    answer.optJSONObject("cookies")?.optString("sealed")?.takeIf { it.isNotBlank() }?.let { sealed ->
+                        val changes = SyncCrypto.open(key, "cookies", sealed).optJSONArray("changes") ?: JSONArray()
+                        if (changes.length() > 0) cookies.apply(changes)
+                    }
+                    runCatching { cookies.all() }.getOrNull()?.let { remember("cookies", current("cookies", it)) }
+                }
+
+                // History both ways.
+                answer.optJSONObject("history")?.let { history ->
+                    val known = store.history.mapTo(HashSet()) { "${it.url}\n${it.at}" }
+                    history.optJSONArray("changes")?.forEachObject {
+                        val visit = Visit(it.getString("url"), it.optString("title"), it.optLong("at"),
+                            it.optJSONObject("device")?.optString("name") ?: "Computer", it.optJSONObject("device")?.optString("kind") ?: "desktop")
+                        if (known.add("${visit.url}\n${visit.at}")) store.history.add(visit)
+                    }
+                    store.history.sortBy { it.at }
+                    history.optJSONArray("removed")?.let { removed ->
+                        for (i in 0 until removed.length()) {
+                            val url = removed.getString(i)
+                            if (url == "*") store.history.removeAll { it.device != null } else store.history.removeAll { it.url == url }
+                        }
+                    }
+                }
+                store.pendingVisits.removeAll(sentVisits.toSet())
+                store.pendingRemoved.removeAll(sentRemoved.toSet())
+
+                post(pairing.host, pairing.port, "/v1/ack", JSONObject().put("syncId", answer.getString("syncId")), auth)
+                store.lastSync = System.currentTimeMillis()
+                store.changed()
+                rounds++
+            } while (answer.optJSONObject("history")?.optBoolean("more") == true && rounds < 30)
+        } catch (error: SyncException) {
+            problem = error.message
+            if (error.message?.contains("no longer paired") == true) {
+                store.pairing = null
+                store.changed()
+            }
+        } catch (error: Exception) {
+            problem = error.message ?: error.toString()
+        } finally {
+            syncing = false
+        }
+    }
+}

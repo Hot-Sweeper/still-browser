@@ -1,0 +1,9 @@
+{
+  "manifest_version": 2,
+  "name": "Still sign-ins",
+  "version": "1.0",
+  "description": "Lets Still for Android keep site sign-ins in step with the computer.",
+  "browser_specific_settings": { "gecko": { "id": "cookies@still.app" } },
+  "background": { "scripts": ["background.js"] },
+  "permissions": ["cookies", "nativeMessaging", "geckoViewAddons", "<all_urls>"]
+}

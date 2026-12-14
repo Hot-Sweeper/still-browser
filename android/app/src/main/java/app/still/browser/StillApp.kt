@@ -1,0 +1,59 @@
+package app.still.browser
+
+import android.app.Application
+import app.still.browser.data.Login
+import app.still.browser.data.Store
+import app.still.browser.sync.CookieBridge
+import app.still.browser.sync.SyncClient
+import app.still.browser.web.Slots
+import org.mozilla.geckoview.Autocomplete
+import org.mozilla.geckoview.GeckoResult
+import org.mozilla.geckoview.GeckoRuntime
+import org.mozilla.geckoview.GeckoRuntimeSettings
+
+class StillApp : Application() {
+    lateinit var store: Store
+    lateinit var runtime: GeckoRuntime
+    lateinit var cookies: CookieBridge
+    lateinit var sync: SyncClient
+    lateinit var slots: Slots
+
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+        store = Store(this)
+        runtime = GeckoRuntime.create(this, GeckoRuntimeSettings.Builder()
+            .consoleOutput(BuildConfig.DEBUG)
+            .loginAutofillEnabled(true)
+            .build())
+        runtime.autocompleteStorageDelegate = LoginStorage(store)
+        cookies = CookieBridge(runtime)
+        sync = SyncClient(store, cookies)
+        slots = Slots(this)
+    }
+
+    /** Saved passwords for Gecko's login autofill, from the store (and so from the computer). */
+    private class LoginStorage(private val store: Store) : Autocomplete.StorageDelegate {
+        override fun onLoginFetch(domain: String): GeckoResult<Array<Autocomplete.LoginEntry>> =
+            GeckoResult.fromValue(store.loginsFor(domain).map {
+                Autocomplete.LoginEntry.Builder()
+                    .guid(it.guid)
+                    .origin(it.origin)
+                    .formActionOrigin(it.formActionOrigin)
+                    .httpRealm(it.httpRealm)
+                    .username(it.username)
+                    .password(it.password)
+                    .build()
+            }.toTypedArray())
+
+        override fun onLoginSave(login: Autocomplete.LoginEntry) {
+            store.saveLogin(Login(login.guid ?: "", login.origin, login.formActionOrigin, login.httpRealm,
+                login.username, login.password, "", "", 0, 0))
+        }
+    }
+
+    companion object {
+        lateinit var instance: StillApp
+            private set
+    }
+}

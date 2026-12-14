@@ -1,0 +1,265 @@
+package app.still.browser.ui
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.still.browser.R
+import app.still.browser.web.Slot
+import kotlin.math.abs
+
+/** How lit a slot is by the soul's distance: an S-curve reaching 0 at 0.83 slots. */
+fun soulLight(distance: Float): Float {
+    val d = abs(distance) / StillTokens.soulReach
+    if (d >= 1f) return 0f
+    val t = 1f - d
+    return t * t * (3f - 2f * t)
+}
+
+/**
+ * The five slots, at the bottom within thumb reach. The lit one (the soul)
+ * is wider and shows its title; the light hands over on the page strip's
+ * timing, so a jump across slots briefly lights the ones in between.
+ * Drag along the row to scrub through slots.
+ */
+@Composable
+fun SlotBar(
+    slots: List<Slot>,
+    current: Int,
+    onSelect: (Int) -> Unit,
+    onOpenCurrent: () -> Unit,
+    onOpenEmpty: (Int) -> Unit,
+    onLongPress: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val t = LocalStill.current
+    val haptics = LocalHapticFeedback.current
+    val soul = remember { Animatable(current.toFloat()) }
+    LaunchedEffect(current) {
+        soul.animateTo(current.toFloat(), tween(StillTokens.slideMs + 80, easing = StillTokens.ease))
+    }
+    var rowWidth = 1f
+    Row(
+        modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .pointerInput(slots) {
+                rowWidth = size.width.toFloat()
+                var lastIndex = -1
+                detectHorizontalDragGestures(
+                    onDragStart = { lastIndex = -1 },
+                    onHorizontalDrag = { change, _ ->
+                        val index = (change.position.x / size.width * 5).toInt().coerceIn(0, 4)
+                        if (index != lastIndex) {
+                            lastIndex = index
+                            if (!slots[index].empty && index != current) {
+                                onSelect(index)
+                                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            }
+                        }
+                    },
+                )
+            },
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        slots.forEach { slot ->
+            val light = soulLight(slot.index - soul.value)
+            SlotPill(
+                slot = slot,
+                light = light,
+                isCurrent = slot.index == current,
+                modifier = Modifier.weight(1f + 1.9f * light),
+                onTap = {
+                    when {
+                        slot.empty -> onOpenEmpty(slot.index)
+                        slot.index == current -> onOpenCurrent()
+                        else -> {
+                            onSelect(slot.index)
+                            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        }
+                    }
+                },
+                onLongPress = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongPress(slot.index)
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SlotPill(slot: Slot, light: Float, isCurrent: Boolean, modifier: Modifier, onTap: () -> Unit, onLongPress: () -> Unit) {
+    val t = LocalStill.current
+    val shape = RoundedCornerShape(24.dp)
+    val description = if (slot.empty) stringResource(R.string.slot_open, slot.index + 1)
+    else if (isCurrent) stringResource(R.string.slot_current, slot.label, slot.index + 1)
+    else stringResource(R.string.slot_page, slot.label, slot.index + 1)
+    val gestures = Modifier
+        .semantics(mergeDescendants = true) {
+            contentDescription = description
+            onClick { onTap(); true }
+            onLongClick { onLongPress(); true }
+        }
+        .pointerInput(slot.index, slot.empty, isCurrent) { detectTapGestures(onTap = { onTap() }, onLongPress = { onLongPress() }) }
+
+    if (slot.empty) {
+        // An open place, not a slot: no fill of its own, a dashed outline, a plus.
+        val outline = if (t.dark) Color.White.copy(alpha = 0.38f) else t.c.text.copy(alpha = 0.3f)
+        Box(
+            modifier
+                .height(44.dp)
+                .clip(shape)
+                .background((if (t.dark) Color.White else t.c.text).copy(alpha = 0.05f))
+                .then(gestures),
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(Modifier.matchParentSize()) {
+                val stroke = 1.dp.toPx()
+                drawRoundRect(
+                    color = outline,
+                    topLeft = Offset(stroke / 2, stroke / 2),
+                    size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke),
+                    cornerRadius = CornerRadius(size.height / 2 - stroke / 2),
+                    style = Stroke(stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))),
+                )
+            }
+            PlusGlyph((if (t.dark) Color.White else t.c.text).copy(alpha = 0.8f))
+        }
+        return
+    }
+
+    val fill = lerp(t.c.slotFill, t.c.soulFill, light)
+    val edge = lerp(t.c.slotEdge, t.c.soulEdge, light)
+    val titleColor = lerp(t.c.titleRest, t.c.titleLit, light)
+    Box(
+        modifier
+            .height(44.dp)
+            .clip(shape)
+            .background(fill)
+            .border(1.dp, edge, shape)
+            .then(gestures),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        // Loading fills the slot from the left, quietly.
+        if (slot.loading) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .padding(end = 0.dp)
+                    .background(Brush.horizontalGradient(
+                        0f to t.c.text.copy(alpha = 0.07f),
+                        slot.progress.coerceIn(0.05f, 1f) to t.c.text.copy(alpha = 0.07f),
+                        (slot.progress + 0.001f).coerceIn(0.05f, 1f) to Color.Transparent,
+                    ))
+            )
+        }
+        Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Monogram(slot.host, lerp(t.c.titleRest, t.c.titleLit, light))
+            if (light > 0.15f) {
+                Spacer(Modifier.width(8.dp))
+                val style = Type.title.copy(
+                    color = titleColor.copy(alpha = titleColor.alpha * ((light - 0.15f) / 0.85f).coerceIn(0f, 1f)),
+                    fontWeight = FontWeight((520 + 100 * light).toInt()),
+                )
+                if (slot.loading) ShimmerText(slot.label, style) else BasicText(slot.label, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false)
+            }
+        }
+    }
+}
+
+/** A round letter for the site, the same in every theme. */
+@Composable
+fun Monogram(host: String, color: Color, size: Int = 20) {
+    val letter = host.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "·"
+    Box(
+        Modifier
+            .size(size.dp)
+            .clip(CircleShape)
+            .background(color.copy(alpha = 0.14f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(letter, style = Type.title.copy(color = color, fontSize = (size * 0.55f).sp, fontWeight = FontWeight(650)))
+    }
+}
+
+/** A loading title shimmers until the page is ready. */
+@Composable
+fun ShimmerText(text: String, style: androidx.compose.ui.text.TextStyle) {
+    val transition = rememberInfiniteTransition(label = "shimmer")
+    val x by transition.animateFloat(-1f, 2f, infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart), label = "x")
+    val base = style.color
+    val reduced = android.provider.Settings.Global.getFloat(LocalContext.current.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    if (reduced) {
+        BasicText(text, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false)
+        return
+    }
+    val brush = Brush.linearGradient(
+        0f to base.copy(alpha = base.alpha * 0.55f),
+        0.5f to base,
+        1f to base.copy(alpha = base.alpha * 0.55f),
+        start = Offset(x * 300f - 150f, 0f),
+        end = Offset(x * 300f + 150f, 0f),
+    )
+    BasicText(text, style = style.copy(brush = brush), maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false)
+}
+
+@Composable
+fun PlusGlyph(color: Color, size: Int = 16) {
+    Canvas(Modifier.size(size.dp)) {
+        val w = 1.6.dp.toPx()
+        val c = this.size.width / 2
+        val r = this.size.width * 0.38f
+        drawLine(color, Offset(c - r, c), Offset(c + r, c), w, StrokeCap.Round)
+        drawLine(color, Offset(c, c - r), Offset(c, c + r), w, StrokeCap.Round)
+    }
+}

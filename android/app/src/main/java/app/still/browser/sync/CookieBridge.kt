@@ -1,0 +1,58 @@
+package app.still.browser.sync
+
+import android.util.Log
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
+import org.json.JSONObject
+import org.mozilla.geckoview.GeckoRuntime
+import org.mozilla.geckoview.WebExtension
+
+/**
+ * Reads and writes cookies through Still's built-in extension
+ * (assets/still-ext), since GeckoView has no cookie API of its own.
+ */
+class CookieBridge(runtime: GeckoRuntime) {
+    private var port: WebExtension.Port? = null
+    private val ready = CompletableDeferred<Unit>()
+    private val waiting = HashMap<Int, CompletableDeferred<JSONObject>>()
+    private var nextId = 1
+
+    init {
+        runtime.webExtensionController
+            .ensureBuiltIn("resource://android/assets/still-ext/", "cookies@still.app")
+            .accept({ extension ->
+                extension?.setMessageDelegate(object : WebExtension.MessageDelegate {
+                    override fun onConnect(port: WebExtension.Port) {
+                        this@CookieBridge.port = port
+                        port.setDelegate(object : WebExtension.PortDelegate {
+                            override fun onPortMessage(message: Any, port: WebExtension.Port) {
+                                val json = message as? JSONObject ?: return
+                                waiting.remove(json.optInt("id"))?.complete(json)
+                            }
+
+                            override fun onDisconnect(port: WebExtension.Port) {
+                                if (this@CookieBridge.port == port) this@CookieBridge.port = null
+                            }
+                        })
+                        ready.complete(Unit)
+                    }
+                }, "still")
+            }, { error -> Log.e("Still", "Cookie bridge did not load", error) })
+    }
+
+    private suspend fun call(type: String, extra: JSONObject.() -> Unit = {}): JSONObject {
+        withTimeout(15000) { ready.await() }
+        val id = nextId++
+        val answer = CompletableDeferred<JSONObject>()
+        waiting[id] = answer
+        port?.postMessage(JSONObject().put("id", id).put("type", type).apply(extra)) ?: error("Cookie bridge is not connected")
+        val result = withTimeout(30000) { answer.await() }
+        if (!result.optBoolean("ok")) error(result.optString("error"))
+        return result
+    }
+
+    suspend fun all(): JSONArray = call("getAll").optJSONArray("result") ?: JSONArray()
+
+    suspend fun apply(cookies: JSONArray): Int = call("apply") { put("cookies", cookies) }.optJSONObject("result")?.optInt("failed") ?: 0
+}
