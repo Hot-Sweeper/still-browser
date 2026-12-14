@@ -13,13 +13,18 @@ import androidx.compose.runtime.setValue
 import app.still.browser.ui.BrowserScreen
 import app.still.browser.ui.LocalStill
 import app.still.browser.ui.PairLink
+import app.still.browser.ui.StartupSplash
 import app.still.browser.ui.StillThemed
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
 import app.still.browser.ui.parsePairLink
 import org.mozilla.geckoview.GeckoRuntimeSettings
 
 class MainActivity : ComponentActivity() {
     private var pairRequest by mutableStateOf<PairLink?>(null)
     private var pairOpen by mutableStateOf(false)
+    private var starting by mutableStateOf(false)
     private var iconDark: Boolean? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -27,6 +32,8 @@ class MainActivity : ComponentActivity() {
         val app = StillApp.instance
         // First start, not paired yet: offer pairing once.
         if (!app.store.welcomed && app.store.pairing == null) pairOpen = true
+        // The startup mark plays once per launch, not when the activity is rebuilt.
+        starting = savedInstanceState == null
         handle(intent)
         setContent {
             StillThemed(app.store.theme) {
@@ -39,7 +46,15 @@ class MainActivity : ComponentActivity() {
                     app.runtime.settings.preferredColorScheme =
                         if (theme.dark) GeckoRuntimeSettings.COLOR_SCHEME_DARK else GeckoRuntimeSettings.COLOR_SCHEME_LIGHT
                 }
-                BrowserScreen(app, pairRequest, pairOpen, onPairOpen = { pairOpen = it }, onPairHandled = { pairRequest = null })
+                Box(Modifier.fillMaxSize()) {
+                    BrowserScreen(app, pairRequest, pairOpen, onPairOpen = { pairOpen = it }, onPairHandled = { pairRequest = null }, starting = starting)
+                    if (starting) {
+                        val slot = app.slots.currentSlot
+                        // Ready: nothing to load, or the page is mostly there.
+                        val ready = slot.empty || slot.progress >= 0.7f || (!slot.loading && slot.url.isNotEmpty())
+                        StartupSplash(ready) { starting = false }
+                    }
+                }
             }
         }
     }

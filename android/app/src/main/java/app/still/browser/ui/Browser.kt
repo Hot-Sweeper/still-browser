@@ -60,13 +60,14 @@ import org.mozilla.geckoview.GeckoView
 private data class SheetFor(val slot: Int, val tab: Int)
 
 @Composable
-fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPairOpen: (Boolean) -> Unit, onPairHandled: () -> Unit) {
+fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPairOpen: (Boolean) -> Unit, onPairHandled: () -> Unit, starting: Boolean = false) {
     val t = LocalStill.current
     val slots = app.slots
     val scope = rememberCoroutineScope()
     var sheet by remember { mutableStateOf<SheetFor?>(null) }
     var barHeight by remember { mutableIntStateOf(0) }
-    val hidden = remember { Animatable(0f) }
+    // Under the startup mark the bar waits, then drops in once it lifts.
+    val hidden = remember { Animatable(if (starting) 1f else 0f) }
     var toast by remember { mutableStateOf<String?>(null) }
     val current = slots.currentSlot
 
@@ -85,7 +86,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         }
         onDispose { slots.listener = null }
     }
-    LaunchedEffect(slots.current) { showBar(true) }
+    LaunchedEffect(slots.current, starting) { if (!starting) showBar(true) }
 
     // Sync: on start, when coming back to the app, a few seconds after you
     // save a bookmark or password, and every ten minutes while open.
