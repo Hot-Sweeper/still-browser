@@ -310,5 +310,11 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   Done: the key turns into a green check, the line shrinks to "Signed in to
   github.com" and goes.
 - Prompts with their own fields (saving a password, add-ons) keep a card.
+- Firefox's confirmation dialogs, including Resend, use the same colours,
+  14 px corners and one quiet edge. Firefox keeps the origin, wording,
+  focus and button actions. Forced colours keep the system appearance.
+- Saved logins start with no selection. Hover gives visual feedback only.
+  Password edits dismiss the list and Return stays with the page until
+  the user explicitly navigates the suggestions.
 - The popup's shadow must fit inside `--panel-box-shadow-margin`, or the
   window cuts it off into a grey box.

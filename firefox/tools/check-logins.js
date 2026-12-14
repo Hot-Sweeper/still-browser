@@ -20,7 +20,9 @@ const page = `<!doctype html><meta charset="utf-8"><title>Sign in</title>
 
 async function main() {
   fs.mkdirSync(out, { recursive: true });
+  let submissions = 0;
   const server = http.createServer((request, response) => {
+    if (request.method === 'POST' && request.url === '/login') submissions++;
     response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     response.end(page);
   });
@@ -74,6 +76,7 @@ async function main() {
     await wait(800);
     let now = await view();
     assert.equal(now.open, true, 'the list opens on focus');
+    assert.equal(now.selected, -1, 'focus alone does not arm a saved login');
     assert.equal(now.rows[0].text, 'For login.webgo.de');
     const site = now.rows.filter((row) => row.type === 'login');
     assert.equal(site.length, 13, 'this site\'s 12 logins and the related one');
@@ -97,7 +100,7 @@ async function main() {
     assert.ok(box.scrollTop > 0, 'the list scrolled with the arrow keys');
     assert.equal(box.selectedVisible, true, 'the selected row is visible');
     await m.content();
-    await keys(...Array(10).fill(ARROW_UP));
+    await keys(...Array(9).fill(ARROW_UP));
     await m.chrome();
     await wait(200);
     assert.equal((await list()).scrollTop, 0, 'back up to the top');
@@ -133,6 +136,7 @@ async function main() {
     await wait(300);
     now = await view();
     assert.equal(now.rows.filter((row) => row.type === 'login').length, 44, 'all saved logins are listed');
+    assert.equal(now.selected, -1, 'show all does not preselect an unrelated account');
     assert.equal(await m.run('return document.activeElement?.classList.contains("login-search");'), true, 'the search box takes focus');
     await shot('logins-all');
     await m.run(`const s = document.querySelector(".login-search"); s.value = "webgo"; s.dispatchEvent(new Event("input"));`);
@@ -200,6 +204,30 @@ async function main() {
     assert.equal(now.rows[2].text, 'Show all 32 saved logins');
     await shot('logins-webgo');
 
+    // Typing invalidates an earlier keyboard selection. The site receives
+    // Return even if the actor has not heard back from the window yet.
+    await m.content();
+    await m.run(`const form = document.querySelector("form");
+      form.dataset.submits = "0";
+      form.addEventListener("submit", e => {
+        e.preventDefault();
+        form.dataset.submits = String(Number(form.dataset.submits) + 1);
+      });
+      const pass = document.querySelector("#pass");
+      pass.value = "";
+      pass.focus();`);
+    await wait(450);
+    await keys(ARROW_DOWN, ...'manual', ENTER);
+    await wait(250);
+    const formState = () => m.run(`return [document.querySelector("form").dataset.submits,
+      document.querySelector("#pass").value === "manual", document.activeElement.id];`);
+    assert.deepEqual(await formState(), ['1', true, 'pass']);
+    await m.chrome();
+    assert.equal((await view()).open, false, 'manual password input dismisses suggestions');
+    await m.content();
+    await keys(ENTER);
+    assert.deepEqual(await formState(), ['2', true, 'pass'], 'second Return never fills a different password');
+
     // Dark look.
     await m.chrome();
     await m.run('Services.prefs.setIntPref("layout.css.prefers-color-scheme.content-override", 0); Services.prefs.setIntPref("ui.systemUsesDarkTheme", 1);');
@@ -208,6 +236,26 @@ async function main() {
     await m.chrome();
     await wait(800);
     await shot('logins-dark');
+
+    // Same local server, unrelated origin. The only possible suggestion
+    // would be "Show all". Return should submit a real POST exactly once.
+    await m.content();
+    await m.send('WebDriver:Navigate', { url: `http://127.0.0.1:${port}/` });
+    await m.run('document.querySelector("#pass").focus()');
+    await wait(500);
+    await m.chrome();
+    assert.equal((await view()).open, false, 'no unrelated accounts on focus');
+    await m.content();
+    await keys(ARROW_DOWN);
+    await wait(500);
+    await m.chrome();
+    now = await view();
+    assert.equal(now.open, true);
+    assert.equal(now.rows[now.selected].type, 'more');
+    await m.content();
+    await keys(...'dummy', ENTER);
+    for (let i = 0; i < 30 && !submissions; i++) await wait(100);
+    assert.equal(submissions, 1, 'Return submits the page instead of opening login search');
   } finally {
     await session.stop();
     server.close();

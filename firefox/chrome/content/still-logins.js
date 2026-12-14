@@ -132,7 +132,7 @@
     rows: [],         // what the list shows: { type, entry? }
     selected: -1,
     open: false,
-    dismissed: false, // closed with Esc; the field's click or ArrowDown reopens
+    dismissed: false, // typing a password or pressing Esc closes pending suggestions
     quietUntil: 0     // just filled: the field's refocus does not reopen
   };
 
@@ -193,9 +193,9 @@
     return row && ["login", "more", "unlock"].includes(row.type);
   }
 
-  function render() {
+  function render(selectFirst = false) {
     state.rows = buildRows();
-    if (!selectable(state.rows[state.selected])) state.selected = state.rows.findIndex(selectable);
+    state.selected = selectFirst ? state.rows.findIndex(selectable) : -1;
     const elements = state.rows.map((row, index) => {
       if (row.type === "label") return h("div", { class: "login-label", role: "presentation", text: row.text });
       if (row.type === "empty") return h("div", { class: "login-empty", role: "presentation", text: row.text });
@@ -226,6 +226,7 @@
   }
 
   function revealSelected() {
+    if (state.selected < 0) { list.scrollTop = 0; return; }
     const indices = state.rows.map((row, index) => (selectable(row) ? index : -1)).filter((index) => index >= 0);
     // The first row brings its group's heading along; the last, the end.
     if (state.selected === indices[0]) list.scrollTop = 0;
@@ -270,7 +271,13 @@
       if (/generatedPassword/.test(native.getAttribute("resultstyles") || "")) return;
       native.closePopup();
     }
-    render();
+    render(state.field.reason === "key");
+    // A site with no matches should not cover its sign-in button with a
+    // shortcut to unrelated accounts. Click again or press Down to browse.
+    if (state.field.reason === "focus" && state.rows[0]?.type === "empty") {
+      hide({ keepField: true });
+      return;
+    }
     if (!state.open) {
       state.open = true;
       sheet.hidden = false;
@@ -350,6 +357,9 @@
     const browser = actor.browser;
     if (!browser || browser.ownerDocument !== document) return;
     const sameField = state.actor === actor && state.field?.id?.id === field.id?.id;
+    // Focus can reach the next field before the previous blur timer runs.
+    // Give that field its own list state, even in the same frame.
+    if (state.open && (!sameField || field.reason === "focus")) hide();
     // Just filled (the fill types into the field) or just closed with Esc.
     if ((field.reason === "focus" || field.reason === "input") && Date.now() < state.quietUntil) {
       state.actor = actor; state.browser = browser; state.field = field; state.dismissed = true; state.typed = false;
@@ -363,7 +373,6 @@
     }
     if (field.reason === "input") state.typed = true;
     if (field.reason !== "focus") state.dismissed = false;
-    if (state.open && state.actor && state.actor !== actor) state.actor.setOpen(false);
     state.actor = actor;
     state.browser = browser;
     state.field = field;
@@ -382,7 +391,6 @@
     // Nothing saved at all: Firefox's own dropdown (form history) stays.
     if (state.entries && !state.entries.length) { hide({ keepField: true }); return; }
     if (state.dismissed) return;
-    if (field.reason === "input") state.selected = -1;
     show();
   }
 
@@ -393,17 +401,24 @@
       case "ArrowUp": move(-1); break;
       case "PageDown": move(VISIBLE_ROWS); break;
       case "PageUp": move(-VISIBLE_ROWS); break;
-      case "Enter": if (state.selected >= 0) choose(state.selected); else { state.dismissed = true; hide({ keepField: true }); } break;
-      case "Escape": state.dismissed = true; hide({ keepField: true }); break;
+      case "Enter": if (state.selected >= 0) choose(state.selected); else onDismiss(actor); break;
+      case "Escape": onDismiss(actor); break;
     }
+  }
+
+  function onDismiss(actor) {
+    if (actor !== state.actor) return;
+    state.dismissed = true;
+    hide({ keepField: true });
   }
 
   function onBlur(actor) {
     if (actor !== state.actor) return;
+    const field = state.field;
     // Clicking into the search box moves focus out of the page; that is
     // not leaving the field.
     window.setTimeout(() => {
-      if (actor !== state.actor) return;
+      if (actor !== state.actor || field !== state.field) return;
       if (sheet.contains(document.activeElement) && document.activeElement === search) return;
       hide();
     }, 0);
@@ -429,11 +444,8 @@
     const row = event.target.closest?.(".login-row");
     if (row) choose(Number(row.dataset.index));
   });
-  list.addEventListener("mousemove", (event) => {
-    const row = event.target.closest?.(".login-row");
-    if (row) setSelected(Number(row.dataset.index));
-  });
-  search.addEventListener("input", () => { state.selected = -1; render(); });
+  // Hover is visual only. Opening "Show all" must not arm the first login.
+  search.addEventListener("input", () => render(Boolean(search.value.trim())));
   search.addEventListener("keydown", (event) => {
     const keys = { ArrowDown: () => move(1), ArrowUp: () => move(-1), PageDown: () => move(VISIBLE_ROWS), PageUp: () => move(-VISIBLE_ROWS),
       Enter: () => state.selected >= 0 && choose(state.selected),
@@ -484,6 +496,7 @@
   const api = {
     onField: (...args) => { onField(...args).catch(Cu.reportError); },
     onKey,
+    onDismiss,
     onBlur,
     allowNative,
     // For checks: what the list shows (never passwords).

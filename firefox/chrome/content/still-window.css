@@ -99,7 +99,7 @@
   pointer-events: none;
 }
 
-:root[still] :is(#notification-popup, #still-passkey-sheet) {
+:root[still] :is(#notification-popup, #still-passkey-sheet, .dialogBox[still-prompt]) {
   --still-prompt-bg: #f7f7f4;
   --still-prompt-edge: rgba(37, 38, 37, .12);
   --still-prompt-button: rgba(37, 38, 37, .07);
@@ -144,7 +144,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root[still] :is(#notification-popup, #still-passkey-sheet) {
+  :root[still] :is(#notification-popup, #still-passkey-sheet, .dialogBox[still-prompt]) {
     --still-prompt-bg: #1c1e1d;
     --still-prompt-edge: rgba(255, 255, 255, .1);
     --still-prompt-button: rgba(238, 240, 238, .08);
@@ -154,13 +154,20 @@
   }
 }
 
-:root[still][still-theme="oled"] :is(#notification-popup, #still-passkey-sheet) {
+:root[still][still-theme="oled"] :is(#notification-popup, #still-passkey-sheet, .dialogBox[still-prompt]) {
   --still-prompt-bg: #000;
   --still-prompt-edge: rgba(255, 255, 255, .16);
   --still-prompt-button: rgba(255, 255, 255, .08);
   --still-prompt-button-hover: rgba(255, 255, 255, .14);
   --still-prompt-error: #ef6b62;
   --panel-box-shadow: none;
+}
+
+:root[still] .dialogBox[still-prompt] {
+  background: var(--still-prompt-bg) !important;
+  border-radius: var(--panel-border-radius) !important;
+  outline: 1px solid var(--still-prompt-edge) !important;
+  box-shadow: none !important;
 }
 
 :root[still] #notification-popup popupnotification {

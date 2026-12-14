@@ -7000,6 +7000,27 @@
   reducedMotion.addEventListener("change", () => { finishSlide(); finishVertical(true); });
 
   // ------------------------------------------------------ Firefox prompts
+  // Reloading a POST uses Firefox's own document inside a tab dialog. Share
+  // the prompt palette before Firefox measures it. Keep native actions,
+  // localization, focus and origin information intact.
+  window.addEventListener("DOMFrameContentLoaded", (event) => {
+    const frame = event.target;
+    if (!frame.matches?.(".dialogBox > .dialogFrame")) return;
+    const doc = frame.contentDocument;
+    const box = frame.parentElement;
+    const common = doc?.documentURI === "chrome://global/content/commonDialog.xhtml"
+      && !window.matchMedia("(forced-colors: active)").matches;
+    box.toggleAttribute("still-prompt", common);
+    if (!common) return;
+    const palette = getComputedStyle(box);
+    for (const token of ["--still-text", "--still-muted", "--still-prompt-bg", "--still-prompt-button",
+      "--still-prompt-button-hover", "--still-accent"]) {
+      doc.documentElement.style.setProperty(token, palette.getPropertyValue(token));
+    }
+    const utils = frame.contentWindow.windowUtils;
+    utils.loadSheetUsingURIString("resource://still/still-dialog.css", utils.USER_SHEET);
+  }, true);
+
   // Permission, security key and save-password prompts anchor to icons in
   // Firefox's address bar, which Still hides, so they hung in the window's
   // top left corner. They open centred at the top of the page instead (the

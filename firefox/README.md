@@ -149,6 +149,11 @@ the bar at rest, hovered, pressed, mid-drag and frozen moments of a switch.
 
 ### Saved logins
 
+Return submits the page unless you used the arrow keys to select a
+suggestion. Typing or pasting a password dismisses the picker immediately.
+When no login matches the site, the picker stays closed on focus. Click
+the field again or press Down to browse saved logins.
+
 Sign-in fields open Still's own list (`still-logins.js`, page side
 `StillLoginChild`/`StillLoginParent`) instead of Firefox's login dropdown.
 It lists the logins for this site first, including other subdomains and

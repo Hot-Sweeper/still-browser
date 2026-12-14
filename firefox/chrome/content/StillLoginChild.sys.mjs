@@ -60,6 +60,8 @@ export class StillLoginChild extends JSWindowActorChild {
     const data = this.describe(input, kind, reason);
     if (!data) return false;
     this.field = input;
+    this.navigating = reason === "key";
+    this.dismissed = false;
     this.sendAsyncMessage("StillLogin:Field", data);
     return true;
   }
@@ -68,11 +70,25 @@ export class StillLoginChild extends JSWindowActorChild {
     if (!this.field) return;
     this.field = null;
     this.open = false;
+    this.navigating = false;
     this.sendAsyncMessage("StillLogin:Blur", {});
   }
 
+  // Keep the focused field for an explicit click or ArrowDown. Dismiss even
+  // if the list is still loading, without reporting password keystrokes.
+  dismiss() {
+    if (this.dismissed) return;
+    this.dismissed = true;
+    this.navigating = false;
+    this.open = false;
+    this.sendAsyncMessage("StillLogin:Dismiss", {});
+  }
+
   receiveMessage(message) {
-    if (message.name === "StillLogin:State") this.open = !!message.data?.open;
+    if (message.name === "StillLogin:State") {
+      this.open = !!message.data?.open && !this.dismissed;
+      if (!this.open) this.navigating = false;
+    }
     return null;
   }
 
@@ -93,12 +109,20 @@ export class StillLoginChild extends JSWindowActorChild {
         if (event.button === 0 && target === this.field && !this.open) this.report(target, "click");
         break;
       case "input":
-        if (target === this.field && !event.isComposing) this.report(target, "input");
+        if (target !== this.field) break;
+        if (target.hasBeenTypePassword) this.dismiss();
+        else if (!event.isComposing) this.report(target, "input");
         break;
       case "keydown": {
         if (target !== this.field || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) break;
         if (event.key === "Tab") { if (this.open) this.close(); break; }
         if (!LIST_KEYS.has(event.key)) break;
+        // A visible list alone must never take Return away from the form.
+        // Decide here, before Firefox's native submit action and any IPC.
+        if (event.key === "Enter" && !this.navigating) {
+          this.dismiss();
+          break;
+        }
         if (!this.open) {
           if (event.key === "ArrowDown") {
             event.preventDefault();
@@ -110,6 +134,7 @@ export class StillLoginChild extends JSWindowActorChild {
         // The list is open: these keys move through it instead of the page.
         event.preventDefault();
         event.stopPropagation();
+        this.navigating = event.key !== "Escape" && event.key !== "Enter";
         this.sendAsyncMessage("StillLogin:Key", { key: event.key, shift: event.shiftKey });
         break;
       }

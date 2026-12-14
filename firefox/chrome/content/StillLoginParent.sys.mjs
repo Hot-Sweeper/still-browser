@@ -37,6 +37,8 @@ export class StillLoginParent extends JSWindowActorParent {
       logins.onField(this, { reason: data.reason, kind: data.kind, id: data.id, fillFrom: data.fillFrom, rect, value: data.value.slice(0, 200), origin });
     } else if (name === "StillLogin:Key") {
       if (KEYS.includes(data?.key)) logins.onKey(this, data.key, !!data.shift);
+    } else if (name === "StillLogin:Dismiss") {
+      logins.onDismiss(this);
     } else if (name === "StillLogin:Blur") {
       logins.onBlur(this);
     }

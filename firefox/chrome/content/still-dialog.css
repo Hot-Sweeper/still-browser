@@ -1,0 +1,37 @@
+/* Native Firefox common dialogs live in their own chrome document. */
+@media not (forced-colors: active) {
+  #commonDialogWindow {
+    background: var(--still-prompt-bg) !important;
+    color: var(--still-text) !important;
+    --text-color: var(--still-text) !important;
+    --text-color-deemphasized: var(--still-muted) !important;
+    --focus-outline-color: var(--still-accent) !important;
+    --button-border-radius: 9px !important;
+    --button-background-color: var(--still-prompt-button) !important;
+    --button-background-color-hover: var(--still-prompt-button-hover) !important;
+    --button-background-color-active: var(--still-prompt-button-hover) !important;
+    --button-text-color: var(--still-text) !important;
+    --button-text-color-hover: var(--still-text) !important;
+    --button-text-color-active: var(--still-text) !important;
+    --button-border-color: transparent !important;
+    --button-border-color-hover: transparent !important;
+    --button-border-color-active: transparent !important;
+    --button-background-color-primary: var(--still-text) !important;
+    --button-background-color-primary-hover: color-mix(in srgb, var(--still-text) 88%, var(--still-prompt-bg)) !important;
+    --button-background-color-primary-active: color-mix(in srgb, var(--still-text) 78%, var(--still-prompt-bg)) !important;
+    --button-text-color-primary: var(--still-prompt-bg) !important;
+    --button-text-color-primary-hover: var(--still-prompt-bg) !important;
+    --button-text-color-primary-active: var(--still-prompt-bg) !important;
+  }
+  #commonDialog {
+    font-family: Inter, "Segoe UI Variable Text", "Segoe UI", sans-serif !important;
+    line-height: 1.45 !important;
+    --grid-padding: 18px !important;
+  }
+  #commonDialog::part(dialog-button) {
+    font-family: inherit !important;
+    font-weight: 600 !important;
+    min-inline-size: 6em !important;
+    border-radius: 9px !important;
+  }
+}
