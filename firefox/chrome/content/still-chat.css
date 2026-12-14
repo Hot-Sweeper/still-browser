@@ -275,100 +275,84 @@
 }
 #still-chat .chat-menu-search input::placeholder { color: var(--chat-muted); opacity: 1; }
 
-/* Reasoning and the model's switches: their own quiet area under the list,
-   8 px below it, its corners concentric with the sheet (24 - 6 inset - 1
-   hairline = 17 px). The label and the level share a line, the slider sits
-   under them. */
+/* Reasoning and the model's switches: their own section under the list,
+   10 px below it. "Reasoning" and the level share a line; under them the
+   segmented control, whose track is the section's quiet surface. Radii run
+   concentric from the sheet in: sheet 24, track 17 (6 px inset + 1 px
+   hairline), segments 14 (3 px padding). */
 .chat-menu-footer {
   flex: 0 0 auto;
   display: grid;
-  gap: 6px;
-  margin-top: 8px;
-  padding: 10px 12px 8px;
-  background: var(--chat-raise);
-  border-radius: 17px;
+  gap: 7px;
+  margin-top: 10px;
   font-size: 12px;
 }
-.chat-effort-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.chat-effort-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 0 12px; }
 .chat-effort-label { color: var(--chat-muted); }
-/* The level's name crossfades: old and new share one cell. */
-.chat-effort-name { display: grid; justify-items: end; font-weight: 620; }
-.chat-effort-name > span { grid-area: 1 / 1; white-space: nowrap; }
+.chat-effort-name { font-weight: 620; }
 
-/* The slider, the same design as the Settings one: a 6 px pill track, the
-   filled part in the text colour up to the level, the rest at 14%; a short
-   tick line under each level; a 16 px thumb in the text colour with a soft
-   shadow, gliding 220 ms between levels. Levels run between the thumb's
-   centre at either end, so the track's ends sit under the thumb. */
+/* The segmented control, the same design as Settings: one pill track at 8%
+   text, 3 px padding, a word per level; a filled pill behind the chosen
+   word slides 240 ms on --still-ease-in-out. No bars, ticks or glow. */
 .chat-effort {
-  --p: 0;
   position: relative;
+  display: flex;
+  min-width: 0;
+  padding: 3px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--still-text) 8%, transparent);
+  border-radius: 17px;
+}
+/* Too wide for one line: two balanced rows, never a scroll. */
+.chat-effort.two-rows { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); row-gap: 2px; }
+#still-chat .chat-effort-seg {
+  position: relative;
+  z-index: 1;
+  flex: 1 0 auto;
+  min-width: 0;
   height: 28px;
+  padding: 0 5px;
+  color: var(--chat-muted);
+  font: inherit;
+  font-weight: 580;
+  white-space: nowrap;
+  background: transparent;
+  border: 0;
   border-radius: 14px;
   cursor: pointer;
-  touch-action: none;
-  user-select: none;
+  transition: color 160ms var(--still-ease-out);
 }
-.chat-effort:focus-visible { outline: 2px solid color-mix(in srgb, var(--still-text) 55%, transparent); outline-offset: 2px; }
-.chat-effort-track {
+#still-chat .chat-effort-seg:hover { color: var(--chat-ink); }
+#still-chat .chat-effort-seg[aria-checked="true"] { color: var(--chat-ink); }
+#still-chat .chat-effort-seg:focus-visible { outline: 2px solid color-mix(in srgb, var(--still-text) 55%, transparent); outline-offset: -2px; }
+.chat-effort-glide {
   position: absolute;
-  inset: 8px 0 auto;
-  height: 6px;
-  overflow: hidden;
-  background: var(--chat-track-off);
-  border-radius: 3px;
-  transition: background-color 130ms var(--still-ease-out);
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 28px;
+  background: var(--chat-solid);
+  border-radius: 14px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--still-text) 10%, transparent);
 }
-.chat-effort:hover .chat-effort-track { background: color-mix(in srgb, var(--still-text) 20%, transparent); }
-.chat-effort-fill {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: calc(8px + var(--p) * (100% - 16px));
-  background: var(--chat-bar-on);
-  border-radius: 3px;
-  transition: width 220ms var(--still-ease-out-strong);
-}
-.chat-effort-ticks { position: absolute; inset: 20px 8px auto; height: 5px; }
-.chat-effort-ticks i {
-  position: absolute;
-  left: calc(var(--at) * 100%);
-  width: 1.5px;
-  height: 5px;
-  margin-left: -.75px;
-  background: color-mix(in srgb, var(--still-text) 26%, transparent);
-  border-radius: 1px;
-  transition: background-color 160ms var(--still-ease-out);
-}
-.chat-effort-ticks i.on { background: color-mix(in srgb, var(--still-text) 62%, transparent); }
-.chat-effort-thumb {
-  position: absolute;
-  top: 3px;
-  left: calc(var(--p) * (100% - 16px));
-  width: 16px;
-  height: 16px;
-  background: var(--still-text);
-  border-radius: 50%;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, .22), 0 2px 6px rgba(0, 0, 0, .14);
-  transition: left 220ms var(--still-ease-out-strong), scale 160ms var(--still-ease-out-strong);
-}
-.chat-effort.dragging .chat-effort-thumb,
-.chat-effort:active .chat-effort-thumb { scale: 1.1; }
+.chat-effort-glide.placed { transition: translate 240ms var(--still-ease-in-out), width 240ms var(--still-ease-in-out), height 240ms var(--still-ease-in-out); }
+:root:is([still-theme="dark"], [still-theme="oled"]) .chat-effort-glide { background: color-mix(in srgb, var(--still-text) 22%, #000); box-shadow: none; }
 
 /* Switches for the model's on/off options. Ultracode turns purple, the same
    purple Settings uses for it. */
-.chat-toggles { display: grid; margin: 2px -6px 0; }
+.chat-toggles { display: grid; }
 #still-chat .chat-toggle {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  height: 30px;
-  padding: 0 6px;
+  height: 34px;
+  padding: 0 8px 0 12px;
   color: var(--chat-ink);
   font: inherit;
   background: transparent;
   border: 0;
-  border-radius: 15px;
+  border-radius: 17px;
   cursor: pointer;
   transition: background-color 110ms var(--still-ease-out);
 }
@@ -643,7 +627,6 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: end;
-  gap: 2px;
   min-height: 46px;
   padding: 6px;
   background: var(--chat-field);
@@ -653,9 +636,31 @@
 }
 .chat-island:focus-within { border-color: color-mix(in srgb, var(--still-text) 30%, transparent); }
 .chat-island > .chat-rec-cancel { grid-column: 1; }
-.chat-island > .chat-mic { grid-column: 3; }
+/* 2 px between the parts, as margins so a hidden send leaves none. */
+.chat-island > .chat-mic { grid-column: 3; margin-left: 2px; }
 .chat-island > .chat-send { grid-column: 4; }
-.chat-island-body { grid-column: 2; position: relative; display: grid; min-width: 0; padding: 4px 6px 4px 10px; }
+/* Send shows only with something to send (or as stop while the agent
+   works): it pops in at the end (from 60%, fading, 180 ms) while its place
+   opens, so the mic slides left; it leaves faster (130 ms). */
+#still-chat .chat-island > .chat-send {
+  width: 32px;
+  margin-left: 2px;
+  overflow: hidden;
+  transition: width 180ms var(--still-ease-out-strong), margin 180ms var(--still-ease-out-strong),
+    opacity 180ms var(--still-ease-out-strong), scale 180ms var(--still-ease-out-strong), visibility 0s,
+    background-color 130ms var(--still-ease-out);
+}
+#still-chat .chat-island:not(.can-send) > .chat-send {
+  width: 0;
+  margin-left: 0;
+  opacity: 0;
+  scale: .6;
+  visibility: hidden;
+  pointer-events: none;
+  transition: width 130ms var(--still-ease-out), margin 130ms var(--still-ease-out),
+    opacity 130ms var(--still-ease-out), scale 130ms var(--still-ease-out), visibility 0s linear 130ms;
+}
+.chat-island-body { grid-column: 2; margin-left: 2px; position: relative; display: grid; min-width: 0; padding: 4px 6px 4px 10px; }
 #still-chat .chat-input {
   min-height: 24px;
   max-height: 180px;
@@ -722,5 +727,6 @@
 @media (prefers-reduced-motion: reduce) {
   #still-chat :is(.chat-user, .chat-turn > *, .chat-step, .chat-hint.shown, .chat-step-glyph svg, .chat-send svg) { animation: none; }
   .chat-spinner { animation-duration: 2.4s; }
-  .chat-effort-fill, .chat-effort-thumb, .chat-switch i { transition: none; }
+  .chat-effort-glide.placed, .chat-switch i { transition: none; }
+  #still-chat .chat-island > :is(.chat-send, .chat-mic) { transition: none; }
 }

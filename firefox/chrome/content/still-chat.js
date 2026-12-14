@@ -392,7 +392,7 @@
   }
 
   menu.addEventListener("keydown", (event) => {
-    const items = [...menu.querySelectorAll(".chat-menu-item:not([hidden]), .chat-menu-more:not([hidden]), .chat-effort, .chat-toggle")];
+    const items = [...menu.querySelectorAll('.chat-menu-item:not([hidden]), .chat-menu-more:not([hidden]), .chat-effort-seg[aria-checked="true"], .chat-toggle')];
     const index = items.indexOf(document.activeElement);
     const search = menu.querySelector(".chat-menu-search input");
     if (event.key === "Escape") {
@@ -525,7 +525,7 @@
     const index = effort ? effort.values.findIndex((item) => item.value === effort.value) : -1;
     const level = effort ? effortName(effort.values[index]) : "";
     pickerEffort.hidden = !level;
-    pickerEffort.textContent = level;
+    pickerEffort.textContent = effort ? effortShort(effort.values[index]) : "";
     picker.title = `${group?.name ? `${group.name}, ` : ""}${pickerName.textContent}${level ? `, reasoning ${level.toLowerCase()}` : ""}`;
     picker.setAttribute("aria-label", `Model: ${picker.title}`);
   }
@@ -565,86 +565,75 @@
     state.chat?.choose(choice.id, value).catch(showError);
   }
 
-  // Reasoning as a slider, the same design as Settings: a 6 px pill track
-  // filled in the text colour up to the level, a tick line under each level
-  // and a 16 px thumb that glides between them. Drag, click the track or
-  // use the arrow keys; the level's name crossfades above it.
-  function effortSlider(choice) {
+  // A level's short name for the segments ("Extra high" is "XHigh").
+  function effortShort(item) {
+    const name = effortName(item);
+    return name.replace(/^extra[\s-]*high$/i, "XHigh").replace(/^ultra\s*think$/i, "Ultra").replace(/^minimal$/i, "Min")
+      .replace(/^maximum$/i, "Max").replace(/^(\w+)\s+(\w+)$/, (whole, a, b) => whole.length > 7 ? a : whole);
+  }
+
+  // Reasoning as a segmented control of words, the same design as Settings:
+  // one pill track at 8% text with 3 px padding, a filled pill behind the
+  // chosen word that slides 240 ms between segments. Arrow keys move the
+  // choice (a radio group); six levels fit 260 px, more wrap into two
+  // balanced rows instead of scrolling.
+  function effortSegments(choice) {
     const values = choice.values;
-    const last = Math.max(1, values.length - 1);
     let index = Math.max(0, values.findIndex((item) => item.value === choice.value));
     const name = h("span", { class: "chat-effort-name", "aria-hidden": "true" });
-    const ticks = h("span", { class: "chat-effort-ticks" }, ...values.map((_, i) => {
-      const tick = h("i");
-      tick.style.setProperty("--at", String(i / last));
-      return tick;
-    }));
-    const track = h("span", { class: "chat-effort-track" }, h("span", { class: "chat-effort-fill" }));
-    const thumb = h("span", { class: "chat-effort-thumb" });
-    const slider = h("div", { class: "chat-effort", role: "slider", tabindex: "0", "aria-label": choice.name || "Reasoning",
-      "aria-valuemin": "0", "aria-valuemax": String(values.length - 1) }, track, ticks, thumb);
-    let shown = null;
-    const showName = (text, animate) => {
-      if (shown?.textContent === text) return;
-      const next = h("span", { text });
-      const old = shown;
-      shown = next;
-      name.append(next);
-      if (!old) return;
-      if (!animate) { old.remove(); return; }
-      const gone = () => old.remove();
-      old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, easing: "linear", fill: "forwards" }).finished.then(gone, gone);
-      next.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: "linear" });
-    };
-    const paint = (i, animate = true) => {
-      index = i;
-      slider.style.setProperty("--p", String(values.length > 1 ? i / last : 1));
-      [...ticks.children].forEach((tick, n) => tick.classList.toggle("on", n <= i));
-      showName(effortName(values[i]), animate);
-      slider.setAttribute("aria-valuenow", String(i));
-      slider.setAttribute("aria-valuetext", values[i].name);
-    };
-    // The nearest level to the pointer; the levels sit between the thumb's
-    // centre at either end of the track.
-    const at = (event) => {
-      const box = track.getBoundingClientRect();
-      const span = Math.max(1, box.width - 16);
-      return Math.max(0, Math.min(values.length - 1, Math.round(((event.clientX - box.left - 8) / span) * last)));
-    };
-    let dragging = false;
-    slider.addEventListener("pointerdown", (event) => {
-      if (event.button) return;
-      dragging = true;
-      try { slider.setPointerCapture(event.pointerId); } catch {}
-      slider.classList.add("dragging");
-      paint(at(event));
+    const glide = h("span", { class: "chat-effort-glide", "aria-hidden": "true" });
+    const segments = values.map((item, i) => {
+      const segment = h("button", { type: "button", role: "radio", class: "chat-effort-seg", title: item.name, "aria-label": item.name, text: effortShort(item) });
+      segment.addEventListener("click", () => { select(i); pickEffort(values[i].value); });
+      return segment;
     });
-    slider.addEventListener("pointermove", (event) => { if (dragging && at(event) !== index) paint(at(event)); });
-    const end = () => {
-      if (!dragging) return;
-      dragging = false;
-      slider.classList.remove("dragging");
-      pickEffort(values[index].value);
+    const group = h("div", { class: "chat-effort", role: "radiogroup", "aria-label": choice.name || "Reasoning" }, glide, ...segments);
+    group.style.setProperty("--columns", String(Math.ceil(values.length / 2)));
+    // The highlight follows the chosen segment's box; the first placement
+    // and reduced motion jump, every other change glides.
+    const place = () => {
+      const segment = segments[index];
+      if (!segment?.offsetWidth) return;
+      glide.style.translate = `${segment.offsetLeft}px ${segment.offsetTop}px`;
+      glide.style.width = `${segment.offsetWidth}px`;
+      glide.style.height = `${segment.offsetHeight}px`;
+      if (!glide.classList.contains("placed")) requestAnimationFrame(() => glide.classList.add("placed"));
     };
-    slider.addEventListener("pointerup", end);
-    slider.addEventListener("pointercancel", end);
-    slider.addEventListener("keydown", (event) => {
-      // Left and right move the level; up and down leave for the rows.
+    const fit = () => {
+      if (!group.isConnected || !group.offsetWidth) return;
+      group.classList.remove("two-rows");
+      if (group.scrollWidth > group.clientWidth + 1) group.classList.add("two-rows");
+      place();
+    };
+    function select(i) {
+      index = i;
+      segments.forEach((segment, n) => {
+        segment.setAttribute("aria-checked", String(n === i));
+        segment.tabIndex = n === i ? 0 : -1;
+      });
+      name.textContent = effortName(values[i]);
+      place();
+    }
+    group.addEventListener("keydown", (event) => {
+      // Left and right choose; up and down leave for the rows.
       const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
       const jump = event.key === "Home" ? 0 : event.key === "End" ? values.length - 1 : null;
       if (step === undefined && jump === null) return;
       event.preventDefault();
       event.stopPropagation();
-      paint(jump ?? Math.max(0, Math.min(values.length - 1, index + step)));
-      pickEffort(values[index].value);
+      const next = jump ?? Math.max(0, Math.min(values.length - 1, index + step));
+      select(next);
+      segments[next].focus();
+      pickEffort(values[next].value);
     });
-    paint(index, false);
+    select(index);
+    requestAnimationFrame(fit);
     const head = h("div", { class: "chat-effort-head" }, h("span", { class: "chat-effort-label", text: "Reasoning" }), name);
     const update = (fresh) => {
       const i = fresh.values.findIndex((item) => item.value === fresh.value);
-      if (i >= 0 && i !== index && !dragging) paint(i);
+      if (i >= 0 && i !== index) select(i);
     };
-    return { parts: [head, slider], update };
+    return { parts: [head, group], update };
   }
 
   function toggleRow(choice) {
@@ -666,7 +655,7 @@
     const effort = effortChoice();
     const toggles = toggleChoices();
     if (!effort && !toggles.length) { menu.updateFooter = null; return null; }
-    const slider = effort ? effortSlider(effort) : null;
+    const slider = effort ? effortSegments(effort) : null;
     const rows = toggles.map((choice) => ({ id: choice.id, ...toggleRow(choice) }));
     menu.updateFooter = () => {
       if (slider && effortChoice()) slider.update(effortChoice());
@@ -897,7 +886,11 @@
     input.style.height = "auto";
     input.style.height = `${Math.min(180, Math.max(24, input.scrollHeight))}px`;
     island.classList.toggle("tall", input.scrollHeight > 34);
-    sendButton.disabled = (!input.value.trim() && !state.busy) || dictating();
+    // Send only once there is something to send; stop whenever it works.
+    const show = Boolean(input.value.trim()) || state.busy;
+    if (island.classList.contains("can-send") !== show) island.classList.toggle("can-send", show);
+    sendButton.disabled = !show || (dictating() && !state.busy);
+    sendButton.tabIndex = show ? 0 : -1;
   }
   input.addEventListener("input", fitInput);
 

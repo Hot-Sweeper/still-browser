@@ -239,9 +239,14 @@ Community, playlists, podcasts and channel search results also stay native.
 - Composer: above the island, the model picker (left) and the page chip
   (right, struck through when left out), both 30 px pills. The island is
   a 46 px pill (23 px radius, 1 px hairline, 5% text fill; OLED black) whose
-  32 px round buttons sit 7 px inside, concentric with its ends: mic, then
-  send. Taller text keeps the radius, so the buttons stay concentric with
-  the bottom corners.
+  32 px round buttons sit 7 px inside, concentric with its ends. An empty
+  field shows only the mic at the end. Text (typed or dictated) brings
+  send: it pops in at the end (from 60% with a fade, 180 ms,
+  `--still-ease-out-strong`) while its place opens, so the mic slides left
+  without a jump; clearing the field reverses it in 130 ms. While the agent
+  works, stop always shows. Enter on an empty field does nothing. Taller
+  text keeps the radius, so the buttons stay concentric with the bottom
+  corners.
 - Model picker: the harness logo, the model name and the reasoning level
   in muted words. It opens upward into one opaque sheet grouped by harness
   with logos (T3 Code: one group per T3 harness; a direct agent: one
@@ -250,19 +255,22 @@ Community, playlists, podcasts and channel search results also stay native.
   hairline); the agent menu's 44 px rows make a 29 px sheet. Five models
   per group, then "N more"; the search field shows past ten models, and
   typing anywhere in the sheet goes there.
-- Reasoning has its own quiet area at the bottom of the sheet: 8 px below
-  the list, 6% text fill, no hairline, 17 px corners (concentric with the
-  sheet). "Reasoning" and the level share a line (the level's name
-  crossfades); under them a slider, the same design as Settings: a 6 px
-  pill track filled in `--still-text` up to the level, the rest at 14%
-  text; a 1.5 x 5 px tick line under each level; a 16 px round thumb in
-  the text colour with a soft shadow, no glow, gliding 220 ms on
-  `--still-ease-out-strong` (no glide under reduced motion). Drag, click
-  the track to snap, Left/Right/Home/End; Up/Down move between the rows,
-  the slider and the switches. Answers from the agent update it in place,
-  so a glide is never cut. The sheet stays open while it changes.
-- A model's on/off options (T3 Code's Ultracode and Fast Mode) are switches
-  in that area (30 x 18 px, 14 px knob): on is the text colour, except
+- Reasoning is its own section under the list (10 px below, no hairline):
+  "Reasoning" and the level share a line, and under them a segmented
+  control of words, the same design as Settings. Each level shows a short
+  name (Low, Medium, High, XHigh, Max, Ultra; the full name in the tooltip
+  and aria). The track is one pill at 8% text with 3 px padding; a filled
+  pill sits behind the chosen word (the sheet colour with a 10% ring;
+  dark and OLED: 22% text) and slides 240 ms on `--still-ease-in-out`
+  (it jumps under reduced motion). The chosen word is the text colour, the
+  others muted. No bars, ticks, thumb or glow. Radii run concentric from
+  the sheet in: 24, track 17, segments 14. Six levels fit 260 px (5 px word
+  padding); more wrap into two balanced rows, never a scroll. A radio
+  group: Left/Right/Home/End choose, Up/Down move between the rows, the
+  chosen word and the switches. Answers from the agent update it in place,
+  so a slide is never cut, and the sheet stays open while it changes.
+- A model's on/off options (T3 Code's Ultracode and Fast Mode) are 34 px
+  pill rows with a switch (30 x 18 px, 14 px knob) under the reasoning: on is the text colour, except
   Ultracode, which is purple (`--chat-ultracode: #8b5cf6`, the same as
   Settings; 5:1 on OLED black, 4:1 on the light sheet).
   Logos come from `resource://still/logos/`; a missing one becomes its
