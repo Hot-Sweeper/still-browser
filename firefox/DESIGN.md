@@ -522,8 +522,14 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
 - Tapping the slot opens the sheet ready to type. While the keyboard is up
   only the field, its suggestions and three glyphs (Bookmarks, History,
   Settings, drawn as desktop's panel icons) show; picking one puts the
-  keyboard away and opens that list. Theme is four round swatches as on
-  desktop (System split diagonally), the chosen one ringed, its name below.
+  keyboard away and opens that list. Pulling the sheet up from the bar
+  opens it on Bookmarks with no keyboard: a swipe is for the lists, not for
+  typing. The field takes the keyboard once per opening, never again when
+  the sheet settles after a list nudges it. Theme is four round swatches as
+  on desktop (System split diagonally), the chosen one ringed, its name
+  below. The search engine is desktop's logo row with desktop's own logos:
+  the others grey at 36%, the chosen one in colour at 1.36x on a spring,
+  its name gliding under it, what it means on the phone in a muted line.
 - An open place shows Still Search's own brand (the mark on its dark tile
   and the name) over the pill. Tapping the pill, or the + of an open place,
   lifts that same pill to the top on DROP_SPRING while the brand rides up

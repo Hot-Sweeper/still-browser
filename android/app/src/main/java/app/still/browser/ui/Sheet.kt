@@ -57,6 +57,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -113,6 +118,8 @@ fun AddressSheet(
     onBookmarked: ((String) -> Unit)? = null,
     /** The sheet has settled, so the keyboard may come up without shaking it. */
     focusReady: Boolean = true,
+    /** Opened by a tap, to go somewhere: the field takes the keyboard once settled. */
+    typeFirst: Boolean = true,
 ) {
     val t = LocalStill.current
     val context = LocalContext.current
@@ -123,8 +130,13 @@ fun AddressSheet(
     var field by remember { mutableStateOf(TextFieldValue(shownUrl, TextRange(0, shownUrl.length))) }
     var tab by rememberSaveable { mutableIntStateOf(startTab) }
     val focus = remember { FocusRequester() }
-    // Opening the sheet from the bar is for going somewhere: the field is ready to type.
-    LaunchedEffect(focusReady) { if (focusReady && startTab == 0) focus.requestFocus() }
+    // Tapping the slot is for going somewhere: the field is ready to type,
+    // once. Settling again later (a list pulled at its top nudges the sheet)
+    // must never call the keyboard back over what you are doing.
+    var focusedOnce by remember { mutableStateOf(false) }
+    LaunchedEffect(focusReady) {
+        if (focusReady && typeFirst && startTab == 0 && !focusedOnce) { focusedOnce = true; focus.requestFocus() }
+    }
     val typing = field.text.isNotBlank() && field.text != shownUrl
     val keyboardUp = WindowInsets.isImeVisible
     val focusManager = LocalFocusManager.current
@@ -522,34 +534,19 @@ private fun SearchSettings(app: StillApp, group: Modifier) {
     SectionTitle(stringResource(R.string.search))
     val engines = StillSearch.engines(app)
     val chosen = StillSearch.engine(app).id
-    Column(group) {
-        engines.forEachIndexed { index, engine ->
-            if (index > 0) Hairline()
-            val pick = {
-                store.searchEngine = engine.id
-                store.changed()
-                if (engine.id == "still") LocalSearch.start(app)
-            }
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = pick).padding(horizontal = 14.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                    if (engine.id == "still") StillMark(22) else SiteIcon(engine.site, "https://${engine.site}/", t.c.muted, 22)
-                }
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    BasicText(engine.name, style = Type.body.copy(color = t.c.text, fontWeight = androidx.compose.ui.text.font.FontWeight(560)))
-                    if (engine.id == "still") BasicText(stringResource(when (local) {
-                        LocalSearch.State.Running -> R.string.still_search_detail
-                        LocalSearch.State.Starting -> R.string.still_search_starting
-                        else -> R.string.still_search_fallback
-                    }), style = Type.small.copy(color = t.c.muted))
-                    else if (engine.custom) BasicText(stringResource(R.string.added_on_computer), style = Type.small.copy(color = t.c.muted))
-                }
-                if (engine.id == chosen) GlyphIcon(Glyph.Check, t.c.text, 18.dp)
-            }
-        }
+    val detail = when {
+        chosen == "still" -> stringResource(when (local) {
+            LocalSearch.State.Running -> R.string.still_search_detail
+            LocalSearch.State.Starting -> R.string.still_search_starting
+            else -> R.string.still_search_fallback
+        })
+        engines.firstOrNull { it.id == chosen }?.custom == true -> stringResource(R.string.added_on_computer)
+        else -> null
+    }
+    EnginePicker(engines, chosen, detail) { engine ->
+        store.searchEngine = engine.id
+        store.changed()
+        if (engine.id == "still") LocalSearch.start(app)
     }
     if (chosen != "still") return
     Spacer(Modifier.height(12.dp))
@@ -620,6 +617,94 @@ private suspend fun checkSummaryModel(endpoint: String): String = kotlinx.corout
             connection.disconnect()
         }
     }.getOrElse { "Not answering" }
+}
+
+/**
+ * The engine as desktop Settings shows it: bare logos in a row, no tiles.
+ * The others rest grey and faint; the chosen one takes its colour and grows
+ * on a spring, and its name glides along to sit under it.
+ */
+@Composable
+private fun EnginePicker(engines: List<StillSearch.Engine>, chosen: String, detail: String?, onPick: (StillSearch.Engine) -> Unit) {
+    val t = LocalStill.current
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val centres = remember { androidx.compose.runtime.mutableStateMapOf<String, Float>() }
+    val scroll = androidx.compose.foundation.rememberScrollState()
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(scroll),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            engines.forEach { engine ->
+                val on = engine.id == chosen
+                // Colour comes on a plain curve, size on a spring with a little give.
+                val tone by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, tween(220, easing = StillTokens.easeOut), label = "tone")
+                val grow by androidx.compose.animation.core.animateFloatAsState(
+                    if (on) 1f else 0f,
+                    androidx.compose.animation.core.spring(dampingRatio = 0.55f, stiffness = 520f),
+                    label = "grow",
+                )
+                Box(
+                    Modifier
+                        .size(56.dp)
+                        .onGloballyPositioned { centres[engine.id] = it.positionInParent().x + it.size.width / 2f }
+                        .semantics { contentDescription = engine.name; selected = on; role = Role.RadioButton }
+                        .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {
+                            if (!on) { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick); onPick(engine) }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier.graphicsLayer {
+                            val s = 1f + 0.36f * grow
+                            scaleX = s; scaleY = s
+                            alpha = 0.36f + 0.64f * tone
+                            if (tone < 0.999f) {
+                                val grey = android.graphics.ColorMatrix().apply { setSaturation(tone) }
+                                renderEffect = android.graphics.RenderEffect
+                                    .createColorFilterEffect(android.graphics.ColorMatrixColorFilter(grey))
+                                    .asComposeRenderEffect()
+                            }
+                        },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        when {
+                            engine.id == "still" -> StillMarkTile(26)
+                            hasEngineLogo(engine.id) -> EngineLogo(engine.id, 26)
+                            else -> SiteIcon(engine.site, "https://${engine.site}/", t.c.text, 26)
+                        }
+                    }
+                }
+            }
+        }
+        // The name (and what it means here) under the chosen logo, kept inside the row.
+        val name = engines.firstOrNull { it.id == chosen }?.name.orEmpty()
+        var width by remember { mutableStateOf(0f) }
+        var captionWidth by remember { mutableStateOf(0f) }
+        val x = remember { androidx.compose.animation.core.Animatable(Float.NaN) }
+        val target = ((centres[chosen] ?: 0f) - scroll.value - captionWidth / 2f).coerceIn(0f, (width - captionWidth).coerceAtLeast(0f))
+        // It appears in place; only a new choice makes it glide.
+        var placed by remember { mutableStateOf(false) }
+        val measured = chosen in centres && captionWidth > 0f && width > 0f
+        LaunchedEffect(target, measured) {
+            if (!placed || !measured) { x.snapTo(target); if (measured) placed = true }
+            else x.animateTo(target, androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 380f))
+        }
+        Box(Modifier.fillMaxWidth().padding(top = 2.dp).onSizeChanged { width = it.width.toFloat() }) {
+            BasicText(
+                name,
+                style = Type.body.copy(color = t.c.text, fontWeight = androidx.compose.ui.text.font.FontWeight(600)),
+                maxLines = 1,
+                modifier = Modifier
+                    .graphicsLayer { translationX = if (x.value.isNaN()) target else x.value }
+                    .onSizeChanged { captionWidth = it.width.toFloat() },
+            )
+        }
+        // What the choice means on this phone, quietly under the row.
+        androidx.compose.animation.Crossfade(detail, animationSpec = tween(220), label = "engine detail") { shown ->
+            if (shown != null) BasicText(shown, style = Type.small.copy(color = t.c.muted), modifier = Modifier.padding(start = 6.dp, top = 6.dp))
+        }
+    }
 }
 
 /**

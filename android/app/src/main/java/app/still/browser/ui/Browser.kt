@@ -110,7 +110,8 @@ import kotlinx.coroutines.launch
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoView
 
-private data class SheetFor(val slot: Int, val tab: Int)
+/** [type]: opened to go somewhere (a tap on the slot), so the field takes the keyboard. Pulled up by hand it opens on the lists. */
+private data class SheetFor(val slot: Int, val tab: Int, val type: Boolean = true)
 
 /** A full-size picture of one slot's page, taken just now. */
 private class Picture(val slot: Int, val image: ImageBitmap)
@@ -595,7 +596,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                                 val up = -total.y
                                 if (up > 0f && sheet == null) {
                                     sheetByHand = true
-                                    sheet = SheetFor(slots.current, 0)
+                                    sheet = SheetFor(slots.current, 0, type = false)
                                 }
                                 if (sheet != null && sheetByHand) {
                                     // The sheet comes up under your finger, resisting past the top.
@@ -771,6 +772,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                         }
                     },
                     focusReady = settled,
+                    typeFirst = open.type,
                 )
             }
         }
