@@ -5714,6 +5714,7 @@
       card.replaceChildren(qr, h("div", { class: "pair-copy" },
         h("strong", { text: "Scan with Still on your phone" }),
         h("small", { text: `Open Still on the phone and choose Pair with computer. Both need Tailscale; ${pairing.host} is reachable only on your tailnet.` }),
+        h("span", { class: "pair-typed" }, h("small", { text: "Or type" }), h("strong", { class: "pair-short", text: pairing.short, "aria-label": `Code ${pairing.short.split("").join(" ")}` })),
         h("span", { class: "pair-foot" }, time, again)));
       if (animationsAllowed()) qr.animate([{ opacity: 0, scale: 0.96 }, { opacity: 1, scale: 1 }], { duration: 320, easing: "cubic-bezier(.23, 1, .32, 1)" });
       clearInterval(phoneState.timer);

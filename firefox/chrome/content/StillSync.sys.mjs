@@ -581,9 +581,13 @@ class Hub {
     for (const [code, entry] of this.pairings) if (entry.expires < Date.now()) this.pairings.delete(code);
     const code = randomToken(16);
     const expires = Date.now() + PAIR_MS;
-    this.pairings.set(code, { expires });
+    // A short code to type instead of scanning: 8 letters and digits that
+    // cannot be mistaken for each other (40 bits, two minutes, once).
+    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    const short = [...crypto.getRandomValues(new Uint8Array(8))].map((b) => alphabet[b % 32]).join("");
+    this.pairings.set(code, { expires, short });
     const params = new URLSearchParams({ h: host, p: String(this.publicPort), c: code, k: this.identity.publicKey, n: this.name, v: String(PROTOCOL) });
-    return { uri: `still-pair:?${params}`, code, expires, host, name: this.name };
+    return { uri: `still-pair:?${params}`, code, short: `${short.slice(0, 4)}-${short.slice(4)}`, expires, host, port: this.publicPort, name: this.name };
   }
 
   async endPairing(code) {
@@ -665,11 +669,21 @@ class Hub {
   }
 
   async #pair(body) {
-    const entry = typeof body.code === "string" ? this.pairings.get(body.code) : null;
-    if (!entry || entry.expires < Date.now()) {
-      if (entry) this.pairings.delete(body.code);
-      throw new HttpError(410, "This pairing code has run out. Show a new one in Still's Settings on the computer.");
+    let code = typeof body.code === "string" ? body.code : "";
+    let entry = this.pairings.get(code);
+    if (!entry && code) {
+      const typed = code.toUpperCase().replace(/[^A-Z0-9]/g, "");
+      for (const [key, value] of this.pairings) if (value.short && sameText(value.short, typed)) { code = key; entry = value; break; }
     }
+    if (!entry || entry.expires < Date.now()) {
+      if (entry) this.pairings.delete(code);
+      // Guessing short codes gets nowhere: a few wrong tries end them all.
+      this.failedPairs = (this.failedPairs || 0) + 1;
+      if (this.failedPairs >= 8) { this.pairings.clear(); this.failedPairs = 0; }
+      throw new HttpError(410, "That code is wrong or has run out. Show a new one in Still's Settings on the computer.");
+    }
+    body.code = code;
+    this.failedPairs = 0;
     let publicKey;
     try { publicKey = fromB64url(body.publicKey); } catch {}
     if (!publicKey || publicKey.length !== 32) throw new HttpError(400, "The phone's key is missing");

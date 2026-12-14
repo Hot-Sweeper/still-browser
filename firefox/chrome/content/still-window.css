@@ -4081,6 +4081,9 @@
 .pair-copy { min-width: 0; display: grid; gap: 6px; }
 .pair-copy strong { font-size: 15px; font-weight: 620; }
 .pair-copy small { color: var(--still-muted); font-size: 12.5px; line-height: 1.45; }
+.pair-typed { display: flex; align-items: baseline; gap: 8px; margin-top: 2px; }
+#still-layer .pair-short { font: 600 17px/1.2 ui-monospace, "JetBrains Mono", "Cascadia Code", monospace; letter-spacing: .08em; user-select: all; }
+#still-layer .pair-card.expired .pair-short { opacity: .3; }
 .pair-foot { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
 #still-layer .pair-time { color: var(--still-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 #still-layer .pair-card.paired { grid-template-columns: auto minmax(0, 1fr); padding: 14px 18px 14px 14px; }

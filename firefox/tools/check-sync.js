@@ -167,6 +167,19 @@ async function main() {
     const again = await sync();
     assert.ok(again.bookmarks.changes.some((b) => b.guid === 'deskbookmrk2'), 'a lost reply is sent again');
 
+    // Typing the short code works too, once, and wrong guesses end codes.
+    const typed = await ok('return await StillSync.beginPairing();');
+    assert.match(typed.short, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+    const phone2 = await subtle.generateKey({ name: 'X25519' }, true, ['deriveBits']);
+    const phone2Public = b64(new Uint8Array(await subtle.exportKey('raw', phone2.publicKey)));
+    const byShort = await request(port, 'POST', '/v1/pair', { body: { code: typed.short.toLowerCase(), name: 'Typed Phone', publicKey: phone2Public } });
+    assert.equal(byShort.status, 200, 'the short code pairs, in any case and with its dash');
+    assert.equal((await request(port, 'POST', '/v1/pair', { body: { code: typed.short, publicKey: phone2Public } })).status, 410, 'a short code works once');
+    const guessed = await ok('return await StillSync.beginPairing();');
+    for (let i = 0; i < 8; i++) await request(port, 'POST', '/v1/pair', { body: { code: 'AAAA-AAAA', publicKey: phone2Public } });
+    assert.equal((await request(port, 'POST', '/v1/pair', { body: { code: guessed.short, publicKey: phone2Public } })).status, 410, 'eight wrong guesses end every open code');
+    await ok(`await StillSync.revoke(${JSON.stringify(byShort.body.device)});`);
+
     // Revoking.
     const status = await ok('return await StillSync.status();');
     assert.equal(status.devices.length, 1);
