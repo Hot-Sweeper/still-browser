@@ -611,7 +611,8 @@
         segment.setAttribute("aria-checked", String(n === i));
         segment.tabIndex = n === i ? 0 : -1;
       });
-      name.textContent = effortName(values[i]);
+      // The full name only when the segment shortens it ("Ultrathink").
+      name.textContent = effortName(values[i]) === effortShort(values[i]) ? "" : effortName(values[i]);
       place();
     }
     group.addEventListener("keydown", (event) => {
