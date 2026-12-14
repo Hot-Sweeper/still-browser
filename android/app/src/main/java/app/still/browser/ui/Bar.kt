@@ -29,8 +29,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -91,19 +91,20 @@ fun SlotBar(
 ) {
     val haptics = LocalHapticFeedback.current
     val soul = remember { Animatable(current.toFloat()) }
-    // Where the light was last drawn, so a swipe that lands hands over from there.
-    var lastShown by remember { mutableFloatStateOf(current.toFloat()) }
     // The strip carries the light while pages slide; on its own (a jump the
-    // strip does not draw) the light glides there by itself.
+    // strip does not draw) the light glides there by itself. While following,
+    // the light keeps up with the strip, so when the slide ends it is already
+    // where the strip left it and nothing jumps back to the old slot.
     val followed = follow()
     val following = followed != null
+    LaunchedEffect(following) {
+        if (following) snapshotFlow { follow() }.collect { value -> if (value != null) soul.snapTo(value) }
+    }
     LaunchedEffect(current, following) {
         if (following) return@LaunchedEffect
-        soul.snapTo(lastShown)
         soul.animateTo(current.toFloat(), tween(StillTokens.slideMs + 80, easing = StillTokens.ease))
     }
     val shown = followed ?: soul.value
-    SideEffect { lastShown = shown }
     Row(
         modifier
             .fillMaxWidth()
