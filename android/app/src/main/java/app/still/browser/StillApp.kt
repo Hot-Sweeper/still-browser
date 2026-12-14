@@ -24,6 +24,11 @@ class StillApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        // Gecko runs parts of itself in their own processes (pages, GPU, a
+        // crash helper), and Android starts this class in each of them. Only
+        // the app's own process may start the browser: a second Gecko would
+        // take the profile, and the real one would quit at once.
+        if (getProcessName() != packageName) return
         CrashLog.install(this)
         store = Store(this)
         runtime = GeckoRuntime.create(this, GeckoRuntimeSettings.Builder()

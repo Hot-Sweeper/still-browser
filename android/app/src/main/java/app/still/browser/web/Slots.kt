@@ -16,7 +16,8 @@ import org.mozilla.geckoview.GeckoSessionSettings
 
 /** One of the five places. Empty until something opens in it. */
 class Slot(val index: Int) {
-    var session: GeckoSession? = null
+    // State, so the bar redraws when a slot gets or loses its page.
+    var session by mutableStateOf<GeckoSession?>(null)
     var url by mutableStateOf("")
     var title by mutableStateOf("")
     var loading by mutableStateOf(false)
