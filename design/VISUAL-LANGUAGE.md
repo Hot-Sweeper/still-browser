@@ -68,8 +68,9 @@ Three themes plus System, which follows the device and changes with it.
   and OLED.
 - OLED is pure black surfaces and slightly brighter hairlines, nothing else.
 - Colour of the agent: only on what the agent touches (its pointer, the
-  ring round its aim, its permission cards, a confirmation it caused).
-  Never as a frame, ring, light or tint around its work in the chrome.
+  ring round its aim, its permission cards, a confirmation it caused) and
+  on the one place it is working (its slot's edge and title shimmer). Never
+  as a glow, a tinted panel or a frame around something it is not doing.
 - Purple `#8b5cf6` is reserved for Ultracode (many agents at once).
 - Logos keep their own colours. In a row of choices, the others are grey at
   36% and the chosen one is in colour.
@@ -155,7 +156,7 @@ Rules:
 | Focus | a 2 px ring of the accent at 70%, 1 to 2 px outside |
 | Current | the soul: brighter fill, full-strength title, heavier weight |
 | Loading or working | the text shimmers: a band of `still-text` sweeping through `still-muted`, 1.6 s, linear |
-| Working on a glyph-only control | a soft band of the text colour (13%) passes over its surface at the same pace |
+| Working on a glyph-only control | a soft band passes over its surface at the same pace (the agent's green for the agent) |
 | Done | a short line saying what happened, in the text colour; an agent-caused success may draw a green check |
 | Wrong | the field's edge turns the error colour and gives one short shake (320 ms) |
 | Empty | dashed outline, plus, its name |
@@ -168,9 +169,11 @@ its own.
 Agents work inside Still. Their presence follows the same calm rules as
 everything else:
 
-- In the chrome, the agent borrows Still's own states: a slot it works in
-  shimmers its title like a page loading; its hidden tabs show in a circle
-  with the site's icon, with the soft sheen while it works.
+- In the chrome, the agent borrows Still's own states in its own colour:
+  a slot it works in gets a quiet green edge with a brighter band sweeping
+  across it, and its title shimmers green like a page loading; its hidden
+  tabs show in a circle with the site's icon and a soft green sheen while
+  it works.
 - On a page, it has a body: a pointer and a ring in the agent's colour,
   moving on the POINTER spring, so you can follow what it does.
 - A live view of a tab you are not looking at rests as one small pill
@@ -179,8 +182,8 @@ everything else:
   waits until you reach for it.
 - Brand marks belong where you choose a harness or talk to it (the side
   chat's header, a model picker), not on status.
-- Never: rings or lights running round things, spinning stars, glows,
-  green frames.
+- Never: glows, spinning stars, lights chasing round a shape, green on
+  things the agent is not working in.
 
 ## Building blocks
 
@@ -237,7 +240,7 @@ The same language at thumb size:
 - Blur, glass, gradients on surfaces, glows, inner shines.
 - A hairline and a big shadow on the same thing.
 - Status dots, badges, red counts.
-- Running lights, spinning marks, pulsing rings.
+- Glows, spinning marks, pulsing rings, lights chasing round a shape.
 - Colour as decoration (green frames, tinted panels, coloured icons for
   plain actions).
 - Square buttons, mixed radii that are not concentric.

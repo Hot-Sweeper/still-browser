@@ -22,7 +22,8 @@
   ],
   "host_permissions": [
     "*://*.youtube.com/*",
-    "http://127.0.0.1/*"
+    "http://127.0.0.1/*",
+    "<all_urls>"
   ],
   "background": {
     "scripts": [
@@ -85,6 +86,25 @@
         "searxng-summary.css"
       ],
       "run_at": "document_end"
+    },
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "exclude_matches": [
+        "*://*.youtube.com/*",
+        "*://youtube.com/*",
+        "*://docs.google.com/*",
+        "*://*.figma.com/*",
+        "*://127.0.0.1/*",
+        "*://localhost/*"
+      ],
+      "js": [
+        "dark-pages.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true
     }
   ],
   "action": {

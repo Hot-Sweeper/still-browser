@@ -125,17 +125,18 @@ applies it, detail by detail.
 
 ## The agent, visible
 - Its colour is `--still-agent-rgb` (deep green light, mint dark and OLED).
-  It marks only what the agent touches on a page (its pointer, the ring
-  round its aim, permission cards), never the chrome around its work.
-- Where it works, in the bar: the slot keeps its own look and its title
-  shimmers, the same sweep as a loading title. No ring, light, glow or
-  coloured edge. Its own hidden tabs show in the agent dock beside the
-  controls: a circle like them holding the icon of the site the agent
-  works in (or used last); the count and names are in its tooltip and the
-  gallery. While it works there, a soft band of the text colour (13%)
-  passes over the circle at the shimmer's pace (1.6 s, linear). Both
-  linger 8 s after the last step and fade over 600 ms. Reduced motion and
-  forced colours: steady, no sweep.
+  It marks what the agent touches on a page (its pointer, the ring round
+  its aim, permission cards) and where it works in the bar, nothing else.
+- Where it works, in the bar: the slot's edge turns the agent's green, a
+  1.5 px ring at 42% with a full-strength band sweeping across it, and its
+  title shimmers with a green band; both at the shimmer's pace (1.6 s,
+  linear). The ring replaces the slot's white hairlines while it shows; no
+  glow. Its own hidden tabs show in the agent dock beside the controls: a
+  circle like them holding the icon of the site the agent works in (or
+  used last); the count and names are in its tooltip and the gallery.
+  While it works there, a soft green band (26%) passes over the circle at
+  the same pace. All of it lingers 8 s after the last step and fades over
+  600 ms. Reduced motion and forced colours: a steady ring, no sweep.
 - On the page: pointer and ring on one spring that arrives in the agent's
   aim time (90 to 220 ms), the ring gives 4% on a click, a comet runs around
   a field being typed in, changes glow once (1.1 s), reading passes one band
@@ -181,6 +182,24 @@ activity.
 - Moving to another tab swaps the caption and frames inside the same pill.
   Reduced motion keeps only the fades.
 - The close button hides it until the next run; the gallery switch turns it off.
+
+## Dark pages
+- While Still is dark (Dark or OLED, or System when the computer is
+  dark), bright sites turn dark too. Sites with their own dark look keep
+  it: every site is asked for dark first, and a page whose own background
+  is already dark is left alone. Canvas tools, maps, video and school
+  sites that break when recoloured are left out (YouTube, Google Docs and
+  Maps, Figma, Canva, Excalidraw, GeoGebra, bettermarks and a few more;
+  `extension/dark-pages.js`).
+- The rest get Dark Reader's dynamic theme (MIT, `extension/darkreader.js`,
+  loaded only into pages that need it) in Still's colours: #151716 with
+  #e8eae8 text in Dark, pure black with #e4e5e3 in OLED. Until the page is
+  known, its canvas is already dark, so nothing flashes white.
+- Settings > Browsing > Dark pages turns it off; a slot's right-click menu
+  keeps one site bright ("Keep this site bright", then "Darken this site").
+  Changes and theme switches reach open pages at once, without reloading.
+  Website processes cannot read Still's prefs, so the window shares the
+  setting, OLED and the kept sites as shared data (`still:dark-pages`).
 
 ## Rearranging slots
 - A slot is picked up after 5 px of movement. Its surface lifts (scale

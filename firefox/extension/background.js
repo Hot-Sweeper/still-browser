@@ -275,6 +275,18 @@ browser.action.onClicked.addListener(() => browser.runtime.openOptionsPage());
 browser.runtime.onMessage.addListener((message, sender) => {
   if (message?.type === 'youtube-ready' && sender.tab?.id && YOUTUBE_URL.test(sender.url || '')) return refreshTab(sender.tab.id, sender.url);
   if (message?.type === 'open-manager') return browser.runtime.openOptionsPage();
+  // Dark pages (dark-pages.js): Dark Reader goes only into pages that need it,
+  // into the same frame and isolated world as the script that asked.
+  if (message?.type === 'dark-pages-load' && sender.tab?.id !== undefined) {
+    return browser.scripting.executeScript({ target: { tabId: sender.tab.id, frameIds: [sender.frameId ?? 0] }, files: ['darkreader.js'] }).then(() => true);
+  }
+  if (message?.type === 'dark-pages-fetch' && sender.tab && /^https?:/.test(String(message.url))) {
+    return fetch(message.url, { credentials: 'omit', cache: 'force-cache' }).then(async (response) => {
+      if (!response.ok) return null;
+      const data = await response.arrayBuffer();
+      return data.byteLength > 8 * 1024 * 1024 ? null : { type: response.headers.get('content-type') || '', data };
+    }).catch(() => null);
+  }
   if (message?.type === 'get-catalog' && sender.url === browser.runtime.getURL('manage.html')) return managerChannels();
   // The summary endpoint for Still's SearXNG pages (searxng-summary.js).
   if (message?.type === 'local-config') return fetch('local-config.json', { cache: 'no-store' }).then((response) => (response.ok ? response.json() : {})).catch(() => ({}));

@@ -751,7 +751,9 @@
   }
 
   function closeGlyph() {
-    return icon(["M8 8l8 8M16 8l-8 8"], "close-icon");
+    // Not Firefox's .close-icon class: it brings a hover fill of its own,
+    // which stacked a square inside the round hover.
+    return icon(["M8 8l8 8M16 8l-8 8"], "still-close-glyph");
   }
 
   // The cross of the window's own close control, for the round close
@@ -4194,6 +4196,8 @@
     // The app icon follows (StillShared.applyAppIcon). "system" is read after
     // the pref change has reached the window's media queries.
     window.setTimeout(applyAppIconLook, 0);
+    // Dark and OLED darken pages in different colours.
+    window.setTimeout(() => tellDarkPages(), 0);
   }
   const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
   function applyAppIconLook() {
@@ -5991,6 +5995,8 @@
     const adBlocker = await adBlockAddon();
     const boolPref = (name, fallback) => Services.prefs.getBoolPref(name, fallback);
     const browsing = h("div", { class: "settings-rows" },
+      settingSwitch("Dark pages", "While Still is dark, bright sites turn dark too. Sites with their own dark look keep it; right-click a slot to keep one bright",
+        boolPref("still.darkPages", true), (on) => { Services.prefs.setBoolPref("still.darkPages", on); tellDarkPages(); }),
       settingSwitch("Peek at links", "Shift+click a link to look at it without using a slot",
         peekEnabled(), (on) => Services.prefs.setBoolPref(PREF_PEEK, on)),
       settingSwitch("Block ads", "Uses uBlock Origin, added from Mozilla's add-on site the first time",
@@ -7451,9 +7457,50 @@
     item.addEventListener("command", () => { const tab = slotMenu.stillTab; slotMenu.stillTab = null; if (tab && !tab.closing) run(tab); });
     return item;
   };
+  // Dark pages: keep one site bright (or darken it again).
+  const PREF_DARK_OFF = "still.darkPages.off";
+  const darkHost = (tab) => { try { return tab.linkedBrowser.currentURI.host.replace(/^www\./, "").toLowerCase(); } catch { return ""; } };
+  const keptBright = () => Services.prefs.getStringPref(PREF_DARK_OFF, "").split(",").map((item) => item.trim()).filter(Boolean);
+  const darkItem = slotMenuItem("Keep this site bright", (tab) => {
+    const host = darkHost(tab);
+    if (!host) return;
+    const kept = keptBright();
+    const next = kept.includes(host) ? kept.filter((item) => item !== host) : [...kept, host];
+    Services.prefs.setStringPref(PREF_DARK_OFF, next.join(","));
+    tellDarkPages();
+  });
   slotMenu.append(
+    darkItem,
     slotMenuItem("Reopen slot (Ctrl+Shift+R)", reopenSlot),
     slotMenuItem("Close slot", closeSlot));
+  // Only while Still is dark and the page is a website.
+  slotMenu.addEventListener("popupshowing", () => {
+    const tab = slotMenu.stillTab;
+    const host = tab ? darkHost(tab) : "";
+    const dark = Services.prefs.getBoolPref("still.darkPages", true) && window.matchMedia("(prefers-color-scheme: dark)").matches;
+    darkItem.hidden = !dark || !host || !/^https?$/.test(tab.linkedBrowser.currentURI.scheme);
+    darkItem.setAttribute("label", keptBright().includes(host) ? "Darken this site" : "Keep this site bright");
+  });
+  // Every open page (and its frames) decides again (extension/dark-pages.js).
+  // Website processes cannot read Still's prefs, so the setting, OLED and
+  // the sites kept bright go to them as shared data first.
+  function tellDarkPages() {
+    try {
+      Services.ppmm.sharedData.set("still:dark-pages", {
+        on: Services.prefs.getBoolPref("still.darkPages", true),
+        oled: Services.prefs.getStringPref(PREF_THEME, "system") === "oled",
+        off: keptBright()
+      });
+      Services.ppmm.sharedData.flush();
+    } catch (error) { console.error(error); }
+    for (const tab of gBrowser.tabs) {
+      const top = tab.linkedBrowser?.browsingContext;
+      if (!top || tab.closing) continue;
+      for (const context of top.getAllBrowsingContextsInSubtree()) {
+        try { context.currentWindowGlobal?.getActor("StillPage").sendAsyncMessage("Still:DarkChanged"); } catch {}
+      }
+    }
+  }
   (document.getElementById("mainPopupSet") || document.documentElement).append(slotMenu);
   slotRow.addEventListener("contextmenu", (event) => {
     let node = event.target;
@@ -7796,6 +7843,7 @@
     state,
     captureBrowser,
     applyTheme,
+    tellDarkPages,
     effortMeter,
     effortLevels,
     replaySplash: () => runSplash({ force: true }),

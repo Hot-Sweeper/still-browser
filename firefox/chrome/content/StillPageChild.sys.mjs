@@ -39,6 +39,27 @@ export class StillPageChild extends JSWindowActorChild {
     win.dispatchEvent(new win.CustomEvent("still-favicons", { detail: Cu.cloneInto(JSON.stringify(icons || {}), win) }));
   }
 
+  // Dark pages (extension/dark-pages.js) asks, as a page starts, whether to
+  // darken it: "dark" or "oled" while Still is dark and the feature is on,
+  // and whether you keep this site bright. Answered at once, in the same
+  // turn, so the page never shows white first. Says nothing a page could
+  // not already tell from prefers-color-scheme, except dark against OLED.
+  answerDark() {
+    const win = this.contentWindow;
+    if (!win) return;
+    let mode = null;
+    let off = false;
+    try {
+      // Website processes do not see Still's own prefs; the window shares
+      // them instead (still-window.js: tellDarkPages).
+      const shared = Services.cpmm.sharedData.get("still:dark-pages") || { on: true, oled: false, off: [] };
+      if (shared.on && win.matchMedia("(prefers-color-scheme: dark)").matches) mode = shared.oled ? "oled" : "dark";
+      const host = (this.document?.documentURIObject?.host || "").replace(/^www\./, "").toLowerCase();
+      off = Boolean(host) && (shared.off || []).some((item) => host === item || host.endsWith(`.${item}`));
+    } catch {}
+    win.dispatchEvent(new win.CustomEvent("still-dark-answer", { detail: Cu.cloneInto(JSON.stringify({ mode, off }), win) }));
+  }
+
   // How far down the page you have read, for the slot's fill. Only pages
   // with at least one and a half screens to read through count.
   queueProgress() {
@@ -84,6 +105,12 @@ export class StillPageChild extends JSWindowActorChild {
   }
 
   receiveMessage(message) {
+    // The dark pages setting, a site kept bright or the theme changed.
+    if (message.name === "Still:DarkChanged") {
+      const win = this.contentWindow;
+      win?.dispatchEvent(new win.Event("still-dark-changed"));
+      return null;
+    }
     if (message.name === "Still:Color") {
       this.lastColor = null;
       this.reportColor();
@@ -95,7 +122,7 @@ export class StillPageChild extends JSWindowActorChild {
   handleEvent(event) {
     // In a frame inside the page only the gestures count; colour, progress,
     // readiness and link hovers belong to the page itself.
-    if (this.browsingContext?.parent && !["wheel", "keydown", "keyup"].includes(event.type)) return;
+    if (this.browsingContext?.parent && !["wheel", "keydown", "keyup", "still-dark-request"].includes(event.type)) return;
     this.events = (this.events || 0) + 1;
     switch (event.type) {
       case "DOMContentLoaded":
@@ -117,6 +144,9 @@ export class StillPageChild extends JSWindowActorChild {
         break;
       case "still-favicons-request":
         this.answerFavicons(event);
+        break;
+      case "still-dark-request":
+        this.answerDark();
         break;
       case "keydown":
         if (event.key === "Escape" && !event.repeat) {

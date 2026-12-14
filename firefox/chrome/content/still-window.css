@@ -2203,7 +2203,7 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--still-text) 13%, transparent) 50%, transparent 70%) 0 0 / 260% 100% no-repeat;
+  background: linear-gradient(100deg, transparent 30%, rgba(var(--still-agent-rgb), .26) 50%, transparent 70%) 0 0 / 260% 100% no-repeat;
   background-position: 100% 0;
   opacity: 0;
   pointer-events: none;
@@ -2543,6 +2543,34 @@
   #still-chrome .slot-surface::after { transition: none; }
 }
 #still-chrome .slot:not(.active):hover .slot-surface { --surface-edge: color-mix(in srgb, var(--still-slot-edge), var(--still-slot-active-edge)); }
+
+/* A slot the agent works in: its edge turns the agent's green, a quiet
+   ring with a brighter band sweeping across it at the shimmer's pace (the
+   same 1.6 s as its title). It replaces the white hairlines while it
+   shows; no glow. Lingers with the title (AGENT_BUSY_LINGER_MS). */
+#still-chrome .slot-surface::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: linear-gradient(90deg, rgba(var(--still-agent-rgb), .42) 34%, rgb(var(--still-agent-rgb)) 50%, rgba(var(--still-agent-rgb), .42) 66%) 100% 0 / 240% 100%;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 600ms var(--still-ease-out);
+}
+#still-chrome :is(.slot.agent-busy, .slot:has(.slot-part.agent-busy)) .slot-surface::before {
+  opacity: 1;
+  transition-duration: 280ms;
+}
+#still-chrome :is(.slot.agent-busy, .slot:has(.slot-part.agent-busy)) .slot-surface { --surface-edge: transparent; }
+#still-chrome :is(.slot.agent-busy, .slot:has(.slot-part.agent-busy)) .slot-light { box-shadow: none; }
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  #still-chrome :is(.slot.agent-busy, .slot:has(.slot-part.agent-busy)) .slot-surface::before { animation: still-agent-shimmer 1.6s linear infinite; }
+}
 /* Empty slots are open places, not slots: a dashed outline and a plus, in
    light on a dark tint of their own in every theme. The bar's scrim fades
    out toward the bottom, so a white page can sit right behind them; the
@@ -2805,6 +2833,15 @@
   }
 }
 @keyframes still-agent-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+/* Where the agent works, the band is its green. */
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  @supports (background-clip: text) {
+    #still-chrome .slot-part.agent-busy .slot-title,
+    #still-chrome .slot.agent-busy:not(.empty) > .slot-title {
+      background-image: linear-gradient(90deg, var(--still-muted) 36%, rgb(var(--still-agent-rgb)) 49% 51%, var(--still-muted) 64%);
+    }
+  }
+}
 
 .agent-view-clock {
   margin-inline-start: auto;
