@@ -116,7 +116,9 @@
     <string name="search">Search</string>
     <string name="search_with">Search with %1$s</string>
     <string name="open_address">Open this address</string>
-    <string name="still_search_detail">Runs on this phone, also with the computer off</string>
+    <string name="still_search_detail">SearXNG on this phone, also with the computer off</string>
+    <string name="still_search_starting">Starting SearXNG on this phone…</string>
+    <string name="still_search_fallback">Phone search while SearXNG is off</string>
     <string name="added_on_computer">Added on the computer</string>
     <string name="ai_summaries">AI summaries</string>
     <string name="ai_summaries_off">Off</string>

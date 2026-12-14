@@ -58,6 +58,7 @@ import app.still.browser.R
 import app.still.browser.StillApp
 import app.still.browser.data.Visit
 import app.still.browser.web.Slot
+import app.still.browser.web.LocalSearch
 import app.still.browser.web.StillSearch
 import kotlinx.coroutines.launch
 
@@ -493,13 +494,20 @@ private fun SearchSettings(app: StillApp, group: Modifier) {
     val t = LocalStill.current
     val store = app.store
     LaunchedEffect(Unit) { StillSearch.refresh(app) }
+    // SearXNG takes a few seconds to start; the Still row follows it.
+    var local by remember { mutableStateOf(LocalSearch.state) }
+    LaunchedEffect(Unit) { while (true) { local = LocalSearch.state; kotlinx.coroutines.delay(400) } }
     SectionTitle(stringResource(R.string.search))
     val engines = StillSearch.engines(app)
     val chosen = StillSearch.engine(app).id
     Column(group) {
         engines.forEachIndexed { index, engine ->
             if (index > 0) Hairline()
-            val pick = { store.searchEngine = engine.id; store.changed() }
+            val pick = {
+                store.searchEngine = engine.id
+                store.changed()
+                if (engine.id == "still") LocalSearch.start(app)
+            }
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = pick).padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -510,7 +518,11 @@ private fun SearchSettings(app: StillApp, group: Modifier) {
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     BasicText(engine.name, style = Type.body.copy(color = t.c.text, fontWeight = androidx.compose.ui.text.font.FontWeight(560)))
-                    if (engine.id == "still") BasicText(stringResource(R.string.still_search_detail), style = Type.small.copy(color = t.c.muted))
+                    if (engine.id == "still") BasicText(stringResource(when (local) {
+                        LocalSearch.State.Running -> R.string.still_search_detail
+                        LocalSearch.State.Starting -> R.string.still_search_starting
+                        else -> R.string.still_search_fallback
+                    }), style = Type.small.copy(color = t.c.muted))
                     else if (engine.custom) BasicText(stringResource(R.string.added_on_computer), style = Type.small.copy(color = t.c.muted))
                 }
                 if (engine.id == chosen) GlyphIcon(Glyph.Check, t.c.text, 18.dp)

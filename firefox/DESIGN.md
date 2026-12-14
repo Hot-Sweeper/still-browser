@@ -495,10 +495,16 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   bar and the system bars and turns the phone sideways when the video is wide.
 - Still Search on the phone is the computer's own results page
   (firefox/extension/newtab.*), copied into the app at build time with
-  `android/app/src/phone-search`. SearXNG cannot run on a phone, so
-  phone-engines.js asks DuckDuckGo and Bing (web), DuckDuckGo (images,
-  videos, news) and Wikipedia (topic panel) from the phone, without
-  cookies, and answers in SearXNG's JSON. The computer only supplies the
+  `android/app/src/phone-search`. SearXNG runs inside the app: the
+  computer's pinned SearXNG and launcher, with the computer's settings, on
+  Python from Chaquopy (`android/app/src/main/python/still_search.py`,
+  `web/LocalSearch.kt`). It starts when the app opens and serves on
+  127.0.0.1:48230, the same address as on the computer. While it starts,
+  or when all its engines fail, phone-engines.js answers instead: DuckDuckGo
+  and Bing (web), DuckDuckGo (images, videos, news) and Wikipedia, without
+  cookies, in SearXNG's JSON. Settings shows which of the two is answering.
+  msgspec has no Android build anywhere, so `android/tools/build-msgspec-wheel.sh`
+  builds one into `android/wheels/`. The computer only supplies the
   engines added in its Settings and the summary model's address
   (`/v1/search/config`), which the phone keeps for when the computer is off.
 - Typing in the sheet: the first row is what Go does (search with the

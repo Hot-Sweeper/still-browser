@@ -1,6 +1,11 @@
+import java.io.File as JFile
+import java.net.URI
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("com.chaquo.python")
 }
 
 android {
@@ -13,8 +18,8 @@ android {
         applicationId = "app.still.browser"
         minSdk = 31
         targetSdk = 35 // what Firefox for Android targets; GeckoView is tested against it
-        versionCode = 17
-        versionName = "0.5.1"
+        versionCode = 18
+        versionName = "0.6.0"
         // The computer this phone usually pairs with; the code screen fills it in.
         buildConfigField("String", "DEFAULT_HOST", "\"${project.findProperty("still.defaultHost") ?: ""}\"")
         // Phones are arm64; `-Pstill.abis=x86_64` builds one for the emulator.
@@ -108,5 +113,96 @@ val stillSearchPage = tasks.register<StillSearchPage>("stillSearchPage") {
 androidComponents {
     onVariants { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(stillSearchPage, StillSearchPage::output)
+    }
+}
+
+// Still Search runs SearXNG on the phone itself, the same pinned SearXNG the
+// computer bundles (scripts/searxng-pin.json), with its settings taken from
+// the computer's (StillShared.sys.mjs) and its launcher (sidecar/). Python
+// comes from Chaquopy; msgspec has no Android wheel anywhere, so
+// tools/build-msgspec-wheel.sh builds one into wheels/.
+abstract class SearxngSource : DefaultTask() {
+    @get:Input abstract val commit: Property<String>
+    @get:Input abstract val sha256: Property<String>
+    @get:Input abstract val version: Property<String>
+    @get:InputFile abstract val launcher: RegularFileProperty
+    @get:InputFile abstract val shared: RegularFileProperty
+    @get:OutputDirectory abstract val output: DirectoryProperty
+    @get:Inject abstract val archives: ArchiveOperations
+    @get:Inject abstract val fs: FileSystemOperations
+
+    private fun digest(file: JFile) = MessageDigest.getInstance("SHA-256")
+        .digest(file.readBytes()).joinToString("") { "%02x".format(it) }
+
+    @TaskAction
+    fun build() {
+        val commit = commit.get()
+        val tar = temporaryDir.resolve("searxng-$commit.tar.gz")
+        if (!tar.exists() || digest(tar) != sha256.get()) {
+            URI("https://github.com/searxng/searxng/archive/$commit.tar.gz").toURL().openStream().use { input ->
+                tar.outputStream().use { input.copyTo(it) }
+            }
+            check(digest(tar) == sha256.get()) { "SearXNG source checksum verification failed" }
+        }
+        val out = output.get().asFile
+        fs.sync {
+            from(archives.tarTree(archives.gzip(tar))) {
+                include("searxng-$commit/searx/**")
+                exclude("**/__pycache__/**")
+                eachFile { relativePath = RelativePath(true, *relativePath.segments.drop(1).toTypedArray()) }
+            }
+            includeEmptyDirs = false
+            into(out)
+        }
+        val v = version.get()
+        out.resolve("searx/version_frozen.py").writeText(listOf(
+            "# Generated from the pinned Still Browser SearXNG source archive.",
+            "VERSION_STRING = \"$v\"", "VERSION_TAG = \"$v\"", "DOCKER_TAG = \"${v.replace('+', '-')}\"",
+            "GIT_URL = \"https://github.com/searxng/searxng\"", "GIT_BRANCH = \"master\"", ""
+        ).joinToString("\n"))
+        launcher.get().asFile.copyTo(out.resolve("searxng_launcher.py"), overwrite = true)
+        val settings = Regex("const SEARCH_SETTINGS = \\(secret\\) => `([\\s\\S]*?)`;")
+            .find(shared.get().asFile.readText())?.groupValues?.get(1)
+            ?: error("SEARCH_SETTINGS moved in StillShared.sys.mjs; update the phone's copy")
+        out.resolve("still_search_settings.py").writeText(
+            "# Generated from SEARCH_SETTINGS in firefox/chrome/content/StillShared.sys.mjs.\nTEMPLATE = " +
+                groovy.json.JsonOutput.toJson(settings) + "\n")
+    }
+}
+
+val searxngSource = tasks.register<SearxngSource>("searxngSource") {
+    val pin = groovy.json.JsonSlurper().parse(rootProject.file("../scripts/searxng-pin.json")) as Map<*, *>
+    commit.set(pin["commit"] as String)
+    sha256.set(pin["sourceSha256"] as String)
+    version.set("${pin["date"]}+${(pin["commit"] as String).take(9)}")
+    launcher.set(rootProject.file("../sidecar/searxng-launcher.py"))
+    shared.set(rootProject.file("../firefox/chrome/content/StillShared.sys.mjs"))
+    output.set(layout.buildDirectory.dir("generated/searxng"))
+}
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("PythonSources") }.configureEach { dependsOn(searxngSource) }
+
+// curl_cffi's Android wheel with its cffi requirement relaxed (see the script).
+val curlCffiWheel = tasks.register<Exec>("curlCffiWheel") {
+    val script = rootProject.file("tools/relax-curl-cffi-wheel.py")
+    inputs.file(script)
+    outputs.file(rootProject.file("wheels/curl_cffi-0.17.0-1-cp313-cp313-android_24_arm64_v8a.whl"))
+    commandLine("python3", script.path)
+}
+tasks.matching { it.name.startsWith("install") && it.name.endsWith("PythonRequirements") }.configureEach { dependsOn(curlCffiWheel) }
+
+chaquopy {
+    defaultConfig {
+        version = "3.13"
+        // Chaquopy wants a build Python of the same minor version as the app.
+        (project.findProperty("still.buildPython") as String?)?.let { buildPython(it) }
+        pip {
+            options("--find-links", rootProject.file("wheels").path)
+            install("-r", "searxng-requirements.txt")
+        }
+        // SearXNG finds its templates, static files and data on disk.
+        extractPackages("searx")
+    }
+    sourceSets {
+        getByName("main") { srcDir("build/generated/searxng") }
     }
 }

@@ -1,8 +1,9 @@
 // Still Search on the phone. The page itself is the computer's own
 // (firefox/extension/newtab.js); this file runs first and connects it to the
-// phone: searches are answered right here by phone-engines.js (in place of
-// the computer's SearXNG), history and site icons come from the app, and the
-// page wears the app's theme. Summaries stream from the same model as on
+// phone: searches go to SearXNG running inside the app (LocalSearch.kt, same
+// address as on the computer), and to phone-engines.js while it is still
+// starting or when all its engines failed. History and site icons come from
+// the app, and the page wears the app's theme. Summaries stream from the same model as on
 // the computer (GridAPI over the tailnet); the computer itself is not needed.
 "use strict";
 (() => {
@@ -32,6 +33,15 @@
     }
     if (url.startsWith(SEARCH)) {
       if (init.signal?.aborted) throw aborted();
+      try {
+        const local = await pageFetch(url, { signal: init.signal, credentials: "omit", cache: "no-store" });
+        if (local.ok) {
+          const answer = await local.json();
+          if (answer.results?.length || !answer.unresponsive_engines?.length) return json(answer);
+        }
+      } catch (error) {
+        if (init.signal?.aborted) throw error;
+      }
       const answer = await globalThis.stillEngines.search(new URL(url).searchParams, init.signal);
       if (init.signal?.aborted) throw aborted();
       return json(answer);

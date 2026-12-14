@@ -18,6 +18,7 @@
 
     <application
         android:name=".StillApp"
+        android:networkSecurityConfig="@xml/network_security"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"

@@ -4,3 +4,6 @@ local.properties
 *.keystore
 *.jks
 .kotlin/
+# app/build is a link to a bigger disk on some machines
+app/build
+__pycache__/

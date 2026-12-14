@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import app.still.browser.ui.parsePairLink
+import app.still.browser.web.LocalSearch
 import org.mozilla.geckoview.GeckoRuntimeSettings
 
 class MainActivity : ComponentActivity() {
@@ -48,6 +49,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = StillApp.instance
+        // Still Search's engine starts with the app, so a first search finds it ready.
+        if (app.store.searchEngine == "still") LocalSearch.start(app)
         Host.attach(this)
         Host.askAndroid = { permissions, reply ->
             // One question at a time: an older one counts as declined.

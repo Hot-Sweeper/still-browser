@@ -115,7 +115,9 @@
     <string name="search">Suche</string>
     <string name="search_with">Mit %1$s suchen</string>
     <string name="open_address">Diese Adresse öffnen</string>
-    <string name="still_search_detail">Läuft auf diesem Handy, auch wenn der Computer aus ist</string>
+    <string name="still_search_detail">SearXNG auf diesem Handy, auch wenn der Computer aus ist</string>
+    <string name="still_search_starting">SearXNG startet auf diesem Handy …</string>
+    <string name="still_search_fallback">Handy-Suche, solange SearXNG aus ist</string>
     <string name="added_on_computer">Auf dem Computer hinzugefügt</string>
     <string name="ai_summaries">KI-Zusammenfassungen</string>
     <string name="ai_summaries_off">Aus</string>
