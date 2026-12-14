@@ -192,7 +192,8 @@ function base64(win, bytes) {
 
 // Returns { pages, visits, icons }.
 export async function importHistory(win, sourceName, { maxPages = 25000 } = {}) {
-  const source = HISTORY_SOURCES[sourceName];
+  // A known source by name, or { label, dir() } for any Chromium profile.
+  const source = typeof sourceName === "string" ? HISTORY_SOURCES[sourceName] : sourceName;
   const historyCopy = await copyDatabase(PathUtils.join(source.dir(), "History"), source.label);
   if (!historyCopy) throw new Error(`${source.label} has no browsing history on this computer.`);
   const report = { pages: 0, visits: 0, icons: 0 };
@@ -329,13 +330,15 @@ async function importIcons(win, source, urls) {
 
 
 // ------------------------------------------------------------ browsers
-// Which browsers on this computer have something to bring over, and what.
-// A browser counts as installed here when its profile holds data: a
-// program without a profile has nothing to import, and a leftover folder
-// without databases is skipped.
+// Which browsers have something to bring over, and what. Detection is
+// generic: any folder holding a Chromium "Local State" with browser
+// profiles, or a Firefox-style profiles.ini, counts, so a browser installed
+// later shows up without changes here. A browser counts when its profile
+// holds data: a program without a profile has nothing to import.
+// On Linux, the user folders of mounted Windows drives are searched too;
+// their browsers are labelled "on Windows".
 
 const IS_WINDOWS = Services.appinfo.OS === "WINNT";
-const LOGOS = "resource://still/logos/";
 
 // What can come over, in the order it is offered.
 export const KINDS = {
@@ -376,41 +379,256 @@ function stamp(path) {
   return IOUtils.stat(path).then((info) => info.lastModified || 0, () => 0);
 }
 
-// Firefox and browsers built on it keep the same profile layout.
-const GECKO = [
-  { id: "firefox", name: "Firefox", logo: "firefox.svg",
-    linux: () => [configHome("mozilla", "firefox"), home(".mozilla", "firefox"), home("snap", "firefox", "common", ".mozilla", "firefox"),
-      home(".var", "app", "org.mozilla.firefox", "config", "mozilla", "firefox"), home(".var", "app", "org.mozilla.firefox", ".mozilla", "firefox")],
-    windows: () => [appData("Mozilla", "Firefox")] },
-  { id: "librewolf", name: "LibreWolf", logo: "librewolf.svg",
-    linux: () => [configHome("librewolf", "librewolf"), home(".librewolf"), home(".var", "app", "io.gitlab.librewolf-community", ".librewolf")],
-    windows: () => [appData("librewolf")] },
-  { id: "waterfox", name: "Waterfox",
-    linux: () => [home(".waterfox"), home(".var", "app", "net.waterfox.waterfox", ".waterfox")],
-    windows: () => [appData("Waterfox")] },
-  { id: "zen", name: "Zen", logo: "zen.svg",
-    linux: () => [configHome("zen"), home(".zen"), home(".var", "app", "app.zen_browser.zen", ".zen")],
-    windows: () => [appData("zen")] },
-  { id: "floorp", name: "Floorp", logo: "floorp.svg",
-    linux: () => [home(".floorp"), home(".var", "app", "one.ablaze.floorp", ".floorp")],
-    windows: () => [appData("Floorp")] }
-];
+async function children(dir) {
+  try { return await IOUtils.getChildren(dir, { ignoreAbsent: true }); } catch { return []; }
+}
 
-// Chromium-based browsers Firefox's importers know, by their key there.
-const CHROMIUM = {
-  chrome: { name: "Chrome", logo: "chrome.svg" },
-  "chrome-beta": { name: "Chrome Beta", logo: "chrome.svg" },
-  "chrome-dev": { name: "Chrome Dev", logo: "chrome.svg" },
-  canary: { name: "Chrome Canary", logo: "chrome.svg" },
-  chromium: { name: "Chromium" },
-  brave: { name: "Brave", logo: "brave.svg" },
-  "chromium-edge": { name: "Edge" },
-  "chromium-edge-beta": { name: "Edge Beta" },
-  opera: { name: "Opera", logo: "opera.svg" },
-  "opera-gx": { name: "Opera GX", logo: "operagx.svg" },
-  vivaldi: { name: "Vivaldi", logo: "vivaldi.svg" },
-  "chromium-360se": { name: "360 Secure Browser" }
-};
+// The real place of a folder, so a link to another browser's folder (Opera
+// keeps one) is not listed twice.
+function realPath(path) {
+  try {
+    const file = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile);
+    file.initWithPath(path);
+    file.normalize();
+    return file.path;
+  } catch { return path; }
+}
+
+// Lower-case letters and digits only: "Opera GX Stable" -> "operagxstable".
+const squash = (text) => String(text || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+// A display name from a data folder: ".../Google/Chrome/User Data" ->
+// "Chrome", ".../Opera Software/Opera GX Stable" -> "Opera GX",
+// "~/.config/BraveSoftware/Brave-Browser" -> "Brave",
+// "~/.config/mozilla/firefox" -> "Firefox".
+const NAME_FIXES = { librewolf: "LibreWolf", googlechrome: "Google Chrome", microsoftedge: "Microsoft Edge", operagx: "Opera GX" };
+function nameFrom(dir) {
+  const parts = dir.split(/[\\/]/).filter(Boolean);
+  let leaf = parts.at(-1);
+  if (/^user data$/i.test(leaf)) leaf = parts.at(-2);
+  let name = leaf.replace(/^\./, "").replace(/[-_]+/g, " ").replace(/\s+(stable|release)$/i, "").trim();
+  if (/\s+browser$/i.test(name) && name.split(/\s+/).length > 1) name = name.replace(/\s+browser$/i, "");
+  name = name.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+  return NAME_FIXES[squash(name)] || name;
+}
+
+function vendorFrom(dir) {
+  const parts = dir.split(/[\\/]/).filter(Boolean);
+  const at = /^user data$/i.test(parts.at(-1)) ? parts.length - 3 : parts.length - 2;
+  return parts[at] || "";
+}
+
+// Folders that never hold a browser profile, or hold far too much.
+const SKIP = new Set([".cache", ".local", ".npm", ".cargo", ".rustup", ".nvm", ".git", "node_modules", ".steam", ".wine", ".var",
+  "snap", "Cache", "Code Cache", "GPUCache", "Crashpad", "Packages", "Temp", "CrashDumps", "D3DSCache", "NVIDIA", "Steam", "pip"]);
+
+// Names that are plainly files, so the walk does not spend its budget
+// listing them (AppData holds tens of thousands).
+const FILE_LIKE = /\.(dll|exe|json|log|txt|png|jpe?g|ico|gif|webp|svg|db|dat|xml|ini|lock|tmp|bin|pak|js|cfg|sqlite|ldb|etl|pma|mp3|wav|mp4|zip|cab|msi|lnk|html?|css|ttf|otf|pdb|sys|bak|old|journal|wal|shm|config|ya?ml|toml|md|cache|crdownload|blob|node|so|pyc|py)$/i;
+
+// Every folder up to `depth` below `base` that holds a "Local State" or a
+// profiles.ini. Does not descend into what it finds.
+async function scanFor(base, depth, hits = [], budget = { left: 20000 }) {
+  const walk = async (dir, level) => {
+    if (budget.left-- <= 0) return;
+    const entries = await children(dir);
+    const names = new Set(entries.map((entry) => PathUtils.filename(entry)));
+    if (names.has("Local State")) { hits.push({ dir, kind: "chromium" }); return; }
+    if (names.has("profiles.ini")) { hits.push({ dir, kind: "gecko" }); return; }
+    if (level >= depth) return;
+    await Promise.all(entries.filter((entry) => { const name = PathUtils.filename(entry); return !SKIP.has(name) && !FILE_LIKE.test(name); }).map((entry) => walk(entry, level + 1)));
+  };
+  await walk(base, 0);
+  return hits;
+}
+
+// Users on mounted Windows drives: { drive, user, local, roaming }.
+async function windowsUsers() {
+  if (IS_WINDOWS) return [];
+  let mounts = "";
+  try { mounts = await IOUtils.readUTF8("/proc/mounts"); } catch {}
+  const points = new Set();
+  for (const line of mounts.split("\n")) {
+    const [, point, type] = line.split(" ");
+    if (!point || !/^(ntfs3?|fuseblk|autofs|exfat|vfat)$/.test(type)) continue;
+    const path = point.replace(/\\(\d{3})/g, (_, octal) => String.fromCharCode(parseInt(octal, 8)));
+    if (/^\/(mnt|media|run\/media)\//.test(path)) points.add(path);
+  }
+  // /proc/mounts often reads as empty here (it reports no size), so also
+  // look one and two levels down the usual mount places.
+  for (const root of ["/mnt", "/media", "/run/media"]) {
+    for (const first of await children(root)) {
+      points.add(first);
+      for (const second of await children(first)) points.add(second);
+    }
+  }
+  const users = [];
+  const seen = new Set();
+  for (const drive of points) {
+    for (const user of await children(PathUtils.join(drive, "Users"))) {
+      if (/^(public|default|default user|all users|defaultuser\d*)$/i.test(PathUtils.filename(user))) continue;
+      const local = PathUtils.join(user, "AppData", "Local");
+      if (!(await IOUtils.exists(local))) continue;
+      // The same drive mounted twice (read-only and not) counts once.
+      const key = `${PathUtils.filename(user)}:${await stamp(PathUtils.join(user, "NTUSER.DAT"))}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      users.push({ drive, user, local, roaming: PathUtils.join(user, "AppData", "Roaming") });
+    }
+  }
+  return users;
+}
+
+// ---- logos: each browser's own art, as installed
+
+// Linux: the browser's .desktop entry, and its Icon from the icon theme
+// (hicolor first, then the others; scalable SVG, else the largest PNG).
+let desktopCache = null;
+async function desktopEntries() {
+  if (desktopCache) return desktopCache;
+  const dirs = [home(".local", "share", "applications"), "/usr/local/share/applications", "/usr/share/applications",
+    home(".local", "share", "flatpak", "exports", "share", "applications"), "/var/lib/flatpak/exports/share/applications", "/var/lib/snapd/desktop/applications"];
+  const entries = [];
+  for (const dir of dirs) {
+    for (const file of await children(dir)) {
+      if (!file.endsWith(".desktop")) continue;
+      let text = "";
+      try { text = await IOUtils.readUTF8(file); } catch { continue; }
+      const main = text.split(/^\[(?!Desktop Entry\])/m)[0];
+      const field = (key) => main.match(new RegExp(`^${key}=(.*)$`, "m"))?.[1]?.trim() || "";
+      const exec = field("Exec").split(/\s+/).find((word) => word && !word.includes("=") && word !== "env") || "";
+      entries.push({ id: PathUtils.filename(file).replace(/\.desktop$/, ""), name: field("Name"), icon: field("Icon"),
+        exec: exec.replace(/^"|"$/g, "").split("/").pop(), wmclass: field("StartupWMClass"), web: /WebBrowser/.test(field("Categories")) });
+    }
+  }
+  desktopCache = entries;
+  return entries;
+}
+
+async function themeIcon(name) {
+  if (!name) return "";
+  if (name.startsWith("/")) return (await IOUtils.exists(name)) ? name : "";
+  const roots = [home(".local", "share", "icons"), home(".icons"), "/usr/local/share/icons", "/usr/share/icons",
+    home(".local", "share", "flatpak", "exports", "share", "icons"), "/var/lib/flatpak/exports/share/icons"];
+  for (const root of roots) {
+    const themes = (await children(root)).sort((a, b) => (PathUtils.filename(b) === "hicolor") - (PathUtils.filename(a) === "hicolor"));
+    for (const theme of themes) {
+      const svg = PathUtils.join(theme, "scalable", "apps", `${name}.svg`);
+      if (await IOUtils.exists(svg)) return svg;
+      let best = null;
+      for (const size of await children(theme)) {
+        const px = Number(PathUtils.filename(size).match(/^(\d+)x\1/)?.[1]);
+        if (!px) continue;
+        const png = PathUtils.join(size, "apps", `${name}.png`);
+        if ((!best || px > best.px) && (await IOUtils.exists(png))) best = { px, png };
+      }
+      if (best) return best.png;
+    }
+  }
+  for (const ext of ["svg", "png"]) {
+    const pixmap = PathUtils.join("/usr/share/pixmaps", `${name}.${ext}`);
+    if (await IOUtils.exists(pixmap)) return pixmap;
+  }
+  return "";
+}
+
+// The installed browser whose desktop entry matches one of these keys.
+async function linuxArt(keys) {
+  const wanted = keys.map(squash).filter((key) => key.length >= 4);
+  const matches = (value) => { const key = squash(value); return key && wanted.some((want) => key === want || key.endsWith(want)); };
+  const entries = (await desktopEntries()).filter((entry) => [entry.id, entry.exec, entry.icon, entry.wmclass].some(matches));
+  entries.sort((a, b) => b.web - a.web);
+  for (const entry of entries) {
+    const icon = await themeIcon(entry.icon);
+    if (icon) return { icon, web: entry.web };
+  }
+  return { icon: "", web: false };
+}
+
+// Windows: the tile art a browser ships (its VisualElementsManifest's
+// Square150x150Logo), found in Program Files or the user's own programs.
+async function resolveScaled(file) {
+  if (await IOUtils.exists(file)) return file;
+  // Windows picks among name.scale-100.png, name.scale-180.png...
+  const dir = PathUtils.parent(file);
+  const base = PathUtils.filename(file).replace(/\.png$/i, "").toLowerCase();
+  let best = null;
+  for (const entry of await children(dir)) {
+    const scale = Number(PathUtils.filename(entry).toLowerCase().match(new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\.scale-(\\d+)\\.png$`))?.[1]);
+    if (scale && (!best || scale > best.scale)) best = { scale, entry };
+  }
+  return best?.entry || "";
+}
+
+async function windowsArt(products, vendor, roots) {
+  const names = products.map(squash).filter((key) => key.length >= 4);
+  const product = names[0];
+  if (!product) return "";
+  const wanted = [...names, squash(vendor)].filter((key) => key.length >= 4);
+  const manifests = [];
+  let budget = 1500;
+  const walk = async (dir, level) => {
+    for (const entry of await children(dir)) {
+      if (/\.visualelementsmanifest\.xml$/i.test(entry)) manifests.push(entry);
+      else if (level < 3 && budget-- > 0 && !SKIP.has(PathUtils.filename(entry)) && !/^user data$/i.test(PathUtils.filename(entry))) await walk(entry, level + 1);
+    }
+  };
+  for (const root of roots) {
+    for (const entry of await children(root)) {
+      const key = squash(PathUtils.filename(entry));
+      if (key.length >= 4 && wanted.some((want) => key.includes(want) || want.includes(key))) await walk(entry, 1);
+    }
+  }
+  // "Opera GX" is not "Opera": a folder named for a longer product than
+  // this one belongs to that product.
+  const fitting = manifests.filter((path) => {
+    const keys = path.split(/[\\/]/).map(squash);
+    return squash(path).includes(product) && (keys.includes(product) || !keys.some((key) => key.startsWith(product)));
+  })
+    .sort((a, b) => a.split(/[\\/]/).length - b.split(/[\\/]/).length);
+  for (const manifest of fitting) {
+    let text = "";
+    try { text = await IOUtils.readUTF8(manifest); } catch { continue; }
+    const logo = text.match(/(?<![A-Za-z])Square150x150Logo\s*=\s*["']([^"']+)["']/i)?.[1];
+    if (!logo) continue;
+    const art = await resolveScaled(PathUtils.join(PathUtils.parent(manifest), ...logo.split(/[\\/]/)));
+    if (art) return art;
+  }
+  return "";
+}
+
+// The brand images Firefox's importer ships (browser/components/migration).
+const BRANDS = new Set(["brave", "chrome", "chromium", "edge", "opera", "operagx", "vivaldi"]);
+
+// Logo candidates, best first: the browser's own installed art, the same
+// browser's art from this Linux system, then the brand image Firefox's
+// importer ships. The window falls back to the name's first letter.
+// `known` says whether anything marks this as a web browser: Windows tile
+// art (browsers ship it, Electron apps do not), a Linux desktop entry in
+// the WebBrowser category, or a brand Firefox knows.
+async function logosFor({ name, dir, system, user }) {
+  const keys = [name, PathUtils.filename(/^user data$/i.test(PathUtils.filename(dir)) ? PathUtils.parent(dir) : dir), vendorFrom(dir)];
+  const found = [];
+  let known = false;
+  if (system === "windows" && user) {
+    const drive = user.drive;
+    const art = await windowsArt([name, keys[1]], keys[2], [PathUtils.join(drive, "Program Files"), PathUtils.join(drive, "Program Files (x86)"),
+      PathUtils.join(user.local, "Programs"), user.local]);
+    if (art) { found.push(art); known = true; }
+  }
+  if (!IS_WINDOWS) {
+    const { icon, web } = await linuxArt(keys.slice(0, 2));
+    if (icon) found.push(icon);
+    if (web) known = true;
+  }
+  const urls = found.map((path) => PathUtils.toFileURI(path));
+  const brand = squash(name).replace(/^google|^microsoft/, "");
+  if (BRANDS.has(brand)) known = true;
+  urls.push(`chrome://browser/content/migration/brands/${brand}.png`);
+  return { logos: [...new Set(urls)], known };
+}
+
+// ---- profiles
 
 // The most recently used profile listed in a profiles.ini, never Still's own.
 async function geckoProfile(root) {
@@ -428,8 +646,9 @@ async function geckoProfile(root) {
   let best = null;
   for (const item of entries) {
     if (!item.Path) continue;
+    // Absolute paths from another system (D:\...) do not resolve here.
     const dir = item.IsRelative === "0" ? item.Path : PathUtils.join(root, ...item.Path.split(/[\\/]/));
-    if (dir === own) continue;
+    if (dir === own || (IS_WINDOWS ? !/^[a-z]:[\\/]|^\\\\/i.test(dir) : !dir.startsWith("/"))) continue;
     const [places, cookies] = await Promise.all([stamp(PathUtils.join(dir, "places.sqlite")), stamp(PathUtils.join(dir, "cookies.sqlite"))]);
     const used = Math.max(places, cookies);
     if (used && (!best || used > best.used)) best = { dir, name: item.Name || PathUtils.filename(dir), used, places: places > 0, cookies: cookies > 0 };
@@ -437,40 +656,67 @@ async function geckoProfile(root) {
   return best ? { ...best, count: entries.length } : null;
 }
 
-async function findGecko() {
-  const found = [];
-  for (const browser of GECKO) {
-    let roots = [];
-    try { roots = IS_WINDOWS ? browser.windows() : browser.linux(); } catch {}
-    let best = null;
-    for (const root of roots) {
-      const profile = await geckoProfile(root);
-      if (profile && (!best || profile.used > best.used)) best = profile;
+// Web views built into other programs (Steam, NVIDIA, Outlook, WebView2
+// hosts), and private copies a tool keeps ("browser-profile").
+const EMBEDDED = /[\\/](htmlcache|cefcache|cef|ebwebview|webview2?)([\\/]|$)|profile[^\\/]*$/i;
+
+// A Chromium user-data folder with browser profiles. Electron apps keep a
+// "Local State" too, but without the "browser" settings a browser writes.
+async function chromiumProfile(dir) {
+  if (EMBEDDED.test(dir)) return null;
+  let state;
+  try { state = await IOUtils.readJSON(PathUtils.join(dir, "Local State")); } catch { return null; }
+  const cache = state?.profile?.info_cache;
+  if (!cache || typeof cache !== "object" || !state.browser) return null;
+  const ids = Object.keys(cache).length ? Object.keys(cache) : ["Default"];
+  let best = null;
+  for (const id of ids) {
+    const profileDir = PathUtils.join(dir, id);
+    const [history, bookmarks] = await Promise.all([stamp(PathUtils.join(profileDir, "History")), stamp(PathUtils.join(profileDir, "Bookmarks"))]);
+    const used = Math.max(history, bookmarks);
+    if (used && (!best || used > best.used)) {
+      const [cookies, cookiesOld, logins] = await Promise.all(["Network/Cookies", "Cookies", "Login Data"].map((file) => IOUtils.exists(PathUtils.join(profileDir, ...file.split("/")))));
+      best = { dir: profileDir, name: cache[id]?.name || id, used, history: history > 0, bookmarks: bookmarks > 0, cookies: cookies || cookiesOld, logins };
     }
-    if (!best) continue;
-    found.push({
-      id: browser.id, name: browser.name, logo: browser.logo ? LOGOS + browser.logo : "", via: "gecko", profile: best,
-      profileName: best.count > 1 ? best.name : "", used: best.used,
-      kinds: [best.cookies && "signins", best.places && "bookmarks", best.places && "history"].filter(Boolean)
-    });
   }
-  return found;
+  return best ? { ...best, count: ids.length } : null;
 }
 
-async function findChromium() {
+// Every place to look: { base, depth, system, user }.
+async function searchPlaces() {
+  if (IS_WINDOWS) {
+    const local = Services.env.get("LOCALAPPDATA") || PathUtils.join(Services.dirsvc.get("Home", Ci.nsIFile).path, "AppData", "Local");
+    return [{ base: appData(), depth: 2, system: "windows" }, { base: local, depth: 3, system: "windows" }];
+  }
+  const places = [
+    { base: configHome(), depth: 2, system: "linux" },
+    { base: home(), depth: 2, system: "linux" },
+    { base: home(".var", "app"), depth: 4, system: "linux" },
+    { base: home("snap"), depth: 5, system: "linux" }
+  ];
+  for (const user of await windowsUsers()) {
+    places.push({ base: user.roaming, depth: 2, system: "windows", user }, { base: user.local, depth: 3, system: "windows", user });
+  }
+  return places;
+}
+
+// Native Windows keeps Firefox's own importers for Chromium browsers: they
+// unlock passwords with the Windows account key.
+const MIGRATOR_KEYS = new Set(["chrome", "chrome-beta", "chrome-dev", "canary", "chromium", "brave", "chromium-edge", "chromium-edge-beta",
+  "opera", "opera-gx", "vivaldi", "chromium-360se"]);
+
+async function findWithMigrators() {
   const utils = migrationUtils();
   if (!utils) return [];
   const R = utils.resourceTypes;
   const found = [];
   for (const key of utils.availableMigratorKeys) {
-    const known = CHROMIUM[key];
-    if (!known) continue;
+    if (!MIGRATOR_KEYS.has(key)) continue;
     let migrator = null;
     try { migrator = await utils.getMigrator(key); } catch {}
     if (!migrator) continue;
     try {
       const profiles = (await migrator.getSourceProfiles()) || [];
-      // The profile used last: its History or Bookmarks changed most recently.
       const base = await Promise.resolve(migrator._getChromeUserDataPathIfExists?.()).catch(() => null);
       let profile = profiles[0] || null;
       let used = 0;
@@ -483,33 +729,77 @@ async function findChromium() {
         data & R.BOOKMARKS && "bookmarks", data & R.HISTORY && "history", data & R.PASSWORDS && "passwords",
         data & R.FORMDATA && "forms", data & R.PAYMENT_METHODS && "cards"
       ].filter(Boolean);
-      // Opera GX's sign-ins and history (with site icons) come through
-      // Still's own reader on Windows.
-      if (key === "opera-gx" && IS_WINDOWS && (await IOUtils.exists(SOURCES.opera.cookies()))) kinds.unshift("signins");
+      if (key === "opera-gx" && (await IOUtils.exists(SOURCES.opera.cookies()))) kinds.unshift("signins");
       if (!kinds.length) continue;
-      found.push({
-        id: key, name: known.name, logo: known.logo ? LOGOS + known.logo : migrator.constructor.brandImage || "", via: "migrator",
-        migrator, migratorProfile: profile, profileName: profiles.length > 1 ? profile?.name || "" : "", used, kinds
-      });
+      const name = base ? nameFrom(base) : key;
+      found.push({ id: key, name, label: name, logos: [migrator.constructor.brandImage].filter(Boolean), via: "migrator",
+        migrator, migratorProfile: profile, profileName: profiles.length > 1 ? profile?.name || "" : "", used, kinds, locked: {} });
     } catch (error) {
-      console.error(`Still could not look into ${known.name}`, error);
+      console.error(`Still could not look into ${key}`, error);
     }
   }
   return found;
 }
 
 // Every browser with something to bring over, the one used last first.
+// Each: { id, name, label, logos, kinds, locked: { kind: reason }, ... }.
 export async function findBrowsers() {
-  const [gecko, chromium] = await Promise.all([findGecko(), findChromium()]);
-  const found = [...gecko, ...chromium];
+  const places = await searchPlaces();
+  const hits = [];
+  await Promise.all(places.map(async (place) => {
+    for (const hit of await scanFor(place.base, place.depth)) hits.push({ ...hit, place });
+  }));
+  // A folder that is a link to another browser's (Opera keeps one) comes
+  // after the real one, so the real name wins.
+  for (const hit of hits) hit.link = realPath(hit.dir) !== hit.dir;
+  hits.sort((a, b) => a.link - b.link);
+  const found = [];
+  const seen = new Set();
+  for (const { dir, kind, place } of hits) {
+    if (kind === "chromium" && IS_WINDOWS) continue; // the migrators cover these
+    if (kind === "gecko" && /thunderbird|betterbird|icedove|interlink/i.test(dir)) continue; // mail, not browsers
+    const profile = kind === "gecko" ? await geckoProfile(dir) : await chromiumProfile(dir);
+    if (!profile) continue;
+    const real = realPath(profile.dir);
+    if (seen.has(real)) continue;
+    const name = nameFrom(dir);
+    const onWindows = place.system === "windows" && !IS_WINDOWS;
+    const { logos, known } = await logosFor({ name, dir, system: place.system, user: place.user });
+    // A Chromium folder counts only when something marks it as a browser;
+    // programs built on Chromium keep the same files.
+    if (kind === "chromium" && !known) continue;
+    seen.add(real);
+    const browser = {
+      id: `${place.system}-${squash(name)}-${found.length}`, name, label: onWindows ? `${name} on Windows` : name,
+      via: kind, profile, profileName: profile.count > 1 ? profile.name : "", used: profile.used, locked: {}, logos,
+      account: onWindows && place.user ? PathUtils.filename(place.user.user) : ""
+    };
+    if (kind === "gecko") {
+      browser.kinds = [profile.cookies && "signins", profile.places && "bookmarks", profile.places && "history"].filter(Boolean);
+    } else {
+      browser.kinds = [profile.bookmarks && "bookmarks", profile.history && "history"].filter(Boolean);
+      // Chromium encrypts sign-ins and passwords with a key of the system
+      // that wrote them; Still does not pretend to read them.
+      const reason = onWindows ? "Windows encrypts these for its own account, so only Windows can read them."
+        : "Encrypted with this computer's keyring, which Still does not unlock.";
+      if (profile.cookies) browser.locked.signins = reason;
+      if (profile.logins) browser.locked.passwords = reason;
+    }
+    if (browser.kinds.length) found.push(browser);
+  }
+  // With browsers of several Windows accounts, say whose each is.
+  const accounts = new Set(found.map((browser) => browser.account).filter(Boolean));
+  if (accounts.size > 1) for (const browser of found) if (browser.account) browser.label += ` (${browser.account})`;
   if (IS_WINDOWS) {
+    found.push(...(await findWithMigrators()));
     try {
-      // Opera GX's sign-ins even when Firefox's importer does not list it.
       if (!found.some((browser) => browser.id === "opera-gx") && (await IOUtils.exists(SOURCES.opera.cookies()))) {
-        found.push({ id: "opera-gx", name: "Opera GX", logo: LOGOS + "operagx.svg", via: "still", kinds: ["signins", "history"], used: await stamp(SOURCES.opera.cookies()) });
+        found.push({ id: "opera-gx", name: "Opera GX", label: "Opera GX", logos: ["chrome://browser/content/migration/brands/operagx.png"], via: "still",
+          kinds: ["signins", "history"], locked: {}, used: await stamp(SOURCES.opera.cookies()) });
       }
       if (await IOUtils.exists(SOURCES.electron.cookies())) {
-        found.push({ id: "electron", name: "Still (Electron)", logo: "resource://still/still-mark.svg", via: "still", kinds: ["signins"], used: await stamp(SOURCES.electron.cookies()) });
+        found.push({ id: "electron", name: "Still (Electron)", label: "Still (Electron)", logos: ["resource://still/still-mark.svg"], via: "still",
+          kinds: ["signins"], locked: {}, used: await stamp(SOURCES.electron.cookies()) });
       }
     } catch {}
   }
@@ -645,7 +935,31 @@ async function geckoBookmarks(browser) {
     .map(([guid, title]) => ({ type: B.TYPE_FOLDER, title, children: roots.has(guid) ? build(roots.get(guid)) : [] }))
     .filter((folder) => folder.children.length);
   if (!count) return { bookmarks: 0 };
-  const folder = await B.insert({ parentGuid: B.unfiledGuid, type: B.TYPE_FOLDER, title: `From ${browser.name}` });
+  const folder = await B.insert({ parentGuid: B.unfiledGuid, type: B.TYPE_FOLDER, title: `From ${browser.label || browser.name}` });
+  await B.insertTree({ guid: folder.guid, children });
+  return { bookmarks: count };
+}
+
+// A Chromium profile's Bookmarks file (JSON, read as it is) into one folder,
+// "From <browser>", with the bar, other and mobile bookmarks inside.
+async function chromiumBookmarks(browser) {
+  const B = lazy.PlacesUtils.bookmarks;
+  let data;
+  try { data = await IOUtils.readJSON(PathUtils.join(browser.profile.dir, "Bookmarks")); } catch { throw new Error(`${browser.label} has no bookmarks.`); }
+  let count = 0;
+  const build = (nodes) => (Array.isArray(nodes) ? nodes : []).map((node) => {
+    const dateAdded = chromeTimeToDate(node.date_added) || undefined;
+    if (node.type === "folder") return { type: B.TYPE_FOLDER, title: node.name || "", dateAdded, children: build(node.children) };
+    if (node.type !== "url" || !/^(https?|ftp|file):/i.test(node.url || "")) return null;
+    count++;
+    return { url: node.url, title: node.name || "", dateAdded };
+  }).filter(Boolean);
+  const roots = data?.roots || {};
+  const children = [["bookmark_bar", "Bookmarks bar"], ["other", "Other bookmarks"], ["synced", "Mobile bookmarks"]]
+    .map(([key, title]) => ({ type: B.TYPE_FOLDER, title, children: build(roots[key]?.children) }))
+    .filter((folder) => folder.children.length);
+  if (!count) return { bookmarks: 0 };
+  const folder = await B.insert({ parentGuid: B.unfiledGuid, type: B.TYPE_FOLDER, title: `From ${browser.label}` });
   await B.insertTree({ guid: folder.guid, children });
   return { bookmarks: count };
 }
@@ -667,8 +981,18 @@ export async function importFrom(win, browser, kinds) {
       problems.push(error.message || `${KINDS[kind]} could not be read.`);
     }
   };
-  const wanted = kinds.filter((kind) => browser.kinds.includes(kind));
+  const wanted = kinds.filter((kind) => browser.kinds.includes(kind) && !browser.locked?.[kind]);
   const own = browser.via === "still" || browser.id === "opera-gx" && IS_WINDOWS;
+  if (browser.via === "chromium") {
+    if (wanted.includes("bookmarks")) await run("bookmarks", () => chromiumBookmarks(browser));
+    if (wanted.includes("history")) {
+      await run("history", async () => {
+        const report = await importHistory(win, { label: browser.label, dir: () => browser.profile.dir });
+        return { pages: report.pages, icons: report.icons };
+      });
+    }
+    return { counts, done, problems };
+  }
   if (wanted.includes("signins")) {
     await run("signins", async () => {
       const report = browser.via === "gecko" ? await geckoCookies(browser) : await importCookies(win, browser.id === "electron" ? "electron" : "opera");

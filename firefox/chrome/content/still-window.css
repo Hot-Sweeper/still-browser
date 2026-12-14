@@ -3384,55 +3384,77 @@
 .logo-picker.small .logo-caption { font-size: 13px; }
 
 
-/* Reasoning: rising bars like a signal meter, in the text colour only.
-   Filled bars are the text colour, empty ones 16% of it; no glow, no heat
-   colours. A bar fills from its foot on the press-settle curve. */
-#still-layer .settings-row.effort-row { grid-template-columns: minmax(0, 1fr) auto; gap: 18px; padding: 12px 14px; cursor: default; }
+/* Reasoning: a segmented control of words, the same design as the side
+   chat's (still-chat.css). The label and the level's full name share a
+   line, its description under them, the control full width below. One
+   pill track at 8% text, 3 px padding; radii concentric (track 17, the
+   segments and the highlight 14). The filled pill behind the chosen word
+   slides 240 ms on --still-ease-in-out. No bars, ticks, thumb or glow. */
+#still-layer .settings-row.effort-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 12px 14px 14px; cursor: default; }
 #still-layer .settings-row.effort-row:hover { background: transparent; }
-.effort-readout { display: grid; gap: 1px; min-height: 34px; margin-top: 2px; }
-.effort-name { font-size: 13px; font-weight: 650; }
-#still-layer .effort-note { color: var(--still-muted); font-size: 12px; line-height: 1.35; }
-.effort-bars {
-  width: 230px;
-  height: 42px;
-  display: flex;
-  align-items: flex-end;
-  gap: 5px;
-  padding: 3px;
-  border-radius: 21px;
-  cursor: pointer;
-  touch-action: none;
-  user-select: none;
-}
-.effort-bars:focus-visible { outline: 2px solid color-mix(in srgb, var(--still-text) 55%, transparent); outline-offset: 3px; }
-.effort-bar {
+#still-layer .effort-row .settings-copy { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; align-items: baseline; }
+.effort-readout { display: contents; }
+.effort-name { grid-row: 1; grid-column: 2; font-size: 13px; font-weight: 620; white-space: nowrap; }
+#still-layer .effort-note { grid-column: 1 / -1; margin-top: 2px; color: var(--still-muted); font-size: 12px; line-height: 1.35; }
+#still-layer .effort-note[hidden] { display: none; }
+.effort-segments {
   position: relative;
-  flex: 1 1 0;
-  height: var(--h);
+  display: flex;
+  min-width: 0;
+  padding: 3px;
   overflow: hidden;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--still-text) 16%, transparent);
-  transition: background-color 130ms var(--still-ease-out);
+  background: color-mix(in srgb, var(--still-text) 8%, transparent);
+  border-radius: 17px;
 }
-.effort-bars:hover .effort-bar:not(.lit) { background: color-mix(in srgb, var(--still-text) 22%, transparent); }
-.effort-bar::after {
-  content: "";
+/* Too wide for one line: two balanced rows, never a scroll. */
+.effort-segments.two-rows { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); row-gap: 2px; }
+#still-layer .effort-seg {
+  position: relative;
+  z-index: 1;
+  flex: 1 0 auto;
+  min-width: 0;
+  height: 28px;
+  margin: 0;
+  padding: 0 8px;
+  color: var(--still-muted);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 580;
+  white-space: nowrap;
+  background: transparent;
+  border: 0;
+  border-radius: 14px;
+  cursor: pointer;
+  transition: color 160ms var(--still-ease-out);
+}
+#still-layer .effort-seg:hover,
+#still-layer .effort-seg[aria-checked="true"] { color: var(--still-text); }
+#still-layer .effort-seg:focus-visible { outline: 2px solid color-mix(in srgb, var(--still-text) 55%, transparent); outline-offset: -2px; }
+.effort-glide {
   position: absolute;
-  inset: 0;
-  background: var(--still-text);
-  transform-origin: 50% 100%;
-  scale: 1 0;
-  transition: scale 180ms var(--still-ease-out-strong);
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 28px;
+  background: rgb(from var(--still-pill-strong) r g b / 1);
+  border-radius: 14px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--still-text) 10%, transparent);
 }
-.effort-bar.lit::after { scale: 1 1; }
+.effort-glide.placed { transition: translate 240ms var(--still-ease-in-out), width 240ms var(--still-ease-in-out), height 240ms var(--still-ease-in-out); }
+:root:is([still-theme="dark"], [still-theme="oled"]) .effort-glide { background: color-mix(in srgb, var(--still-text) 22%, #000); box-shadow: none; }
 @media (prefers-reduced-motion: reduce) {
-  .effort-bar::after { scale: 1 1; opacity: 0; transition: opacity 120ms linear; }
-  .effort-bar.lit::after { opacity: 1; }
+  .effort-glide.placed { transition: none; }
 }
 @media (forced-colors: active) {
-  .effort-bar { background: Canvas; outline: 1px solid CanvasText; }
-  .effort-bar::after { background: Highlight; }
+  .effort-segments { outline: 1px solid CanvasText; }
+  .effort-glide { background: Highlight; }
+  #still-layer .effort-seg[aria-checked="true"] { color: HighlightText; }
 }
+
+/* Ultracode, when on, is purple (the side chat's --chat-ultracode):
+   5:1 on OLED black, 4:1 on the light surface; the white knob on it 4.2:1. */
+#still-layer .settings-row.ultracode[aria-checked="true"] .agent-switch,
+:root[still-theme="oled"] #still-layer .settings-row.ultracode[aria-checked="true"] .agent-switch { background: #8b5cf6; }
 
 /* Import from browser: the picker opens inside its own row group, under
    its row. Browsers are bare logos like the other pickers; what each offers
@@ -3482,6 +3504,24 @@
   transition: opacity 140ms var(--still-ease-out), scale 260ms var(--still-ease-overshoot);
 }
 #still-layer .import-kind[aria-checked="true"] .import-kind-check { opacity: 1; scale: 1; }
+/* Browsers show their own full-colour logos, a little quieter at rest. */
+.browser-logo { display: grid; place-items: center; }
+.browser-logo > img { width: 100%; height: 100%; object-fit: contain; }
+#still-layer .browser-logo > .logo-letter { width: 100%; height: 100%; font-size: 11px; border-radius: 50%; }
+#still-layer .import-picker .logo-pick > * { filter: none; opacity: .6; }
+#still-layer .import-picker .logo-pick:hover > * { opacity: .9; }
+#still-layer .import-picker .logo-pick[aria-checked="true"] > * { opacity: 1; }
+/* What cannot come over: a quiet pill with a lock, the reason beneath. */
+#still-layer .import-kind.locked,
+#still-layer .import-kind.locked:hover {
+  color: color-mix(in srgb, var(--still-muted) 80%, transparent);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--still-text) 12%, transparent);
+  cursor: not-allowed;
+}
+#still-layer .import-kind.locked:active { scale: 1; }
+#still-layer .import-kind.locked .import-kind-check { opacity: .8; scale: 1; stroke-width: 1.9; }
+#still-layer .import-locked { line-height: 1.4; }
 .import-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
 #still-layer .import-where { margin-top: -4px; color: var(--still-muted); font-size: 12.5px; }
 #still-layer .import-run {
@@ -3534,9 +3574,12 @@
 
 /* Dropdown with icons (T3 Code's harness). */
 .settings-rows { overflow: visible; }
-#still-layer .settings-rows > :first-child { border-radius: 12px 12px 0 0; }
-#still-layer .settings-rows > :last-child { border-radius: 0 0 12px 12px; }
-#still-layer .settings-rows > :only-child { border-radius: 12px; }
+/* The group does not clip (its menus open past it), so the first and last
+   rows that show carry the group's corners themselves; hidden rows (a
+   closed picker, rows switched off) do not count. */
+#still-layer .settings-rows > * { border-radius: 0; }
+#still-layer .settings-rows > :nth-child(1 of :not([hidden])) { border-top-left-radius: 12px; border-top-right-radius: 12px; }
+#still-layer .settings-rows > :nth-last-child(1 of :not([hidden])) { border-bottom-left-radius: 12px; border-bottom-right-radius: 12px; }
 .icon-select-wrap { position: relative; }
 #still-layer .icon-select {
   height: 34px;

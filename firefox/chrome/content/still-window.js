@@ -519,6 +519,7 @@
       element.style.setProperty("--entry-x", `${Math.max(-14, Math.min(14, (cursorX - center) / 28))}px`);
     }
     const opening = !chrome.classList.contains("open");
+    if (opening) state.chromeShownAt = performance.now();
     chrome.classList.add("open");
     if (opening) warmNeighbors();
     if (opening && Services.prefs.getBoolPref("still.debug.frames", false)) reportFrames("Bar");
@@ -557,7 +558,24 @@
     }, delay);
   }
 
-  reveal.addEventListener("mouseenter", (event) => showChrome(event.clientX / window.innerWidth));
+  // While the side chat is open its column (from the chat's left edge to
+  // the window's right edge) does not reveal the bar: a pointer heading for
+  // the chat's own close button would otherwise meet the window's. The bar
+  // still opens from the page area, and once open it stays open under the
+  // pointer all the way across to the window controls.
+  function overChatColumn(x) {
+    try {
+      if (!window.StillChat?.isOpen?.()) return false;
+      const panel = document.getElementById("still-chat");
+      const left = panel?.getBoundingClientRect().left;
+      return Number.isFinite(left) && left > 0 && left < window.innerWidth && x >= left;
+    } catch { return false; }
+  }
+
+  reveal.addEventListener("mouseenter", (event) => {
+    if (overChatColumn(event.clientX)) return;
+    showChrome(event.clientX / window.innerWidth);
+  });
 
   // Like the Electron build: watch the cursor itself. The top few pixels of
   // a window belong to Windows' resize border, so a hover zone alone misses.
@@ -575,7 +593,7 @@
     const scale = window.devicePixelRatio || 1;
     const fromTop = cursor.y / scale;
     const across = cursor.x >= 0 && cursor.x < cursor.width;
-    const inside = across && fromTop >= -2 && fromTop <= (revealOpen ? 81 : 18);
+    const inside = across && fromTop >= -2 && fromTop <= (revealOpen ? 81 : 18) && (revealOpen || !overChatColumn(cursor.x / scale));
     if (inside && !revealOpen) {
       revealOpen = true;
       showChrome(cursor.x / cursor.width);
@@ -649,9 +667,17 @@
   window.addEventListener("fullscreen", () => setTimeout(syncWindowControls));
   syncWindowControls();
 
-  minimizeButton.addEventListener("click", () => window.minimize());
-  maximizeButton.addEventListener("click", toggleMaximized);
-  closeButton.addEventListener("click", () => BrowserCommands.tryToCloseWindow?.() ?? window.close());
+  // A pointer that arrives as the bar slides in never fires a window
+  // control: clicks within 400 ms of the bar showing itself are ignored.
+  // Keyboard presses (detail 0) always count.
+  const WINDOW_CONTROL_GRACE = 400;
+  function deliberate(event) {
+    if (event.detail === 0) return true;
+    return performance.now() - (state.chromeShownAt || 0) >= WINDOW_CONTROL_GRACE;
+  }
+  minimizeButton.addEventListener("click", (event) => { if (deliberate(event)) window.minimize(); });
+  maximizeButton.addEventListener("click", (event) => { if (deliberate(event)) toggleMaximized(); });
+  closeButton.addEventListener("click", (event) => { if (deliberate(event)) BrowserCommands.tryToCloseWindow?.() ?? window.close(); });
 
   // ------------------------------------------------------------- slot pills
 
@@ -5136,67 +5162,83 @@
     return { on: on.value, off: off.value, label, note: on.description || choice.description || "" };
   }
 
-  // Reasoning as rising bars, one per level, like a signal meter, in the
-  // text colour only: filled up to the level, the rest faint. The level's
-  // name and the agent's own note sit beside them. Drag across, click a
-  // bar, or use the arrow keys; letting go applies.
-  function effortSlider(label, choice, value, onChange) {
+  // A level's short name for its segment ("Extra high" is "XHigh"), the
+  // same words as the side chat's.
+  function effortShort(name) {
+    return name.replace(/^extra[\s-]*high$/i, "XHigh").replace(/^ultra\s*think$/i, "Ultra").replace(/^minimal$/i, "Min")
+      .replace(/^maximum$/i, "Max").replace(/^(\w+)\s+(\w+)$/, (whole, a) => whole.length > 7 ? a : whole);
+  }
+
+  // Reasoning as a segmented control of words, the same design as the side
+  // chat's: one pill track at 8% text with 3 px padding, a word per level,
+  // and a filled pill behind the chosen word that slides 240 ms between
+  // segments on --still-ease-in-out. A radio group: arrow keys, Home and
+  // End choose. Too many words for the row wrap into two balanced rows.
+  // The full name is the tooltip and the accessible name; the level's
+  // description sits under the label.
+  function effortSegments(label, choice, value, onChange) {
     const values = choice.values;
-    const count = values.length;
+    const full = (item) => item.name.replace(/^Default.*$/i, "Auto");
     let index = Math.max(0, values.findIndex((item) => item.value === value));
-    let preview = index;
     const name = h("strong", { class: "effort-name" });
     const note = h("small", { class: "effort-note" });
-    const bars = h("div", { class: "effort-bars", role: "slider", tabindex: "0", "aria-label": label,
-      "aria-valuemin": "0", "aria-valuemax": String(count - 1) });
-    for (let i = 0; i < count; i++) {
-      const bar = h("span", { class: "effort-bar", title: values[i].name });
-      bar.style.setProperty("--h", `${28 + (72 * (count > 1 ? i / (count - 1) : 1))}%`);
-      bars.append(bar);
+    const glide = h("span", { class: "effort-glide", "aria-hidden": "true" });
+    const segments = values.map((item, i) => {
+      const segment = h("button", { type: "button", role: "radio", class: "effort-seg", title: full(item), "aria-label": full(item), text: effortShort(full(item)) });
+      segment.addEventListener("click", () => choose(i));
+      return segment;
+    });
+    const group = h("div", { class: "effort-segments", role: "radiogroup", "aria-label": label }, glide, ...segments);
+    group.style.setProperty("--columns", String(Math.ceil(values.length / 2)));
+    // The highlight follows the chosen segment's box; the first placement
+    // and reduced motion jump, every other change glides.
+    const place = () => {
+      const segment = segments[index];
+      if (!segment?.offsetWidth) return;
+      glide.style.translate = `${segment.offsetLeft}px ${segment.offsetTop}px`;
+      glide.style.width = `${segment.offsetWidth}px`;
+      glide.style.height = `${segment.offsetHeight}px`;
+      if (!glide.classList.contains("placed")) requestAnimationFrame(() => glide.classList.add("placed"));
+    };
+    // Measured by the words, not the group's scroll width, which the
+    // highlight's own glide would stretch.
+    const fit = () => {
+      if (!group.isConnected || !group.offsetWidth) return;
+      group.classList.remove("two-rows");
+      if (segments.at(-1).getBoundingClientRect().right > group.getBoundingClientRect().right - 3 + 0.5) group.classList.add("two-rows");
+      place();
+    };
+    const select = (i) => {
+      index = i;
+      segments.forEach((segment, n) => {
+        segment.setAttribute("aria-checked", String(n === i));
+        segment.tabIndex = n === i ? 0 : -1;
+      });
+      name.textContent = full(values[i]);
+      note.textContent = values[i].description || "";
+      note.hidden = !note.textContent;
+      place();
+    };
+    function choose(i) {
+      if (i === index) return;
+      select(i);
+      onChange(values[i].value);
     }
-    const paint = (i) => {
-      preview = i;
-      const item = values[i];
-      name.textContent = item.name.replace(/^Default.*$/i, "Auto");
-      note.textContent = item.description || "";
-      bars.setAttribute("aria-valuenow", String(i));
-      bars.setAttribute("aria-valuetext", item.name);
-      // Bars fill from their foot or empty back down (CSS, 180 ms).
-      [...bars.children].forEach((bar, n) => bar.classList.toggle("lit", n <= i));
-    };
-    const commit = () => {
-      if (preview === index) return;
-      index = preview;
-      onChange(values[index].value);
-    };
-    const at = (event) => {
-      const box = bars.getBoundingClientRect();
-      return Math.max(0, Math.min(count - 1, Math.floor((event.clientX - box.left) / (box.width / count))));
-    };
-    let dragging = false;
-    bars.addEventListener("pointerdown", (event) => {
-      dragging = true;
-      bars.setPointerCapture(event.pointerId);
-      paint(at(event));
-    });
-    bars.addEventListener("pointermove", (event) => {
-      if (dragging) { const i = at(event); if (i !== preview) paint(i); }
-    });
-    const end = () => { if (!dragging) return; dragging = false; commit(); };
-    bars.addEventListener("pointerup", end);
-    bars.addEventListener("pointercancel", end);
-    bars.addEventListener("keydown", (event) => {
-      const step = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[event.key];
-      const jump = event.key === "Home" ? 0 : event.key === "End" ? count - 1 : null;
+    group.addEventListener("keydown", (event) => {
+      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+      const jump = event.key === "Home" ? 0 : event.key === "End" ? values.length - 1 : null;
       if (step === undefined && jump === null) return;
       event.preventDefault();
-      paint(jump ?? Math.max(0, Math.min(count - 1, preview + step)));
-      commit();
+      const next = jump ?? Math.max(0, Math.min(values.length - 1, index + step));
+      choose(next);
+      segments[next].focus();
     });
-    paint(index);
+    select(index);
+    requestAnimationFrame(fit);
+    new ResizeObserver(fit).observe(group);
     return h("div", { class: "settings-row effort-row" },
       h("span", { class: "settings-copy" }, h("strong", { text: label }), h("span", { class: "effort-readout" }, name, note)),
-      bars);
+      group);
   }
 
   // Models by class: the newest of each family (Opus, Sonnet, Sol, Luna...)
@@ -5376,6 +5418,50 @@
   // to bring over, as bare logos like the other pickers (the one used last
   // first). Choosing one shows what it offers as checkable pills, all on,
   // and Import. Results are said in words where the button was.
+  // A browser's own logo, full colour: the first of its candidates that
+  // loads, its transparent margin trimmed (Windows tile art is mostly
+  // margin), else its initial.
+  async function trimmedLogo(url) {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const natural = Math.max(img.naturalWidth, img.naturalHeight) || 256;
+    const scale = Math.min(1, 512 / natural);
+    const width = Math.round((img.naturalWidth || 256) * scale);
+    const height = Math.round((img.naturalHeight || 256) * scale);
+    const canvas = h("canvas", { width, height });
+    const context = canvas.getContext("2d");
+    context.drawImage(img, 0, 0, width, height);
+    const { data } = context.getImageData(0, 0, width, height);
+    let top = height, left = width, bottom = -1, right = -1;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (data[(y * width + x) * 4 + 3] < 16) continue;
+        if (x < left) left = x;
+        if (x > right) right = x;
+        if (y < top) top = y;
+        if (y > bottom) bottom = y;
+      }
+    }
+    if (bottom < 0) throw new Error("empty logo");
+    const side = Math.max(right - left, bottom - top) + 1;
+    const cx = (left + right + 1) / 2;
+    const cy = (top + bottom + 1) / 2;
+    const out = h("canvas", { width: 128, height: 128 });
+    out.getContext("2d").drawImage(canvas, cx - side / 2, cy - side / 2, side, side, 0, 0, 128, 128);
+    return out.toDataURL("image/png");
+  }
+  function browserLogo(browser) {
+    const holder = h("span", { class: "browser-logo" });
+    const tryAt = (i) => {
+      const url = browser.logos?.[i];
+      if (!url) { holder.replaceChildren(h("span", { class: "logo-letter", text: (browser.name || "?")[0].toUpperCase() })); return; }
+      trimmedLogo(url).then((src) => holder.replaceChildren(h("img", { src, alt: "" })), () => tryAt(i + 1));
+    };
+    tryAt(0);
+    return holder;
+  }
+
   function importRows() {
     const chevron = icon([["path", { d: "m9.5 6 6 6-6 6" }]], "settings-chevron");
     const toggle = h("button", { type: "button", class: "settings-row action import-toggle", "aria-expanded": "false", "aria-controls": "still-import-picker" },
@@ -5399,30 +5485,43 @@
       if (counts.cards) parts.push(n(counts.cards, "payment card", "payment cards"));
       if (done.includes("forms")) parts.push("form entries");
       const list = new Intl.ListFormat("en", { type: "conjunction" }).format(parts);
-      const said = parts.length ? `Brought over ${list} from ${browser.name}.`
-        : problems.length ? "" : `Nothing new to bring over from ${browser.name}.`;
+      const said = parts.length ? `Brought over ${list} from ${browser.label}.`
+        : problems.length ? "" : `Nothing new to bring over from ${browser.label}.`;
       return [said, ...new Set(problems)].filter(Boolean).join(" ");
     };
 
     const showDetails = (browser) => {
       if (!browser) { details.replaceChildren(); return; }
-      const pills = browser.kinds.map((kind) => {
-        const pill = h("button", { type: "button", class: "import-kind", role: "checkbox", "aria-checked": "true", "data-kind": kind },
-          icon([["path", { d: "m6.5 12.5 3.5 3.5 7.5-8" }]], "import-kind-check"), h("span", { text: lazy.StillImport.KINDS[kind] || kind }));
+      // What is locked (Chromium's encrypted sign-ins, read elsewhere) shows
+      // as an unavailable pill with the reason said beneath, never faked.
+      const locked = browser.locked || {};
+      const lockedKinds = Object.keys(locked);
+      const noteId = `still-import-locked-${browser.id}`;
+      const order = Object.keys(lazy.StillImport.KINDS);
+      const shownKinds = [...new Set([...browser.kinds, ...lockedKinds])].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+      const pills = shownKinds.map((kind) => {
+        const isLocked = Boolean(locked[kind]);
+        const pill = h("button", { type: "button", class: `import-kind${isLocked ? " locked" : ""}`, role: "checkbox", "data-kind": kind,
+          "aria-checked": String(!isLocked), "aria-disabled": isLocked ? "true" : null, "aria-describedby": isLocked ? noteId : null },
+          isLocked ? icon([["rect", { x: "7", y: "11", width: "10", height: "8", rx: "2" }], ["path", { d: "M9.5 11V8.8a2.5 2.5 0 0 1 5 0V11" }]], "import-kind-check")
+            : icon([["path", { d: "m6.5 12.5 3.5 3.5 7.5-8" }]], "import-kind-check"),
+          h("span", { text: lazy.StillImport.KINDS[kind] || kind }));
         pill.addEventListener("click", () => {
-          if (busy) return;
+          if (busy || isLocked) return;
           pill.setAttribute("aria-checked", String(pill.getAttribute("aria-checked") !== "true"));
-          run.disabled = !pills.some((other) => other.getAttribute("aria-checked") === "true");
+          run.disabled = !pills.some((other) => !other.classList.contains("locked") && other.getAttribute("aria-checked") === "true");
         });
         return pill;
       });
+      const lockedNote = lockedKinds.length ? h("small", { id: noteId, class: "import-where import-locked",
+        text: `${new Intl.ListFormat("en", { type: "conjunction" }).format(lockedKinds.map((kind) => lazy.StillImport.KINDS[kind]))} cannot come over: ${[...new Set(Object.values(locked))].join(" ")}` }) : null;
       const run = h("button", { type: "button", class: "settings-mini strong import-run" }, h("span", { text: "Import" }));
       const result = h("p", { class: "import-result", role: "status" });
       const where = h("small", { class: "import-where", text: [browser.profileName ? `Profile ${browser.profileName}` : "",
-        browser.kinds.includes("signins") && browser.via !== "gecko" ? `Close ${browser.name} first` : ""].filter(Boolean).join(" · ") });
+        browser.kinds.includes("signins") && browser.via === "still" ? `Close ${browser.name} first` : ""].filter(Boolean).join(" · ") });
       run.addEventListener("click", async () => {
         if (busy) return;
-        const kinds = pills.filter((pill) => pill.getAttribute("aria-checked") === "true").map((pill) => pill.dataset.kind);
+        const kinds = pills.filter((pill) => !pill.classList.contains("locked") && pill.getAttribute("aria-checked") === "true").map((pill) => pill.dataset.kind);
         if (!kinds.length) return;
         busy = true;
         panel.setAttribute("aria-busy", "true");
@@ -5436,7 +5535,7 @@
           report = await lazy.StillImport.importFrom(window, browser, kinds);
         } catch (error) {
           console.error("Still import failed", error);
-          report = { counts: {}, done: [], problems: [error.message || `Could not import from ${browser.name}.`] };
+          report = { counts: {}, done: [], problems: [error.message || `Could not import from ${browser.label}.`] };
         }
         busy = false;
         panel.removeAttribute("aria-busy");
@@ -5455,8 +5554,9 @@
       });
       details.replaceChildren(...[
         h("div", { class: "import-actions" },
-          h("div", { class: "import-kinds", role: "group", "aria-label": `What to bring over from ${browser.name}` }, ...pills), run),
+          h("div", { class: "import-kinds", role: "group", "aria-label": `What to bring over from ${browser.label}` }, ...pills), run),
         where.textContent ? where : null,
+        lockedNote,
         result].filter(Boolean));
       if (animationsAllowed()) details.animate([{ opacity: 0, transform: "translateY(-4px)" }, { opacity: 1, transform: "none" }], { duration: 200, easing: "cubic-bezier(0, 0, .58, 1)" });
     };
@@ -5470,7 +5570,7 @@
         return;
       }
       const first = browsers.length === 1 ? browsers[0].id : null;
-      const picker = logoRow("Browser", browsers.map((browser) => ({ id: browser.id, name: browser.name, logo: browser.logo })), first, {
+      const picker = logoRow("Browser", browsers.map((browser) => ({ id: browser.id, name: browser.label, node: browserLogo(browser) })), first, {
         onPick: (id) => { if (!busy) showDetails(browsers.find((browser) => browser.id === id)); }, small: true
       });
       panel.replaceChildren(picker, details, other);
@@ -5597,9 +5697,14 @@
               // T3's options belong to the model: show the new model's own.
               if (agent.kind === "t3" && choice.category === "model") reload();
             };
-            if (choice.category === "thought_level") return effortSlider("Reasoning", choice, current, apply);
+            if (choice.category === "thought_level") return effortSegments("Reasoning", choice, current, apply);
             const pair = switchPair(choice);
-            if (pair) return settingSwitch(pair.label, pair.note, current === pair.on, (on) => apply(on ? pair.on : pair.off));
+            if (pair) {
+              const row = settingSwitch(pair.label, pair.note, current === pair.on, (on) => apply(on ? pair.on : pair.off));
+              // Ultracode turns purple when on, as in the side chat.
+              if (/ultracode/i.test(`${choice.id} ${choice.name}`)) row.classList.add("ultracode");
+              return row;
+            }
             return iconSelect(choice.category === "model" ? "Model" : choice.name,
               choice.values.map((item) => ({ id: item.value, name: item.name, description: item.description || "", logo: undefined })), current, apply,
               { byClass: choice.category === "model" });

@@ -66,6 +66,42 @@ the window controls slide in from the top edge when the pointer reaches it.
   separate from the entrance transform.
 - Each glyph has its own hover motion: minimize nudges down, close turns 90°,
   and maximize grows.
+- While the side chat is open, the top edge over its column (from the chat's
+  left edge to the window's right edge) does not reveal the bar, so a pointer
+  heading for the chat's close button never meets the window's. The page
+  area still reveals it, and the open bar stays open under the pointer all
+  the way across to the window controls.
+- Minimize, maximize and close ignore a pointer click within 400 ms of the
+  bar showing itself, so a pointer arriving as the bar slides in never fires
+  them. Keyboard presses always count. Checked by
+  `tools/check-window-controls.js`.
+
+## Settings
+- Rows sit in rounded groups. The first and last visible row of each group
+  carry its 12 px corners (`:nth-child(1 of :not([hidden]))`), so hover fills
+  follow them; an opened import picker takes the bottom corners from its row.
+  Popup menus are not clipped.
+- Reasoning is a segmented control of words, the same design as the side
+  chat's: one pill track at 8% text, 3 px padding, radii concentric (track
+  17, segments 14). A filled pill behind the chosen word slides 240 ms on
+  `--still-ease-in-out`; reduced motion jumps. Short words (Low, Medium,
+  High, XHigh, Max, Ultra) with the full name as tooltip and accessible
+  name; a radio group with arrow keys, Home and End. More words than fit
+  wrap into two balanced rows, never a scroll. No bars, ticks, thumb or glow.
+- Ultracode's switch is purple when on (#8b5cf6, the side chat's
+  `--chat-ultracode`); other switches keep their green.
+- Import from browser: one row opening a picker of every browser with data,
+  found generically (any Chromium "Local State" whose settings mark a
+  browser, any Firefox-style profiles.ini), so new installs appear by
+  themselves. Programs built on Chromium (Electron apps, web views) are left
+  out. On Linux the user folders of mounted Windows drives are searched too;
+  their browsers read "on Windows", with the account when several have some.
+- Logos are each browser's own art: the Linux desktop entry's icon from the
+  icon theme, a Windows browser's VisualElements tile (trimmed of its
+  margin), else Firefox's bundled importer brand image, else a letter.
+- Sign-ins and passwords Chromium encrypted for another system show as
+  locked pills with a short reason; they are never faked. History and
+  bookmarks come over for real, read from a copy.
 
 ## The agent, visible
 - Its colour is `--still-agent-rgb` (deep green light, mint dark and OLED);
