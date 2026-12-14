@@ -1,6 +1,7 @@
 package app.still.browser
 
 import android.app.Application
+import kotlinx.coroutines.launch
 import app.still.browser.data.Login
 import app.still.browser.data.Store
 import app.still.browser.sync.CookieBridge
@@ -35,6 +36,17 @@ class StillApp : Application() {
         slots = Slots(this)
         favicons = app.still.browser.web.Favicons(this, sync)
         updater = app.still.browser.sync.Updater(this, store)
+        reportSoon(3000)
+    }
+
+    private val reporter = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
+
+    /** Crash reports go to the computer right away, not only with a full sync. */
+    fun reportSoon(delayMs: Long = 1500) {
+        reporter.launch {
+            kotlinx.coroutines.delay(delayMs)
+            runCatching { sync.sendReports() }
+        }
     }
 
     /** Saved passwords for Gecko's login autofill, from the store (and so from the computer). */

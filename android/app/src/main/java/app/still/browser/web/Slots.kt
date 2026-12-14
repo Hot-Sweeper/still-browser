@@ -1,5 +1,6 @@
 package app.still.browser.web
 
+import app.still.browser.CrashLog
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -78,9 +79,17 @@ class Slots(private val app: StillApp) {
     }
 
     /** The page's process ended (crashed, or Android needed the memory): bring it back where it was. */
-    private fun revive(slot: Slot) {
+    private val revivals = HashMap<Int, MutableList<Long>>()
+
+    private fun revive(slot: Slot, why: String) {
         val saved = app.store.slots[slot.index] ?: return
-        android.os.Handler(android.os.Looper.getMainLooper()).post {
+        CrashLog.note("page-$why", "Slot ${slot.index + 1}: ${saved.url}")
+        app.reportSoon()
+        // A page that keeps crashing waits longer each time instead of looping.
+        val now = System.currentTimeMillis()
+        val recent = revivals.getOrPut(slot.index) { mutableListOf() }.apply { removeAll { now - it > 60_000 }; add(now) }
+        val wait = if (recent.size <= 2) 0L else 5_000L * (recent.size - 2)
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
             runCatching { slot.session?.close() }
             slot.session = null
             slot.loading = false
@@ -88,7 +97,7 @@ class Slots(private val app: StillApp) {
             val restored = saved.sessionState?.let { runCatching { GeckoSession.SessionState.fromString(it) }.getOrNull() }
             if (restored != null) session.restoreState(restored) else session.loadUri(saved.url)
             wake()
-        }
+        }, wait)
     }
 
     fun open(index: Int, url: String) {
@@ -151,8 +160,8 @@ class Slots(private val app: StillApp) {
         }
 
         session.contentDelegate = object : GeckoSession.ContentDelegate {
-            override fun onCrash(session: GeckoSession) { if (slot.session === session) revive(slot) }
-            override fun onKill(session: GeckoSession) { if (slot.session === session) revive(slot) }
+            override fun onCrash(session: GeckoSession) { if (slot.session === session) revive(slot, "crash") }
+            override fun onKill(session: GeckoSession) { if (slot.session === session) revive(slot, "killed") }
 
             override fun onTitleChange(session: GeckoSession, title: String?) {
                 slot.title = title ?: ""

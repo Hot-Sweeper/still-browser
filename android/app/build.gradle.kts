@@ -12,9 +12,9 @@ android {
     defaultConfig {
         applicationId = "app.still.browser"
         minSdk = 31
-        targetSdk = 37
-        versionCode = 5
-        versionName = "0.2.0"
+        targetSdk = 35 // what Firefox for Android targets; GeckoView is tested against it
+        versionCode = 6
+        versionName = "0.2.1"
         // The computer this phone usually pairs with; the code screen fills it in.
         buildConfigField("String", "DEFAULT_HOST", "\"${project.findProperty("still.defaultHost") ?: ""}\"")
         ndk { abiFilters += listOf("arm64-v8a") }

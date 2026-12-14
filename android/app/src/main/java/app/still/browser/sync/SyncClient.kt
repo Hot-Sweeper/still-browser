@@ -64,6 +64,11 @@ class SyncClient(private val store: Store, private val cookies: CookieBridge) {
         }
 
     // Crash and freeze reports go to the computer, where they can be read and fixed.
+    suspend fun sendReports() {
+        val pairing = store.pairing ?: return
+        sendReports(pairing, "${pairing.deviceId}.${pairing.secret}")
+    }
+
     private suspend fun sendReports(pairing: Pairing, auth: String) {
         val files = app.still.browser.CrashLog.pending()
         if (files.isEmpty()) return

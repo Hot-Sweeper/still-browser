@@ -53,6 +53,9 @@ object CrashLog {
         prefs.edit().putLong("seen", newest).apply()
     }
 
+    /** Something worth knowing that did not end the app (a page's process crashing). */
+    fun note(kind: String, text: String) { runCatching { write(kind, text) } }
+
     private fun write(kind: String, text: String, at: Long = System.currentTimeMillis()) {
         val files = dir.listFiles().orEmpty().sortedBy { it.name }
         files.dropLast(19).forEach { it.delete() } // keep the latest twenty

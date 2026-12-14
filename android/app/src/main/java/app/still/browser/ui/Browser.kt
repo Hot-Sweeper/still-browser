@@ -41,6 +41,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.geometry.Offset
@@ -129,15 +133,10 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     LaunchedEffect(slots.current) { showBar(true) }
     LaunchedEffect(starting) { if (!starting) enter.animateTo(1f, tween(StillTokens.barEntranceMs, easing = StillTokens.ease)) }
     // A tap on another slot: its page arrives from that side.
-    var shownSlot by remember { mutableIntStateOf(slots.current) }
-    LaunchedEffect(slots.current) {
-        val from = shownSlot
-        shownSlot = slots.current
-        if (swiping || from == slots.current) return@LaunchedEffect
-        val dir = if (slots.current > from) 1f else -1f
-        pageX.snapTo(dir * pageWidth * 0.14f)
-        pageX.animateTo(0f, StillTokens.dropSpring.spec())
-    }
+    // The page itself never moves (Gecko draws it on its own surface); a
+    // swipe moves a snapshot of it instead, taken as the swipe starts.
+    var geckoView by remember { mutableStateOf<GeckoView?>(null) }
+    var shot by remember { mutableStateOf<ImageBitmap?>(null) }
 
     // Sync: on start, when coming back to the app, a few seconds after you
     // save a bookmark or password, and every ten minutes while open.
@@ -185,18 +184,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
             Box(Modifier.fillMaxSize().onSizeChanged { pageWidth = it.width.coerceAtLeast(1) }) {
                 // Behind a swiped page: the slot it is heading to.
                 val towards = swipeTarget?.let { slots.all[it] }
-                if (towards != null) {
-                    val reveal = (abs(pageX.value) / pageWidth).coerceIn(0f, 1f)
-                    Column(
-                        Modifier.fillMaxSize().graphicsLayer { alpha = reveal; translationX = pageX.value * 0.25f - (if (pageX.value < 0) -1 else 1) * pageWidth * 0.08f * (1f - reveal) },
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        SiteIcon(towards.host, towards.url, t.c.text, 40)
-                        Spacer(Modifier.height(14.dp))
-                        BasicText(towards.label, style = Type.body.copy(color = t.c.muted), maxLines = 1, modifier = Modifier.padding(horizontal = 40.dp))
-                    }
-                }
+                if (towards != null && current.session == null) NextSlotHint(towards, pageX.value, pageWidth)
                 val session = current.session
                 val shift = Modifier.fillMaxSize().graphicsLayer {
                     val f = (abs(pageX.value) / pageWidth).coerceIn(0f, 1f)
@@ -207,13 +195,20 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                     shape = RoundedCornerShape((28 * f.coerceAtMost(0.3f) / 0.3f).dp)
                     clip = f > 0f
                 }
-                Box(shift) {
-                    if (session != null) {
-                        val visible = (barHeight * (1f - compact.value) + compactPx * compact.value) * enter.value
-                        GeckoPage(session, maxToolbar = barHeight, visibleToolbar = visible.toInt())
-                    } else {
-                        StartPage(app, onSearch = { openSheet(current.index) }, onPair = { onPairOpen(true) })
+                if (session != null) {
+                    val visible = (barHeight * (1f - compact.value) + compactPx * compact.value) * enter.value
+                    GeckoPage(session, maxToolbar = barHeight, visibleToolbar = visible.toInt(), onView = { geckoView = it })
+                    // While swiping: the page's snapshot moves over a plain
+                    // canvas that shows where you are heading.
+                    val picture = shot
+                    if (picture != null && (swiping || pageX.isRunning)) {
+                        Box(Modifier.fillMaxSize().background(t.canvas)) {
+                            towards?.let { NextSlotHint(it, pageX.value, pageWidth) }
+                            Image(picture, null, shift, contentScale = ContentScale.FillBounds)
+                        }
                     }
+                } else {
+                    Box(shift) { StartPage(app, onSearch = { openSheet(current.index) }, onPair = { onPairOpen(true) }) }
                 }
             }
         }
@@ -248,7 +243,14 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                             tracker.addPosition(change.uptimeMillis, change.position)
                             if (axis == 0 && total.getDistance() > viewConfiguration.touchSlop) {
                                 axis = if (abs(total.x) > abs(total.y)) 1 else 2
-                                if (axis == 1) { swiping = true; swipeTarget = null }
+                                if (axis == 1) {
+                                    swiping = true
+                                    swipeTarget = null
+                                    shot = null
+                                    runCatching {
+                                        geckoView?.capturePixels()?.accept({ bitmap -> if (bitmap != null && swiping) shot = bitmap.asImageBitmap() }, { })
+                                    }
+                                }
                             }
                             if (axis == 0) continue
                             change.consume()
@@ -272,14 +274,15 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                             scope.launch {
                                 if (go && target != null) {
                                     haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                    pageX.animateTo(-dir * pageWidth.toFloat(), tween(170, easing = StillTokens.easeOut), initialVelocity = velocity.x)
-                                    swipeTarget = null
                                     slots.select(target)
-                                    pageX.snapTo(dir * pageWidth * 0.3f)
-                                    pageX.animateTo(0f, StillTokens.dropSpring.spec())
+                                    pageX.animateTo(-dir * pageWidth.toFloat(), tween(200, easing = StillTokens.easeOut), initialVelocity = velocity.x)
+                                    swipeTarget = null
+                                    shot = null
+                                    pageX.snapTo(0f)
                                 } else {
                                     pageX.animateTo(0f, StillTokens.dropSpring.spec(), initialVelocity = velocity.x)
                                     swipeTarget = null
+                                    shot = null
                                 }
                                 swiping = false
                             }
@@ -423,10 +426,9 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
 }
 
 @Composable
-private fun GeckoPage(session: GeckoSession, maxToolbar: Int, visibleToolbar: Int) {
+private fun GeckoPage(session: GeckoSession, maxToolbar: Int, visibleToolbar: Int, onView: (GeckoView) -> Unit) {
     AndroidView(
-        // A texture, not a surface: the page can then slide and shrink with a swipe.
-        factory = { context -> GeckoView(context).apply { setViewBackend(GeckoView.BACKEND_TEXTURE_VIEW) } },
+        factory = { context -> GeckoView(context).also(onView) },
         // A view going away lets go of its page, so the next view can take it.
         onRelease = { view -> runCatching { view.releaseSession() } },
         update = { view ->
@@ -442,6 +444,28 @@ private fun GeckoPage(session: GeckoSession, maxToolbar: Int, visibleToolbar: In
         },
         modifier = Modifier.fillMaxSize(),
     )
+}
+
+/** Where a swipe is heading: that slot's icon and name, coming closer. */
+@Composable
+private fun NextSlotHint(slot: Slot, x: Float, width: Int) {
+    val t = LocalStill.current
+    val reveal = (abs(x) / width).coerceIn(0f, 1f)
+    Column(
+        Modifier.fillMaxSize().graphicsLayer {
+            alpha = reveal
+            translationX = x * 0.25f - (if (x < 0) -1 else 1) * width * 0.08f * (1f - reveal)
+            val s = 0.92f + 0.08f * reveal
+            scaleX = s
+            scaleY = s
+        },
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        SiteIcon(slot.host, slot.url, t.c.text, 40)
+        Spacer(Modifier.height(14.dp))
+        BasicText(slot.label, style = Type.body.copy(color = t.c.muted), maxLines = 1, modifier = Modifier.padding(horizontal = 40.dp))
+    }
 }
 
 @Composable
