@@ -16,7 +16,10 @@
   --chat-field: color-mix(in srgb, var(--still-text) 5%, transparent);
   --chat-field-edge: color-mix(in srgb, var(--still-text) 12%, transparent);
   --chat-bar-on: var(--still-text);
-  --chat-bar-off: color-mix(in srgb, var(--still-text) 16%, transparent);
+  --chat-track-off: color-mix(in srgb, var(--still-text) 14%, transparent);
+  --chat-solid: rgb(from var(--still-pill-strong) r g b / 1);
+  /* Ultracode's purple: 5:1 on OLED black, 4:1 on the light sheet. */
+  --chat-ultracode: #8b5cf6;
   --chat-error: #c4473f;
   position: relative;
   z-index: 2;
@@ -161,7 +164,9 @@
 .chat-agent-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ----------------------------------------------------------------- menu */
-/* Rows are 12 px pills inset 6 px plus a 1 px hairline: a 19 px sheet. */
+/* Rows are pills inset 6 px inside a 1 px hairline, so the sheet's corner is
+   the row radius plus 7: 34 px rows (17) make a 24 px sheet; the agent
+   menu's 44 px rows (22) a 29 px one. */
 
 .chat-menu {
   position: absolute;
@@ -172,8 +177,10 @@
   max-width: calc(100% - 16px);
   padding: 6px;
   background: var(--chat-sheet);
+  /* The theme token is slightly see-through; a menu over text must not be. */
+  background: rgb(from var(--chat-sheet) r g b / 1);
   border: 1px solid var(--still-line);
-  border-radius: 19px;
+  border-radius: 24px;
   box-shadow: 0 16px 40px rgba(0, 0, 0, .24);
   transform-origin: top left;
 }
@@ -181,6 +188,7 @@
 :root[still-theme="oled"] .chat-menu { border-color: rgba(255, 255, 255, .16); box-shadow: none; }
 @media (prefers-color-scheme: dark) { .chat-menu { box-shadow: none; } }
 .chat-menu[hidden] { display: none; }
+.chat-menu.agents { border-radius: 29px; }
 .chat-menu-list {
   flex: 1 1 auto;
   min-height: 0;
@@ -209,14 +217,15 @@
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 5px 10px;
+  padding: 5px 12px;
   text-align: start;
   background: transparent;
   border: 0;
-  border-radius: 12px;
+  border-radius: 17px;
   cursor: pointer;
   transition: background-color 110ms var(--still-ease-out);
 }
+#still-chat .chat-menu.agents .chat-menu-item { min-height: 44px; padding: 4px 14px 4px 11px; border-radius: 22px; }
 #still-chat .chat-menu-item[hidden] { display: none; }
 #still-chat .chat-menu-item:is(:hover, :focus-visible) { background: var(--chat-raise-strong); outline: none; }
 #still-chat .chat-menu-item[aria-checked="true"] .chat-menu-name { font-weight: 620; }
@@ -228,13 +237,13 @@
 #still-chat .chat-menu-more {
   width: 100%;
   height: 30px;
-  padding: 0 10px;
+  padding: 0 12px;
   color: var(--chat-muted);
   font-size: 12px;
   text-align: start;
   background: transparent;
   border: 0;
-  border-radius: 12px;
+  border-radius: 15px;
   cursor: pointer;
   transition: background-color 110ms var(--still-ease-out), color 110ms var(--still-ease-out);
 }
@@ -249,10 +258,10 @@
   flex: 0 0 auto;
   height: 34px;
   margin-bottom: 4px;
-  padding: 0 10px;
+  padding: 0 12px;
   color: var(--chat-muted);
   background: var(--chat-raise);
-  border-radius: 12px;
+  border-radius: 17px;
 }
 .chat-menu-search svg { width: 16px !important; height: 16px !important; flex: 0 0 16px; }
 #still-chat .chat-menu-search input {
@@ -266,41 +275,127 @@
 }
 #still-chat .chat-menu-search input::placeholder { color: var(--chat-muted); opacity: 1; }
 
-/* Reasoning: rising bars, monochrome, shared with Settings. */
+/* Reasoning and the model's switches: their own quiet area under the list,
+   8 px below it, its corners concentric with the sheet (24 - 6 inset - 1
+   hairline = 17 px). The label and the level share a line, the slider sits
+   under them. */
 .chat-menu-footer {
   flex: 0 0 auto;
   display: grid;
   gap: 6px;
-  margin-top: 6px;
-  padding: 9px 10px 7px;
-  border-top: 1px solid var(--chat-hair);
+  margin-top: 8px;
+  padding: 10px 12px 8px;
+  background: var(--chat-raise);
+  border-radius: 17px;
+  font-size: 12px;
 }
-.chat-effort-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12px; }
+.chat-effort-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .chat-effort-label { color: var(--chat-muted); }
-.chat-effort-name { font-weight: 620; }
-.chat-effort { padding: 3px 0; border-radius: 8px; cursor: pointer; touch-action: none; }
-.chat-effort-bars { display: flex; align-items: flex-end; gap: 4px; height: 22px; }
-/* As in Settings: lit bars fill from the bottom. */
-.chat-effort-bars i {
+/* The level's name crossfades: old and new share one cell. */
+.chat-effort-name { display: grid; justify-items: end; font-weight: 620; }
+.chat-effort-name > span { grid-area: 1 / 1; white-space: nowrap; }
+
+/* The slider, the same design as the Settings one: a 6 px pill track, the
+   filled part in the text colour up to the level, the rest at 14%; a short
+   tick line under each level; a 16 px thumb in the text colour with a soft
+   shadow, gliding 220 ms between levels. Levels run between the thumb's
+   centre at either end, so the track's ends sit under the thumb. */
+.chat-effort {
+  --p: 0;
   position: relative;
-  flex: 1 1 0;
-  height: var(--h);
+  height: 28px;
+  border-radius: 14px;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+.chat-effort:focus-visible { outline: 2px solid color-mix(in srgb, var(--still-text) 55%, transparent); outline-offset: 2px; }
+.chat-effort-track {
+  position: absolute;
+  inset: 8px 0 auto;
+  height: 6px;
   overflow: hidden;
-  background: var(--chat-bar-off);
+  background: var(--chat-track-off);
   border-radius: 3px;
   transition: background-color 130ms var(--still-ease-out);
 }
-.chat-effort-bars i::after {
-  content: "";
+.chat-effort:hover .chat-effort-track { background: color-mix(in srgb, var(--still-text) 20%, transparent); }
+.chat-effort-fill {
   position: absolute;
-  inset: 0;
+  inset: 0 auto 0 0;
+  width: calc(8px + var(--p) * (100% - 16px));
   background: var(--chat-bar-on);
-  transform-origin: 50% 100%;
-  scale: 1 0;
-  transition: scale 180ms var(--still-ease-out-strong);
+  border-radius: 3px;
+  transition: width 220ms var(--still-ease-out-strong);
 }
-.chat-effort-bars i.on::after { scale: 1 1; }
-.chat-effort:hover .chat-effort-bars i:not(.on) { background: color-mix(in srgb, var(--still-text) 22%, transparent); }
+.chat-effort-ticks { position: absolute; inset: 20px 8px auto; height: 5px; }
+.chat-effort-ticks i {
+  position: absolute;
+  left: calc(var(--at) * 100%);
+  width: 1.5px;
+  height: 5px;
+  margin-left: -.75px;
+  background: color-mix(in srgb, var(--still-text) 26%, transparent);
+  border-radius: 1px;
+  transition: background-color 160ms var(--still-ease-out);
+}
+.chat-effort-ticks i.on { background: color-mix(in srgb, var(--still-text) 62%, transparent); }
+.chat-effort-thumb {
+  position: absolute;
+  top: 3px;
+  left: calc(var(--p) * (100% - 16px));
+  width: 16px;
+  height: 16px;
+  background: var(--still-text);
+  border-radius: 50%;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .22), 0 2px 6px rgba(0, 0, 0, .14);
+  transition: left 220ms var(--still-ease-out-strong), scale 160ms var(--still-ease-out-strong);
+}
+.chat-effort.dragging .chat-effort-thumb,
+.chat-effort:active .chat-effort-thumb { scale: 1.1; }
+
+/* Switches for the model's on/off options. Ultracode turns purple, the same
+   purple Settings uses for it. */
+.chat-toggles { display: grid; margin: 2px -6px 0; }
+#still-chat .chat-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  height: 30px;
+  padding: 0 6px;
+  color: var(--chat-ink);
+  font: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 15px;
+  cursor: pointer;
+  transition: background-color 110ms var(--still-ease-out);
+}
+#still-chat .chat-toggle:is(:hover, :focus-visible) { background: var(--chat-raise); }
+.chat-switch {
+  position: relative;
+  flex: 0 0 auto;
+  width: 30px;
+  height: 18px;
+  background: var(--chat-track-off);
+  border-radius: 9px;
+  transition: background-color 180ms var(--still-ease-out);
+}
+.chat-switch i {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  background: var(--chat-muted);
+  border-radius: 50%;
+  transition: translate 220ms var(--still-ease-out-strong), background-color 180ms var(--still-ease-out);
+}
+.chat-toggle[aria-checked="true"] .chat-switch { background: var(--still-text); }
+.chat-toggle[aria-checked="true"] .chat-switch i { translate: 12px 0; background: var(--chat-solid); }
+.chat-toggle.ultracode[aria-checked="true"] .chat-switch { background: var(--chat-ultracode); }
+.chat-toggle.ultracode[aria-checked="true"] .chat-switch i { background: #fff; }
 
 /* ------------------------------------------------------------------ log */
 
@@ -510,10 +605,9 @@
 .chat-picker-logo { display: inline-grid; }
 .chat-picker-logo .chat-logo { width: 16px; height: 16px; }
 .chat-picker-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chat-effort-mini { display: inline-flex; align-items: flex-end; gap: 1.5px; height: 11px; flex: 0 0 auto; }
-.chat-effort-mini[hidden] { display: none; }
-.chat-effort-mini i { width: 2.5px; height: var(--h); background: var(--chat-bar-off); border-radius: 1px; transition: background-color 160ms var(--still-ease-out); }
-.chat-effort-mini i.on { background: var(--chat-bar-on); }
+/* The reasoning level, in words, after the model. */
+.chat-picker-level { flex: 0 0 auto; color: var(--chat-muted); font-weight: 500; }
+.chat-picker-level[hidden] { display: none; }
 
 #still-chat .chat-context {
   flex: 0 1 auto;
@@ -628,6 +722,5 @@
 @media (prefers-reduced-motion: reduce) {
   #still-chat :is(.chat-user, .chat-turn > *, .chat-step, .chat-hint.shown, .chat-step-glyph svg, .chat-send svg) { animation: none; }
   .chat-spinner { animation-duration: 2.4s; }
-  .chat-effort-bars i::after { scale: 1 1; opacity: 0; transition: opacity 120ms linear; }
-  .chat-effort-bars i.on::after { opacity: 1; }
+  .chat-effort-fill, .chat-effort-thumb, .chat-switch i { transition: none; }
 }

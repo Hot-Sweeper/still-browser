@@ -243,16 +243,36 @@ Community, playlists, podcasts and channel search results also stay native.
   send. Taller text keeps the radius, so the buttons stay concentric with
   the bottom corners.
 - Model picker: the harness logo, the model name and the reasoning level
-  as small rising bars. It opens upward into one sheet (19 px corner, 12 px
-  pill rows inset 6 px) grouped by harness with logos (T3 Code: one group
-  per T3 harness; a direct agent: one group). Five models per group, then
-  "N more"; a "Find a model" field when there are more than ten, and typing
-  anywhere in the sheet goes there. Reasoning sits at the bottom of the
-  sheet as rising bars (click, drag or arrow keys; the sheet stays open).
-  Reasoning palette, shared with Settings: monochrome, filled bars in
-  `--still-text` (growing from the bottom, 180 ms), empty ones at 16% text
-  (22% on hover), no glow, no warm colours. Logos
-  come from `resource://still/logos/`; a missing one becomes its letter.
+  in muted words. It opens upward into one opaque sheet grouped by harness
+  with logos (T3 Code: one group per T3 harness; a direct agent: one
+  group). Rows and the "Find a model" field are 34 px pills (17 px radius)
+  inset 6 px, so the sheet's corner is 24 px (row radius + inset + 1 px
+  hairline); the agent menu's 44 px rows make a 29 px sheet. Five models
+  per group, then "N more"; the search field shows past ten models, and
+  typing anywhere in the sheet goes there.
+- Reasoning has its own quiet area at the bottom of the sheet: 8 px below
+  the list, 6% text fill, no hairline, 17 px corners (concentric with the
+  sheet). "Reasoning" and the level share a line (the level's name
+  crossfades); under them a slider, the same design as Settings: a 6 px
+  pill track filled in `--still-text` up to the level, the rest at 14%
+  text; a 1.5 x 5 px tick line under each level; a 16 px round thumb in
+  the text colour with a soft shadow, no glow, gliding 220 ms on
+  `--still-ease-out-strong` (no glide under reduced motion). Drag, click
+  the track to snap, Left/Right/Home/End; Up/Down move between the rows,
+  the slider and the switches. Answers from the agent update it in place,
+  so a glide is never cut. The sheet stays open while it changes.
+- A model's on/off options (T3 Code's Ultracode and Fast Mode) are switches
+  in that area (30 x 18 px, 14 px knob): on is the text colour, except
+  Ultracode, which is purple (`--chat-ultracode: #8b5cf6`, the same as
+  Settings; 5:1 on OLED black, 4:1 on the light sheet).
+  Logos come from `resource://still/logos/`; a missing one becomes its
+  letter.
+- Every message tells the agent about the whole browser, fresh each time:
+  all open slots (up to five, title and address, the one in front marked
+  with `*`) and the page in front of the user, so switching slots
+  mid-conversation stays correct. The page chip follows the slot in front
+  (and navigation inside it); turning the chip off leaves the slot list and
+  the page out.
 - Dictation: the mic records in the window (getUserMedia, raw samples from
   the audio graph, resampled to 16 kHz mono). With the T3 Code agent it
   uses T3 Code's own dictation (`/api/voice/transcribe` on the local T3

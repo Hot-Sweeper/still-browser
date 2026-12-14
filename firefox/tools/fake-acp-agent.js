@@ -11,6 +11,7 @@ let nextId = 1000;
 const pending = new Map();
 let model = 'fast';
 let effort = 'medium';
+let ultracode = 'false';
 const slow = process.env.STILL_FAKE_SLOW ? 6 : 1;
 const ARCHIVE = Array.from({ length: 9 }, (_, i) => ({ value: `archive-${i + 1}`, name: `Archive model ${i + 1}` }));
 let cancelled = false;
@@ -25,13 +26,17 @@ function options() {
   return [{ id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: model,
     options: [{ value: 'fast', name: 'Fast model' }, { value: 'deep', name: 'Deep model' }, ...ARCHIVE] },
   { id: 'effort', name: 'Reasoning', category: 'thought_level', type: 'select', currentValue: effort,
-    options: [{ value: 'low', name: 'Low' }, { value: 'medium', name: 'Medium' }, { value: 'high', name: 'High' }, { value: 'xhigh', name: 'Extra high' }] }];
+    options: [{ value: 'low', name: 'Low' }, { value: 'medium', name: 'Medium' }, { value: 'high', name: 'High' }, { value: 'xhigh', name: 'Extra high' }] },
+  { id: 'ultracode', name: 'Ultracode', category: 'model_config', type: 'select', currentValue: ultracode,
+    options: [{ value: 'false', name: 'Off' }, { value: 'true', name: 'On' }] }];
 }
 
 async function prompt(id, { sessionId, prompt: blocks }) {
   cancelled = false;
   const said = blocks.map((block) => block.text).join('\n');
   const page = (said.match(/The page in front of the user: (.*)/) || [])[1] || 'no page';
+  const slots = said.split('\n').filter((line) => /^(\* )?\d\. /.test(line));
+  const front = (slots.find((line) => line.startsWith('* ')) || '').replace(/^(\* \d\. "[^"]*").*$/, '$1');
   const chunks = ['Looking at ', 'the page ', 'first.'];
   for (const text of chunks) { update(sessionId, { sessionUpdate: 'agent_message_chunk', messageId: 'm1', content: { type: 'text', text } }); await wait(60 * slow); }
   update(sessionId, { sessionUpdate: 'tool_call', toolCallId: 't1', kind: 'other', title: 'mcp.still.snapshot', status: 'in_progress', rawInput: { server: 'still', tool: 'snapshot', arguments: { tab: 1 } } });
@@ -45,7 +50,7 @@ async function prompt(id, { sessionId, prompt: blocks }) {
   if (cancelled) return send({ id, result: { stopReason: 'cancelled' } });
   const allowed = answer?.outcome?.optionId === 'allow';
   update(sessionId, { sessionUpdate: 'tool_call', toolCallId: 't2', kind: 'other', title: 'mcp.still.click', status: allowed ? 'completed' : 'failed', rawInput: { server: 'still', tool: 'click' } });
-  const reply = `Done with **${model}**.\n\n- Page: ${page}\n- Click: ${allowed ? 'allowed' : 'rejected'}\n\nSee https://example.com/result for more.`;
+  const reply = `Done with **${model}**.\n\n- Page: ${page}\n- Click: ${allowed ? 'allowed' : 'rejected'}\n- Slots: ${slots.length}\n- Front: ${front}\n\nSee https://example.com/result for more.`;
   for (const text of reply.match(/.{1,12}/gs)) { update(sessionId, { sessionUpdate: 'agent_message_chunk', messageId: 'm2', content: { type: 'text', text } }); await wait(15); }
   send({ id, result: { stopReason: cancelled ? 'cancelled' : 'end_turn' } });
 }
@@ -58,7 +63,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   if (method === 'initialize') send({ id, result: { protocolVersion: 1, agentInfo: { name: 'fake', version: '1' }, agentCapabilities: {} } });
   else if (method === 'session/new') send({ id, result: { sessionId: 's1', configOptions: options() } });
   else if (method === 'session/set_config_option') {
-    if (params.configId === 'effort') effort = params.value; else model = params.value;
+    if (params.configId === 'effort') effort = params.value; else if (params.configId === 'ultracode') ultracode = params.value; else model = params.value;
     send({ id, result: { configOptions: options() } });
   }
   else if (method === 'session/prompt') prompt(id, params);

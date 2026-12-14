@@ -110,7 +110,7 @@
   // The model picker: the harness's logo, the model and the reasoning level.
   const pickerLogo = h("span", { class: "chat-picker-logo" });
   const pickerName = h("span", { class: "chat-picker-name" });
-  const pickerEffort = h("span", { class: "chat-effort-mini", "aria-hidden": "true" });
+  const pickerEffort = h("span", { class: "chat-picker-level", "aria-hidden": "true" });
   const picker = h("button", { type: "button", class: "chat-picker", "aria-haspopup": "menu", "aria-expanded": "false", hidden: true },
     pickerLogo, pickerName, pickerEffort, icon(ICONS.chevron, "chat-chevron"));
   const contextIcon = h("span", { class: "chat-context-icon" });
@@ -346,6 +346,8 @@
     menu.hidden = true;
     menu.anchor = null;
     menu.replaceChildren();
+    menu.pickerKey = null;
+    menu.updateFooter = null;
     anchor?.setAttribute("aria-expanded", "false");
     if (focusAnchor) anchor?.focus();
   }
@@ -368,6 +370,7 @@
       menu.style.maxHeight = `${Math.min(520, Math.max(200, own.bottom - box.bottom - 24))}px`;
     }
     menu.classList.toggle("above", above);
+    menu.classList.toggle("agents", anchor === agentButton);
     menu.hidden = false;
     anchor.setAttribute("aria-expanded", "true");
     if (!reducedMotion.matches) {
@@ -389,7 +392,7 @@
   }
 
   menu.addEventListener("keydown", (event) => {
-    const items = [...menu.querySelectorAll(".chat-menu-item:not([hidden]), .chat-menu-more:not([hidden])")];
+    const items = [...menu.querySelectorAll(".chat-menu-item:not([hidden]), .chat-menu-more:not([hidden]), .chat-effort, .chat-toggle")];
     const index = items.indexOf(document.activeElement);
     const search = menu.querySelector(".chat-menu-search input");
     if (event.key === "Escape") {
@@ -397,7 +400,6 @@
       if (search?.value && document.activeElement === search) { search.value = ""; search.dispatchEvent(new Event("input")); return; }
       hideMenu({ focusAnchor: true });
     } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      if (document.activeElement?.closest?.(".chat-effort")) return;
       event.preventDefault();
       const step = event.key === "ArrowDown" ? 1 : -1;
       const next = index < 0 ? (step > 0 ? 0 : items.length - 1) : (index + step + items.length) % items.length;
@@ -495,14 +497,19 @@
     return (item?.name || "").replace(/^Default.*$/i, "Auto");
   }
 
-  function effortBars(count, index, className) {
-    const box = h("span", { class: className });
-    for (let i = 0; i < count; i++) {
-      const barEl = h("i", { class: i <= index ? "on" : "" });
-      barEl.style.setProperty("--h", `${Math.round(34 + 66 * (count > 1 ? i / (count - 1) : 1))}%`);
-      box.append(barEl);
-    }
-    return box;
+  // On/off options of the model (T3's Ultracode, Fast Mode): switches.
+  function toggleChoices() {
+    return state.options.filter((choice) => choice.category !== "thought_level" && choice.category !== "model" && choice.category !== "harness"
+      && choice.values.length === 2 && choice.values.every((item) => item.value === "true" || item.value === "false"));
+  }
+
+  // Picker contents that need a rebuild when they change; anything else
+  // (reasoning, switches) is updated in place, so the slider can glide.
+  function pickerKey() {
+    const choice = modelChoice();
+    const effort = effortChoice();
+    return JSON.stringify([choice?.value, choice?.group, choice?.values.map((item) => item.value), (choice?.groups || []).map((group) => group.id),
+      effort?.id, effort?.values.map((item) => item.value), toggleChoices().map((item) => item.id)]);
   }
 
   function renderPicker() {
@@ -516,9 +523,9 @@
     pickerName.textContent = model?.name || choice.value || "Default model";
     const effort = effortChoice();
     const index = effort ? effort.values.findIndex((item) => item.value === effort.value) : -1;
-    pickerEffort.hidden = !effort;
-    if (effort) pickerEffort.replaceChildren(...effortBars(effort.values.length, index, "chat-effort-mini-bars").childNodes);
     const level = effort ? effortName(effort.values[index]) : "";
+    pickerEffort.hidden = !level;
+    pickerEffort.textContent = level;
     picker.title = `${group?.name ? `${group.name}, ` : ""}${pickerName.textContent}${level ? `, reasoning ${level.toLowerCase()}` : ""}`;
     picker.setAttribute("aria-label", `Model: ${picker.title}`);
   }
@@ -550,34 +557,80 @@
     state.chat?.choose(choice.id, value).catch(showError);
   }
 
-  // Reasoning as rising bars, monochrome like Settings: filled in the text
-  // colour, empty at 16%. Click a bar, drag across, or use the arrow keys.
+  function pickToggle(choice, on) {
+    const value = on ? "true" : "false";
+    if (choice.value === value) return;
+    saveChoice(choice.id, value);
+    choice.value = value;
+    state.chat?.choose(choice.id, value).catch(showError);
+  }
+
+  // Reasoning as a slider, the same design as Settings: a 6 px pill track
+  // filled in the text colour up to the level, a tick line under each level
+  // and a 16 px thumb that glides between them. Drag, click the track or
+  // use the arrow keys; the level's name crossfades above it.
   function effortSlider(choice) {
     const values = choice.values;
+    const last = Math.max(1, values.length - 1);
     let index = Math.max(0, values.findIndex((item) => item.value === choice.value));
-    const name = h("span", { class: "chat-effort-name" });
-    const bars = effortBars(values.length, index, "chat-effort-bars");
-    const slider = h("div", { class: "chat-effort", role: "slider", tabindex: "0", "aria-label": "Reasoning",
-      "aria-valuemin": "0", "aria-valuemax": String(values.length - 1) }, bars);
-    const paint = (i) => {
+    const name = h("span", { class: "chat-effort-name", "aria-hidden": "true" });
+    const ticks = h("span", { class: "chat-effort-ticks" }, ...values.map((_, i) => {
+      const tick = h("i");
+      tick.style.setProperty("--at", String(i / last));
+      return tick;
+    }));
+    const track = h("span", { class: "chat-effort-track" }, h("span", { class: "chat-effort-fill" }));
+    const thumb = h("span", { class: "chat-effort-thumb" });
+    const slider = h("div", { class: "chat-effort", role: "slider", tabindex: "0", "aria-label": choice.name || "Reasoning",
+      "aria-valuemin": "0", "aria-valuemax": String(values.length - 1) }, track, ticks, thumb);
+    let shown = null;
+    const showName = (text, animate) => {
+      if (shown?.textContent === text) return;
+      const next = h("span", { text });
+      const old = shown;
+      shown = next;
+      name.append(next);
+      if (!old) return;
+      if (!animate) { old.remove(); return; }
+      const gone = () => old.remove();
+      old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, easing: "linear", fill: "forwards" }).finished.then(gone, gone);
+      next.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: "linear" });
+    };
+    const paint = (i, animate = true) => {
       index = i;
-      [...bars.children].forEach((barEl, n) => barEl.classList.toggle("on", n <= i));
-      name.textContent = effortName(values[i]);
+      slider.style.setProperty("--p", String(values.length > 1 ? i / last : 1));
+      [...ticks.children].forEach((tick, n) => tick.classList.toggle("on", n <= i));
+      showName(effortName(values[i]), animate);
       slider.setAttribute("aria-valuenow", String(i));
       slider.setAttribute("aria-valuetext", values[i].name);
     };
+    // The nearest level to the pointer; the levels sit between the thumb's
+    // centre at either end of the track.
     const at = (event) => {
-      const box = bars.getBoundingClientRect();
-      return Math.max(0, Math.min(values.length - 1, Math.floor((event.clientX - box.left) / (box.width / values.length))));
+      const box = track.getBoundingClientRect();
+      const span = Math.max(1, box.width - 16);
+      return Math.max(0, Math.min(values.length - 1, Math.round(((event.clientX - box.left - 8) / span) * last)));
     };
     let dragging = false;
-    slider.addEventListener("pointerdown", (event) => { dragging = true; slider.setPointerCapture(event.pointerId); paint(at(event)); });
-    slider.addEventListener("pointermove", (event) => { if (dragging) paint(at(event)); });
-    const end = () => { if (!dragging) return; dragging = false; pickEffort(values[index].value); };
+    slider.addEventListener("pointerdown", (event) => {
+      if (event.button) return;
+      dragging = true;
+      try { slider.setPointerCapture(event.pointerId); } catch {}
+      slider.classList.add("dragging");
+      paint(at(event));
+    });
+    slider.addEventListener("pointermove", (event) => { if (dragging && at(event) !== index) paint(at(event)); });
+    const end = () => {
+      if (!dragging) return;
+      dragging = false;
+      slider.classList.remove("dragging");
+      pickEffort(values[index].value);
+    };
     slider.addEventListener("pointerup", end);
     slider.addEventListener("pointercancel", end);
     slider.addEventListener("keydown", (event) => {
-      const step = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[event.key];
+      // Left and right move the level; up and down leave for the rows.
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
       const jump = event.key === "Home" ? 0 : event.key === "End" ? values.length - 1 : null;
       if (step === undefined && jump === null) return;
       event.preventDefault();
@@ -585,9 +638,45 @@
       paint(jump ?? Math.max(0, Math.min(values.length - 1, index + step)));
       pickEffort(values[index].value);
     });
-    paint(index);
-    return h("div", { class: "chat-menu-footer" },
-      h("div", { class: "chat-effort-head" }, h("span", { class: "chat-effort-label", text: "Reasoning" }), name), slider);
+    paint(index, false);
+    const head = h("div", { class: "chat-effort-head" }, h("span", { class: "chat-effort-label", text: "Reasoning" }), name);
+    const update = (fresh) => {
+      const i = fresh.values.findIndex((item) => item.value === fresh.value);
+      if (i >= 0 && i !== index && !dragging) paint(i);
+    };
+    return { parts: [head, slider], update };
+  }
+
+  function toggleRow(choice) {
+    const row = h("button", { type: "button", role: "switch", class: "chat-toggle", "aria-checked": String(choice.value === "true") },
+      h("span", { class: "chat-toggle-name", text: choice.name }), h("span", { class: "chat-switch", "aria-hidden": "true" }, h("i")));
+    // Ultracode keeps its purple, as in T3 Code and Settings.
+    if (/ultracode/i.test(choice.id)) row.classList.add("ultracode");
+    row.addEventListener("click", () => {
+      const on = row.getAttribute("aria-checked") !== "true";
+      row.setAttribute("aria-checked", String(on));
+      pickToggle(choice, on);
+    });
+    return { row, update: (fresh) => row.setAttribute("aria-checked", String(fresh.value === "true")) };
+  }
+
+  // Reasoning and switches in their own quiet area under the list, its
+  // corners concentric with the sheet.
+  function pickerFooter() {
+    const effort = effortChoice();
+    const toggles = toggleChoices();
+    if (!effort && !toggles.length) { menu.updateFooter = null; return null; }
+    const slider = effort ? effortSlider(effort) : null;
+    const rows = toggles.map((choice) => ({ id: choice.id, ...toggleRow(choice) }));
+    menu.updateFooter = () => {
+      if (slider && effortChoice()) slider.update(effortChoice());
+      for (const item of rows) {
+        const fresh = state.options.find((choice) => choice.id === item.id);
+        if (fresh) item.update(fresh);
+      }
+    };
+    return h("div", { class: "chat-menu-footer" }, ...(slider?.parts || []),
+      rows.length ? h("div", { class: "chat-toggles" }, ...rows.map((item) => item.row)) : null);
   }
 
   function fillPicker(sheet) {
@@ -645,8 +734,9 @@
       parts.push(h("label", { class: "chat-menu-search" }, icon(ICONS.search), field));
     }
     parts.push(list);
-    const effort = effortChoice();
-    if (effort) parts.push(effortSlider(effort));
+    const footer = pickerFooter();
+    if (footer) parts.push(footer);
+    sheet.pickerKey = pickerKey();
     sheet.replaceChildren(...parts);
   }
 
@@ -657,10 +747,15 @@
     state.options = options;
     renderPicker();
     if (!menu.hidden && menu.anchor === picker && live) {
-      // Keep the open picker in step (a pick changed the harness).
-      const focused = document.activeElement?.closest?.(".chat-effort") ? null : document.activeElement?.textContent;
-      fillPicker(menu);
-      if (focused) [...menu.querySelectorAll(".chat-menu-item")].find((row) => row.textContent === focused)?.focus();
+      // Keep the open picker in step: in place when only reasoning or a
+      // switch changed, rebuilt when the models did (a new harness).
+      if (menu.pickerKey === pickerKey() && menu.updateFooter) {
+        menu.updateFooter();
+      } else {
+        const focused = document.activeElement?.closest?.(".chat-menu-footer") ? null : document.activeElement?.textContent;
+        fillPicker(menu);
+        if (focused) [...menu.querySelectorAll(".chat-menu-item")].find((row) => row.textContent === focused)?.focus();
+      }
     }
     if (!live) return;
     // Apply what you chose last time, once per new session.
@@ -678,13 +773,28 @@
   // ------------------------------------------------------------- context
 
   // The page in front of you, which the agent is told about with each
-  // message (unless you switch it off for the chat).
+  // message (unless you switch it off for the chat). Read fresh every
+  // time: switching slots mid-conversation moves the focus with you.
+  function isStartPage(url) {
+    return !url || url === "about:blank" || /^moz-extension:\/\/[^/]+\/newtab\.html$/.test(url) || url.startsWith("about:");
+  }
+
   function pageContext() {
     const tab = gBrowser.selectedTab;
     const url = tabUrl(tab);
-    if (!url || url === "about:blank" || /^moz-extension:\/\/[^/]+\/newtab\.html$/.test(url) || url.startsWith("about:")) return null;
+    if (isStartPage(url)) return null;
     const slot = still.slotIndex(tab);
     return { id: tab.linkedBrowser.browserId, slot: slot >= 0 ? slot + 1 : null, title: tab.label || url, url, image: tab.getAttribute("image") || "" };
+  }
+
+  // Every slot of this window (at most five), the current one marked.
+  function slotsContext() {
+    const tabs = (still.slotTabs?.() || []).slice(0, 5);
+    return tabs.map((tab, i) => {
+      const url = tabUrl(tab);
+      const current = tab === gBrowser.selectedTab;
+      return `${current ? "* " : ""}${i + 1}. ${isStartPage(url) ? "(start page)" : `"${tab.label || url}" ${url} (tab ${tab.linkedBrowser.browserId})`}${current ? " (in front of the user)" : ""}`;
+    });
   }
 
   function renderContext() {
@@ -702,6 +812,11 @@
   contextToggle.addEventListener("click", () => { state.withPage = !state.withPage; renderContext(); });
   gBrowser.tabContainer.addEventListener("TabSelect", () => { if (state.open) renderContext(); });
   gBrowser.tabContainer.addEventListener("TabAttrModified", (event) => { if (state.open && event.target === gBrowser.selectedTab) renderContext(); });
+  // A new page in the current slot (same tab, new address) moves the chip too.
+  gBrowser.addProgressListener({
+    QueryInterface: ChromeUtils.generateQI(["nsIWebProgressListener", "nsISupportsWeakReference"]),
+    onLocationChange(progress) { if (state.open && progress?.isTopLevel !== false) renderContext(); }
+  });
 
   const GUIDE = [
     "You are the side chat of Still, the user's own web browser.",
@@ -712,12 +827,19 @@
     "Answer briefly in plain language. Do not edit files on this computer unless asked."
   ].join("\n");
 
+  // Each message carries the whole browser as it is now: the open slots
+  // and the page in focus. Leaving the page out (the chip) leaves out both.
   function promptBlocks(text, first) {
     const blocks = [];
     const page = state.withPage ? pageContext() : null;
     const lines = [];
     if (first) lines.push(GUIDE);
-    if (page) lines.push(`The page in front of the user: tab ${page.id}${page.slot ? ` (slot ${page.slot})` : ""}, "${page.title}", ${page.url}`);
+    if (state.withPage) {
+      const slots = slotsContext();
+      if (slots.length) lines.push(`The user's open slots now (* marks the one in front of them):\n${slots.join("\n")}`);
+      lines.push(page ? `The page in front of the user: tab ${page.id}${page.slot ? ` (slot ${page.slot})` : ""}, "${page.title}", ${page.url}`
+        : "The page in front of the user: a start page, no website.");
+    }
     if (lines.length) blocks.push({ type: "text", text: `<still-context>\n${lines.join("\n\n")}\n</still-context>` });
     blocks.push({ type: "text", text });
     return blocks;
@@ -739,6 +861,7 @@
     if (!text || state.busy || dictating()) return;
     const chat = ensureChat();
     const first = !log.querySelector(".chat-user");
+    renderContext();
     input.value = "";
     fitInput();
     empty.hidden = true;
