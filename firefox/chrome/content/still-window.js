@@ -4229,7 +4229,7 @@
   //   to the element it is about to use, rings it, says what it is doing
   //   ("Clicking “Sign in”"), and ripples on a click. Steps without an
   //   element (reading, opening a page) are narrated in a small line at the
-  //   bottom left. A thin light runs along the top edge meanwhile.
+  //   bottom center. A thin light runs along the top edge meanwhile.
   // - In a slot behind the current one, that slot is outlined and its icon
   //   carries a small pulsing light.
   // - In a hidden agent tab, a small live view shows it, and the gallery

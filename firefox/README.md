@@ -283,8 +283,8 @@ tabs, cookies and saved sign-ins.
   agent works in gets a light running round its edge and the agent's star on
   its icon; work in its hidden tabs lights the agent dock beside the window
   controls (its star and those tabs' icons; click it for the gallery).
-  Other steps are told at the bottom left, and a thin light runs along the
-  top edge.
+  Other steps appear in a pill centered along the bottom edge. Hover over
+  it or focus Stop to reveal the button. A thin light runs along the top edge.
 - The agent panel's Live view switch (pref `still.agent.liveView`, off by
   default) enables a floating preview of background work. "Show" brings
   the tab into a slot. The preview stays off while you browse YouTube so

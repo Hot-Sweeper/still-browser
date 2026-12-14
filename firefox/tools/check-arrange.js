@@ -128,6 +128,7 @@ async function main() {
       const mark = line.querySelector(".agent-narration-mark").getBoundingClientRect();
       const style = getComputedStyle(stop);
       return { stop: style.opacity === "1" && style.pointerEvents === "auto",
+        centered: Math.abs(bar.left + bar.width / 2 - innerWidth / 2) < 0.5,
         collapsed: style.opacity === "0" && style.pointerEvents === "none",
         hover: matchMedia("(hover: hover)").matches,
         motion: matchMedia("(prefers-reduced-motion: no-preference) and (forced-colors: none)").matches,
@@ -137,6 +138,7 @@ async function main() {
         logo: line.querySelector(".agent-client-logo")?.getAttribute("src") || "",
         fits: step.scrollWidth <= step.clientWidth + 1, passive: getComputedStyle(line).pointerEvents === "none" };`);
     const connected = await notice();
+    assert.ok(connected.centered, 'the connection notice is centered in the window');
     assert.ok(connected.passive && !connected.shimmer, 'connection status stays still and lets clicks through');
     assert.ok(connected.hover ? connected.collapsed : connected.stop, 'Stop waits for hover except on touch screens');
     assert.equal(connected.logo, '', 'an unknown client keeps the Still mark');
@@ -154,13 +156,16 @@ async function main() {
     await mouse('mousemove', reading.x, reading.y);
     await wait(320);
     const expanded = await notice();
+    assert.ok(reading.centered && expanded.centered, 'the pill expands equally to the left and right');
     assert.ok(expanded.stop && (!reading.hover || expanded.width > reading.width), 'hover reveals Stop');
     assert.ok(Math.max(...expanded.insets) - Math.min(...expanded.insets) < 0.1, 'the mark and Stop share the curve of the bar');
     await send({ tab: front, client: "Codex", label: "Scrolling" });
     assert.equal((await notice()).left, expanded.left, 'a new step cannot move Stop under the pointer');
     await mouse('mousemove', 500, 300);
     await wait(320);
-    if (reading.hover) assert.ok((await notice()).collapsed, 'leaving the notice hides Stop');
+    const collapsed = await notice();
+    assert.ok(collapsed.centered, 'the shorter step remains centered after collapse');
+    if (reading.hover) assert.ok(collapsed.collapsed, 'leaving the notice hides Stop');
     await m.run('document.querySelector("#still-agent-narration button").focus();');
     await wait(320);
     assert.ok((await notice()).stop, 'keyboard focus also reveals Stop');

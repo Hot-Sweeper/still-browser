@@ -2379,9 +2379,11 @@
   --agent-inset: 5px;
   --stop-width: 58px;
   position: absolute;
-  left: 16px;
+  inset-inline: 0;
+  margin-inline: auto;
   bottom: 16px;
   z-index: 38;
+  width: max-content;
   max-width: min(420px, calc(100vw - 32px));
   display: flex;
   align-items: center;

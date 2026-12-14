@@ -129,12 +129,13 @@ still show agent activity.
   pointer arrives first. It fades 2.6 s after the last step and leaves when
   you switch slots.
 - The connection notice and steps without a target share one line at the
-  bottom left. The notice and live view show the active client's logo from
+  bottom center. The notice and live view show the active client's logo from
   Settings. Unknown clients and mixed connections use the Still star.
   The name stays bold. A light sweeps across the current step unless
   reduced motion or forced colors are active. Connected stays still.
-  Hovering the pill or focusing Stop expands it. Only Stop takes clicks,
-  and it stays in place as steps change. On touch screens it shows immediately.
+  Hovering the pill or focusing Stop expands it equally to both sides.
+  Only Stop takes clicks, and it stays in place as steps change.
+  On touch screens it shows immediately.
   Connection notices last 4.2 seconds. Activity fades after 2.6 seconds or
   gives way to the pointer at the next target. Hover or focus keeps the
   controls available through either timeout.
