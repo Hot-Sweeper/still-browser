@@ -22,11 +22,13 @@ import java.net.URL
 
 /**
  * Site icons, one per host, sharp at phone density: first the largest icon
- * the site's own page names (its apple-touch-icon or a sized icon link),
- * then /apple-touch-icon.png, then the computer's (desktop Still already has
+ * the site's own page names (its apple-touch-icon, a sized icon link, its
+ * web app manifest, or a square page image such as Google's "G"), then
+ * /apple-touch-icon.png, then the computer's (desktop Still already has
  * them for everything you browse there, sent over the tailnet), the site's
- * /favicon.ico and the icon service. Kept on disk; a host without one is
- * asked again after a day. Until an icon is there, the round letter stands in.
+ * /favicon.ico and the icon service. Kept on disk; a host without one, or
+ * with only a small one, is asked again after a day. Until an icon is there,
+ * the round letter stands in.
  */
 class Favicons(context: Context, private val sync: SyncClient) {
     private val dir = File(context.cacheDir, "icons").apply {
@@ -37,9 +39,32 @@ class Favicons(context: Context, private val sync: SyncClient) {
             File(this, ".sharp").createNewFile()
         }
     }
+
+    private fun isSquare(bytes: ByteArray): Boolean = runCatching {
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        options.outWidth >= SHARP && options.outWidth == options.outHeight
+    }.getOrDefault(false)
+
+    private fun width(file: File): Int = runCatching {
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, options)
+        options.outWidth
+    }.getOrDefault(0)
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val shown = mutableStateMapOf<String, ImageBitmap>()
     private val looks = java.util.concurrent.ConcurrentHashMap<String, Look>()
+
+    init {
+        // Small icons kept before manifests and page images were looked at
+        // are fetched again, once.
+        scope.launch {
+            if (File(dir, ".sharp2").exists()) return@launch
+            dir.listFiles()?.filter { it.isFile && !it.name.startsWith(".") && it.length() > 0 && width(it) < SHARP }?.forEach { it.delete() }
+            File(dir, ".sharp2").createNewFile()
+        }
+    }
 
     /**
      * How an icon reads: [mono] when it is one plain colour on a clear
@@ -92,7 +117,11 @@ class Favicons(context: Context, private val sync: SyncClient) {
         for ((host, page) in batch) {
             val file = File(dir, key(host))
             when {
-                file.length() > 0 -> decode(host, file.readBytes())?.let { shown[host] = it } ?: missing.put(host, page)
+                file.length() > 0 -> {
+                    decode(host, file.readBytes())?.let { shown[host] = it } ?: missing.put(host, page)
+                    // A small icon stays until a sharp one is found; look again after a day.
+                    if (System.currentTimeMillis() - file.lastModified() > DAY && width(file) < SHARP) missing[host] = page
+                }
                 file.exists() && System.currentTimeMillis() - file.lastModified() < DAY -> {} // known: no icon
                 else -> missing[host] = page
             }
@@ -104,8 +133,11 @@ class Favicons(context: Context, private val sync: SyncClient) {
                 var bytes: ByteArray? = null
                 var image: ImageBitmap? = null
                 // Sharp first: the site's own large icon.
-                for (url in direct.withPermit { sharpCandidates(host, page) }) {
+                for (candidate in direct.withPermit { sharpCandidates(host, page) }) {
+                    val square = candidate.endsWith("#square")
+                    val url = candidate.removeSuffix("#square")
                     val got = direct.withPermit { fetch(url) } ?: continue
+                    if (square && !isSquare(got)) continue
                     val decoded = decode(host, got, minimum = SHARP) ?: continue
                     bytes = got; image = decoded; break
                 }
@@ -120,7 +152,9 @@ class Favicons(context: Context, private val sync: SyncClient) {
                     image = bytes?.let { decode(host, it) }
                 }
                 val file = File(dir, key(host))
-                if (image != null && bytes != null) { file.writeBytes(bytes); shown[host] = image } else file.writeBytes(ByteArray(0))
+                if (image != null && bytes != null) { file.writeBytes(bytes); shown[host] = image }
+                else if (file.length() > 0) file.setLastModified(System.currentTimeMillis()) // keep the small one
+                else file.writeBytes(ByteArray(0))
             }
         }.awaitAll()
     }
@@ -188,10 +222,35 @@ class Favicons(context: Context, private val sync: SyncClient) {
             val url = runCatching { URL(home, href).toString() }.getOrNull() ?: continue
             found += size to url
         }
+        // The web app manifest's icons (192 and 512 px on most sites).
+        Regex("<link\\b[^>]*rel\\s*=\\s*[\"']?manifest[^>]*>", RegexOption.IGNORE_CASE).find(html)?.value
+            ?.let { Regex("href\\s*=\\s*[\"']([^\"']+)", RegexOption.IGNORE_CASE).find(it)?.groupValues?.get(1) }
+            ?.let { href -> runCatching { URL(home, href.replace("&amp;", "&")) }.getOrNull() }
+            ?.let { manifest -> found += manifestIcons(manifest) }
+        // A square page image named as the page's own (Google's "G"); only
+        // used when it decodes square, see flush.
+        Regex("<meta\\b[^>]*itemprop\\s*=\\s*[\"']image[\"'][^>]*>", RegexOption.IGNORE_CASE).find(html)?.value
+            ?.let { Regex("content\\s*=\\s*[\"']([^\"']+)", RegexOption.IGNORE_CASE).find(it)?.groupValues?.get(1) }
+            ?.takeIf { !it.endsWith(".svg", ignoreCase = true) && !it.startsWith("data:") }
+            ?.let { runCatching { URL(home, it).toString() }.getOrNull() }
+            ?.let { found += 96 to "$it#square" }
         // Closest above 192 px first (bigger only costs bytes), then smaller ones.
         val ranked = found.sortedWith(compareBy({ if (it.first >= 192) 0 else 1 }, { if (it.first >= 192) it.first else -it.first })).map { it.second }
-        return (ranked + URL(home, "/apple-touch-icon.png").toString()).distinct().take(4)
+        return (ranked + URL(home, "/apple-touch-icon.png").toString()).distinct().take(5)
     }
+
+    /** The PNG/WebP icons a web app manifest lists, with their widths. */
+    private fun manifestIcons(manifest: URL): List<Pair<Int, String>> = runCatching {
+        val text = fetch(manifest.toString())?.toString(Charsets.UTF_8) ?: return emptyList()
+        val icons = org.json.JSONObject(text).optJSONArray("icons") ?: return emptyList()
+        (0 until icons.length()).mapNotNull { i ->
+            val icon = icons.optJSONObject(i) ?: return@mapNotNull null
+            val src = icon.optString("src").takeIf { it.isNotBlank() && !it.endsWith(".svg", ignoreCase = true) } ?: return@mapNotNull null
+            if (icon.optString("type").contains("svg") || icon.optString("purpose").let { it.isNotBlank() && "any" !in it }) return@mapNotNull null
+            val size = Regex("(\\d+)x\\d+").findAll(icon.optString("sizes")).maxOfOrNull { it.groupValues[1].toInt() } ?: 0
+            if (size < SHARP) null else size to URL(manifest, src).toString()
+        }
+    }.getOrDefault(emptyList())
 
     // PNG, ICO, WebP, JPEG and GIF all decode; SVG does not and keeps the letter.
     private fun decode(host: String, bytes: ByteArray, minimum: Int = 8): ImageBitmap? = runCatching {

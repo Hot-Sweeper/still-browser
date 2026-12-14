@@ -46,6 +46,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
@@ -137,8 +138,10 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
 
-    // The bar is full (0) or tucked into a small pill naming the site (1)
-    // while you read down a page, so the page has the whole screen.
+    // The bar is shown (0) or gone (1) while you read down a page, so the
+    // page has the whole screen. It comes back when it is needed: arriving
+    // on a slot, an open place, a tap on the status bar, or a short swipe up
+    // from just above the bottom edge.
     val compact = remember { Animatable(0f) }
     // Under the startup mark the bar waits, then rises in once it lifts.
     val enter = remember { Animatable(if (starting) 0f else 1f) }
@@ -147,7 +150,6 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     val rise = remember { Animatable(1f) }
     var sheetByHand by remember { mutableStateOf(false) }
     var sheetPx by remember { mutableIntStateOf(1) }
-    val compactPx = with(density) { 46.dp.toPx() }
 
     // ---- The page strip. Gecko draws the live page on its own surface, which
     // cannot move, so while pages slide the strip shows pictures of them: the
@@ -320,8 +322,8 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     DisposableEffect(slots) {
         slots.listener = object : Slots.Listener {
             override fun onScroll(slot: Slot, dy: Int) {
-                // A page with its own bottom tab bar keeps Still's tucked away.
-                if (dy > 14) showBar(false) else if (dy < -14 && !slot.ownFooter) showBar(true)
+                // Reading down puts the bar away; scrolling back up leaves the page whole.
+                if (dy > 14) showBar(false)
                 scrollTick++
             }
             override fun onNewSlot(index: Int) { showBar(true) }
@@ -337,9 +339,39 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         onDispose { slots.listener = null }
     }
     // On a page with its own bottom tab bar (YouTube), Still's bar shows for
-    // a moment, then tucks into its pill above the page's bar.
+    // a moment, then goes, so two bars never stack.
     LaunchedEffect(slots.current, current.ownFooter) {
         if (current.ownFooter && sheet == null) { delay(900); showBar(false) }
+    }
+    // The bar comes back with a short swipe up that starts just above the
+    // bottom edge (the system's own gesture area stays the system's). The
+    // page gets the touch as well, so nothing there stops working.
+    val navBottom = WindowInsets.navigationBars.getBottom(density)
+    DisposableEffect(geckoView, navBottom) {
+        val page = geckoView
+        val zone = with(density) { 64.dp.toPx() } + navBottom
+        val reach = with(density) { 28.dp.toPx() }
+        var from = -1f
+        var fromX = 0f
+        page?.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    from = if (compact.targetValue == 1f && sheet == null && event.y > view.height - zone) event.y else -1f
+                    fromX = event.x
+                }
+                android.view.MotionEvent.ACTION_MOVE -> if (from >= 0f) {
+                    val up = from - event.y
+                    if (up > reach && up > abs(event.x - fromX) * 1.5f) {
+                        from = -1f
+                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        showBar(true)
+                    }
+                }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> from = -1f
+            }
+            false
+        }
+        onDispose { page?.setOnTouchListener(null) }
     }
     LaunchedEffect(slots.current) {
         showBar(true)
@@ -467,7 +499,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
             Box(Modifier.fillMaxSize().onSizeChanged { pageWidth = it.width.coerceAtLeast(1) }) {
                 val session = current.session
                 if (session != null) {
-                    val visible = if (fullScreen) 0f else (barHeight * (1f - compact.value) + compactPx * compact.value) * enter.value
+                    val visible = if (fullScreen) 0f else barHeight * (1f - compact.value) * enter.value
                     GeckoPage(session, maxToolbar = if (fullScreen) 0 else barHeight, visibleToolbar = visible.toInt(), onView = { geckoView = it })
                 } else {
                     StartPage(
@@ -540,11 +572,13 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         // The bar, floating over the page's bottom. Swipe it sideways to go
         // to the next slot (the pages ride with your finger; past the last
         // page a new slot opens), pull it up and the sheet comes with it, push
-        // it down to tuck it away. Reading down a page tucks it into a small
-        // pill with the site's name; tap the pill to bring it back.
+        // it down to put it away. Reading down a page puts it away too; a
+        // short swipe up from just above the bottom edge brings it back.
         // Read by the bar itself, so a slide redraws the bar and not the whole screen.
         val follow: () -> Float? = { if (stripOn) stripTo?.let { stripFrom + (it - stripFrom) * stripX.value } ?: stripFrom.toFloat() else null }
-        if (!fullScreen) Box(
+        // Gone, it is not there at all, so the page's own bottom takes every touch.
+        val barGone = compact.value > 0.995f && compact.targetValue == 1f
+        if (!fullScreen && !barGone) Box(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
@@ -637,7 +671,6 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                         } else if (axis == 2) {
                             val handSheet = sheet != null && sheetByHand
                             when {
-                                compact.value >= 0.5f -> if (total.y < 0) showBar(true)
                                 handSheet -> {
                                     // Sheet heights per second, + toward putting it away.
                                     val v = velocity.y / sheetPx
@@ -662,8 +695,8 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                 Modifier
                     .fillMaxWidth()
                     .graphicsLayer {
-                        alpha = (1f - c * 1.6f).coerceIn(0f, 1f)
-                        translationY = c * size.height * 0.45f
+                        alpha = (1f - c * 1.25f).coerceIn(0f, 1f)
+                        translationY = c * size.height
                         val s = 1f - 0.06f * c
                         scaleX = s
                         scaleY = s
@@ -690,14 +723,6 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                     onLongPress = { index -> if (!slots.all[index].empty) openSheet(index) },
                     onCloseSlot = { closeSlot(it) },
                     enabled = c < 0.5f,
-                )
-            }
-            // The tucked-away bar: one small pill with the site.
-            if (c > 0.01f) {
-                CompactPill(
-                    current, c,
-                    Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 8.dp),
-                    onTap = { showBar(true) },
                 )
             }
         }
@@ -955,20 +980,71 @@ private fun StartPage(
             lift.animateTo(0f, StillTokens.roomSpring.spec())
         }
     }
-    // Swipes: at rest, up or down anywhere lifts the search; lifted, a swipe
-    // down (or a list pulled down past its top) lets it settle again.
+    // Swipes follow the thumb. At rest, a swipe up carries the box toward
+    // the top as far as the finger goes, with a faint notch every eighth of
+    // the way and a click where letting go will finish the lift; a swipe
+    // down only stretches the page on an elastic, heavier the further it
+    // goes (the notches come slower as it resists), and it springs back.
+    // Lifted, a swipe down (or a list pulled past its top) brings the box
+    // down with the finger the same way, and past the line it settles.
     val searchingNow by androidx.compose.runtime.rememberUpdatedState(searching)
-    val swipe = with(androidx.compose.ui.platform.LocalDensity.current) { 44.dp.toPx() }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val feel = rememberFeel()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    // Down from rest: how far the page gives (px), on an elastic.
+    val pull = remember { Animatable(0f) }
+    // How far the box travels between rest and the top (px), from the layout below.
+    val travel = remember { FloatArray(1) { 1f } }
+    val give = with(density) { 120.dp.toPx() }
+    val notchPx = with(density) { 14.dp.toPx() }
+    // One gesture's haptic state: the last notch and which side of the line it is.
+    class Drag { var notch = 0; var past = false; var moved = 0f }
+    val drag = remember { Drag() }
+    val lineUp = 0.3f      // a lift past this finishes
+    val lineDown = 0.7f    // a settle below this finishes
+
+    fun begin() { drag.notch = 0; drag.past = false; drag.moved = 0f }
+
+    // Lifted and pulled down by [down] px: the box comes with the finger.
+    fun settleBy(down: Float) {
+        val p = (1f - down.coerceAtLeast(0f) / travel[0]).coerceIn(0f, 1f)
+        scope.launch { lift.snapTo(p) }
+        val n = ((1f - p) * 10f).toInt()
+        if (n > drag.notch) feel.notch(0.12f + 0.5f * (1f - p))
+        drag.notch = n
+        val past = p < lineDown
+        if (past != drag.past) { drag.past = past; if (past) feel.click(0.6f) else feel.tick(0.3f) }
+    }
+
+    fun endSettle(velocity: Float) {
+        if (lift.value < lineDown || velocity > 900f) onSearching(false)
+        else scope.launch { lift.animateTo(1f, StillTokens.dropSpring.spec(), initialVelocity = -velocity / travel[0]) }
+    }
+
     val pullBack = remember {
         object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
             var pulled = 0f
-            override fun onPostScroll(consumed: Offset, available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
-                if (!searchingNow || source != androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput) return Offset.Zero
-                pulled = if (available.y > 0f) pulled + available.y else 0f
-                if (pulled > swipe) { pulled = 0f; onSearching(false) }
-                return Offset.Zero
+            override fun onPreScroll(available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
+                // Pushed back up while pulled: the box goes back first, then the list scrolls.
+                if (pulled <= 0f || available.y >= 0f || source != androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput) return Offset.Zero
+                val take = maxOf(available.y, -pulled)
+                pulled += take
+                settleBy(pulled)
+                return Offset(0f, take)
             }
-            override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity { pulled = 0f; return androidx.compose.ui.unit.Velocity.Zero }
+            override fun onPostScroll(consumed: Offset, available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
+                if (!searchingNow || available.y <= 0f || source != androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput) return Offset.Zero
+                if (pulled == 0f) begin()
+                pulled += available.y
+                settleBy(pulled)
+                return Offset(0f, available.y)
+            }
+            override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
+                if (pulled <= 0f) return androidx.compose.ui.unit.Velocity.Zero
+                pulled = 0f
+                endSettle(available.y)
+                return available
+            }
         }
     }
     val paired = app.sync.paired
@@ -977,17 +1053,57 @@ private fun StartPage(
             .fillMaxSize()
             .nestedScroll(pullBack)
             .pointerInput(Unit) {
-                var moved = 0f
-                var done = false
+                val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+                var lifting = false
                 detectVerticalDragGestures(
-                    onDragStart = { moved = 0f; done = false },
+                    onDragStart = { begin(); tracker.resetTracking(); lifting = searchingNow },
                     onVerticalDrag = { change, dy ->
-                        moved += dy
-                        if (!done && kotlin.math.abs(moved) > swipe) {
-                            if (!searchingNow) { done = true; onSearching(true) }
-                            else if (moved > 0f) { done = true; onSearching(false) }
+                        change.consume()
+                        tracker.addPosition(change.uptimeMillis, change.position)
+                        drag.moved += dy
+                        val moved = drag.moved
+                        if (lifting) settleBy(moved)
+                        else if (moved < 0f) {
+                            // Up from rest: the box rises with the finger, resisting past the top.
+                            scope.launch { pull.snapTo(0f) }
+                            val raw = -moved / travel[0]
+                            val p = if (raw <= 1f) raw else 1f + (raw - 1f) * 0.15f
+                            scope.launch { lift.snapTo(p) }
+                            val n = (raw.coerceAtMost(1f) * 8f).toInt()
+                            if (n > drag.notch) feel.notch(0.1f + 0.35f * raw.coerceAtMost(1f))
+                            drag.notch = n
+                            val past = raw > lineUp
+                            if (past != drag.past) { drag.past = past; if (past) feel.click(0.65f) else feel.tick(0.3f) }
+                        } else {
+                            // Down from rest: the page gives on an elastic.
+                            scope.launch { lift.snapTo(0f) }
+                            val r = give * moved / (moved + give)
+                            scope.launch { pull.snapTo(r) }
+                            val n = (r / notchPx).toInt()
+                            if (n > drag.notch) feel.notch(0.15f + 0.6f * r / give)
+                            drag.notch = n
                         }
-                        if (done) change.consume()
+                    },
+                    onDragEnd = {
+                        val v = tracker.calculateVelocity().y
+                        when {
+                            lifting -> endSettle(v)
+                            drag.moved < 0f -> {
+                                if (lift.value > lineUp || v < -900f) {
+                                    if (!drag.past) feel.click(0.65f)
+                                    onSearching(true)
+                                } else scope.launch { lift.animateTo(0f, StillTokens.roomSpring.spec(), initialVelocity = -v / travel[0]) }
+                            }
+                            else -> {
+                                // Back up with a little bounce, and a tick as it lets go.
+                                feel.tick(0.35f + 0.4f * pull.value / give)
+                                scope.launch { pull.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.42f, stiffness = 420f)) }
+                            }
+                        }
+                    },
+                    onDragCancel = {
+                        scope.launch { pull.animateTo(0f, StillTokens.roomSpring.spec()) }
+                        scope.launch { lift.animateTo(if (searchingNow) 1f else 0f, StillTokens.roomSpring.spec()) }
                     },
                 )
             }
@@ -996,7 +1112,8 @@ private fun StartPage(
         // At rest: mark, 28 dp, box (and the pair button), centred above the bar.
         val restHeight = 52.dp + 28.dp + 52.dp + if (paired) 0.dp else 54.dp
         val restTop = ((maxHeight - 120.dp - restHeight) / 2).coerceAtLeast(16.dp) + 80.dp
-        val top = androidx.compose.ui.unit.lerp(restTop, 10.dp, k)
+        travel[0] = with(density) { (restTop - 10.dp).toPx() }.coerceAtLeast(1f)
+        val top = androidx.compose.ui.unit.lerp(restTop, 10.dp, k) + with(density) { pull.value.toDp() }
         val side = androidx.compose.ui.unit.lerp(24.dp, 14.dp, k)
         val height = androidx.compose.ui.unit.lerp(52.dp, 48.dp, k)
         val rest = (1f - k * 1.7f).coerceIn(0f, 1f)

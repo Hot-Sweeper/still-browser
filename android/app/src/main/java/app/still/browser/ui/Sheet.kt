@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -132,6 +133,21 @@ fun AddressSheet(
     // them, or pick one above; the pill rides along with the swipe.
     val pages = androidx.compose.foundation.pager.rememberPagerState(initialPage = startTab.coerceIn(0, 2)) { 3 }
     val pageScope = rememberCoroutineScope()
+    // A swipe across the pages ticks as each one takes over, like the pill
+    // does when dragged (which ticks itself, so its moves do not tick here).
+    val pageHaptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val pageDragged by pages.interactionSource.collectIsDraggedAsState()
+    var bySwipe by remember { mutableStateOf(false) }
+    LaunchedEffect(pageDragged, pages.isScrollInProgress) {
+        if (pageDragged) bySwipe = true else if (!pages.isScrollInProgress) bySwipe = false
+    }
+    LaunchedEffect(pages) {
+        var last = pages.currentPage
+        androidx.compose.runtime.snapshotFlow { pages.currentPage }.collect { page ->
+            if (page != last && bySwipe) pageHaptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
+            last = page
+        }
+    }
     val focus = remember { FocusRequester() }
     // Tapping the slot is for going somewhere: the field is ready to type,
     // once. Settling again later (a list pulled at its top nudges the sheet)
@@ -151,9 +167,10 @@ fun AddressSheet(
             Box(Modifier.width(36.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(t.c.text.copy(alpha = 0.18f)))
         }
         if (!slot.empty) {
-            Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                RoundButton(Glyph.Back, stringResource(R.string.back), { slot.session?.goBack(); onClose() }, enabled = slot.canGoBack)
-                RoundButton(Glyph.Forward, stringResource(R.string.forward), { slot.session?.goForward(); onClose() }, enabled = slot.canGoForward)
+            // What you do with the page: reload, bookmark, share; closing the
+            // slot sits apart at the far end, a red bin. Back and forward are
+            // the system's back gesture and the page's own links.
+            Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (slot.loading) RoundButton(Glyph.Stop, stringResource(R.string.stop), { slot.session?.stop() })
                 else RoundButton(Glyph.Reload, stringResource(R.string.reload), { slot.session?.reload(); onClose() })
                 val mark = store.bookmarkFor(slot.url)
@@ -168,7 +185,8 @@ fun AddressSheet(
                 RoundButton(Glyph.Share, stringResource(R.string.share), {
                     context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, slot.url), null))
                 })
-                RoundButton(Glyph.Close, stringResource(R.string.close_slot), { onCloseSlot(slot.index) })
+                Spacer(Modifier.weight(1f))
+                RoundButton(Glyph.Trash, stringResource(R.string.close_slot), { onCloseSlot(slot.index) }, tint = t.danger, fill = t.danger.copy(alpha = 0.13f))
             }
         }
 

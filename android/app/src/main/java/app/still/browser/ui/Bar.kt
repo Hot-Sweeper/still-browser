@@ -259,45 +259,6 @@ private fun SlotPill(slot: Slot, light: Float, isCurrent: Boolean, modifier: Mod
     }
 }
 
-/**
- * The bar tucked away while reading: one small pill with the site's icon and
- * name, a hairline of progress while it loads. Tap it for the full bar.
- */
-@Composable
-fun CompactPill(slot: Slot, shown: Float, modifier: Modifier, onTap: () -> Unit) {
-    val t = LocalStill.current
-    val shape = RoundedCornerShape(17.dp)
-    Box(
-        modifier
-            .graphicsLayer {
-                alpha = ((shown - 0.35f) / 0.65f).coerceIn(0f, 1f)
-                val s = 0.86f + 0.14f * shown
-                scaleX = s
-                scaleY = s
-                translationY = (1f - shown) * 18.dp.toPx()
-            }
-            .height(34.dp)
-            .widthIn(min = 120.dp, max = 260.dp)
-            .clip(shape)
-            .background(t.c.pillStrong)
-            .border(1.dp, t.c.line, shape)
-            .pointerInput(slot.index) { detectTapGestures(onTap = { onTap() }) }
-            .semantics { contentDescription = slot.label.ifBlank { "Still" } },
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (!slot.empty) {
-                SiteIcon(slot.host, slot.url, t.c.muted, 16)
-                Spacer(Modifier.width(7.dp))
-            }
-            BasicText(slot.host.ifBlank { slot.label }.ifBlank { "Still" }, style = Type.small.copy(color = t.c.text, fontWeight = FontWeight(560)), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        if (slot.loading) {
-            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(slot.progress.coerceIn(0.05f, 1f)).height(2.dp).background(t.c.text.copy(alpha = 0.35f)))
-        }
-    }
-}
-
 /** The site's icon, or its round letter until there is one. */
 @Composable
 fun SiteIcon(host: String, page: String, color: Color, size: Int = 20) {

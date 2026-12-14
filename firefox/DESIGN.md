@@ -566,22 +566,44 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   one of them: SearXNG's own pages from the phone (Still Search's page
   answers while it starts).
 - Site icons are the site's sharpest: the largest icon its page names
-  (apple-touch-icon, sized links, GitHub's fluid-icon; SVG left out), then
-  /apple-touch-icon.png, then the computer's, favicon.ico and the icon
-  service.
-- A page with its own tab bar along the bottom (YouTube) keeps Still's bar
-  tucked into its small pill above the page's bar after a moment, so two
-  bars never stack; scrolling up does not bring the full bar back there, a
-  tap on the pill or a swipe up does.
+  (apple-touch-icon, sized links, GitHub's fluid-icon, the web app
+  manifest's icons; SVG left out), a square page image (`itemprop=image`,
+  Google's 128 px "G"), then /apple-touch-icon.png, then the computer's,
+  favicon.ico and the icon service. A host left with a small icon is asked
+  again after a day; small icons from earlier versions were dropped once.
+- The page is the whole screen. Reading down puts the bar away entirely
+  (no pill is left behind) and scrolling back up does not bring it back.
+  It comes back when it is needed: arriving on a slot, an open place, a
+  tap on the status bar, or a short swipe up (28 dp) that starts just above
+  the bottom edge, with a tick. That touch also reaches the page, and the
+  bar is not there at all while gone, so the page's own bottom keeps every
+  tap. A page with its own tab bar along the bottom (YouTube) shows Still's
+  bar for a moment, then puts it away, so two bars never stack.
+- The sheet's row for the page: Reload (Stop while loading), Bookmark and
+  Share together on the left; closing the slot sits apart at the far end
+  as a red bin (desktop's error colour on a 13% red circle). No back and
+  forward: the system's back gesture does that.
+- Swiping across the sheet's pages ticks as each page takes over.
 - An open place shows Still Search's own brand (the mark on its dark tile
   and the name) over the pill. Tapping the pill, or the + of an open place,
   lifts that same pill to the top on DROP_SPRING while the brand rides up
-  and fades and the keyboard comes; a swipe up or down anywhere on the page
-  does the same. Under it your sites wait as their own icons, large, with
+  and fades and the keyboard comes. A swipe up does it by hand: the pill
+  follows the thumb all the way (resisting past the top), with a faint
+  haptic notch every eighth of the way that grows a little stronger, and a
+  click where letting go will finish (30% of the way, or a throw);
+  short of it, it sinks back on ROOM_SPRING. A swipe down at rest only
+  stretches the page on an elastic (it gives up to 120 dp, harder the
+  further you go; a notch every 14 dp it moves, so the notches slow and
+  strengthen as it resists) and lets go with a tick and a small bounce
+  (damping .42). Fine haptics use Android's composition primitives (low
+  tick, tick, click) at a chosen strength, with plain ticks as fallback
+  (`ui/Feel.kt`). Under it your sites wait as their own icons, large, with
   their names (no cards; bookmarks first, then the most opened), and typing
   turns them into suggestions. A swipe down (or a list pulled past its
-  top), Back, or a tap on the empty space with nothing typed lets it settle
-  again; what was typed stays in the box.
+  top) brings the pill back down with the thumb, notches rising in
+  strength; past 30% it settles, short of it it springs back up. Back, or
+  a tap on the empty space with nothing typed, settles it too; what was
+  typed stays in the box.
 - Still Search on the phone is the computer's own results page
   (firefox/extension/newtab.*), copied into the app at build time with
   `android/app/src/phone-search`. SearXNG runs inside the app: the

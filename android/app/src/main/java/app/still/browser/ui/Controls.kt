@@ -55,7 +55,7 @@ import androidx.compose.ui.unit.dp
 enum class Glyph {
     Back, Forward, Reload, Stop, Star, StarFilled, Share, Close, Phone, Desktop, Key, Check, Chevron, Search, Clear, Download,
     Mic, Camera, Location, Bell, Play, Network, Cookie, Storage, Link, Copy, Image, Eye, NewSlot, File, Up, Down, Palette, Calendar,
-    History, Settings,
+    History, Settings, Trash,
 }
 
 // Outlines from a 24-unit path, stroked like the rest.
@@ -98,6 +98,14 @@ fun GlyphIcon(glyph: Glyph, color: Color, size: Dp = 20.dp, modifier: Modifier =
             Glyph.Forward -> line(9f to 5.5f, 15.5f to 12f, 9f to 18.5f)
             Glyph.Chevron -> line(9.5f to 6f, 15.5f to 12f, 9.5f to 18f)
             Glyph.Download -> { line(12f to 4f, 12f to 15f); line(7.5f to 10.5f, 12f to 15f, 16.5f to 10.5f); line(5f to 19.5f, 19f to 19.5f) }
+            Glyph.Trash -> {
+                // A bin: its lid with a small handle, a body narrowing to the foot, two ribs.
+                line(4.5f to 6.75f, 19.5f to 6.75f)
+                line(9.25f to 6.75f, 9.25f to 4.5f, 14.75f to 4.5f, 14.75f to 6.75f)
+                line(6.5f to 6.75f, 7.6f to 19.5f, 16.4f to 19.5f, 17.5f to 6.75f)
+                line(10.25f to 10.5f, 10.25f to 15.75f)
+                line(13.75f to 10.5f, 13.75f to 15.75f)
+            }
             Glyph.Close, Glyph.Clear -> { line(6.5f to 6.5f, 17.5f to 17.5f); line(17.5f to 6.5f, 6.5f to 17.5f) }
             Glyph.Stop -> { line(7f to 7f, 17f to 17f); line(17f to 7f, 7f to 17f) }
             Glyph.Check -> line(6.5f to 12.5f, 10f to 16f, 17.5f to 8f)

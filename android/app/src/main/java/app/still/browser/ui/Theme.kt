@@ -24,6 +24,9 @@ data class StillTheme(
     val scrim: Color,
 )
 
+/** Something wrong or destructive (closing a slot): desktop's prompt error colour. */
+val StillTheme.danger: Color get() = if (dark) Color(0xFFEF6B62) else Color(0xFFC0362C)
+
 val LocalStill = staticCompositionLocalOf { theme("oled", true) }
 
 fun theme(name: String, systemDark: Boolean): StillTheme = when (name) {
