@@ -1,6 +1,7 @@
 // A tiny Agent Client Protocol agent for testing Still's side chat without a
 // model: it streams a reply, reports a Still tool step, asks permission once
-// and offers a model choice. Used by check-chat.js.
+// and offers a model and a reasoning choice. Used by check-chat.js.
+// STILL_FAKE_SLOW=1 makes it slower, for screenshots mid-reply.
 const readline = require('node:readline');
 
 const send = (message) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
@@ -9,6 +10,9 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let nextId = 1000;
 const pending = new Map();
 let model = 'fast';
+let effort = 'medium';
+const slow = process.env.STILL_FAKE_SLOW ? 6 : 1;
+const ARCHIVE = Array.from({ length: 9 }, (_, i) => ({ value: `archive-${i + 1}`, name: `Archive model ${i + 1}` }));
 let cancelled = false;
 
 function ask(method, params) {
@@ -19,7 +23,9 @@ function ask(method, params) {
 
 function options() {
   return [{ id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: model,
-    options: [{ value: 'fast', name: 'Fast model' }, { value: 'deep', name: 'Deep model' }] }];
+    options: [{ value: 'fast', name: 'Fast model' }, { value: 'deep', name: 'Deep model' }, ...ARCHIVE] },
+  { id: 'effort', name: 'Reasoning', category: 'thought_level', type: 'select', currentValue: effort,
+    options: [{ value: 'low', name: 'Low' }, { value: 'medium', name: 'Medium' }, { value: 'high', name: 'High' }, { value: 'xhigh', name: 'Extra high' }] }];
 }
 
 async function prompt(id, { sessionId, prompt: blocks }) {
@@ -27,9 +33,9 @@ async function prompt(id, { sessionId, prompt: blocks }) {
   const said = blocks.map((block) => block.text).join('\n');
   const page = (said.match(/The page in front of the user: (.*)/) || [])[1] || 'no page';
   const chunks = ['Looking at ', 'the page ', 'first.'];
-  for (const text of chunks) { update(sessionId, { sessionUpdate: 'agent_message_chunk', messageId: 'm1', content: { type: 'text', text } }); await wait(60); }
+  for (const text of chunks) { update(sessionId, { sessionUpdate: 'agent_message_chunk', messageId: 'm1', content: { type: 'text', text } }); await wait(60 * slow); }
   update(sessionId, { sessionUpdate: 'tool_call', toolCallId: 't1', kind: 'other', title: 'mcp.still.snapshot', status: 'in_progress', rawInput: { server: 'still', tool: 'snapshot', arguments: { tab: 1 } } });
-  await wait(250);
+  await wait(250 * slow * slow);
   update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'completed' });
   const answer = await ask('session/request_permission', {
     sessionId,
@@ -51,7 +57,10 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   const { id, method, params = {} } = message;
   if (method === 'initialize') send({ id, result: { protocolVersion: 1, agentInfo: { name: 'fake', version: '1' }, agentCapabilities: {} } });
   else if (method === 'session/new') send({ id, result: { sessionId: 's1', configOptions: options() } });
-  else if (method === 'session/set_config_option') { model = params.value; send({ id, result: { configOptions: options() } }); }
+  else if (method === 'session/set_config_option') {
+    if (params.configId === 'effort') effort = params.value; else model = params.value;
+    send({ id, result: { configOptions: options() } });
+  }
   else if (method === 'session/prompt') prompt(id, params);
   else if (method === 'session/cancel') { cancelled = true; for (const resolve of pending.values()) resolve({ outcome: { outcome: 'cancelled' } }); pending.clear(); }
   else if (method === 'session/close') send({ id, result: {} });

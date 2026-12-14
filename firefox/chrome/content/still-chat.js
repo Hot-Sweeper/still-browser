@@ -15,7 +15,16 @@
   const PREF_WIDTH = "still.chat.width";
   const PREF_EDGE = "still.chat.edgeOpen";
   const PREF_CHOICE = "still.chat.choice.";
+  const PREF_OPTIONS = "still.chat.options.";
   const EDGE_DWELL_MS = 280;
+  // Motion (DESIGN.md, "Side chat").
+  const EASE_DRAWER = "cubic-bezier(.32, .72, 0, 1)";
+  const EASE_OUT = "cubic-bezier(0, 0, .58, 1)";
+  const EASE_OUT_STRONG = "cubic-bezier(.23, 1, .32, 1)";
+  const EASE_IN = "cubic-bezier(.42, 0, 1, 1)";
+  const ARRIVE_MS = 380;
+  const LEAVE_MS = 210;
+  const MODELS_SHOWN = 5;
   const lazy = {};
   ChromeUtils.defineESModuleGetters(lazy, {
     StillChat: "resource://still/StillChat.sys.mjs",
@@ -59,32 +68,68 @@
     check: ["m6.5 12.5 3.5 3.5 7.5-8"],
     cross: ["m8 8 8 8m0-8-8 8"],
     page: ["M7 4.5h7l3.5 3.5v11.5H7z", "M13.5 4.5V8.5h4"],
-    link: ["M10 14 14 10", "M9 7.5h-1a4.5 4.5 0 0 0 0 9h1M15 7.5h1a4.5 4.5 0 0 1 0 9h-1"]
+    mic: ["M12 4.5a2.6 2.6 0 0 0-2.6 2.6v4.6a2.6 2.6 0 0 0 5.2 0V7.1A2.6 2.6 0 0 0 12 4.5Z", "M6.8 11.4a5.2 5.2 0 0 0 10.4 0", "M12 16.6v2.9"],
+    search: ["M10.8 16.1a5.3 5.3 0 1 0 0-10.6 5.3 5.3 0 0 0 0 10.6Z", "m14.7 14.7 3.8 3.8"]
   };
 
   function tabUrl(tab) {
     try { return tab.linkedBrowser.currentURI.spec; } catch { return ""; }
   }
 
+  // A harness or agent logo; a missing file becomes its first letter.
+  function logo(src, name, className = "chat-logo") {
+    const box = h("span", { class: className, "aria-hidden": "true" });
+    const letter = () => { box.classList.add("letter"); box.textContent = (name || "?").trim().charAt(0).toUpperCase(); };
+    if (!src) { letter(); return box; }
+    const img = h("img", { src, alt: "" });
+    img.addEventListener("error", () => { img.remove(); letter(); }, { once: true });
+    box.append(img);
+    return box;
+  }
+
+  function agentLogo(agent) {
+    if (!agent) return "";
+    if (agent.logo) return agent.logo;
+    if (agent.kind === "openai") return "";
+    return lazy.StillChat.harnessLogo(agent.kind === "t3" ? "t3" : agent.id);
+  }
+
   // ----------------------------------------------------------------- DOM
 
+  const agentLogoBox = h("span", { class: "chat-agent-logo" });
   const agentLabel = h("span", { class: "chat-agent-name" });
-  const agentButton = h("button", { type: "button", class: "chat-agent", "aria-haspopup": "menu", title: "Choose the agent" },
-    agentLabel, icon(ICONS.chevron, "chat-chevron"));
-  const choiceRow = h("div", { class: "chat-choices" });
-  const newButton = h("button", { type: "button", class: "chat-icon-button", title: "New chat", "aria-label": "New chat" }, icon(ICONS.plus));
-  const closeButton = h("button", { type: "button", class: "chat-icon-button", title: "Close (Ctrl+E)", "aria-label": "Close side chat" }, icon(ICONS.close));
-  const header = h("header", { class: "chat-head" }, agentButton, choiceRow, h("span", { class: "chat-spacer" }), newButton, closeButton);
+  const agentButton = h("button", { type: "button", class: "chat-agent", "aria-haspopup": "menu", "aria-expanded": "false", title: "Choose the agent" },
+    agentLogoBox, agentLabel, icon(ICONS.chevron, "chat-chevron"));
+  const newButton = h("button", { type: "button", class: "chat-round chat-quiet", title: "New chat", "aria-label": "New chat" }, icon(ICONS.plus));
+  const closeButton = h("button", { type: "button", class: "chat-round chat-quiet", title: "Close (Ctrl+E)", "aria-label": "Close side chat" }, icon(ICONS.close));
+  const header = h("header", { class: "chat-head" }, agentButton, h("span", { class: "chat-spacer" }), newButton, closeButton);
   const log = h("div", { class: "chat-log", role: "log", "aria-live": "polite", "aria-relevant": "additions" });
   const empty = h("div", { class: "chat-empty" });
   const scroller = h("div", { class: "chat-scroll" }, empty, log);
+
+  // The model picker: the harness's logo, the model and the reasoning level.
+  const pickerLogo = h("span", { class: "chat-picker-logo" });
+  const pickerName = h("span", { class: "chat-picker-name" });
+  const pickerEffort = h("span", { class: "chat-effort-mini", "aria-hidden": "true" });
+  const picker = h("button", { type: "button", class: "chat-picker", "aria-haspopup": "menu", "aria-expanded": "false", hidden: true },
+    pickerLogo, pickerName, pickerEffort, icon(ICONS.chevron, "chat-chevron"));
   const contextIcon = h("span", { class: "chat-context-icon" });
   const contextTitle = h("span", { class: "chat-context-title" });
-  const contextToggle = h("button", { type: "button", class: "chat-context", "aria-pressed": "true", title: "The agent knows which page you are looking at. Click to leave it out." },
-    contextIcon, contextTitle);
+  const contextToggle = h("button", { type: "button", class: "chat-context", "aria-pressed": "true" }, contextIcon, contextTitle);
+  const bar = h("div", { class: "chat-bar" }, picker, contextToggle);
+
+  // The composer island: a round field with round buttons on its curve.
   const input = h("textarea", { class: "chat-input", rows: "1", placeholder: "Tell it what to do on the web", "aria-label": "Message" });
-  const sendButton = h("button", { type: "button", class: "chat-send", title: "Send (Enter)", "aria-label": "Send" }, icon(ICONS.send));
-  const composer = h("div", { class: "chat-composer" }, contextToggle, h("div", { class: "chat-field" }, input, sendButton));
+  const waveCanvas = h("canvas", { class: "chat-wave-canvas", "aria-hidden": "true" });
+  const waveTime = h("span", { class: "chat-wave-time", text: "0:00" });
+  const waveLabel = h("span", { class: "chat-wave-label" });
+  const wave = h("div", { class: "chat-wave", role: "status" }, waveCanvas, waveLabel, waveTime);
+  const recCancel = h("button", { type: "button", class: "chat-round chat-rec-cancel", title: "Cancel (Esc)", "aria-label": "Cancel dictation" }, icon(ICONS.close));
+  const micButton = h("button", { type: "button", class: "chat-round chat-mic", hidden: true, "aria-label": "Dictate" }, icon(ICONS.mic, "chat-mic-glyph"), icon(ICONS.check, "chat-mic-done"));
+  const sendButton = h("button", { type: "button", class: "chat-round chat-send", title: "Send (Enter)", "aria-label": "Send" }, icon(ICONS.send));
+  const island = h("div", { class: "chat-island" }, recCancel, h("div", { class: "chat-island-body" }, input, wave), micButton, sendButton);
+  const hint = h("p", { class: "chat-hint", role: "status", "aria-live": "polite" });
+  const composer = h("div", { class: "chat-composer" }, bar, hint, island);
   const resizer = h("div", { class: "chat-resizer", role: "separator", "aria-orientation": "vertical", "aria-label": "Resize side chat", tabindex: "0" });
   const menu = h("div", { class: "chat-menu", role: "menu", hidden: true });
   const panel = h("aside", { id: "still-chat", hidden: true, "aria-label": "Side chat" }, resizer, header, scroller, composer, menu);
@@ -100,9 +145,14 @@
     chat: null,
     busy: false,
     withPage: true,
-    current: null,       // the agent turn being written: { el, texts: Map, tools: Map }
+    options: [],
+    applied: new Set(),  // saved choices already applied to this chat
+    current: null,       // the agent turn being written
     widthFrame: 0,
-    edgeTimer: 0
+    edgeTimer: 0,
+    motion: [],
+    dictation: null,     // { agentId, backend }
+    hintTimer: 0
   };
 
   function agents() {
@@ -126,27 +176,86 @@
   }
 
   // ----------------------------------------------------------- open/close
-  // The panel slides in over the page first, then takes its place beside
-  // it, so the page reflows once instead of on every frame of the slide.
+  // Opening, the panel arrives over the page from beyond the edge on the
+  // drawer curve, its header, conversation and composer following a beat
+  // later; once it lands it takes its place beside the page. Closing, the
+  // page takes its full width back at once and the panel leaves over it,
+  // shorter, on ease-in. Either way the page reflows once, never during the
+  // motion, and no empty strip ever shows beside it.
+
+  function stopMotion() {
+    for (const animation of state.motion) { try { animation.cancel(); } catch {} }
+    state.motion = [];
+  }
+
+  // How far the panel is from its place right now (mid-motion).
+  function currentShift() {
+    const value = getComputedStyle(panel).translate;
+    const x = parseFloat(value);
+    return Number.isFinite(x) ? x : 0;
+  }
+
+  // Landed: beside the page from now on.
+  function settle() {
+    panel.classList.remove("floating");
+    applyWidth();
+  }
+
+  function arrive(from = null) {
+    stopMotion();
+    if (reducedMotion.matches) {
+      settle();
+      state.motion = [panel.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: EASE_OUT })];
+      return;
+    }
+    const w = panel.getBoundingClientRect().width || width();
+    const start = from ?? w;
+    const animation = panel.animate([{ translate: `${start}px 0` }, { translate: "0 0" }],
+      { duration: Math.max(160, ARRIVE_MS * (start / w)), easing: EASE_DRAWER });
+    state.motion = [animation];
+    animation.finished.then(() => { if (state.open && state.motion[0] === animation) settle(); }, () => {});
+    // The contents follow the surface: from a full entrance only, so a
+    // reopened panel mid-exit does not blink its contents.
+    if (from === null) {
+      [header, scroller, composer].forEach((part, i) => {
+        state.motion.push(part.animate([{ opacity: 0, translate: "30px 0" }, { opacity: 1, translate: "0 0" }],
+          { duration: 360, delay: 80 + i * 45, easing: EASE_OUT_STRONG, fill: "backwards" }));
+      });
+    }
+  }
+
+  function leave() {
+    const from = currentShift();
+    stopMotion();
+    panel.classList.add("floating");
+    const w = panel.getBoundingClientRect().width || width();
+    const animation = reducedMotion.matches
+      ? panel.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, easing: EASE_IN, fill: "forwards" })
+      : panel.animate([{ translate: `${from}px 0` }, { translate: `${w}px 0` }],
+        { duration: Math.max(90, LEAVE_MS * (1 - from / w)), easing: EASE_IN, fill: "forwards" });
+    state.motion = [animation];
+    animation.finished.then(() => {
+      if (state.open || state.motion[0] !== animation) return;
+      panel.hidden = true;
+      panel.classList.remove("floating");
+      stopMotion();
+    }, () => {});
+  }
 
   function open({ focus = true } = {}) {
     if (state.open) { if (focus) input.focus(); return; }
+    const leaving = !panel.hidden && panel.classList.contains("floating");
+    const from = leaving ? currentShift() : null;
     state.open = true;
-    applyWidth();
-    panel.hidden = false;
     panel.classList.add("floating");
+    panel.hidden = false;
+    panel.style.width = `${width()}px`;
     renderContext();
     renderEmpty();
     ensureChat();
-    const settle = () => { if (state.open) panel.classList.remove("floating"); };
-    if (reducedMotion.matches) { panel.classList.add("shown"); settle(); }
-    else {
-      panel.getBoundingClientRect();
-      panel.classList.add("shown");
-      panel.addEventListener("transitionend", settle, { once: true });
-      setTimeout(settle, 420);
-    }
-    if (focus) setTimeout(() => input.focus(), 40);
+    refreshDictation();
+    arrive(from);
+    if (focus) input.focus({ preventScroll: true });
     still.state.chatOpen = true;
   }
 
@@ -154,13 +263,9 @@
     if (!state.open) return;
     state.open = false;
     hideMenu();
-    panel.classList.add("floating");
+    cancelDictation();
     applyWidth();
-    panel.getBoundingClientRect();
-    panel.classList.remove("shown");
-    const done = () => { if (!state.open) panel.hidden = true; };
-    if (reducedMotion.matches) done();
-    else { panel.addEventListener("transitionend", done, { once: true }); setTimeout(done, 380); }
+    leave();
     still.state.chatOpen = false;
     if (panel.contains(document.activeElement)) gBrowser.selectedBrowser.focus();
   }
@@ -195,7 +300,7 @@
     if (!atEdge) { clearTimeout(state.edgeTimer); state.edgeTimer = 0; return; }
     if (!state.edgeTimer) state.edgeTimer = setTimeout(() => { state.edgeTimer = 0; open({ focus: false }); }, EDGE_DWELL_MS);
   }
-  window.addEventListener("unload", () => { clearTimeout(state.edgeTimer); state.chat?.stop(); });
+  window.addEventListener("unload", () => { clearTimeout(state.edgeTimer); cancelDictation(); state.chat?.stop(); });
 
   // Drag the left edge to resize; arrow keys on it do the same.
   resizer.addEventListener("pointerdown", (event) => {
@@ -203,6 +308,7 @@
     event.preventDefault();
     resizer.setPointerCapture(event.pointerId);
     panel.classList.add("resizing");
+    hideMenu();
     const startX = event.clientX;
     const startW = panel.getBoundingClientRect().width;
     const move = (e) => {
@@ -226,69 +332,120 @@
     Services.prefs.setIntPref(PREF_WIDTH, width() + (event.key === "ArrowLeft" ? 24 : -24));
     applyWidth();
   });
-  window.addEventListener("resize", () => { if (state.open) applyWidth(); });
+  window.addEventListener("resize", () => { if (state.open) { applyWidth(); hideMenu(); } });
 
-  // ------------------------------------------------------------- agents
+  // ---------------------------------------------------------------- menus
+  // One popover for the agent menu (below the header) and the model picker
+  // (above the composer). It grows from its button and keeps inside the
+  // panel; rows are pills inside a sheet whose corner is the row radius plus
+  // its inset.
 
-  function hideMenu() {
+  function hideMenu({ focusAnchor = false } = {}) {
+    if (menu.hidden) return;
+    const anchor = menu.anchor;
     menu.hidden = true;
-    agentButton.setAttribute("aria-expanded", "false");
-    for (const button of choiceRow.querySelectorAll("[aria-expanded]")) button.setAttribute("aria-expanded", "false");
+    menu.anchor = null;
+    menu.replaceChildren();
+    anchor?.setAttribute("aria-expanded", "false");
+    if (focusAnchor) anchor?.focus();
   }
 
-  function showMenu(anchor, items, onPick) {
+  function showMenu(anchor, fill, { above = false, label = "" } = {}) {
     if (!menu.hidden && menu.anchor === anchor) { hideMenu(); return; }
     hideMenu();
     menu.anchor = anchor;
-    menu.replaceChildren(...items.map((item) => {
-      const row = h("button", { type: "button", role: "menuitemradio", class: "chat-menu-item", "aria-checked": String(Boolean(item.checked)) },
-        h("span", { class: "chat-menu-check" }, item.checked ? icon(ICONS.check) : null),
-        h("span", { class: "chat-menu-copy" }, h("strong", { text: item.name }), item.detail ? h("small", { text: item.detail }) : null));
-      row.addEventListener("click", () => { hideMenu(); onPick(item); });
-      return row;
-    }));
+    menu.setAttribute("aria-label", label);
+    fill(menu);
     const box = anchor.getBoundingClientRect();
     const own = panel.getBoundingClientRect();
-    menu.style.left = `${Math.max(8, box.left - own.left)}px`;
-    menu.style.top = `${box.bottom - own.top + 6}px`;
+    menu.style.left = `${Math.max(8, box.left - own.left - 4)}px`;
+    menu.style.top = menu.style.bottom = "";
+    if (above) {
+      menu.style.bottom = `${own.bottom - box.top + 6}px`;
+      menu.style.maxHeight = `${Math.min(520, Math.max(200, box.top - own.top - 18))}px`;
+    } else {
+      menu.style.top = `${box.bottom - own.top + 6}px`;
+      menu.style.maxHeight = `${Math.min(520, Math.max(200, own.bottom - box.bottom - 24))}px`;
+    }
+    menu.classList.toggle("above", above);
     menu.hidden = false;
     anchor.setAttribute("aria-expanded", "true");
-    menu.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true }) || menu.firstElementChild?.focus();
+    if (!reducedMotion.matches) {
+      menu.animate([{ opacity: 0, transform: `translateY(${above ? 6 : -6}px) scale(.97)` }, { opacity: 1, transform: "none" }],
+        { duration: 190, easing: EASE_OUT_STRONG });
+    }
+    const target = menu.querySelector('.chat-menu-item[aria-checked="true"]:not([hidden])') || menu.querySelector(".chat-menu-item:not([hidden])");
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "nearest" });
+  }
+
+  function menuRow({ name, detail = "", checked = false, logoSrc = undefined, onPick }) {
+    const row = h("button", { type: "button", role: "menuitemradio", class: "chat-menu-item", "aria-checked": String(Boolean(checked)) },
+      logoSrc !== undefined ? logo(logoSrc, name, "chat-logo chat-menu-logo") : null,
+      h("span", { class: "chat-menu-copy" }, h("span", { class: "chat-menu-name", text: name }), detail ? h("small", { text: detail }) : null),
+      h("span", { class: "chat-menu-check" }, checked ? icon(ICONS.check) : null));
+    row.addEventListener("click", () => onPick(row));
+    return row;
   }
 
   menu.addEventListener("keydown", (event) => {
-    const items = [...menu.querySelectorAll(".chat-menu-item")];
+    const items = [...menu.querySelectorAll(".chat-menu-item:not([hidden]), .chat-menu-more:not([hidden])")];
     const index = items.indexOf(document.activeElement);
-    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); const anchor = menu.anchor; hideMenu(); anchor?.focus(); }
-    else if (event.key === "ArrowDown") { event.preventDefault(); items[(index + 1) % items.length]?.focus(); }
-    else if (event.key === "ArrowUp") { event.preventDefault(); items[(index - 1 + items.length) % items.length]?.focus(); }
+    const search = menu.querySelector(".chat-menu-search input");
+    if (event.key === "Escape") {
+      event.preventDefault(); event.stopPropagation();
+      if (search?.value && document.activeElement === search) { search.value = ""; search.dispatchEvent(new Event("input")); return; }
+      hideMenu({ focusAnchor: true });
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      if (document.activeElement?.closest?.(".chat-effort")) return;
+      event.preventDefault();
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      const next = index < 0 ? (step > 0 ? 0 : items.length - 1) : (index + step + items.length) % items.length;
+      items[next]?.focus();
+      items[next]?.scrollIntoView({ block: "nearest" });
+    } else if (event.key === "Home" || event.key === "End") {
+      if (document.activeElement === search || document.activeElement?.closest?.(".chat-effort")) return;
+      event.preventDefault();
+      (event.key === "Home" ? items[0] : items[items.length - 1])?.focus();
+    } else if (event.key === "Tab") {
+      hideMenu();
+    } else if (search && event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey && document.activeElement !== search && event.key !== " ") {
+      // Typing finds a model.
+      search.focus();
+    }
   });
   document.addEventListener("pointerdown", (event) => {
-    if (!menu.hidden && !menu.contains(event.target) && event.target !== menu.anchor && !menu.anchor?.contains(event.target)) hideMenu();
+    if (!menu.hidden && !menu.contains(event.target) && !menu.anchor?.contains(event.target)) hideMenu();
   }, true);
 
   agentButton.addEventListener("click", () => {
     const active = currentAgent();
-    showMenu(agentButton, agents().map((agent) => ({
-      id: agent.id, name: agent.name, checked: agent.id === active.id,
-      detail: agent.kind === "t3" ? "Runs as a T3 Code thread, with T3's model" : "Runs here, directly"
-    })), (item) => {
-      if (item.id === active.id) return;
-      Services.prefs.setStringPref(PREF_AGENT, item.id);
-      switchAgent();
-    });
+    showMenu(agentButton, (sheet) => {
+      sheet.replaceChildren(h("div", { class: "chat-menu-list" }, ...agents().map((agent) => menuRow({
+        name: agent.name, checked: agent.id === active.id, logoSrc: agentLogo(agent),
+        detail: agent.kind === "t3" ? "As a T3 Code thread, with T3's harnesses" : agent.kind === "openai" ? "Plain chat, no tools" : "Runs here, directly",
+        onPick: () => {
+          hideMenu({ focusAnchor: true });
+          if (agent.id === active.id) return;
+          Services.prefs.setStringPref(PREF_AGENT, agent.id);
+          switchAgent();
+        }
+      }))));
+    }, { label: "Agent" });
   });
 
   function switchAgent() {
+    cancelDictation();
     state.chat?.stop();
     state.chat = null;
     state.agent = null;
-    state.busy = false;
+    state.options = [];
     setBusy(false);
     log.replaceChildren();
     state.current = null;
     renderEmpty();
     ensureChat();
+    refreshDictation();
   }
 
   newButton.addEventListener("click", async () => {
@@ -304,8 +461,11 @@
     if (state.chat) return state.chat;
     const agent = currentAgent();
     state.agent = agent;
+    state.applied = new Set();
     agentLabel.textContent = agent.name;
-    choiceRow.replaceChildren();
+    agentLogoBox.replaceChildren(logo(agentLogo(agent), agent.name));
+    // What the agent offered last time, until it answers (no empty picker).
+    renderChoices(knownChoices(agent.id), { live: false });
     const chat = lazy.StillChat.createChat(agent, (event) => { if (state.chat === chat) onEvent(event); });
     state.chat = chat;
     // Start the agent as the panel opens, so the first reply is quick.
@@ -313,23 +473,201 @@
     return chat;
   }
 
+  // ------------------------------------------------------- model picker
+
+  function modelChoice() {
+    return state.options.find((choice) => choice.category === "model" || choice.id === "model" || choice.id === "__model") || null;
+  }
+
+  function effortChoice() {
+    return state.options.find((choice) => choice.category === "thought_level") || null;
+  }
+
+  // The model groups: T3 gives one per harness; a direct agent is one.
+  function modelGroups() {
+    const choice = modelChoice();
+    if (!choice) return [];
+    if (choice.groups?.length) return choice.groups.map((group) => ({ ...group, current: group.id === choice.group }));
+    return [{ id: state.agent?.id || "", name: state.agent?.name || "Models", logo: agentLogo(state.agent), current: true, models: choice.values }];
+  }
+
+  function effortName(item) {
+    return (item?.name || "").replace(/^Default.*$/i, "Auto");
+  }
+
+  function effortBars(count, index, className) {
+    const box = h("span", { class: className });
+    for (let i = 0; i < count; i++) {
+      const barEl = h("i", { class: i <= index ? "on" : "" });
+      barEl.style.setProperty("--h", `${Math.round(34 + 66 * (count > 1 ? i / (count - 1) : 1))}%`);
+      box.append(barEl);
+    }
+    return box;
+  }
+
+  function renderPicker() {
+    const choice = modelChoice();
+    picker.hidden = !choice;
+    if (!choice) return;
+    const groups = modelGroups();
+    const group = groups.find((item) => item.current) || groups[0];
+    const model = choice.values.find((item) => item.value === choice.value);
+    pickerLogo.replaceChildren(logo(group?.logo || "", group?.name || ""));
+    pickerName.textContent = model?.name || choice.value || "Default model";
+    const effort = effortChoice();
+    const index = effort ? effort.values.findIndex((item) => item.value === effort.value) : -1;
+    pickerEffort.hidden = !effort;
+    if (effort) pickerEffort.replaceChildren(...effortBars(effort.values.length, index, "chat-effort-mini-bars").childNodes);
+    const level = effort ? effortName(effort.values[index]) : "";
+    picker.title = `${group?.name ? `${group.name}, ` : ""}${pickerName.textContent}${level ? `, reasoning ${level.toLowerCase()}` : ""}`;
+    picker.setAttribute("aria-label", `Model: ${picker.title}`);
+  }
+
+  function saveChoice(id, value) {
+    Services.prefs.setStringPref(`${PREF_CHOICE}${state.agent.id}.${id}`, value);
+  }
+
+  async function pickModel(group, value) {
+    const choice = modelChoice();
+    const chat = state.chat;
+    if (!choice || !chat) return;
+    try {
+      if (choice.groups?.length && group.id !== choice.group) {
+        saveChoice("harness", group.id);
+        await chat.choose("harness", group.id);
+      }
+      saveChoice(choice.id, value);
+      await chat.choose(choice.id, value);
+    } catch (error) { showError(error); }
+  }
+
+  function pickEffort(value) {
+    const choice = effortChoice();
+    if (!choice || choice.value === value) return;
+    saveChoice(choice.id, value);
+    choice.value = value;
+    renderPicker();
+    state.chat?.choose(choice.id, value).catch(showError);
+  }
+
+  // Reasoning as rising bars, monochrome like Settings: filled in the text
+  // colour, empty at 16%. Click a bar, drag across, or use the arrow keys.
+  function effortSlider(choice) {
+    const values = choice.values;
+    let index = Math.max(0, values.findIndex((item) => item.value === choice.value));
+    const name = h("span", { class: "chat-effort-name" });
+    const bars = effortBars(values.length, index, "chat-effort-bars");
+    const slider = h("div", { class: "chat-effort", role: "slider", tabindex: "0", "aria-label": "Reasoning",
+      "aria-valuemin": "0", "aria-valuemax": String(values.length - 1) }, bars);
+    const paint = (i) => {
+      index = i;
+      [...bars.children].forEach((barEl, n) => barEl.classList.toggle("on", n <= i));
+      name.textContent = effortName(values[i]);
+      slider.setAttribute("aria-valuenow", String(i));
+      slider.setAttribute("aria-valuetext", values[i].name);
+    };
+    const at = (event) => {
+      const box = bars.getBoundingClientRect();
+      return Math.max(0, Math.min(values.length - 1, Math.floor((event.clientX - box.left) / (box.width / values.length))));
+    };
+    let dragging = false;
+    slider.addEventListener("pointerdown", (event) => { dragging = true; slider.setPointerCapture(event.pointerId); paint(at(event)); });
+    slider.addEventListener("pointermove", (event) => { if (dragging) paint(at(event)); });
+    const end = () => { if (!dragging) return; dragging = false; pickEffort(values[index].value); };
+    slider.addEventListener("pointerup", end);
+    slider.addEventListener("pointercancel", end);
+    slider.addEventListener("keydown", (event) => {
+      const step = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[event.key];
+      const jump = event.key === "Home" ? 0 : event.key === "End" ? values.length - 1 : null;
+      if (step === undefined && jump === null) return;
+      event.preventDefault();
+      event.stopPropagation();
+      paint(jump ?? Math.max(0, Math.min(values.length - 1, index + step)));
+      pickEffort(values[index].value);
+    });
+    paint(index);
+    return h("div", { class: "chat-menu-footer" },
+      h("div", { class: "chat-effort-head" }, h("span", { class: "chat-effort-label", text: "Reasoning" }), name), slider);
+  }
+
+  function fillPicker(sheet) {
+    const choice = modelChoice();
+    const groups = modelGroups();
+    const total = groups.reduce((sum, group) => sum + group.models.length, 0);
+    const list = h("div", { class: "chat-menu-list" });
+    const sections = groups.map((group) => {
+      const rows = group.models.map((model, i) => {
+        const checked = group.current && model.value === choice.value;
+        const row = menuRow({ name: model.name, checked, onPick: () => { hideMenu({ focusAnchor: true }); if (!checked) pickModel(group, model.value); } });
+        row.dataset.find = `${group.name} ${model.name}`.toLowerCase();
+        row.folded = i >= MODELS_SHOWN && !checked;
+        row.hidden = row.folded;
+        return row;
+      });
+      const folded = rows.filter((row) => row.folded).length;
+      const more = folded ? h("button", { type: "button", class: "chat-menu-more", text: `${folded} more` }) : null;
+      more?.addEventListener("click", () => {
+        for (const row of rows) { row.folded = false; row.hidden = false; }
+        more.remove();
+        section.more = null;
+        rows.find((row) => row.folded === false && rows.indexOf(row) >= MODELS_SHOWN)?.focus();
+      });
+      const head = h("div", { class: "chat-menu-group", role: "presentation" }, logo(group.logo, group.name, "chat-logo chat-menu-logo"), h("span", { text: group.name }));
+      const section = h("div", { class: "chat-menu-section", role: "group", "aria-label": group.name }, head, ...rows, more);
+      section.rows = rows;
+      section.more = more;
+      return section;
+    });
+    list.append(...sections);
+    const none = h("p", { class: "chat-menu-none", text: "No model by that name", hidden: true });
+    list.append(none);
+    const parts = [];
+    if (total > 10) {
+      const field = h("input", { type: "text", placeholder: "Find a model", "aria-label": "Find a model", spellcheck: "false" });
+      field.addEventListener("input", () => {
+        const query = field.value.trim().toLowerCase();
+        let shown = 0;
+        for (const section of sections) {
+          let any = 0;
+          for (const row of section.rows) {
+            row.hidden = query ? !row.dataset.find.includes(query) : row.folded;
+            if (!row.hidden) any++;
+          }
+          if (section.more) section.more.hidden = Boolean(query);
+          section.hidden = !any;
+          shown += any;
+        }
+        none.hidden = shown > 0;
+      });
+      field.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") { event.preventDefault(); list.querySelector(".chat-menu-item:not([hidden])")?.click(); }
+      });
+      parts.push(h("label", { class: "chat-menu-search" }, icon(ICONS.search), field));
+    }
+    parts.push(list);
+    const effort = effortChoice();
+    if (effort) parts.push(effortSlider(effort));
+    sheet.replaceChildren(...parts);
+  }
+
+  picker.addEventListener("click", () => showMenu(picker, fillPicker, { above: true, label: "Model" }));
+
   // Model and reasoning choices from the agent, remembered per agent.
-  function renderChoices(options) {
-    const agent = state.agent;
-    // The panel shows model and reasoning; Settings has every option.
-    const shown = options.filter((choice) => !choice.category || ["model", "thought_level"].includes(choice.category));
-    choiceRow.replaceChildren(...shown.map((choice) => {
-      const current = choice.values.find((item) => item.value === choice.value);
-      const button = h("button", { type: "button", class: "chat-choice", "aria-haspopup": "menu", title: choice.name },
-        h("span", { text: current?.name || choice.value || choice.name }), icon(ICONS.chevron, "chat-chevron"));
-      button.addEventListener("click", () => showMenu(button, choice.values.map((item) => ({ ...item, checked: item.value === choice.value })), (item) => {
-        Services.prefs.setStringPref(`${PREF_CHOICE}${agent.id}.${choice.id}`, item.value);
-        state.chat?.choose(choice.id, item.value).catch(showError);
-      }));
-      return button;
-    }));
+  function renderChoices(options, { live = true } = {}) {
+    state.options = options;
+    renderPicker();
+    if (!menu.hidden && menu.anchor === picker && live) {
+      // Keep the open picker in step (a pick changed the harness).
+      const focused = document.activeElement?.closest?.(".chat-effort") ? null : document.activeElement?.textContent;
+      fillPicker(menu);
+      if (focused) [...menu.querySelectorAll(".chat-menu-item")].find((row) => row.textContent === focused)?.focus();
+    }
+    if (!live) return;
     // Apply what you chose last time, once per new session.
+    const agent = state.agent;
     for (const choice of options) {
+      if (state.applied.has(choice.id)) continue;
+      state.applied.add(choice.id);
       const saved = Services.prefs.getStringPref(`${PREF_CHOICE}${agent.id}.${choice.id}`, "");
       if (saved && saved !== choice.value && choice.values.some((item) => item.value === saved)) {
         state.chat?.choose(choice.id, saved).catch(() => {});
@@ -391,13 +729,14 @@
     state.busy = busy;
     panel.classList.toggle("busy", busy);
     sendButton.replaceChildren(icon(busy ? ICONS.stop : ICONS.send));
-    sendButton.title = busy ? "Stop" : "Send (Enter)";
+    sendButton.title = busy ? "Stop (Esc)" : "Send (Enter)";
     sendButton.setAttribute("aria-label", busy ? "Stop" : "Send");
+    fitInput();
   }
 
   async function send() {
     const text = input.value.trim();
-    if (!text || state.busy) return;
+    if (!text || state.busy || dictating()) return;
     const chat = ensureChat();
     const first = !log.querySelector(".chat-user");
     input.value = "";
@@ -427,15 +766,281 @@
     else send();
   });
   input.addEventListener("keydown", (event) => {
+    if (dictating()) return;
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); send(); }
     else if (event.key === "Escape" && state.busy) { event.preventDefault(); state.chat?.cancel(); }
   });
   function fitInput() {
     input.style.height = "auto";
-    input.style.height = `${Math.min(180, input.scrollHeight)}px`;
-    sendButton.disabled = !input.value.trim() && !state.busy;
+    input.style.height = `${Math.min(180, Math.max(24, input.scrollHeight))}px`;
+    island.classList.toggle("tall", input.scrollHeight > 34);
+    sendButton.disabled = (!input.value.trim() && !state.busy) || dictating();
   }
   input.addEventListener("input", fitInput);
+
+  // ----------------------------------------------------------- dictation
+  // The microphone records in this window: getUserMedia, then the raw
+  // samples straight from the audio graph (no lossy codec on the way; a
+  // ScriptProcessorNode, since chrome windows cannot load AudioWorklet
+  // modules); StillChat.sys.mjs sends 16 kHz PCM to T3 Code's own dictation when the
+  // agent is T3 Code, or to GridAPI. While recording, the field shows the
+  // live level as a moving waveform; Esc cancels, the check (or Enter)
+  // stops and puts the words where the cursor was.
+
+  const voice = {
+    phase: "",          // "", "starting", "recording", "transcribing"
+    stream: null,
+    capture: null,
+    chunks: [],
+    context: null,
+    analyser: null,
+    frame: 0,
+    levels: [],
+    started: 0,
+    lastPush: 0,
+    selection: null,
+    token: 0
+  };
+
+  function dictating() {
+    return Boolean(voice.phase);
+  }
+
+  function setVoicePhase(phase) {
+    voice.phase = phase;
+    if (phase) panel.dataset.dictation = phase;
+    else delete panel.dataset.dictation;
+    micButton.setAttribute("aria-pressed", String(phase === "recording"));
+    micButton.title = phase === "recording" ? "Stop and insert (Enter)" : state.dictation?.backend?.id ? `Dictate (${state.dictation.backend.note})` : "Dictate";
+    micButton.setAttribute("aria-label", phase === "recording" ? "Stop and insert" : "Dictate");
+    micButton.disabled = phase === "transcribing" || phase === "starting";
+    waveLabel.textContent = phase === "transcribing" ? "Transcribing" : phase === "recording" ? "Listening" : "";
+    input.readOnly = Boolean(phase);
+    fitInput();
+  }
+
+  function showHint(text, { error = false, ms = 6000 } = {}) {
+    clearTimeout(state.hintTimer);
+    hint.textContent = text;
+    hint.classList.toggle("error", error);
+    hint.classList.add("shown");
+    if (ms) state.hintTimer = setTimeout(() => hint.classList.remove("shown"), ms);
+  }
+
+  // Which backend dictates for the current agent; the mic shows once known.
+  async function refreshDictation() {
+    const agent = state.agent || currentAgent();
+    if (voice.phase) return;
+    const known = state.dictation?.agentId === agent.id ? state.dictation : null;
+    if (known && (!known.backend || Date.now() - known.at < 60 * 1000)) return;
+    const token = ++voice.token;
+    state.dictation = { agentId: agent.id, backend: known?.backend || null, at: Date.now() };
+    if (!known) { micButton.hidden = true; panel.classList.remove("with-mic"); }
+    let backend;
+    try { backend = await lazy.StillChat.dictationFor(agent); } catch (error) { backend = { id: null, reason: error.message }; }
+    if (token !== voice.token) return;
+    state.dictation.backend = backend;
+    state.dictation.at = Date.now();
+    micButton.hidden = !backend.id;
+    micButton.title = backend.id ? `Dictate (${backend.note})` : "";
+    panel.classList.toggle("with-mic", Boolean(backend.id));
+  }
+
+  async function startDictation() {
+    if (voice.phase || !state.dictation?.backend?.id) return;
+    hideMenu();
+    setVoicePhase("starting");
+    voice.selection = { start: input.selectionStart, end: input.selectionEnd };
+    try {
+      voice.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    } catch (error) {
+      setVoicePhase("");
+      showHint(/NotAllowed|Permission/i.test(error?.name || "") ? "Still may not use the microphone. Allow it in the system's privacy settings."
+        : /NotFound/i.test(error?.name || "") ? "No microphone was found." : `The microphone did not start: ${error?.message || error}`, { error: true });
+      return;
+    }
+    if (voice.phase !== "starting") { stopTracks(); return; }
+    voice.chunks = [];
+    voice.levels = [];
+    try {
+      voice.context = new AudioContext();
+      const source = voice.context.createMediaStreamSource(voice.stream);
+      voice.analyser = voice.context.createAnalyser();
+      voice.analyser.fftSize = 1024;
+      source.connect(voice.analyser);
+      voice.capture = voice.context.createScriptProcessor(4096, 1, 1);
+      voice.capture.onaudioprocess = (event) => { if (voice.phase === "recording") voice.chunks.push(event.inputBuffer.getChannelData(0).slice(0)); };
+      // Pulled through a silent gain, so the graph runs without a sound.
+      const mute = voice.context.createGain();
+      mute.gain.value = 0;
+      source.connect(voice.capture).connect(mute).connect(voice.context.destination);
+    } catch (error) {
+      stopTracks();
+      setVoicePhase("");
+      showHint(`The microphone did not start: ${error?.message || error}`, { error: true });
+      return;
+    }
+    if (voice.phase !== "starting") { stopTracks(); return; }
+    voice.started = performance.now();
+    voice.lastPush = 0;
+    setVoicePhase("recording");
+    sizeWave();
+    drawWave();
+    micButton.focus({ preventScroll: true, focusVisible: false });
+  }
+
+  function stopTracks() {
+    if (voice.capture) voice.capture.onaudioprocess = null;
+    voice.capture?.disconnect();
+    voice.capture = null;
+    cancelAnimationFrame(voice.frame);
+    voice.frame = 0;
+    for (const track of voice.stream?.getTracks() || []) track.stop();
+    voice.stream = null;
+    voice.context?.close().catch(() => {});
+    voice.context = null;
+    voice.analyser = null;
+  }
+
+  function cancelDictation() {
+    if (!voice.phase) return;
+    voice.token++;
+    voice.chunks = [];
+    stopTracks();
+    setVoicePhase("");
+  }
+
+  async function finishDictation() {
+    if (voice.phase !== "recording") return;
+    const rate = voice.context.sampleRate;
+    const chunks = voice.chunks;
+    voice.chunks = [];
+    stopTracks();
+    const length = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+    const samples = new Float32Array(length);
+    let at = 0;
+    for (const chunk of chunks) { samples.set(chunk, at); at += chunk.length; }
+    await transcribeAudio(async () => {
+      const audio = new AudioBuffer({ length: Math.max(1, length), numberOfChannels: 1, sampleRate: rate });
+      audio.copyToChannel(samples, 0);
+      return audio;
+    });
+  }
+
+  // A recording file (any format the platform decodes), for checks.
+  function transcribeBlob(blob) {
+    return transcribeAudio(async () => {
+      const context = new AudioContext();
+      try { return await context.decodeAudioData(await blob.arrayBuffer()); } finally { context.close().catch(() => {}); }
+    });
+  }
+
+  // Audio to text in the field, where the cursor was.
+  async function transcribeAudio(getAudio) {
+    const token = ++voice.token;
+    setVoicePhase("transcribing");
+    try {
+      const pcm = await toPcm16(await getAudio());
+      if (pcm.byteLength < 16000 * 2 * 0.3) throw new Error("That was too short to hear anything.");
+      const backend = state.dictation?.backend;
+      const text = await lazy.StillChat.transcribe(backend?.id, pcm);
+      if (token !== voice.token) return "";
+      setVoicePhase("");
+      if (!text) { showHint("Nothing was heard. Try again a little closer to the microphone."); return ""; }
+      insertText(text);
+      return text;
+    } catch (error) {
+      if (token !== voice.token) return "";
+      setVoicePhase("");
+      showHint(error?.message || String(error), { error: true, ms: 9000 });
+      return "";
+    }
+  }
+
+  async function toPcm16(audio) {
+    const offline = new OfflineAudioContext(1, Math.max(1, Math.ceil(audio.duration * 16000)), 16000);
+    const source = offline.createBufferSource();
+    source.buffer = audio;
+    source.connect(offline.destination);
+    source.start();
+    const samples = (await offline.startRendering()).getChannelData(0);
+    const out = new Uint8Array(samples.length * 2);
+    const view = new DataView(out.buffer);
+    for (let i = 0; i < samples.length; i++) {
+      const s = Math.max(-1, Math.min(1, samples[i]));
+      view.setInt16(i * 2, Math.round(s < 0 ? s * 32768 : s * 32767), true);
+    }
+    return out;
+  }
+
+  function insertText(text) {
+    const { start, end } = voice.selection || { start: input.value.length, end: input.value.length };
+    const before = input.value.slice(0, start);
+    const after = input.value.slice(end);
+    const lead = before && !/\s$/.test(before) ? " " : "";
+    const tail = after && !/^\s/.test(after) ? " " : "";
+    input.setRangeText(lead + text + tail, start, end, "end");
+    fitInput();
+    input.focus({ preventScroll: true });
+  }
+
+  function sizeWave() {
+    const box = waveCanvas.getBoundingClientRect();
+    const scale = window.devicePixelRatio || 1;
+    waveCanvas.width = Math.max(1, Math.round(box.width * scale));
+    waveCanvas.height = Math.max(1, Math.round(box.height * scale));
+  }
+
+  // The live level as bars scrolling left, one every 50 ms.
+  function drawWave(now = performance.now()) {
+    if (voice.phase !== "recording" || !voice.analyser) return;
+    const data = new Float32Array(voice.analyser.fftSize);
+    voice.analyser.getFloatTimeDomainData(data);
+    let sum = 0;
+    for (const value of data) sum += value * value;
+    const level = Math.min(1, Math.sqrt(Math.sqrt(sum / data.length)) * 1.9);
+    if (now - voice.lastPush >= 50) {
+      voice.levels.push(level);
+      voice.lastPush = now;
+    } else if (voice.levels.length) {
+      voice.levels[voice.levels.length - 1] = Math.max(voice.levels[voice.levels.length - 1], level);
+    }
+    const seconds = Math.floor((now - voice.started) / 1000);
+    waveTime.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+    const ctx = waveCanvas.getContext("2d");
+    const scale = window.devicePixelRatio || 1;
+    const w = waveCanvas.width;
+    const hgt = waveCanvas.height;
+    const step = 5 * scale;
+    const barW = 2.5 * scale;
+    const count = Math.floor(w / step);
+    if (voice.levels.length > count) voice.levels.splice(0, voice.levels.length - count);
+    ctx.clearRect(0, 0, w, hgt);
+    ctx.fillStyle = getComputedStyle(waveCanvas).color;
+    const levels = voice.levels;
+    for (let i = 0; i < levels.length; i++) {
+      const x = w - (levels.length - i) * step;
+      const barH = Math.max(2 * scale, levels[i] * hgt * 0.92);
+      const y = (hgt - barH) / 2;
+      ctx.beginPath();
+      ctx.roundRect(x, y, barW, barH, barW / 2);
+      ctx.fill();
+    }
+    voice.frame = requestAnimationFrame(drawWave);
+  }
+
+  micButton.addEventListener("click", () => {
+    if (voice.phase === "recording") finishDictation();
+    else startDictation();
+  });
+  recCancel.addEventListener("click", () => { cancelDictation(); input.focus({ preventScroll: true }); });
+  panel.addEventListener("keydown", (event) => {
+    if (!dictating()) return;
+    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); cancelDictation(); input.focus({ preventScroll: true }); }
+    else if (event.key === "Enter" && voice.phase === "recording" && event.target !== recCancel) {
+      event.preventDefault(); event.stopPropagation(); finishDictation();
+    }
+  }, true);
 
   // ------------------------------------------------------------- rendering
 
@@ -443,6 +1048,7 @@
     const agent = currentAgent();
     empty.hidden = Boolean(log.childElementCount);
     empty.replaceChildren(
+      logo(agentLogo(agent), agent.name, "chat-logo chat-empty-logo"),
       h("p", { class: "chat-empty-title", text: `Ask ${agent.name} to do something on the web.` }),
       h("p", { class: "chat-empty-note", text: agent.kind === "t3"
         ? "This chat runs as a T3 Code thread. Replies arrive when each step is done."
@@ -463,20 +1069,26 @@
   }
 
   function appendUser(text, page) {
-    const stick = true;
     log.append(h("div", { class: "chat-user" },
       h("div", { class: "chat-bubble", text }),
       page ? h("div", { class: "chat-user-page", text: page.title }) : null));
-    keepScrolled(stick);
+    keepScrolled(true);
   }
 
+  // While the agent works, one line under the reply says what it does, with
+  // the same light sweeping across it as the agent pill (no dots).
   function beginTurn() {
     const el = h("div", { class: "chat-turn" });
-    const status = h("div", { class: "chat-status" }, h("span", { class: "chat-dots", "aria-hidden": "true" }, h("i"), h("i"), h("i")), h("span", { text: "Working" }));
+    const text = h("span", { class: "chat-status-text", text: state.agent?.kind === "t3" ? "Working in T3 Code" : "Working" });
+    const status = h("div", { class: "chat-status" }, text);
     el.append(status);
     log.append(el);
     keepScrolled(true);
-    return { el, status, tools: new Map(), steps: null, thought: null, frame: 0, dirty: new Set(), lastKind: "", lastText: null };
+    return { el, status, statusText: text, tools: new Map(), steps: null, thought: null, frame: 0, dirty: new Set(), lastKind: "", lastText: null };
+  }
+
+  function setActivity(turn, words) {
+    if (turn.statusText.textContent !== words) turn.statusText.textContent = words;
   }
 
   function finishTurn(reason) {
@@ -493,13 +1105,14 @@
 
   function showError(error) {
     const message = error?.message || String(error);
+    const stick = nearBottom();
     const row = h("div", { class: "chat-error", role: "alert" }, h("p", { text: message }));
-    const retry = h("button", { type: "button", class: "chat-retry", text: "Start again" });
+    const retry = h("button", { type: "button", class: "chat-option", text: "Start again" });
     retry.addEventListener("click", () => { row.remove(); switchAgent(); });
     row.append(retry);
     log.append(row);
     empty.hidden = true;
-    keepScrolled(true);
+    keepScrolled(stick || true);
   }
 
   function onEvent(event) {
@@ -552,6 +1165,7 @@
     turn.lastKind = "text";
     turn.lastText = entry;
     turn.dirty.add(entry);
+    setActivity(turn, "Writing");
     if (!turn.frame) {
       turn.frame = requestAnimationFrame(() => {
         turn.frame = 0;
@@ -573,6 +1187,7 @@
     turn.thought.raw += text;
     turn.thought.body.textContent = turn.thought.raw;
     turn.lastKind = "thought";
+    setActivity(turn, "Thinking");
   }
 
   // Still's own tools get plain names; anything else keeps the agent's title.
@@ -585,6 +1200,13 @@
     downloads: "Checked downloads", signed_in_sites: "Checked sign-ins", cookies: "Checked cookies"
   };
 
+  // The same while it happens, for the status line.
+  const TOOL_DOING = {
+    tabs: "Looking at the tabs", open_tab: "Opening a tab", navigate: "Opening a page", snapshot: "Reading the page", read_page: "Reading the page",
+    screenshot: "Looking at the page", click: "Clicking", type: "Typing", fill_form: "Filling in a form", press_keys: "Pressing keys",
+    select_option: "Choosing an option", scroll: "Scrolling", wait_for: "Waiting for the page", log_in: "Signing in", evaluate: "Running a script"
+  };
+
   // The same tools as a request, for permission questions.
   const TOOL_ASKS = {
     open_tab: "open a tab", navigate: "open a page", close_tab: "close a tab", click: "click on the page", type: "type on the page",
@@ -593,16 +1215,20 @@
     handle_dialog: "answer a dialog", cookies: "read cookies", show_tab: "show you a tab"
   };
 
-  function toolAsk(call) {
+  function toolId(call) {
     const raw = call.rawInput || {};
-    const tool = raw.tool || ((call.title || "").match(/(?:mcp[._]+still[._]+|still[:._]\s*)(\w+)/) || [])[1];
+    return raw.tool || ((call.title || "").match(/(?:mcp[._]+still[._]+|still[:._]\s*)(\w+)/) || [])[1];
+  }
+
+  function toolAsk(call) {
+    const tool = toolId(call);
     return tool && TOOL_ASKS[tool] ? `wants to ${TOOL_ASKS[tool]}` : call.title ? `wants to run: ${call.title}` : "asks to continue";
   }
 
   function toolName(call) {
     const raw = call.rawInput || {};
     const title = call.title || "";
-    const tool = raw.tool || (title.match(/(?:mcp[._]+still[._]+|still[:._]\s*)(\w+)/) || [])[1];
+    const tool = toolId(call);
     if (tool && TOOL_NAMES[tool]) {
       const args = raw.arguments || {};
       const detail = args.url ? ` · ${String(args.url).replace(/^https?:\/\/(www\.)?/, "").slice(0, 40)}`
@@ -627,18 +1253,21 @@
     if (!tool) {
       const name = toolName(call);
       if (name === null) return;
+      const stick = nearBottom();
       const glyph = h("span", { class: "chat-step-glyph", "aria-hidden": "true" });
       const label = h("span", { class: "chat-step-name", text: name });
-      tool = { el: h("li", { class: "chat-step" }, glyph, label), glyph, label, status: "" };
+      tool = { el: h("li", { class: "chat-step" }, glyph, label), glyph, label, status: "", id: toolId(call) };
       turn.tools.set(call.toolCallId, tool);
       stepsBlock(turn).append(tool.el);
       turn.lastKind = "tool";
-      keepScrolled(nearBottom() || true);
+      keepScrolled(stick);
     } else if (call.title) {
       const name = toolName(call);
       if (name) tool.label.textContent = name;
     }
     if (call.status) setToolStatus(tool, call.status);
+    if (call.status === "in_progress" || call.status === "pending") setActivity(turn, TOOL_DOING[tool.id] || "Working");
+    else if (call.status) setActivity(turn, "Working");
   }
 
   function setToolStatus(tool, status) {
@@ -667,18 +1296,19 @@
       h("p", { class: "chat-permission-title", text: `${state.agent?.name || "The agent"} ${toolAsk(call)}` }));
     const row = h("div", { class: "chat-permission-options" });
     const options = request.options || [];
+    const answer = (optionId, name) => {
+      respond(optionId);
+      card.classList.add("answered");
+      row.replaceChildren(h("span", { class: "chat-note", text: name }));
+    };
     options.forEach((option, index) => {
       const button = h("button", { type: "button", class: `chat-option ${/reject/.test(option.kind) ? "reject" : index === 0 ? "primary" : ""}`, text: option.name });
-      button.addEventListener("click", () => {
-        respond(option.optionId);
-        card.classList.add("answered");
-        row.replaceChildren(h("span", { class: "chat-note", text: option.name }));
-      });
+      button.addEventListener("click", () => answer(option.optionId, option.name));
       row.append(button);
     });
     if (!options.length) {
       const deny = h("button", { type: "button", class: "chat-option reject", text: "Stop" });
-      deny.addEventListener("click", () => { respond(null); card.classList.add("answered"); });
+      deny.addEventListener("click", () => answer(null, "Stopped"));
       row.append(deny);
     }
     card.append(row);
@@ -759,10 +1389,11 @@
 
   setBusy(false);
   fitInput();
-  agentLabel.textContent = currentAgent().name;
+  agentLabel.textContent = currentAgent()?.name || "";
+  agentLogoBox.replaceChildren(logo(agentLogo(currentAgent()), currentAgent()?.name));
+
   // What each agent offers (models, reasoning effort), kept so Settings can
   // show them without starting the agent.
-  const PREF_OPTIONS = "still.chat.options.";
   function rememberChoices(agent, options) {
     if (!agent || !options.length) return;
     try { Services.prefs.setStringPref(`${PREF_OPTIONS}${agent.id}`, JSON.stringify({ at: Date.now(), options })); } catch {}
@@ -812,5 +1443,9 @@
   }
 
   window.StillChat = { onCursor: edgeCheck, open, close, toggle, isOpen: () => state.open, agents: () => agents(), knownChoices, choicesAge, loadChoices, applyChoice, selectAgent,
-    savedChoice: (agentId, id) => Services.prefs.getStringPref(`${PREF_CHOICE}${agentId}.${id}`, "") };
+    savedChoice: (agentId, id) => Services.prefs.getStringPref(`${PREF_CHOICE}${agentId}.${id}`, ""),
+    // For checks: dictation from a recording instead of the microphone, and
+    // which backend the microphone uses.
+    dictateRecording: (blob) => { voice.selection = { start: input.selectionStart, end: input.selectionEnd }; return transcribeBlob(blob); },
+    dictation: () => ({ phase: voice.phase, backend: state.dictation?.backend || null }) };
 })();

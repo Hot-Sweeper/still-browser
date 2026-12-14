@@ -17,6 +17,7 @@ import { setTimeout } from "resource://gre/modules/Timer.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
+  StillShared: "resource://still/StillShared.sys.mjs",
   Subprocess: "resource://gre/modules/Subprocess.sys.mjs"
 });
 
@@ -90,6 +91,13 @@ async function chatDir() {
 function agentDirEnv() {
   const dir = Services.prefs.getStringPref("still.agent.dir", "");
   return dir ? { STILL_AGENT_DIR: dir } : {};
+}
+
+// AbortSignal.timeout needs a window; modules have none.
+function timeoutSignal(ms) {
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(new Error("Timed out")), ms);
+  return controller.signal;
 }
 
 function textOf(error) {
@@ -374,6 +382,15 @@ export class AcpChat {
 
 // ------------------------------------------------------------------- T3
 
+// Logos by harness (T3 provider instances like "codex_2" share their
+// driver's). Files that are missing fall back to a letter in the window.
+const LOGOS = { codex: "openai.svg", openai: "openai.svg", claude: "claude.svg", claudeAgent: "claude.svg", t3: "t3.png", gemini: "gemini.svg",
+  antigravity: "gemini.svg", opencode: "opencode.svg", cursor: "cursor.svg", qwen: "qwen.svg", grok: "grok.svg", kiro: "kiro.svg", pi: "pi.svg" };
+export function harnessLogo(id) {
+  const file = LOGOS[String(id || "").replace(/_\d+$/, "")];
+  return file ? `resource://still/logos/${file}` : "";
+}
+
 const PROVIDER_NAMES = { codex: "Codex", claudeAgent: "Claude", cursor: "Cursor", grok: "Grok", opencode: "OpenCode", antigravity: "Antigravity", gemini: "Gemini" };
 
 // A conversation as a T3 Code thread, through T3's command line. T3 runs the
@@ -481,7 +498,7 @@ export class T3Chat {
       const values = boolean ? [{ value: "false", name: "Off" }, { value: "true", name: "On" }]
         : (descriptor.options || []).map((option) => ({ value: option.id, name: option.label || option.id, description: option.description || "", isDefault: Boolean(option.isDefault) }));
       const fallback = boolean ? "false" : ((descriptor.options || []).find((option) => option.isDefault)?.id || descriptor.currentValue || values[0]?.value);
-      return { id: `option:${descriptor.id}`, name: descriptor.label || descriptor.id, category: /effort|reason/i.test(descriptor.id) ? "thought_level" : "model_config",
+      return { id: `option:${descriptor.id}`, name: descriptor.label || descriptor.id, category: /effort|reason|thought/i.test(descriptor.id) ? "thought_level" : "model_config",
         value: this.optionValues[descriptor.id] ?? fallback, defaultValue: fallback, values };
     }).filter((option) => option.values.length > 1);
   }
@@ -489,9 +506,13 @@ export class T3Chat {
   emitOptions() {
     const harnesses = [...this.providers].map(([value, provider]) => ({ value, name: provider.name, description: provider.detail || "" }));
     const models = (this.providers.get(this.harness)?.models || []).map((model) => ({ value: model.slug, name: model.name || model.slug }));
+    // Every harness with its models, so the side chat's picker can show
+    // them grouped and switch harness and model in one pick.
+    const groups = [...this.providers].map(([id, provider]) => ({ id, name: provider.name, logo: harnessLogo(id),
+      models: provider.models.map((model) => ({ value: model.slug, name: model.name || model.slug })) }));
     this.emit({ type: "options", options: [
       { id: "harness", name: "Harness", category: "harness", value: this.harness, values: harnesses },
-      { id: "model", name: "Model", category: "model", value: this.model, values: models },
+      { id: "model", name: "Model", category: "model", value: this.model, values: models, group: this.harness, groups },
       ...this.modelOptions()
     ] });
   }
@@ -612,7 +633,7 @@ export class OpenAIChat {
     if (this.started) return;
     this.started = true;
     try {
-      const response = await fetch(this.url("models"), { headers: this.headers(), signal: AbortSignal.timeout(8000) });
+      const response = await fetch(this.url("models"), { headers: this.headers(), signal: timeoutSignal(8000) });
       const data = response.ok ? await response.json() : null;
       this.models = (data?.data || []).map((model) => model.id).filter(Boolean).slice(0, 60);
     } catch {}
@@ -691,9 +712,212 @@ export class OpenAIChat {
   }
 }
 
+// ------------------------------------------------------------- dictation
+//
+// Speech to text for the side chat's microphone. The window records and
+// hands over 16 kHz mono 16-bit PCM; a backend turns it into text.
+//
+// - T3 Code: T3's own dictation, the same request its composer makes
+//   (POST /api/voice/transcribe on the local T3 server: a little-endian
+//   uint32 with the options' length, its high bit set for 16-bit PCM, the
+//   options as JSON, then the samples). T3 transcribes with the speech
+//   model chosen in its Settings → Voice and applies your custom words and
+//   filler removal from there. Still signs in with a bearer token it asks
+//   the t3 command for (`t3 auth session issue`, scope orchestration:operate,
+//   a week long), kept in the profile.
+// - GridAPI: speech/transcribe on your GridAPI server (the one GridUI
+//   Desktop uses), sent as a WAV data URI.
+//
+// The T3 Code agent uses T3's dictation when T3 has a speech model ready;
+// otherwise, and for every other agent, GridAPI. Without either there is no
+// microphone. The pref still.chat.dictation ("off") turns it off;
+// still.chat.dictation.endpoint points GridAPI elsewhere (tests).
+
+const T3_TOKEN_TTL = "7d";
+
+function t3Base() {
+  return Services.env.get("T3CODE_HOME") || PathUtils.join(home(), ".t3");
+}
+
+// Runs the t3 command and returns its standard output alone.
+async function runT3(args) {
+  const command = await findCommand("t3");
+  const proc = await lazy.Subprocess.call({ command, arguments: args, workdir: home(), environmentAppend: true, environment: {}, stderr: "pipe" });
+  let out = "";
+  const drain = (async () => { try { for (;;) { const chunk = await proc.stderr.readString(); if (!chunk) break; } } catch {} })();
+  for (;;) { const chunk = await proc.stdout.readString(); if (!chunk) break; out += chunk; }
+  await drain;
+  const { exitCode } = await proc.wait();
+  return { out, exitCode };
+}
+
+const t3Voice = {
+  token: null,       // { token, expiresAt }
+  issuing: null,
+  status: null,      // { at, value }
+
+  file() {
+    return PathUtils.join(PathUtils.profileDir, "still-t3-dictation.json");
+  },
+
+  async origin() {
+    const runtime = await IOUtils.readJSON(PathUtils.join(t3Base(), "userdata", "server-runtime.json"));
+    if (!runtime?.port) throw new Error("T3 Code is not running");
+    return `http://127.0.0.1:${runtime.port}`;
+  },
+
+  async bearer(fresh = false) {
+    const valid = (entry) => entry?.token && Date.parse(entry.expiresAt) - Date.now() > 60 * 60 * 1000;
+    if (!fresh && valid(this.token)) return this.token.token;
+    if (!fresh && !this.token) {
+      try { const saved = await IOUtils.readJSON(this.file()); if (valid(saved)) { this.token = saved; return saved.token; } } catch {}
+    }
+    this.issuing ||= (async () => {
+      const { out, exitCode } = await runT3(["auth", "session", "issue", "--scope", "orchestration:operate", "--ttl", T3_TOKEN_TTL,
+        "--label", "Still side chat dictation", "--json"]);
+      const start = out.indexOf("{");
+      let data = null;
+      try { data = start >= 0 ? JSON.parse(out.slice(start, out.lastIndexOf("}") + 1)) : null; } catch {}
+      if (exitCode !== 0 || !data?.token) throw new Error("T3 Code did not give Still a sign-in for dictation");
+      this.token = { token: data.token, expiresAt: data.expiresAt || new Date(Date.now() + 6 * 864e5).toISOString() };
+      await IOUtils.writeJSON(this.file(), this.token, { tmpPath: `${this.file()}.tmp` }).catch(() => {});
+      try { await IOUtils.setPermissions(this.file(), 0o600); } catch {}
+      return this.token.token;
+    })().finally(() => { this.issuing = null; });
+    return this.issuing;
+  },
+
+  async request(path, init = {}) {
+    const origin = await this.origin();
+    for (let attempt = 0; ; attempt++) {
+      const token = await this.bearer(attempt > 0);
+      const response = await fetch(`${origin}${path}`, { ...init, headers: { ...(init.headers || {}), Authorization: `Bearer ${token}` } });
+      if (response.status === 401 && attempt === 0) continue;
+      return response;
+    }
+  },
+
+  // { ready, reason }: ready when T3 has a speech model it can use.
+  async check() {
+    if (this.status && Date.now() - this.status.at < 60 * 1000) return this.status.value;
+    let value;
+    try {
+      const response = await this.request("/api/voice/status", { signal: timeoutSignal(8000) });
+      const data = response.ok ? await response.json() : null;
+      value = !data ? { ready: false, reason: `T3 Code answered ${response.status}` }
+        : !data.supported ? { ready: false, reason: "T3 Code cannot transcribe on this computer" }
+        : data.state === "missing-model" ? { ready: false, reason: "T3 Code has no speech model yet. Add one under Voice in T3's Settings." }
+        : { ready: true, model: data.model || "" };
+    } catch (error) {
+      value = { ready: false, reason: /^T3 Code/.test(textOf(error)) ? textOf(error) : "T3 Code is not answering" };
+    }
+    this.status = { at: Date.now(), value };
+    return value;
+  },
+
+  async options() {
+    let settings = {};
+    try { settings = await IOUtils.readJSON(PathUtils.join(t3Base(), "userdata", "client-settings.json")); } catch {}
+    const options = {
+      speechLanguage: typeof settings.speechLanguage === "string" ? settings.speechLanguage : "auto",
+      speechTranslateToEnglish: settings.speechTranslateToEnglish === true,
+      speechCustomWords: Array.isArray(settings.speechCustomWords) ? settings.speechCustomWords : [],
+      speechRemoveFillerWords: settings.speechRemoveFillerWords !== false,
+      speechSilenceFiltering: settings.speechSilenceFiltering !== false
+    };
+    if (settings.speechCorrectionWord) options.speechCorrectionWord = settings.speechCorrectionWord;
+    return options;
+  },
+
+  async transcribe(pcm16) {
+    const options = new TextEncoder().encode(JSON.stringify(await this.options()));
+    const body = new Uint8Array(4 + options.byteLength + pcm16.byteLength);
+    new DataView(body.buffer).setUint32(0, options.byteLength + 0x80000000, true);
+    body.set(options, 4);
+    body.set(pcm16, 4 + options.byteLength);
+    const response = await this.request("/api/voice/transcribe", { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body,
+      signal: timeoutSignal(120000) });
+    const data = await response.json().catch(() => null);
+    if (response.ok && typeof data?.text === "string") return data.text.trim();
+    const reason = data?.reason || data?.code || "";
+    if (reason === "invalid_command") { this.status = null; throw new Error("T3 Code has no speech model ready. Add one under Voice in T3's Settings."); }
+    if (reason === "speech_busy") throw new Error("T3 Code is busy with another recording. Try again in a moment.");
+    if (reason === "invalid_audio") throw new Error("T3 Code could not read the recording.");
+    throw new Error(`T3 Code could not transcribe (${reason || response.status})`);
+  }
+};
+
+const gridVoice = {
+  async endpoint() {
+    const custom = Services.prefs.getStringPref("still.chat.dictation.endpoint", "");
+    if (/^https?:\/\//.test(custom)) return custom;
+    try { return await lazy.StillShared.gridApiServer(); } catch { return ""; }
+  },
+
+  wav(pcm16) {
+    const buffer = new ArrayBuffer(44 + pcm16.byteLength);
+    const view = new DataView(buffer);
+    const tag = (at, text) => { for (let i = 0; i < 4; i++) view.setUint8(at + i, text.charCodeAt(i)); };
+    tag(0, "RIFF"); view.setUint32(4, buffer.byteLength - 8, true); tag(8, "WAVE");
+    tag(12, "fmt "); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+    view.setUint32(24, 16000, true); view.setUint32(28, 32000, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+    tag(36, "data"); view.setUint32(40, pcm16.byteLength, true);
+    new Uint8Array(buffer, 44).set(pcm16);
+    return new Uint8Array(buffer);
+  },
+
+  base64(bytes) {
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(binary);
+  },
+
+  async transcribe(pcm16) {
+    const base = (await this.endpoint()).replace(/\/*$/, "/");
+    if (!/^https?:\/\//.test(base)) throw new Error("No GridAPI server is set up");
+    const headers = { "Content-Type": "application/json", "X-GridAPI-Project": "Still", "X-GridAPI-Title": "Side chat dictation" };
+    const response = await fetch(new URL("v1/speech/transcribe", base), {
+      method: "POST", headers, signal: timeoutSignal(120000),
+      body: JSON.stringify({ audio: `data:audio/wav;base64,${this.base64(this.wav(pcm16))}`, language: "auto", project: "Still", title: "Side chat dictation" })
+    });
+    let data = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(`GridAPI could not transcribe (${data?.error?.message || data?.error || response.status})`);
+    // A queued job answers with a poll address; it waits up to a minute.
+    for (let i = 0; data && !data.done && data.poll && i < 3; i++) {
+      const next = await fetch(new URL(data.poll, base), { headers, signal: timeoutSignal(70000) });
+      data = await next.json().catch(() => null);
+    }
+    if (data?.status === "failed" || data?.error) throw new Error(`GridAPI could not transcribe (${data.error?.message || data.error || "failed"})`);
+    if (typeof data?.text !== "string") throw new Error("GridAPI did not finish the transcription in time");
+    return data.text.trim();
+  }
+};
+
+// Which backend dictates for this agent: { id, name, note } or { id: null, reason }.
+export async function dictationFor(agent) {
+  if (Services.prefs.getStringPref("still.chat.dictation", "auto") === "off") return { id: null, reason: "Dictation is turned off (still.chat.dictation)" };
+  let t3Reason = "";
+  if (agent?.kind === "t3") {
+    const status = await t3Voice.check();
+    if (status.ready) return { id: "t3", name: "T3 Code", note: status.model ? `T3 Code, ${status.model}` : "T3 Code" };
+    t3Reason = status.reason;
+  }
+  if (await gridVoice.endpoint()) {
+    return { id: "gridapi", name: "GridAPI", note: t3Reason ? `GridAPI, since ${t3Reason.split(".")[0]}` : "GridAPI" };
+  }
+  return { id: null, reason: t3Reason || "No speech-to-text service is set up: neither T3 Code dictation nor a GridAPI server" };
+}
+
+// 16 kHz mono 16-bit little-endian PCM in, text out.
+export async function transcribe(backendId, pcm16) {
+  if (backendId === "t3") return t3Voice.transcribe(pcm16);
+  if (backendId === "gridapi") return gridVoice.transcribe(pcm16);
+  throw new Error("No dictation backend");
+}
+
 export function createChat(agent, listener) {
   if (agent.kind === "openai") return new OpenAIChat(agent, listener);
   return agent.kind === "t3" ? new T3Chat(agent, listener) : new AcpChat(agent, listener);
 }
 
-export const StillChat = { chatAgents, createChat };
+export const StillChat = { chatAgents, createChat, harnessLogo, dictationFor, transcribe };

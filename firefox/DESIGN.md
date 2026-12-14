@@ -210,49 +210,63 @@ Community, playlists, podcasts and channel search results also stay native.
 ## Side chat
 - A panel on the right of the page (`#still-chat`, last in Firefox's
   `#browser` row), default 400 px, 320 px to 60% of the window, resized from
-  its left edge (an agent-green line shows on hover). It slides in over the
-  page (300 ms, drawer curve) and then takes its place beside it, so the page
-  reflows once; it leaves on a 220 ms ease-in. Reduced motion skips the slide.
-- Surface `--still-pill-strong` with one hairline on its left (11% text
-  colour). Header: agent name (semibold) with a menu, the agent's model and
-  reasoning choices as quiet menus, then new chat and close.
-- Your messages are bubbles on the right (10% text colour, 14/14/5/14 px
+  its left edge (an agent-green line shows on hover).
+- Entrance: the panel arrives over the page from beyond the right edge
+  (380 ms, drawer curve `cubic-bezier(.32, .72, 0, 1)`); its header,
+  conversation and composer follow 30 px behind it, fading in (360 ms,
+  `--still-ease-out-strong`, 80/125/170 ms delays). Once it lands it takes
+  its place beside the page, so the page reflows once and no empty strip
+  ever shows. Exit: the page takes its full width back at once and the
+  panel leaves over it on ease-in (210 ms). Reopening mid-exit turns the
+  panel around from where it is. Reduced motion: a 150 ms fade in, 120 ms
+  out. Web Animations, so the motion is interruptible.
+- Surface `--still-pill-strong` (OLED: pure black) with one hairline on
+  its left (11% text colour). Header: the agent's logo and name in a pill
+  with its menu (direct, T3 Code, plain chat), then new chat and close as
+  32 px circles (close turns 90 degrees on hover).
+- Your messages are bubbles on the right (10% text colour, 18/18/6/18 px
   corners) with the page they were about under them. Replies are plain text
   with light Markdown. Tool steps are one muted line each with a spinner,
-  an agent-green check or a red cross. Permission questions are a card with
-  an agent-green outline; the first choice is filled agent green.
-- While the agent works, three agent-green dots rise in turn under the reply
-  ("Working"), and the send button turns into a green stop button.
-- The page chip above the field shows the page the agent is told about;
-  struck through when left out.
-
-## Settings
-- A page under the bar with grouped rows. Its close button (and the agent
-  tabs page's) is round like the window controls: 34 px, 6% text colour at
-  rest (on OLED a black circle with one `--still-line` hairline, never a
-  grey disc), lifting toward the text colour on hover (13% light, 9% dark
-  and OLED) with a 14% rim, pressing to 0.93, and its cross (the window
-  close control's) turns 90° on hover. It shares one centre line with the
-  heading. Reduced motion drops the press and the turn.
-- Reasoning: rising bars in the text colour only. Filled bars are
-  `--still-text`, empty ones 16% of it (22% while hovered). Choosing a
-  level fills or empties each bar from its foot over 180 ms on
-  `--still-ease-out-strong`; no glow, no heat colours. Reduced motion
-  fades instead. A slider for keys (arrows, Home, End) and screen readers.
-- Harness and agent logos come from `logos/` (Simple Icons, CC0). T3 Code
-  numbers extra instances of a provider (`codex_2`, `claudeAgent_2`); they
-  take the provider's logo. Providers without a free mark (Grok, Kiro, Pi)
-  show their initial.
-- Import from browser: one row in More. It opens a picker inside its row
-  group listing only the browsers whose profile on this computer holds
-  something to bring over, the one used last first, as bare logos like the
-  other pickers. Choosing one shows what it offers as round checkable pills
-  (all on, a check pops in on the overshoot curve) with a round Import
-  button beside them. The button says "Importing…" and ignores presses
-  until done; then one sentence says what came over ("Brought over 3
-  bookmarks and 120 pages of history from Firefox.") with Reload pages
-  when sign-ins arrived. "Another browser or a file…" opens Firefox's own
-  import window.
+  an agent-green check or a red cross.
+- Working: one line under the reply says what the agent does ("Working",
+  "Reading the page", "Thinking", "Writing", "Working in T3 Code") with the
+  agent pill's text shimmer. No dots. The send button turns into an
+  agent-green stop button.
+- Permission questions are a card with an agent-green outline, 30 px pill
+  buttons 10 px from its edge and a 25 px corner; the first choice is
+  filled agent green. Errors use the same card with a red outline and
+  "Start again".
+- Composer: above the island, the model picker (left) and the page chip
+  (right, struck through when left out), both 30 px pills. The island is
+  a 46 px pill (23 px radius, 1 px hairline, 5% text fill; OLED black) whose
+  32 px round buttons sit 7 px inside, concentric with its ends: mic, then
+  send. Taller text keeps the radius, so the buttons stay concentric with
+  the bottom corners.
+- Model picker: the harness logo, the model name and the reasoning level
+  as small rising bars. It opens upward into one sheet (19 px corner, 12 px
+  pill rows inset 6 px) grouped by harness with logos (T3 Code: one group
+  per T3 harness; a direct agent: one group). Five models per group, then
+  "N more"; a "Find a model" field when there are more than ten, and typing
+  anywhere in the sheet goes there. Reasoning sits at the bottom of the
+  sheet as rising bars (click, drag or arrow keys; the sheet stays open).
+  Reasoning palette, shared with Settings: monochrome, filled bars in
+  `--still-text` (growing from the bottom, 180 ms), empty ones at 16% text
+  (22% on hover), no glow, no warm colours. Logos
+  come from `resource://still/logos/`; a missing one becomes its letter.
+- Dictation: the mic records in the window (getUserMedia, raw samples from
+  the audio graph, resampled to 16 kHz mono). With the T3 Code agent it
+  uses T3 Code's own dictation (`/api/voice/transcribe` on the local T3
+  server, T3's speech model and custom words, a bearer token from
+  `t3 auth session issue`) when T3 has a speech model; otherwise, and for
+  every other agent, GridAPI's speech/transcribe. Without either the mic is
+  hidden. Recording: the field shows the live level as bars scrolling left
+  and the time; the mic becomes a filled check (stop and insert, also
+  Enter), a round cancel appears on the left (also Esc). "Transcribing"
+  shimmers until the words land where the cursor was. Problems show as one
+  line above the island.
+- Menus grow from their button (190 ms, `--still-ease-out-strong`, from
+  97% and 6 px), keep inside the panel, close on Escape (focus returns to
+  the button), Tab or a click outside.
 
 ## Peek
 - Shift+click a link opens it in a card over the current slot; it takes
