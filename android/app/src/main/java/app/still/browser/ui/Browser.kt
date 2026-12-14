@@ -41,6 +41,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -354,6 +361,30 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         // The sheet.
         val open = sheet
         var sheetPx by remember { mutableIntStateOf(1) }
+        fun moveSheet(dy: Float) { scope.launch { rise.snapTo((rise.value + dy / sheetPx).coerceIn(0f, 1f)) } }
+        fun settleSheet(velocity: Float) {
+            if (rise.value > 0.22f || velocity > 1100f) closeSheet()
+            else scope.launch { rise.animateTo(0f, StillTokens.dropSpring.spec()) }
+        }
+        val sheetDrag = rememberDraggableState { dy -> moveSheet(dy) }
+        val sheetScroll = remember {
+            object : NestedScrollConnection {
+                override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                    // Pulled down a little and now pushing up: the sheet goes back first.
+                    if (available.y < 0f && rise.value > 0f) { moveSheet(available.y); return Offset(0f, available.y) }
+                    return Offset.Zero
+                }
+                override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                    // The list is at its top and the finger keeps pulling down.
+                    if (available.y > 0f && source == NestedScrollSource.UserInput) { moveSheet(available.y); return Offset(0f, available.y) }
+                    return Offset.Zero
+                }
+                override suspend fun onPreFling(available: Velocity): Velocity {
+                    if (rise.value > 0f) { settleSheet(available.y); return available }
+                    return Velocity.Zero
+                }
+            }
+        }
         LaunchedEffect(open) { if (open != null) { rise.snapTo(1f); rise.animateTo(0f, tween(StillTokens.sheetEnterMs, easing = StillTokens.easeDrawer)) } }
         if (open != null) {
             Box(
@@ -367,6 +398,10 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                     .fillMaxHeight(0.9f)
                     .onSizeChanged { sheetPx = it.height.coerceAtLeast(1) }
                     .graphicsLayer { translationY = rise.value * size.height }
+                    // Drag it down from anywhere to put it away; a list scrolls
+                    // back to its top first, then the sheet follows the finger.
+                    .nestedScroll(sheetScroll)
+                    .draggable(sheetDrag, Orientation.Vertical, onDragStopped = { v -> settleSheet(v) })
                     .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                     .background(t.c.pillStrong)
                     .border(1.dp, t.c.line, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
@@ -382,33 +417,6 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                     onOpen = { url -> slots.open(if (slot.empty) open.slot else slots.current, url); sheet = null },
                     onClose = { sheet = null },
                     onPair = { sheet = null; onPairOpen(true) },
-                )
-                // Pull the sheet down by its top edge to put it away.
-                Box(
-                    Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .height(26.dp)
-                        .pointerInput(Unit) {
-                            val tracker = VelocityTracker()
-                            awaitEachGesture {
-                                val down = awaitFirstDown()
-                                tracker.resetTracking()
-                                var dragged = 0f
-                                while (true) {
-                                    val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!change.pressed) break
-                                    val dy = change.positionChange().y
-                                    dragged += dy
-                                    tracker.addPosition(change.uptimeMillis, change.position)
-                                    change.consume()
-                                    scope.launch { rise.snapTo((rise.value + dy / sheetPx).coerceIn(0f, 1f)) }
-                                }
-                                val v = tracker.calculateVelocity().y
-                                if (rise.value > 0.22f || v > 1100f) closeSheet()
-                                else scope.launch { rise.animateTo(0f, StillTokens.dropSpring.spec()) }
-                            }
-                        }
                 )
             }
         }

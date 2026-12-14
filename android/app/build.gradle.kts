@@ -17,7 +17,8 @@ android {
         versionName = "0.2.1"
         // The computer this phone usually pairs with; the code screen fills it in.
         buildConfigField("String", "DEFAULT_HOST", "\"${project.findProperty("still.defaultHost") ?: ""}\"")
-        ndk { abiFilters += listOf("arm64-v8a") }
+        // Phones are arm64; `-Pstill.abis=x86_64` builds one for the emulator.
+        ndk { abiFilters += ((project.findProperty("still.abis") as String?) ?: "arm64-v8a").split(",") }
     }
 
     buildFeatures {
