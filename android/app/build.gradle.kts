@@ -13,8 +13,8 @@ android {
         applicationId = "app.still.browser"
         minSdk = 31
         targetSdk = 35 // what Firefox for Android targets; GeckoView is tested against it
-        versionCode = 14
-        versionName = "0.3.0"
+        versionCode = 15
+        versionName = "0.4.0"
         // The computer this phone usually pairs with; the code screen fills it in.
         buildConfigField("String", "DEFAULT_HOST", "\"${project.findProperty("still.defaultHost") ?: ""}\"")
         // Phones are arm64; `-Pstill.abis=x86_64` builds one for the emulator.
@@ -67,6 +67,8 @@ dependencies {
     implementation("androidx.compose.animation:animation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.13.0")
+    // Something below brings Fragment 1.1, which breaks the permission and picker launchers.
+    implementation("androidx.fragment:fragment:1.8.6")
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("androidx.work:work-runtime-ktx:2.12.0")
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")

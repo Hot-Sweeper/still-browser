@@ -14,6 +14,17 @@ import org.mozilla.geckoview.WebExtension
  */
 class CookieBridge(runtime: GeckoRuntime) {
     private var port: WebExtension.Port? = null
+
+    /** Still's built-in extension, once loaded; pages talk to it too (reading progress). */
+    var extension: WebExtension? = null
+        private set
+    private val whenLoaded = ArrayList<(WebExtension) -> Unit>()
+
+    /** Runs [block] with the extension now if it is loaded, else as soon as it is. */
+    fun withExtension(block: (WebExtension) -> Unit) {
+        extension?.let { return block(it) }
+        whenLoaded += block
+    }
     private val ready = CompletableDeferred<Unit>()
     private val waiting = HashMap<Int, CompletableDeferred<JSONObject>>()
     private var nextId = 1
@@ -22,6 +33,11 @@ class CookieBridge(runtime: GeckoRuntime) {
         runtime.webExtensionController
             .ensureBuiltIn("resource://android/assets/still-ext/", "cookies@still.app")
             .accept({ extension ->
+                if (extension != null) {
+                    this.extension = extension
+                    whenLoaded.toList().forEach { runCatching { it(extension) } }
+                    whenLoaded.clear()
+                }
                 extension?.setMessageDelegate(object : WebExtension.MessageDelegate {
                     override fun onConnect(port: WebExtension.Port) {
                         this@CookieBridge.port = port

@@ -483,3 +483,13 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
 - Sync itself (`StillSync.sys.mjs`): reachable only through `tailscale
   serve` from the owner's tailnet login, a secret per device, logins and
   cookies sealed end to end, tabs never. Checked by `tools/check-sync.js`.
+- The phone keeps desktop's extras in a thumb-sized form. A site asking
+  for the camera, microphone, location or notifications gets the same one
+  line at the top. Allow is remembered, and Not now counts once. Android's
+  own permission is asked only after Allow. A long press on a link offers
+  Peek, a new slot, copy and share. Images can be saved. Peek is the same
+  card with the same entrance, and dragging its bar down puts it away. The
+  slot chooser, reading progress and error pages match desktop. Find on
+  the page is the first suggestion while you type. Downloads show one line
+  with a ring of progress, then Open. A video filling the screen hides the
+  bar and the system bars and turns the phone sideways when the video is wide.

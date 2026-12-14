@@ -42,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -142,6 +143,15 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     var picture by remember { mutableStateOf<Picture?>(null) }
     var geckoView by remember { mutableStateOf<GeckoView?>(null) }
     var scrollTick by remember { mutableIntStateOf(0) }
+    // Desktop's extras: a video filling the screen, the long-press menu,
+    // Peek, the slot chooser, find on the page and short notices.
+    var fullScreen by remember { mutableStateOf(false) }
+    var fullWide by remember { mutableStateOf(false) }
+    var pressed by remember { mutableStateOf<GeckoSession.ContentDelegate.ContextElement?>(null) }
+    var peek by remember { mutableStateOf<String?>(null) }
+    var noRoom by remember { mutableStateOf<String?>(null) }
+    var finding by remember { mutableStateOf<String?>(null) }
+    var notice by remember { mutableStateOf<Notice?>(null) }
 
     fun pictureOf(index: Int): ImageBitmap? = picture?.takeIf { it.slot == index }?.image ?: slots.all[index].shot
 
@@ -246,10 +256,22 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
             }
             override fun onNewSlot(index: Int) { showBar(true) }
             override fun onPairLink(uri: String) { parsePairLink(uri)?.let { onPairOpen(true) } }
+            override fun onFullScreen(full: Boolean, wide: Boolean) { fullScreen = full; fullWide = wide }
+            override fun onContextMenu(slot: Slot, element: GeckoSession.ContentDelegate.ContextElement) {
+                if (sheet != null || peek != null) return
+                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                pressed = element
+            }
+            override fun onNoRoom(url: String) { noRoom = url }
         }
         onDispose { slots.listener = null }
     }
-    LaunchedEffect(slots.current) { showBar(true) }
+    LaunchedEffect(slots.current) {
+        showBar(true)
+        // Find and the menu belong to the page you were on.
+        finding = null
+        pressed = null
+    }
     // Pictures of the pages from last time, for the strip and the status bar.
     LaunchedEffect(Unit) {
         slots.all.filter { !it.empty && it.shot == null }.forEach { slot ->
@@ -328,7 +350,27 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         }
     }
 
-    BackHandler(enabled = sheet == null && !pairOpen && current.canGoBack) { current.session?.goBack() }
+    // A video filling the screen: the system bars step away (a swipe brings
+    // them back for a moment) and a wide video turns the phone sideways.
+    LaunchedEffect(fullScreen, fullWide) {
+        val activity = view.context as? android.app.Activity ?: return@LaunchedEffect
+        val bars = WindowCompat.getInsetsController(activity.window, view)
+        if (fullScreen) {
+            bars.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            bars.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        } else {
+            bars.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        }
+        activity.requestedOrientation =
+            if (fullScreen && fullWide) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
+    DisposableEffect(Unit) {
+        onDispose { (view.context as? android.app.Activity)?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+    }
+
+    BackHandler(enabled = fullScreen) { current.session?.exitFullScreen() }
+    BackHandler(enabled = sheet == null && !pairOpen && !fullScreen && current.canGoBack) { current.session?.goBack() }
     BackHandler(enabled = sheet != null) { closeSheet() }
     BackHandler(enabled = slots.prompts.ask != null) { slots.prompts.dismiss() }
 
@@ -337,7 +379,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         // knows, so fixed footers sit above it.
         Column(Modifier.fillMaxSize()) {
             // Tapping the status bar takes the page back to its top.
-            Spacer(
+            if (!fullScreen) Spacer(
                 Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(tint)
                     .clickable(remember { MutableInteractionSource() }, null) {
                         current.session?.panZoomController?.scrollToTop()
@@ -347,8 +389,8 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
             Box(Modifier.fillMaxSize().onSizeChanged { pageWidth = it.width.coerceAtLeast(1) }) {
                 val session = current.session
                 if (session != null) {
-                    val visible = (barHeight * (1f - compact.value) + compactPx * compact.value) * enter.value
-                    GeckoPage(session, maxToolbar = barHeight, visibleToolbar = visible.toInt(), onView = { geckoView = it })
+                    val visible = if (fullScreen) 0f else (barHeight * (1f - compact.value) + compactPx * compact.value) * enter.value
+                    GeckoPage(session, maxToolbar = if (fullScreen) 0 else barHeight, visibleToolbar = visible.toInt(), onView = { geckoView = it })
                 } else {
                     StartPage(app, onSearch = { openSheet(current.index) }, onPair = { onPairOpen(true) })
                 }
@@ -398,7 +440,18 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
             }
         }
 
-        AskLine(slots.prompts, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(horizontal = 10.dp, vertical = 8.dp))
+        // The lines at the top: find, a site asking, a file arriving, a notice.
+        if (!fullScreen) Column(
+            Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            finding?.let { words ->
+                key(slots.current) { FindBar(current.session, words, Modifier) { finding = null } }
+            }
+            AskLine(slots.prompts)
+            DownloadLine(app.downloads, Modifier)
+            notice?.let { n -> NoticeLine(n, Modifier) { if (notice === n) notice = null } }
+        }
 
         // The bar, floating over the page's bottom. Swipe it sideways to go
         // to the next slot (the pages ride with your finger; past the last
@@ -406,7 +459,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         // it down to tuck it away. Reading down a page tucks it into a small
         // pill with the site's name; tap the pill to bring it back.
         val follow = if (stripOn) stripTo?.let { stripFrom + (it - stripFrom) * stripX.value } ?: stripFrom.toFloat() else null
-        Box(
+        if (!fullScreen) Box(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
@@ -623,8 +676,40 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                     onOpen = { url -> slots.open(if (slot.empty) open.slot else slots.current, url); sheet = null },
                     onClose = { sheet = null },
                     onPair = { sheet = null; onPairOpen(true) },
+                    onFind = { words -> finding = words; closeSheet() },
+                    onBookmarked = { url ->
+                        notice = Notice(Glyph.StarFilled, app.getString(R.string.bookmarked), app.getString(R.string.undo)) {
+                            app.store.bookmarkFor(url)?.let { app.store.removeBookmark(it.guid) }
+                        }
+                    },
                     focusReady = settled,
                 )
+            }
+        }
+
+        // Long press on a link, an image or a video.
+        pressed?.let { element ->
+            key(element) {
+                PressMenu(
+                    element,
+                    onPeek = { url -> peek = url },
+                    onNewSlot = { url -> slots.openSomewhere(url) },
+                    onSave = { url -> app.downloads.fetch(url) },
+                    onNotice = { text -> notice = Notice(Glyph.Copy, text) },
+                    onClose = { if (pressed === element) pressed = null },
+                )
+            }
+        }
+        // Peek: the page in a card, taking no slot until you open it in one.
+        peek?.let { url ->
+            key(url) {
+                Peek(app, url, onOpen = { at -> slots.openSomewhere(at) }, onClose = { if (peek == url) peek = null })
+            }
+        }
+        // All five slots are in use: pick the one to replace.
+        noRoom?.let { url ->
+            key(url) {
+                SlotChooser(slots.all, url, onPick = { index -> slots.open(index, url) }, onClose = { if (noRoom == url) noRoom = null })
             }
         }
 

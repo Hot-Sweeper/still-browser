@@ -202,6 +202,19 @@ private fun SlotPill(slot: Slot, light: Float, isCurrent: Boolean, modifier: Mod
                     ))
             )
         }
+        // How far down the page you have read: a quiet fill from the left,
+        // as on desktop, on the slot you are on.
+        val read by androidx.compose.animation.core.animateFloatAsState(
+            if (slot.loading) 0f else slot.reading, tween(StillTokens.slideMs, easing = StillTokens.easeOut), label = "read",
+        )
+        if (!slot.loading && read > 0.005f && light > 0.01f) {
+            Box(
+                Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(read.coerceIn(0f, 1f))
+                    .background(t.c.text.copy(alpha = StillTokens.readingFill * light.coerceIn(0f, 1f)))
+            )
+        }
         // A slot you are not on is just its icon, centred; as the light
         // arrives the icon glides to the left and the title comes in after it.
         val k = ((light - 0.15f) / 0.85f).coerceIn(0f, 1f)

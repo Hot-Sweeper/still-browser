@@ -1,0 +1,31 @@
+/* Still's error page on the phone: the start page palette, Still's mark
+   (the middle bar is the page that did not arrive), Firefox's meaning. */
+:root { --canvas: #111312; --text: #eceeec; --muted: #959a96; --field: rgba(236, 238, 236, .08); --edge: rgba(236, 238, 236, .12); --ease: cubic-bezier(.16, 1, .3, 1); }
+:root[data-theme="oled"] { --canvas: #000; }
+:root[data-theme="light"] { --canvas: #f7f7f5; --text: #202220; --muted: #6c716d; --field: rgba(32, 34, 32, .06); --edge: rgba(32, 34, 32, .12); }
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; background: var(--canvas); color: var(--text); }
+body { font: 16px/1.45 system-ui, -apple-system, "Inter", sans-serif; -webkit-font-smoothing: antialiased; }
+main { min-height: 100vh; display: flex; flex-direction: column; justify-content: center; padding: 48px 28px calc(140px + env(safe-area-inset-bottom)); max-width: 560px; margin: 0 auto; }
+.mark { width: 78px; height: 88px; margin-bottom: 30px; overflow: visible; }
+.bar { fill: var(--text); stroke: var(--text); stroke-width: 0; opacity: 0; transform: translateX(-160px); animation: arrive 620ms var(--ease) forwards; }
+.b1 { animation-delay: 0ms; } .b2 { animation-delay: 60ms; } .b3 { animation-delay: 120ms; } .b4 { animation-delay: 180ms; } .b5 { animation-delay: 240ms; }
+.b3 { animation: arrive 620ms var(--ease) 120ms forwards, slip 1300ms var(--ease) 900ms forwards; }
+@keyframes arrive { to { opacity: 1; transform: translateX(0); } }
+@keyframes slip {
+  0% { opacity: 1; transform: translateX(0); fill-opacity: 1; stroke-width: 0; }
+  100% { opacity: .5; transform: translateX(128px); fill-opacity: 0; stroke-width: 14px; }
+}
+.words { opacity: 0; transform: translateY(8px); animation: rise 520ms var(--ease) 700ms forwards; }
+@keyframes rise { to { opacity: 1; transform: none; } }
+h1 { font-size: 26px; font-weight: 620; letter-spacing: -.035em; line-height: 1.15; margin: 0 0 12px; }
+p { margin: 0 0 10px; color: var(--muted); }
+.hint { display: flex; gap: 10px; align-items: center; font-size: 14px; word-break: break-all; }
+.hint::before { content: ""; flex: none; width: 10px; height: 4px; border-radius: 2px; background: var(--muted); }
+.hint:empty { display: none; }
+button { margin-top: 22px; height: 48px; padding: 0 22px; border-radius: 24px; border: 0; font: inherit; font-weight: 600; background: var(--text); color: var(--canvas); }
+button:active { transform: scale(.96); }
+@media (prefers-reduced-motion: reduce) {
+  .bar, .b3, .words { animation: none; opacity: 1; transform: none; }
+  .b3 { opacity: .5; transform: translateX(128px); fill-opacity: 0; stroke-width: 14px; }
+}

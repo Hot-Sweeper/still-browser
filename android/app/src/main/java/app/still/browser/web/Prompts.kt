@@ -17,6 +17,9 @@ sealed class Ask(val result: GeckoResult<PromptResponse>) {
     class Text(val message: String, val value: String, val prompt: PromptDelegate.TextPrompt, result: GeckoResult<PromptResponse>) : Ask(result)
     class Choice(val prompt: PromptDelegate.ChoicePrompt, result: GeckoResult<PromptResponse>) : Ask(result)
     class SaveLogin(val host: String, val request: PromptDelegate.AutocompleteRequest<Autocomplete.LoginSaveOption>, result: GeckoResult<PromptResponse>) : Ask(result)
+    /** A site asking for a permission; [decide] answers it. [on] is the page it would be used on, for cookies across sites. */
+    class Permission(val asked: Asked, val host: String, val on: String?, val decide: (Boolean) -> Unit) : Ask(GeckoResult())
+    class Colour(val value: String, val choices: List<String>, val prompt: PromptDelegate.ColorPrompt, result: GeckoResult<PromptResponse>) : Ask(result)
     class PickLogin(val host: String, val request: PromptDelegate.AutocompleteRequest<Autocomplete.LoginSelectOption>, result: GeckoResult<PromptResponse>) : Ask(result)
 }
 
@@ -30,9 +33,21 @@ class Prompts : PromptDelegate {
         current.result.complete(response)
     }
 
+    /** Answers a permission line. */
+    fun decide(allow: Boolean) {
+        val current = ask as? Ask.Permission ?: return
+        ask = null
+        current.decide(allow)
+    }
+
+    fun askPermission(permission: Ask.Permission) {
+        ask?.let { old -> ask = null; if (old is Ask.Permission) old.decide(false) else dismissOf(old)?.let { old.result.complete(it) } }
+        ask = permission
+    }
+
     private fun <T : Ask> show(make: (GeckoResult<PromptResponse>) -> T): GeckoResult<PromptResponse> {
         // A newer question replaces an unanswered one.
-        ask?.let { old -> ask = null; dismissOf(old)?.let { old.result.complete(it) } }
+        ask?.let { old -> ask = null; if (old is Ask.Permission) old.decide(false) else dismissOf(old)?.let { old.result.complete(it) } }
         val result = GeckoResult<PromptResponse>()
         ask = make(result)
         return result
@@ -55,6 +70,7 @@ class Prompts : PromptDelegate {
     fun dismiss() {
         val current = ask ?: return
         ask = null
+        if (current is Ask.Permission) return current.decide(false)
         dismissOf(current)?.let { current.result.complete(it) }
     }
 
@@ -65,6 +81,39 @@ class Prompts : PromptDelegate {
         is Ask.Choice -> ask.prompt.dismiss()
         is Ask.SaveLogin -> ask.request.dismiss()
         is Ask.PickLogin -> ask.request.dismiss()
+        is Ask.Colour -> ask.prompt.dismiss()
+        is Ask.Permission -> null
+    }
+
+    override fun onColorPrompt(session: GeckoSession, prompt: PromptDelegate.ColorPrompt): GeckoResult<PromptResponse> =
+        show { Ask.Colour(prompt.defaultValue ?: "#000000", prompt.predefinedValues?.toList().orEmpty(), prompt, it) }
+
+    /** A file field: Android's own picker, for the kinds of file the page takes. */
+    override fun onFilePrompt(session: GeckoSession, prompt: PromptDelegate.FilePrompt): GeckoResult<PromptResponse> {
+        val result = GeckoResult<PromptResponse>()
+        val types = prompt.mimeTypes?.map { it.trim().lowercase() }?.filter { it.contains('/') }?.distinct().orEmpty()
+        val intent = android.content.Intent(android.content.Intent.ACTION_GET_CONTENT)
+            .addCategory(android.content.Intent.CATEGORY_OPENABLE)
+            .setType(types.singleOrNull() ?: "*/*")
+            .putExtra(android.content.Intent.EXTRA_ALLOW_MULTIPLE, prompt.type == PromptDelegate.FilePrompt.Type.MULTIPLE)
+        if (types.size > 1) intent.putExtra(android.content.Intent.EXTRA_MIME_TYPES, types.toTypedArray())
+        app.still.browser.Host.pickFiles(intent) { uris ->
+            val context = app.still.browser.StillApp.instance
+            result.complete(when {
+                uris.isNullOrEmpty() -> prompt.dismiss()
+                prompt.type == PromptDelegate.FilePrompt.Type.MULTIPLE -> prompt.confirm(context, uris.toTypedArray())
+                else -> prompt.confirm(context, uris.first())
+            })
+        }
+        return result
+    }
+
+    /** Date and time fields: Android's own pickers, in the theme's light or dark. */
+    override fun onDateTimePrompt(session: GeckoSession, prompt: PromptDelegate.DateTimePrompt): GeckoResult<PromptResponse> {
+        val result = GeckoResult<PromptResponse>()
+        val activity = app.still.browser.Host.activity ?: return GeckoResult.fromValue(prompt.dismiss())
+        DateTimePicker.show(activity, prompt) { value -> result.complete(if (value == null) prompt.dismiss() else prompt.confirm(value)) }
+        return result
     }
 
     override fun onAlertPrompt(session: GeckoSession, prompt: PromptDelegate.AlertPrompt) =

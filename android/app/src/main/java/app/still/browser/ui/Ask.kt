@@ -39,6 +39,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import app.still.browser.R
 import app.still.browser.web.Ask
+import app.still.browser.web.Asked
+import androidx.compose.ui.graphics.graphicsLayer
 import app.still.browser.web.Prompts
 import org.mozilla.geckoview.GeckoSession.PromptDelegate
 
@@ -49,40 +51,99 @@ import org.mozilla.geckoview.GeckoSession.PromptDelegate
  */
 @Composable
 fun AskLine(prompts: Prompts, modifier: Modifier = Modifier) {
-    val t = LocalStill.current
     when (val ask = prompts.ask) {
         null -> Unit
         is Ask.SaveLogin -> {
-            val template = stringResource(R.string.save_password, "\u0000")
-            Row(
-                modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 52.dp)
-                    .clip(RoundedCornerShape(26.dp))
-                    .background(t.c.pillStrong)
-                    .border(1.dp, t.c.line, RoundedCornerShape(26.dp))
-                    .padding(start = 6.dp, end = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.size(40.dp).clip(CircleShape).background(t.c.text.copy(alpha = 0.08f)), contentAlignment = Alignment.Center) {
-                    GlyphIcon(Glyph.Key, t.c.text, 18.dp)
-                }
-                Spacer(Modifier.width(10.dp))
-                BasicText(bolded(template, ask.host), style = Type.small.copy(color = t.c.text), modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                RoundButton(Glyph.Close, stringResource(R.string.not_now), { prompts.dismiss() }, size = 40.dp, fill = androidx.compose.ui.graphics.Color.Transparent, tint = t.c.muted)
-                PillButton(stringResource(R.string.save), { ask.request.options.firstOrNull()?.let { prompts.answer(ask.request.confirm(it)) } ?: prompts.dismiss() }, filled = true, height = 40.dp)
+            val template = stringResource(R.string.save_password, "\uE000")
+            Line(ask, Glyph.Key, bolded(template, ask.host), modifier, onClose = { prompts.dismiss() }, stringResource(R.string.save)) {
+                ask.request.options.firstOrNull()?.let { prompts.answer(ask.request.confirm(it)) } ?: prompts.dismiss()
+            }
+        }
+        is Ask.Permission -> {
+            val (glyph, words) = when (ask.asked) {
+                Asked.Location -> Glyph.Location to R.string.ask_location
+                Asked.Notifications -> Glyph.Bell to R.string.ask_notifications
+                Asked.Camera -> Glyph.Camera to R.string.ask_camera
+                Asked.Microphone -> Glyph.Mic to R.string.ask_microphone
+                Asked.CameraAndMicrophone -> Glyph.Camera to R.string.ask_camera_microphone
+                Asked.Storage -> Glyph.Storage to R.string.ask_storage
+                Asked.ProtectedMedia -> Glyph.Play to R.string.ask_drm
+                Asked.LocalNetwork -> Glyph.Network to R.string.ask_local_network
+                Asked.StorageAccess -> Glyph.Cookie to R.string.ask_storage_access
+            }
+            val template = stringResource(words, "\uE000", "\uE001")
+            Line(ask, glyph, bolded(template, ask.host, ask.on.orEmpty()), modifier, onClose = { prompts.decide(false) }, stringResource(R.string.allow)) {
+                prompts.decide(true)
             }
         }
         else -> AskCard(prompts, ask, modifier)
     }
 }
 
-private fun bolded(template: String, value: String): AnnotatedString = buildAnnotatedString {
-    // The string resource marks the site with <b>; Compose reads the plain text.
-    val parts = android.text.Html.fromHtml(template, 0).toString().split("\u0000")
-    append(parts.getOrElse(0) { "" })
-    withStyle(SpanStyle(fontWeight = FontWeight(650))) { append(value) }
-    append(parts.getOrElse(1) { "" })
+/**
+ * One line at the top, as on desktop: an icon bubble for what it is about,
+ * the words with the site in bold, a quiet close and at most one filled
+ * button. It drops in from above (320 ms) each time something new asks.
+ */
+@Composable
+fun Line(
+    key: Any, glyph: Glyph, text: AnnotatedString, modifier: Modifier, onClose: (() -> Unit)?,
+    button: String? = null, progress: Float? = null, onButton: () -> Unit = {},
+) {
+    val t = LocalStill.current
+    val enter = remember(key) { androidx.compose.animation.core.Animatable(0f) }
+    androidx.compose.runtime.LaunchedEffect(key) { enter.animateTo(1f, androidx.compose.animation.core.tween(320, easing = StillTokens.easeOutStrong)) }
+    Row(
+        modifier
+            .graphicsLayer {
+                val e = enter.value
+                alpha = e
+                translationY = -14.dp.toPx() * (1f - e)
+                val s = 0.97f + 0.03f * e
+                scaleX = s
+                scaleY = s
+            }
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .clip(RoundedCornerShape(26.dp))
+            .background(t.c.pillStrong)
+            .border(1.dp, t.c.line, RoundedCornerShape(26.dp))
+            .padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.matchParentSize().clip(CircleShape).background(t.c.text.copy(alpha = 0.08f)))
+            // A download fills a ring around its icon as it arrives.
+            if (progress != null) {
+                val ring = t.c.text
+                androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
+                    val w = 2.dp.toPx()
+                    drawArc(ring.copy(alpha = 0.14f), 0f, 360f, false, topLeft = androidx.compose.ui.geometry.Offset(w / 2, w / 2), size = androidx.compose.ui.geometry.Size(size.width - w, size.height - w), style = androidx.compose.ui.graphics.drawscope.Stroke(w))
+                    drawArc(ring, -90f, 360f * progress.coerceIn(0f, 1f), false, topLeft = androidx.compose.ui.geometry.Offset(w / 2, w / 2), size = androidx.compose.ui.geometry.Size(size.width - w, size.height - w), style = androidx.compose.ui.graphics.drawscope.Stroke(w, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+                }
+            }
+            GlyphIcon(glyph, t.c.text, 18.dp)
+        }
+        Spacer(Modifier.width(10.dp))
+        BasicText(text, style = Type.small.copy(color = t.c.text), modifier = Modifier.weight(1f), maxLines = 3, overflow = TextOverflow.Ellipsis)
+        if (onClose != null) RoundButton(Glyph.Close, stringResource(R.string.not_now), onClose, size = 40.dp, fill = androidx.compose.ui.graphics.Color.Transparent, tint = t.c.muted)
+        if (button != null) PillButton(button, onButton, filled = true, height = 40.dp)
+    }
+}
+
+/** Words from a string resource with its <b> sites filled in and set in bold. */
+fun bolded(template: String, vararg values: String): AnnotatedString = buildAnnotatedString {
+    // The resource marks each site with <b>; Compose reads the plain text, with
+    // private-use \uE000, \uE001 standing in for the first and second value.
+    val plain = android.text.Html.fromHtml(template, 0).toString()
+    var rest = plain
+    while (rest.isNotEmpty()) {
+        val at = rest.indexOfFirst { it.code - 0xE000 in values.indices }
+        if (at < 0) { append(rest); break }
+        append(rest.substring(0, at))
+        withStyle(SpanStyle(fontWeight = FontWeight(650))) { append(values[rest[at].code - 0xE000]) }
+        rest = rest.substring(at + 1)
+    }
 }
 
 @Composable
@@ -156,7 +217,44 @@ private fun AskCard(prompts: Prompts, ask: Ask, modifier: Modifier) {
                     PillButton(stringResource(R.string.ok), { prompts.answer(ask.prompt.confirm(value)) }, filled = true, height = 40.dp)
                 }
             }
-            is Ask.SaveLogin -> Unit
+            is Ask.Colour -> ColourCard(prompts, ask)
+            is Ask.SaveLogin, is Ask.Permission -> Unit
         }
+    }
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+/** A colour field: the page's own swatches (or a calm set), the current colour first, and a hex field. */
+@Composable
+private fun ColourCard(prompts: Prompts, ask: Ask.Colour) {
+    val t = LocalStill.current
+    val swatches = (listOf(ask.value) + ask.choices.ifEmpty {
+        listOf("#000000", "#5f6368", "#ffffff", "#e53935", "#fb8c00", "#fdd835", "#43a047", "#00897b", "#1e88e5", "#3949ab", "#8e24aa", "#d81b60")
+    }).map { it.lowercase() }.distinct()
+    var hex by remember(ask) { mutableStateOf(ask.value.lowercase()) }
+    BasicText(stringResource(R.string.pick_colour), style = Type.small.copy(color = t.c.muted), modifier = Modifier.padding(10.dp))
+    androidx.compose.foundation.layout.FlowRow(
+        Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        swatches.forEach { value ->
+            val colour = runCatching { androidx.compose.ui.graphics.Color(android.graphics.Color.parseColor(value)) }.getOrNull() ?: return@forEach
+            Box(
+                Modifier.size(40.dp).clip(CircleShape).background(colour)
+                    .border(if (value == hex) 3.dp else 1.dp, if (value == hex) t.c.text else t.c.line, CircleShape)
+                    .clickable { hex = value },
+            )
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+    Box(Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(23.dp)).background(t.c.text.copy(alpha = 0.06f)).padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
+        BasicTextField(hex, { hex = it.trim().lowercase().take(7) }, singleLine = true, textStyle = Type.body.copy(color = t.c.text), cursorBrush = SolidColor(t.c.text), modifier = Modifier.fillMaxWidth())
+    }
+    Spacer(Modifier.height(10.dp))
+    val valid = Regex("^#[0-9a-f]{6}$").matches(hex)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+        PillButton(stringResource(R.string.cancel), { prompts.dismiss() }, height = 40.dp)
+        PillButton(stringResource(R.string.set), { prompts.answer(ask.prompt.confirm(hex)) }, filled = true, height = 40.dp, enabled = valid)
     }
 }

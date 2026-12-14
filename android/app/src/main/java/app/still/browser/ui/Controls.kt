@@ -49,7 +49,33 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** Glyphs drawn on a 24-unit grid with round strokes, like desktop's icons. */
-enum class Glyph { Back, Forward, Reload, Stop, Star, StarFilled, Share, Close, Phone, Desktop, Key, Check, Chevron, Search, Clear, Download }
+enum class Glyph {
+    Back, Forward, Reload, Stop, Star, StarFilled, Share, Close, Phone, Desktop, Key, Check, Chevron, Search, Clear, Download,
+    Mic, Camera, Location, Bell, Play, Network, Cookie, Storage, Link, Copy, Image, Eye, NewSlot, File, Up, Down, Palette, Calendar,
+}
+
+// Outlines from a 24-unit path, stroked like the rest.
+private val outlines = mapOf(
+    Glyph.Mic to "M12 3.5a3 3 0 0 0-3 3v5.5a3 3 0 0 0 6 0V6.5a3 3 0 0 0-3-3Z M18.5 11v1a6.5 6.5 0 0 1-13 0v-1 M12 18.5v2.5",
+    Glyph.Camera to "M15.5 10.5 20.5 7.5v9l-5-3 M4.5 6.5h9.5a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H4.5A1.5 1.5 0 0 1 3 16V8a1.5 1.5 0 0 1 1.5-1.5Z",
+    Glyph.Location to "M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11Z M12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z",
+    Glyph.Bell to "M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15Z M10 20.5a2 2 0 0 0 4 0",
+    Glyph.Play to "M8.5 5.5v13l10-6.5Z",
+    Glyph.Network to "M5 12.5a10.5 10.5 0 0 1 14 0 M8.5 16a5.5 5.5 0 0 1 7 0 M12 19.5h.01 M2 9a15 15 0 0 1 20 0",
+    Glyph.Cookie to "M12 3a9 9 0 1 0 9 9 4 4 0 0 1-5-5 4 4 0 0 1-4-4Z M8.5 10.5h.01 M15.5 15.5h.01 M11 16h.01",
+    Glyph.Storage to "M4.5 6.5c0-1.7 3.4-3 7.5-3s7.5 1.3 7.5 3-3.4 3-7.5 3-7.5-1.3-7.5-3Z M4.5 6.5v11c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-11 M4.5 12c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3",
+    Glyph.Link to "M10 13.5a4.5 4.5 0 0 0 6.8.5l2.7-2.7a4.5 4.5 0 0 0-6.4-6.4l-1.5 1.5 M14 10.5a4.5 4.5 0 0 0-6.8-.5l-2.7 2.7a4.5 4.5 0 0 0 6.4 6.4l1.5-1.5",
+    Glyph.Copy to "M9.5 9h9a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 8 19.5v-9A1.5 1.5 0 0 1 9.5 9Z M5 15h-.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V5",
+    Glyph.Image to "M5.5 4h13A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5v-13A1.5 1.5 0 0 1 5.5 4Z M20 15l-4.5-4.5L6 20 M9 10.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z",
+    Glyph.Eye to "M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12Z M12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z",
+    Glyph.NewSlot to "M12 8.5v7 M8.5 12h7 M6 3.5h12A2.5 2.5 0 0 1 20.5 6v12a2.5 2.5 0 0 1-2.5 2.5H6A2.5 2.5 0 0 1 3.5 18V6A2.5 2.5 0 0 1 6 3.5Z",
+    Glyph.File to "M13.5 3H7a1.5 1.5 0 0 0-1.5 1.5v15A1.5 1.5 0 0 0 7 21h10a1.5 1.5 0 0 0 1.5-1.5V8Z M13.5 3v5h5",
+    Glyph.Up to "M6.5 14.5 12 9l5.5 5.5",
+    Glyph.Down to "M6.5 9.5 12 15l5.5-5.5",
+    Glyph.Palette to "M12 3.5a8.5 8.5 0 0 0 0 17c.9 0 1.4-.6 1.4-1.4 0-.4-.2-.7-.4-1-.2-.3-.4-.6-.4-1 0-.8.6-1.4 1.4-1.4h1.6a4.9 4.9 0 0 0 4.9-4.9c0-4-3.8-7.3-8.5-7.3Z M7.5 11.5h.01 M10 7.5h.01 M14.5 7.5h.01",
+    Glyph.Calendar to "M5.5 5h13A1.5 1.5 0 0 1 20 6.5v12a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5v-12A1.5 1.5 0 0 1 5.5 5Z M4 10h16 M8.5 3v4 M15.5 3v4",
+)
+private val parsed = HashMap<Glyph, Path>()
 
 @Composable
 fun GlyphIcon(glyph: Glyph, color: Color, size: Dp = 20.dp, modifier: Modifier = Modifier) {
@@ -97,6 +123,12 @@ fun GlyphIcon(glyph: Glyph, color: Color, size: Dp = 20.dp, modifier: Modifier =
                 line(12.1f to 12f, 20f to 12f, 20f to 15f); line(17f to 12f, 17f to 14.5f)
             }
             Glyph.Search -> { drawCircle(color, 6f * u, Offset(10.5f * u, 10.5f * u), style = stroke); line(15f to 15f, 19.5f to 19.5f) }
+            else -> {
+                val base = parsed.getOrPut(glyph) { androidx.compose.ui.graphics.vector.PathParser().parsePathString(outlines.getValue(glyph)).toPath() }
+                val p = Path().apply { addPath(base) }
+                p.transform(androidx.compose.ui.graphics.Matrix().apply { scale(u, u) })
+                drawPath(p, color, style = stroke)
+            }
         }
     }
 }

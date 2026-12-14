@@ -1,5 +1,7 @@
 package app.still.browser.web
 
+import app.still.browser.R
+import app.still.browser.ui.theme as stillTheme
 import app.still.browser.CrashLog
 import android.net.Uri
 import androidx.compose.runtime.getValue
@@ -28,6 +30,8 @@ class Slot(val index: Int) {
     var shot by mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
     /** The colour along the page's top edge, carried up behind the status bar. */
     var tint by mutableStateOf<Int?>(null)
+    /** How far down a long page you have read (0 to 1), from the page itself. */
+    var reading by mutableFloatStateOf(0f)
     val empty get() = session == null
 
     val host: String get() = runCatching { Uri.parse(url).host ?: "" }.getOrDefault("").removePrefix("www.")
@@ -51,7 +55,16 @@ class Slots(private val app: StillApp) {
         fun onScroll(slot: Slot, dy: Int) {}
         fun onNewSlot(index: Int) {}
         fun onPairLink(uri: String) {}
+        /** A page went full screen (a video) or came back; [wide] when what fills it is wider than tall. */
+        fun onFullScreen(full: Boolean, wide: Boolean) {}
+        /** A long press on a link, an image or a video. */
+        fun onContextMenu(slot: Slot, element: GeckoSession.ContentDelegate.ContextElement) {}
+        /** Something should open in a new slot, but all five are in use. */
+        fun onNoRoom(url: String) {}
     }
+
+    /** Sites asking for a permission share the one question line. */
+    val permissions by lazy { SitePermissions(app, prompts) }
 
     /** Questions pages ask (save a password, pick a login, alerts). */
     val prompts = Prompts()
@@ -114,6 +127,16 @@ class Slots(private val app: StillApp) {
         persist(slot)
     }
 
+    /** Opens [url] in a free slot, or asks which slot to use when all five are in use. */
+    fun openSomewhere(url: String) {
+        val free = firstEmpty()
+        when {
+            free != null -> { open(free, url); listener?.onNewSlot(free) }
+            listener != null -> listener?.onNoRoom(url)
+            else -> open(current, url)
+        }
+    }
+
     fun clear(index: Int) {
         val slot = all[index]
         slot.session?.close()
@@ -156,14 +179,25 @@ class Slots(private val app: StillApp) {
                     listener?.onPairLink(request.uri)
                     return GeckoResult.deny()
                 }
+                // Mail, phone numbers, app links: their apps open them, and only
+                // when you tapped something (a page cannot send you off by itself).
+                val scheme = android.net.Uri.parse(request.uri).scheme?.lowercase()
+                if (scheme != null && scheme !in WEB_SCHEMES) {
+                    if (request.hasUserGesture || request.isDirectNavigation) openExternal(session, request.uri)
+                    return GeckoResult.deny()
+                }
                 return null
             }
 
             override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession>? {
-                val target = firstEmpty() ?: current
-                open(target, uri)
-                listener?.onNewSlot(target)
+                openSomewhere(uri)
                 return null
+            }
+
+            // Still's own error page, in the theme and language you use.
+            override fun onLoadError(session: GeckoSession, uri: String?, error: org.mozilla.geckoview.WebRequestError): GeckoResult<String>? {
+                val kind = errorKind(error) ?: return null
+                return GeckoResult.fromValue(errorPage(kind, uri.orEmpty()))
             }
         }
 
@@ -176,10 +210,53 @@ class Slots(private val app: StillApp) {
                 app.store.updateTitle(slot.url, slot.title)
                 persist(slot)
             }
+
+            override fun onFullScreen(session: GeckoSession, fullScreen: Boolean) {
+                if (slot.index == current) listener?.onFullScreen(fullScreen, wideMedia)
+            }
+
+            override fun onContextMenu(session: GeckoSession, screenX: Int, screenY: Int, element: GeckoSession.ContentDelegate.ContextElement) {
+                if (slot.index == current) listener?.onContextMenu(slot, element)
+            }
+
+            // A file the page hands over (a PDF, a ZIP): it goes to Downloads.
+            override fun onExternalResponse(session: GeckoSession, response: org.mozilla.geckoview.WebResponse) {
+                app.downloads.save(response)
+            }
+
+            // The page closed itself (a sign-in window that is done): its slot opens up again.
+            override fun onCloseRequest(session: GeckoSession) {
+                if (slot.session !== session) return
+                val back = all.firstOrNull { it.index != slot.index && !it.empty }?.index
+                clear(slot.index)
+                back?.let { select(it) }
+            }
+        }
+
+        // A video going full screen says how it is shaped, so a wide one turns the phone sideways.
+        session.mediaSessionDelegate = object : org.mozilla.geckoview.MediaSession.Delegate {
+            override fun onFullscreen(session: GeckoSession, mediaSession: org.mozilla.geckoview.MediaSession, enabled: Boolean, meta: org.mozilla.geckoview.MediaSession.ElementMetadata?) {
+                wideMedia = enabled && meta != null && meta.width > meta.height
+                if (slot.index == current) listener?.onFullScreen(enabled, wideMedia)
+            }
+        }
+        session.permissionDelegate = permissions
+
+        // The page reports how far down it has been read (assets/still-ext/page.js).
+        app.cookies.withExtension { extension ->
+            if (!session.isOpen) return@withExtension
+            session.webExtensionController.setMessageDelegate(extension, object : org.mozilla.geckoview.WebExtension.MessageDelegate {
+                override fun onMessage(nativeApp: String, message: Any, sender: org.mozilla.geckoview.WebExtension.MessageSender): GeckoResult<Any>? {
+                    val json = message as? org.json.JSONObject ?: return null
+                    if (json.optString("type") == "read") slot.reading = json.optDouble("p", 0.0).toFloat().coerceIn(0f, 1f)
+                    return null
+                }
+            }, "still")
         }
 
         session.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onPageStart(session: GeckoSession, url: String) {
+                slot.reading = 0f
                 slot.loading = true
                 slot.progress = 0.05f
             }
@@ -226,5 +303,59 @@ class Slots(private val app: StillApp) {
         session.open(app.runtime)
         session.setActive(slot.index == current)
         return session
+    }
+
+    /** Whether the media now full screen is wider than tall (set by the media session). */
+    private var wideMedia = false
+
+    private fun openExternal(session: GeckoSession, uri: String) {
+        val intent = runCatching {
+            if (uri.startsWith("intent:")) android.content.Intent.parseUri(uri, android.content.Intent.URI_INTENT_SCHEME)
+            else android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(uri))
+        }.getOrNull() ?: return
+        // Only what a link may open: no named components, never Still itself.
+        intent.addCategory(android.content.Intent.CATEGORY_BROWSABLE)
+        intent.component = null
+        intent.selector = null
+        intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        val fallback = intent.getStringExtra("browser_fallback_url")?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+        val opened = intent.`package` != app.packageName && runCatching { app.startActivity(intent) }.isSuccess
+        when {
+            opened -> Unit
+            fallback != null -> session.loadUri(fallback)
+            intent.`package` != null && intent.`package` != app.packageName ->
+                runCatching { app.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("market://details?id=${intent.`package`}")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    .onFailure { android.widget.Toast.makeText(app, R.string.no_app_for_link, android.widget.Toast.LENGTH_SHORT).show() }
+            else -> android.widget.Toast.makeText(app, R.string.no_app_for_link, android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun errorKind(error: org.mozilla.geckoview.WebRequestError): String? = when {
+        error.code == org.mozilla.geckoview.WebRequestError.ERROR_UNKNOWN_PROTOCOL -> null
+        error.code == org.mozilla.geckoview.WebRequestError.ERROR_OFFLINE -> "offline"
+        error.code == org.mozilla.geckoview.WebRequestError.ERROR_UNKNOWN_HOST -> if (online()) "notfound" else "offline"
+        error.code == org.mozilla.geckoview.WebRequestError.ERROR_CONTENT_CRASHED -> "crashed"
+        error.category == org.mozilla.geckoview.WebRequestError.ERROR_CATEGORY_SECURITY -> "security"
+        error.category == org.mozilla.geckoview.WebRequestError.ERROR_CATEGORY_SAFEBROWSING -> "blocked"
+        error.category == org.mozilla.geckoview.WebRequestError.ERROR_CATEGORY_NETWORK ||
+            error.category == org.mozilla.geckoview.WebRequestError.ERROR_CATEGORY_PROXY -> if (online()) "noanswer" else "offline"
+        else -> "other"
+    }
+
+    private fun online(): Boolean {
+        val connectivity = app.getSystemService(android.net.ConnectivityManager::class.java)
+        val caps = connectivity.getNetworkCapabilities(connectivity.activeNetwork) ?: return false
+        return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    private fun errorPage(kind: String, uri: String): String {
+        val night = (app.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val look = stillTheme(app.store.theme, night).let { if (it.name == "oled") "oled" else if (it.dark) "dark" else "light" }
+        val query = "k=$kind&u=${android.net.Uri.encode(uri)}&t=$look&l=${java.util.Locale.getDefault().language}"
+        return "resource://android/assets/still-pages/error.html?$query"
+    }
+
+    private companion object {
+        val WEB_SCHEMES = setOf("http", "https", "about", "data", "blob", "file", "resource", "javascript", "moz-extension", "view-source", "still-pair")
     }
 }

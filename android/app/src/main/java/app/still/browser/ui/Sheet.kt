@@ -81,6 +81,10 @@ fun AddressSheet(
     onOpen: (String) -> Unit,
     onClose: () -> Unit,
     onPair: () -> Unit,
+    /** Find the words on the page instead of going anywhere. */
+    onFind: ((String) -> Unit)? = null,
+    /** A bookmark was just added for this url (the caller offers Undo). */
+    onBookmarked: ((String) -> Unit)? = null,
     /** The sheet has settled, so the keyboard may come up without shaking it. */
     focusReady: Boolean = true,
 ) {
@@ -109,7 +113,10 @@ fun AddressSheet(
                 RoundButton(
                     if (mark != null) Glyph.StarFilled else Glyph.Star,
                     stringResource(if (mark != null) R.string.bookmarked else R.string.bookmark),
-                    { if (mark != null) store.removeBookmark(mark.guid) else store.addBookmark(slot.url, slot.title) },
+                    {
+                        if (mark != null) store.removeBookmark(mark.guid)
+                        else { store.addBookmark(slot.url, slot.title); onBookmarked?.invoke(slot.url) }
+                    },
                 )
                 RoundButton(Glyph.Share, stringResource(R.string.share), {
                     context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, slot.url), null))
@@ -150,7 +157,7 @@ fun AddressSheet(
 
         // The lists run to the bottom of the sheet.
         if (typing) {
-            Box(Modifier.weight(1f).fillMaxWidth()) { Suggestions(app, field.text, onOpen) }
+            Box(Modifier.weight(1f).fillMaxWidth()) { Suggestions(app, field.text, onOpen, onFind.takeIf { !slot.empty }) }
         } else {
             Segmented(
                 listOf(stringResource(R.string.bookmarks), stringResource(R.string.history), stringResource(R.string.settings)),
@@ -206,15 +213,37 @@ private fun Empty(text: String) {
 }
 
 @Composable
-private fun Suggestions(app: StillApp, query: String, onOpen: (String) -> Unit) {
+private fun Suggestions(app: StillApp, query: String, onOpen: (String) -> Unit, onFind: ((String) -> Unit)?) {
     val q = query.trim().lowercase()
     val bookmarks = app.store.bookmarks.values.filter { it.url != null && (it.title.lowercase().contains(q) || it.url.lowercase().contains(q)) }.take(4)
     val history = app.store.history.asReversed().asSequence()
         .filter { (it.title.lowercase().contains(q) || it.url.lowercase().contains(q)) && bookmarks.none { b -> b.url == it.url } }
         .distinctBy { it.url }.take(8).toList()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 8.dp)) {
+        if (onFind != null) item(key = "find") { FindRow(query.trim()) { onFind(query.trim()) } }
         items(bookmarks, key = { "b" + it.guid }) { Row42(it.title.ifBlank { it.url!! }, it.url!!) { onOpen(it.url) } }
         items(history, key = { "h" + it.url }) { Row42(it.title.ifBlank { it.url }, it.url, it.device, it.deviceKind) { onOpen(it.url) } }
+    }
+}
+
+/** The first suggestion while typing on a page: look for the words on it. */
+@Composable
+private fun FindRow(query: String, onClick: () -> Unit) {
+    val t = LocalStill.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).background(t.c.text.copy(alpha = 0.07f)), contentAlignment = Alignment.Center) {
+            GlyphIcon(Glyph.Search, t.c.text, 16.dp)
+        }
+        Spacer(Modifier.width(12.dp))
+        BasicText(stringResource(R.string.find_on_page, query), style = Type.body.copy(color = t.c.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

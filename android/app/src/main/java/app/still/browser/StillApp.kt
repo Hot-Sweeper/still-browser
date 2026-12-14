@@ -22,6 +22,8 @@ class StillApp : Application() {
     val slots: Slots by lazy { Slots(this) }
     lateinit var favicons: app.still.browser.web.Favicons
     lateinit var updater: app.still.browser.sync.Updater
+    lateinit var downloads: app.still.browser.web.Downloads
+    lateinit var siteNotifications: app.still.browser.web.SiteNotifications
 
     override fun onCreate() {
         super.onCreate()
@@ -38,6 +40,9 @@ class StillApp : Application() {
             .loginAutofillEnabled(true)
             .build())
         runtime.autocompleteStorageDelegate = LoginStorage(store)
+        downloads = app.still.browser.web.Downloads(this)
+        siteNotifications = app.still.browser.web.SiteNotifications(this)
+        runtime.webNotificationDelegate = siteNotifications
         cookies = CookieBridge(runtime)
         sync = SyncClient(store, cookies)
         favicons = app.still.browser.web.Favicons(this, sync)

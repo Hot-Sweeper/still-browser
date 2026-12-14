@@ -27,9 +27,39 @@ class MainActivity : ComponentActivity() {
     private var starting by mutableStateOf(false)
     private var iconLook: String? = null
 
+    // Android's own questions, asked for a page (a camera, a location, files).
+    private var permissionReply: ((Boolean) -> Unit)? = null
+    private val permissionAsk = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) { answers ->
+        val reply = permissionReply
+        permissionReply = null
+        reply?.invoke(answers.isNotEmpty() && answers.values.all { it })
+    }
+    private var pickReply: ((List<android.net.Uri>?) -> Unit)? = null
+    private val picker = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { result ->
+        val reply = pickReply
+        pickReply = null
+        val data = result.data
+        val uris = if (result.resultCode == RESULT_OK && data != null) {
+            data.clipData?.let { clip -> (0 until clip.itemCount).map { clip.getItemAt(it).uri } } ?: listOfNotNull(data.data)
+        } else null
+        reply?.invoke(uris?.takeIf { it.isNotEmpty() })
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = StillApp.instance
+        Host.attach(this)
+        Host.askAndroid = { permissions, reply ->
+            // One question at a time: an older one counts as declined.
+            permissionReply?.invoke(false)
+            permissionReply = reply
+            permissionAsk.launch(permissions)
+        }
+        Host.pick = { intent, reply ->
+            pickReply?.invoke(null)
+            pickReply = reply
+            runCatching { picker.launch(intent) }.onFailure { pickReply = null; reply(null) }
+        }
         // First start, not paired yet: offer pairing once.
         if (!app.store.welcomed && app.store.pairing == null) pairOpen = true
         // The startup mark plays once per launch, not when the activity is rebuilt.
@@ -72,12 +102,22 @@ class MainActivity : ComponentActivity() {
         StillApp.instance.updater.installIfIdle()
     }
 
+    override fun onDestroy() {
+        super.onDestroy()
+        Host.detach(this)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handle(intent)
     }
 
     private fun handle(intent: Intent?) {
+        // A site's notification was tapped: its page comes to the front.
+        if (intent?.action == app.still.browser.web.SiteNotifications.CLICK) {
+            StillApp.instance.siteNotifications.clicked(intent)
+            return
+        }
         val data = intent?.data ?: return
         if (intent.action != Intent.ACTION_VIEW) return
         val text = data.toString()
@@ -87,8 +127,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (data.scheme == "http" || data.scheme == "https") {
-            val slots = StillApp.instance.slots
-            slots.open(slots.firstEmpty() ?: slots.current, text)
+            StillApp.instance.slots.openSomewhere(text)
         }
     }
 }
