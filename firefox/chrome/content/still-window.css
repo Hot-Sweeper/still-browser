@@ -3386,8 +3386,8 @@
   display: flex;
   align-items: flex-end;
   gap: 5px;
-  padding: 2px;
-  border-radius: 8px;
+  padding: 3px;
+  border-radius: 21px;
   cursor: pointer;
   touch-action: none;
   user-select: none;
@@ -3398,7 +3398,7 @@
   flex: 1 1 0;
   height: var(--h);
   overflow: hidden;
-  border-radius: 4px;
+  border-radius: 999px;
   background: color-mix(in srgb, var(--still-text) 16%, transparent);
   transition: background-color 130ms var(--still-ease-out);
 }
@@ -3539,7 +3539,7 @@
   font-weight: 560;
   background: transparent;
   border: 0;
-  border-radius: 9px;
+  border-radius: 999px;
   cursor: pointer;
   transition: background-color 120ms var(--still-ease-out);
 }
@@ -3562,7 +3562,8 @@
   padding: 5px;
   background: color-mix(in srgb, var(--still-text) 6%, var(--still-download-bg));
   border: 1px solid color-mix(in srgb, var(--still-text) 12%, transparent);
-  border-radius: 13px;
+  /* Pill rows (about 44px) 5px in, plus the hairline: 22 + 5 + 1. */
+  border-radius: 28px;
   box-shadow: 0 18px 44px -8px rgba(0, 0, 0, .5), 0 2px 6px rgba(0, 0, 0, .18);
 }
 .icon-select-menu[hidden] { display: none; }
@@ -3572,7 +3573,7 @@
   top: 0;
   left: 0;
   right: 0;
-  border-radius: 8px;
+  border-radius: 999px;
   background: color-mix(in srgb, var(--still-text) 9%, transparent);
   opacity: 0;
   pointer-events: none;
@@ -3584,14 +3585,14 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 7px 10px;
+  padding: 7px 14px 7px 12px;
   color: var(--still-text);
   font: inherit;
   font-size: 13px;
   text-align: start;
   background: transparent;
   border: 0;
-  border-radius: 8px;
+  border-radius: 999px;
   cursor: pointer;
   outline: none;
 }
@@ -3623,12 +3624,12 @@
   font-weight: 600;
   background: transparent;
   border: 0;
-  border-top: 1px solid color-mix(in srgb, var(--still-text) 8%, transparent);
-  border-radius: 0 0 8px 8px;
+  border: 0;
+  border-radius: 999px;
   cursor: pointer;
   outline: none;
 }
-#still-layer .icon-select-more:hover { color: var(--still-text); }
+#still-layer .icon-select-more:is(:hover, :focus-visible) { color: var(--still-text); background: color-mix(in srgb, var(--still-text) 7%, transparent); }
 #still-layer .icon-select-more-chevron { width: 14px; height: 14px; transition: rotate 200ms var(--still-ease-out-strong); }
 #still-layer .icon-select-more[aria-expanded="true"] .icon-select-more-chevron { rotate: 180deg; }
 #still-layer .icon-select-option.older .icon-select-name { font-weight: 500; color: color-mix(in srgb, var(--still-text) 75%, var(--still-muted)); }
