@@ -4,6 +4,10 @@ html[data-still-youtube-surface="custom"] body,
 html[data-still-youtube-surface="custom"] ytd-app { background:#000 !important; color:#f1f1f1; }
 html[data-still-youtube-surface="custom"] :is(ytd-page-manager, ytd-masthead, #masthead-container, ytd-mini-guide-renderer, #guide),
 html[data-still-youtube-surface="custom"] :is(ytd-page-manager, ytd-masthead, #masthead-container, ytd-mini-guide-renderer, #guide) * { visibility:hidden !important; }
+/* YouTube's own page under Still's is not displayed at all: no layout, no
+   thumbnails, no work while it settles. Still shows it (still invisible) only
+   for a moment while it asks YouTube for more videos at the end of a feed. */
+html[data-still-youtube-surface="custom"]:not(.still-youtube-native-loading) ytd-page-manager { display:none !important; }
 /* Keep native dialogs, consent and sign-in surfaces available. */
 html[data-still-youtube-surface="custom"] :is(ytd-popup-container, tp-yt-paper-dialog, dialog[open]),
 html[data-still-youtube-surface="custom"] :is(ytd-popup-container, tp-yt-paper-dialog, dialog[open]) * { visibility:visible !important; }

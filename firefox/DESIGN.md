@@ -285,7 +285,7 @@ outside click and the close button dismiss it. The panel enters over
 250 ms on the drawer curve. Reduced motion skips the movement. Channels
 reuse feed images, with initials while loading or if an image fails.
 
-The account picture sits beside Channels. Still waits for the image to decode
+The account picture sits beside Channels. Still waits for the image to load
 before replacing the generic icon and ignores one-pixel placeholders.
 The button opens shortcuts for channel management, Studio, Google Account
 and switching. YouTube handles sign-in and account changes. Still reads the active channel when the menu opens
@@ -324,6 +324,15 @@ never turn dark on black. Filled mono buttons (Subscribe) keep the dark
 theme's light pill with dark text. While a chat or playlist column is open,
 the account button sits at the column's edge instead of over the chat's menu
 and close buttons.
+
+Speed: the YouTube wordmark ships inside Still as an inline SVG, so it paints
+with the first frame and never shows as plain text while an image loads.
+YouTube's own page stays under Still's home, search and channel views, but it
+is not laid out (`display: none`) while hidden; it only comes back for a few
+seconds while Still scrolls it to fetch more videos. Video lists read from
+YouTube's page data are cached per page, so repeated renders do not walk the
+data again, and the normal home feed takes its first picks from that data
+instead of waiting for YouTube to draw its own grid.
 
 ## Side chat
 - A panel on the right of the page (`#still-chat`, last in Firefox's

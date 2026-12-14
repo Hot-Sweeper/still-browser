@@ -495,17 +495,7 @@
     );
     const channelElement = card.querySelector('#channel-name a, ytd-channel-name a, .yt-content-metadata-view-model__metadata-row a, .ytContentMetadataViewModelMetadataRow a[href^="/channel/"], .ytContentMetadataViewModelMetadataRow a[href^="/@"], [class*="byline"] a, a[href^="/channel/"], a[href^="/@"]');
     const channel = cleanText(channelElement?.textContent || card.querySelector('#channel-name, ytd-channel-name, [class*="byline"]')?.textContent);
-    if (!title || !channel) return null;
-    const text = `${title} ${channel}`;
-    const isAi = AI_TERMS.test(text);
-    const isSubscribed = subscribed.has(normalize(channel));
-    const isMusic = isMusicVideo({ title, channel });
-    if (feedMode === 'music' && !isMusic) return null;
-    if (feedMode === 'selective' && !isAi && !isSubscribed) return null;
-    if (feedMode === 'selective' && !isAi && isSubscribed) {
-      const sample = [...id].reduce((sum, character) => sum + character.charCodeAt(0), 0);
-      if (sample % 5 !== 0) return null;
-    }
+    if (!title || !channel || !pickSource({ id, title, channel }, subscribed)) return null;
     const avatarImage = card.querySelector('#avatar img, #channel-thumbnail img, ytd-channel-name img, img.yt-spec-avatar-shape__image, .ytLockupMetadataViewModelAvatar img, yt-avatar-shape img, yt-decorated-avatar-view-model img');
     const avatar = safeAvatar(avatarImage?.currentSrc) || safeAvatar(avatarImage?.src)
       || safeAvatar(avatarImage?.getAttribute('data-src'));
@@ -513,12 +503,37 @@
     const meta = cleanText(card.querySelector('#metadata-line, .inline-metadata-item, yt-content-metadata-view-model, .ytLockupMetadataViewModelMetadata')?.textContent, 220);
     const duration = cleanText(card.querySelector('ytd-thumbnail-overlay-time-status-renderer, badge-shape')?.textContent, 24);
     return safeVideo({ id, title, channel, channelId, channelUrl: channelElement?.href, avatar, published: '', meta, duration },
-      isMusic && feedMode === 'music' ? 'music' : isAi ? 'ai' : isSubscribed ? 'subscription' : 'recommended');
+      pickSource({ id, title, channel }, subscribed));
+  }
+
+  // Which of YouTube's own recommendations a feed mode keeps, and as what.
+  function pickSource({ id, title, channel }, subscribed) {
+    const isAi = AI_TERMS.test(`${title} ${channel}`);
+    const isSubscribed = subscribed.has(normalize(channel));
+    const isMusic = isMusicVideo({ title, channel });
+    if (feedMode === 'music' && !isMusic) return '';
+    if (feedMode === 'selective' && !isAi && !isSubscribed) return '';
+    if (feedMode === 'selective' && !isAi && isSubscribed) {
+      const sample = [...id].reduce((sum, character) => sum + character.charCodeAt(0), 0);
+      if (sample % 5 !== 0) return '';
+    }
+    return isMusic && feedMode === 'music' ? 'music' : isAi ? 'ai' : isSubscribed ? 'subscription' : 'recommended';
   }
 
   function harvestNativePicks() {
     if (!isHome()) return;
     const subscribed = subscribedChannelNames();
+    // The page data first: it is there before YouTube builds its own (hidden)
+    // grid, which it does not build at all while it is not displayed.
+    const data = routeData();
+    if (data?.contents?.twoColumnBrowseResultsRenderer) {
+      initialVideos(data).forEach((video) => {
+        if (nativePicks.has(video.id)) return;
+        const source = pickSource(video, subscribed);
+        const pick = source && safeVideo({ ...video, published: '' }, source);
+        if (pick) nativePicks.set(pick.id, pick);
+      });
+    }
     document.querySelectorAll(CARD_SELECTOR).forEach((card) => {
       const video = nativeCardVideo(card, subscribed);
       if (video && !nativePicks.has(video.id)) nativePicks.set(video.id, video);
@@ -633,8 +648,20 @@
     }, fallbackChannel ? 'channel' : 'search');
   }
 
+  // Walking a page's data is the costliest part of a render (a search page's
+  // data is megabytes), and renders repeat while YouTube settles. The data of
+  // a page never changes once loaded, so each walk happens once.
+  const initialVideosCache = new WeakMap();
   function initialVideos(data, fallbackChannel = null) {
-    if (!data) return [];
+    if (!data || typeof data !== 'object') return [];
+    const key = fallbackChannel ? JSON.stringify([fallbackChannel.id, fallbackChannel.title, fallbackChannel.baseUrl, fallbackChannel.avatar]) : '';
+    let cached = initialVideosCache.get(data);
+    if (!cached) initialVideosCache.set(data, cached = new Map());
+    if (!cached.has(key)) cached.set(key, walkInitialVideos(data, fallbackChannel));
+    return cached.get(key);
+  }
+
+  function walkInitialVideos(data, fallbackChannel) {
     const videos = new Map();
     const visited = new WeakSet();
     const walk = (value, depth = 0) => {
@@ -1029,7 +1056,15 @@
       image.alt = '';
       image.referrerPolicy = 'no-referrer';
       image.src = url;
-      try { await image.decode(); } catch { return false; }
+      // decode() rejects in a tab that is not shown (Still's hidden slots), and
+      // that used to fall through to a 2 MB fetch of /feed/you. A plain load
+      // is enough here.
+      const loaded = await new Promise((resolve) => {
+        if (image.complete) return resolve(image.naturalWidth > 0);
+        image.addEventListener('load', () => resolve(true), { once: true });
+        image.addEventListener('error', () => resolve(false), { once: true });
+      });
+      if (!loaded) return false;
       if (!active() || image.naturalWidth < 8 || image.naturalHeight < 8) return false;
       previous?.remove();
       button.appendChild(image);
@@ -1757,16 +1792,20 @@
     }
   }
 
+  // YouTube's dark wordmark, bundled: fetched from gstatic it arrived late or
+  // not at all on a slow connection, and the page showed the word "YouTube".
+  const YOUTUBE_LOGO = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 493 110"><path fill="#FF0000" d="M154.8,17.5c-1.8-6.7-7.1-12-13.8-13.8c-12.1-3.3-60.8-3.3-60.8-3.3s-48.7,0-60.8,3.3 c-6.7,1.8-12,7.1-13.8,13.8C2.4,29.7,2.4,55,2.4,55s0,25.3,3.3,37.5c1.8,6.7,7.1,12,13.8,13.8c12.1,3.3,60.8,3.3,60.8,3.3 s48.7,0,60.8-3.3c6.7-1.8,12-7.1,13.8-13.8c3.3-12.1,3.3-37.5,3.3-37.5S158.1,29.7,154.8,17.5z"/><polygon fill="#FFFFFF" points="64.7,78.4 105.1,55 64.7,31.6 "/><path fill="#FFFFFF" d="M228.4,99.7c-3.1-2.1-5.3-5.3-6.6-9.7c-1.3-4.4-1.9-10.2-1.9-17.5v-9.9c0-7.3,0.7-13.3,2.2-17.7 c1.5-4.5,3.8-7.7,7-9.7c3.2-2,7.3-3.1,12.4-3.1c5,0,9.1,1,12.1,3.1c3,2.1,5.3,5.3,6.7,9.7c1.4,4.4,2.1,10.3,2.1,17.6v9.9 c0,7.3-0.7,13.1-2.1,17.5c-1.4,4.4-3.6,7.6-6.7,9.7c-3.1,2-7.3,3.1-12.5,3.1C235.7,102.8,231.5,101.7,228.4,99.7z M245.7,89 c0.9-2.2,1.3-5.9,1.3-10.9V56.8c0-4.9-0.4-8.5-1.3-10.7c-0.9-2.3-2.4-3.4-4.5-3.4c-2.1,0-3.5,1.1-4.4,3.4 c-0.9,2.3-1.3,5.8-1.3,10.7v21.3c0,5,0.4,8.7,1.2,10.9c0.8,2.2,2.3,3.3,4.5,3.3C243.3,92.3,244.8,91.2,245.7,89z"/><path fill="#FFFFFF" d="M464.9,72.7v3.5c0,4.4,0.1,7.7,0.4,9.9c0.3,2.2,0.8,3.8,1.6,4.8c0.8,1,2.1,1.5,3.8,1.5 c2.3,0,3.9-0.9,4.7-2.7c0.9-1.8,1.3-4.8,1.4-8.9l13.3,0.8c0.1,0.6,0.1,1.4,0.1,2.4c0,6.3-1.7,11-5.2,14.1 c-3.5,3.1-8.3,4.7-14.6,4.7c-7.6,0-12.9-2.4-15.9-7.1c-3-4.7-4.6-12.1-4.6-22V61.6c0-10.2,1.6-17.7,4.7-22.4 c3.2-4.7,8.6-7.1,16.2-7.1c5.3,0,9.3,1,12.1,2.9c2.8,1.9,4.8,4.9,6,9c1.2,4.1,1.7,9.7,1.7,16.9v11.7H464.9z M466.9,43.9 c-0.8,1-1.3,2.5-1.6,4.7c-0.3,2.2-0.4,5.5-0.4,10v4.9h11.2v-4.9c0-4.4-0.1-7.7-0.4-10c-0.3-2.3-0.8-3.9-1.6-4.8 c-0.8-0.9-2-1.4-3.6-1.4C468.8,42.5,467.6,43,466.9,43.9z"/><path fill="#FFFFFF" d="M191,71.4L173.5,8.2h15.3l6.1,28.6c1.6,7.1,2.7,13.1,3.5,18h0.4c0.5-3.6,1.7-9.5,3.5-17.9l6.3-28.7h15.3 l-17.7,63.1v30.3H191V71.4z"/><path fill="#FFFFFF" d="M312,33.4v68.3h-12l-1.3-8.4h-0.3c-3.3,6.3-8.2,9.5-14.7,9.5c-4.5,0-7.9-1.5-10-4.5 c-2.2-3-3.2-7.6-3.2-13.9v-51h15.4v50.1c0,3,0.3,5.2,1,6.5c0.7,1.3,1.8,1.9,3.3,1.9c1.3,0,2.6-0.4,3.8-1.2 c1.2-0.8,2.1-1.9,2.7-3.1V33.4H312z"/><path fill="#FFFFFF" d="M390.9,33.4v68.3h-12l-1.3-8.4h-0.3c-3.3,6.3-8.2,9.5-14.7,9.5c-4.5,0-7.9-1.5-10-4.5 c-2.2-3-3.2-7.6-3.2-13.9v-51h15.4v50.1c0,3,0.3,5.2,1,6.5c0.7,1.3,1.8,1.9,3.3,1.9c1.3,0,2.6-0.4,3.8-1.2 c1.2-0.8,2.1-1.9,2.7-3.1V33.4H390.9z"/><path fill="#FFFFFF" d="M353.8,20.6h-15.3v81.1h-15V20.6h-15.3V8.2h45.5V20.6z"/><path fill="#FFFFFF" d="M441.7,44.3c-0.9-4.3-2.4-7.4-4.5-9.4c-2.1-1.9-4.9-2.9-8.6-2.9c-2.8,0-5.5,0.8-7.9,2.4 c-2.5,1.6-4.3,3.7-5.7,6.3h-0.1l0-36h-14.8v96.9h12.7l1.6-6.5h0.3c1.2,2.3,3,4.1,5.3,5.5c2.4,1.3,5,2,7.9,2c5.2,0,9-2.4,11.5-7.2 c2.4-4.8,3.7-12.3,3.7-22.4V62.2C443.1,54.6,442.6,48.6,441.7,44.3z M427.6,72.2c0,5-0.2,8.9-0.6,11.7c-0.4,2.8-1.1,4.8-2.1,6 c-1,1.2-2.3,1.8-3.9,1.8c-1.3,0-2.4-0.3-3.5-0.9c-1.1-0.6-1.9-1.5-2.6-2.7V49.3c0.5-1.9,1.4-3.4,2.7-4.6c1.3-1.2,2.6-1.8,4.1-1.8 c1.6,0,2.8,0.6,3.6,1.8c0.9,1.2,1.4,3.3,1.8,6.2c0.3,2.9,0.5,7,0.5,12.4V72.2z"/></svg>');
+
   function youtubeLogo() {
     const logo = document.createElement('a');
     logo.className = 'still-home-logo';
     logo.href = 'https://www.youtube.com/';
     logo.setAttribute('aria-label', 'YouTube home');
     const image = document.createElement('img');
-    image.src = 'https://www.gstatic.com/youtube/img/branding/youtubelogo/svg/youtubelogo_dark.svg';
+    image.src = YOUTUBE_LOGO;
     image.alt = 'YouTube';
-    image.decoding = 'async';
-    image.referrerPolicy = 'no-referrer';
+    image.width = 493;
+    image.height = 110;
     logo.appendChild(image);
     return logo;
   }
@@ -2221,6 +2260,15 @@
     return nav;
   }
 
+  // YouTube loads more of a feed when the end of its own (hidden) page comes
+  // into view, so that page is laid out only while Still asks for more.
+  let nativeLoadingTimer = 0;
+  function showNativePage(ms = 2600) {
+    document.documentElement.classList.add('still-youtube-native-loading');
+    clearTimeout(nativeLoadingTimer);
+    nativeLoadingTimer = setTimeout(() => document.documentElement.classList.remove('still-youtube-native-loading'), ms);
+  }
+
   function requestMoreChannelVideos(root) {
     if (root.scrollTop + root.clientHeight < root.scrollHeight - 1200) return;
     const now = Date.now();
@@ -2228,6 +2276,7 @@
     lastChannelLoadRequest = now;
     const nativeScroller = document.scrollingElement;
     if (!nativeScroller) return;
+    showNativePage();
     nativeScroller.scrollTop = nativeScroller.scrollHeight;
     setTimeout(() => {
       nativeScroller.scrollTop = nativeScroller.scrollHeight;
@@ -2242,6 +2291,7 @@
     lastHomeLoadRequest = now;
     const nativeScroller = document.scrollingElement;
     if (!nativeScroller) return;
+    showNativePage();
     nativeScroller.scrollTop = nativeScroller.scrollHeight;
     setTimeout(() => {
       nativeScroller.scrollTop = nativeScroller.scrollHeight;
@@ -2840,6 +2890,8 @@
       document.querySelector('#still-youtube-channel')?.remove();
       clearAccountRequest();
       document.querySelector('#still-youtube-native-mode')?.remove();
+      clearTimeout(nativeLoadingTimer);
+      document.documentElement.classList.remove('still-youtube-native-loading');
       document.querySelector('#still-youtube-my-channel')?.remove();
       document.querySelector('#still-youtube-home-style')?.remove();
     }
