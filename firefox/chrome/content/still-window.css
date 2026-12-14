@@ -1012,7 +1012,8 @@
   overflow: hidden;
   background: var(--still-pill-strong);
   border: 1px solid var(--still-line);
-  border-radius: 15px;
+  /* Pill rows (about 49px) 6px in, plus the hairline: 24.5 + 6 + 1. */
+  border-radius: 31.5px;
   box-shadow: 0 18px 52px rgba(0, 0, 0, .35);
 }
 
@@ -1027,7 +1028,7 @@
   text-align: start;
   background: transparent;
   border: 0;
-  border-radius: 10px;
+  border-radius: 999px;
   cursor: pointer;
 }
 
@@ -1042,8 +1043,8 @@
 .slot-suggestion span { font-size: 13px; }
 .slot-suggestion small { margin-top: 2px; color: var(--still-muted); font-size: 11px; }
 #still-layer .slot-suggestion:is(.selected, :hover) { background: color-mix(in srgb, var(--still-accent) 15%, transparent); }
-#still-layer .slot-suggestion.search-option { border-top: 1px solid var(--still-line); border-radius: 0 0 10px 10px; }
-#still-layer .slot-suggestion.search-option:first-child { border-top: 0; border-radius: 10px; }
+#still-layer .slot-suggestion.search-option { margin-top: 4px; }
+#still-layer .slot-suggestion.search-option:first-child { margin-top: 0; }
 
 /* ------------------------------------------------------- window controls */
 
@@ -1061,7 +1062,8 @@
   display: grid;
   place-items: center;
   padding: 0;
-  border-radius: 13px;
+  /* Round: circles for the buttons, a pill for the wider agent dock. */
+  border-radius: calc(var(--still-toolbar-height) / 2);
   cursor: pointer;
 }
 
@@ -1289,7 +1291,7 @@
   padding: 12px 18px;
   background: rgba(246, 246, 247, .824);
   border: 1px solid rgba(0, 0, 0, .11);
-  border-radius: 38px;
+  border-radius: 57px;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .46), 0 11px 52px rgba(0, 0, 0, .42), 0 3px 18px rgba(0, 0, 0, .48);
   opacity: 0;
   pointer-events: none;
@@ -1332,7 +1334,7 @@
   padding: 0;
   background: transparent;
   border: 0;
-  border-radius: 22px;
+  border-radius: 999px;
   cursor: pointer;
   opacity: 0;
   filter: blur(38px);
@@ -1365,7 +1367,7 @@
   font-size: 24px;
   background: color-mix(in srgb, var(--still-muted) 18%, transparent);
   border: 1px solid color-mix(in srgb, var(--still-text) 12%, transparent);
-  border-radius: 14px;
+  border-radius: 50%;
 }
 .tab-dock-empty-icon {
   width: 58px;
@@ -1617,7 +1619,7 @@
   /* Twice the slightly see-through fill: solid over the page. */
   background: linear-gradient(var(--still-pill-strong), var(--still-pill-strong)), var(--still-pill-strong);
   border: 1px solid color-mix(in srgb, var(--still-accent) 40%, transparent);
-  border-radius: 16px;
+  border-radius: 26px;
   box-shadow: 0 2px 6px rgba(0, 0, 0, .18), 0 18px 38px -16px rgba(0, 0, 0, .6);
   pointer-events: auto;
   -moz-window-dragging: no-drag;
@@ -1684,7 +1686,7 @@
   text-align: start;
   background: transparent;
   border: 0;
-  border-radius: 10px;
+  border-radius: 999px;
   cursor: pointer;
   animation: still-row-in 140ms var(--still-ease) both;
 }
@@ -2203,32 +2205,6 @@
 }
 #still-chrome :is(.slot.agent-busy, .agent-dock.working) .agent-light rect { animation-play-state: running; }
 
-/* The agent's star on the icon of the slot it works in, turning slowly. */
-#still-chrome .slot-icon { position: relative; }
-#still-chrome .slot-icon::after {
-  content: "";
-  position: absolute;
-  right: -6px;
-  bottom: -6px;
-  width: 15px;
-  height: 15px;
-  background: rgb(var(--still-agent-rgb));
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='3 2 18 18'%3E%3Cpath d='M12 4.2c.55 3.9 2.6 6 6.6 6.6-4 .6-6.05 2.7-6.6 6.6-.55-3.9-2.6-6-6.6-6.6 4-.6 6.05-2.7 6.6-6.6Z'/%3E%3C/svg%3E") center / contain no-repeat;
-  filter: drop-shadow(0 0 1px var(--still-pill)) drop-shadow(0 0 4px rgba(var(--still-agent-rgb), .8));
-  opacity: 0;
-  scale: .4;
-  pointer-events: none;
-  transition: opacity 400ms var(--still-ease-out), scale 400ms var(--still-ease-out-strong);
-  animation: still-agent-spin 6s linear infinite paused;
-}
-#still-chrome .slot.agent-busy .slot-icon::after {
-  opacity: 1;
-  scale: 1;
-  animation-play-state: running;
-  transition-duration: 220ms, 320ms;
-}
-#still-chrome .slot.group .slot-icon::after { display: none; }
-
 @keyframes still-agent-pulse {
   from { opacity: 1; }
   to { opacity: .45; }
@@ -2246,7 +2222,7 @@
   color: rgb(var(--still-agent-rgb));
 }
 #still-chrome .agent-dock .agent-light { inset: -1px; width: calc(100% + 2px); height: calc(100% + 2px); }
-#still-chrome .agent-dock .agent-light rect { rx: 12.25px; }
+#still-chrome .agent-dock .agent-light rect { rx: calc(var(--still-toolbar-height) / 2 + .25px); }
 #still-layer .agent-dock-star {
   width: 22px;
   height: 22px;
@@ -2330,7 +2306,7 @@
   white-space: nowrap;
   background: var(--still-prompt-bg);
   border: 1px solid var(--still-slot-active-edge);
-  border-radius: 10px;
+  border-radius: 999px;
   box-shadow: var(--still-slot-shadow);
   transform-origin: top left;
   transition: scale 200ms var(--still-ease-out-strong);
@@ -2352,14 +2328,15 @@
   top: 0;
   z-index: 39;
   border: 2px solid rgba(var(--still-agent-rgb), .9);
+  /* still-window.js sets the element's own corners plus the 4px gap. */
   border-radius: 9px;
   box-shadow: 0 0 0 4px rgba(var(--still-agent-rgb), .16), 0 0 18px rgba(var(--still-agent-rgb), .35);
   opacity: 0;
   scale: 1.06;
   pointer-events: none;
-  transition: opacity 260ms var(--still-ease-out), scale 260ms var(--still-ease-out-strong);
+  transition: opacity 260ms var(--still-ease-out), scale 260ms var(--still-ease-out-strong), border-radius 220ms var(--still-ease-in-out);
 }
-#still-agent-focus.visible { opacity: 1; scale: 1; transition-duration: 160ms, 220ms; }
+#still-agent-focus.visible { opacity: 1; scale: 1; transition-duration: 160ms, 220ms, 220ms; }
 
 /* Typing: a bright arc of the agent's light runs around the ring. */
 @property --still-agent-sweep {
@@ -2534,7 +2511,6 @@
 @keyframes still-agent-spin { to { rotate: 360deg; } }
 
 @media (prefers-reduced-motion: reduce) {
-  #still-chrome .slot-icon::after,
   #still-layer .agent-dock-star,
   #still-layer .agent-light :is(.agent-light-tail, .agent-light-head),
   #still-layer.agent-acting .agent-narration-star { animation: none; }
@@ -3596,20 +3572,6 @@
 /* A slot shown as a tile: lit like the current slot, with a small map of
    where its page sits. */
 #still-chrome .slot.tiled .slot-light { opacity: max(var(--lit, 0), .55); }
-#still-chrome .slot.tiled .slot-icon { position: relative; }
-#still-chrome .slot.tiled .slot-icon::after {
-  content: "";
-  position: absolute;
-  right: -4px;
-  bottom: -4px;
-  width: 11px;
-  height: 11px;
-  border-radius: 3px;
-  background:
-    linear-gradient(var(--still-text), var(--still-text)) no-repeat var(--tile-pos, 0 0) / var(--tile-size, 50% 100%),
-    color-mix(in srgb, var(--still-text) 28%, var(--still-pill));
-  box-shadow: 0 0 0 1.5px var(--still-pill);
-}
 
 /* --------------------------------------------------------- double slots
    The pages of a split share one slot (still-window.js: updateGroupPill):
@@ -3704,7 +3666,7 @@
   color: var(--still-text);
   background: var(--still-prompt-bg);
   border: 1px solid var(--still-slot-active-edge);
-  border-radius: 16px;
+  border-radius: 28px;
   box-shadow: var(--still-slot-shadow);
   pointer-events: auto;
   -moz-window-dragging: no-drag;
@@ -3716,13 +3678,13 @@
 .login-sheet[hidden] { display: none; }
 
 .login-head {
-  flex: 0 0 38px;
+  flex: 0 0 42px;
   margin: 6px 6px 0;
-  border-radius: 10px;
+  border-radius: 999px;
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 0 12px;
+  padding: 0 14px;
   background: var(--still-prompt-button);
   cursor: text;
   transition: background-color 130ms var(--still-ease-out);
@@ -3767,18 +3729,17 @@
 }
 
 #still-layer .login-row {
-  flex: 0 0 46px;
-  height: 46px;
+  flex: 0 0 42px;
+  height: 42px;
   animation: none;
-  border-radius: 9px;
+  border-radius: 999px;
   gap: 10px;
-  padding-inline: 10px;
+  padding-inline: 11px 14px;
   transition: background-color 130ms var(--still-ease-out);
 }
 #still-layer .login-row:hover { background: var(--still-prompt-button); }
 #still-layer .login-row.selected { background: var(--still-prompt-button-hover); }
 #still-layer .login-row:active { background: color-mix(in srgb, var(--still-text) 21%, transparent); }
-#still-layer .login-row:is(.more, .exact) { flex-basis: 40px; height: 40px; }
 #still-layer .login-row.more { color: var(--still-prompt-secondary); }
 #still-layer .login-row.more:is(:hover, .selected) { color: var(--still-text); }
 #still-layer .login-row.more .address-title { max-width: none; font-size: 13px; }

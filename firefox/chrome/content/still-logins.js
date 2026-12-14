@@ -16,7 +16,7 @@
   const { StillShared } = ChromeUtils.importESModule("resource://still/StillShared.sys.mjs");
   const HTML = "http://www.w3.org/1999/xhtml";
   const SVG = "http://www.w3.org/2000/svg";
-  const ROW_HEIGHT = 47;
+  const ROW_HEIGHT = 43;
   const VISIBLE_ROWS = 7;
   // Sites that share one account. A login saved for one is offered on the
   // others. Add your own in about:config: still.logins.related, groups

@@ -1267,7 +1267,25 @@ class Bridge {
       const name = (element.getAttribute("aria-label") || labelled || element.labels?.[0]?.textContent
         || element.getAttribute("placeholder") || element.getAttribute("title") || element.getAttribute("alt")
         || (element.type === "password" ? "" : element.innerText || element.value) || "").trim().replace(/\\s+/g, " ").slice(0, 48);
-      return { element, x, y, width: rect.width, height: rect.height, covered, name, suggests,
+      // Its corners, so Still's ring can follow the element's own shape.
+      // A bare label or icon inside a rounded button takes the button's.
+      const corners = (node) => {
+        const style = getComputedStyle(node);
+        const r = node.getBoundingClientRect();
+        const half = Math.min(r.width, r.height) / 2;
+        return ["borderTopLeftRadius", "borderTopRightRadius", "borderBottomRightRadius", "borderBottomLeftRadius"].map((key) => {
+          const value = String(style[key]).split(" ")[0];
+          const px = value.endsWith("%") ? parseFloat(value) / 100 * Math.min(r.width, r.height) : parseFloat(value) || 0;
+          return Math.min(px, half);
+        });
+      };
+      let radius = corners(element);
+      for (let n = element.parentElement, i = 0; n && i < 3 && !radius.some(Boolean); n = n.parentElement, i++) {
+        const r = n.getBoundingClientRect();
+        if (Math.abs(r.width - rect.width) > 12 || Math.abs(r.height - rect.height) > 12) break;
+        radius = corners(n);
+      }
+      return { element, x, y, width: rect.width, height: rect.height, radius, covered, name, suggests,
         tag: element.tagName.toLowerCase(), type: element.type || "", disabled: !!element.disabled,
         editable: (element.tagName === "INPUT" && !/^(button|submit|reset|checkbox|radio|file|image|range|color)$/.test(element.type)) || element.tagName === "TEXTAREA" || element.isContentEditable,
         dpr: devicePixelRatio,
@@ -1453,7 +1471,7 @@ class Bridge {
   // the person, give Still's agent pointer a moment to arrive first.
   async aim(tab, located, label) {
     const top = located.context === contextIdForTab(tab);
-    const box = top ? { x: located.x - located.width / 2, y: located.y - located.height / 2, width: located.width, height: located.height } : null;
+    const box = top ? { x: located.x - located.width / 2, y: located.y - located.height / 2, width: located.width, height: located.height, radius: located.radius } : null;
     const last = this.lastAim;
     let aim = AIM_MS;
     if (box && last?.tab === tab && Date.now() - last.at < 1500) {

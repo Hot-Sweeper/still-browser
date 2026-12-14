@@ -34,6 +34,8 @@ the window controls slide in from the top edge when the pointer reaches it.
   a dashed 38% white outline, a plus icon and "Slot N" at 80% white, the same
   in every theme because the open bar always sits on its dark scrim. Hover
   fills them to 11% and turns the plus a quarter.
+- The slot overview (Ctrl+Alt) is a full pill with round items and
+  round letter placeholders.
 - A saved bookmark shows a star, the confirmation and a round Undo button
   in a single pill. Only Undo takes clicks. If the agent is narrating,
   the confirmation sits above its pill.
@@ -53,6 +55,8 @@ the window controls slide in from the top edge when the pointer reaches it.
   Bar entrance: 430 ms, staggered.
 
 ## Window controls
+- Round: the tool button, minimize, maximize and close are circles, the
+  agent dock a pill (radius half the bar height).
 - The top band and the open bar's empty space are a title bar: drag moves the
   window, and double-click follows the system setting.
 - The square button maximizes and restores, and morphs into two squares when
@@ -68,8 +72,8 @@ the window controls slide in from the top edge when the pointer reaches it.
   its mark is the four-point star.
 - Where it works, in the bar: the slot gets a running light (SVG dashes on a
   path normalised to 100: a 10% wash, a 28-unit tail at 65%, a 7-unit head
-  with a glow, one lap per 2.6 s, linear, no seam), a 40% green edge and the
-  star turning on its icon (6 s a turn). Its own hidden tabs show in the agent
+  with a glow, one lap per 2.6 s, linear, no seam) and a 40% green edge.
+  The icon stays the site's own; no star on it. Its own hidden tabs show in the agent
   dock beside the controls (star plus up to three icons, "+N") with the same
   light. Everything lingers 8 s after the last step and fades over 600 ms;
   animations pause rather than reset, so nothing jumps. Reduced motion: a
@@ -130,7 +134,9 @@ still show agent activity.
 - On the page in front of you the agent has a pointer: an arrow in the
   agent colour with a white rim, gliding on a spring (ω 21, ζ .9) to the
   element it is about to use. A label beside it says the step and the
-  element ("Clicking “Sign in”"), a ring outlines the element, and a click
+  element ("Clicking “Sign in”"), a ring outlines the element in its own
+  shape (each of its corners plus the 4 px gap, so a round button gets a
+  round ring and a square field a 4 px one), and a click
   spreads a ring from the tip. The agent waits 220 ms (`AIM_MS`) so the
   pointer arrives first. It fades 2.6 s after the last step and leaves when
   you switch slots.
@@ -335,6 +341,9 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   Site text stays unchanged. Longer prompts and forms keep the centred
   layout. Firefox owns focus, modal behaviour and actions. Forced colours
   stay native.
+- Menus under a field are round: rows, the search and suggestions are
+  pills, and each sheet's corner is the row radius plus its 6 px inset and
+  hairline (saved logins: 42 px rows, 28 px corners).
 - Saved logins group exact matches under one site icon and origin. Related
   sites keep the host on each row. Search stays pinned for long lists and
   opens with Show all. Hover gives visual feedback only. A Return glyph

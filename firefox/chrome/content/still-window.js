@@ -5770,6 +5770,12 @@
     agentPointer.classList.toggle("flip", x > area.right - 280);
     agentPointer.classList.add("visible");
     Object.assign(ring, { tx: box.x - 4, ty: box.y - 4, tw: box.width + 8, th: box.height + 8 });
+    // The ring is the element's own shape, 4px out: each corner is the
+    // element's corner plus the gap, so the two stay concentric (a round
+    // button gets a round ring, a square field a gently rounded one).
+    const zoom = tab.linkedBrowser.fullZoom || 1;
+    const corners = Array.isArray(activity.box.radius) ? activity.box.radius : [5, 5, 5, 5];
+    agentFocus.style.borderRadius = corners.map((r) => `${((Number(r) || 0) * zoom + 4).toFixed(1)}px`).join(" ");
     if (!ring.shown || !animationsAllowed()) {
       Object.assign(ring, { x: ring.tx, y: ring.ty, w: ring.tw, h: ring.th, vx: 0, vy: 0, vw: 0, vh: 0, shown: true });
       placePointer();
