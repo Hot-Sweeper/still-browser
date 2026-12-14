@@ -63,6 +63,31 @@ class SyncClient(private val store: Store, private val cookies: CookieBridge) {
             }
         }
 
+    // Crash and freeze reports go to the computer, where they can be read and fixed.
+    private suspend fun sendReports(pairing: Pairing, auth: String) {
+        val files = app.still.browser.CrashLog.pending()
+        if (files.isEmpty()) return
+        val reports = JSONArray()
+        files.forEach { reports.put(JSONObject().put("name", it.name).put("text", it.readText().take(80_000))) }
+        runCatching { post(pairing.host, pairing.port, "/v1/report", JSONObject().put("reports", reports), auth) }
+            .onSuccess { files.forEach { it.delete() } }
+    }
+
+    /** Site icons the computer has for these pages: url to image bytes. */
+    suspend fun icons(urls: List<String>, size: Int): Map<String, ByteArray> {
+        val pairing = store.pairing ?: return emptyMap()
+        val answer = post(pairing.host, pairing.port, "/v1/icons",
+            JSONObject().put("urls", JSONArray(urls)).put("size", size), "${pairing.deviceId}.${pairing.secret}")
+        val icons = answer.optJSONObject("icons") ?: return emptyMap()
+        val out = HashMap<String, ByteArray>()
+        for (url in icons.keys()) {
+            val data = icons.optJSONObject(url)?.optString("data").orEmpty()
+            runCatching { android.util.Base64.decode(data, android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP) }
+                .getOrNull()?.takeIf { it.isNotEmpty() }?.let { out[url] = it }
+        }
+        return out
+    }
+
     // ------------------------------------------------------------- pairing
 
     /** Pairs with the computer; returns its name. [expectedKey] comes from a scanned code. */
@@ -190,10 +215,10 @@ class SyncClient(private val store: Store, private val cookies: CookieBridge) {
                     }
                     store.history.sortBy { it.at }
                     history.optJSONArray("removed")?.let { removed ->
-                        for (i in 0 until removed.length()) {
-                            val url = removed.getString(i)
-                            if (url == "*") store.history.removeAll { it.device != null } else store.history.removeAll { it.url == url }
-                        }
+                        val urls = HashSet<String>()
+                        for (i in 0 until removed.length()) urls.add(removed.getString(i))
+                        if ("*" in urls) store.history.removeAll { it.device != null }
+                        if (urls.isNotEmpty()) store.history.removeAll { it.url in urls }
                     }
                 }
                 store.pendingVisits.removeAll(sentVisits.toSet())
@@ -203,7 +228,10 @@ class SyncClient(private val store: Store, private val cookies: CookieBridge) {
                 store.lastSync = System.currentTimeMillis()
                 store.changed()
                 rounds++
+                kotlinx.coroutines.yield() // let the screen draw between batches
             } while (answer.optJSONObject("history")?.optBoolean("more") == true && rounds < 30)
+            sendReports(pairing, auth)
+            runCatching { app.still.browser.StillApp.instance.updater.check() }
         } catch (error: SyncException) {
             problem = error.message
             if (error.message?.contains("no longer paired") == true) {

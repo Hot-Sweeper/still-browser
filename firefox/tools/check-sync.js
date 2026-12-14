@@ -6,6 +6,10 @@
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const { webcrypto } = require('node:crypto');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const { subtle } = webcrypto;
 const getRandomValues = (array) => webcrypto.getRandomValues(array);
 const { launch } = require('./session');
@@ -22,9 +26,13 @@ function request(port, method, path, { body, login = LOGIN, auth } = {}) {
   if (auth) headers.Authorization = `Bearer ${auth}`;
   return new Promise((resolve, reject) => {
     const req = http.request({ host: '127.0.0.1', port, method, path, headers }, (res) => {
-      let text = '';
-      res.on('data', (chunk) => { text += chunk; });
-      res.on('end', () => resolve({ status: res.statusCode, body: text ? JSON.parse(text) : null }));
+      const chunks = [];
+      res.on('data', (chunk) => chunks.push(chunk));
+      res.on('end', () => {
+        const raw = Buffer.concat(chunks);
+        const json = /json/.test(res.headers['content-type'] || '');
+        resolve({ status: res.statusCode, body: json && raw.length ? JSON.parse(raw.toString()) : null, raw });
+      });
     });
     req.on('error', reject);
     req.end(payload);
@@ -108,6 +116,36 @@ async function main() {
     assert.ok(first.cookies.changes.some((c) => c.host === 'desk.example' && c.value === 'desk-cookie'), 'desktop cookie reaches the phone, sealed');
     const visit = first.history.changes.find((v) => v.url === 'https://desk.example/read');
     assert.ok(visit && visit.device.kind === 'desktop' && visit.device.name === 'Test Desk', 'desktop visit carries its device');
+
+    // Site icons the computer has come over for the phone's lists.
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    await ok(`await PlacesUtils.favicons.setFaviconForPage(Services.io.newURI("https://desk.example/read"), Services.io.newURI("https://desk.example/favicon.png"), Services.io.newURI("data:image/png;base64,${png}"));`);
+    const icons = await request(port, 'POST', '/v1/icons', { body: { urls: ['https://desk.example/read', 'https://nothing.example/'], size: 32 }, auth });
+    assert.equal(icons.status, 200, JSON.stringify(icons.body));
+    assert.equal(Buffer.from(icons.body.icons['https://desk.example/read'].data, 'base64url').toString('base64'), png, 'the computer sends its icon');
+    assert.ok(!icons.body.icons['https://nothing.example/'], 'no icon, no entry');
+    assert.equal((await request(port, 'POST', '/v1/icons', { body: { urls: [] } })).status, 401, 'icons need a paired device');
+
+    // Crash reports from the phone land in the profile as text.
+    const report = await request(port, 'POST', '/v1/report', { body: { reports: [{ name: '1-crash.txt', text: 'Boom at line 1' }] }, auth });
+    assert.equal(report.body.saved, 1, JSON.stringify(report.body));
+
+    // The phone app this computer offers, sent whole across several pieces.
+    const appDir = fs.mkdtempSync(path.join(os.tmpdir(), 'still-app-'));
+    const apk = crypto.randomBytes(3 * 1024 * 1024 + 123);
+    fs.writeFileSync(path.join(appDir, 'still.apk'), apk);
+    fs.writeFileSync(path.join(appDir, 'still.json'), JSON.stringify({ versionCode: 9, versionName: '9.0', sha256: crypto.createHash('sha256').update(apk).digest('hex') }));
+    assert.equal((await request(port, 'GET', '/v1/app', { auth })).body.available, false, 'no app yet');
+    await ok(`Services.prefs.setStringPref("still.sync.appDir", ${JSON.stringify(appDir)});`);
+    const release = await request(port, 'GET', '/v1/app', { auth });
+    assert.equal(release.body.versionCode, 9);
+    assert.equal(release.body.size, apk.length);
+    assert.ok(!release.body.path, 'no paths leave the computer');
+    const download = await request(port, 'GET', '/v1/app.apk', { auth });
+    assert.equal(download.status, 200);
+    assert.ok(download.raw.equals(apk), 'the app arrives byte for byte');
+    assert.equal((await request(port, 'GET', '/v1/app.apk')).status, 401, 'only paired phones download it');
+    fs.rmSync(appDir, { recursive: true, force: true });
 
     const quiet = await sync();
     assert.equal(quiet.bookmarks.changes.length, 0, 'nothing twice after an ack');

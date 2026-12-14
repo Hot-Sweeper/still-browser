@@ -48,7 +48,8 @@
     "dist:mac": "node scripts/package-app.js darwin",
     "firefox:check-linux-launch": "node firefox/build.js && node firefox/tools/check-linux-launch.js",
     "firefox:check-logins": "node firefox/build.js && node firefox/tools/check-logins.js",
-    "firefox:check-address-list": "node firefox/build.js && node firefox/tools/check-address-list.js"
+    "firefox:check-address-list": "node firefox/build.js && node firefox/tools/check-address-list.js",
+    "android:publish": "node android/tools/publish.js"
   },
   "devDependencies": {
     "electron": "43.4.0",

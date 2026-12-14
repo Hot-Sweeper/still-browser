@@ -57,4 +57,14 @@
     <string name="ok">OK</string>
     <string name="close">Schließen</string>
     <string name="unreachable">Computer nicht erreichbar. Ist Tailscale auf beiden an?</string>
+    <string name="update_ready">Update bereit</string>
+    <string name="update_detail">Still %1$s, %2$s</string>
+    <string name="update_button">Aktualisieren</string>
+    <string name="update_downloading">Lädt, %1$d %%</string>
+    <string name="update_installing">Wird installiert</string>
+    <string name="up_to_date">Still %1$s, aktuell</string>
+    <string name="update_allow">Erlaube Still, Apps zu installieren, und tippe dann noch einmal auf Aktualisieren.</string>
+    <string name="update_failed">Das Update wurde nicht installiert: %1$s</string>
+    <string name="update_toast">Ein Update für Still ist in den Einstellungen bereit</string>
+    <string name="app_version">Diese App</string>
 </resources>

@@ -10,7 +10,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -28,6 +28,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,6 +42,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -79,46 +83,36 @@ fun SlotBar(
     onOpenEmpty: (Int) -> Unit,
     onLongPress: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    /** How far a swipe has carried the light towards another slot, in slots. */
+    pull: Float = 0f,
+    enabled: Boolean = true,
 ) {
-    val t = LocalStill.current
     val haptics = LocalHapticFeedback.current
     val soul = remember { Animatable(current.toFloat()) }
+    // Where the light was last drawn, so a swipe that lands hands over from there.
+    var lastShown by remember { mutableFloatStateOf(current.toFloat()) }
     LaunchedEffect(current) {
+        soul.snapTo(lastShown)
         soul.animateTo(current.toFloat(), tween(StillTokens.slideMs + 80, easing = StillTokens.ease))
     }
-    var rowWidth = 1f
+    val shown = soul.value + pull
+    SideEffect { lastShown = shown }
     Row(
         modifier
             .fillMaxWidth()
-            .height(48.dp)
-            .pointerInput(slots) {
-                rowWidth = size.width.toFloat()
-                var lastIndex = -1
-                detectHorizontalDragGestures(
-                    onDragStart = { lastIndex = -1 },
-                    onHorizontalDrag = { change, _ ->
-                        val index = (change.position.x / size.width * 5).toInt().coerceIn(0, 4)
-                        if (index != lastIndex) {
-                            lastIndex = index
-                            if (!slots[index].empty && index != current) {
-                                onSelect(index)
-                                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                            }
-                        }
-                    },
-                )
-            },
+            .height(48.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         slots.forEach { slot ->
-            val light = soulLight(slot.index - soul.value)
+            val light = soulLight(slot.index - shown)
             SlotPill(
                 slot = slot,
                 light = light,
                 isCurrent = slot.index == current,
                 modifier = Modifier.weight(1f + 1.9f * light),
                 onTap = {
+                    if (!enabled) return@SlotPill
                     when {
                         slot.empty -> onOpenEmpty(slot.index)
                         slot.index == current -> onOpenCurrent()
@@ -204,7 +198,7 @@ private fun SlotPill(slot: Slot, light: Float, isCurrent: Boolean, modifier: Mod
             )
         }
         Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Monogram(slot.host, lerp(t.c.titleRest, t.c.titleLit, light))
+            SiteIcon(slot.host, slot.url, lerp(t.c.titleRest, t.c.titleLit, light))
             if (light > 0.15f) {
                 Spacer(Modifier.width(8.dp))
                 val style = Type.title.copy(
@@ -214,6 +208,62 @@ private fun SlotPill(slot: Slot, light: Float, isCurrent: Boolean, modifier: Mod
                 if (slot.loading) ShimmerText(slot.label, style) else BasicText(slot.label, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false)
             }
         }
+    }
+}
+
+/**
+ * The bar tucked away while reading: one small pill with the site's icon and
+ * name, a hairline of progress while it loads. Tap it for the full bar.
+ */
+@Composable
+fun CompactPill(slot: Slot, shown: Float, modifier: Modifier, onTap: () -> Unit) {
+    val t = LocalStill.current
+    val shape = RoundedCornerShape(17.dp)
+    Box(
+        modifier
+            .graphicsLayer {
+                alpha = ((shown - 0.35f) / 0.65f).coerceIn(0f, 1f)
+                val s = 0.86f + 0.14f * shown
+                scaleX = s
+                scaleY = s
+                translationY = (1f - shown) * 18.dp.toPx()
+            }
+            .height(34.dp)
+            .widthIn(min = 120.dp, max = 260.dp)
+            .clip(shape)
+            .background(t.c.pillStrong)
+            .border(1.dp, t.c.line, shape)
+            .pointerInput(slot.index) { detectTapGestures(onTap = { onTap() }) }
+            .semantics { contentDescription = slot.label.ifBlank { "Still" } },
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (!slot.empty) {
+                SiteIcon(slot.host, slot.url, t.c.muted, 16)
+                Spacer(Modifier.width(7.dp))
+            }
+            BasicText(slot.host.ifBlank { slot.label }.ifBlank { "Still" }, style = Type.small.copy(color = t.c.text, fontWeight = FontWeight(560)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (slot.loading) {
+            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(slot.progress.coerceIn(0.05f, 1f)).height(2.dp).background(t.c.text.copy(alpha = 0.35f)))
+        }
+    }
+}
+
+/** The site's icon, or its round letter until there is one. */
+@Composable
+fun SiteIcon(host: String, page: String, color: Color, size: Int = 20) {
+    val image = app.still.browser.StillApp.instance.favicons.get(host, page)
+    if (image == null) {
+        Monogram(host, color, size)
+        return
+    }
+    Box(Modifier.size(size.dp), contentAlignment = Alignment.Center) {
+        androidx.compose.foundation.Image(
+            image, null,
+            Modifier.size((size * 0.72f).dp).clip(RoundedCornerShape((size * 0.16f).dp)),
+            filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
+        )
     }
 }
 

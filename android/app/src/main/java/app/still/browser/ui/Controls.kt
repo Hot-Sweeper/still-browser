@@ -46,7 +46,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** Glyphs drawn on a 24-unit grid with round strokes, like desktop's icons. */
-enum class Glyph { Back, Forward, Reload, Stop, Star, StarFilled, Share, Close, Phone, Desktop, Key, Check, Chevron, Search, Clear }
+enum class Glyph { Back, Forward, Reload, Stop, Star, StarFilled, Share, Close, Phone, Desktop, Key, Check, Chevron, Search, Clear, Download }
 
 @Composable
 fun GlyphIcon(glyph: Glyph, color: Color, size: Dp = 20.dp, modifier: Modifier = Modifier) {
@@ -61,12 +61,16 @@ fun GlyphIcon(glyph: Glyph, color: Color, size: Dp = 20.dp, modifier: Modifier =
             Glyph.Back -> line(15f to 5.5f, 8.5f to 12f, 15f to 18.5f)
             Glyph.Forward -> line(9f to 5.5f, 15.5f to 12f, 9f to 18.5f)
             Glyph.Chevron -> line(9.5f to 6f, 15.5f to 12f, 9.5f to 18f)
+            Glyph.Download -> { line(12f to 4f, 12f to 15f); line(7.5f to 10.5f, 12f to 15f, 16.5f to 10.5f); line(5f to 19.5f, 19f to 19.5f) }
             Glyph.Close, Glyph.Clear -> { line(6.5f to 6.5f, 17.5f to 17.5f); line(17.5f to 6.5f, 6.5f to 17.5f) }
             Glyph.Stop -> { line(7f to 7f, 17f to 17f); line(17f to 7f, 7f to 17f) }
             Glyph.Check -> line(6.5f to 12.5f, 10f to 16f, 17.5f to 8f)
             Glyph.Reload -> {
-                drawArc(color, -60f, 290f, false, topLeft = Offset(5.5f * u, 5.5f * u), size = androidx.compose.ui.geometry.Size(13f * u, 13f * u), style = stroke)
-                line(18.4f to 4.6f, 18.3f to 8.9f, 14f to 8.8f)
+                // A circle almost closed, its end turning into the arrow's corner.
+                val p = androidx.compose.ui.graphics.vector.PathParser()
+                    .parsePathString("M19 12a7 7 0 1 1-2.05-4.95M16.95 3.3V7.05H13.2").toPath()
+                p.transform(androidx.compose.ui.graphics.Matrix().apply { scale(u, u) })
+                drawPath(p, color, style = stroke)
             }
             Glyph.Star, Glyph.StarFilled -> {
                 val p = path {

@@ -68,6 +68,27 @@ class Slots(private val app: StillApp) {
         current = index.coerceIn(0, 4)
         app.store.currentSlot = current
         app.store.changed()
+        wake()
+    }
+
+    // Only the slot you look at runs; the others sleep (no timers, no
+    // painting), which keeps five pages from crowding the phone's memory.
+    private fun wake() {
+        all.forEach { slot -> runCatching { slot.session?.setActive(slot.index == current) } }
+    }
+
+    /** The page's process ended (crashed, or Android needed the memory): bring it back where it was. */
+    private fun revive(slot: Slot) {
+        val saved = app.store.slots[slot.index] ?: return
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            runCatching { slot.session?.close() }
+            slot.session = null
+            slot.loading = false
+            val session = createSession(slot)
+            val restored = saved.sessionState?.let { runCatching { GeckoSession.SessionState.fromString(it) }.getOrNull() }
+            if (restored != null) session.restoreState(restored) else session.loadUri(saved.url)
+            wake()
+        }
     }
 
     fun open(index: Int, url: String) {
@@ -130,6 +151,9 @@ class Slots(private val app: StillApp) {
         }
 
         session.contentDelegate = object : GeckoSession.ContentDelegate {
+            override fun onCrash(session: GeckoSession) { if (slot.session === session) revive(slot) }
+            override fun onKill(session: GeckoSession) { if (slot.session === session) revive(slot) }
+
             override fun onTitleChange(session: GeckoSession, title: String?) {
                 slot.title = title ?: ""
                 app.store.updateTitle(slot.url, slot.title)
@@ -166,7 +190,7 @@ class Slots(private val app: StillApp) {
             }
 
             override fun getVisited(session: GeckoSession, urls: Array<out String>): GeckoResult<BooleanArray>? {
-                val visited = app.store.history.mapTo(HashSet()) { it.url }
+                val visited = app.store.visited()
                 return GeckoResult.fromValue(BooleanArray(urls.size) { urls[it] in visited })
             }
         }
@@ -183,6 +207,7 @@ class Slots(private val app: StillApp) {
         session.promptDelegate = prompts
 
         session.open(app.runtime)
+        session.setActive(slot.index == current)
         return session
     }
 }

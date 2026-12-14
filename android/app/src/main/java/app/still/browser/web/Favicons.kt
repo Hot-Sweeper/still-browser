@@ -1,0 +1,102 @@
+package app.still.browser.web
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import app.still.browser.sync.SyncClient
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+
+/**
+ * Site icons, one per host. First the computer's (desktop Still already has
+ * them for everything you browse there, sent over the tailnet), then the
+ * site's own /favicon.ico. Kept on disk; a host without one is asked again
+ * after a day. Until an icon is there, the round letter stands in.
+ */
+class Favicons(context: Context, private val sync: SyncClient) {
+    private val dir = File(context.cacheDir, "icons").apply { mkdirs() }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val shown = mutableStateMapOf<String, ImageBitmap>()
+    private val asked = HashSet<String>()
+    private val pending = LinkedHashMap<String, String>()
+    private var flushing = false
+    private val direct = Semaphore(4)
+
+    /** The icon for [host] if there is one yet; asks for it once otherwise. */
+    fun get(host: String, page: String): ImageBitmap? {
+        if (host.isBlank()) return null
+        shown[host]?.let { return it }
+        synchronized(this) {
+            if (!asked.add(host)) return null
+            pending[host] = page.ifBlank { "https://$host/" }
+            if (!flushing) { flushing = true; scope.launch { flush() } }
+        }
+        return null
+    }
+
+    private suspend fun flush() {
+        delay(50) // gather one screen of rows into one request
+        val batch: Map<String, String>
+        synchronized(this) { batch = LinkedHashMap(pending); pending.clear(); flushing = false }
+        val missing = LinkedHashMap<String, String>()
+        for ((host, page) in batch) {
+            val file = File(dir, key(host))
+            when {
+                file.length() > 0 -> decode(file.readBytes())?.let { shown[host] = it } ?: missing.put(host, page)
+                file.exists() && System.currentTimeMillis() - file.lastModified() < DAY -> {} // known: no icon
+                else -> missing[host] = page
+            }
+        }
+        if (missing.isEmpty()) return
+        val fromComputer = runCatching { if (sync.paired) sync.icons(missing.values.toList(), SIZE) else emptyMap() }.getOrDefault(emptyMap())
+        missing.map { (host, page) ->
+            scope.async {
+                val bytes = fromComputer[page] ?: direct.withPermit { fetch("https://$host/favicon.ico") }
+                val image = bytes?.let { decode(it) }
+                val file = File(dir, key(host))
+                if (image != null) { file.writeBytes(bytes); shown[host] = image } else file.writeBytes(ByteArray(0))
+            }
+        }.awaitAll()
+    }
+
+    private fun fetch(url: String): ByteArray? = runCatching {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        try {
+            connection.connectTimeout = 6000
+            connection.readTimeout = 8000
+            connection.instanceFollowRedirects = true
+            if (connection.responseCode !in 200..299) return null
+            connection.inputStream.use { it.readBytes() }.takeIf { it.size in 1..512 * 1024 }
+        } finally {
+            connection.disconnect()
+        }
+    }.getOrNull()
+
+    // PNG, ICO, WebP, JPEG and GIF all decode; SVG does not and keeps the letter.
+    private fun decode(bytes: ByteArray): ImageBitmap? = runCatching {
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+        if (bitmap.width < 8) return null
+        val scaled = if (bitmap.width > SIZE * 2) Bitmap.createScaledBitmap(bitmap, SIZE * 2, SIZE * 2 * bitmap.height / bitmap.width, true) else bitmap
+        scaled.asImageBitmap()
+    }.getOrNull()
+
+    private fun key(host: String) = host.lowercase().replace(Regex("[^a-z0-9.-]"), "_")
+
+    private companion object {
+        const val SIZE = 64
+        const val DAY = 24 * 60 * 60 * 1000L
+    }
+}

@@ -58,4 +58,14 @@
     <string name="ok">OK</string>
     <string name="close">Close</string>
     <string name="unreachable">Can\'t reach the computer. Is Tailscale on, on both?</string>
+    <string name="update_ready">Update ready</string>
+    <string name="update_detail">Still %1$s, %2$s</string>
+    <string name="update_button">Update</string>
+    <string name="update_downloading">Downloading, %1$d%%</string>
+    <string name="update_installing">Installing</string>
+    <string name="up_to_date">Still %1$s, up to date</string>
+    <string name="update_allow">Allow Still to install apps, then tap Update again.</string>
+    <string name="update_failed">The update didn\'t install: %1$s</string>
+    <string name="update_toast">An update for Still is ready in Settings</string>
+    <string name="app_version">This app</string>
 </resources>

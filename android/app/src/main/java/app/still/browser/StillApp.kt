@@ -17,10 +17,13 @@ class StillApp : Application() {
     lateinit var cookies: CookieBridge
     lateinit var sync: SyncClient
     lateinit var slots: Slots
+    lateinit var favicons: app.still.browser.web.Favicons
+    lateinit var updater: app.still.browser.sync.Updater
 
     override fun onCreate() {
         super.onCreate()
         instance = this
+        CrashLog.install(this)
         store = Store(this)
         runtime = GeckoRuntime.create(this, GeckoRuntimeSettings.Builder()
             .consoleOutput(BuildConfig.DEBUG)
@@ -30,6 +33,8 @@ class StillApp : Application() {
         cookies = CookieBridge(runtime)
         sync = SyncClient(store, cookies)
         slots = Slots(this)
+        favicons = app.still.browser.web.Favicons(this, sync)
+        updater = app.still.browser.sync.Updater(this, store)
     }
 
     /** Saved passwords for Gecko's login autofill, from the store (and so from the computer). */

@@ -10,6 +10,8 @@ data class StillSpring(val omega: Float, val zeta: Float) {
     /** Compose stiffness for unit mass: ω². */
     val stiffness: Float get() = omega * omega
     val dampingRatio: Float get() = zeta
+
+    fun spec(): androidx.compose.animation.core.SpringSpec<Float> = androidx.compose.animation.core.spring(zeta, omega * omega)
 }
 
 data class StillColors(

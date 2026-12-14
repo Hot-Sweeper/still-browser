@@ -140,6 +140,8 @@ function kotlin() {
   lines.push('    /** Compose stiffness for unit mass: ω². */');
   lines.push('    val stiffness: Float get() = omega * omega');
   lines.push('    val dampingRatio: Float get() = zeta');
+  lines.push('');
+  lines.push('    fun spec(): androidx.compose.animation.core.SpringSpec<Float> = androidx.compose.animation.core.spring(zeta, omega * omega)');
   lines.push('}');
   lines.push('');
   lines.push('data class StillColors(');

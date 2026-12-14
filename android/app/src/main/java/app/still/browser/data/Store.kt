@@ -73,7 +73,6 @@ class Store(context: Context) {
     private val stateFile = File(dir, "state.json")
     private val secretFile = File(dir, "secrets.bin")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var saveJob: Job? = null
 
     /** Bumped on every change, so Compose redraws what reads the store. */
     var version by mutableIntStateOf(0)
@@ -199,16 +198,39 @@ class Store(context: Context) {
 
     // ------------------------------------------------------------- storage
 
+    // Saving: many changes in a row (a page reporting its scroll state while
+    // you read) become one write a second later. The snapshot is taken on the
+    // main thread, where the store lives; the files are written in order on IO.
+    private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val writeLock = kotlinx.coroutines.sync.Mutex()
+    private var saveQueued = false
+
     private fun saveSoon() {
-        saveJob?.cancel()
-        val state = snapshotState()
-        val secrets = snapshotSecrets()
-        saveJob = scope.launch {
-            delay(300)
-            writeAtomic(stateFile, state.toString().toByteArray())
-            writeAtomic(secretFile, seal(secrets.toString().toByteArray()))
+        visitedCache = null
+        if (saveQueued) return
+        saveQueued = true
+        mainScope.launch {
+            delay(1000)
+            saveQueued = false
+            val state = snapshotState().toString().toByteArray()
+            val secrets = snapshotSecrets().toString().toByteArray()
+            scope.launch {
+                writeLock.lock()
+                try {
+                    writeAtomic(stateFile, state)
+                    writeAtomic(secretFile, seal(secrets))
+                } catch (error: Exception) {
+                    android.util.Log.w("Still", "Could not save", error)
+                } finally {
+                    writeLock.unlock()
+                }
+            }
         }
     }
+
+    // Pages ask which of their links you visited, often; one set answers them all.
+    private var visitedCache: HashSet<String>? = null
+    fun visited(): Set<String> = visitedCache ?: history.mapTo(HashSet(history.size * 2)) { it.url }.also { visitedCache = it }
 
     private fun writeAtomic(file: File, bytes: ByteArray) {
         val tmp = File(file.parentFile, file.name + ".tmp")

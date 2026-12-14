@@ -165,8 +165,15 @@ class HttpConnection {
     });
   }
 
-  answer({ status, body }) {
+  answer({ status, body, file }) {
     if (this.closed) return;
+    if (file) {
+      // A file (the phone app) goes out in pieces as the socket takes them.
+      this.file = { path: file.path, offset: 0, size: file.size };
+      this.pendingOut = encoder.encode(`HTTP/1.1 200 OK\r\nContent-Type: ${file.type}\r\nContent-Length: ${file.size}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n`);
+      this.flush();
+      return;
+    }
     const payload = encoder.encode(JSON.stringify(body));
     const reason = { 200: "OK", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 404: "Not Found", 409: "Conflict", 410: "Gone", 413: "Payload Too Large", 431: "Request Header Fields Too Large", 500: "Internal Server Error" }[status] || "Status";
     const head = encoder.encode(`HTTP/1.1 ${status} ${reason}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: ${payload.length}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n`);
@@ -190,7 +197,27 @@ class HttpConnection {
       }
       this.pendingOut = this.pendingOut.subarray(written);
     }
-    if (!this.pendingOut?.length) this.close();
+    if (this.pendingOut?.length || this.closed) return;
+    if (this.file && this.file.offset < this.file.size) { this.refill(); return; }
+    this.close();
+  }
+
+  async refill() {
+    if (this.reading) return;
+    this.reading = true;
+    try {
+      const chunk = await IOUtils.read(this.file.path, { offset: this.file.offset, maxBytes: Math.min(1 << 20, this.file.size - this.file.offset) });
+      if (!chunk.length) { this.close(); return; }
+      this.file.offset += chunk.length;
+      this.pendingOut = chunk;
+    } catch (error) {
+      console.error("Still sync: sending a file", error);
+      this.close();
+      return;
+    } finally {
+      this.reading = false;
+    }
+    this.flush();
   }
 
   onOutputStreamReady() { this.flush(); }
@@ -643,11 +670,72 @@ class Hub {
     const device = await this.#authenticate(request.headers.authorization);
     if (request.method === "POST" && url.pathname === "/v1/sync") return { status: 200, body: await this.#serial(() => this.#sync(device, json())) };
     if (request.method === "POST" && url.pathname === "/v1/ack") return { status: 200, body: await this.#serial(() => this.#ack(device, json())) };
+    if (request.method === "GET" && url.pathname === "/v1/app") {
+      const { path, ...release } = await this.#release();
+      return { status: 200, body: release };
+    }
+    if (request.method === "GET" && url.pathname === "/v1/app.apk") {
+      const release = await this.#release();
+      if (!release.available) throw new HttpError(404, "No phone app here yet.");
+      return { status: 200, file: { path: release.path, size: release.size, type: "application/vnd.android.package-archive" } };
+    }
+    if (request.method === "POST" && url.pathname === "/v1/report") return { status: 200, body: await this.#report(device, json()) };
+    if (request.method === "POST" && url.pathname === "/v1/icons") return { status: 200, body: await this.#icons(json()) };
     if (request.method === "POST" && url.pathname === "/v1/unpair") {
       await this.revoke(device.id);
       return { status: 200, body: { ok: true } };
     }
     throw new HttpError(404, "Unknown request");
+  }
+
+  // The newest phone app this computer has (put there by `npm run
+  // android:publish`), so paired phones update over the tailnet.
+  async #release() {
+    const dir = Services.prefs.getStringPref("still.sync.appDir", "") || PathUtils.join(PathUtils.parent(PathUtils.profileDir), "android");
+    try {
+      const manifest = JSON.parse(await IOUtils.readUTF8(PathUtils.join(dir, "still.json")));
+      const path = PathUtils.join(dir, "still.apk");
+      const { size } = await IOUtils.stat(path);
+      return { available: true, versionCode: manifest.versionCode, versionName: manifest.versionName, sha256: manifest.sha256, size, path };
+    } catch {
+      return { available: false };
+    }
+  }
+
+  // Crash and freeze reports from a phone, kept as text files next to the
+  // sync database so they can be read and fixed (the latest 40 stay).
+  async #report(device, { reports = [] }) {
+    const dir = PathUtils.join(this.dir, "reports");
+    await IOUtils.makeDirectory(dir, { createAncestors: true, permissions: 0o700 });
+    let saved = 0;
+    for (const report of (Array.isArray(reports) ? reports : []).slice(0, 20)) {
+      const name = String(report?.name || Date.now()).replace(/[^\w.-]/g, "_").slice(0, 80);
+      const who = String(device.name || "phone").replace(/[^\w.-]/g, "_").slice(0, 40);
+      await IOUtils.writeUTF8(PathUtils.join(dir, `${who}-${name}`), String(report?.text || "").slice(0, 100000));
+      saved++;
+    }
+    const children = (await IOUtils.getChildren(dir)).sort();
+    for (const old of children.slice(0, Math.max(0, children.length - 40))) await IOUtils.remove(old).catch(() => {});
+    return { saved };
+  }
+
+  // Site icons the computer already has, so the phone shows the same ones.
+  // Pages it never saw fall back to the site's root; SVG icons stay out
+  // (the phone draws its letter instead).
+  async #icons({ urls = [], size = 64 }) {
+    const icons = {};
+    const want = Math.min(Math.max(Number(size) | 0, 16), 256);
+    for (const url of (Array.isArray(urls) ? urls : []).slice(0, 60)) {
+      if (typeof url !== "string" || !/^https?:/i.test(url)) continue;
+      let favicon = null;
+      for (const page of new Set([url, URL.parse(url)?.origin + "/"])) {
+        try { favicon = await lazy.PlacesUtils.favicons.getFaviconForPage(Services.io.newURI(page), want); } catch {}
+        if (favicon?.rawData?.length) break;
+      }
+      if (!favicon?.rawData?.length || /svg/i.test(favicon.mimeType || "")) continue;
+      icons[url] = { type: favicon.mimeType, data: b64url(new Uint8Array(favicon.rawData)) };
+    }
+    return { icons };
   }
 
   #serial(task) {

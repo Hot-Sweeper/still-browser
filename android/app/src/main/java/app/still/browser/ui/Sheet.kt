@@ -49,6 +49,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.still.browser.BuildConfig
 import app.still.browser.R
 import app.still.browser.StillApp
 import app.still.browser.data.Visit
@@ -172,7 +173,7 @@ private fun Row42(title: String, detail: String, device: String? = null, deviceK
             .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Monogram(runCatching { android.net.Uri.parse(detail).host ?: "" }.getOrDefault("").removePrefix("www."), t.c.muted, 28)
+        SiteIcon(runCatching { android.net.Uri.parse(detail).host ?: "" }.getOrDefault("").removePrefix("www."), detail, t.c.muted, 28)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             BasicText(title, style = Type.body.copy(color = t.c.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -262,6 +263,33 @@ private fun SettingsList(app: StillApp, onPair: () -> Unit) {
                 SettingsRow(Glyph.Key, stringResource(R.string.passwords), stringResource(R.string.passwords_count, store.logins.size))
                 Hairline()
                 SettingsRow(Glyph.Close, stringResource(R.string.unpair), null, onClick = { scope.launch { app.sync.unpair() } })
+            }
+        }
+        // This app, kept current from the computer.
+        Spacer(Modifier.height(20.dp))
+        SectionTitle(stringResource(R.string.app_version))
+        val updater = app.updater
+        val release = updater.available
+        Column(group) {
+            if (release == null) {
+                SettingsRow(Glyph.Check, stringResource(R.string.up_to_date, BuildConfig.VERSION_NAME), null)
+            } else {
+                val progress = updater.progress
+                val detail = when {
+                    progress != null && progress >= 1f -> stringResource(R.string.update_installing)
+                    progress != null -> stringResource(R.string.update_downloading, (progress * 100).toInt())
+                    updater.problem == "allow" -> stringResource(R.string.update_allow)
+                    updater.problem != null -> stringResource(R.string.update_failed, if (updater.problem == "unreachable") stringResource(R.string.unreachable) else updater.problem!!)
+                    else -> stringResource(R.string.update_detail, release.versionName, android.text.format.Formatter.formatShortFileSize(LocalContext.current, release.size))
+                }
+                SettingsRow(Glyph.Download, stringResource(R.string.update_ready), detail, shimmer = progress != null) {
+                    PillButton(stringResource(R.string.update_button), { scope.launch { updater.install() } }, height = 34.dp, enabled = progress == null)
+                }
+                if (progress != null) {
+                    Box(Modifier.padding(start = 52.dp, end = 14.dp, bottom = 10.dp).fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(t.c.text.copy(alpha = 0.08f))) {
+                        Box(Modifier.fillMaxWidth(progress.coerceIn(0.02f, 1f)).height(3.dp).clip(RoundedCornerShape(2.dp)).background(t.c.text.copy(alpha = 0.55f)))
+                    }
+                }
             }
         }
     }
