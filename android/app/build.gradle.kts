@@ -18,8 +18,8 @@ android {
         applicationId = "app.still.browser"
         minSdk = 31
         targetSdk = 35 // what Firefox for Android targets; GeckoView is tested against it
-        versionCode = 29
-        versionName = "0.7.8"
+        versionCode = 30
+        versionName = "0.7.9"
         // The computer this phone usually pairs with; the code screen fills it in.
         buildConfigField("String", "DEFAULT_HOST", "\"${project.findProperty("still.defaultHost") ?: ""}\"")
         // Phones are arm64; `-Pstill.abis=x86_64` builds one for the emulator.
@@ -77,6 +77,8 @@ dependencies {
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("androidx.work:work-runtime-ktx:2.12.0")
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+    // Gemma on the phone for search summaries (web/OnDeviceModel.kt); the model itself is downloaded on request.
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.1")
 }
 
 // Still Search on the phone is the computer's own page (firefox/extension),

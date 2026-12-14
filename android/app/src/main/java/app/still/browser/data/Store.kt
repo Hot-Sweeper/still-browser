@@ -98,6 +98,10 @@ class Store(context: Context) {
     var searchAi by mutableStateOf(true)
     var searchEndpoint by mutableStateOf("")
     var searchConfig by mutableStateOf("{}")
+    // Gemma on the phone, for summaries when the computer cannot answer:
+    // which size, and the phone's download of it while one is running.
+    var gemmaModel by mutableStateOf("e2b")
+    var gemmaDownload by mutableStateOf(-1L)
     // Browsing
     var readingProgress by mutableStateOf(true)
     var siteNotifications by mutableStateOf(true)
@@ -258,6 +262,8 @@ class Store(context: Context) {
         put("searchAi", searchAi)
         put("searchEndpoint", searchEndpoint)
         put("searchConfig", searchConfig)
+        put("gemmaModel", gemmaModel)
+        put("gemmaDownload", gemmaDownload)
         put("readingProgress", readingProgress)
         put("siteNotifications", siteNotifications)
         put("slots", JSONArray().apply {
@@ -294,6 +300,8 @@ class Store(context: Context) {
             searchAi = o.optBoolean("searchAi", true)
             searchEndpoint = o.optString("searchEndpoint", "")
             searchConfig = o.optString("searchConfig", "{}")
+            gemmaModel = o.optString("gemmaModel", "e2b")
+            gemmaDownload = o.optLong("gemmaDownload", -1L)
             readingProgress = o.optBoolean("readingProgress", true)
             siteNotifications = o.optBoolean("siteNotifications", true)
             o.optJSONArray("slots")?.let { a ->

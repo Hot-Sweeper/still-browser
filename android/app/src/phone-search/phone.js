@@ -3,7 +3,9 @@
 // phone: searches go to SearXNG running inside the app (LocalSearch.kt, same
 // address as on the computer), and to phone-engines.js while it is still
 // starting, too slow, or when all its engines failed. History and site icons
-// come from the app, and the page wears the app's theme.
+// come from the app, and the page wears the app's theme. Summaries come from
+// the computer's model, and from Gemma on the phone (OnDeviceModel.kt) when
+// the computer does not answer or there is none.
 //
 // Nothing here may leave the page waiting: every question to the app has a
 // short limit, and the settings from last time answer at once.
@@ -11,6 +13,12 @@
 (() => {
   const SEARCH = "http://127.0.0.1:48230/";
   const LOCAL_LIMIT_MS = 8000;
+  // The summary model's address when only the phone's Gemma writes them.
+  const GEMMA = "http://still-gemma.invalid/";
+  // How long the computer's model may take to start answering before the
+  // phone's takes over; after a miss the phone answers for a while.
+  const COMPUTER_LIMIT_MS = 4000;
+  const COMPUTER_REST_MS = 90000;
   const root = document.documentElement;
 
   const store = {
@@ -94,11 +102,74 @@
     }
   }
 
+  // Gemma on the phone, answering like the computer's model: the app is
+  // asked for the answer as it grows, and it streams out as server events.
+  async function gemma(init) {
+    if (init.signal?.aborted) throw aborted();
+    let body = {};
+    try { body = JSON.parse(init.body || "{}"); } catch {}
+    const started = await ask({ type: "gemma-start", messages: body.messages || [], max_tokens: body.max_tokens || 400 }).catch(() => null);
+    if (!started?.id) return json({ error: started?.error || "unreachable" }, 503);
+    const id = started.id;
+    const stop = () => { ask({ type: "gemma-stop", id }).catch(() => {}); };
+    init.signal?.addEventListener("abort", stop, { once: true });
+    const encoder = new TextEncoder();
+    const event = (data) => encoder.encode(`data: ${data}\n\n`);
+    let from = 0;
+    const stream = new ReadableStream({
+      async pull(controller) {
+        for (;;) {
+          if (init.signal?.aborted) { controller.error(aborted()); return; }
+          let part;
+          try { part = await ask({ type: "gemma-read", id, from }); } catch (error) { stop(); controller.error(error); return; }
+          if (part?.text) {
+            from += part.text.length;
+            controller.enqueue(event(JSON.stringify({ choices: [{ delta: { content: part.text } }] })));
+          }
+          if (part?.error && !part.text) { note(`gemma: ${part.error}`); controller.error(new Error(part.error)); return; }
+          if (part?.done) { controller.enqueue(event("[DONE]")); controller.close(); return; }
+          if (part?.text) return;
+        }
+      },
+      cancel: stop
+    });
+    return new Response(stream, { status: 200, headers: { "Content-Type": "text/event-stream" } });
+  }
+
+  // The computer's model first, while it starts answering in time; the
+  // phone's Gemma when it does not, or answers with an error.
+  let computerRestUntil = 0;
+  async function summary(input, init, known) {
+    if (!known.gemma || Date.now() >= computerRestUntil) {
+      const limit = new AbortController();
+      const follow = () => limit.abort(init.signal.reason);
+      init.signal?.addEventListener("abort", follow, { once: true });
+      const timer = known.gemma ? setTimeout(() => limit.abort(new Error("too slow")), COMPUTER_LIMIT_MS) : 0;
+      try {
+        const response = await pageFetch(input, { ...init, signal: limit.signal });
+        clearTimeout(timer);
+        if (response.ok || !known.gemma) return response;
+        note(`computer summary: HTTP ${response.status}, Gemma answers`);
+      } catch (error) {
+        clearTimeout(timer);
+        if (init.signal?.aborted || !known.gemma) throw error;
+        note(`computer summary: ${error?.message || error}, Gemma answers`);
+      }
+      computerRestUntil = Date.now() + COMPUTER_REST_MS;
+    }
+    return gemma(init);
+  }
+
   window.fetch = async (input, init = {}) => {
     const url = String(input instanceof Request ? input.url : input);
     if (/(^|\/)local-config\.json$/.test(url)) {
       const known = config || await within(freshConfig, 1500).catch(() => ({}));
-      return json({ aiEndpoint: known.aiEndpoint || "", searchUrl: "" });
+      return json({ aiEndpoint: known.aiEndpoint || (known.gemma ? GEMMA : ""), searchUrl: "" });
+    }
+    if (/\/v1\/chat\/completions$/.test(url) && String(init.method || "").toUpperCase() === "POST") {
+      if (url.startsWith(GEMMA)) return gemma(init);
+      const known = config || await within(freshConfig, 1500).catch(() => ({}));
+      return summary(input, init, known);
     }
     if (url.startsWith(SEARCH)) {
       if (init.signal?.aborted) throw aborted();

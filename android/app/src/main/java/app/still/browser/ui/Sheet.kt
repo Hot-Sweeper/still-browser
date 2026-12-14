@@ -81,6 +81,7 @@ import app.still.browser.data.Visit
 import app.still.browser.web.Slot
 import app.still.browser.web.LocalSearch
 import app.still.browser.web.StillSearch
+import app.still.browser.web.OnDeviceModel
 import kotlinx.coroutines.launch
 
 /** What the address field turns into a page: an address, or a search. */
@@ -602,6 +603,7 @@ private fun SearchSettings(app: StillApp, group: Modifier) {
             Glyph.Search, stringResource(R.string.ai_summaries),
             when {
                 !store.searchAi -> stringResource(R.string.ai_summaries_off)
+                endpoint.isBlank() && store.gemmaDownload < 0 && OnDeviceModel.ready(app) -> stringResource(R.string.ai_summaries_phone)
                 endpoint.isBlank() -> stringResource(R.string.ai_summaries_unknown)
                 else -> model ?: checking
             },
@@ -628,8 +630,68 @@ private fun SearchSettings(app: StillApp, group: Modifier) {
                     )
                 }
             }
+            Hairline()
+            PhoneModel(app)
         }
     }
+}
+
+/**
+ * Gemma on the phone: summaries when the computer's model cannot answer.
+ * Downloaded once (over Wi-Fi, with the phone's own progress notice),
+ * kept in the app's storage, removed with one tap.
+ */
+@Composable
+private fun PhoneModel(app: StillApp) {
+    val t = LocalStill.current
+    val store = app.store
+    val context = LocalContext.current
+    val model = OnDeviceModel
+    var status by remember { mutableStateOf(model.status(app)) }
+    LaunchedEffect(store.gemmaModel, store.gemmaDownload) {
+        while (true) {
+            status = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { model.status(app) }
+            kotlinx.coroutines.delay(if (store.gemmaDownload >= 0) 700 else 4000)
+        }
+    }
+    val variant = model.variant(app)
+    val size = { bytes: Long -> android.text.format.Formatter.formatShortFileSize(context, bytes) }
+    val now = status
+    val busy = now is OnDeviceModel.Status.Downloading || now is OnDeviceModel.Status.WaitingForWifi
+    val detail = when (now) {
+        is OnDeviceModel.Status.Missing -> stringResource(R.string.gemma_missing, size(variant.bytes))
+        is OnDeviceModel.Status.NoRoom -> stringResource(R.string.gemma_no_room, size(variant.bytes), size(now.free))
+        is OnDeviceModel.Status.WaitingForWifi -> stringResource(R.string.gemma_wifi)
+        is OnDeviceModel.Status.Downloading -> stringResource(R.string.gemma_downloading, size(now.done), size(now.total))
+        is OnDeviceModel.Status.Ready -> stringResource(R.string.gemma_ready)
+        is OnDeviceModel.Status.Failed -> stringResource(if (now.reason == "space") R.string.gemma_failed_space else R.string.gemma_failed)
+    }
+    val refresh = { status = model.status(app) }
+    SettingsRow(Glyph.Phone, stringResource(R.string.gemma_title, variant.label), detail, shimmer = now is OnDeviceModel.Status.Downloading) {
+        when (now) {
+            is OnDeviceModel.Status.Missing, is OnDeviceModel.Status.Failed ->
+                PillButton(stringResource(R.string.gemma_download), { model.download(app); refresh() }, height = 34.dp)
+            is OnDeviceModel.Status.Downloading, is OnDeviceModel.Status.WaitingForWifi ->
+                PillButton(stringResource(R.string.gemma_stop), { model.remove(app); refresh() }, height = 34.dp)
+            is OnDeviceModel.Status.Ready ->
+                PillButton(stringResource(R.string.gemma_remove), { model.remove(app); status = OnDeviceModel.Status.Missing }, height = 34.dp)
+            is OnDeviceModel.Status.NoRoom -> Unit
+        }
+    }
+    if (now is OnDeviceModel.Status.Downloading) {
+        val k = (now.done.toFloat() / now.total.coerceAtLeast(1)).coerceIn(0.02f, 1f)
+        Box(Modifier.padding(start = 52.dp, end = 14.dp, bottom = 10.dp).fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(t.c.text.copy(alpha = 0.08f))) {
+            Box(Modifier.fillMaxWidth(k).height(3.dp).clip(RoundedCornerShape(2.dp)).background(t.c.text.copy(alpha = 0.55f)))
+        }
+    }
+    // The size: E2B is quicker and smaller, E4B writes better. Fixed while one downloads.
+    val sizes = OnDeviceModel.Variant.entries
+    Segmented(
+        listOf(stringResource(R.string.gemma_e2b), stringResource(R.string.gemma_e4b)),
+        sizes.indexOf(variant),
+        { i -> if (!busy && sizes[i] != variant) { store.gemmaModel = sizes[i].id; store.changed(); refresh() } },
+        Modifier.padding(start = 52.dp, end = 14.dp, bottom = 12.dp),
+    )
 }
 
 /** Asks the summary model for one token: its name and how long it took, as desktop Settings shows. */

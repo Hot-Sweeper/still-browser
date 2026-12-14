@@ -701,6 +701,18 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   builds one into `android/wheels/`. The computer only supplies the
   engines added in its Settings and the summary model's address
   (`/v1/search/config`), which the phone keeps for when the computer is off.
+- Summaries on the phone itself: Gemma 4 (E2B by default, 2.6 GB; E4B,
+  3.7 GB, writes better) runs with LiteRT-LM on the phone's GPU, else its
+  CPU (`web/OnDeviceModel.kt`). Settings, under AI summaries, downloads it
+  once over Wi-Fi with the phone's own progress notice, needs 1.5 GB to
+  spare beyond it, and removes it with one tap. The computer's model still
+  answers first: when it has not started answering within 4 s, answers with
+  an error, or there is none, Gemma writes the summary, and the computer
+  rests for 90 s so follow-ups go straight to the phone. The page asks the
+  app for the answer as it grows (`gemma-start`, `gemma-read`,
+  `gemma-stop`) and streams it out as the same server events the computer
+  sends, so newtab.js is unchanged. The model leaves memory after 3 minutes
+  unused. Nothing leaves the phone.
 - Typing in the sheet: the first row is what Go does (search with the
   chosen engine, or open the address), then at most five pages ranked as
   desktop's suggestions are, with the typed words in bold, then "Find on

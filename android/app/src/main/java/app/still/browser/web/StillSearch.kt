@@ -98,8 +98,21 @@ object StillSearch {
         "search-config" -> GeckoResult<Any>().also { result ->
             scope.launch {
                 withTimeoutOrNull(2500) { refresh(app) }
-                result.complete(JSONObject().put("aiEndpoint", aiEndpoint(app)).put("theme", themeName(app)).put("local", LocalSearch.state.name))
+                result.complete(JSONObject().put("aiEndpoint", aiEndpoint(app)).put("theme", themeName(app)).put("local", LocalSearch.state.name)
+                    .put("gemma", app.store.searchAi && OnDeviceModel.ready(app)))
             }
+        }
+        // Gemma on the phone: start an answer, read it as it grows, or stop it.
+        "gemma-start" -> {
+            val id = if (app.store.searchAi) OnDeviceModel.start(app, message.optJSONArray("messages") ?: JSONArray(), message.optInt("max_tokens", 400)) else null
+            GeckoResult.fromValue(if (id == null) JSONObject().put("error", "missing") else JSONObject().put("id", id))
+        }
+        "gemma-read" -> GeckoResult<Any>().also { result ->
+            scope.launch { result.complete(OnDeviceModel.read(message.optInt("id"), message.optInt("from"), 350)) }
+        }
+        "gemma-stop" -> {
+            OnDeviceModel.stop(message.optInt("id"))
+            GeckoResult.fromValue(JSONObject().put("ok", true))
         }
         // Still Search's page reports what went wrong; it reaches the computer with the crash reports.
         "log" -> {
