@@ -4208,7 +4208,19 @@
     const registered = sheets.sheetRegistered(OLED_SHEET, sheets.USER_SHEET);
     if (theme === "oled" && !registered) sheets.loadAndRegisterSheet(OLED_SHEET, sheets.USER_SHEET);
     else if (theme !== "oled" && registered) sheets.unregisterSheet(OLED_SHEET, sheets.USER_SHEET);
+    // The app icon follows (StillShared.applyAppIcon). "system" is read after
+    // the pref change has reached the window's media queries.
+    window.setTimeout(applyAppIconLook, 0);
   }
+  const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
+  function applyAppIconLook() {
+    const theme = Services.prefs.getStringPref(PREF_THEME, "system");
+    const look = theme === "system" ? (systemDark.matches ? "dark" : "light") : theme;
+    try { lazy.StillShared.applyAppIcon(look); } catch (error) { console.error(error); }
+  }
+  systemDark.addEventListener("change", () => {
+    if (Services.prefs.getStringPref(PREF_THEME, "system") === "system") applyAppIconLook();
+  });
 
   function runUtility(event) {
     const mode = state.utilityMode;

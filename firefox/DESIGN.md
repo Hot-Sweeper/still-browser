@@ -29,6 +29,12 @@ the window controls slide in from the top edge when the pointer reaches it.
   forced colors keep the title steady.
 - Themes: system, light, dark and OLED. OLED sets the surfaces to pure black
   and removes the light behind the five bars of the startup mark.
+- The app icon follows the theme, the same on the computer and the phone:
+  the #1D1D1E tile with #F1F1EE bars for dark, a #F1F1EE tile with #252625
+  bars for light, a pure black tile for OLED. "System" picks dark or light
+  and changes with the system. On Linux Still points still.desktop at
+  `still-icon-<look>.svg` (copied to ~/.local/share/still/icons), so the
+  launcher, taskbar and window switcher all change with it.
   Text uses `--still-text` and `--still-muted`.
 - Empty slots are open places, not slots: no fill of their own (5% white),
   a dashed 38% white outline, a plus icon and "Slot N" at 80% white, the same

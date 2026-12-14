@@ -794,8 +794,58 @@ function applyWindowIcon(win) {
   }
 }
 
+// The app icon follows the theme, like the phone's: the dark tile for dark,
+// a light tile for light, pure black for OLED ("system" resolves to dark or
+// light first). On Linux the launcher, taskbar and window switcher all draw
+// the icon of still.desktop (matched by the Wayland app ID), so Still copies
+// its three icons next to its data and points the entry at the one in use.
+// Each look keeps its own file name, so no icon cache can show a stale one.
+let appIconLook = "";
+let appIconWork = Promise.resolve();
+function applyAppIcon(look) {
+  if (Services.appinfo.OS !== "Linux" || !["dark", "light", "oled"].includes(look) || look === appIconLook) return appIconWork;
+  appIconLook = look;
+  appIconWork = appIconWork.then(() => writeAppIcon(look)).catch((error) => console.error("Still could not change its app icon", error));
+  return appIconWork;
+}
+
+async function writeAppIcon(look) {
+  const env = Services.env;
+  const home = Services.dirsvc.get("Home", Ci.nsIFile).path;
+  const data = env.get("XDG_DATA_HOME") || PathUtils.join(home, ".local", "share");
+  const entry = PathUtils.join(data, "applications", "still.desktop");
+  if (!await IOUtils.exists(entry)) return;
+  const icons = PathUtils.join(data, "still", "icons");
+  await IOUtils.makeDirectory(icons);
+  for (const name of ["dark", "light", "oled"]) {
+    const source = stillFile(`still-icon-${name}.svg`);
+    if (!source.exists()) return;
+    const target = PathUtils.join(icons, `still-icon-${name}.svg`);
+    const fresh = await IOUtils.read(source.path);
+    let old = null;
+    try { old = await IOUtils.read(target); } catch {}
+    if (!old || old.length !== fresh.length || old.some((byte, i) => byte !== fresh[i])) await IOUtils.write(target, fresh);
+  }
+  const text = await IOUtils.readUTF8(entry);
+  const line = `Icon=${PathUtils.join(icons, `still-icon-${look}.svg`)}`;
+  const next = /^Icon=.*$/m.test(text) ? text.replace(/^Icon=.*$/m, line) : text.replace(/^\[Desktop Entry\]$/m, `$&\n${line}`);
+  if (next === text) return;
+  await IOUtils.writeUTF8(entry, next, { tmpPath: `${entry}.tmp` });
+  // Plasma notices the change on its own after a while; rebuilding its
+  // application cache makes the taskbar redraw at once.
+  for (const tool of ["kbuildsycoca6", "kbuildsycoca5"]) {
+    let command;
+    try { command = await lazy.Subprocess.pathSearch(tool); } catch { continue; }
+    const run = await lazy.Subprocess.call({ command, arguments: [], stderr: "stdout" });
+    (async () => { try { while (await run.stdout.readString()) { /* discard */ } } catch {} })();
+    await run.wait();
+    break;
+  }
+}
+
 export const StillShared = {
   extensionReady,
+  applyAppIcon,
   gridApiServer,
   refreshSearchConfig: () => writeLocalConfig(stillFile("extension")),
   get searchEngines() { return allSearchEngines(); },

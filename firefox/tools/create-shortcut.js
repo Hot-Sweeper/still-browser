@@ -13,19 +13,27 @@ const { install } = require('../install-runtime');
 const root = path.resolve(__dirname, '..', '..');
 
 if (process.platform === 'linux') {
-  const applications = path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'applications');
+  const data = process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share');
+  const applications = path.join(data, 'applications');
+  // Still swaps Icon= to the look in use (StillShared.applyAppIcon); the dark
+  // tile is the start.
+  const icons = path.join(data, 'still', 'icons');
   const entry = path.join(applications, 'still.desktop');
   if (process.argv.includes('--remove')) {
     fs.rmSync(entry, { force: true });
   } else {
     install();
     fs.mkdirSync(applications, { recursive: true });
+    fs.mkdirSync(icons, { recursive: true });
+    for (const look of ['dark', 'light', 'oled']) {
+      fs.copyFileSync(path.join(root, 'firefox', 'chrome', 'content', `still-icon-${look}.svg`), path.join(icons, `still-icon-${look}.svg`));
+    }
     const quote = (value) => '"' + value.replace(/["`$\\]/g, '\\$&') + '"';
     fs.writeFileSync(entry, [
       '[Desktop Entry]', 'Type=Application', 'Name=Still',
       'Comment=A calm browser with five browsing slots',
       `Exec=${quote(process.execPath)} ${quote(path.join(root, 'firefox', 'launcher.js'))} %U`,
-      `Icon=${path.join(root, 'src', 'assets', 'still-icon.png')}`,
+      `Icon=${path.join(icons, 'still-icon-dark.svg')}`,
       'Terminal=false', 'Categories=Network;WebBrowser;',
       'MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;',
       'StartupWMClass=still', 'StartupNotify=true', ''
