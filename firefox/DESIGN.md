@@ -226,6 +226,34 @@ Community, playlists, podcasts and channel search results also stay native.
 - The page chip above the field shows the page the agent is told about;
   struck through when left out.
 
+## Settings
+- A page under the bar with grouped rows. Its close button (and the agent
+  tabs page's) is round like the window controls: 34 px, 6% text colour at
+  rest (on OLED a black circle with one `--still-line` hairline, never a
+  grey disc), lifting toward the text colour on hover (13% light, 9% dark
+  and OLED) with a 14% rim, pressing to 0.93, and its cross (the window
+  close control's) turns 90° on hover. It shares one centre line with the
+  heading. Reduced motion drops the press and the turn.
+- Reasoning: rising bars in the text colour only. Filled bars are
+  `--still-text`, empty ones 16% of it (22% while hovered). Choosing a
+  level fills or empties each bar from its foot over 180 ms on
+  `--still-ease-out-strong`; no glow, no heat colours. Reduced motion
+  fades instead. A slider for keys (arrows, Home, End) and screen readers.
+- Harness and agent logos come from `logos/` (Simple Icons, CC0). T3 Code
+  numbers extra instances of a provider (`codex_2`, `claudeAgent_2`); they
+  take the provider's logo. Providers without a free mark (Grok, Kiro, Pi)
+  show their initial.
+- Import from browser: one row in More. It opens a picker inside its row
+  group listing only the browsers whose profile on this computer holds
+  something to bring over, the one used last first, as bare logos like the
+  other pickers. Choosing one shows what it offers as round checkable pills
+  (all on, a check pops in on the overshoot curve) with a round Import
+  button beside them. The button says "Importing…" and ignores presses
+  until done; then one sentence says what came over ("Brought over 3
+  bookmarks and 120 pages of history from Firefox.") with Reload pages
+  when sign-ins arrived. "Another browser or a file…" opens Firefox's own
+  import window.
+
 ## Peek
 - Shift+click a link opens it in a card over the current slot; it takes
   none of the five. The card is a solid `--still-pill-strong` surface with

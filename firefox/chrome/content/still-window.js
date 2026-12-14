@@ -26,8 +26,7 @@
     Downloads: "resource://gre/modules/Downloads.sys.mjs",
     DownloadUtils: "resource://gre/modules/DownloadUtils.sys.mjs",
     StillShared: "resource://still/StillShared.sys.mjs",
-    StillImport: "resource://still/StillImport.sys.mjs",
-    MigrationUtils: "resource:///modules/MigrationUtils.sys.mjs"
+    StillImport: "resource://still/StillImport.sys.mjs"
   });
 
   // Ctrl+wheel switches slots, so the zoom keys are the only way to zoom.
@@ -742,6 +741,13 @@
 
   function closeGlyph() {
     return icon(["M8 8l8 8M16 8l-8 8"], "close-icon");
+  }
+
+  // The cross of the window's own close control, for the round close
+  // buttons of full pages (Settings, agent tabs). Not Firefox's
+  // .close-icon, which brings its own padding and hover fill.
+  function pageCloseGlyph() {
+    return icon(["m7.5 7.5 9 9m0-9-9 9"], "page-close-icon");
   }
 
   function emptyPill(index) {
@@ -4121,24 +4127,11 @@
     }
   }
 
+  // The button's import mode opens the browser picker in Settings.
   function renderBrowserSetup() {
-    openPanel("browser");
-    utilityPanel.append(
-      listItem("Import sign-ins from Opera GX", "Keeps you logged in to YouTube, Google, and others. Close Opera GX first.", {
-        action: true, onClick: () => { hideUtilityPanel(); runImport("opera"); }
-      }),
-      listItem("Import history from Opera GX", "Pages and site icons, so suggestions know your sites", {
-        onClick: () => { hideUtilityPanel(); runHistoryImport(); }
-      }),
-      listItem("Import sign-ins from Still (Electron)", "Your sessions from the previous Still build", {
-        onClick: () => { hideUtilityPanel(); runImport("electron"); }
-      }),
-      listItem("Import bookmarks, history, and passwords", "From Opera GX, Chrome, Edge, or a file", {
-        onClick: () => {
-          hideUtilityPanel();
-          try { lazy.MigrationUtils.showMigrationWizard(window, {}); } catch { showToast("Could not open the import window."); }
-        }
-      }));
+    hideUtilityPanel();
+    settingsState.openImport = true;
+    showSettings();
   }
 
   // OLED is dark mode with pure black surfaces (bar, panels, start page).
@@ -4528,7 +4521,7 @@
   const galleryEmpty = h("p", { class: "agent-gallery-empty", text: "No agent tabs right now. Pages an agent opens show up here, outside your five slots." });
   const galleryCloseAll = h("button", { type: "button", class: "agent-gallery-action", text: "Close all tabs" });
   const galleryStop = h("button", { type: "button", class: "agent-gallery-action danger", text: "Stop agent access" });
-  const galleryClose = h("button", { type: "button", class: "agent-gallery-close", title: "Close (Esc)", "aria-label": "Close agent tabs" }, closeGlyph());
+  const galleryClose = h("button", { type: "button", class: "agent-gallery-close", title: "Close (Esc)", "aria-label": "Close agent tabs" }, pageCloseGlyph());
   const galleryLiveSwitch = h("button", { type: "button", class: "agent-gallery-switch", role: "switch", title: "Show a small live picture when the agent works in a tab you are not looking at" },
     h("span", { class: "agent-switch", "aria-hidden": "true" }, h("span", { class: "agent-switch-knob" })),
     h("span", { text: "Live view" }));
@@ -4879,7 +4872,7 @@
 
   const settingsPage = h("section", { id: "still-settings", class: "still-page", hidden: true, role: "dialog", "aria-label": "Settings", tabindex: "-1" });
   const settingsBody = h("div", { class: "settings-body" });
-  const settingsClose = h("button", { type: "button", class: "agent-gallery-close", title: "Close (Esc)", "aria-label": "Close settings" }, closeGlyph());
+  const settingsClose = h("button", { type: "button", class: "agent-gallery-close", title: "Close (Esc)", "aria-label": "Close settings" }, pageCloseGlyph());
   settingsPage.append(h("div", { class: "agent-gallery-scroll" }, h("div", { class: "settings-column" },
     h("header", { class: "agent-gallery-head" },
       h("div", { class: "agent-gallery-heading" }, h("h2", { class: "agent-gallery-title", text: "Settings" }),
@@ -5119,8 +5112,15 @@
     return h("label", { class: "settings-row info" }, h("span", { class: "settings-copy" }, h("strong", { text: label })), select);
   }
 
-  const AGENT_LOGOS = { codex: "resource://still/logos/openai.svg", claude: "resource://still/logos/claude.svg", t3: "resource://still/logos/t3.png", gemini: "resource://still/logos/gemini.svg" };
-  const HARNESS_LOGOS = { codex: AGENT_LOGOS.codex, claudeAgent: AGENT_LOGOS.claude, antigravity: AGENT_LOGOS.gemini, gemini: AGENT_LOGOS.gemini };
+  const LOGO = (file) => `resource://still/logos/${file}`;
+  const AGENT_LOGOS = { codex: LOGO("openai.svg"), claude: LOGO("claude.svg"), t3: LOGO("t3.png"), gemini: LOGO("gemini.svg"),
+    opencode: LOGO("opencode.svg"), qwen: LOGO("qwen.svg") };
+  // T3 Code's providers. T3 numbers further instances of one provider
+  // (codex_2, claudeAgent_2), so the logo goes by the provider itself.
+  // Grok, Kiro and Pi have no free mark yet and show their initial.
+  const HARNESS_LOGOS = { codex: AGENT_LOGOS.codex, claudeAgent: AGENT_LOGOS.claude, antigravity: AGENT_LOGOS.gemini, gemini: AGENT_LOGOS.gemini,
+    opencode: AGENT_LOGOS.opencode, cursor: LOGO("cursor.svg"), qwen: AGENT_LOGOS.qwen };
+  const harnessLogo = (id) => HARNESS_LOGOS[String(id).replace(/_\d+$/, "")] || "";
 
   // A choice of two where one is the plain default (off/on, Standard/Fast)
   // reads better as a switch, named after what turning it on does.
@@ -5136,21 +5136,15 @@
     return { on: on.value, off: off.value, label, note: on.description || choice.description || "" };
   }
 
-  // Reasoning as rising bars, one per level, like a signal meter: the lit
-  // bars warm from calm green through amber to hot red as the agent thinks
-  // harder. The level's name and the agent's own note sit beside them.
-  // Drag across, click a bar, or use the arrow keys; letting go applies.
+  // Reasoning as rising bars, one per level, like a signal meter, in the
+  // text colour only: filled up to the level, the rest faint. The level's
+  // name and the agent's own note sit beside them. Drag across, click a
+  // bar, or use the arrow keys; letting go applies.
   function effortSlider(label, choice, value, onChange) {
     const values = choice.values;
     const count = values.length;
     let index = Math.max(0, values.findIndex((item) => item.value === value));
     let preview = index;
-    const heat = (i) => {
-      const t = count > 1 ? i / (count - 1) : 0;
-      // green (calm) -> amber -> red (all out), in OKLCH so it stays even.
-      const hue = 150 - t * 125;
-      return `oklch(${0.74 - t * 0.08} ${0.13 + t * 0.07} ${hue})`;
-    };
     const name = h("strong", { class: "effort-name" });
     const note = h("small", { class: "effort-note" });
     const bars = h("div", { class: "effort-bars", role: "slider", tabindex: "0", "aria-label": label,
@@ -5158,24 +5152,17 @@
     for (let i = 0; i < count; i++) {
       const bar = h("span", { class: "effort-bar", title: values[i].name });
       bar.style.setProperty("--h", `${28 + (72 * (count > 1 ? i / (count - 1) : 1))}%`);
-      bar.style.setProperty("--heat", heat(i));
       bars.append(bar);
     }
     const paint = (i) => {
       preview = i;
       const item = values[i];
       name.textContent = item.name.replace(/^Default.*$/i, "Auto");
-      name.style.color = heat(i);
       note.textContent = item.description || "";
       bars.setAttribute("aria-valuenow", String(i));
       bars.setAttribute("aria-valuetext", item.name);
-      bars.style.setProperty("--glow", heat(i));
-      // Only color changes (a short fade in CSS): no motion, so dragging
-      // back and forth stays calm.
-      [...bars.children].forEach((bar, n) => {
-        bar.classList.toggle("lit", n <= i);
-        bar.classList.toggle("top", n === i);
-      });
+      // Bars fill from their foot or empty back down (CSS, 180 ms).
+      [...bars.children].forEach((bar, n) => bar.classList.toggle("lit", n <= i));
     };
     const commit = () => {
       if (preview === index) return;
@@ -5385,6 +5372,121 @@
     try { const value = JSON.parse(Services.prefs.getStringPref(name, "[]")); return Array.isArray(value) ? value : []; } catch { return []; }
   }
 
+  // Import from browser: the browsers on this computer that have something
+  // to bring over, as bare logos like the other pickers (the one used last
+  // first). Choosing one shows what it offers as checkable pills, all on,
+  // and Import. Results are said in words where the button was.
+  function importRows() {
+    const chevron = icon([["path", { d: "m9.5 6 6 6-6 6" }]], "settings-chevron");
+    const toggle = h("button", { type: "button", class: "settings-row action import-toggle", "aria-expanded": "false", "aria-controls": "still-import-picker" },
+      h("span", { class: "settings-copy" }, h("strong", { text: "Import from browser" })), chevron);
+    const panel = h("div", { id: "still-import-picker", class: "import-picker", role: "group", "aria-label": "Import from browser", hidden: true });
+    const details = h("div", { class: "import-details" });
+    const other = h("button", { type: "button", class: "import-other", text: "Another browser or a file…" });
+    other.addEventListener("click", () => {
+      try { lazy.StillImport.showImportWindow(window); } catch (error) { console.error(error); showToast("Could not open the import window."); }
+    });
+    let browsers = null;
+    let busy = false;
+
+    const describe = (browser, { counts, done, problems }) => {
+      const n = (value, one, many) => `${Number(value).toLocaleString()} ${value === 1 ? one : many}`;
+      const parts = [];
+      if (counts.signins) parts.push(n(counts.signins, "sign-in cookie", "sign-in cookies"));
+      if (counts.bookmarks) parts.push(n(counts.bookmarks, "bookmark", "bookmarks"));
+      if (counts.pages) parts.push(n(counts.pages, "page of history", "pages of history"));
+      if (counts.passwords) parts.push(n(counts.passwords, "password", "passwords"));
+      if (counts.cards) parts.push(n(counts.cards, "payment card", "payment cards"));
+      if (done.includes("forms")) parts.push("form entries");
+      const list = new Intl.ListFormat("en", { type: "conjunction" }).format(parts);
+      const said = parts.length ? `Brought over ${list} from ${browser.name}.`
+        : problems.length ? "" : `Nothing new to bring over from ${browser.name}.`;
+      return [said, ...new Set(problems)].filter(Boolean).join(" ");
+    };
+
+    const showDetails = (browser) => {
+      if (!browser) { details.replaceChildren(); return; }
+      const pills = browser.kinds.map((kind) => {
+        const pill = h("button", { type: "button", class: "import-kind", role: "checkbox", "aria-checked": "true", "data-kind": kind },
+          icon([["path", { d: "m6.5 12.5 3.5 3.5 7.5-8" }]], "import-kind-check"), h("span", { text: lazy.StillImport.KINDS[kind] || kind }));
+        pill.addEventListener("click", () => {
+          if (busy) return;
+          pill.setAttribute("aria-checked", String(pill.getAttribute("aria-checked") !== "true"));
+          run.disabled = !pills.some((other) => other.getAttribute("aria-checked") === "true");
+        });
+        return pill;
+      });
+      const run = h("button", { type: "button", class: "settings-mini strong import-run" }, h("span", { text: "Import" }));
+      const result = h("p", { class: "import-result", role: "status" });
+      const where = h("small", { class: "import-where", text: [browser.profileName ? `Profile ${browser.profileName}` : "",
+        browser.kinds.includes("signins") && browser.via !== "gecko" ? `Close ${browser.name} first` : ""].filter(Boolean).join(" · ") });
+      run.addEventListener("click", async () => {
+        if (busy) return;
+        const kinds = pills.filter((pill) => pill.getAttribute("aria-checked") === "true").map((pill) => pill.dataset.kind);
+        if (!kinds.length) return;
+        busy = true;
+        panel.setAttribute("aria-busy", "true");
+        run.disabled = true;
+        run.classList.add("pending");
+        run.firstChild.textContent = "Importing…";
+        result.textContent = "";
+        result.classList.remove("shown");
+        let report;
+        try {
+          report = await lazy.StillImport.importFrom(window, browser, kinds);
+        } catch (error) {
+          console.error("Still import failed", error);
+          report = { counts: {}, done: [], problems: [error.message || `Could not import from ${browser.name}.`] };
+        }
+        busy = false;
+        panel.removeAttribute("aria-busy");
+        run.disabled = false;
+        run.classList.remove("pending");
+        run.firstChild.textContent = "Import";
+        if (!panel.isConnected) return;
+        result.replaceChildren(h("span", { text: describe(browser, report) }));
+        // New sign-ins only reach pages that load again.
+        if (report.counts.signins) {
+          const reload = h("button", { type: "button", class: "settings-mini", text: "Reload pages" });
+          reload.addEventListener("click", () => { reloadSignedInPages(); reload.disabled = true; });
+          result.append(reload);
+        }
+        result.classList.add("shown");
+      });
+      details.replaceChildren(...[
+        h("div", { class: "import-actions" },
+          h("div", { class: "import-kinds", role: "group", "aria-label": `What to bring over from ${browser.name}` }, ...pills), run),
+        where.textContent ? where : null,
+        result].filter(Boolean));
+      if (animationsAllowed()) details.animate([{ opacity: 0, transform: "translateY(-4px)" }, { opacity: 1, transform: "none" }], { duration: 200, easing: "cubic-bezier(0, 0, .58, 1)" });
+    };
+
+    const fill = async () => {
+      panel.replaceChildren(h("p", { class: "import-empty", text: "Looking for browsers…" }));
+      try { browsers = await lazy.StillImport.findBrowsers(); } catch (error) { console.error(error); browsers = []; }
+      if (!panel.isConnected && panel.hidden) return;
+      if (!browsers.length) {
+        panel.replaceChildren(h("p", { class: "import-empty", text: "No other browser with bookmarks, history or sign-ins was found on this computer." }), other);
+        return;
+      }
+      const first = browsers.length === 1 ? browsers[0].id : null;
+      const picker = logoRow("Browser", browsers.map((browser) => ({ id: browser.id, name: browser.name, logo: browser.logo })), first, {
+        onPick: (id) => { if (!busy) showDetails(browsers.find((browser) => browser.id === id)); }, small: true
+      });
+      panel.replaceChildren(picker, details, other);
+      showDetails(browsers.find((browser) => browser.id === first));
+    };
+
+    toggle.addEventListener("click", () => {
+      const open = panel.hidden;
+      panel.hidden = !open;
+      toggle.setAttribute("aria-expanded", String(open));
+      if (open && !browsers) fill();
+      if (open && animationsAllowed()) panel.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: "cubic-bezier(0, 0, .58, 1)" });
+    });
+    return [toggle, panel];
+  }
+
   async function renderSettings() {
     let detected = "";
     try { detected = await lazy.StillShared.gridApiServer(); } catch {}
@@ -5484,7 +5586,7 @@
         const fill = (options) => {
           const sorted = [...options].filter((choice) => choice.values.length > 1).sort((a, b) => (ORDER[a.category] ?? 4) - (ORDER[b.category] ?? 4));
           const harness = sorted.find((choice) => choice.category === "harness");
-          const harnessRow = harness ? iconSelect("Harness", harness.values.map((item) => ({ id: item.value, name: item.name, description: item.description || "", logo: HARNESS_LOGOS[item.value] || "" })),
+          const harnessRow = harness ? iconSelect("Harness", harness.values.map((item) => ({ id: item.value, name: item.name, description: item.description || "", logo: harnessLogo(item.value) })),
             harness.values.some((item) => item.value === chat.savedChoice(agent.id, harness.id)) ? chat.savedChoice(agent.id, harness.id) : harness.value,
             (id) => { chat.applyChoice(agent.id, harness.id, id); reload(); }) : null;
           rows.replaceChildren(...(harnessRow ? [harnessRow] : []), ...sorted.filter((choice) => choice !== harness).map((choice) => {
@@ -5604,12 +5706,7 @@
         boolPref("privacy.globalprivacycontrol.enabled", true), (on) => Services.prefs.setBoolPref("privacy.globalprivacycontrol.enabled", on)),
       settingSwitch("Dock slide", "", dockSlideEnabled(), (on) => { Services.prefs.setBoolPref(PREF_DOCK_SLIDE, on); renderUtilityButton(); }),
       siteHost ? settingAction(`Permissions for ${siteHost}`, "", () => { hideSettings(); renderPermissions(); }) : null,
-      settingAction("Import from Opera GX", "", () => { hideSettings(); runImport("opera"); }),
-      settingAction("Import history from Opera GX", "", () => { hideSettings(); runHistoryImport(); }),
-      settingAction("Import from another browser", "", () => {
-        hideSettings();
-        try { lazy.MigrationUtils.showMigrationWizard(window, {}); } catch { showToast("Could not open the import window."); }
-      }));
+      ...importRows());
     const moreButton = h("button", { type: "button", class: "settings-more", "aria-expanded": "false" },
       h("span", { text: "More" }), icon([["path", { d: "m7 10 5 5 5-5" }]], "settings-more-chevron"));
     moreButton.addEventListener("click", () => { more.hidden = !more.hidden; moreButton.setAttribute("aria-expanded", String(!more.hidden)); });
@@ -5627,6 +5724,14 @@
           if (!on) lazy.StillAgent.disconnectAll().catch(console.error);
         }), ...agentRows)),
       h("section", { class: "settings-section" }, moreButton, more));
+    if (settingsState.openImport) {
+      settingsState.openImport = false;
+      more.hidden = false;
+      moreButton.setAttribute("aria-expanded", "true");
+      const toggle = more.querySelector(".import-toggle");
+      toggle?.click();
+      requestAnimationFrame(() => toggle?.scrollIntoView({ block: "start", behavior: animationsAllowed() ? "smooth" : "instant" }));
+    }
   }
 
   const settingsState = { opener: null };
@@ -5869,7 +5974,7 @@
   // URL. Multiple clients share the neutral mark until one takes a step.
   function showAgentMark(mark, client) {
     const name = client || (new Set(agentState.clients).size === 1 ? agentState.clients[0] : "");
-    const key = /^(codex|openai|claude(?:agent)?|gemini|antigravity|t3)(?:\b|_)/i.exec(name)?.[1].toLowerCase();
+    const key = /^(codex|openai|claude(?:agent)?|gemini|antigravity|opencode|qwen|t3)(?:\b|_)/i.exec(name)?.[1].toLowerCase();
     const logo = key === "openai" ? AGENT_LOGOS.codex : key === "claudeagent" ? AGENT_LOGOS.claude
       : key === "antigravity" ? AGENT_LOGOS.gemini : AGENT_LOGOS[key];
     const previous = mark.querySelector(".agent-client-logo");

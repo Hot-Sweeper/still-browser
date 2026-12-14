@@ -1,0 +1,251 @@
+// Settings: the browser import picker, harness logos, the reasoning bars
+// and the round close button, in OLED and light, in a disposable profile.
+//
+//   node firefox/tools/check-settings.js real   detection on this computer
+//                                               (lists browsers, imports nothing)
+//   node firefox/tools/check-settings.js fake   a made-up home with Firefox,
+//                                               Chromium and Brave profiles:
+//                                               imports from them for real
+//
+// Screenshots go to STILL_SHOTS (default ~/Data/still-shots/still-settings).
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const mode = process.argv[2] === 'fake' ? 'fake' : 'real';
+const out = process.env.STILL_SHOTS || path.join(os.homedir(), 'Data', 'still-shots', 'still-settings');
+const realHome = os.homedir();
+let fakeHome = null;
+if (mode === 'fake') {
+  fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'still-import-home-'));
+  // Still's test runtime stays where it is.
+  process.env.XDG_DATA_HOME = process.env.XDG_DATA_HOME || path.join(realHome, '.local', 'share');
+  process.env.HOME = fakeHome;
+  process.env.XDG_CONFIG_HOME = path.join(fakeHome, '.config');
+  // The harness list still comes from the real T3 caches (read only).
+  process.env.T3CODE_HOME = path.join(realHome, '.t3');
+}
+const { launch } = require('./session');
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Made-up browser profiles, written by the test browser's own SQLite.
+const makeFakeBrowsers = `
+  const done = arguments[arguments.length - 1];
+  (async () => {
+    const { Sqlite } = ChromeUtils.importESModule("resource://gre/modules/Sqlite.sys.mjs");
+    const root = arguments[0];
+    const us = (ms) => ms * 1000;
+    const now = Date.now();
+    const ff = PathUtils.join(root, ".config", "mozilla", "firefox");
+    const profile = PathUtils.join(ff, "test1234.default-release");
+    await IOUtils.makeDirectory(profile, { createAncestors: true });
+    await IOUtils.writeUTF8(PathUtils.join(ff, "profiles.ini"), "[Profile0]\\nName=default-release\\nIsRelative=1\\nPath=test1234.default-release\\nDefault=1\\n\\n[General]\\nVersion=2\\n");
+    let db = await Sqlite.openConnection({ path: PathUtils.join(profile, "places.sqlite") });
+    await db.execute("CREATE TABLE moz_places (id INTEGER PRIMARY KEY, url TEXT, title TEXT, visit_count INTEGER, hidden INTEGER DEFAULT 0, typed INTEGER DEFAULT 0, last_visit_date INTEGER)");
+    await db.execute("CREATE TABLE moz_historyvisits (id INTEGER PRIMARY KEY, place_id INTEGER, visit_date INTEGER, visit_type INTEGER)");
+    await db.execute("CREATE TABLE moz_bookmarks (id INTEGER PRIMARY KEY, type INTEGER, fk INTEGER, parent INTEGER, position INTEGER, title TEXT, dateAdded INTEGER, guid TEXT)");
+    const pages = [["https://firefox-import-one.example/", "Fox one", 3], ["https://firefox-import-two.example/page", "Fox two", 1], ["https://firefox-import-three.example/", "Fox three", 2]];
+    for (const [i, [url, title, visits]] of pages.entries()) {
+      await db.execute("INSERT INTO moz_places (id, url, title, visit_count, last_visit_date) VALUES (?, ?, ?, ?, ?)", [i + 1, url, title, visits, us(now - i * 3600000)]);
+      for (let v = 0; v < visits; v++) await db.execute("INSERT INTO moz_historyvisits (place_id, visit_date, visit_type) VALUES (?, ?, ?)", [i + 1, us(now - i * 3600000 - v * 86400000), v ? 1 : 2]);
+    }
+    const marks = [
+      [1, 2, null, 0, 0, "", "root________"], [2, 2, null, 1, 0, "toolbar", "toolbar_____"], [3, 2, null, 1, 1, "menu", "menu________"],
+      [4, 2, null, 1, 2, "unfiled", "unfiled_____"], [5, 1, 1, 2, 0, "Fox one", "aaaaaaaaaaaa"], [6, 2, null, 3, 0, "Reading", "bbbbbbbbbbbb"],
+      [7, 1, 2, 6, 0, "Fox two", "cccccccccccc"], [8, 3, null, 6, 1, "", "dddddddddddd"], [9, 1, 3, 4, 0, "Fox three", "eeeeeeeeeeee"]
+    ];
+    for (const row of marks) await db.execute("INSERT INTO moz_bookmarks (id, type, fk, parent, position, title, guid, dateAdded) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [...row, us(now - 7 * 86400000)]);
+    await db.close();
+    db = await Sqlite.openConnection({ path: PathUtils.join(profile, "cookies.sqlite") });
+    await db.execute("CREATE TABLE moz_cookies (id INTEGER PRIMARY KEY, originAttributes TEXT NOT NULL DEFAULT '', name TEXT, value TEXT, host TEXT, path TEXT, expiry INTEGER, lastAccessed INTEGER, creationTime INTEGER, isSecure INTEGER, isHttpOnly INTEGER, inBrowserElement INTEGER DEFAULT 0, sameSite INTEGER DEFAULT 0, schemeMap INTEGER DEFAULT 0, isPartitionedAttributeSet INTEGER DEFAULT 0)");
+    await db.execute("INSERT INTO moz_cookies (originAttributes, name, value, host, path, expiry, isSecure, isHttpOnly, sameSite, schemeMap) VALUES ('', 'sid', 'fox-session', '.firefox-import-one.example', '/', ?, 1, 1, 1, 2)", [now + 30 * 86400000]);
+    await db.execute("INSERT INTO moz_cookies (originAttributes, name, value, host, path, expiry, isSecure, isHttpOnly, sameSite, schemeMap) VALUES ('', 'old', 'gone', '.firefox-import-one.example', '/', ?, 1, 0, 0, 2)", [Math.floor((now - 86400000) / 1000)]);
+    await db.execute("INSERT INTO moz_cookies (originAttributes, name, value, host, path, expiry, isSecure, isHttpOnly, sameSite, schemeMap) VALUES ('^userContextId=2', 'jar', 'container', '.firefox-import-one.example', '/', ?, 1, 0, 0, 2)", [now + 86400000]);
+    await db.close();
+
+    // Chromium (bookmarks and history) and Brave (bookmarks only).
+    const chromeTime = (ms) => String((ms + 11644473600000) * 1000);
+    const chromium = async (dir, label, withHistory) => {
+      await IOUtils.makeDirectory(PathUtils.join(dir, "Default"), { createAncestors: true });
+      await IOUtils.writeJSON(PathUtils.join(dir, "Local State"), { profile: { info_cache: { Default: { name: "Person 1" } } } });
+      await IOUtils.writeJSON(PathUtils.join(dir, "Default", "Bookmarks"), { version: 1, roots: {
+        bookmark_bar: { type: "folder", name: "Bookmarks bar", children: [{ type: "url", name: label + " mark", url: "https://" + label.toLowerCase() + "-import.example/", date_added: chromeTime(now - 86400000) }] },
+        other: { type: "folder", name: "Other bookmarks", children: [] }, synced: { type: "folder", name: "Mobile", children: [] } } });
+      if (!withHistory) return;
+      const h = await Sqlite.openConnection({ path: PathUtils.join(dir, "Default", "History") });
+      await h.execute("CREATE TABLE urls (id INTEGER PRIMARY KEY, url TEXT, title TEXT, visit_count INTEGER, typed_count INTEGER, last_visit_time INTEGER, hidden INTEGER DEFAULT 0)");
+      await h.execute("INSERT INTO urls (url, title, visit_count, typed_count, last_visit_time) VALUES ('https://chromium-history.example/', 'Chromium page', 2, 1, ?)", [chromeTime(now - 3600000)]);
+      await h.close();
+    };
+    await chromium(PathUtils.join(root, ".config", "chromium"), "Chromium", true);
+    await chromium(PathUtils.join(root, ".config", "BraveSoftware", "Brave-Browser"), "Brave", false);
+  })().then(() => done("ok"), (error) => done("error: " + error));
+`;
+
+async function main() {
+  fs.mkdirSync(out, { recursive: true });
+  const session = await launch({ headless: true, args: ['--width', '1280', '--height', '900'], prefs: { 'still.chat.agent': 't3' } });
+  const m = session.marionette;
+  const shots = [];
+  const shot = async (name, selector, pad = 16) => {
+    const file = path.join(out, `${mode}-${name}.png`);
+    fs.writeFileSync(file, Buffer.from(await m.screenshot(), 'base64'));
+    if (selector) {
+      const box = await m.run(`const el = document.querySelector(arguments[0]); if (!el) return null; const r = el.getBoundingClientRect();
+        return { x: r.left, y: r.top, w: r.width, h: r.height, dpr: devicePixelRatio };`, [selector]);
+      if (box) {
+        const { execFileSync } = require('node:child_process');
+        const s = box.dpr;
+        const geometry = `${Math.round((box.w + pad * 2) * s)}x${Math.round((box.h + pad * 2) * s)}+${Math.max(0, Math.round((box.x - pad) * s))}+${Math.max(0, Math.round((box.y - pad) * s))}`;
+        execFileSync('magick', [file, '-crop', geometry, '+repage', file]);
+      }
+    }
+    shots.push(file);
+  };
+  const theme = (name) => m.run('StillChrome.applyTheme(arguments[0]);', [name]);
+  try {
+    await m.chrome();
+    await wait(2500);
+    if (mode === 'fake') assert.equal(await m.runAsync(makeFakeBrowsers, [fakeHome]), 'ok');
+
+    // What detection finds, as plain data.
+    const found = await m.runAsync(`const done = arguments[arguments.length - 1];
+      const { StillImport } = ChromeUtils.importESModule("resource://still/StillImport.sys.mjs");
+      StillImport.findBrowsers().then((list) => done(list.map((b) => ({ id: b.id, name: b.name, kinds: b.kinds, logo: b.logo, profile: b.profileName }))), (e) => done(String(e)));`);
+    console.log('browsers found:', JSON.stringify(found));
+    if (mode === 'fake') {
+      assert.deepEqual(found.map((b) => b.id).sort(), ['brave', 'chromium', 'firefox']);
+      assert.deepEqual(found.find((b) => b.id === 'firefox').kinds, ['signins', 'bookmarks', 'history']);
+    }
+
+    for (const name of ['oled', 'light']) {
+      await theme(name);
+      await m.run('if (!document.querySelector("#still-settings").hidden) document.querySelector("#still-settings .agent-gallery-close").click();');
+      await wait(300);
+      await m.run('StillChrome.showSettings(); document.querySelector("#still-settings .agent-gallery-scroll").scrollTop = 0;');
+      await wait(900);
+      await shot(`${name}-close-rest`, '#still-settings .agent-gallery-head', 12);
+      // Hover the close button: Marionette moves its own virtual pointer.
+      const close = await m.run('const r = document.querySelector("#still-settings .agent-gallery-close").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2];');
+      await m.send('WebDriver:PerformActions', { actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [{ type: 'pointerMove', x: Math.round(close[0]), y: Math.round(close[1]) }] }] });
+      await wait(400);
+      await shot(`${name}-close-hover`, '#still-settings .agent-gallery-head', 12);
+      await m.send('WebDriver:PerformActions', { actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [{ type: 'pointerMove', x: 5, y: 600 }] }] });
+      await m.send('WebDriver:ReleaseActions', {});
+
+      // Side chat: harness list (T3 Code) and the reasoning bars.
+      const harness = await m.runAsync(`const done = arguments[arguments.length - 1];
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        (async () => {
+          for (let i = 0; i < 60 && !document.querySelector("#still-settings .icon-select"); i++) await wait(250);
+          const button = document.querySelector("#still-settings .icon-select");
+          if (!button) return null;
+          button.scrollIntoView({ block: "center" });
+          button.click();
+          await wait(400);
+          return [...document.querySelectorAll("#still-settings .icon-select-menu:not([hidden]) .icon-select-option")].map((o) =>
+            ({ name: o.querySelector(".icon-select-name").textContent, logo: o.querySelector("img")?.getAttribute("src") || "letter " + (o.querySelector(".logo-letter")?.textContent || "") }));
+        })().then(done, (e) => done(String(e)));`);
+      console.log('harness list:', JSON.stringify(harness));
+      if (harness) await shot(`${name}-harness-list`, '#still-settings .icon-select-menu:not([hidden])', 14);
+      await m.run('document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); document.querySelector("#still-settings .icon-select-menu:not([hidden])") && document.querySelector("#still-settings .icon-select").click();');
+      await wait(300);
+      const hasEffort = await m.run('const bars = document.querySelector("#still-settings .effort-bars"); if (!bars) return false; bars.scrollIntoView({ block: "center" }); return true;');
+      if (hasEffort) {
+        await wait(300);
+        await shot(`${name}-effort-rest`, '#still-settings .effort-row', 10);
+        // Select the top level with the keyboard, then capture mid-fill and settled.
+        await m.run('const bars = document.querySelector("#still-settings .effort-bars"); bars.focus(); bars.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));');
+        await wait(60);
+        await shot(`${name}-effort-filling`, '#still-settings .effort-row', 10);
+        await wait(400);
+        await shot(`${name}-effort-selected`, '#still-settings .effort-row', 10);
+        const aria = await m.run('const b = document.querySelector("#still-settings .effort-bars"); return [b.getAttribute("role"), b.getAttribute("aria-valuenow"), b.getAttribute("aria-valuetext")];');
+        console.log('effort aria:', aria);
+        // Put the level back so the next theme starts the same.
+        await m.run('const bars = document.querySelector("#still-settings .effort-bars"); bars.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })); bars.blur();');
+      } else console.log('no reasoning bars for this harness and model');
+
+      // The import picker, opened as the button's import mode opens it.
+      await m.run('document.querySelector("#still-settings .agent-gallery-close").click();');
+      await wait(300);
+      await m.run(`StillChrome.showSettings();`);
+      await wait(700);
+      await m.run(`const more = document.querySelector("#still-settings .settings-more"); if (more.getAttribute("aria-expanded") !== "true") more.click();
+        const toggle = document.querySelector("#still-settings .import-toggle"); toggle.click(); toggle.scrollIntoView({ block: "start" });`);
+      await m.runAsync(`const done = arguments[arguments.length - 1];
+        (async () => { for (let i = 0; i < 80 && !document.querySelector("#still-settings .import-picker .logo-row, #still-settings .import-picker .import-other"); i++) await new Promise((r) => setTimeout(r, 100)); })().then(() => done(true));`);
+      await wait(500);
+      if (mode === 'fake') {
+        // Pick Firefox; its pills show, all on.
+        await m.run('document.querySelector(\'#still-settings .import-picker .logo-pick[data-id="firefox"]\').click();');
+        await wait(400);
+      }
+      await m.run('document.querySelector("#still-settings .import-picker").scrollIntoView({ block: "center" });');
+      await wait(300);
+      await shot(`${name}-import-picker`, '#still-settings .import-picker', 14);
+    }
+
+    if (mode === 'fake') {
+      // Import everything Firefox offers, for real, into this throwaway profile.
+      const said = await m.runAsync(`const done = arguments[arguments.length - 1];
+        (async () => {
+          document.querySelector("#still-settings .import-run").click();
+          for (let i = 0; i < 200 && !document.querySelector("#still-settings .import-result.shown"); i++) await new Promise((r) => setTimeout(r, 100));
+          return document.querySelector("#still-settings .import-result")?.textContent || "";
+        })().then(done, (e) => done(String(e)));`);
+      console.log('firefox import said:', said);
+      await wait(300);
+      await m.run('document.querySelector("#still-settings .import-picker").scrollIntoView({ block: "center" });');
+      await shot('light-import-done', '#still-settings .import-picker', 14);
+      const facts = await m.runAsync(`const done = arguments[arguments.length - 1];
+        (async () => {
+          const { PlacesUtils } = ChromeUtils.importESModule("resource://gre/modules/PlacesUtils.sys.mjs");
+          const page = await PlacesUtils.history.fetch("https://firefox-import-one.example/", { includeVisits: true });
+          const folder = (await PlacesUtils.bookmarks.search({ title: "From Firefox" }))[0];
+          const tree = folder ? await PlacesUtils.promiseBookmarksTree(folder.guid) : null;
+          const titles = [];
+          const walk = (node) => { if (node.uri) titles.push(node.title); (node.children || []).forEach(walk); };
+          if (tree) walk(tree);
+          return { visits: page?.visits?.length || 0, title: page?.title, bookmarks: titles.sort(), folders: (tree?.children || []).map((c) => c.title),
+            cookie: Services.cookies.cookieExists(".firefox-import-one.example", "/", "sid", {}),
+            expired: Services.cookies.cookieExists(".firefox-import-one.example", "/", "old", {}),
+            container: Services.cookies.cookieExists(".firefox-import-one.example", "/", "jar", {}) };
+        })().then(done, (e) => done(String(e)));`);
+      console.log('after firefox import:', JSON.stringify(facts));
+      assert.equal(facts.visits, 3);
+      assert.deepEqual(facts.bookmarks, ['Fox one', 'Fox three', 'Fox two']);
+      assert.equal(facts.cookie, true);
+      assert.equal(facts.expired, false);
+      assert.equal(facts.container, false);
+      assert.match(said, /^Brought over 1 sign-in cookie, 3 bookmarks, and 3 pages of history from Firefox\./);
+
+      // Chromium through Firefox's own importer: bookmarks and history.
+      await m.run('document.querySelector(\'#still-settings .import-picker .logo-pick[data-id="chromium"]\').click();');
+      await wait(300);
+      const kinds = await m.run('return [...document.querySelectorAll("#still-settings .import-kind")].map((k) => k.dataset.kind);');
+      console.log('chromium offers:', kinds);
+      const chromiumSaid = await m.runAsync(`const done = arguments[arguments.length - 1];
+        (async () => {
+          document.querySelector("#still-settings .import-run").click();
+          for (let i = 0; i < 300 && !document.querySelector("#still-settings .import-result.shown"); i++) await new Promise((r) => setTimeout(r, 100));
+          const { PlacesUtils } = ChromeUtils.importESModule("resource://gre/modules/PlacesUtils.sys.mjs");
+          const mark = await PlacesUtils.bookmarks.fetch({ url: "https://chromium-import.example/" });
+          const page = await PlacesUtils.history.fetch("https://chromium-history.example/");
+          return { said: document.querySelector("#still-settings .import-result")?.textContent || "", mark: Boolean(mark), page: Boolean(page) };
+        })().then(done, (e) => done(String(e)));`);
+      console.log('chromium import:', JSON.stringify(chromiumSaid));
+      assert.equal(chromiumSaid.mark, true);
+      assert.equal(chromiumSaid.page, true);
+      await m.run('document.querySelector("#still-settings .import-picker").scrollIntoView({ block: "center" });');
+      await shot('light-import-chromium-done', '#still-settings .import-picker', 14);
+    }
+    console.log('screenshots:\n' + shots.join('\n'));
+  } finally {
+    await session.stop();
+    if (fakeHome) fs.rmSync(fakeHome, { recursive: true, force: true });
+  }
+}
+
+main().catch((error) => { console.error(error); process.exit(1); });

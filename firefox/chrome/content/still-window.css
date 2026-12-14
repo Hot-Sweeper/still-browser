@@ -2916,7 +2916,56 @@
 #still-layer .agent-gallery-switch .agent-switch-knob { width: 14px; height: 14px; }
 #still-layer .agent-gallery-switch[aria-checked="true"] .agent-switch { background: rgb(var(--still-agent-rgb)); }
 #still-layer .agent-gallery-switch[aria-checked="true"] .agent-switch-knob { translate: 12px 0; }
-#still-layer .agent-gallery-close { width: 32px; justify-content: center; padding: 0; margin-left: 4px; }
+/* Close: a round button like the window controls. Its surface lifts toward
+   the text colour on hover, it presses to .93, and the cross turns 90°. On
+   OLED it is a black circle with one hairline, never a grey disc. */
+#still-layer .agent-gallery-close {
+  --close-lift: 13%;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  justify-content: center;
+  margin-left: 4px;
+  padding: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--still-text) 6%, transparent);
+  box-shadow: inset 0 0 0 1px transparent;
+  transition: background-color 130ms var(--still-ease-out), box-shadow 130ms var(--still-ease-out), scale 220ms var(--still-ease-out-strong);
+}
+:root[still-theme="dark"] #still-layer .agent-gallery-close,
+:root[still-theme="oled"] #still-layer .agent-gallery-close { --close-lift: 9%; }
+@media (prefers-color-scheme: dark) {
+  :root:not([still-theme="light"]) #still-layer .agent-gallery-close { --close-lift: 9%; }
+}
+:where(:root[still-theme="oled"]) #still-layer .agent-gallery-close {
+  background: #000;
+  box-shadow: inset 0 0 0 1px var(--still-line);
+}
+#still-layer .agent-gallery-close:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--still-text) var(--close-lift), var(--still-download-bg));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--still-text) 14%, transparent);
+  outline: none;
+}
+#still-layer .agent-gallery-close:focus-visible { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--still-text) 14%, transparent), 0 0 0 2px var(--still-download-bg), 0 0 0 4px color-mix(in srgb, var(--still-text) 55%, transparent); }
+#still-layer .agent-gallery-close:active {
+  scale: .93;
+  background: color-mix(in srgb, var(--still-text) calc(var(--close-lift) + 7%), var(--still-download-bg));
+  transition-duration: 70ms;
+}
+#still-layer .agent-gallery-close .page-close-icon {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.9;
+  transition: rotate 220ms var(--still-ease-out-strong);
+}
+#still-layer .agent-gallery-close:hover .page-close-icon { rotate: 90deg; }
+/* The heading and Close share one centre line. */
+#still-settings .agent-gallery-head { flex-wrap: nowrap; align-items: center; }
+@media (prefers-reduced-motion: reduce) {
+  #still-layer .agent-gallery-close:active { scale: 1; }
+  #still-layer .agent-gallery-close .page-close-icon { transition: none; }
+  #still-layer .agent-gallery-close:hover .page-close-icon { rotate: 0deg; }
+}
 
 .agent-gallery-grid {
   display: grid;
@@ -3304,12 +3353,13 @@
 .logo-picker.small .logo-caption { font-size: 13px; }
 
 
-/* Reasoning: rising bars like a signal meter. Lit bars take their level's
-   heat (green to amber to red); the top lit bar glows. */
+/* Reasoning: rising bars like a signal meter, in the text colour only.
+   Filled bars are the text colour, empty ones 16% of it; no glow, no heat
+   colours. A bar fills from its foot on the press-settle curve. */
 #still-layer .settings-row.effort-row { grid-template-columns: minmax(0, 1fr) auto; gap: 18px; padding: 12px 14px; cursor: default; }
 #still-layer .settings-row.effort-row:hover { background: transparent; }
 .effort-readout { display: grid; gap: 1px; min-height: 34px; margin-top: 2px; }
-.effort-name { font-size: 13px; font-weight: 650; transition: color 200ms var(--still-ease-out); }
+.effort-name { font-size: 13px; font-weight: 650; }
 #still-layer .effort-note { color: var(--still-muted); font-size: 12px; line-height: 1.35; }
 .effort-bars {
   width: 230px;
@@ -3323,18 +3373,133 @@
   touch-action: none;
   user-select: none;
 }
-.effort-bars:focus-visible { outline: 2px solid color-mix(in srgb, var(--still-accent) 60%, transparent); outline-offset: 3px; }
+.effort-bars:focus-visible { outline: 2px solid color-mix(in srgb, var(--still-text) 55%, transparent); outline-offset: 3px; }
 .effort-bar {
+  position: relative;
   flex: 1 1 0;
   height: var(--h);
+  overflow: hidden;
   border-radius: 4px;
-  background: color-mix(in srgb, var(--still-text) 11%, transparent);
-  transform-origin: 50% 100%;
-  transition: background-color 90ms linear, box-shadow 120ms linear;
+  background: color-mix(in srgb, var(--still-text) 16%, transparent);
+  transition: background-color 130ms var(--still-ease-out);
 }
-.effort-bars:hover .effort-bar:not(.lit) { background: color-mix(in srgb, var(--still-text) 16%, transparent); }
-.effort-bar.lit { background: var(--heat); }
-.effort-bar.top { box-shadow: 0 0 14px -2px var(--heat), 0 0 0 1px color-mix(in srgb, var(--heat) 60%, transparent); }
+.effort-bars:hover .effort-bar:not(.lit) { background: color-mix(in srgb, var(--still-text) 22%, transparent); }
+.effort-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--still-text);
+  transform-origin: 50% 100%;
+  scale: 1 0;
+  transition: scale 180ms var(--still-ease-out-strong);
+}
+.effort-bar.lit::after { scale: 1 1; }
+@media (prefers-reduced-motion: reduce) {
+  .effort-bar::after { scale: 1 1; opacity: 0; transition: opacity 120ms linear; }
+  .effort-bar.lit::after { opacity: 1; }
+}
+@media (forced-colors: active) {
+  .effort-bar { background: Canvas; outline: 1px solid CanvasText; }
+  .effort-bar::after { background: Highlight; }
+}
+
+/* Import from browser: the picker opens inside its own row group, under
+   its row. Browsers are bare logos like the other pickers; what each offers
+   are round checkable pills, all on, then a round Import button. */
+#still-layer .import-toggle .settings-chevron { transition: rotate 220ms var(--still-ease-out-strong); }
+#still-layer .import-toggle[aria-expanded="true"] .settings-chevron { rotate: 90deg; }
+.import-picker { display: grid; gap: 12px; padding: 4px 14px 14px; }
+.import-picker[hidden] { display: none; }
+.settings-rows > .import-picker { box-shadow: none; }
+.import-picker .logo-picker.small { margin: 0; }
+#still-layer .import-empty { margin: 0; padding: 6px 0 2px; color: var(--still-muted); font-size: 13px; }
+.import-details { display: grid; gap: 12px; }
+.import-details:empty { display: none; }
+.import-kinds { display: flex; flex-wrap: wrap; gap: 6px; }
+#still-layer .import-kind {
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 13px 0 9px;
+  color: var(--still-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 560;
+  background: transparent;
+  border: 0;
+  border-radius: 15px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--still-text) 18%, transparent);
+  cursor: pointer;
+  transition: background-color 130ms var(--still-ease-out), color 130ms var(--still-ease-out), box-shadow 130ms var(--still-ease-out), scale 220ms var(--still-ease-out-strong);
+}
+#still-layer .import-kind:hover { color: var(--still-text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--still-text) 30%, transparent); }
+#still-layer .import-kind[aria-checked="true"] {
+  color: var(--still-text);
+  background: color-mix(in srgb, var(--still-text) 11%, transparent);
+  box-shadow: inset 0 0 0 1px transparent;
+}
+#still-layer .import-kind[aria-checked="true"]:hover { background: color-mix(in srgb, var(--still-text) 15%, transparent); }
+#still-layer .import-kind:active { scale: .96; transition-duration: 130ms, 130ms, 130ms, 70ms; }
+#still-layer :is(.import-kind, .import-run, .import-other):focus-visible { outline: 2px solid color-mix(in srgb, var(--still-text) 55%, transparent); outline-offset: 2px; }
+#still-layer .import-kind-check {
+  width: 15px;
+  height: 15px;
+  stroke-width: 2.4;
+  opacity: 0;
+  scale: .4;
+  transition: opacity 140ms var(--still-ease-out), scale 260ms var(--still-ease-overshoot);
+}
+#still-layer .import-kind[aria-checked="true"] .import-kind-check { opacity: 1; scale: 1; }
+.import-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
+#still-layer .import-where { margin-top: -4px; color: var(--still-muted); font-size: 12.5px; }
+#still-layer .import-run {
+  min-width: 96px;
+  height: 32px;
+  margin-left: auto;
+  padding: 0 18px;
+  color: var(--still-download-bg);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 620;
+  background: var(--still-text);
+  border: 0;
+  border-radius: 16px;
+  cursor: pointer;
+  transition: opacity 130ms var(--still-ease-out), scale 220ms var(--still-ease-out-strong);
+}
+#still-layer .import-run:hover { opacity: .86; }
+#still-layer .import-run:active { scale: .96; transition-duration: 130ms, 70ms; }
+#still-layer .import-run:disabled { opacity: .4; cursor: default; scale: 1; }
+#still-layer .import-run.pending { opacity: .7; cursor: progress; }
+#still-layer .import-result { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 13px; line-height: 1.45; }
+#still-layer .import-result:empty { display: none; }
+#still-layer .import-result .settings-mini { border-radius: 13px; }
+.import-result.shown { animation: still-import-said 200ms var(--still-ease-out); }
+@keyframes still-import-said { from { opacity: 0; translate: 0 -4px; } }
+#still-layer .import-other {
+  justify-self: start;
+  padding: 0;
+  color: var(--still-muted);
+  font: inherit;
+  font-size: 12.5px;
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 3px;
+  transition: color 130ms var(--still-ease-out), text-decoration-color 130ms var(--still-ease-out);
+}
+#still-layer .import-other:hover { color: var(--still-text); text-decoration-color: currentColor; }
+@media (prefers-reduced-motion: reduce) {
+  #still-layer :is(.import-kind, .import-run):active { scale: 1; }
+  #still-layer .import-kind-check { scale: 1; }
+  #still-layer .import-toggle .settings-chevron { transition: none; }
+  .import-result.shown { animation-name: still-import-fade; }
+  @keyframes still-import-fade { from { opacity: 0; } }
+}
 
 /* Dropdown with icons (T3 Code's harness). */
 .settings-rows { overflow: visible; }
