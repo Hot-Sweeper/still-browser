@@ -1,3 +1,13 @@
+/* Inter (variable, SIL Open Font License 1.1, rsms.me/inter), bundled so
+   the UI has the same face everywhere and weights can move smoothly. */
+@font-face {
+  font-family: Inter;
+  src: url("resource://still/fonts/InterVariable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: block;
+}
+
 /* Still's window layer on Firefox. Visual language carried over from the
    Electron build (src/styles.css): glass slots over an edge-to-edge page. */
 
@@ -928,17 +938,26 @@
   width: var(--slot-control);
   height: var(--slot-control);
   flex-basis: var(--slot-control);
-  border-radius: 50%;
-  background: var(--still-prompt-button);
   translate: var(--slot-inset) 0;
   transition: translate var(--slot-motion);
 }
+/* The site's icon fills the whole round place, in its own shape: no
+   disc behind it. A page without an icon gets its letter on a disc. */
+#still-chrome .slot > .slot-icon .slot-favicon {
+  width: 100%;
+  height: 100%;
+  border-radius: 8px;
+}
 #still-chrome .slot > .slot-icon .slot-favicon.placeholder {
-  background: none;
   color: var(--still-prompt-secondary);
+  background: var(--still-prompt-button);
+  border-radius: 50%;
+  font-size: 14px;
 }
 #still-chrome .slot > .slot-title { translate: var(--slot-inset) 0; }
-#still-chrome .slot.active > .slot-title { font-weight: 600; }
+/* The title gains weight with the light (--lit rides the switch spring),
+   so it thickens smoothly as the slot becomes current. */
+#still-chrome .slot:not(.empty) > .slot-title { font-weight: calc(480 + var(--lit, 0) * 140); }
 
 .slot-title {
   flex: 1 1 auto;
