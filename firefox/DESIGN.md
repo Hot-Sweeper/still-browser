@@ -524,7 +524,11 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
 - Tapping the slot opens the sheet ready to type. While the keyboard is up
   only the field, its suggestions and three glyphs (Bookmarks, History,
   Settings, drawn as desktop's panel icons) show; picking one puts the
-  keyboard away and opens that list. Pulling the sheet up from the bar
+  keyboard away and opens that list. Bookmarks, History and Settings are
+  pages side by side: swipe across the sheet to move between them, and the
+  pill rides along with the swipe; drag or throw the pill itself to pick.
+  The sheet's outline runs over the top and down the sides, never along
+  the bottom of the screen. Pulling the sheet up from the bar
   opens it on Bookmarks with no keyboard: a swipe is for the lists, not for
   typing. The field takes the keyboard once per opening, never again when
   the sheet settles after a list nudges it. Theme is four round swatches as
@@ -532,12 +536,26 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   below. The search engine is desktop's logo row with desktop's own logos:
   the others grey at 36%, the chosen one in colour at 1.36x on a spring,
   its name gliding under it, what it means on the phone in a muted line.
+  The logos spread across the width like the swatches. Plain SearXNG is
+  one of them: SearXNG's own pages from the phone (Still Search's page
+  answers while it starts).
+- Site icons are the site's sharpest: the largest icon its page names
+  (apple-touch-icon, sized links, GitHub's fluid-icon; SVG left out), then
+  /apple-touch-icon.png, then the computer's, favicon.ico and the icon
+  service.
+- A page with its own tab bar along the bottom (YouTube) keeps Still's bar
+  tucked into its small pill above the page's bar after a moment, so two
+  bars never stack; scrolling up does not bring the full bar back there, a
+  tap on the pill or a swipe up does.
 - An open place shows Still Search's own brand (the mark on its dark tile
   and the name) over the pill. Tapping the pill, or the + of an open place,
   lifts that same pill to the top on DROP_SPRING while the brand rides up
-  and fades and the keyboard comes; under it your sites wait as tiles
-  (bookmarks first, then the most opened), and typing turns them into
-  suggestions. Back, or a tap on the empty space, lets it settle again.
+  and fades and the keyboard comes; a swipe up or down anywhere on the page
+  does the same. Under it your sites wait as their own icons, large, with
+  their names (no cards; bookmarks first, then the most opened), and typing
+  turns them into suggestions. A swipe down (or a list pulled past its
+  top), Back, or a tap on the empty space with nothing typed lets it settle
+  again; what was typed stays in the box.
 - Still Search on the phone is the computer's own results page
   (firefox/extension/newtab.*), copied into the app at build time with
   `android/app/src/phone-search`. SearXNG runs inside the app: the

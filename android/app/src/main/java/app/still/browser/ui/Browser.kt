@@ -67,6 +67,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
@@ -87,6 +88,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
@@ -318,7 +320,8 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     DisposableEffect(slots) {
         slots.listener = object : Slots.Listener {
             override fun onScroll(slot: Slot, dy: Int) {
-                if (dy > 14) showBar(false) else if (dy < -14) showBar(true)
+                // A page with its own bottom tab bar keeps Still's tucked away.
+                if (dy > 14) showBar(false) else if (dy < -14 && !slot.ownFooter) showBar(true)
                 scrollTick++
             }
             override fun onNewSlot(index: Int) { showBar(true) }
@@ -332,6 +335,11 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
             override fun onNoRoom(url: String) { noRoom = url }
         }
         onDispose { slots.listener = null }
+    }
+    // On a page with its own bottom tab bar (YouTube), Still's bar shows for
+    // a moment, then tucks into its pill above the page's bar.
+    LaunchedEffect(slots.current, current.ownFooter) {
+        if (current.ownFooter && sheet == null) { delay(900); showBar(false) }
     }
     LaunchedEffect(slots.current) {
         showBar(true)
@@ -751,7 +759,23 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                     .draggable(sheetDrag, Orientation.Vertical, onDragStopped = { v -> settleSheet(v) })
                     .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                     .background(t.c.pillStrong)
-                    .border(1.dp, t.c.line, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                    // The outline runs over the top and down the sides and off
+                    // the screen: no line along the bottom edge.
+                    .drawWithContent {
+                        drawContent()
+                        val w = 1.dp.toPx()
+                        val h = w / 2f
+                        val d = 2f * (28.dp.toPx() - h)
+                        val edge = androidx.compose.ui.graphics.Path().apply {
+                            moveTo(h, size.height)
+                            lineTo(h, h + d / 2f)
+                            arcTo(androidx.compose.ui.geometry.Rect(h, h, h + d, h + d), 180f, 90f, false)
+                            lineTo(size.width - h - d / 2f, h)
+                            arcTo(androidx.compose.ui.geometry.Rect(size.width - h - d, h, size.width - h, h + d), 270f, 90f, false)
+                            lineTo(size.width - h, size.height)
+                        }
+                        drawPath(edge, t.c.line, style = androidx.compose.ui.graphics.drawscope.Stroke(w))
+                    }
                     .clickable(remember { MutableInteractionSource() }, null) {}
                     .navigationBarsPadding()
                     .imePadding(),
@@ -920,17 +944,54 @@ private fun StartPage(
     val lift = remember { Animatable(0f) }
     LaunchedEffect(searching) {
         if (searching) {
+            // What was typed before stays, with the cursor at its end.
+            field = field.copy(selection = androidx.compose.ui.text.TextRange(field.text.length))
             focus.requestFocus()
             lift.animateTo(1f, StillTokens.dropSpring.spec())
         } else {
+            // Settling keeps the words: the box at rest still shows them.
             focusManager.clearFocus()
             keyboard?.hide()
-            field = TextFieldValue("")
             lift.animateTo(0f, StillTokens.roomSpring.spec())
         }
     }
+    // Swipes: at rest, up or down anywhere lifts the search; lifted, a swipe
+    // down (or a list pulled down past its top) lets it settle again.
+    val searchingNow by androidx.compose.runtime.rememberUpdatedState(searching)
+    val swipe = with(androidx.compose.ui.platform.LocalDensity.current) { 44.dp.toPx() }
+    val pullBack = remember {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            var pulled = 0f
+            override fun onPostScroll(consumed: Offset, available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
+                if (!searchingNow || source != androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput) return Offset.Zero
+                pulled = if (available.y > 0f) pulled + available.y else 0f
+                if (pulled > swipe) { pulled = 0f; onSearching(false) }
+                return Offset.Zero
+            }
+            override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity { pulled = 0f; return androidx.compose.ui.unit.Velocity.Zero }
+        }
+    }
     val paired = app.sync.paired
-    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+    androidx.compose.foundation.layout.BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .nestedScroll(pullBack)
+            .pointerInput(Unit) {
+                var moved = 0f
+                var done = false
+                detectVerticalDragGestures(
+                    onDragStart = { moved = 0f; done = false },
+                    onVerticalDrag = { change, dy ->
+                        moved += dy
+                        if (!done && kotlin.math.abs(moved) > swipe) {
+                            if (!searchingNow) { done = true; onSearching(true) }
+                            else if (moved > 0f) { done = true; onSearching(false) }
+                        }
+                        if (done) change.consume()
+                    },
+                )
+            }
+    ) {
         val k = lift.value
         // At rest: mark, 28 dp, box (and the pair button), centred above the bar.
         val restHeight = 52.dp + 28.dp + 52.dp + if (paired) 0.dp else 54.dp
@@ -1032,15 +1093,12 @@ private fun SiteTiles(app: StillApp, onOpen: (String) -> Unit) {
         items(sites.size) { i ->
             val (url, name) = sites[i]
             val host = runCatching { android.net.Uri.parse(url).host.orEmpty() }.getOrDefault("").removePrefix("www.")
+            // Just the site's own icon, large, and its name: no card around it.
             Column(
-                Modifier.clip(RoundedCornerShape(18.dp)).clickable { onOpen(url) }.padding(vertical = 8.dp),
+                Modifier.clip(RoundedCornerShape(18.dp)).clickable { onOpen(url) }.padding(vertical = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Box(
-                    Modifier.size(56.dp).clip(RoundedCornerShape(18.dp)).background(t.c.text.copy(alpha = 0.07f))
-                        .border(1.dp, t.c.text.copy(alpha = 0.08f), RoundedCornerShape(18.dp)),
-                    contentAlignment = Alignment.Center,
-                ) { SiteIcon(host, url, t.c.muted, 28) }
+                Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) { SiteIcon(host, url, t.c.muted, 56) }
                 Spacer(Modifier.height(6.dp))
                 BasicText(name, style = Type.small.copy(color = t.c.text.copy(alpha = 0.8f)), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
             }

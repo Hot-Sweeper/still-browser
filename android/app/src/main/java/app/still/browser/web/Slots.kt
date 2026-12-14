@@ -32,6 +32,8 @@ class Slot(val index: Int) {
     var tint by mutableStateOf<Int?>(null)
     /** How far down a long page you have read (0 to 1), from the page itself. */
     var reading by mutableFloatStateOf(0f)
+    /** The page keeps its own tab bar along the bottom (assets/still-ext/page.js). */
+    var ownFooter by mutableStateOf(false)
     val empty get() = session == null
 
     val host: String get() = runCatching { Uri.parse(url).host ?: "" }.getOrDefault("").removePrefix("www.")
@@ -252,6 +254,10 @@ class Slots(private val app: StillApp) {
                         slot.reading = json.optDouble("p", 0.0).toFloat().coerceIn(0f, 1f)
                         return null
                     }
+                    if (json.optString("type") == "footer") {
+                        slot.ownFooter = json.optBoolean("on")
+                        return null
+                    }
                     // Still Search's page in this slot.
                     return StillSearch.answer(app, json)
                 }
@@ -261,6 +267,7 @@ class Slots(private val app: StillApp) {
         session.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onPageStart(session: GeckoSession, url: String) {
                 slot.reading = 0f
+                slot.ownFooter = false
                 slot.loading = true
                 slot.progress = 0.05f
             }

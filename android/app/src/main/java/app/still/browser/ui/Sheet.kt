@@ -128,7 +128,10 @@ fun AddressSheet(
     // A Still Search page shows what was searched, not its inner address.
     val shownUrl = if (slot.empty) "" else StillSearch.queryOf(slot.url) ?: slot.url
     var field by remember { mutableStateOf(TextFieldValue(shownUrl, TextRange(0, shownUrl.length))) }
-    var tab by rememberSaveable { mutableIntStateOf(startTab) }
+    // Bookmarks, History and Settings are pages side by side: swipe between
+    // them, or pick one above; the pill rides along with the swipe.
+    val pages = androidx.compose.foundation.pager.rememberPagerState(initialPage = startTab.coerceIn(0, 2)) { 3 }
+    val pageScope = rememberCoroutineScope()
     val focus = remember { FocusRequester() }
     // Tapping the slot is for going somewhere: the field is ready to type,
     // once. Settling again later (a list pulled at its top nudges the sheet)
@@ -207,17 +210,32 @@ fun AddressSheet(
             // behind their names, and choosing one puts the keyboard away.
             Segmented(
                 listOf(stringResource(R.string.bookmarks), stringResource(R.string.history), stringResource(R.string.settings)),
-                if (keyboardUp) -1 else tab,
-                { tab = it; focusManager.clearFocus(); keyboard?.hide() },
+                if (keyboardUp) -1 else pages.targetPage,
+                { i ->
+                    val wasTyping = keyboardUp
+                    focusManager.clearFocus(); keyboard?.hide()
+                    pageScope.launch {
+                        if (wasTyping) pages.scrollToPage(i)
+                        else pages.animateScrollToPage(i, animationSpec = tween(StillTokens.segmentSlideMs, easing = StillTokens.easeInOut))
+                    }
+                },
                 Modifier.fillMaxWidth(),
                 glyphs = listOf(Glyph.Star, Glyph.History, Glyph.Settings),
+                follow = if (keyboardUp) null else pages.currentPage + pages.currentPageOffsetFraction,
             )
             Spacer(Modifier.height(10.dp))
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                if (!keyboardUp) when (tab) {
-                    0 -> BookmarkList(app, onOpen)
-                    1 -> HistoryList(app, onOpen)
-                    else -> SettingsList(app, onPair)
+                if (!keyboardUp) androidx.compose.foundation.pager.HorizontalPager(
+                    pages,
+                    Modifier.fillMaxSize(),
+                    beyondViewportPageCount = 1,
+                    pageSpacing = 14.dp,
+                ) { page ->
+                    when (page) {
+                        0 -> BookmarkList(app, onOpen)
+                        1 -> HistoryList(app, onOpen)
+                        else -> SettingsList(app, onPair)
+                    }
                 }
             }
         }
@@ -535,7 +553,7 @@ private fun SearchSettings(app: StillApp, group: Modifier) {
     val engines = StillSearch.engines(app)
     val chosen = StillSearch.engine(app).id
     val detail = when {
-        chosen == "still" -> stringResource(when (local) {
+        chosen == "still" || chosen == "searxng" -> if (chosen == "searxng" && local == LocalSearch.State.Running) stringResource(R.string.searxng_detail) else stringResource(when (local) {
             LocalSearch.State.Running -> R.string.still_search_detail
             LocalSearch.State.Starting -> R.string.still_search_starting
             else -> R.string.still_search_fallback
@@ -546,7 +564,7 @@ private fun SearchSettings(app: StillApp, group: Modifier) {
     EnginePicker(engines, chosen, detail) { engine ->
         store.searchEngine = engine.id
         store.changed()
-        if (engine.id == "still") LocalSearch.start(app)
+        if (engine.id == "still" || engine.id == "searxng") LocalSearch.start(app)
     }
     if (chosen != "still") return
     Spacer(Modifier.height(12.dp))
@@ -631,9 +649,12 @@ private fun EnginePicker(engines: List<StillSearch.Engine>, chosen: String, deta
     val centres = remember { androidx.compose.runtime.mutableStateMapOf<String, Float>() }
     val scroll = androidx.compose.foundation.rememberScrollState()
     Column(Modifier.fillMaxWidth()) {
+        // Spread across the width like the theme swatches; only a long row
+        // of engines added on the computer scrolls.
+        val crowded = engines.size > 6
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(scroll),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            Modifier.fillMaxWidth().then(if (crowded) Modifier.horizontalScroll(scroll) else Modifier),
+            horizontalArrangement = if (crowded) Arrangement.spacedBy(6.dp) else Arrangement.SpaceEvenly,
         ) {
             engines.forEach { engine ->
                 val on = engine.id == chosen

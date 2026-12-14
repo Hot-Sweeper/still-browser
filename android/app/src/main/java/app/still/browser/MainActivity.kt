@@ -50,7 +50,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val app = StillApp.instance
         // Still Search's engine starts with the app, so a first search finds it ready.
-        if (app.store.searchEngine == "still") LocalSearch.start(app)
+        if (app.store.searchEngine in setOf("still", "searxng")) LocalSearch.start(app)
         Host.attach(this)
         Host.askAndroid = { permissions, reply ->
             // One question at a time: an older one counts as declined.

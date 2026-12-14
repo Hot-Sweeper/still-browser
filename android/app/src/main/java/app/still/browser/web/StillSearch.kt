@@ -25,6 +25,8 @@ object StillSearch {
 
     private val builtIn = listOf(
         Engine("still", "Still Search", "", ""),
+        // SearXNG's own pages, plain, from the same SearXNG on this phone.
+        Engine("searxng", "SearXNG", "http://127.0.0.1:48230/search?q={q}", "searxng"),
         Engine("google", "Google", "https://www.google.com/search?q={q}", "google.com"),
         Engine("duckduckgo", "DuckDuckGo", "https://duckduckgo.com/?q={q}", "duckduckgo.com"),
         Engine("brave", "Brave", "https://search.brave.com/search?q={q}", "search.brave.com"),
@@ -54,7 +56,9 @@ object StillSearch {
     /** Still Search's page (or another engine's) for [query]. */
     fun urlFor(app: StillApp, query: String): String {
         val chosen = engine(app)
-        if (chosen.id == "still") {
+        // Plain SearXNG while it is still starting: Still Search's page,
+        // which answers from the phone's own engines meanwhile.
+        if (chosen.id == "still" || (chosen.id == "searxng" && LocalSearch.state != LocalSearch.State.Running)) {
             pageBase(app)?.let { return "${it}search/newtab.html?q=${Uri.encode(query)}" }
         }
         val template = chosen.url.ifBlank { builtIn.first { it.id == "duckduckgo" }.url }

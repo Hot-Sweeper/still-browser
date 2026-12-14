@@ -21,18 +21,20 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Site icons, one per host. First the computer's (desktop Still already has
- * them for everything you browse there, sent over the tailnet), then the
- * site's own /favicon.ico. Kept on disk; a host without one is asked again
- * after a day. Until an icon is there, the round letter stands in.
+ * Site icons, one per host, sharp at phone density: first the largest icon
+ * the site's own page names (its apple-touch-icon or a sized icon link),
+ * then /apple-touch-icon.png, then the computer's (desktop Still already has
+ * them for everything you browse there, sent over the tailnet), the site's
+ * /favicon.ico and the icon service. Kept on disk; a host without one is
+ * asked again after a day. Until an icon is there, the round letter stands in.
  */
 class Favicons(context: Context, private val sync: SyncClient) {
     private val dir = File(context.cacheDir, "icons").apply {
         mkdirs()
-        // Sites once marked as having no icon get another look with the icon service.
-        if (!File(this, ".service").exists()) {
-            listFiles()?.filter { it.length() == 0L }?.forEach { it.delete() }
-            File(this, ".service").createNewFile()
+        // Icons kept before sharp ones were looked for are fetched again, once.
+        if (!File(this, ".sharp").exists()) {
+            listFiles()?.filter { it.isFile }?.forEach { it.delete() }
+            File(this, ".sharp").createNewFile()
         }
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -99,8 +101,18 @@ class Favicons(context: Context, private val sync: SyncClient) {
         val fromComputer = runCatching { if (sync.paired) sync.icons(missing.values.toList(), SIZE) else emptyMap() }.getOrDefault(emptyMap())
         missing.map { (host, page) ->
             scope.async {
-                var bytes = fromComputer[page] ?: direct.withPermit { fetch("https://$host/favicon.ico") }
-                var image = bytes?.let { decode(host, it) }
+                var bytes: ByteArray? = null
+                var image: ImageBitmap? = null
+                // Sharp first: the site's own large icon.
+                for (url in direct.withPermit { sharpCandidates(host, page) }) {
+                    val got = direct.withPermit { fetch(url) } ?: continue
+                    val decoded = decode(host, got, minimum = SHARP) ?: continue
+                    bytes = got; image = decoded; break
+                }
+                if (image == null) {
+                    bytes = fromComputer[page] ?: direct.withPermit { fetch("https://$host/favicon.ico") }
+                    image = bytes?.let { decode(host, it) }
+                }
                 // Some sites keep no favicon.ico (Brave Search): the icon
                 // service desktop Still Search uses has them.
                 if (image == null) {
@@ -119,6 +131,7 @@ class Favicons(context: Context, private val sync: SyncClient) {
             connection.connectTimeout = 6000
             connection.readTimeout = 8000
             connection.instanceFollowRedirects = true
+            connection.setRequestProperty("User-Agent", AGENT)
             if (connection.responseCode !in 200..299) return null
             connection.inputStream.use { it.readBytes() }.takeIf { it.size in 1..512 * 1024 }
         } finally {
@@ -126,10 +139,64 @@ class Favicons(context: Context, private val sync: SyncClient) {
         }
     }.getOrNull()
 
+    /**
+     * The large icons [host] names for itself, best first: icon links on its
+     * page with their sizes (an apple-touch-icon counts as 180 px), then the
+     * usual /apple-touch-icon.png. SVG icons are left out (they do not decode).
+     */
+    private fun sharpCandidates(host: String, page: String): List<String> {
+        val base = runCatching { URL(if (page.startsWith("http")) page else "https://$host/") }.getOrNull() ?: return emptyList()
+        val home = URL(base, "/")
+        val html = runCatching {
+            val connection = home.openConnection() as HttpURLConnection
+            try {
+                connection.connectTimeout = 6000
+                connection.readTimeout = 8000
+                connection.instanceFollowRedirects = true
+                // The desktop page: phone pages often name only a 32 px icon.
+                connection.setRequestProperty("User-Agent", DESKTOP_AGENT)
+                connection.setRequestProperty("Accept", "text/html")
+                if (connection.responseCode !in 200..299) return@runCatching ""
+                // The icon links live in the head: the first part is enough.
+                val buffer = ByteArray(160 * 1024)
+                var read = 0
+                connection.inputStream.use { input ->
+                    while (read < buffer.size) {
+                        val n = input.read(buffer, read, buffer.size - read)
+                        if (n < 0) break
+                        read += n
+                        if (String(buffer, maxOf(0, read - n - 8), minOf(read, n + 8)).contains("</head>", ignoreCase = true)) break
+                    }
+                }
+                String(buffer, 0, read)
+            } finally {
+                connection.disconnect()
+            }
+        }.getOrDefault("")
+        val found = ArrayList<Pair<Int, String>>()
+        for (tag in Regex("<link\\b[^>]*>", RegexOption.IGNORE_CASE).findAll(html)) {
+            val text = tag.value
+            fun attr(name: String) = Regex("\\b$name\\s*=\\s*(\"([^\"]*)\"|'([^']*)'|([^\\s>]+))", RegexOption.IGNORE_CASE)
+                .find(text)?.let { it.groupValues[2].ifEmpty { it.groupValues[3] }.ifEmpty { it.groupValues[4] } }
+            val rel = attr("rel")?.lowercase() ?: continue
+            if ("icon" !in rel) continue
+            val href = attr("href")?.replace("&amp;", "&") ?: continue
+            if (href.endsWith(".svg", ignoreCase = true) || attr("type")?.contains("svg") == true || href.startsWith("data:")) continue
+            val size = attr("sizes")?.let { Regex("(\\d+)x\\d+").findAll(it).maxOfOrNull { m -> m.groupValues[1].toInt() } }
+                ?: when { "apple-touch-icon" in rel -> 180; "fluid-icon" in rel -> 512; else -> 32 }
+            if (size < SHARP) continue
+            val url = runCatching { URL(home, href).toString() }.getOrNull() ?: continue
+            found += size to url
+        }
+        // Closest above 192 px first (bigger only costs bytes), then smaller ones.
+        val ranked = found.sortedWith(compareBy({ if (it.first >= 192) 0 else 1 }, { if (it.first >= 192) it.first else -it.first })).map { it.second }
+        return (ranked + URL(home, "/apple-touch-icon.png").toString()).distinct().take(4)
+    }
+
     // PNG, ICO, WebP, JPEG and GIF all decode; SVG does not and keeps the letter.
-    private fun decode(host: String, bytes: ByteArray): ImageBitmap? = runCatching {
+    private fun decode(host: String, bytes: ByteArray, minimum: Int = 8): ImageBitmap? = runCatching {
         val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
-        if (bitmap.width < 8) return null
+        if (bitmap.width < minimum) return null
         val scaled = if (bitmap.width > SIZE * 2) Bitmap.createScaledBitmap(bitmap, SIZE * 2, SIZE * 2 * bitmap.height / bitmap.width, true) else bitmap
         measure(scaled)?.let { looks[host] = it }
         scaled.asImageBitmap()
@@ -166,7 +233,12 @@ class Favicons(context: Context, private val sync: SyncClient) {
     private fun key(host: String) = host.lowercase().replace(Regex("[^a-z0-9.-]"), "_")
 
     private companion object {
-        const val SIZE = 64
+        // Kept at up to twice this: sharp for a 40 dp icon at 3.5x.
+        const val SIZE = 96
+        // A "sharp" icon is at least this wide.
+        const val SHARP = 64
+        const val AGENT = "Mozilla/5.0 (Android 16; Mobile; rv:162.0) Gecko/162.0 Firefox/162.0"
+        const val DESKTOP_AGENT = "Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0"
         const val DAY = 24 * 60 * 60 * 1000L
     }
 }

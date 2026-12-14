@@ -193,20 +193,31 @@ fun Segmented(
     options: List<String>, chosen: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier,
     /** Pictures in place of the words; the words stay for TalkBack. */
     glyphs: List<Glyph>? = null,
+    /**
+     * Where pages under it stand while they are swiped (2.4 = most of the
+     * way from the third to the fourth): the pill rides along with them.
+     */
+    follow: Float? = null,
 ) {
     val t = LocalStill.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    // The drag below outlives compositions: it must read today's choice.
+    val chosenNow by androidx.compose.runtime.rememberUpdatedState(chosen)
+    val selectNow by androidx.compose.runtime.rememberUpdatedState(onSelect)
     // chosen < 0: nothing is chosen (the words are buttons); the pill waits
     // out of sight and appears under the word picked next, without sliding.
     val none = chosen < 0
     val position = remember { Animatable(chosen.coerceAtLeast(0).toFloat()) }
     var hidden by remember { mutableStateOf(none) }
-    LaunchedEffect(chosen) {
+    var dragging by remember { mutableStateOf(false) }
+    LaunchedEffect(chosen, follow != null) {
         if (none) { hidden = true; return@LaunchedEffect }
         if (hidden) { position.snapTo(chosen.toFloat()); hidden = false }
-        else position.animateTo(chosen.toFloat(), tween(StillTokens.segmentSlideMs, easing = StillTokens.easeInOut))
+        else if (follow == null && !dragging) position.animateTo(chosen.toFloat(), tween(StillTokens.segmentSlideMs, easing = StillTokens.easeInOut))
     }
+    // Swiped pages carry the pill; a drag on the pill itself wins.
+    LaunchedEffect(follow) { if (follow != null && !dragging && !none) position.snapTo(follow) }
     val last = (options.size - 1).toFloat()
     // The word under the pill right now, so the labels follow a drag.
     val near = kotlin.math.round(position.value).toInt().coerceIn(0, options.size - 1)
@@ -219,8 +230,11 @@ fun Segmented(
                 val inset = 3.dp.toPx()
                 var at = 0f
                 var ticked = 0
+                val velocity = androidx.compose.ui.input.pointer.util.VelocityTracker()
                 detectHorizontalDragGestures(
                     onDragStart = { offset ->
+                        dragging = true
+                        velocity.resetTracking()
                         at = position.value
                         ticked = kotlin.math.round(at).toInt()
                         // Grabbed off the pill: it comes to the finger first.
@@ -229,13 +243,22 @@ fun Segmented(
                         if (under != ticked) { at = under.toFloat(); ticked = under; scope.launch { position.animateTo(at, tween(160, easing = StillTokens.easeOut)) } }
                     },
                     onDragEnd = {
-                        val target = kotlin.math.round(position.value).toInt().coerceIn(0, options.size - 1)
+                        // A throw carries on: where the pill would coast to in
+                        // 0.12 s, rounded to a word.
+                        val segmentPx = (size.width - 2 * inset) / options.size
+                        val coast = velocity.calculateVelocity().x / segmentPx * 0.12f
+                        val target = kotlin.math.round(position.value + coast).toInt().coerceIn(0, options.size - 1)
+                        dragging = false
                         scope.launch { position.animateTo(target.toFloat(), StillTokens.dropSpring.spec()) }
-                        if (target != chosen) onSelect(target)
+                        if (target != chosenNow) selectNow(target)
                     },
-                    onDragCancel = { scope.launch { position.animateTo(chosen.toFloat(), StillTokens.dropSpring.spec()) } },
+                    onDragCancel = {
+                        dragging = false
+                        scope.launch { position.animateTo(chosenNow.coerceAtLeast(0).toFloat(), StillTokens.dropSpring.spec()) }
+                    },
                 ) { change, dx ->
                     change.consume()
+                    velocity.addPosition(change.uptimeMillis, change.position)
                     val segmentPx = (size.width - 2 * inset) / options.size
                     at += dx / segmentPx
                     // Past either end it resists, like a rubber band.
