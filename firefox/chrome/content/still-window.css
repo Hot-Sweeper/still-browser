@@ -773,6 +773,8 @@
   --still-toolbar-edge: 16px;
   --still-toolbar-gap: 8px;
   --still-toolbar-height: 43px;
+  --slot-control: 30px;
+  --slot-motion: 215ms var(--still-ease-out-strong);
   display: flex;
   align-items: center;
   gap: var(--still-toolbar-gap);
@@ -866,8 +868,8 @@
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 0 10px;
-  border-radius: 14px;
+  padding: 0 5px;
+  border-radius: 999px;
   cursor: pointer;
   user-select: none;
 }
@@ -912,15 +914,31 @@
   font-weight: 650;
 }
 
-/* Loading: the favicon breathes until the page is ready. */
-#still-chrome .slot.loading .slot-icon {
-  animation: still-slot-loading 1.15s ease-in-out infinite alternate;
+/* The grid cell stays put. Only the surface and its contents travel,
+   so revealing Close never pushes a neighbouring tab out of reach. */
+#still-chrome .slot:not(.group, .empty) {
+  container: slot / inline-size;
+  font-weight: 500;
+  --slot-inset: clamp(0px, 3vw - 26px, 9px);
 }
-
-@keyframes still-slot-loading {
-  from { opacity: 1; }
-  to { opacity: .38; }
+#still-chrome .slot:not(.group, .empty):is(:hover, :focus-visible, :has(> .slot-close:focus), .lifted, .editing) {
+  --slot-inset: 0px;
 }
+#still-chrome .slot > .slot-icon {
+  width: var(--slot-control);
+  height: var(--slot-control);
+  flex-basis: var(--slot-control);
+  border-radius: 50%;
+  background: var(--still-prompt-button);
+  translate: var(--slot-inset) 0;
+  transition: translate var(--slot-motion);
+}
+#still-chrome .slot > .slot-icon .slot-favicon.placeholder {
+  background: none;
+  color: var(--still-prompt-secondary);
+}
+#still-chrome .slot > .slot-title { translate: var(--slot-inset) 0; }
+#still-chrome .slot.active > .slot-title { font-weight: 600; }
 
 .slot-title {
   flex: 1 1 auto;
@@ -931,31 +949,37 @@
   font-size: 13px;
 }
 
-/* Close: a round button that mirrors the favicon on the other side (same
-   22px box, same 10px inset). Quiet until the slot is current or hovered. */
+/* The two round controls share the same inset and center line. */
 #still-chrome .slot-close {
-  width: 22px;
-  height: 22px;
-  flex: 0 0 22px;
+  width: var(--slot-control);
+  height: var(--slot-control);
+  flex: 0 0 var(--slot-control);
   display: grid;
   place-items: center;
   padding: 0;
   color: var(--still-text);
-  background: transparent;
+  background: var(--still-prompt-button);
   border: 0;
   border-radius: 50%;
   cursor: pointer;
   opacity: 0;
-  transition: opacity 160ms ease, background-color 160ms ease, transform 120ms ease;
+  pointer-events: none;
+  translate: calc(-1 * var(--slot-inset, 0px)) 0;
+  transition: translate var(--slot-motion), opacity 90ms ease-out, background-color 130ms ease-out,
+    transform 120ms ease, pointer-events 0s allow-discrete;
 }
-
 #still-chrome .slot-close svg { width: 20px; height: 20px; stroke-width: 1.9; }
-#still-chrome .slot:is(:hover, :focus-within) .slot-close { opacity: .7; }
-#still-chrome .slot-close:is(:hover, :focus-visible) {
+#still-chrome :is(.slot, .slot-part):is(:hover, :focus-visible, :has(> .slot-close:focus)) > .slot-close {
   opacity: 1;
-  background-color: color-mix(in srgb, var(--still-text) 13%, transparent);
+  pointer-events: auto;
+  transition-delay: 0s, 65ms, 0s, 0s, 140ms;
 }
-#still-chrome .slot-close:active { transform: scale(.88); background-color: color-mix(in srgb, var(--still-text) 20%, transparent); }
+#still-chrome .slot-close:is(:hover, :focus-visible) { background: var(--still-prompt-button-hover); }
+#still-chrome .slot-close:active { transform: scale(.88); background: color-mix(in srgb, var(--still-text) 20%, transparent); }
+@media (hover: none) {
+  #still-chrome .slot:not(.group, .empty) { --slot-inset: 0px; }
+  #still-chrome .slot-close { opacity: 1; pointer-events: auto; }
+}
 
 .slot-editor {
   min-width: 0;
@@ -1357,36 +1381,56 @@
 /* ---------------------------------------------------------------- toast */
 
 #still-toast {
+  --toast-inset: 5px;
+  --toast-control: 30px;
   position: absolute;
-  left: 50%;
-  bottom: 24px;
-  max-width: min(560px, calc(100vw - 40px));
+  z-index: 38;
+  inset-inline: 0;
+  margin-inline: auto;
+  bottom: 16px;
+  width: max-content;
+  max-width: min(560px, calc(100vw - 32px));
+  min-height: calc(var(--toast-control) + 2 * var(--toast-inset) + 2px);
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 10px 15px;
-  background: var(--still-pill-strong);
-  border: 1px solid var(--still-line);
-  border-radius: 20px;
-  box-shadow: var(--still-shadow);
+  gap: 10px;
+  padding: var(--toast-inset) 16px;
+  color: var(--still-text);
+  background: var(--still-prompt-bg);
+  border: 1px solid var(--still-slot-active-edge);
+  border-radius: calc(var(--toast-control) / 2 + var(--toast-inset) + 1px);
+  box-shadow: var(--still-slot-shadow);
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
-  transform: translate(-50%, 10px);
-  transition: opacity 180ms ease, transform 180ms ease;
+  translate: 0 8px;
+  transition: opacity 160ms var(--still-ease-out), translate 210ms var(--still-ease-out-strong), visibility 0s 210ms;
 }
-
-#still-toast.show { opacity: 1; transform: translate(-50%, 0); }
-#still-toast.has-action { pointer-events: auto; }
-#still-toast button[hidden] { display: none; }
+#still-toast:has(~ #still-agent-narration:is(.visible, .connecting, .expanded)) { bottom: 66px; }
+#still-toast.show { opacity: 1; visibility: visible; translate: 0; transition-delay: 0s; }
+#still-toast > :is(button, .toast-bookmark)[hidden] { display: none; }
+#still-toast > span { overflow-wrap: anywhere; }
+#still-toast:has(button:not([hidden])) { padding-inline-end: var(--toast-inset); }
+#still-toast:has(.toast-bookmark:not([hidden])) { padding-inline-start: var(--toast-inset); font-weight: 600; }
+#still-toast .toast-bookmark,
 #still-toast button {
-  flex: 0 0 auto;
-  padding: 6px 11px;
-  font-weight: 650;
-  background: color-mix(in srgb, var(--still-text) 11%, transparent);
-  border: 1px solid color-mix(in srgb, var(--still-text) 22%, transparent);
-  border-radius: 12px;
-  cursor: pointer;
+  flex: none;
+  height: var(--toast-control);
+  background: var(--still-prompt-button);
+  border-radius: 999px;
 }
+#still-toast .toast-bookmark { width: var(--toast-control); display: grid; place-items: center; }
+#still-toast .toast-bookmark svg { width: 18px; height: 18px; fill: currentColor; stroke-width: 1px; }
+#still-toast button {
+  padding: 0 14px;
+  border: none;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 130ms var(--still-ease-out);
+}
+#still-toast.show button { pointer-events: auto; }
+#still-toast button:is(:hover, :focus-visible) { background: var(--still-prompt-button-hover); }
+#still-toast button:active { background: color-mix(in srgb, var(--still-text) 20%, transparent); }
 
 /* --------------------------------------------------- slot replacement */
 
@@ -1486,11 +1530,26 @@
 .replacement-action { color: var(--still-muted); font-size: 11px; }
 
 @media (max-width: 920px) {
-  #still-chrome { --still-toolbar-height: 39px; }
-  #still-chrome .slot { padding: 0 6px 0 8px; gap: 7px; }
+  #still-chrome { --still-toolbar-height: 39px; --slot-control: 26px; }
+  #still-chrome .slot { gap: 6px; }
+}
+@container slot (max-width: 87px) {
+  #still-chrome .slot > .slot-title { display: none; }
+  #still-chrome .slot > .slot-icon { margin-inline: auto; }
+  #still-chrome .slot > .slot-close { position: absolute; right: 3px; }
+  #still-chrome .slot:is(:hover, :focus-within) > .slot-icon { margin-inline-start: 0; }
+}
+@container slot (max-width: 56px) {
+  #still-chrome .slot:not(.editing) > .slot-close { display: none; }
+  #still-chrome .slot:not(.editing) > .slot-icon { margin-inline: auto; }
+}
+@media (max-width: 720px) {
+  #still-chrome .slot-empty-label { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  #still-chrome .slot :is(.slot-surface, .slot-icon, .slot-title, .slot-close),
+  #still-toast { transition: none !important; }
   #still-chrome :is(.slot, .top-control),
   #still-tab-dock,
   #still-tab-dock.visible .tab-dock-item,
@@ -1530,7 +1589,8 @@
   will-change: transform, opacity;
 }
 
-/* Soft light behind the mark; a gradient, so no filter cost. */
+/* Keep the space between the five bars pure black on OLED. */
+:root[still-theme="oled"] .still-mark-glow { display: none; }
 .still-mark-glow {
   position: absolute;
   inset: -90px;
@@ -1571,12 +1631,11 @@
 
 
 /* The slot being edited is the address field. */
-#still-chrome .slot.editing { z-index: 61; cursor: text; }
-#still-chrome .slot.editing .slot-close { visibility: hidden; }
+#still-chrome .slot.editing { z-index: 61; cursor: text; padding-inline-end: 14px; }
+#still-chrome .slot.editing .slot-close { display: none; }
 #still-chrome .slot.editing.open {
   border-bottom-color: transparent;
-  border-bottom-left-radius: 0;
-  border-bottom-right-radius: 0;
+  border-radius: calc(var(--still-toolbar-height) / 2) calc(var(--still-toolbar-height) / 2) 0 0;
 }
 
 .slot-inline { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; }
@@ -1720,9 +1779,9 @@
 /* Inside .slot-surface, so it scales and leans with it. */
 #still-chrome .slot-light {
   position: absolute;
-  inset: -1px;
+  inset: 0;
   z-index: -1;
-  border-radius: 14px;
+  border-radius: inherit;
   background: var(--still-soul-fill);
   /* An inner ring, not a border: a scaled border breaks into visible
      segments at the corners while a slot is dragged. */
@@ -1737,12 +1796,9 @@
   /* Long titles fade out at the end. */
   mask-image: linear-gradient(90deg, #000 calc(100% - 26px), transparent);
   --still-title-base: var(--still-title-rest);
-  transition: --still-title-base 150ms var(--still-ease-out);
+  transition: --still-title-base 150ms var(--still-ease-out), translate var(--slot-motion);
 }
 #still-chrome .slot:hover .slot-title { --still-title-base: var(--still-text); }
-#still-chrome .slot:not(.empty) .slot-close { opacity: calc(var(--lit, 0) * .5); }
-#still-chrome .slot:is(:hover, :focus-within) .slot-close { opacity: .7; }
-#still-chrome .slot .slot-close:is(:hover, :focus-visible) { opacity: 1; }
 
 /* ------------------------------------------------------- download pages
    A slot opened for a file shows the download (still-window.js:
@@ -1989,7 +2045,7 @@
   z-index: 2;
   display: grid;
   place-items: center;
-  border-radius: 11px;
+  border-radius: inherit;
   color: var(--still-text);
   font-size: 12.5px;
   font-weight: 620;
@@ -2030,7 +2086,7 @@
   align-items: center;
   gap: 9px;
   padding: 0 10px;
-  border-radius: 14px;
+  border-radius: 999px;
   color: var(--still-text);
   background: var(--still-slot-lifted);
   border: 1px solid var(--still-slot-lifted-edge);
@@ -2067,7 +2123,7 @@
   gap: 9px;
   padding: 0 10px;
   border: 1.5px dashed rgba(var(--still-agent-rgb), .8);
-  border-radius: 14px;
+  border-radius: 999px;
   color: var(--still-text);
   background: color-mix(in srgb, var(--still-pill) 78%, transparent);
   opacity: 0;
@@ -2115,7 +2171,7 @@
   y: .75px;
   width: calc(100% - 1.5px);
   height: calc(100% - 1.5px);
-  rx: 13.25px;
+  rx: calc(var(--still-toolbar-height) / 2 - .75px);
   fill: none;
   animation: none 2.6s linear infinite paused;
 }
@@ -2536,8 +2592,9 @@
 #still-chrome .slot-surface {
   position: absolute;
   inset: -1px;
+  inset-inline: calc(var(--slot-inset, 0px) - 1px);
   z-index: -1;
-  border-radius: 14px;
+  border-radius: inherit;
   background-color: var(--still-glass-tint);
   /* The edge is an inner ring (see .slot-light): it stays one clean line
      when the surface scales up while dragged. */
@@ -2546,7 +2603,7 @@
   box-shadow: inset 0 0 0 1px var(--surface-edge), var(--surface-shadow);
   pointer-events: none;
   transition: background-color 150ms var(--still-ease-out),
-    box-shadow 220ms var(--still-ease-out-strong), scale 240ms var(--still-ease-out-strong);
+    box-shadow 220ms var(--still-ease-out-strong), scale 240ms var(--still-ease-out-strong), inset-inline var(--slot-motion);
 }
 /* How far you have read: the slot fills from the left as you scroll down
    its page, and empties again as you scroll back up. */
@@ -2554,7 +2611,7 @@
   content: "";
   position: absolute;
   inset: 0;
-  border-radius: 13px;
+  border-radius: inherit;
   background: color-mix(in srgb, var(--still-text) 6%, transparent);
   clip-path: inset(0 calc((1 - var(--read, 0)) * 100%) 0 0);
   transition: clip-path 260ms var(--still-ease-out-strong);
@@ -2746,6 +2803,8 @@
 /* Sweep just the action text. Keep names and idle connection status steady. */
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   @supports (background-clip: text) {
+    #still-chrome .slot:not(.empty) .slot-part.loading .slot-title,
+    #still-chrome .slot.loading:not(.empty) > .slot-title,
     #still-agent-narration.visible .agent-narration-text,
     #still-agent-view.thinking .agent-view-step {
       color: transparent;
@@ -3581,7 +3640,7 @@
   align-items: center;
   gap: 8px;
   padding: 0 5px 0 7px;
-  border-radius: 11px;
+  border-radius: 999px;
   outline: none;
   transition: background-color 150ms var(--still-ease-out);
 }
@@ -3602,12 +3661,8 @@
 #still-chrome .slot-part.current { background: color-mix(in srgb, var(--still-text) calc(var(--lit, 0) * 8%), transparent); }
 #still-chrome .slot-part:hover { background: color-mix(in srgb, var(--still-text) 9%, transparent); }
 #still-chrome .slot-part:focus-visible { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--still-accent) 70%, transparent); }
-#still-chrome .slot-part.loading .slot-icon { animation: still-slot-loading 1.15s ease-in-out infinite alternate; }
-#still-chrome .slot.group .slot-close { width: 20px; height: 20px; flex-basis: 20px; opacity: 0; }
+#still-chrome .slot.group .slot-close { width: 20px; height: 20px; flex-basis: 20px; }
 #still-chrome .slot.group .slot-close svg { width: 18px; height: 18px; }
-#still-chrome .slot.group .slot-part.current .slot-close { opacity: calc(var(--lit, 0) * .5); }
-#still-chrome .slot.group .slot-part:is(:hover, :focus-within) .slot-close { opacity: .7; }
-#still-chrome .slot.group .slot-part .slot-close:is(:hover, :focus-visible) { opacity: 1; }
 /* A part too narrow for a title: just its icon, centred. */
 @container slot-part (max-width: 88px) {
   #still-chrome .slot-part :is(.slot-title, .slot-close) { display: none; }

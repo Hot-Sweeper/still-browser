@@ -69,6 +69,25 @@ async function main() {
         : type === 'mouseup' ? [{ type: 'pointerMove', x: Math.round(x), y: Math.round(y), origin: 'viewport' }, { type: 'pointerUp', button: 0 }]
         : [{ type: 'pointerMove', x: Math.round(x), y: Math.round(y), origin: 'viewport' }] }] });
     const [x0, y0] = centers[0];
+    const tabStyle = () => m.run(`const slot = document.querySelector("#still-chrome .slot");
+      const surface = slot.querySelector(".slot-surface");
+      const bar = surface.getBoundingClientRect();
+      const close = getComputedStyle(slot.querySelector(".slot-close"));
+      return { x: bar.x + bar.width / 2, width: bar.width,
+        round: parseFloat(getComputedStyle(surface).borderRadius) >= bar.height / 2,
+        hover: matchMedia("(hover: hover)").matches,
+        clickable: close.pointerEvents === "auto", opacity: Number(close.opacity) };`);
+    await mouse('mousemove', ...centers[1]);
+    await wait(300);
+    const rest = await tabStyle();
+    assert.ok(rest.round && Math.abs(rest.x - x0) < .5, 'the tab is round and centered at rest');
+    if (rest.hover) assert.ok(!rest.clickable && !rest.opacity, 'Close does not intercept clicks at rest');
+    await mouse('mousemove', x0, y0);
+    await wait(300);
+    const hovered = await tabStyle();
+    assert.ok(hovered.round && Math.abs(hovered.x - x0) < .5, 'hover keeps the center fixed');
+    assert.ok(hovered.clickable && hovered.opacity === 1, 'hover reveals Close');
+    if (rest.hover) assert.ok(hovered.width > rest.width, 'the tab expands on hover');
     await mouse('mousedown', x0, y0);
     for (let i = 1; i <= 12; i++) { await mouse('mousemove', x0 + (centers[2][0] - x0) * i / 12, y0 + i * 0.6); await wait(16); }
     await wait(120);

@@ -14,7 +14,7 @@ the window controls slide in from the top edge when the pointer reaches it.
   lines, corner shines or glows.
 - The current slot is lit (the soul): a brighter fill (`--still-soul-fill`),
   a brighter hairline in the dark themes (`--still-soul-edge`), its title at
-  full strength (`--still-title-lit`) and its close button showing. Other
+  full strength (`--still-title-lit`) with a heavier weight. Other
   slots sit a step lower (`--still-slot-fill`, `--still-title-rest`).
 - Switching moves the soul (`--soul-p`, a slot position) on the page strip's
   own spring, so the light hands over from slot to slot in step with the
@@ -22,15 +22,21 @@ the window controls slide in from the top edge when the pointer reaches it.
   S-curve reaching 0 at 0.83 slots), never cut in half; a jump across slots
   briefly lights the ones in between. No glow, stretch or shape of its own,
   and at rest it is simply the current slot, so nothing fades out at the end.
-- No wobble: slots do not squish on hover, press or landing. Hover only
-  brightens the fill, hairline and title. Icons and titles never scale; a
-  dragged slot moves in device-pixel steps.
-- Themes: system, light, dark and OLED. OLED sets the surfaces to pure black.
+- The five slot centers stay fixed. Hover or keyboard focus expands a
+  round tab equally at both ends and reveals Close opposite the favicon.
+  The controls share the same inset. Icons and titles never scale.
+  A loading title shimmers until the page is ready. Reduced motion and
+  forced colors keep the title steady.
+- Themes: system, light, dark and OLED. OLED sets the surfaces to pure black
+  and removes the light behind the five bars of the startup mark.
   Text uses `--still-text` and `--still-muted`.
 - Empty slots are open places, not slots: no fill of their own (5% white),
   a dashed 38% white outline, a plus icon and "Slot N" at 80% white, the same
   in every theme because the open bar always sits on its dark scrim. Hover
   fills them to 11% and turns the plus a quarter.
+- A saved bookmark shows a star, the confirmation and a round Undo button
+  in a single pill. Only Undo takes clicks. If the agent is narrating,
+  the confirmation sits above its pill.
 
 ## Motion tokens
 - `--still-ease`: `cubic-bezier(.16, 1, .3, 1)`, for the bar's entrance and

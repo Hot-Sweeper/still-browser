@@ -371,7 +371,9 @@
 
   const toastMessage = h("span");
   const toastAction = h("button", { type: "button", hidden: true });
-  const toast = h("div", { id: "still-toast", role: "status", "aria-live": "polite" }, toastMessage, toastAction);
+  const toastBookmark = h("span", { class: "toast-bookmark", hidden: true, "aria-hidden": "true" },
+    icon(utilityMeta.bookmarks.paths));
+  const toast = h("div", { id: "still-toast", role: "status", "aria-live": "polite" }, toastBookmark, toastMessage, toastAction);
 
   const replacementList = h("div", { id: "still-replacement-list" });
   const replacementUrl = h("div", { id: "still-replacement-url" });
@@ -3897,10 +3899,31 @@
     const action = listItem(marked ? "Remove bookmark" : "Bookmark this page", "", {
       action: true, active: marked,
       onClick: async () => {
-        if (marked) await PlacesUtils.bookmarks.remove(await bookmarkGuids(url));
-        else await PlacesUtils.bookmarks.insert({ parentGuid: PlacesUtils.bookmarks.unfiledGuid, url, title: slotTitle(gBrowser.selectedTab) });
-        renderUtilityButton();
-        renderBookmarks();
+        if (action.disabled || url !== tabUrl(gBrowser.selectedTab)) return;
+        action.disabled = true;
+        try {
+          if (marked) {
+            await PlacesUtils.bookmarks.remove(await bookmarkGuids(url));
+            if (state.toastBookmarkUrl === url) hideToast();
+          } else {
+            const saved = await PlacesUtils.bookmarks.insert({
+              parentGuid: PlacesUtils.bookmarks.unfiledGuid, url, title: slotTitle(gBrowser.selectedTab)
+            });
+            showToast("Bookmark saved", 5000, {
+              label: "Undo", bookmark: url,
+              run: async () => {
+                try {
+                  await PlacesUtils.bookmarks.remove(saved.guid);
+                  refreshBookmarks();
+                } catch { showToast("Could not undo the bookmark. Check Bookmarks."); }
+              }
+            });
+          }
+          refreshBookmarks();
+        } catch {
+          action.disabled = false;
+          showToast(marked ? "Could not remove the bookmark." : "Could not save the bookmark.");
+        }
       }
     });
     action.disabled = !currentBookmarkable();
@@ -3910,6 +3933,11 @@
     const rows = recent.filter((item) => item.url).map((item) =>
       listItem(item.title || displayUrl(item.url.href), item.url.href, { onClick: () => openUrlFromPanel(item.url.href) }));
     utilityPanel.append(...(rows.length ? rows : [emptyNote("No bookmarks yet.")]));
+  }
+
+  function refreshBookmarks() {
+    renderUtilityButton();
+    if (utilityPanel.dataset.mode === "bookmarks" && !utilityPanel.hidden) renderBookmarks().catch(console.error);
   }
 
   async function bookmarkGuids(url) {
@@ -4199,16 +4227,19 @@
 
   function hideToast() {
     clearTimeout(state.toastTimer);
-    toast.classList.remove("show", "has-action");
-    toastAction.hidden = true;
+    state.toastBookmarkUrl = null;
+    toast.classList.remove("show");
+    toastAction.disabled = true;
     toastAction.onclick = null;
   }
 
   function showToast(message, duration = 3200, action = null) {
     clearTimeout(state.toastTimer);
     toastMessage.textContent = message;
+    toastBookmark.hidden = !action?.bookmark;
+    state.toastBookmarkUrl = action?.bookmark;
     toastAction.hidden = !action;
-    toast.classList.toggle("has-action", Boolean(action));
+    toastAction.disabled = !action;
     if (action) {
       toastAction.textContent = action.label;
       toastAction.onclick = () => { hideToast(); action.run(); };
