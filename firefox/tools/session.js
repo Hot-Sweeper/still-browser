@@ -26,6 +26,8 @@ async function launch({ profile, port = 2828 + Math.floor(Math.random() * 500), 
     // Test browsers get their own agent socket, never the running Still's.
     `user_pref("still.agent.dir", ${JSON.stringify(path.join(profileDir, 'agent'))});`,
     'user_pref("still.agent.debug", true);',
+    // Checks run without the ad blocker unless they ask for it.
+    `user_pref("still.security.adblock", ${process.env.STILL_TEST_UBLOCK === '1'});`,
     ...Object.entries(prefs).map(([name, value]) => `user_pref(${JSON.stringify(name)}, ${JSON.stringify(value)});`),
     // Checks never make sound; the personal profile keeps its own volume.
     ...(disposable ? ['user_pref("media.volume_scale", "0.0");'] : []),

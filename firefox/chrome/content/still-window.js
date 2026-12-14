@@ -28,7 +28,9 @@
     StillShared: "resource://still/StillShared.sys.mjs",
     StillImport: "resource://still/StillImport.sys.mjs",
     StillSync: "resource://still/StillSync.sys.mjs",
-    StillQR: "resource://still/StillQR.sys.mjs"
+    StillQR: "resource://still/StillQR.sys.mjs",
+    ContentBlockingAllowList: "resource://gre/modules/ContentBlockingAllowList.sys.mjs",
+    ExtensionParent: "resource://gre/modules/ExtensionParent.sys.mjs"
   });
 
   // Ctrl+wheel switches slots, so the zoom keys are the only way to zoom.
@@ -4098,6 +4100,47 @@
     return "Custom";
   }
 
+  // Blocking on this site. Firefox's tracking protection switches right
+  // here; the ad blocker (uBlock Origin) shows its own controls in the peek
+  // card over the page, where its power button pauses it for the site.
+  const UBLOCK_ID = "uBlock0@raymondhill.net";
+  function protectionRows(browser) {
+    const rows = [];
+    const row = (title, note, button) => h("div", { class: "permission-setting" },
+      h("div", { class: "permission-setting-copy" }, h("strong", { text: title }), h("small", { text: note })),
+      button);
+    try {
+      const allowList = lazy.ContentBlockingAllowList;
+      if (allowList.canHandle(browser)) {
+        const off = allowList.includes(browser);
+        const button = h("button", { type: "button", text: off ? "Turn on" : "Turn off",
+          title: off ? "Block trackers on this site again" : "Let this site load its trackers (fixes a site that breaks)" });
+        button.addEventListener("click", () => {
+          if (off) allowList.remove(browser); else allowList.add(browser);
+          browser.reload();
+          renderPermissions();
+        });
+        rows.push(row("Tracking protection", off ? "Off for this site" : "Trackers, fingerprinters and cryptominers blocked", button));
+      }
+    } catch (error) { console.error(error); }
+    const blocker = WebExtensionPolicy.getByID(UBLOCK_ID);
+    if (blocker?.active) {
+      const button = h("button", { type: "button", text: "Controls", title: "uBlock Origin for this site: pause it or hide an element" });
+      button.addEventListener("click", () => {
+        let tabId = "";
+        try { tabId = lazy.ExtensionParent.apiManager.global.tabTracker.getId(gBrowser.getTabForBrowser(browser)); } catch {}
+        let site = "";
+        try { site = browser.currentURI.host.replace(/^www\./, ""); } catch {}
+        openPeek(blocker.getURL(`popup-fenix.html?portrait=1${tabId === "" ? "" : `&tabId=${tabId}`}`), {
+          triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+          compact: true, label: site, iconUrl: browser.currentURI.spec
+        });
+      });
+      rows.push(row("Ad blocker", "Ads, trackers and harmful sites blocked by uBlock Origin", button));
+    }
+    return rows;
+  }
+
   function renderPermissions() {
     openPanel("permissions");
     const browser = gBrowser.selectedBrowser;
@@ -4107,6 +4150,7 @@
       return;
     }
     utilityPanel.append(h("div", { class: "permission-site-origin", title: principal.origin, text: principal.host || principal.origin }));
+    utilityPanel.append(...protectionRows(browser));
     const entries = SitePermissions.getAllForBrowser(browser).filter((entry) => entry.id && entry.state !== SitePermissions.UNKNOWN);
     if (!entries.length) {
       utilityPanel.append(emptyNote("This site has no saved permissions. Firefox asks when a site wants something."));
@@ -6993,7 +7037,9 @@
   // takes none of the five. Esc, a click beside the card or its close button
   // puts it away. "Open in slot" gives the page a slot (see promotePeek).
   const PREF_PEEK = "still.peek.enabled";
-  const peek = { browser: null, url: "", handoff: null, handoffTimer: 0 };
+  // A compact peek holds a small tool for the page behind it (the ad
+  // blocker's controls): narrow, labelled with that page, no "Open in slot".
+  const peek = { browser: null, url: "", handoff: null, handoffTimer: 0, label: "", iconUrl: "" };
   const peekIcon = h("span", { class: "peek-icon", "aria-hidden": "true" });
   const peekTitle = h("strong", { class: "peek-title" });
   const peekHost = h("span", { class: "peek-host" });
@@ -7019,9 +7065,10 @@
 
   function updatePeekBar() {
     if (!peek.browser) return;
-    const url = peekUrl() === "about:blank" ? peek.url : peekUrl();
+    let url = peekUrl() === "about:blank" ? peek.url : peekUrl();
     let host = "";
     try { host = new URL(url).host.replace(/^www\./, ""); } catch {}
+    if (peek.label) { host = peek.label; url = peek.iconUrl || url; }
     const title = peek.browser.contentTitle || host || url;
     if (peekTitle.textContent !== title) peekTitle.textContent = title;
     peekHost.textContent = host;
@@ -7048,7 +7095,10 @@
   }
 
   function openPeek(url, params = {}) {
-    if (peek.browser) { loadPeek(url, params); return; }
+    peek.label = params.label || "";
+    peek.iconUrl = params.iconUrl || "";
+    peekCard.toggleAttribute("compact", Boolean(params.compact));
+    if (peek.browser) { peekIcon.dataset.key = ""; loadPeek(url, params); return; }
     hideUtilityPanel();
     const browser = document.createXULElement("browser");
     const attributes = {
@@ -7107,7 +7157,7 @@
   // only lets go once the slot has the page. With every slot in use, the
   // slot chooser decides.
   function promotePeek() {
-    if (!peek.browser || peek.handoff) return;
+    if (!peek.browser || peek.handoff || peekCard.hasAttribute("compact")) return;
     const url = peekUrl();
     const tabs = slotTabs();
     const home = tabs.find(isHomeTab);
@@ -7493,6 +7543,7 @@
   });
   slotMenu.append(
     darkItem,
+    slotMenuItem("Site protection and permissions", (tab) => { gBrowser.selectedTab = tab; renderPermissions(); }),
     slotMenuItem("Reopen slot (Ctrl+Shift+R)", reopenSlot),
     slotMenuItem("Close slot", closeSlot));
   // Only while Still is dark and the page is a website.
@@ -7872,6 +7923,7 @@
     runImport,
     slotIndex,
     showSettings,
+    showSitePanel: renderPermissions,
     landSlot,
     tiles: { drop: splitDrop, sync: syncTiles, zoneAt, showZones, hideZones, plan: planTiles, size: () => { if (!tileSize.plan) return null; const size = readTileSize(); return { ...size, col: size.cols[0] }; } },
     peek: { open: openPeek, close: closePeek, promote: promotePeek },

@@ -31,7 +31,7 @@ async function main() {
   const origin = `http://login.webgo.de:${port}`;
   const session = await launch({
     headless: true, args: ['--width', '1300', '--height', '900'],
-    prefs: { 'network.dns.localDomains': 'login.webgo.de', 'signon.rememberSignons': true, 'signon.autofillForms': false }
+    prefs: { 'dom.security.https_only_mode': false, 'network.dns.localDomains': 'login.webgo.de', 'signon.rememberSignons': true, 'signon.autofillForms': false }
   });
   const m = session.marionette;
   const shot = async (name) => fs.writeFileSync(path.join(out, `${name}.png`), Buffer.from(await m.screenshot(), 'base64'));

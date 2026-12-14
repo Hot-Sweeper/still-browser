@@ -429,6 +429,18 @@ instead of waiting for YouTube to draw its own grid.
 - "Open in slot" loads the page in a free slot (or the start page's slot)
   while the card stays in front, then the card grows 3.5% and fades as the
   slot shows the same page. With every slot in use, the slot chooser decides.
+- A compact card (380 x 600 px at most) holds a small tool for the page
+  behind it: the ad blocker's controls. Its bar shows the tool's title and
+  that page's icon and host, never an extension address, and has no "Open
+  in slot".
+
+## Site protection
+- Right-click a slot, then **Site protection and permissions** (also under
+  the utility button). Above the saved permissions sit two rows in the same
+  style: Tracking protection ("Turn off" or "Turn on" for this site,
+  reloading it) and Ad blocker ("Controls" opens uBlock Origin's panel in
+  the compact peek card, in its portrait layout).
+- What is blocked and why: `firefox/SECURITY.md`.
 
 ## Still Search
 - The search box is a pill at every height (58 px at home, 50 px over

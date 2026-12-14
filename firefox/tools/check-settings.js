@@ -10,14 +10,14 @@
 //                                               Chromium and Brave profiles:
 //                                               imports from them for real
 //
-// Screenshots go to STILL_SHOTS (default ~/Data/still-shots/still-settings).
+// Screenshots go to STILL_SHOTS (default firefox/.local/checks/still-settings).
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
 const mode = process.argv[2] === 'fake' ? 'fake' : 'real';
-const out = process.env.STILL_SHOTS || path.join(os.homedir(), 'Data', 'still-shots', 'still-settings');
+const out = process.env.STILL_SHOTS || path.join(__dirname, '..', '.local', 'checks', 'still-settings');
 const realHome = os.homedir();
 let fakeHome = null;
 if (mode === 'fake') {

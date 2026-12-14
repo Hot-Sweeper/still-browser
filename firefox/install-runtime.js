@@ -77,16 +77,58 @@ function layerVersion() {
   return hash.digest('hex');
 }
 
-function install(runtime = userRuntime) {
-  let engineInstalled = false;
-  if (!fs.existsSync(path.join(runtime, '.still-runtime-complete'))) {
-    if (!fs.existsSync(path.join(sourceRuntime, sourceExecutableName))) {
-      throw new Error(`Firefox runtime not found: ${sourceRuntime}`);
-    }
+// Firefox's version and build of a runtime folder (its application.ini).
+function engineBuild(dir) {
+  try {
+    const ini = fs.readFileSync(path.join(dir, 'application.ini'), 'utf8');
+    const field = (name) => (ini.match(new RegExp(`^${name}=(.*)$`, 'm')) || [])[1] || '';
+    return `${field('Version')} ${field('BuildID')}`.trim();
+  } catch { return ''; }
+}
+
+// Still's copy of Firefox follows the installed Firefox: when the system
+// updates Firefox (every security release), the next start copies the new
+// build, so Still never runs an engine with known holes. The new copy is
+// made beside the old one and swapped in whole, so no file of the old
+// version stays behind. A busy runtime (Windows, where Still may be open)
+// keeps the old build until the next start.
+function copyEngine(runtime) {
+  if (!fs.existsSync(path.join(sourceRuntime, sourceExecutableName))) {
+    throw new Error(`Firefox runtime not found: ${sourceRuntime}`);
+  }
+  const complete = path.join(runtime, '.still-runtime-complete');
+  if (!fs.existsSync(complete)) {
     console.log(`Copying Firefox runtime to ${runtime}`);
     copyDirectory(sourceRuntime, runtime);
-    fs.writeFileSync(path.join(runtime, '.still-runtime-complete'), '1\n');
-    engineInstalled = true;
+    fs.writeFileSync(complete, '1\n');
+    return true;
+  }
+  const next = `${runtime}.next`;
+  const old = `${runtime}.old`;
+  console.log(`Updating Firefox in ${runtime}: ${engineBuild(runtime) || 'unknown'} -> ${engineBuild(sourceRuntime)}`);
+  fs.rmSync(next, { recursive: true, force: true });
+  fs.rmSync(old, { recursive: true, force: true });
+  try {
+    copyDirectory(sourceRuntime, next);
+    fs.writeFileSync(path.join(next, '.still-runtime-complete'), '1\n');
+    fs.renameSync(runtime, old);
+    fs.renameSync(next, runtime);
+  } catch (error) {
+    if (!fs.existsSync(runtime) && fs.existsSync(old)) fs.renameSync(old, runtime);
+    fs.rmSync(next, { recursive: true, force: true });
+    console.warn(`Firefox update postponed (${error.code || error.message}); it installs on the next start.`);
+    return false;
+  }
+  fs.rmSync(old, { recursive: true, force: true });
+  return true;
+}
+
+function install(runtime = userRuntime) {
+  let engineInstalled = false;
+  const sourceBuild = engineBuild(sourceRuntime);
+  if (!fs.existsSync(path.join(runtime, '.still-runtime-complete'))
+      || (sourceBuild && engineBuild(runtime) !== sourceBuild)) {
+    engineInstalled = copyEngine(runtime);
   }
   const version = layerVersion();
   const versionFile = path.join(runtime, '.still-layer-version');
@@ -127,4 +169,4 @@ if (require.main === module) {
   try { install(); } catch (error) { console.error(error.message); process.exitCode = 1; }
 }
 
-module.exports = { install, runtime: userRuntime, testRuntime, executableName, dataRoot };
+module.exports = { install, engineBuild, sourceRuntime, runtime: userRuntime, testRuntime, executableName, dataRoot };

@@ -1,0 +1,105 @@
+# Still's security and privacy on Firefox
+
+Still aims for the protection of a hardened browser such as GrapheneOS's
+Vanadium while keeping every site usable. Each setting below either comes
+from Firefox itself or is a Firefox setting Still turns on. Nothing
+replaces Firefox's own security code. `npm run firefox:check-security`
+verifies the whole list in a fresh profile. With `STILL_TEST_UBLOCK=1` it
+also checks the ad blocker.
+
+## What Still does
+
+**Current engine.** Still runs its own copy of the installed Firefox.
+Firefox's application.ini records a version and build ID. When the system
+Firefox's pair changes, the next start of Still copies the new build and
+swaps it in whole (`install-runtime.js`). Still is never more than one
+restart behind a Firefox security release. A running Still is never touched.
+Before this change, the copy was made once and never refreshed.
+
+**Process isolation and sandbox.** These are Firefox defaults, written down
+so nothing can weaken them by accident. Every site runs in its own process
+(Fission). Content processes run in Firefox's strictest Linux sandbox
+(seccomp and namespaces). Network access runs in its own socket process.
+
+**Strict tracking protection.** Firefox's Strict mode blocks known trackers,
+fingerprinters, cryptominers and social trackers in every window. It keeps
+each site's cookies in their own jar (Total Cookie Protection). Mozilla's
+fixes for sites that Strict would break stay on. Still chooses Strict once,
+as your own value, so a later choice in Firefox's settings stays.
+
+**Ad blocker.** uBlock Origin blocks ads, trackers and known malicious
+sites, much like Vanadium's content filter. Still installs it once from
+addons.mozilla.org, a few seconds after the first window opens. The add-on
+is signed by Mozilla, and Firefox keeps it updated from there. If you remove
+it in about:addons, it stays removed. A failed download tries again at the
+next start.
+
+**HTTPS only.** Every page loads over HTTPS. A site without HTTPS shows
+Firefox's notice with a "Continue to HTTP site" button, which remembers that
+site. Loopback addresses (Still Search) are exempt.
+
+**Local network.** Websites cannot reach this machine or the home network
+(Still Search, sync, routers, printers) without asking. Trackers and plain
+HTTP pages cannot reach them at all.
+
+**Smaller leaks.**
+- WebRTC uses only the default route, so pages cannot list this machine's
+  local addresses.
+- Other sites learn only which site sent you, never the page.
+- Tracking parameters are stripped from links, and Global Privacy Control
+  is sent.
+- There are no background pings for region, captive portals, connectivity,
+  telemetry or studies.
+
+**Documents.** PDFs never run their own scripts, which is a common exploit
+path. Forms in PDFs still fill and print.
+
+**Certificates and bad sites.** Revoked certificates are refused (CRLite).
+Phishing, malware and download checks use Firefox's local Safe Browsing
+lists. Each download's details are not uploaded.
+
+**DNS.** DNS stays with the system resolver, with no DNS over HTTPS. The
+system's own DNS filtering and tailnet names keep working. A system policy
+in `/etc/firefox/policies` may also lock this. Firefox then uses that file
+instead of any policy file of Still's, so Still never relies on its own
+policy file.
+
+**Logins and passkeys.** Passkeys are encrypted with the system keyring
+(libsecret) and confirmed with the account password
+(`StillPasskeys.sys.mjs`). Phone sync seals logins and cookies end to end.
+It only answers the owner's own tailnet (`StillSync.sys.mjs`). The agent
+socket is a Unix socket only this user can open.
+
+## When a site breaks
+
+Right-click its slot and choose **Site protection and permissions**. The
+panel is also under the utility button.
+
+- **Tracking protection: Turn off** lets that one site load its trackers,
+  then reloads it. **Turn on** blocks them again.
+- **Ad blocker: Controls** opens uBlock Origin's own panel for the page in
+  a small card. Its power button pauses blocking for the site.
+
+## Left out on purpose
+
+These would cost more in everyday use than they protect.
+
+- **Turning off the JavaScript JIT.** Vanadium can turn it off per site.
+  Firefox can only turn it off for every site, which makes heavy sites
+  (YouTube, Docs, web apps) several times slower.
+- **resistFingerprinting.** It fixes the time zone to UTC, breaks dark
+  mode, and letterboxes windows. Strict's fingerprinting protection covers
+  the known fingerprinting scripts instead.
+- **A primary password.** It would mean typing a password at every start.
+  Passkeys already use the system keyring.
+- **Punycode for every international domain.** Firefox already shows
+  punycode for mixed-script lookalikes. Always showing it would turn
+  umlaut domains into `xn--` names.
+
+## What only a custom Firefox build could add
+
+Vanadium is compiled with extra exploit mitigations: type-based control
+flow integrity, and hardware memory tagging on recent Pixels. Still uses the
+signed Firefox build from the system and cannot add these. Keeping that
+build current is the biggest protection Still controls, which is why the
+engine now updates itself.
