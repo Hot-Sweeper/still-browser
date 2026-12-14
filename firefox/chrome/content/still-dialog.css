@@ -71,4 +71,59 @@
     border-radius: 999px !important;
     transition: background-color 130ms ease-out, color 130ms ease-out !important;
   }
+
+  /* Firefox measures the inner document before setting the frame size.
+     Use the available width supplied by the parent, not the initial
+     viewport of the as yet unsized frame. */
+  #commonDialogWindow[still-line] {
+    width: max-content !important;
+    min-width: 0 !important;
+    max-width: var(--still-line-limit) !important;
+  }
+  [still-line] #commonDialog {
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    justify-content: end !important;
+    gap: 8px 14px !important;
+    padding: 9px 6px 9px 10px !important;
+  }
+  [still-line] #commonDialog::part(content-box) {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+  }
+  [still-line] #dialogGrid {
+    position: relative !important;
+    margin-inline-end: auto !important;
+    padding-inline-start: 44px !important;
+    max-inline-size: 28em !important;
+    min-width: 0 !important;
+  }
+  [still-line] #titleContainer,
+  [still-line] #infoRow,
+  [still-line] #infoBody {
+    margin: 0 !important;
+    max-width: none !important;
+  }
+  [still-line] #titleContainer .titleIcon {
+    position: absolute !important;
+    inset-inline-start: 0 !important;
+    top: 50% !important;
+    translate: 0 -50% !important;
+    width: 34px !important;
+    height: 34px !important;
+  }
+  [still-repost] #titleContainer .titleIcon {
+    background-image: url("chrome://global/skin/icons/reload.svg") !important;
+  }
+  [still-line] #infoBody {
+    font-size: 12.5px !important;
+    line-height: 1.4 !important;
+  }
+  [still-line] #commonDialog::part(dialog-button) {
+    margin-inline: 2px !important;
+    min-inline-size: auto !important;
+    padding-inline: 14px !important;
+  }
 }

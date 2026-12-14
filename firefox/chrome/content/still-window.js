@@ -4260,10 +4260,10 @@
   const agentNarrationName = h("strong", { class: "agent-narration-name" });
   const agentNarrationText = h("span", { class: "agent-narration-text" });
   const agentStop = h("button", { type: "button", text: "Stop", hidden: true, "aria-label": "Stop agent access" });
+  const agentNarrationMark = h("span", { class: "agent-narration-mark", "aria-hidden": "true" },
+    icon([["path", { class: "agent-star", d: starPath }]], "agent-narration-star"));
   const agentNarration = h("div", { id: "still-agent-narration" },
-    h("span", { class: "agent-narration-mark", "aria-hidden": "true" },
-      icon([["path", { class: "agent-star", d: starPath }]], "agent-narration-star")),
-    agentNarrationName, agentNarrationText, agentStop);
+    agentNarrationMark, agentNarrationName, agentNarrationText, agentStop);
   agentStop.addEventListener("click", () => lazy.StillAgent.disconnectAll().catch(console.error));
   agentStop.addEventListener("blur", finishConnectionNotice);
   agentStop.addEventListener("pointerleave", finishConnectionNotice);
@@ -5069,7 +5069,8 @@
     return h("label", { class: "settings-row info" }, h("span", { class: "settings-copy" }, h("strong", { text: label })), select);
   }
 
-  const HARNESS_LOGOS = { codex: "resource://still/logos/openai.svg", claudeAgent: "resource://still/logos/claude.svg", antigravity: "resource://still/logos/gemini.svg", gemini: "resource://still/logos/gemini.svg" };
+  const AGENT_LOGOS = { codex: "resource://still/logos/openai.svg", claude: "resource://still/logos/claude.svg", t3: "resource://still/logos/t3.png", gemini: "resource://still/logos/gemini.svg" };
+  const HARNESS_LOGOS = { codex: AGENT_LOGOS.codex, claudeAgent: AGENT_LOGOS.claude, antigravity: AGENT_LOGOS.gemini, gemini: AGENT_LOGOS.gemini };
 
   // A choice of two where one is the plain default (off/on, Standard/Fast)
   // reads better as a switch, named after what turning it on does.
@@ -5325,7 +5326,6 @@
       h("span", { class: "icon-select-wrap" }, button, menu));
   }
 
-  const AGENT_LOGOS = { codex: "resource://still/logos/openai.svg", claude: "resource://still/logos/claude.svg", t3: "resource://still/logos/t3.png" };
 
   function settingsGroup(title, ...children) {
     return h("section", { class: "settings-section" }, h("h3", { text: title }), ...children.filter(Boolean));
@@ -5809,13 +5809,34 @@
       .finished.then(() => scan.remove(), () => scan.remove());
   }
 
+  // Use only bundled marks. The client can report a name, never an image
+  // URL. Multiple clients share the neutral mark until one takes a step.
+  function showAgentMark(mark, client) {
+    const name = client || (new Set(agentState.clients).size === 1 ? agentState.clients[0] : "");
+    const key = /^(codex|openai|claude(?:agent)?|gemini|antigravity|t3)(?:\b|_)/i.exec(name)?.[1].toLowerCase();
+    const logo = key === "openai" ? AGENT_LOGOS.codex : key === "claudeagent" ? AGENT_LOGOS.claude
+      : key === "antigravity" ? AGENT_LOGOS.gemini : AGENT_LOGOS[key];
+    const previous = mark.querySelector(".agent-client-logo");
+    if (previous?.getAttribute("src") === logo) return;
+    previous?.remove();
+    if (!logo) return;
+    const img = h("img", { class: "agent-client-logo", src: logo, alt: "" });
+    img.addEventListener("error", () => img.remove(), { once: true });
+    mark.prepend(img);
+  }
+
+  function setAgentNotice(client, text) {
+    showAgentMark(agentNarrationMark, client);
+    agentNarrationName.textContent = client || agentNames();
+    agentNarrationText.textContent = text;
+  }
+
   // Connection and activity share one surface. A fast first step must
   // neither cover Stop nor make it disappear under the pointer.
   function showConnectionNotice() {
     agentStop.hidden = false;
     agentNarration.classList.add("connecting");
-    agentNarrationName.textContent = agentNames();
-    agentNarrationText.textContent = "Connected";
+    setAgentNotice(null, "Connected");
     clearTimeout(agentState.connectionTimer);
     agentState.connectionTimer = setTimeout(() => {
       agentState.connectionTimer = 0;
@@ -5832,8 +5853,7 @@
 
   function narrateAgent(activity) {
     hideAgentPointer();
-    agentNarrationName.textContent = activity.client || agentNames();
-    agentNarrationText.textContent = stepText(activity);
+    setAgentNotice(activity.client, stepText(activity));
     agentNarration.classList.add("visible");
     clearTimeout(agentState.narrateTimer);
     agentState.narrateTimer = setTimeout(hideNarration, AGENT_POINTER_REST_MS);
@@ -5842,10 +5862,7 @@
   function hideNarration() {
     clearTimeout(agentState.narrateTimer);
     agentNarration.classList.remove("visible");
-    if (!agentStop.hidden) {
-      agentNarrationName.textContent = agentNames();
-      agentNarrationText.textContent = "Connected";
-    }
+    if (!agentStop.hidden) setAgentNotice(null, "Connected");
   }
 
   function hideAgentOverlays() {
@@ -5934,6 +5951,7 @@
     }
     agentViewTitle.textContent = slotTitle(tab);
     agentViewPlace.textContent = tab.hidden ? "Agent tab" : `Slot ${slotIndex(tab) + 1}`;
+    showAgentMark(agentView.querySelector(".agent-view-mark"), activity.client);
     agentViewStep.textContent = stepText(activity);
     if (changed && agentView.classList.contains("visible") && animationsAllowed()) {
       agentView.querySelector(".agent-view-heading").animate([{ opacity: 0, translate: "0 3px" }, { opacity: 1, translate: "0 0" }],
@@ -6090,7 +6108,7 @@
       agentLive.textContent = `${new Intl.ListFormat("en").format(arrived)} connected`;
       showConnectionNotice();
     } else if (connected && !agentStop.hidden && !agentNarration.classList.contains("visible")) {
-      agentNarrationName.textContent = agentNames();
+      setAgentNotice(null, "Connected");
     }
     if (!connected) {
       finishConnectionNotice();
@@ -7035,6 +7053,32 @@
   reducedMotion.addEventListener("change", () => { finishSlide(); finishVertical(true); });
 
   // ------------------------------------------------------ Firefox prompts
+  // Only shorten Firefox's own resubmission warning. A site's confirm()
+  // can contain arbitrary text, including the same words.
+  function prepareConfirmation(frame) {
+    const doc = frame.contentDocument;
+    const args = frame.contentWindow.arguments[0].QueryInterface(Ci.nsIPropertyBag2);
+    const type = args.getProperty("promptType");
+    const body = doc.getElementById("infoBody");
+    if (!body || !doc.getElementById("titleContainer") || doc.getElementById("commonDialog").hasAttribute("insecureauth")) return;
+    if (type === "confirmEx") {
+      const strings = Services.strings.createBundle("chrome://global/locale/appstrings.properties");
+      const brand = Services.strings.createBundle("chrome://branding/locale/brand.properties").GetStringFromName("brandShortName");
+      if (args.getProperty("button0Label") !== strings.GetStringFromName("resendButton.label")
+          || body.textContent !== strings.formatStringFromName("confirmRepostPrompt", [brand])) return;
+      const language = Services.locale.appLocaleAsBCP47.split("-")[0];
+      const warning = { en: "Resending this form can repeat your last action.", de: "Erneutes Senden kann die letzte Aktion wiederholen." }[language];
+      if (!warning) return;
+      body.textContent = warning;
+      doc.documentElement.setAttribute("still-repost", "");
+    } else if (type !== "confirm" || body.textContent.length > 100 || /[\r\n]/.test(body.textContent)) {
+      return;
+    }
+    doc.documentElement.style.setProperty("--still-line-limit", `${Math.max(240, window.innerWidth - 48)}px`);
+    doc.documentElement.setAttribute("still-line", "");
+    frame.parentElement.setAttribute("still-line", "");
+  }
+
   // Reloading a POST uses Firefox's own document inside a tab dialog. Share
   // the prompt palette before Firefox measures it. Keep native actions,
   // localization, focus and origin information intact.
@@ -7046,6 +7090,7 @@
     const common = doc?.documentURI === "chrome://global/content/commonDialog.xhtml"
       && !window.matchMedia("(forced-colors: active)").matches;
     box.toggleAttribute("still-prompt", common);
+    box.removeAttribute("still-line");
     if (!common) return;
     const palette = getComputedStyle(box);
     for (const token of ["--still-text", "--still-muted", "--still-prompt-bg", "--still-prompt-button",
@@ -7054,6 +7099,9 @@
     }
     const utils = frame.contentWindow.windowUtils;
     utils.loadSheetUsingURIString("resource://still/still-dialog.css", utils.USER_SHEET);
+    // Older Firefox builds can expose different prompt arguments. Leave
+    // the standard layout and wording intact in that case.
+    try { prepareConfirmation(frame); } catch {}
   }, true);
 
   // Permission, security key and save-password prompts anchor to icons in

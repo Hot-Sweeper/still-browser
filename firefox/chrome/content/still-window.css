@@ -178,6 +178,18 @@
   box-shadow: var(--still-slot-shadow) !important;
 }
 
+/* Keep the native modal barrier and its key handling. Short confirmations
+   occupy the same top-centre position as Still's permission prompts. */
+:root[still] .dialogOverlay:has(> .dialogBox[still-line]) {
+  align-content: start !important;
+  padding-top: 12px !important;
+  background-color: rgb(0 0 0 / .24) !important;
+}
+:root[still] .dialogBox[still-line] {
+  align-self: stretch !important;
+  border-radius: 22px !important;
+}
+
 :root[still] #notification-popup popupnotification {
   font: 13px/1.4 Inter, "Segoe UI Variable Text", "Segoe UI", sans-serif;
 }
@@ -2408,6 +2420,19 @@
 #still-layer .agent-narration-star { width: 24px; height: 24px; }
 #still-layer .agent-narration-star .agent-star { fill: currentColor; stroke: none; }
 #still-layer.agent-acting .agent-narration-star { animation: still-agent-spin 2.6s linear infinite; }
+#still-layer .agent-client-logo {
+  grid-area: 1 / 1;
+  place-self: center;
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+  -moz-context-properties: fill;
+  fill: var(--still-text);
+}
+.agent-narration-mark:has(.agent-client-logo) { background: var(--still-prompt-button); }
+.agent-client-logo + :is(.agent-narration-star, .agent-view-star) { display: none; }
+#still-layer .agent-view-mark .agent-client-logo { width: 16px; height: 16px; }
+#still-agent-view.done .agent-client-logo { visibility: hidden; }
 #still-agent-narration button:not([hidden]) {
   flex: none;
   height: 30px;

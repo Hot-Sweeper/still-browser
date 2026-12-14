@@ -129,10 +129,12 @@ still show agent activity.
   pointer arrives first. It fades 2.6 s after the last step and leaves when
   you switch slots.
 - The connection notice and steps without a target share one line at the
-  bottom left. The star turns while the agent acts. Its name stays bold
-  and the current step is quieter. Only Stop takes clicks. It stays in
-  place for 4.2 seconds and while hovered or focused. Activity fades after
-  2.6 seconds or gives way to the pointer at the next target.
+  bottom left. The notice and live view show the active client's logo from
+  Settings. Unknown clients and mixed connections use the Still star.
+  The name stays bold and the current step is quieter. Only Stop takes
+  clicks. It stays in place for 4.2 seconds and while hovered or focused.
+  Activity fades after 2.6 seconds or gives way to the pointer at the
+  next target.
 - The optional 340 px live view shows the agent's pointer, the target ring
   and the current step. "Show" brings the tab into a slot.
 - A slot behind the current one that the agent works in is outlined, and a
@@ -313,10 +315,12 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   Done: the key turns into a green check, the line shrinks to "Signed in to
   github.com" and goes.
 - Prompts with their own fields (saving a password, add-ons) keep a card.
-- Firefox's confirmation dialogs, including Resend, use the site's origin
-  beside the 32 px icon, a quieter explanation and rounded actions. The
-  frame has 18 px corners and the slot edge or shadow. Firefox keeps the
-  wording, security icons, focus and actions. Forced colours stay native.
+- Short confirmations appear at the top centre with the origin and question
+  beside the native actions. On narrow windows the buttons wrap underneath.
+  Resend uses a reload icon and a short warning in English and German.
+  Site text stays unchanged. Longer prompts and forms keep the centred
+  layout. Firefox owns focus, modal behaviour and actions. Forced colours
+  stay native.
 - Saved logins group exact matches under one site icon and origin. Related
   sites keep the host on each row. Search stays pinned for long lists and
   opens with Show all. Hover gives visual feedback only. A Return glyph

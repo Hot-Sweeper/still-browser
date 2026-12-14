@@ -124,18 +124,21 @@ async function main() {
       const step = line.querySelector(".agent-narration-text");
       const stop = line.querySelector("button");
       return { stop: !stop.hidden, left: stop.getBoundingClientRect().left,
+        logo: line.querySelector(".agent-client-logo")?.getAttribute("src") || "",
         fits: step.scrollWidth <= step.clientWidth + 1, passive: getComputedStyle(line).pointerEvents === "none" };`);
     const connected = await notice();
     assert.ok(connected.stop && connected.passive, 'Stop is available while the notice lets page clicks through');
-    assert.equal(await m.run('return document.querySelectorAll(".agent-chip").length;'), 1, 'the agent tab shows beside the mark');
+    assert.equal(connected.logo, '', 'an unknown client keeps the Still mark');
+    assert.equal(await m.run('return document.querySelectorAll(".agent-dock:not([hidden]) .agent-dock-site").length;'), 1, 'the agent tab shows beside the mark');
     const front = await m.run('return gBrowser.selectedBrowser.browserId;');
     const send = (activity) => m.run(`StillChrome.agent.update({ clients: ["Check"], engine: true, activity: arguments[0] });`, [activity]);
     await send({ tab: agentTab, label: "Opening", target: "example.com" });
-    await send({ tab: front, label: "Reading the page", target: "" });
+    await send({ tab: front, client: "Codex", label: "Reading the page", target: "" });
     await wait(250);
     assert.ok(await m.run('return document.querySelector("#still-agent-narration").classList.contains("visible");'), 'steps without an element are narrated');
     const reading = await notice();
     assert.ok(reading.fits && reading.left === connected.left, 'the step fits and Stop stays in place');
+    assert.equal(reading.logo, 'resource://still/logos/openai.svg', 'the active harness supplies the mark');
     await capture('agent-narrate');
     const box = await m.run(`const area = gBrowser.selectedBrowser.getBoundingClientRect(); return { x: area.width / 2 - 90, y: area.height / 2 + 30, width: 180, height: 56 };`);
     await send({ tab: front, label: "Clicking", target: "Sign in", box });
@@ -221,7 +224,7 @@ async function main() {
     const after = await order();
     console.log('after agent drop', JSON.stringify(after));
     assert.equal(after[1], 'AGENT', 'the agent tab lands where it was dropped');
-    assert.equal(await m.run('return document.querySelectorAll(".agent-chip").length;'), 0, 'it leaves the agent tabs');
+    assert.equal(await m.run('return document.querySelectorAll(".agent-dock:not([hidden]) .agent-dock-site").length;'), 0, 'it leaves the agent tabs');
     await capture('agent-dropped');
     // ---- links and text dropped from a page
     const dropText = (index, type, value) => m.run(`
