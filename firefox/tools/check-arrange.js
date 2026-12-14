@@ -210,6 +210,17 @@ async function main() {
     const behind = await m.run('return StillChrome.slotTabs()[1].linkedBrowser.browserId;');
     await send({ tab: behind, label: "Scrolling", target: "" });
     assert.ok(await m.run('return !!document.querySelector(".slot.agent-busy");'), 'a slot behind is marked');
+    const calm = await m.run(`const busy = document.querySelector(".slot.agent-busy");
+      const dock = document.querySelector(".agent-dock");
+      const box = dock.getBoundingClientRect();
+      return { ring: document.querySelectorAll(".agent-light, .agent-dock-star").length,
+        round: Math.abs(box.width - box.height) < 0.5, sites: dock.querySelectorAll(".agent-dock-site").length,
+        title: getComputedStyle(busy.querySelector(".slot-title")).animationName,
+        motion: matchMedia("(prefers-reduced-motion: no-preference) and (forced-colors: none)").matches };`);
+    console.log('agent marks', JSON.stringify(calm));
+    assert.equal(calm.ring, 0, 'no running light or star in the bar');
+    assert.ok(calm.round && calm.sites === 1, 'the agent dock is a circle with one icon');
+    if (calm.motion) assert.equal(calm.title, 'still-agent-shimmer', 'the busy slot title shimmers');
     const opened = { tab: { id: agentTab } };
 
     // The gallery and slot lights work without a floating preview. Only an
@@ -225,11 +236,16 @@ async function main() {
       const canvas = view.querySelector("canvas");
       const pixel = canvas.width ? [...canvas.getContext("2d").getImageData(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1).data] : [];
       return { visible: view.classList.contains("visible"), frame: view.classList.contains("has-frame"), aiming: view.classList.contains("aiming"),
-        size: [canvas.width, canvas.height], pixel, step: view.querySelector(".agent-view-step").textContent, place: view.querySelector(".agent-view-place").textContent };`);
+        size: [canvas.width, canvas.height], pixel, step: view.querySelector(".agent-view-step").textContent, place: view.querySelector(".agent-view-place").textContent,
+        stage: view.querySelector(".agent-view-stage").localName, radii: [getComputedStyle(view).borderTopLeftRadius, getComputedStyle(view.querySelector(".agent-view-stage")).borderTopLeftRadius],
+        marks: view.querySelectorAll(".agent-star, .agent-client-logo").length };`);
     console.log('live view', JSON.stringify(live));
     assert.ok(live.visible && live.frame && live.aiming, 'the live view shows the hidden agent tab with the pointer');
     assert.equal(live.step, 'Clicking “Sign in”');
     assert.equal(live.place, 'Agent tab');
+    assert.equal(live.stage, 'button', 'the picture shows the tab');
+    assert.deepEqual(live.radii, ['18px', '12px'], 'concentric corners');
+    assert.equal(live.marks, 0, 'no star or harness logo on the card');
     await capture('agent-live-view');
 
     // ---- the panel lists steps

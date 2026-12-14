@@ -1086,7 +1086,7 @@
   display: grid;
   place-items: center;
   padding: 0;
-  /* Round: circles for the buttons, a pill for the wider agent dock. */
+  /* Round: every control, the agent dock too, is a circle. */
   border-radius: calc(var(--still-toolbar-height) / 2);
   cursor: pointer;
 }
@@ -2037,11 +2037,6 @@
   to { transform: translateX(520px); }
 }
 
-/* A slot the agent is working in (in front or not). */
-#still-chrome .slot.agent-busy .slot-surface {
-  --surface-edge: rgba(var(--still-agent-rgb), .4);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .agent-mark { animation: none; }
   #still-layer.agent-acting #still-agent-edge::before { animation: none; }
@@ -2176,120 +2171,51 @@
 
 /* ---------------------------------------------------------- agent visuals */
 
-/* Where the agent works, in the bar. A slot it works in (and the agent
-   dock, for its own hidden tabs) gets a light running round its edge: a
-   faint wash, a soft tail and a bright head at an even speed, one turn per
-   2.6 s. The dashes sit on a path normalised to 100, so the loop has no
-   seam; the animation only pauses when the light fades, so it never jumps
-   back. It lingers a few seconds after the last step (still-window.js). */
-#still-layer .agent-light {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 600ms var(--still-ease-out);
-}
-#still-layer .agent-light rect {
-  x: .75px;
-  y: .75px;
-  width: calc(100% - 1.5px);
-  height: calc(100% - 1.5px);
-  rx: calc(var(--still-toolbar-height) / 2 - .75px);
-  fill: none;
-  animation: none 2.6s linear infinite paused;
-}
-#still-layer .agent-light .agent-light-wash {
-  fill: rgba(var(--still-agent-rgb), .1);
-  animation: none;
-}
-#still-layer .agent-light .agent-light-tail {
-  stroke: rgba(var(--still-agent-rgb), .65);
-  stroke-width: 1.75px;
-  stroke-linecap: round;
-  stroke-dasharray: 28 72;
-  animation-name: still-agent-lap-tail;
-}
-#still-layer .agent-light .agent-light-head {
-  stroke: rgb(var(--still-agent-rgb));
-  stroke-width: 2.25px;
-  stroke-linecap: round;
-  stroke-dasharray: 7 93;
-  animation-name: still-agent-lap-head;
-  filter: drop-shadow(0 0 3px rgba(var(--still-agent-rgb), .95));
-}
-/* Both end at the same point, so the head leads its tail. */
-@keyframes still-agent-lap-tail { from { stroke-dashoffset: 28; } to { stroke-dashoffset: -72; } }
-@keyframes still-agent-lap-head { from { stroke-dashoffset: 7; } to { stroke-dashoffset: -93; } }
-#still-chrome :is(.slot.agent-busy, .agent-dock.working) .agent-light {
-  opacity: 1;
-  transition-duration: 280ms;
-}
-#still-chrome :is(.slot.agent-busy, .agent-dock.working) .agent-light rect { animation-play-state: running; }
-
-@keyframes still-agent-pulse {
-  from { opacity: 1; }
-  to { opacity: .45; }
-}
-
-/* The agent dock: its star and up to three of its tabs' icons. */
+/* Where the agent works, in the bar. A slot it works in keeps its look and
+   its title shimmers, the same sweep as a loading title (see the shimmer
+   rules with the live view). Its own hidden tabs sit in the agent dock: a
+   round control like the others with the site's icon, and while the agent
+   works there a soft band of the text colour passes over the circle at the
+   shimmer's pace. No ring, no glow, no hue. Both linger 8 s after the last
+   step (still-window.js: AGENT_BUSY_LINGER_MS). */
 #still-chrome .top-control.agent-dock {
   position: relative;
-  width: auto;
-  min-width: var(--still-toolbar-height);
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 0 10px 0 9px;
-  color: rgb(var(--still-agent-rgb));
+  overflow: hidden;
 }
-#still-chrome .agent-dock .agent-light { inset: -1px; width: calc(100% + 2px); height: calc(100% + 2px); }
-#still-chrome .agent-dock .agent-light rect { rx: calc(var(--still-toolbar-height) / 2 + .25px); }
-#still-layer .agent-dock-star {
-  width: 22px;
-  height: 22px;
-  margin: 0 -3px 0 -4px;
-  flex: none;
-  animation: still-agent-spin 6s linear infinite paused;
-}
-#still-layer .agent-dock-star .agent-star { fill: currentColor; stroke: none; }
-#still-chrome .agent-dock.working .agent-dock-star { animation-play-state: running; }
-.agent-dock-sites { display: flex; align-items: center; }
-.agent-dock-site {
+.agent-dock-sites { display: grid; place-items: center; }
+.agent-dock-site { display: grid; place-items: center; }
+#still-layer .agent-dock-favicon {
   width: 18px;
   height: 18px;
-  display: grid;
-  place-items: center;
-  margin-left: -5px;
-  border-radius: 6px;
-  background: var(--still-pill);
-  box-shadow: 0 0 0 2px var(--still-pill);
-  transition: box-shadow 220ms var(--still-ease-out-strong);
-}
-.agent-dock-site:first-child { margin-left: 0; }
-.agent-dock-site.busy { box-shadow: 0 0 0 2px var(--still-pill), 0 0 0 3.5px rgb(var(--still-agent-rgb)); }
-#still-layer .agent-dock-favicon {
-  width: 16px;
-  height: 16px;
   object-fit: contain;
-  border-radius: 4px;
+  border-radius: 5px;
 }
 #still-layer .agent-dock-favicon.placeholder {
   display: grid;
   place-items: center;
   color: var(--still-text);
   background: color-mix(in srgb, var(--still-muted) 18%, transparent);
-  font-size: 10px;
+  font-size: 10.5px;
   font-weight: 650;
 }
-.agent-dock-count {
-  color: var(--still-muted);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
+#still-chrome .agent-dock::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--still-text) 13%, transparent) 50%, transparent 70%) 0 0 / 260% 100% no-repeat;
+  background-position: 100% 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 600ms var(--still-ease-out);
 }
-.agent-dock-count:empty { display: none; }
+#still-chrome .agent-dock.working::after {
+  opacity: 1;
+  transition-duration: 280ms;
+}
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  #still-chrome .agent-dock.working::after { animation: still-agent-shimmer 1.6s linear infinite; }
+}
 
 /* The agent's pointer. Its tip sits on the point it aims at. */
 #still-agent-pointer {
@@ -2500,9 +2426,7 @@
   fill: var(--still-text);
 }
 .agent-narration-mark:has(.agent-client-logo) { background: var(--still-prompt-button); }
-.agent-client-logo + :is(.agent-narration-star, .agent-view-star) { display: none; }
-#still-layer .agent-view-mark .agent-client-logo { width: 16px; height: 16px; }
-#still-agent-view.done .agent-client-logo { visibility: hidden; }
+.agent-client-logo + .agent-narration-star { display: none; }
 #still-agent-narration button:not([hidden]) {
   flex: none;
   width: var(--stop-width);
@@ -2535,11 +2459,7 @@
 @keyframes still-agent-spin { to { rotate: 360deg; } }
 
 @media (prefers-reduced-motion: reduce) {
-  #still-layer .agent-dock-star,
-  #still-layer .agent-light :is(.agent-light-tail, .agent-light-head),
   #still-layer.agent-acting .agent-narration-star { animation: none; }
-  /* Without motion the light is a steady ring. */
-  #still-layer .agent-light .agent-light-tail { stroke-dasharray: none; }
   #still-agent-focus,
   #still-agent-narration,
   .agent-pointer-label { scale: 1 !important; transition: opacity 150ms var(--still-ease-out) !important; }
@@ -2657,89 +2577,69 @@
 
 /* ------------------------------------------------------------- live view
    What the agent sees in a tab you are not looking at (still-window.js:
-   showAgentView). A card at the bottom right, on the panel's surface. */
+   showAgentView). A card at the bottom right: the page as the hero, inset
+   6 px with concentric corners (18 outside, 12 inside), and one caption
+   under it (the site's icon and title, the run's time, the step). The
+   picture is the button that shows the tab; the round close appears when
+   you reach for the card. No mark, no spinner, no hue on the card: the
+   step shimmers while the agent works, like a loading title. */
 
 #still-agent-view {
   position: absolute;
   right: calc(16px + var(--still-chat-open, 0px));
   bottom: 16px;
   z-index: 41;
-  width: min(340px, calc(100vw - 32px));
+  width: min(336px, calc(100vw - 32px));
   display: grid;
-  overflow: hidden;
+  padding: 6px;
   color: var(--still-text);
   background: var(--still-pill-strong);
-  border: 1px solid var(--still-line);
-  border-radius: 14px;
-  box-shadow: 0 18px 48px rgba(0, 0, 0, .34);
+  border: 1px solid var(--still-slot-active-edge);
+  border-radius: 18px;
+  box-shadow: var(--still-view-shadow, 0 10px 30px rgba(0, 0, 0, .16), 0 2px 6px rgba(0, 0, 0, .1));
   opacity: 0;
-  translate: 0 14px;
+  translate: 0 12px;
   scale: .97;
   transform-origin: bottom right;
   pointer-events: none;
-  transition: opacity 160ms var(--still-ease-out), translate 220ms var(--still-ease-out-strong), scale 220ms var(--still-ease-out-strong);
+  transition: opacity 160ms var(--still-ease-out), translate 210ms var(--still-ease-out-strong), scale 210ms var(--still-ease-out-strong);
   -moz-window-dragging: no-drag;
+}
+/* One edge per theme: light floats on a shadow, dark and OLED get the
+   hairline alone. */
+:root[still-theme="dark"] #still-agent-view,
+:root[still-theme="oled"] #still-agent-view { --still-view-shadow: 0 0 0 transparent; }
+@media (prefers-color-scheme: dark) {
+  :root:not([still-theme="light"]) #still-agent-view { --still-view-shadow: 0 0 0 transparent; }
 }
 #still-agent-view.visible {
   opacity: 1;
   translate: 0 0;
   scale: 1;
   pointer-events: auto;
-  transition-duration: 200ms, 300ms, 300ms;
+  transition-duration: 200ms, 380ms, 380ms;
+  transition-timing-function: var(--still-ease-out), var(--still-ease), var(--still-ease);
 }
-
-.agent-view-head {
-  display: grid;
-  grid-template-columns: 18px minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 9px;
-  padding: 8px 6px 8px 11px;
-}
-.agent-view-icon { display: grid; place-items: center; }
-#still-layer .agent-view-favicon { width: 16px; height: 16px; border-radius: 4px; font-size: 10px; }
-.agent-view-heading { min-width: 0; display: grid; gap: 1px; }
-.agent-view-title,
-.agent-view-place { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.agent-view-title { font-size: 12.5px; font-weight: 600; }
-.agent-view-place { color: var(--still-muted); font-size: 11px; }
-
-#still-layer .agent-view-show {
-  padding: 5px 11px;
-  font-size: 12px;
-  font-weight: 600;
-  background: color-mix(in srgb, var(--still-text) 9%, transparent);
-  border: 0;
-  border-radius: 9px;
-  cursor: pointer;
-  transition: background-color 130ms var(--still-ease-out), scale 160ms var(--still-ease-out-strong);
-}
-#still-layer .agent-view-show:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--still-text) 16%, transparent); }
-#still-layer .agent-view-show:active { scale: .96; }
-#still-layer .agent-view-close {
-  width: 28px;
-  height: 28px;
-  display: grid;
-  place-items: center;
-  color: var(--still-muted);
-  background: transparent;
-  border: 0;
-  border-radius: 8px;
-  cursor: pointer;
-  transition: background-color 130ms var(--still-ease-out), color 130ms var(--still-ease-out), scale 160ms var(--still-ease-out-strong);
-}
-#still-layer .agent-view-close svg { width: 18px; height: 18px; }
-#still-layer .agent-view-close:is(:hover, :focus-visible) { color: var(--still-text); background: color-mix(in srgb, var(--still-text) 9%, transparent); }
-#still-layer .agent-view-close:active { scale: .92; }
 
 /* The page, at its own proportions. Until the first frame arrives the
    stage keeps that shape with a quiet fill, so the card never jumps. */
-.agent-view-stage {
+#still-layer .agent-view-stage {
   position: relative;
+  display: block;
+  width: 100%;
   aspect-ratio: var(--agent-view-ratio, 16 / 10);
+  margin: 0;
+  padding: 0;
   overflow: hidden;
   background: color-mix(in srgb, var(--still-text) 6%, transparent);
-  border-block: 1px solid var(--still-line);
+  border: 0;
+  border-radius: 12px;
+  cursor: pointer;
+  scale: 1;
+  transition: scale 220ms var(--still-ease-out-strong);
 }
+#still-layer .agent-view-stage:active { scale: .985; transition-duration: 70ms; }
+#still-layer .agent-view-stage:focus-visible { outline: 2px solid color-mix(in srgb, var(--still-accent) 70%, transparent); outline-offset: 2px; }
 .agent-view-canvas {
   position: absolute;
   inset: 0;
@@ -2753,13 +2653,14 @@
    over the last (still-window.js: captureAgentView). */
 .agent-view-canvas.front { z-index: 1; }
 .agent-view-ring, .agent-view-pointer { z-index: 2; }
+/* Where the agent aims: a plain ring in its colour, the same as on the
+   page, no halo. */
 .agent-view-ring {
   position: absolute;
   left: 0;
   top: 0;
-  border: 1.5px solid rgba(var(--still-agent-rgb), .95);
+  border: 1.5px solid rgb(var(--still-agent-rgb));
   border-radius: 4px;
-  box-shadow: 0 0 0 3px rgba(var(--still-agent-rgb), .2);
   opacity: 0;
   transition: opacity 160ms var(--still-ease-out), translate 240ms var(--still-ease-out-strong),
     width 240ms var(--still-ease-out-strong), height 240ms var(--still-ease-out-strong);
@@ -2775,45 +2676,67 @@
 #still-layer .agent-view-arrow { width: 20px; height: 20px; display: block; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .4)); }
 #still-agent-view.aiming :is(.agent-view-ring, .agent-view-pointer) { opacity: 1; }
 
-.agent-view-foot {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-  padding: 8px 12px 9px 10px;
-  font-size: 12px;
-}
-.agent-view-step { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#still-layer .agent-view-star { width: 18px; height: 18px; flex: 0 0 18px; margin: -2px -1px -2px -3px; color: rgb(var(--still-agent-rgb)); }
-#still-layer .agent-view-star .agent-star { fill: currentColor; stroke: none; }
-#still-agent-view.working .agent-view-star { animation: still-agent-spin 1.5s linear infinite; }
-#still-agent-view.thinking .agent-view-star { animation: still-agent-spin 4s linear infinite; }
-
-.agent-view-mark { position: relative; display: grid; flex: 0 0 auto; }
-.agent-view-mark > svg { grid-area: 1 / 1; transition: opacity 180ms var(--still-ease-out), scale 320ms var(--still-ease-overshoot); }
-#still-layer .agent-view-check {
-  width: 15px;
-  height: 15px;
-  margin: 0 1px 0 -1px;
-  place-self: center;
-  fill: none;
-  stroke: rgb(var(--still-agent-rgb));
-  stroke-width: 2.4;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+/* Close: a circle on the picture's corner, on the card's own surface, that
+   shows when the pointer or focus reaches the card. */
+#still-layer .agent-view-close {
+  position: absolute;
+  top: 13px;
+  right: 13px;
+  z-index: 3;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  color: var(--still-text);
+  background: var(--still-pill-strong);
+  border: 1px solid var(--still-slot-active-edge);
+  border-radius: 50%;
+  box-shadow: var(--still-slot-shadow);
+  cursor: pointer;
   opacity: 0;
-  scale: .4;
+  scale: .9;
+  transition: opacity 130ms var(--still-ease-out), scale 220ms var(--still-ease-out-strong), background-color 130ms var(--still-ease-out);
 }
-#still-agent-view.done .agent-view-star { opacity: 0; scale: .4; }
-#still-agent-view.done .agent-view-check { opacity: 1; scale: 1; }
+#still-agent-view:is(:hover, :focus-within) .agent-view-close { opacity: 1; scale: 1; }
+#still-layer .agent-view-close svg { width: 16px; height: 16px; transition: rotate 220ms var(--still-ease-out-strong); }
+#still-layer .agent-view-close:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--still-text) 9%, var(--still-pill-strong)); }
+#still-layer .agent-view-close:hover svg { rotate: 90deg; }
+#still-layer .agent-view-close:active { scale: .93; transition-duration: 70ms; }
+
+/* The caption: icon and title with the time on the first line, the step
+   under the title. */
+.agent-view-caption {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 9px;
+  row-gap: 1px;
+  padding: 9px 8px 5px 6px;
+}
+.agent-view-icon { display: grid; place-items: center; }
+#still-layer .agent-view-favicon { width: 16px; height: 16px; border-radius: 4px; font-size: 10px; }
+.agent-view-title,
+.agent-view-step { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-view-title { font-size: 12.5px; font-weight: 600; }
+.agent-view-step { grid-column: 2 / -1; color: var(--still-muted); font-size: 12px; }
+.agent-view-clock {
+  padding-inline-start: 8px;
+  color: var(--still-muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+#still-agent-view.done .agent-view-step { color: var(--still-text); }
 
 /* Sweep just the action text. Keep names and idle connection status steady. */
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   @supports (background-clip: text) {
     #still-chrome .slot:not(.empty) .slot-part.loading .slot-title,
     #still-chrome .slot.loading:not(.empty) > .slot-title,
+    #still-chrome .slot-part.agent-busy .slot-title,
+    #still-chrome .slot.agent-busy:not(.empty) > .slot-title,
     #still-agent-narration.visible .agent-narration-text,
-    #still-agent-view.thinking .agent-view-step {
+    #still-agent-view:is(.working, .thinking) .agent-view-step {
       color: transparent;
       background: linear-gradient(90deg, var(--still-muted) 36%, var(--still-text) 49% 51%, var(--still-muted) 64%) 0 0 / 240% 100%;
       background-clip: text;
@@ -2854,9 +2777,9 @@
 
 @media (prefers-reduced-motion: reduce) {
   #still-agent-view { translate: none !important; scale: 1 !important; transition: opacity 150ms var(--still-ease-out) !important; }
-  #still-agent-view:is(.working, .thinking) .agent-view-star { animation: none; }
-  #still-agent-view.thinking .agent-view-step { animation: none; color: var(--still-muted); background: none; }
-  .agent-view-ring, .agent-view-pointer, .agent-switch-knob { transition: opacity 150ms var(--still-ease-out); }
+  .agent-view-ring, .agent-view-pointer, .agent-view-close, .agent-switch-knob { transition: opacity 150ms var(--still-ease-out); }
+  #still-layer .agent-view-close { scale: 1; }
+  #still-layer .agent-view-close:hover svg { rotate: none; }
 }
 
 /* ---------------------------------------------------------- agent gallery

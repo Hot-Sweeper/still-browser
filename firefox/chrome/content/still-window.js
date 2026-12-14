@@ -688,23 +688,6 @@
   const groupPills = new WeakMap();   // split -> its double pill
   const emptyPills = [];
 
-  // The light that runs around a slot (or the agent dock) while an agent
-  // works there: a faint wash, a soft tail and a bright head travelling the
-  // rounded edge at an even speed. Dashes on a path normalised to 100, so
-  // the head goes round once per loop and the loop has no seam.
-  function agentLight() {
-    const svg = document.createElementNS(SVG, "svg");
-    svg.setAttribute("class", "agent-light");
-    svg.setAttribute("aria-hidden", "true");
-    for (const part of ["wash", "tail", "head"]) {
-      const rect = document.createElementNS(SVG, "rect");
-      rect.setAttribute("class", `agent-light-${part}`);
-      rect.setAttribute("pathLength", "100");
-      svg.append(rect);
-    }
-    return svg;
-  }
-
   function faviconFor(tab, className = "slot-favicon") {
     const url = tabUrl(tab);
     if (isHomeUrl(url)) return h("img", { class: `${className} brand-favicon`, src: ICON, alt: "" });
@@ -734,7 +717,7 @@
     // leans the light goes with it: one slot, never a second outline beside
     // it. The icon and title sit on top.
     pill.stillSurface = h("span", { class: "slot-surface", "aria-hidden": "true" },
-      h("span", { class: "slot-light", "aria-hidden": "true" }), agentLight());
+      h("span", { class: "slot-light", "aria-hidden": "true" }));
     pill.append(pill.stillSurface, icon, title, close, h("span", { class: "slot-drop-hint", "aria-hidden": "true" }));
     pill.addEventListener("click", (event) => {
       if (event.target.closest("button, input, form")) return;
@@ -841,7 +824,7 @@
     pill.stillSplit = splitview;
     pill.stillParts = new Map();
     pill.stillSurface = h("span", { class: "slot-surface", "aria-hidden": "true" },
-      h("span", { class: "slot-light", "aria-hidden": "true" }), agentLight());
+      h("span", { class: "slot-light", "aria-hidden": "true" }));
     pill.stillPartsHost = h("span", { class: "slot-parts" });
     pill.append(pill.stillSurface, pill.stillPartsHost, h("span", { class: "slot-drop-hint", "aria-hidden": "true" }));
     pill.addEventListener("dblclick", (event) => {
@@ -4320,7 +4303,7 @@
   state.agentOpening = 0;
   const agentState = { clients: [], engine: false, activity: null, idleTimer: 0, log: [], nextStep: 1, pointerTimer: 0, narrateTimer: 0, connectionTimer: 0, clockTimer: 0, busyTab: null, busyTimer: 0 };
   // A tab stays marked as the agent's workplace this long after its last
-  // step, so the light keeps running while the agent thinks between steps.
+  // step, so its title keeps shimmering while the agent thinks between steps.
   const AGENT_BUSY_LINGER_MS = 8000;
   const agentPanel = h("section", { id: "still-agent-gallery", hidden: true, role: "dialog", "aria-label": "Agent tabs", tabindex: "-1" });
   const agentLive = h("span", { class: "visually-hidden", role: "status", "aria-live": "polite" });
@@ -4367,15 +4350,13 @@
   chrome.before(agentPanel);
   layer.append(agentFocus, agentPointer, agentNarration, agentEdge, agentLive);
 
-  // The agent's own tabs (hidden, outside the slots) in the bar: its star
-  // and the sites it works in. The light runs around it while the agent
-  // works in one of them; a click opens the agent gallery.
+  // The agent's own tabs (hidden, outside the slots) in the bar: a round
+  // control like the others, holding the icon of the site it works in (or
+  // used last). While it works there a soft sheen passes over the circle,
+  // the loading shimmer's language; a click opens the agent gallery.
   const agentDockSites = h("span", { class: "agent-dock-sites" });
-  const agentDockCount = h("span", { class: "agent-dock-count" });
   const agentDock = h("button", { class: "top-control agent-dock", type: "button", hidden: true, "aria-haspopup": "dialog" },
-    agentLight(),
-    icon([["path", { class: "agent-star", d: starPath }]], "agent-dock-star"),
-    agentDockSites, agentDockCount);
+    agentDockSites);
   topControls.insertBefore(agentDock, utilityButton);
   agentDock.addEventListener("click", () => {
     if (agentPanel.hidden) showAgentPanel();
@@ -4391,7 +4372,7 @@
       return;
     }
     const busy = agentState.busyTab && tabs.includes(agentState.busyTab) ? agentState.busyTab : null;
-    const recent = [...tabs].sort((a, b) => (b === busy) - (a === busy) || (b.stillAgentUsed || 0) - (a.stillAgentUsed || 0)).slice(0, 3);
+    const recent = [...tabs].sort((a, b) => (b === busy) - (a === busy) || (b.stillAgentUsed || 0) - (a.stillAgentUsed || 0)).slice(0, 1);
     const key = recent.map((tab) => `${tab.linkedBrowser.browserId}:${tab.getAttribute("image") || ""}:${tab === busy}`).join("|") + `#${tabs.length}`;
     const appearing = agentDock.hidden;
     agentDock.hidden = false;
@@ -4399,8 +4380,7 @@
     if (key !== agentDockKey) {
       agentDockKey = key;
       agentDockSites.replaceChildren(...recent.map((tab) =>
-        h("span", { class: `agent-dock-site${tab === busy ? " busy" : ""}` }, faviconFor(tab, "agent-dock-favicon"))));
-      agentDockCount.textContent = tabs.length > 3 ? `+${tabs.length - 3}` : "";
+        h("span", { class: "agent-dock-site" }, faviconFor(tab, "agent-dock-favicon"))));
       const names = tabs.map((tab) => slotTitle(tab)).filter(Boolean);
       const label = `${agentNames()}: ${tabs.length === 1 ? "1 agent tab" : `${tabs.length} agent tabs`}${busy ? `, working in ${slotTitle(busy)}` : ""}`;
       agentDock.title = names.length ? `${label}\n${names.slice(0, 6).join("\n")}` : label;
@@ -4411,8 +4391,8 @@
     }
   }
 
-  // Mark where the agent works: its slot's light, or the dock for its own
-  // tabs. Lingers a little after the last step.
+  // Mark where the agent works: its slot's title shimmers, or the dock's
+  // sheen for its own tabs. Lingers a little after the last step.
   function markAgentBusy(tab) {
     clearTimeout(agentState.busyTimer);
     agentState.busyTab = tab || null;
@@ -6413,21 +6393,17 @@
     icon([["path", { class: "agent-pointer-arrow", d: "M4.6 3.4 19.2 11l-6.5 1.7-3.1 6.2Z" }]], "agent-view-arrow"));
   const agentViewIcon = h("span", { class: "agent-view-icon" });
   const agentViewTitle = h("span", { class: "agent-view-title" });
-  const agentViewPlace = h("small", { class: "agent-view-place" });
+  const agentViewPlace = h("span", { class: "agent-view-place visually-hidden" });
   const agentViewStep = h("span", { class: "agent-view-step" });
   const agentViewClock = h("span", { class: "agent-view-clock", "aria-hidden": "true" });
-  const agentViewShow = h("button", { type: "button", class: "agent-view-show", text: "Show" });
+  // The picture is the way in: a click brings the tab into a slot. The only
+  // other control is a round close that appears when you reach for the card.
+  const agentViewStage = h("button", { type: "button", class: "agent-view-stage", title: "Show this tab" },
+    ...agentViewCanvases, agentViewRing, agentViewPointer);
   const agentViewClose = h("button", { type: "button", class: "agent-view-close", title: "Hide until the agent's next task", "aria-label": "Hide the live view" }, closeGlyph());
-  const agentViewStage = h("div", { class: "agent-view-stage" }, ...agentViewCanvases, agentViewRing, agentViewPointer);
   const agentView = h("section", { id: "still-agent-view", "aria-label": "What the agent is doing" },
-    h("header", { class: "agent-view-head" }, agentViewIcon,
-      h("span", { class: "agent-view-heading" }, agentViewTitle, agentViewPlace), agentViewShow, agentViewClose),
-    agentViewStage,
-    h("footer", { class: "agent-view-foot" },
-      h("span", { class: "agent-view-mark" },
-        icon([["path", { class: "agent-star", d: starPath }]], "agent-view-star"),
-        icon([["path", { d: "M5 12.5 10 17l9-10" }]], "agent-view-check")),
-      agentViewStep, agentViewClock));
+    agentViewStage, agentViewClose,
+    h("div", { class: "agent-view-caption" }, agentViewIcon, agentViewTitle, agentViewClock, agentViewStep, agentViewPlace));
   agentView.inert = true;
   layer.append(agentView);
 
@@ -6465,10 +6441,10 @@
     }
     agentViewTitle.textContent = slotTitle(tab);
     agentViewPlace.textContent = tab.hidden ? "Agent tab" : `Slot ${slotIndex(tab) + 1}`;
-    showAgentMark(agentView.querySelector(".agent-view-mark"), activity.client);
+    agentViewStage.setAttribute("aria-label", `Show ${slotTitle(tab) || "this tab"} (${agentViewPlace.textContent})`);
     agentViewStep.textContent = stepText(activity);
     if (changed && agentView.classList.contains("visible") && animationsAllowed()) {
-      agentView.querySelector(".agent-view-heading").animate([{ opacity: 0, translate: "0 3px" }, { opacity: 1, translate: "0 0" }],
+      agentView.querySelector(".agent-view-caption").animate([{ opacity: 0, translate: "0 3px" }, { opacity: 1, translate: "0 0" }],
         { duration: 220, easing: "cubic-bezier(.16, 1, .3, 1)" });
     }
     agentView.inert = false;
@@ -6591,7 +6567,7 @@
     agentViewPointer.style.translate = `${((box.x + Math.min(box.width / 2, 28)) * k).toFixed(1)}px ${((box.y + box.height / 2) * k).toFixed(1)}px`;
   }
 
-  agentViewShow.addEventListener("click", () => {
+  agentViewStage.addEventListener("click", () => {
     const tab = view.tab;
     hideAgentView({ keepRun: true });
     if (tab?.hidden) showAgentTab(tab);

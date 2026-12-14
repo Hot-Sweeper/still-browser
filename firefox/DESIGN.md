@@ -3,6 +3,10 @@
 Still is a calm browser: the page fills the window, and five glass slots plus
 the window controls slide in from the top edge when the pointer reaches it.
 
+The visual language behind these notes, written for every Still family
+project, is `design/VISUAL-LANGUAGE.md`. This file is how desktop Still
+applies it, detail by detail.
+
 ## Surfaces and colour
 - Slots and controls are solid tints (`--still-pill`, `--still-pill-hover`,
   `--still-pill-strong`). There are no blurs, because Firefox cannot blur
@@ -61,8 +65,8 @@ the window controls slide in from the top edge when the pointer reaches it.
   Bar entrance: 430 ms, staggered.
 
 ## Window controls
-- Round: the tool button, minimize, maximize and close are circles, the
-  agent dock a pill (radius half the bar height).
+- Round: the tool button, the agent dock, minimize, maximize and close are
+  all circles of the bar's height.
 - The top band and the open bar's empty space are a title bar: drag moves the
   window, and double-click follows the system setting.
 - The square button maximizes and restores, and morphs into two squares when
@@ -120,16 +124,18 @@ the window controls slide in from the top edge when the pointer reaches it.
   bookmarks come over for real, read from a copy.
 
 ## The agent, visible
-- Its colour is `--still-agent-rgb` (deep green light, mint dark and OLED);
-  its mark is the four-point star.
-- Where it works, in the bar: the slot gets a running light (SVG dashes on a
-  path normalised to 100: a 10% wash, a 28-unit tail at 65%, a 7-unit head
-  with a glow, one lap per 2.6 s, linear, no seam) and a 40% green edge.
-  The icon stays the site's own; no star on it. Its own hidden tabs show in the agent
-  dock beside the controls (star plus up to three icons, "+N") with the same
-  light. Everything lingers 8 s after the last step and fades over 600 ms;
-  animations pause rather than reset, so nothing jumps. Reduced motion: a
-  steady ring, no turning.
+- Its colour is `--still-agent-rgb` (deep green light, mint dark and OLED).
+  It marks only what the agent touches on a page (its pointer, the ring
+  round its aim, permission cards), never the chrome around its work.
+- Where it works, in the bar: the slot keeps its own look and its title
+  shimmers, the same sweep as a loading title. No ring, light, glow or
+  coloured edge. Its own hidden tabs show in the agent dock beside the
+  controls: a circle like them holding the icon of the site the agent
+  works in (or used last); the count and names are in its tooltip and the
+  gallery. While it works there, a soft band of the text colour (13%)
+  passes over the circle at the shimmer's pace (1.6 s, linear). Both
+  linger 8 s after the last step and fade over 600 ms. Reduced motion and
+  forced colours: steady, no sweep.
 - On the page: pointer and ring on one spring that arrives in the agent's
   aim time (90 to 220 ms), the ring gives 4% on a click, a comet runs around
   a field being typed in, changes glow once (1.1 s), reading passes one band
@@ -141,18 +147,33 @@ the window controls slide in from the top edge when the pointer reaches it.
 Live view is off by default. When enabled in the agent gallery, the card at
 the bottom right streams a background tab for the duration of a run.
 Opening YouTube or switching to a YouTube tab stops the stream and clears
-the card so the player remains fully clickable. The gallery and slot lights
-still show agent activity.
+the card so the player remains fully clickable. The gallery and slot
+shimmer still show agent activity.
 
+- The card is the page first: a 336 px `--still-pill-strong` surface with
+  an 18 px corner and a 6 px inset, the picture inside at 12 px
+  (concentric), then one caption: the site's icon and title, the run's
+  time on the right in tabular figures, and the step under the title.
+  One edge per theme: light floats on a soft shadow, dark and OLED get
+  one hairline (`--still-slot-active-edge`). No agent mark, harness logo,
+  spinner or hue on the card.
+- The picture is the button: a click shows the tab (in its slot, or the
+  agent tab in front); it presses to 98.5%. The only other control is a
+  28 px round close on the picture's corner, on the card's own surface,
+  that fades in when the pointer or focus reaches the card (130 ms) and
+  turns its cross 90 degrees on hover.
 - About 5 frames a second while the agent acts, 1 a second while it thinks;
   each frame fades in over the last (two canvases), so pages move like video.
-- Thinking (no step for 2.4 s): the star turns slowly and the last step
-  shimmers. The run's time counts on the right.
+  The aim is a plain 1.5 px ring in the agent colour with its pointer, no
+  halo.
+- While the run goes on, the step shimmers like a loading title.
 - Done (the side chat's reply finished, the agent left, or it closed its
-  tab): a check, "Done · N steps", the time in the agent colour, then the card
-  goes after 2.6 s (or when you stop pointing at it). A minute without any
-  step ends the run quietly.
-- Moving to another tab swaps the title and frames inside the same card.
+  tab): the step stops and reads "Done · N steps" in the text colour, the
+  time stops, then the card goes after 2.6 s (or when you stop pointing at
+  it). A minute without any step ends the run quietly.
+- Entrance: up 12 px from 97% on `--still-ease` (380 ms) with a 200 ms
+  fade; exit 160 to 210 ms. Moving to another tab swaps the caption and
+  frames inside the same card. Reduced motion keeps only the fades.
 - The close button hides it until the next run; the gallery switch turns it off.
 
 ## Rearranging slots

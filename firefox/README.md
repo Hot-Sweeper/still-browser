@@ -279,10 +279,10 @@ tabs, cookies and saved sign-ins.
   (quick hops between nearby fields, a longer glide across the page), the
   ring gives as a click lands, a light runs around a field while it types,
   and what changed afterwards (a dialog, a loaded list) glows for a moment.
-  Reading the page passes a soft band down it. In the bar, the slot the
-  agent works in gets a light running round its edge and the agent's star on
-  its icon; work in its hidden tabs lights the agent dock beside the window
-  controls (its star and those tabs' icons; click it for the gallery).
+  Reading the page passes a soft band down it. In the bar, the title of the
+  slot the agent works in shimmers like a loading title; work in its hidden
+  tabs shows in the agent dock beside the window controls, a circle with
+  that site's icon that a soft sheen passes over (click it for the gallery).
   Other steps appear in a pill centered along the bottom edge. Hover over
   it or focus Stop to reveal the button. A thin light runs along the top edge.
 - The agent panel's Live view switch (pref `still.agent.liveView`, off by
