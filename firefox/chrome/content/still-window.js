@@ -26,7 +26,9 @@
     Downloads: "resource://gre/modules/Downloads.sys.mjs",
     DownloadUtils: "resource://gre/modules/DownloadUtils.sys.mjs",
     StillShared: "resource://still/StillShared.sys.mjs",
-    StillImport: "resource://still/StillImport.sys.mjs"
+    StillImport: "resource://still/StillImport.sys.mjs",
+    StillSync: "resource://still/StillSync.sys.mjs",
+    StillQR: "resource://still/StillQR.sys.mjs"
   });
 
   // Ctrl+wheel switches slots, so the zoom keys are the only way to zoom.
@@ -3982,13 +3984,27 @@
     openPanel("history");
     const db = await PlacesUtils.promiseDBConnection();
     const rows = await db.executeCached(
-      `SELECT url, title FROM moz_places WHERE hidden = 0 AND last_visit_date NOT NULL
+      `SELECT url, title, last_visit_date FROM moz_places WHERE hidden = 0 AND last_visit_date NOT NULL
          AND substr(url, 1, 4) = 'http'
        ORDER BY last_visit_date DESC LIMIT 14`);
+    // Pages last opened on a paired phone carry a small phone.
+    let devices = new Map();
+    try {
+      devices = await lazy.StillSync.visitDevices(rows.map((row) => ({ url: row.getResultByName("url"), date: row.getResultByName("last_visit_date") })));
+    } catch (error) { console.error(error); }
     if (utilityPanel.dataset.mode !== "history" || utilityPanel.hidden) return;
     const items = rows.map((row) => {
       const url = row.getResultByName("url");
-      return listItem(row.getResultByName("title") || displayUrl(url), url, { onClick: () => openUrlFromPanel(url) });
+      const title = row.getResultByName("title") || displayUrl(url);
+      const item = listItem(title, url, { onClick: () => openUrlFromPanel(url) });
+      const device = devices.get(url);
+      if (device) {
+        item.classList.add("from-device");
+        item.append(h("span", { class: "history-device", title: `Opened on ${device.name}` },
+          icon([["rect", { x: 7, y: 2.75, width: 10, height: 18.5, rx: 2.75 }], ["path", { d: "M10.75 18h2.5" }]])));
+        item.setAttribute("aria-label", `${title}, opened on ${device.name}`);
+      }
+      return item;
     });
     utilityPanel.append(...(items.length ? items : [emptyNote("No history yet.")]));
   }
@@ -5587,6 +5603,169 @@
     return [toggle, panel];
   }
 
+  // ---- phone: Still for Android pairs by scanning a code here, then
+  // syncs over the tailnet (StillSync.sys.mjs). Paired phones say when they
+  // last synced and can be removed.
+  const phoneState = { code: null, expires: 0, timer: null, refresh: null, closeTimer: null };
+
+  function syncedText(device) {
+    if (!device.lastSeen || device.lastSeen <= device.created) return "Paired, not synced yet";
+    const seconds = Math.round((Date.now() - device.lastSeen) / 1000);
+    if (seconds < 45) return "Synced just now";
+    const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+    if (seconds < 3600) return `Synced ${rtf.format(-Math.round(seconds / 60), "minute")}`;
+    if (seconds < 86400) return `Synced ${rtf.format(-Math.round(seconds / 3600), "hour")}`;
+    return `Synced ${rtf.format(-Math.round(seconds / 86400), "day")}`;
+  }
+
+  // The pairing code as round dots, with the three corner marks as rounded
+  // rings around rounded squares (radii concentric), dark on white so every
+  // camera reads it in every theme.
+  function qrGraphic(text) {
+    const { size, modules } = lazy.StillQR.encodeQR(text);
+    const svg = document.createElementNS(SVG, "svg");
+    svg.setAttribute("viewBox", `0 0 ${size} ${size}`);
+    svg.setAttribute("class", "pair-qr-code");
+    svg.setAttribute("aria-hidden", "true");
+    const corner = (x, y) => (x < 7 && y < 7) || (x >= size - 7 && y < 7) || (x < 7 && y >= size - 7);
+    let d = "";
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        if (modules[y][x] && !corner(x, y)) d += `M${x + 0.5} ${y + 0.07}a.43.43 0 1 0 0 .86a.43.43 0 1 0 0-.86`;
+      }
+    }
+    const dots = document.createElementNS(SVG, "path");
+    dots.setAttribute("d", d);
+    svg.append(dots);
+    for (const [x, y] of [[0, 0], [size - 7, 0], [0, size - 7]]) {
+      const ring = document.createElementNS(SVG, "rect");
+      for (const [k, v] of Object.entries({ x: x + 0.5, y: y + 0.5, width: 6, height: 6, rx: 2.5, class: "ring" })) ring.setAttribute(k, v);
+      const core = document.createElementNS(SVG, "rect");
+      for (const [k, v] of Object.entries({ x: x + 2, y: y + 2, width: 3, height: 3, rx: 1 })) core.setAttribute(k, v);
+      svg.append(ring, core);
+    }
+    return svg;
+  }
+
+  function phoneSection() {
+    const rows = h("div", { class: "settings-rows phone-rows" });
+    const pairRow = settingAction("Pair a phone",
+      "Still for Android scans a code here, then keeps bookmarks, passwords, sign-ins and history in step over your tailnet. Tabs stay on each device.",
+      () => (phoneState.code || !card.hidden ? closePairing() : openPairing()));
+    pairRow.classList.add("pair-toggle", "mode");
+    pairRow.prepend(h("span", { class: "settings-mode-icon" }, icon([["path", { d: "M12 5.5v13M5.5 12h13" }]])));
+    pairRow.setAttribute("aria-expanded", "false");
+    pairRow.setAttribute("aria-controls", "still-pair-card");
+    const card = h("div", { id: "still-pair-card", class: "pair-card", hidden: true });
+
+    async function render() {
+      if (!rows.isConnected && rows.childElementCount) return;
+      let status = { devices: [] };
+      try { status = await lazy.StillSync.status(); } catch (error) { console.error(error); }
+      const deviceRows = status.devices.map((device) => {
+        const remove = h("button", { type: "button", class: "settings-mini", text: "Remove", "aria-label": `Remove ${device.name}` });
+        remove.addEventListener("click", () => {
+          remove.disabled = true;
+          lazy.StillSync.revoke(device.id).then(() => showToast(`${device.name} no longer syncs with Still here.`),
+            () => { remove.disabled = false; showToast("Could not remove the phone."); });
+        });
+        return h("div", { class: "settings-row info device-row" },
+          icon([["rect", { x: 7, y: 2.75, width: 10, height: 18.5, rx: 2.75 }], ["path", { d: "M10.75 18h2.5" }]], "settings-device-icon"),
+          h("span", { class: "settings-copy" }, h("strong", { text: device.name }), h("small", { text: [device.model !== device.name ? device.model : "", syncedText(device)].filter(Boolean).join(" · ") })),
+          h("span", { class: "settings-value-wrap" }, remove));
+      });
+      pairRow.querySelector("strong").textContent = status.devices.length ? "Pair another phone" : "Pair a phone";
+      rows.replaceChildren(...deviceRows, pairRow, card);
+    }
+
+    function countdown(left) {
+      const seconds = Math.max(0, Math.ceil(left / 1000));
+      return `Runs out in ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+    }
+
+    async function openPairing() {
+      clearTimeout(phoneState.closeTimer);
+      pairRow.setAttribute("aria-expanded", "true");
+      card.hidden = false;
+      card.classList.remove("paired", "expired");
+      card.replaceChildren(h("div", { class: "pair-qr pending" }), h("div", { class: "pair-copy" }, h("strong", { text: "Getting a code ready" })));
+      if (animationsAllowed()) card.animate([{ opacity: 0, translate: "0 -6px" }, { opacity: 1, translate: "0 0" }], { duration: 240, easing: "cubic-bezier(.16, 1, .3, 1)" });
+      let pairing;
+      try {
+        pairing = await lazy.StillSync.beginPairing();
+      } catch (error) {
+        card.replaceChildren(h("div", { class: "pair-copy" }, h("strong", { text: "Pairing needs Tailscale" }),
+          h("small", { text: error?.message?.includes("Tailscale") ? error.message : "Still could not reach the phone side of things. Make sure Tailscale is running on this computer, then try again." })));
+        return;
+      }
+      if (card.hidden) { lazy.StillSync.endPairing(pairing.code).catch(() => {}); return; }
+      phoneState.code = pairing.code;
+      phoneState.expires = pairing.expires;
+      let graphic;
+      try { graphic = qrGraphic(pairing.uri); } catch (error) {
+        console.error(error);
+        card.replaceChildren(h("div", { class: "pair-copy" }, h("strong", { text: "Could not draw the code" }), h("small", { text: "Close this and try again." })));
+        return;
+      }
+      const qr = h("div", { class: "pair-qr", role: "img", "aria-label": "Pairing code for Still on your phone" }, graphic);
+      const time = h("small", { class: "pair-time", text: countdown(pairing.expires - Date.now()) });
+      const again = h("button", { type: "button", class: "settings-mini", text: "New code", hidden: true });
+      again.addEventListener("click", () => { lazy.StillSync.endPairing(phoneState.code).catch(() => {}); openPairing(); });
+      card.replaceChildren(qr, h("div", { class: "pair-copy" },
+        h("strong", { text: "Scan with Still on your phone" }),
+        h("small", { text: `Open Still on the phone and choose Pair with computer. Both need Tailscale; ${pairing.host} is reachable only on your tailnet.` }),
+        h("span", { class: "pair-foot" }, time, again)));
+      if (animationsAllowed()) qr.animate([{ opacity: 0, scale: 0.96 }, { opacity: 1, scale: 1 }], { duration: 320, easing: "cubic-bezier(.23, 1, .32, 1)" });
+      clearInterval(phoneState.timer);
+      phoneState.timer = setInterval(() => {
+        const left = phoneState.expires - Date.now();
+        time.textContent = left > 0 ? countdown(left) : "This code ran out";
+        if (left <= 0) {
+          clearInterval(phoneState.timer);
+          card.classList.add("expired");
+          again.hidden = false;
+          lazy.StillSync.endPairing(phoneState.code).catch(() => {});
+          phoneState.code = null;
+        }
+      }, 1000);
+    }
+
+    function closePairing() {
+      clearInterval(phoneState.timer);
+      clearTimeout(phoneState.closeTimer);
+      if (phoneState.code) lazy.StillSync.endPairing(phoneState.code).catch(() => {});
+      phoneState.code = null;
+      pairRow.setAttribute("aria-expanded", "false");
+      card.hidden = true;
+      card.replaceChildren();
+    }
+
+    function paired(device) {
+      if (card.hidden) return render();
+      clearInterval(phoneState.timer);
+      phoneState.code = null;
+      card.classList.add("paired");
+      const check = icon([["path", { d: "m6.5 12.5 3.5 3.5 7.5-8", pathLength: 1 }]], "pair-check");
+      card.replaceChildren(h("div", { class: "pair-done" }, check),
+        h("div", { class: "pair-copy" }, h("strong", { text: `Paired with ${device.name}` }), h("small", { text: "It syncs whenever both are on your tailnet." })));
+      phoneState.closeTimer = setTimeout(() => { closePairing(); render(); }, 2600);
+    }
+
+    phoneState.refresh = (event) => {
+      if (!rows.isConnected) return;
+      if (event?.type === "paired") paired(event.device);
+      else render();
+    };
+    phoneState.close = closePairing;
+    render();
+    return rows;
+  }
+
+  try {
+    const stopListening = lazy.StillSync.addListener((event) => phoneState.refresh?.(event));
+    window.addEventListener("unload", () => { stopListening(); phoneState.close?.(); }, { once: true });
+  } catch (error) { console.error(error); }
+
   async function renderSettings() {
     let detected = "";
     try { detected = await lazy.StillShared.gridApiServer(); } catch {}
@@ -5821,6 +6000,7 @@
       settingsGroup("Side chat", chatBox),
       settingsGroup("Theme", themePicker),
       settingsGroup("Browsing", browsing),
+      settingsGroup("Phone", phoneSection()),
       settingsGroup("Button", h("div", { class: "settings-rows" }, ...utilityModes.map(buttonModeRow))),
       settingsGroup("Agents", h("div", { class: "settings-rows" },
         settingSwitch("Let agents use Still", "", agentsOn, (on) => {
@@ -5859,6 +6039,7 @@
 
   function hideSettings() {
     if (settingsPage.hidden) return;
+    phoneState.close?.();
     utilityButton.classList.remove("panel-open");
     const done = () => { settingsPage.hidden = true; };
     if (animationsAllowed()) {
@@ -7554,6 +7735,9 @@
     queueRender();
     watchDownloads().catch(console.error);
     lazy.StillAgent.start().then(() => updateAgent(lazy.StillAgent.status())).catch(console.error);
+    // Paired phones reach the sync hub only while it listens; it starts
+    // listening by itself when a phone is paired.
+    setTimeout(() => lazy.StillSync.start().catch(console.error), 3000);
     // Once, when Still has settled and you are not busy with it.
     setTimeout(() => window.requestIdleCallback(() => firstRunImport().catch(console.error), { timeout: 10000 }), 6000);
   });

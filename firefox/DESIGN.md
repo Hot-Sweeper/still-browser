@@ -458,3 +458,28 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   the user explicitly navigates the suggestions.
 - The popup's shadow must fit inside `--panel-box-shadow-margin`, or the
   window cuts it off into a grey box.
+
+## Phone (Still for Android)
+- Shared tokens: `design/tokens.json` holds the colours per theme, easing
+  curves, springs and timings. `npm run tokens` writes the Android tokens
+  (`android/.../ui/StillTokens.kt`) and checks that `still-window.css` and
+  `still-window.js` still use the same values; `npm run tokens:check` fails
+  on any drift. Change a token there and on desktop together.
+- Settings > Phone lists paired phones (phone glyph, name, model, "Synced 3
+  minutes ago" in words, Remove) and "Pair a phone" with a plus in the icon
+  column, so every row shares one column. Its chevron turns a quarter when
+  open.
+- The pairing card opens inside the group (240 ms, `--still-ease`): a 20 px
+  card, the code on a white 12 px tile 8 px in (concentric), dark round dots
+  with rounded-ring corner marks, readable in every theme. The code fades
+  up from 96% (320 ms, `--still-ease-out-strong`). "Runs out in 1:42"
+  counts down in tabular figures; a code that ran out dims to 18% and offers
+  "New code". Pairing turns the card into a round agent-green check that
+  draws itself (420 ms) and "Paired with Pixel 10 Pro XL", then it closes
+  after 2.6 s. Reduced motion: no movement.
+- History: a page last opened on a phone ends its row with a small phone
+  glyph (muted, 15 px) and says so to screen readers. Pages from this
+  computer carry nothing.
+- Sync itself (`StillSync.sys.mjs`): reachable only through `tailscale
+  serve` from the owner's tailnet login, a secret per device, logins and
+  cookies sealed end to end, tabs never. Checked by `tools/check-sync.js`.
