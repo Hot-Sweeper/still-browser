@@ -126,13 +126,19 @@ async function main() {
       const bar = line.getBoundingClientRect();
       const button = stop.getBoundingClientRect();
       const mark = line.querySelector(".agent-narration-mark").getBoundingClientRect();
-      return { stop: !stop.hidden, left: button.left,
+      const style = getComputedStyle(stop);
+      return { stop: style.opacity === "1" && style.pointerEvents === "auto",
+        collapsed: style.opacity === "0" && style.pointerEvents === "none",
+        hover: matchMedia("(hover: hover)").matches,
+        motion: matchMedia("(prefers-reduced-motion: no-preference) and (forced-colors: none)").matches,
+        shimmer: getComputedStyle(step).animationName === "still-agent-shimmer",
+        left: button.left, width: bar.width, x: mark.x + mark.width / 2, y: mark.y + mark.height / 2,
         insets: [mark.left - bar.left, button.top - bar.top, bar.right - button.right, bar.bottom - button.bottom],
         logo: line.querySelector(".agent-client-logo")?.getAttribute("src") || "",
         fits: step.scrollWidth <= step.clientWidth + 1, passive: getComputedStyle(line).pointerEvents === "none" };`);
     const connected = await notice();
-    assert.ok(connected.stop && connected.passive, 'Stop is available while the notice lets page clicks through');
-    assert.ok(Math.max(...connected.insets) - Math.min(...connected.insets) < 0.1, 'the mark and Stop share the curve of the bar');
+    assert.ok(connected.passive && !connected.shimmer, 'connection status stays still and lets clicks through');
+    assert.ok(connected.hover ? connected.collapsed : connected.stop, 'Stop waits for hover except on touch screens');
     assert.equal(connected.logo, '', 'an unknown client keeps the Still mark');
     assert.equal(await m.run('return document.querySelectorAll(".agent-dock:not([hidden]) .agent-dock-site").length;'), 1, 'the agent tab shows beside the mark');
     const front = await m.run('return gBrowser.selectedBrowser.browserId;');
@@ -142,9 +148,23 @@ async function main() {
     await wait(250);
     assert.ok(await m.run('return document.querySelector("#still-agent-narration").classList.contains("visible");'), 'steps without an element are narrated');
     const reading = await notice();
-    assert.ok(reading.fits && reading.left === connected.left, 'the step fits and Stop stays in place');
+    assert.ok(reading.fits && reading.shimmer === reading.motion, 'the step fits and respects motion preferences');
     assert.equal(reading.logo, 'resource://still/logos/openai.svg', 'the active harness supplies the mark');
     await capture('agent-narrate');
+    await mouse('mousemove', reading.x, reading.y);
+    await wait(320);
+    const expanded = await notice();
+    assert.ok(expanded.stop && (!reading.hover || expanded.width > reading.width), 'hover reveals Stop');
+    assert.ok(Math.max(...expanded.insets) - Math.min(...expanded.insets) < 0.1, 'the mark and Stop share the curve of the bar');
+    await send({ tab: front, client: "Codex", label: "Scrolling" });
+    assert.equal((await notice()).left, expanded.left, 'a new step cannot move Stop under the pointer');
+    await mouse('mousemove', 500, 300);
+    await wait(320);
+    if (reading.hover) assert.ok((await notice()).collapsed, 'leaving the notice hides Stop');
+    await m.run('document.querySelector("#still-agent-narration button").focus();');
+    await wait(320);
+    assert.ok((await notice()).stop, 'keyboard focus also reveals Stop');
+    await m.run('document.querySelector("#still-agent-narration button").blur();');
     const box = await m.run(`const area = gBrowser.selectedBrowser.getBoundingClientRect(); return { x: area.width / 2 - 90, y: area.height / 2 + 30, width: 180, height: 56 };`);
     await send({ tab: front, label: "Clicking", target: "Sign in", box });
     await wait(130);

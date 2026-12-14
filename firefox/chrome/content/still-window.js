@@ -4262,11 +4262,30 @@
   const agentStop = h("button", { type: "button", text: "Stop", hidden: true, "aria-label": "Stop agent access" });
   const agentNarrationMark = h("span", { class: "agent-narration-mark", "aria-hidden": "true" },
     icon([["path", { class: "agent-star", d: starPath }]], "agent-narration-star"));
-  const agentNarration = h("div", { id: "still-agent-narration" },
-    agentNarrationMark, agentNarrationName, agentNarrationText, agentStop);
+  const agentSummary = h("div", { class: "agent-narration-summary" },
+    agentNarrationMark, agentNarrationName, agentNarrationText);
+  const agentNarration = h("div", { id: "still-agent-narration" }, agentSummary, agentStop);
   agentStop.addEventListener("click", () => lazy.StillAgent.disconnectAll().catch(console.error));
-  agentStop.addEventListener("blur", finishConnectionNotice);
-  agentStop.addEventListener("pointerleave", finishConnectionNotice);
+  agentStop.addEventListener("focus", syncAgentStop);
+  agentStop.addEventListener("blur", syncAgentStop);
+  // The notice lets clicks through to the site, so it cannot use :hover.
+  let overAgentNotice = false;
+  window.addEventListener("mousemove", (event) => {
+    if (agentStop.hidden || agentNarration.inert) return;
+    const rect = agentNarration.getBoundingClientRect();
+    const inside = event.clientX >= rect.left && event.clientX <= rect.right &&
+      event.clientY >= rect.top && event.clientY <= rect.bottom;
+    if (inside === overAgentNotice) return;
+    overAgentNotice = inside;
+    syncAgentStop();
+  }, true);
+  function leaveAgentNotice() {
+    if (!overAgentNotice) return;
+    overAgentNotice = false;
+    syncAgentStop();
+  }
+  window.addEventListener("mouseleave", leaveAgentNotice);
+  window.addEventListener("deactivate", leaveAgentNotice);
   chrome.before(agentPanel);
   layer.append(agentFocus, agentPointer, agentNarration, agentEdge, agentLive);
 
@@ -5831,29 +5850,41 @@
     agentNarrationText.textContent = text;
   }
 
-  // Connection and activity share one surface. A fast first step must
-  // neither cover Stop nor make it disappear under the pointer.
+  // Pin the text area until the pointer leaves so a new step or a timeout
+  // cannot move Stop out from under the pointer.
+  function syncAgentStop() {
+    const expanded = !agentStop.hidden && (overAgentNotice || agentStop.matches(":focus"));
+    if (expanded !== agentNarration.classList.contains("expanded")) {
+      agentSummary.style.width = expanded ? `${agentSummary.getBoundingClientRect().width}px` : "";
+      agentNarration.classList.toggle("expanded", expanded);
+    }
+    agentNarration.inert = !expanded && !agentNarration.matches(".connecting, .visible");
+  }
+
   function showConnectionNotice() {
     agentStop.hidden = false;
+    agentNarration.inert = false;
     agentNarration.classList.add("connecting");
-    setAgentNotice(null, "Connected");
+    if (!agentNarration.classList.contains("visible")) setAgentNotice(null, "Connected");
     clearTimeout(agentState.connectionTimer);
-    agentState.connectionTimer = setTimeout(() => {
-      agentState.connectionTimer = 0;
-      finishConnectionNotice();
-    }, 4200);
+    agentState.connectionTimer = setTimeout(finishConnectionNotice, 4200);
   }
 
   function finishConnectionNotice() {
-    if (agentState.clients.length && (agentState.connectionTimer || agentStop.matches(":hover, :focus"))) return;
     clearTimeout(agentState.connectionTimer);
+    agentState.connectionTimer = 0;
     agentNarration.classList.remove("connecting");
-    agentStop.hidden = true;
+    if (!agentState.clients.length) {
+      agentStop.hidden = true;
+      overAgentNotice = false;
+    }
+    syncAgentStop();
   }
 
   function narrateAgent(activity) {
     hideAgentPointer();
     setAgentNotice(activity.client, stepText(activity));
+    agentNarration.inert = false;
     agentNarration.classList.add("visible");
     clearTimeout(agentState.narrateTimer);
     agentState.narrateTimer = setTimeout(hideNarration, AGENT_POINTER_REST_MS);
@@ -5862,7 +5893,8 @@
   function hideNarration() {
     clearTimeout(agentState.narrateTimer);
     agentNarration.classList.remove("visible");
-    if (!agentStop.hidden) setAgentNotice(null, "Connected");
+    if (agentNarration.matches(".connecting, .expanded")) setAgentNotice(null, "Connected");
+    syncAgentStop();
   }
 
   function hideAgentOverlays() {
@@ -6105,9 +6137,9 @@
     agentButton.title = label;
     agentButton.setAttribute("aria-label", label);
     if (arrived.length) {
-      agentLive.textContent = `${new Intl.ListFormat("en").format(arrived)} connected`;
+      agentLive.textContent = `${new Intl.ListFormat("en").format(arrived)} connected. Focus Stop to end agent access.`;
       showConnectionNotice();
-    } else if (connected && !agentStop.hidden && !agentNarration.classList.contains("visible")) {
+    } else if (connected && agentNarration.matches(".connecting, .expanded") && !agentNarration.classList.contains("visible")) {
       setAgentNotice(null, "Connected");
     }
     if (!connected) {

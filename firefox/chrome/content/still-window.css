@@ -2377,6 +2377,7 @@
 #still-agent-narration {
   --agent-control: 30px;
   --agent-inset: 5px;
+  --stop-width: 58px;
   position: absolute;
   left: 16px;
   bottom: 16px;
@@ -2386,7 +2387,6 @@
   align-items: center;
   gap: 9px;
   padding: var(--agent-inset);
-  padding-inline-end: 14px;
   color: var(--still-text);
   background: var(--still-prompt-bg);
   border: 1px solid var(--still-slot-active-edge);
@@ -2398,14 +2398,18 @@
   pointer-events: none;
   transition: opacity 160ms var(--still-ease-out), translate 210ms var(--still-ease-out-strong), visibility 0s 210ms;
 }
-#still-agent-narration:is(.visible, .connecting) {
+#still-agent-narration:is(.visible, .connecting, .expanded) {
   opacity: 1;
   visibility: visible;
   translate: 0 0;
   transition-delay: 0s;
 }
-/* Keep Stop stationary while the activity text changes. */
-#still-agent-narration.connecting { width: 312px; padding-inline-end: var(--agent-inset); }
+.agent-narration-summary {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: inherit;
+}
 .agent-narration-name, .agent-narration-text {
   min-width: 0;
   overflow: hidden;
@@ -2413,7 +2417,7 @@
   white-space: nowrap;
 }
 .agent-narration-name { flex: 0 0 auto; max-width: 38%; font-weight: 640; }
-.agent-narration-text { flex: 1 1 auto; color: var(--still-prompt-secondary); font-size: 12.5px; }
+.agent-narration-text { color: var(--still-prompt-secondary); font-size: 12.5px; }
 .agent-narration-mark {
   flex: none;
   width: var(--agent-control);
@@ -2442,16 +2446,30 @@
 #still-agent-view.done .agent-client-logo { visibility: hidden; }
 #still-agent-narration button:not([hidden]) {
   flex: none;
+  width: var(--stop-width);
   height: var(--agent-control);
-  padding: 0 13px;
+  padding: 0;
   border: none;
   border-radius: 999px;
   background: var(--still-prompt-button);
   font-weight: 600;
   cursor: pointer;
-  pointer-events: auto;
+  opacity: 0;
+  pointer-events: none;
+  margin-inline-start: calc(-1 * var(--stop-width));
   -moz-window-dragging: no-drag;
-  transition: background-color 130ms var(--still-ease-out);
+  transition: margin-inline-start 210ms var(--still-ease-out-strong) 60ms, opacity 80ms ease-out,
+    background-color 130ms var(--still-ease-out), pointer-events 0s allow-discrete;
+}
+#still-agent-narration.expanded button:not([hidden]) {
+  margin-inline-start: 0;
+  opacity: 1;
+  pointer-events: auto;
+  /* Do not intercept a page click while Stop is still transparent. */
+  transition-delay: 0s, 75ms, 0s, 145ms;
+}
+@media (hover: none) {
+  #still-agent-narration button:not([hidden]) { margin-inline-start: 0; opacity: 1; pointer-events: auto; }
 }
 #still-agent-narration button:is(:hover, :focus-visible) { background: var(--still-prompt-button-hover); }
 #still-agent-narration button:active { background: color-mix(in srgb, var(--still-text) 22%, transparent); }
@@ -2469,6 +2487,7 @@
   .agent-pointer-label { scale: 1 !important; transition: opacity 150ms var(--still-ease-out) !important; }
   #still-agent-focus.typing::before { animation: none; }
   #still-agent-narration { translate: 0 0; }
+  #still-agent-narration button:not([hidden]) { transition: none; }
 }
 
 /* ----------------------------------------------------------- slot surface
@@ -2722,14 +2741,19 @@
 #still-agent-view.done .agent-view-star { opacity: 0; scale: .4; }
 #still-agent-view.done .agent-view-check { opacity: 1; scale: 1; }
 
-/* Between steps the agent is thinking: the last step shimmers. */
-#still-agent-view.thinking .agent-view-step {
-  color: transparent;
-  background: linear-gradient(90deg, var(--still-muted) 0%, var(--still-muted) 35%, var(--still-text) 50%, var(--still-muted) 65%, var(--still-muted) 100%) 0 0 / 300% 100%;
-  background-clip: text;
-  animation: still-agent-think 1.8s linear infinite;
+/* Sweep just the action text. Keep names and idle connection status steady. */
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  @supports (background-clip: text) {
+    #still-agent-narration.visible .agent-narration-text,
+    #still-agent-view.thinking .agent-view-step {
+      color: transparent;
+      background: linear-gradient(90deg, var(--still-muted) 36%, var(--still-text) 49% 51%, var(--still-muted) 64%) 0 0 / 240% 100%;
+      background-clip: text;
+      animation: still-agent-shimmer 1.6s linear infinite;
+    }
+  }
 }
-@keyframes still-agent-think { from { background-position: 100% 0; } to { background-position: 0 0; } }
+@keyframes still-agent-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
 
 .agent-view-clock {
   margin-inline-start: auto;
