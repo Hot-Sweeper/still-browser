@@ -1,0 +1,125 @@
+/* YouTube live chat, in Still's calm OLED look (firefox/DESIGN.md, YouTube).
+   Messages, the mode switch (Top chat or Live chat), the menu and the input
+   stay YouTube's own; Still only quiets the surface and takes away the
+   noise: the XP counter, the paid ticker, gift and shopping buttons and the
+   floating reactions. */
+
+:root,
+yt-live-chat-app,
+yt-live-chat-renderer,
+yt-live-chat-header-renderer,
+yt-live-chat-item-list-renderer,
+yt-live-chat-message-input-renderer {
+  color-scheme: dark !important;
+  --yt-live-chat-background-color: #000 !important;
+  --yt-live-chat-header-background-color: #000 !important;
+  --yt-live-chat-action-panel-background-color: #000 !important;
+  --yt-live-chat-secondary-background-color: #000 !important;
+  --yt-spec-base-background: #000 !important;
+  --yt-spec-raised-background: #000 !important;
+  --yt-spec-menu-background: #181818 !important;
+  --yt-live-chat-primary-text-color: #f1f1f1 !important;
+  --yt-live-chat-secondary-text-color: #aaa !important;
+  --yt-spec-text-primary: #f1f1f1 !important;
+  --yt-spec-text-secondary: #aaa !important;
+}
+
+html,
+body,
+yt-live-chat-app,
+yt-live-chat-renderer,
+yt-live-chat-header-renderer,
+#input-panel.yt-live-chat-renderer,
+yt-live-chat-message-input-renderer {
+  background: #000 !important;
+}
+
+/* The header title and the mode switch read as primary text. */
+yt-live-chat-header-renderer #title,
+#view-selector #label,
+#view-selector #label-text {
+  color: #f1f1f1 !important;
+}
+
+yt-live-chat-header-renderer :is(yt-icon, button, .yt-icon-shape) {
+  color: #aaa !important;
+}
+
+/* Signed out, the input panel holds YouTube's sign-in message and a
+   button, which becomes a quiet pill. */
+#input-panel yt-live-chat-message-renderer {
+  background: #000 !important;
+  color: #aaa !important;
+}
+#input-panel yt-live-chat-message-renderer #subtext,
+#input-panel yt-live-chat-message-renderer #subtext * {
+  color: #aaa !important;
+}
+#input-panel yt-live-chat-message-renderer :is(a, button).ytSpecButtonShapeNextHost {
+  background: rgba(241, 241, 241, .1) !important;
+  color: #f1f1f1 !important;
+  border: 0 !important;
+}
+#input-panel yt-live-chat-message-renderer :is(a, button).ytSpecButtonShapeNextHost:hover {
+  background: rgba(241, 241, 241, .16) !important;
+}
+#input-panel yt-live-chat-message-renderer :is(a, button).ytSpecButtonShapeNextHost * {
+  color: inherit !important;
+}
+
+/* Menus (chat mode, more options) on the OLED panel colour. */
+tp-yt-paper-listbox,
+tp-yt-iron-dropdown #contentWrapper > *,
+ytd-menu-popup-renderer,
+yt-live-chat-app tp-yt-paper-dialog {
+  background: #181818 !important;
+  color: #f1f1f1 !important;
+}
+tp-yt-paper-listbox tp-yt-paper-item,
+tp-yt-paper-listbox tp-yt-paper-item * {
+  color: #f1f1f1 !important;
+}
+tp-yt-paper-listbox tp-yt-paper-item [secondary],
+tp-yt-paper-listbox tp-yt-paper-item #subtitle {
+  color: #aaa !important;
+}
+tp-yt-paper-listbox .iron-selected tp-yt-paper-item,
+tp-yt-paper-listbox tp-yt-paper-item:hover {
+  background: rgba(241, 241, 241, .1) !important;
+}
+
+/* One quiet edge between the header, the messages and the input. */
+yt-live-chat-header-renderer {
+  border-bottom: 1px solid #292929 !important;
+  box-shadow: none !important;
+}
+#separator.yt-live-chat-renderer { display: none !important; }
+yt-live-chat-message-input-renderer {
+  border-top: 1px solid #292929 !important;
+  box-shadow: none !important;
+}
+
+/* Noise: badges and counters that ask for attention, paid highlights and
+   ambient motion. */
+#viewer-leaderboard-entry-point,
+#ticker.yt-live-chat-renderer,
+#jewels-gifts-button,
+#product-picker.yt-live-chat-message-input-renderer,
+yt-reaction-control-panel-overlay-view-model,
+yt-live-chat-animation-overlay-renderer {
+  display: none !important;
+}
+
+/* The message field is a pill with a quiet fill, no underline. */
+yt-live-chat-text-input-field-renderer#input {
+  border-radius: 999px !important;
+  background: rgba(241, 241, 241, .06) !important;
+  padding-inline: 14px !important;
+}
+yt-live-chat-text-input-field-renderer #underline { display: none !important; }
+
+#item-scroller,
+yt-live-chat-item-list-renderer #items {
+  scrollbar-width: thin;
+  scrollbar-color: #292929 transparent;
+}

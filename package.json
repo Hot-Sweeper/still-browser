@@ -24,6 +24,7 @@
     "firefox:shortcut": "node firefox/build.js && node firefox/tools/create-shortcut.js",
     "firefox:check": "node firefox/tools/check-syntax.js && node firefox/build.js && web-ext lint --source-dir firefox/build",
     "firefox:check-youtube-startup": "node firefox/build.js && node firefox/tools/check-youtube-startup.js",
+    "firefox:check-youtube-chat": "node firefox/build.js && node firefox/tools/check-youtube-chat.js",
     "firefox:check-watch-refresh": "node firefox/build.js && node firefox/tools/check-watch-refresh.js",
     "firefox:check-refresh": "node firefox/build.js && node firefox/tools/check-refresh.js",
     "firefox:check-scrolling": "node firefox/build.js && node firefox/tools/check-scrolling.js",

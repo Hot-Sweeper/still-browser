@@ -1,5 +1,6 @@
 const CATALOG_URL = browser.runtime.getURL('channel-catalog.json');
-const YOUTUBE_URL = /^https?:\/\/(?:www\.|m\.)?youtube\.com\//i;
+// Live chat (its frame or popout) gets youtube-chat.js only, never the feed UI.
+const YOUTUBE_URL = /^https?:\/\/(?:www\.|m\.)?youtube\.com\/(?!live_chat)/i;
 const YOUTUBE_FILES = ['youtube-filter.js', 'youtube-home.js', 'youtube-ui.js'];
 // Channel feeds change slowly. They are kept across restarts, shown at once,
 // and refreshed in the background only from the YouTube home page.

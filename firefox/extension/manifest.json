@@ -47,7 +47,10 @@
       "css": [
         "youtube-early.css"
       ],
-      "css_origin": "user"
+      "css_origin": "user",
+      "exclude_matches": [
+        "*://*.youtube.com/live_chat*"
+      ]
     },
     {
       "matches": [
@@ -60,7 +63,10 @@
         "youtube-home.js"
       ],
       "world": "MAIN",
-      "run_at": "document_start"
+      "run_at": "document_start",
+      "exclude_matches": [
+        "*://*.youtube.com/live_chat*"
+      ]
     },
     {
       "matches": [
@@ -73,7 +79,23 @@
         "youtube-ui.js"
       ],
       "world": "MAIN",
-      "run_at": "document_end"
+      "run_at": "document_end",
+      "exclude_matches": [
+        "*://*.youtube.com/live_chat*"
+      ]
+    },
+    {
+      "matches": [
+        "*://www.youtube.com/live_chat*"
+      ],
+      "js": [
+        "youtube-chat.js"
+      ],
+      "css": [
+        "youtube-chat.css"
+      ],
+      "run_at": "document_start",
+      "all_frames": true
     },
     {
       "matches": [

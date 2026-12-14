@@ -305,6 +305,18 @@ It opens the native Posts tab and focuses the editor once. Browsing Posts
 normally leaves focus alone. YouTube handles drafts, media and publishing.
 Community, playlists, podcasts and channel search results also stay native.
 
+Live chat keeps YouTube's own messages, mode switch (Top chat or Live chat),
+menu and input, on the same OLED black with #f1f1f1 and #aaa text and one
+#292929 edge above and below the messages. The message field is a pill with
+a 6% fill. Still removes what asks for attention: the XP counter, the paid
+ticker, gift and shopping buttons and the floating reactions. The chat runs
+in its own document (a frame beside the player, or the popout), so it gets
+only `youtube-chat.js` and `youtube-chat.css`, never the feed UI. When
+YouTube's chat stylesheet fails to load or apply, the chat falls apart into
+raw parts (a huge chevron, columns of digits, bare buttons). Still notices,
+loads the sheet again and, if that fails, reloads the chat once a minute at
+most. `firefox/tools/check-youtube-chat.js` covers this on a real stream.
+
 ## Side chat
 - A panel on the right of the page (`#still-chat`, last in Firefox's
   `#browser` row), default 400 px, 320 px to 60% of the window, resized from
