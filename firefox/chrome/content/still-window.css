@@ -2577,69 +2577,91 @@
 
 /* ------------------------------------------------------------- live view
    What the agent sees in a tab you are not looking at (still-window.js:
-   showAgentView). A card at the bottom right: the page as the hero, inset
-   6 px with concentric corners (18 outside, 12 inside), and one caption
-   under it (the site's icon and title, the run's time, the step). The
-   picture is the button that shows the tab; the round close appears when
-   you reach for the card. No mark, no spinner, no hue on the card: the
-   step shimmers while the agent works, like a loading title. */
+   showAgentView). At rest it is a pill at the bottom centre, the agent
+   notice's twin (same surface, edge, 30 px circle 5 px in): the site's icon
+   in its circle, the site in bold, the step shimmering, the run's time.
+   Hover (90 ms) or a click opens it upward into a card: the width glides to
+   360 px (still-window.js: setViewOpen) while the page unrolls above the
+   caption, its corners concentric with the card's (18 outside, 13 inside,
+   5 px inset). A click on the picture shows the tab; a round close sits on
+   its corner. Leaving closes it again after 260 ms unless it was clicked
+   open. No mark, spinner or hue: the step shimmers like a loading title. */
 
 #still-agent-view {
+  --agent-control: 30px;
+  --agent-inset: 5px;
   position: absolute;
-  right: calc(16px + var(--still-chat-open, 0px));
+  inset-inline: 0;
+  margin-inline: auto;
   bottom: 16px;
   z-index: 41;
-  width: min(336px, calc(100vw - 32px));
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 200px;
+  max-width: min(360px, calc(100vw - 32px));
   display: grid;
-  padding: 6px;
+  padding: var(--agent-inset);
   color: var(--still-text);
-  background: var(--still-pill-strong);
+  background: var(--still-prompt-bg);
   border: 1px solid var(--still-slot-active-edge);
-  border-radius: 18px;
-  box-shadow: var(--still-view-shadow, 0 10px 30px rgba(0, 0, 0, .16), 0 2px 6px rgba(0, 0, 0, .1));
+  border-radius: calc(var(--agent-control) / 2 + var(--agent-inset) + 1px);
+  box-shadow: var(--still-slot-shadow);
   opacity: 0;
-  translate: 0 12px;
-  scale: .97;
-  transform-origin: bottom right;
+  translate: 0 8px;
   pointer-events: none;
-  transition: opacity 160ms var(--still-ease-out), translate 210ms var(--still-ease-out-strong), scale 210ms var(--still-ease-out-strong);
+  transition: opacity 160ms var(--still-ease-out), translate 210ms var(--still-ease-out-strong),
+    bottom 260ms var(--still-ease), border-radius 240ms var(--still-ease-out-strong);
   -moz-window-dragging: no-drag;
-}
-/* One edge per theme: light floats on a shadow, dark and OLED get the
-   hairline alone. */
-:root[still-theme="dark"] #still-agent-view,
-:root[still-theme="oled"] #still-agent-view { --still-view-shadow: 0 0 0 transparent; }
-@media (prefers-color-scheme: dark) {
-  :root:not([still-theme="light"]) #still-agent-view { --still-view-shadow: 0 0 0 transparent; }
 }
 #still-agent-view.visible {
   opacity: 1;
   translate: 0 0;
-  scale: 1;
   pointer-events: auto;
-  transition-duration: 200ms, 380ms, 380ms;
-  transition-timing-function: var(--still-ease-out), var(--still-ease), var(--still-ease);
 }
+#still-agent-view.open {
+  width: min(360px, calc(100vw - 32px));
+  border-radius: 18px;
+  transition-duration: 160ms, 210ms, 260ms, 380ms;
+  transition-timing-function: var(--still-ease-out), var(--still-ease-out-strong), var(--still-ease), var(--still-ease);
+}
+/* The agent notice and the pill never cover each other: while the notice
+   shows, the pill steps up above it. */
+#still-agent-narration:is(.visible, .connecting, .expanded) ~ #still-agent-view { bottom: 66px; }
 
-/* The page, at its own proportions. Until the first frame arrives the
-   stage keeps that shape with a quiet fill, so the card never jumps. */
+/* The picture unrolls from nothing to its own height above the caption. */
+.agent-view-reveal {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 240ms var(--still-ease-out-strong), opacity 120ms var(--still-ease-out);
+}
+#still-agent-view.open .agent-view-reveal {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition: grid-template-rows 380ms var(--still-ease), opacity 220ms var(--still-ease-out) 60ms;
+}
+.agent-view-picture {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+}
 #still-layer .agent-view-stage {
   position: relative;
   display: block;
   width: 100%;
   aspect-ratio: var(--agent-view-ratio, 16 / 10);
-  margin: 0;
+  margin: 0 0 var(--agent-inset);
   padding: 0;
   overflow: hidden;
   background: color-mix(in srgb, var(--still-text) 6%, transparent);
   border: 0;
-  border-radius: 12px;
+  border-radius: calc(18px - var(--agent-inset));
   cursor: pointer;
   scale: 1;
   transition: scale 220ms var(--still-ease-out-strong);
 }
 #still-layer .agent-view-stage:active { scale: .985; transition-duration: 70ms; }
-#still-layer .agent-view-stage:focus-visible { outline: 2px solid color-mix(in srgb, var(--still-accent) 70%, transparent); outline-offset: 2px; }
+#still-layer .agent-view-stage:focus-visible { outline: 2px solid color-mix(in srgb, var(--still-accent) 70%, transparent); outline-offset: -2px; }
 .agent-view-canvas {
   position: absolute;
   inset: 0;
@@ -2676,12 +2698,11 @@
 #still-layer .agent-view-arrow { width: 20px; height: 20px; display: block; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .4)); }
 #still-agent-view.aiming :is(.agent-view-ring, .agent-view-pointer) { opacity: 1; }
 
-/* Close: a circle on the picture's corner, on the card's own surface, that
-   shows when the pointer or focus reaches the card. */
+/* Close: a circle on the picture's corner, on the card's own surface. */
 #still-layer .agent-view-close {
   position: absolute;
-  top: 13px;
-  right: 13px;
+  top: 7px;
+  right: 7px;
   z-index: 3;
   width: 28px;
   height: 28px;
@@ -2689,40 +2710,53 @@
   place-items: center;
   padding: 0;
   color: var(--still-text);
-  background: var(--still-pill-strong);
+  background: var(--still-prompt-bg);
   border: 1px solid var(--still-slot-active-edge);
   border-radius: 50%;
   box-shadow: var(--still-slot-shadow);
   cursor: pointer;
-  opacity: 0;
-  scale: .9;
-  transition: opacity 130ms var(--still-ease-out), scale 220ms var(--still-ease-out-strong), background-color 130ms var(--still-ease-out);
+  transition: scale 220ms var(--still-ease-out-strong), background-color 130ms var(--still-ease-out);
 }
-#still-agent-view:is(:hover, :focus-within) .agent-view-close { opacity: 1; scale: 1; }
 #still-layer .agent-view-close svg { width: 16px; height: 16px; transition: rotate 220ms var(--still-ease-out-strong); }
-#still-layer .agent-view-close:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--still-text) 9%, var(--still-pill-strong)); }
+#still-layer .agent-view-close:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--still-text) 9%, var(--still-prompt-bg)); }
 #still-layer .agent-view-close:hover svg { rotate: 90deg; }
 #still-layer .agent-view-close:active { scale: .93; transition-duration: 70ms; }
 
-/* The caption: icon and title with the time on the first line, the step
-   under the title. */
-.agent-view-caption {
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) auto;
+/* The caption: the pill itself, and the card's last line once open. */
+#still-layer .agent-view-caption {
+  display: flex;
   align-items: center;
-  column-gap: 9px;
-  row-gap: 1px;
-  padding: 9px 8px 5px 6px;
+  gap: 9px;
+  min-width: 0;
+  margin: 0;
+  padding: 0 10px 0 0;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  background: none;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
 }
-.agent-view-icon { display: grid; place-items: center; }
+#still-layer .agent-view-caption:focus-visible { outline: 2px solid color-mix(in srgb, var(--still-accent) 70%, transparent); outline-offset: 1px; }
+.agent-view-icon {
+  flex: none;
+  width: var(--agent-control);
+  height: var(--agent-control);
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--still-prompt-button);
+}
 #still-layer .agent-view-favicon { width: 16px; height: 16px; border-radius: 4px; font-size: 10px; }
 .agent-view-title,
 .agent-view-step { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.agent-view-title { font-size: 12.5px; font-weight: 600; }
-.agent-view-step { grid-column: 2 / -1; color: var(--still-muted); font-size: 12px; }
+.agent-view-title { flex: 0 1 auto; max-width: 42%; font-weight: 640; }
+.agent-view-step { flex: 1 1 auto; color: var(--still-prompt-secondary); font-size: 12.5px; }
 .agent-view-clock {
-  padding-inline-start: 8px;
-  color: var(--still-muted);
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--still-prompt-secondary);
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
 }
@@ -2777,8 +2811,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   #still-agent-view { translate: none !important; scale: 1 !important; transition: opacity 150ms var(--still-ease-out) !important; }
-  .agent-view-ring, .agent-view-pointer, .agent-view-close, .agent-switch-knob { transition: opacity 150ms var(--still-ease-out); }
-  #still-layer .agent-view-close { scale: 1; }
+  .agent-view-ring, .agent-view-pointer, .agent-switch-knob { transition: opacity 150ms var(--still-ease-out); }
+  .agent-view-reveal, #still-agent-view.open .agent-view-reveal { transition: opacity 150ms var(--still-ease-out); }
   #still-layer .agent-view-close:hover svg { rotate: none; }
 }
 

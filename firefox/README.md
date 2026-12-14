@@ -286,8 +286,9 @@ tabs, cookies and saved sign-ins.
   Other steps appear in a pill centered along the bottom edge. Hover over
   it or focus Stop to reveal the button. A thin light runs along the top edge.
 - The agent panel's Live view switch (pref `still.agent.liveView`, off by
-  default) enables a floating preview of background work. "Show" brings
-  the tab into a slot. The preview stays off while you browse YouTube so
+  default) shows background work as a pill at the bottom centre that opens
+  into a live picture of the tab on hover or click; clicking the picture
+  brings the tab into a slot. The preview stays off while you browse YouTube so
   it never covers player controls. Agent tabs remain available in the bar.
 - `log_in` fills a sign-in form from Firefox's saved passwords. The password
   is typed into the page and never returned to the agent. A Primary Password,

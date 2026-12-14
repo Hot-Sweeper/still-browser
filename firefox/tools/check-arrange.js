@@ -231,6 +231,14 @@ async function main() {
     await m.run('Services.prefs.setBoolPref("still.agent.liveView", true);');
     // ---- the live view: the agent works in its hidden tab
     await send({ tab: agentTab, label: "Clicking", target: "Sign in", box: { x: 520, y: 330, width: 240, height: 70 } });
+    await wait(400);
+    const pill = await m.run(`const view = document.querySelector("#still-agent-view"); const box = view.getBoundingClientRect();
+      return { visible: view.classList.contains("visible"), open: view.classList.contains("open"), radius: getComputedStyle(view).borderTopLeftRadius,
+        centered: Math.abs(box.left + box.width / 2 - innerWidth / 2) < 1, height: Math.round(box.height) };`);
+    console.log('live pill', JSON.stringify(pill));
+    assert.ok(pill.visible && !pill.open && pill.centered, 'the live view rests as a pill at the bottom centre');
+    assert.equal(pill.radius, '21px', 'a pill: radius half its height');
+    await m.run('document.querySelector(".agent-view-caption").click();');
     await wait(1200);
     const live = await m.run(`const view = document.querySelector("#still-agent-view");
       const canvas = view.querySelector("canvas");
@@ -244,7 +252,7 @@ async function main() {
     assert.equal(live.step, 'Clicking “Sign in”');
     assert.equal(live.place, 'Agent tab');
     assert.equal(live.stage, 'button', 'the picture shows the tab');
-    assert.deepEqual(live.radii, ['18px', '12px'], 'concentric corners');
+    assert.deepEqual(live.radii, ['18px', '13px'], 'a click opens it into the page, concentric corners');
     assert.equal(live.marks, 0, 'no star or harness logo on the card');
     await capture('agent-live-view');
 

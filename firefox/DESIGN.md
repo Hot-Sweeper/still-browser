@@ -144,36 +144,41 @@ applies it, detail by detail.
 
 ### Live view: one stream per run
 
-Live view is off by default. When enabled in the agent gallery, the card at
-the bottom right streams a background tab for the duration of a run.
-Opening YouTube or switching to a YouTube tab stops the stream and clears
-the card so the player remains fully clickable. The gallery and slot
-shimmer still show agent activity.
+Live view is off by default. When enabled in the agent gallery, a pill at
+the bottom centre follows a background tab for the duration of a run.
+Opening YouTube or switching to a YouTube tab clears it so the player
+remains fully clickable. The gallery and slot shimmer still show agent
+activity.
 
-- The card is the page first: a 336 px `--still-pill-strong` surface with
-  an 18 px corner and a 6 px inset, the picture inside at 12 px
-  (concentric), then one caption: the site's icon and title, the run's
-  time on the right in tabular figures, and the step under the title.
-  One edge per theme: light floats on a soft shadow, dark and OLED get
-  one hairline (`--still-slot-active-edge`). No agent mark, harness logo,
-  spinner or hue on the card.
-- The picture is the button: a click shows the tab (in its slot, or the
-  agent tab in front); it presses to 98.5%. The only other control is a
-  28 px round close on the picture's corner, on the card's own surface,
-  that fades in when the pointer or focus reaches the card (130 ms) and
-  turns its cross 90 degrees on hover.
-- About 5 frames a second while the agent acts, 1 a second while it thinks;
-  each frame fades in over the last (two canvases), so pages move like video.
-  The aim is a plain 1.5 px ring in the agent colour with its pointer, no
-  halo.
-- While the run goes on, the step shimmers like a loading title.
+- At rest it is the agent notice's twin: the same surface, edge and
+  height (a 30 px circle 5 px inside, so a 21 px radius), holding the
+  site's icon in its circle, the site in bold, the step and the run's time
+  in tabular figures. While the notice itself shows, the pill steps up
+  above it (260 ms, `--still-ease`), so they never overlap.
+- Hover (after 90 ms) or a click opens it upward into the page itself: the
+  width glides to 360 px (measured, Web Animations, so it turns around from
+  anywhere) while the picture unrolls above the caption (grid rows 0fr to
+  1fr, 380 ms on `--still-ease`; closing 240 ms on
+  `--still-ease-out-strong`). The corners go from the pill's to 18 px, the
+  picture's 13 px (concentric with the 5 px inset). Leaving closes it after
+  260 ms, unless it was clicked open; a second click closes it. Keyboard:
+  the pill is a button with `aria-expanded`.
+- Opened, the picture is the button that shows the tab (in its slot, or
+  the agent tab in front) and presses to 98.5%. A 28 px round close sits on
+  its corner and turns its cross 90 degrees on hover.
+- Frames are taken only while it is open: about 5 a second while the agent
+  acts, 1 a second while it thinks; each fades in over the last (two
+  canvases), so pages move like video. Before the first frame the picture
+  already has the tab's proportions, so nothing jumps. The aim is a plain
+  1.5 px ring in the agent colour with its pointer, no halo.
+- No agent mark, harness logo, spinner or hue. While the run goes on, the
+  step shimmers like a loading title.
 - Done (the side chat's reply finished, the agent left, or it closed its
   tab): the step stops and reads "Done · N steps" in the text colour, the
-  time stops, then the card goes after 2.6 s (or when you stop pointing at
+  time stops, then the pill goes after 2.6 s (or when you stop pointing at
   it). A minute without any step ends the run quietly.
-- Entrance: up 12 px from 97% on `--still-ease` (380 ms) with a 200 ms
-  fade; exit 160 to 210 ms. Moving to another tab swaps the caption and
-  frames inside the same card. Reduced motion keeps only the fades.
+- Moving to another tab swaps the caption and frames inside the same pill.
+  Reduced motion keeps only the fades.
 - The close button hides it until the next run; the gallery switch turns it off.
 
 ## Rearranging slots

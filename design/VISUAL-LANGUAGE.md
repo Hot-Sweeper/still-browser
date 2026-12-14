@@ -173,9 +173,10 @@ everything else:
   with the site's icon, with the soft sheen while it works.
 - On a page, it has a body: a pointer and a ring in the agent's colour,
   moving on the POINTER spring, so you can follow what it does.
-- A live view of a tab you are not looking at is a card where the picture
-  is the hero and the caption says the site and the step. Clicking the
-  picture takes you there.
+- A live view of a tab you are not looking at rests as one small pill
+  (the site and the step). Hover or click it and it opens upward into the
+  page itself, picture first; clicking the picture takes you there. Detail
+  waits until you reach for it.
 - Brand marks belong where you choose a harness or talk to it (the side
   chat's header, a model picker), not on status.
 - Never: rings or lights running round things, spinning stars, glows,
@@ -189,8 +190,12 @@ everything else:
 - **One-line ask**: when something needs a yes or no, one pill at the top
   centre: an icon bubble, the subject in bold in a short sentence, "Not
   now" and one filled button. No titles, checkboxes or "Learn more".
-- **Card**: `still-pill-strong`, one edge per theme, 6 px inset, content
-  first, one caption line, controls that appear on reach.
+- **Card**: `still-pill-strong`, one edge per theme, 5 to 6 px inset,
+  content first, one caption line, controls that appear on reach.
+- **Pill that opens**: a status pill that grows into its detail when you
+  reach for it (hover or click): the width glides, the detail unrolls from
+  the pill's edge, the corners go from half the height to the card's. The
+  Still Search box growing into its suggestions works the same way.
 - **Sheet / panel**: arrives from its edge on the drawer curve, content
   following 30 px behind with a stagger; a hairline only on the side that
   meets the page.

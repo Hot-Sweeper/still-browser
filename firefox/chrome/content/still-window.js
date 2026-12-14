@@ -6367,16 +6367,17 @@
 
   // --- the live view: what the agent sees in a tab you are not looking at
   // Agents mostly work in hidden agent tabs (or in a slot behind the current
-  // one). When enabled outside YouTube, a bottom right card streams that page:
-  // one card for the whole run, from the agent's first step until it is
-  // done, never closing and reopening between steps. About five frames a
-  // second while it acts, one a second while it thinks, each new frame
-  // fading in over the last. The agent's pointer and ring are drawn where it
-  // acts, the step is written under it, with the run's time on the right.
-  // When the run ends (the side chat's reply is finished, the agent leaves
-  // or closes its tab) the card says Done and goes; after a minute without
-  // a step it just goes. "Show" brings the tab into a slot; the close
-  // button hides the card until the agent's next run.
+  // one). When enabled outside YouTube, a pill at the bottom centre says
+  // where it works and what it does, for the whole run, from the agent's
+  // first step until it is done, never closing and reopening between steps.
+  // Hover or click the pill and it opens upward into the page itself: about
+  // five frames a second while the agent acts, one a second while it
+  // thinks, each new frame fading in over the last, with its pointer and
+  // ring where it acts. Frames are only taken while it is open. When the
+  // run ends (the side chat's reply is finished, the agent leaves or closes
+  // its tab) the pill says Done and goes; after a minute without a step it
+  // just goes. The picture brings the tab into a slot; the close button
+  // hides the pill until the agent's next run.
   const VIEW_FRAME_MS = 350; // the agent gallery's pictures
   const VIEW_FAST_MS = 200;
   const VIEW_SLOW_MS = 900;
@@ -6385,27 +6386,78 @@
   const VIEW_DONE_MS = 2600;
   const view = {
     tab: null, run: null, dismissed: false, lastStep: 0, loop: 0, idle: 0, done: 0, clock: 0,
-    capturing: false, token: 0, box: null, size: null, front: 0
+    capturing: false, token: 0, box: null, size: null, front: 0, pinned: false, hover: 0, resize: null
   };
   const agentViewCanvases = [h("canvas", { class: "agent-view-canvas" }), h("canvas", { class: "agent-view-canvas" })];
   const agentViewRing = h("div", { class: "agent-view-ring" });
   const agentViewPointer = h("div", { class: "agent-view-pointer" },
     icon([["path", { class: "agent-pointer-arrow", d: "M4.6 3.4 19.2 11l-6.5 1.7-3.1 6.2Z" }]], "agent-view-arrow"));
-  const agentViewIcon = h("span", { class: "agent-view-icon" });
+  const agentViewIcon = h("span", { class: "agent-view-icon", "aria-hidden": "true" });
   const agentViewTitle = h("span", { class: "agent-view-title" });
   const agentViewPlace = h("span", { class: "agent-view-place visually-hidden" });
   const agentViewStep = h("span", { class: "agent-view-step" });
   const agentViewClock = h("span", { class: "agent-view-clock", "aria-hidden": "true" });
-  // The picture is the way in: a click brings the tab into a slot. The only
-  // other control is a round close that appears when you reach for the card.
+  // Opened, the picture is the way in: a click brings the tab into a slot.
+  // The only other control is a round close on its corner.
   const agentViewStage = h("button", { type: "button", class: "agent-view-stage", title: "Show this tab" },
     ...agentViewCanvases, agentViewRing, agentViewPointer);
   const agentViewClose = h("button", { type: "button", class: "agent-view-close", title: "Hide until the agent's next task", "aria-label": "Hide the live view" }, closeGlyph());
+  const agentViewReveal = h("div", { class: "agent-view-reveal" },
+    h("div", { class: "agent-view-picture" }, agentViewStage, agentViewClose));
+  agentViewReveal.inert = true;
+  const agentViewCaption = h("button", { type: "button", class: "agent-view-caption", "aria-expanded": "false" },
+    agentViewIcon, agentViewTitle, agentViewStep, agentViewClock, agentViewPlace);
   const agentView = h("section", { id: "still-agent-view", "aria-label": "What the agent is doing" },
-    agentViewStage, agentViewClose,
-    h("div", { class: "agent-view-caption" }, agentViewIcon, agentViewTitle, agentViewClock, agentViewStep, agentViewPlace));
+    agentViewReveal, agentViewCaption);
   agentView.inert = true;
   layer.append(agentView);
+
+  // Open or close the pill. Its width glides between the pill's own and the
+  // card's (measured, so it works from anywhere mid-way); the picture
+  // unrolls above the caption in CSS.
+  function setViewOpen(open) {
+    if (open === agentView.classList.contains("open")) return;
+    const from = agentView.offsetWidth;
+    view.resize?.cancel();
+    agentView.classList.toggle("open", open);
+    agentViewCaption.setAttribute("aria-expanded", String(open));
+    agentViewReveal.inert = !open;
+    const to = agentView.offsetWidth;
+    if (animationsAllowed() && Math.abs(from - to) > 1) {
+      view.resize = agentView.animate([{ width: `${from}px` }, { width: `${to}px` }],
+        { duration: open ? 380 : 240, easing: open ? "cubic-bezier(.16, 1, .3, 1)" : "cubic-bezier(.23, 1, .32, 1)" });
+    }
+    if (open) {
+      placeViewPointer();
+      if (!view.loop && view.tab && !agentView.classList.contains("done")) view.loop = setTimeout(viewTick, 0);
+      else if (view.tab) captureAgentView();
+    }
+  }
+
+  function wantViewOpen() {
+    return view.pinned || agentView.matches(":hover") || agentView.contains(document.activeElement) && agentView.matches(":focus-within:has(:focus-visible)");
+  }
+
+  agentView.addEventListener("mouseenter", () => {
+    clearTimeout(view.hover);
+    if (agentView.classList.contains("visible")) view.hover = setTimeout(() => setViewOpen(true), 90);
+  });
+  agentView.addEventListener("mouseleave", () => {
+    clearTimeout(view.hover);
+    view.hover = setTimeout(() => setViewOpen(wantViewOpen()), 260);
+  });
+  agentView.addEventListener("focusout", () => {
+    clearTimeout(view.hover);
+    view.hover = setTimeout(() => setViewOpen(wantViewOpen()), 0);
+  });
+  agentViewCaption.addEventListener("click", () => {
+    clearTimeout(view.hover);
+    const open = agentView.classList.contains("open");
+    // A click on a pill hover already opened keeps it open; a second click
+    // closes it.
+    view.pinned = !(open && view.pinned);
+    setViewOpen(view.pinned || agentView.matches(":hover") && !open);
+  });
 
   function agentViewEnabled() {
     return Services.prefs.getBoolPref(PREF_AGENT_VIEW, false);
@@ -6440,6 +6492,10 @@
       agentViewIcon.replaceChildren(faviconFor(tab, "slot-favicon agent-view-favicon"));
     }
     agentViewTitle.textContent = slotTitle(tab);
+    if (changed) {
+      const browser = tab.linkedBrowser.clientWidth ? tab.linkedBrowser : gBrowser.selectedBrowser;
+      if (browser.clientWidth && browser.clientHeight) agentView.style.setProperty("--agent-view-ratio", `${browser.clientWidth} / ${browser.clientHeight}`);
+    }
     agentViewPlace.textContent = tab.hidden ? "Agent tab" : `Slot ${slotIndex(tab) + 1}`;
     agentViewStage.setAttribute("aria-label", `Show ${slotTitle(tab) || "this tab"} (${agentViewPlace.textContent})`);
     agentViewStep.textContent = stepText(activity);
@@ -6467,7 +6523,7 @@
     const acting = performance.now() - view.lastStep < VIEW_ACTING_MS;
     agentView.classList.toggle("working", acting);
     agentView.classList.toggle("thinking", !acting);
-    if (!document.hidden && window.windowState !== window.STATE_MINIMIZED) captureAgentView();
+    if (agentView.classList.contains("open") && !document.hidden && window.windowState !== window.STATE_MINIMIZED) captureAgentView();
     view.loop = setTimeout(viewTick, acting ? VIEW_FAST_MS : VIEW_SLOW_MS);
   }
 
@@ -6511,6 +6567,9 @@
       view.dismissed = false;
     }
     agentView.inert = true;
+    clearTimeout(view.hover);
+    view.pinned = false;
+    setViewOpen(false);
     agentView.classList.remove("visible", "working", "thinking", "done");
   }
 
