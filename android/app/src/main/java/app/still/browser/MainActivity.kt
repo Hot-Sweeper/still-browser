@@ -20,6 +20,7 @@ import org.mozilla.geckoview.GeckoRuntimeSettings
 class MainActivity : ComponentActivity() {
     private var pairRequest by mutableStateOf<PairLink?>(null)
     private var pairOpen by mutableStateOf(false)
+    private var iconDark: Boolean? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -31,6 +32,7 @@ class MainActivity : ComponentActivity() {
             StillThemed(app.store.theme) {
                 val theme = LocalStill.current
                 LaunchedEffect(theme.dark) {
+                    iconDark = theme.dark
                     val style = if (theme.dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
                     else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
                     enableEdgeToEdge(style, style)
@@ -40,6 +42,11 @@ class MainActivity : ComponentActivity() {
                 BrowserScreen(app, pairRequest, pairOpen, onPairOpen = { pairOpen = it }, onPairHandled = { pairRequest = null })
             }
         }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        iconDark?.let { AppIcon.apply(this, it) }
     }
 
     override fun onNewIntent(intent: Intent) {

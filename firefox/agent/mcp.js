@@ -303,6 +303,8 @@ function main() {
         ...(r.sites.some((s) => s.likely === 'saved password only') ? ['', 'Saved passwords only:', ...r.sites.filter((s) => s.likely === 'saved password only').map((s) => `- ${s.site}: ${s.savedLogins.join(', ')}`)] : []),
         ...(r.note ? ['', r.note] : [])
       ].join('\n') || 'No sign-ins found.'))],
+    ['pair_phone', 'Start pairing the user\'s phone (Still for Android) with this computer and get the 8-letter code to type on the phone. Use only when the user asks to connect their phone.', {}, act,
+      () => run('phone.pair', {}, (r) => text(`Code: ${r.code}\nComputer: ${r.host}\nValid until ${r.expires}. On the phone: Type the code instead, then enter it.`))],
     ['log_in', 'Fill the sign-in form on a tab from Firefox\'s saved passwords. The password is typed into the page and never shown to you. For two-step sign-ins call it again on the password page.',
       { tab, username: z.string().optional().describe('Which saved account, when there are several'), submit: z.boolean().optional().describe('Press Enter afterwards'), ...snapshotOption }, act,
       (p) => run('account.fillLogin', p, async (r, c) => {

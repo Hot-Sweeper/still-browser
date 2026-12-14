@@ -573,14 +573,15 @@ class Hub {
     };
   }
 
-  // A one-time code in a QR code, valid two minutes.
-  async beginPairing() {
+  // A one-time code in a QR code, valid two minutes. A code handed over by an
+  // agent may live up to ten, since someone has to read it and type it.
+  async beginPairing({ lifetime = PAIR_MS } = {}) {
     await this.start();
     const { host } = await this.#tailnet();
     await this.#listen();
     for (const [code, entry] of this.pairings) if (entry.expires < Date.now()) this.pairings.delete(code);
     const code = randomToken(16);
-    const expires = Date.now() + PAIR_MS;
+    const expires = Date.now() + Math.min(Math.max(lifetime, PAIR_MS), 10 * 60 * 1000);
     // A short code to type instead of scanning: 8 letters and digits that
     // cannot be mistaken for each other (40 bits, two minutes, once).
     const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";

@@ -16,7 +16,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
   NavigableManager: "chrome://remote/content/shared/NavigableManager.sys.mjs",
   LoginHelper: "resource://gre/modules/LoginHelper.sys.mjs",
   WebDriverBiDiConnection: "chrome://remote/content/webdriver-bidi/WebDriverBiDiConnection.sys.mjs",
-  UserContextManager: "chrome://remote/content/shared/UserContextManager.sys.mjs"
+  UserContextManager: "chrome://remote/content/shared/UserContextManager.sys.mjs",
+  StillSync: "resource://still/StillSync.sys.mjs"
 });
 
 const { setTimeout, clearTimeout, setInterval, clearInterval } = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
@@ -2209,6 +2210,13 @@ const METHODS = {
   async "bookmarks.search"({ query = "", limit = 30 }) {
     const results = query ? await lazy.PlacesUtils.bookmarks.search(query) : await lazy.PlacesUtils.bookmarks.getRecent(limit);
     return { results: results.filter((item) => item.url).slice(0, limit).map((item) => ({ title: item.title, url: item.url.href })) };
+  },
+
+  // Starts pairing a phone and hands back the code to type on it. The phone
+  // still has to come from the owner's tailnet login, as with the QR code.
+  async "phone.pair"() {
+    const pairing = await lazy.StillSync.beginPairing({ lifetime: 10 * 60 * 1000 });
+    return { code: pairing.short, host: pairing.host, expires: new Date(pairing.expires).toISOString(), name: pairing.name };
   },
 
   async "engine.stop"() {

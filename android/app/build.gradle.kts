@@ -13,8 +13,8 @@ android {
         applicationId = "app.still.browser"
         minSdk = 31
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
         // The computer this phone usually pairs with; the code screen fills it in.
         buildConfigField("String", "DEFAULT_HOST", "\"${project.findProperty("still.defaultHost") ?: ""}\"")
         ndk { abiFilters += listOf("arm64-v8a") }
@@ -39,9 +39,17 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = if (project.findProperty("still.keystore") != null) signingConfigs.getByName("still") else signingConfigs.getByName("debug")
         }
+    }
+
+    // Compressed native code: GeckoView's libxul shrinks from 156 MB to about a third,
+    // which matters when the phone downloads the app over a Tailscale relay.
+    packaging {
+        jniLibs { useLegacyPackaging = true }
     }
 
     compileOptions {
