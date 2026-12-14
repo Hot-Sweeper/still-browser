@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -196,10 +197,11 @@ private fun SlotPill(slot: Slot, light: Float, isCurrent: Boolean, modifier: Mod
                 Modifier
                     .matchParentSize()
                     .padding(end = 0.dp)
+                    // A soft front edge, like the reading fill.
                     .background(Brush.horizontalGradient(
                         0f to t.c.text.copy(alpha = 0.07f),
-                        slot.progress.coerceIn(0.05f, 1f) to t.c.text.copy(alpha = 0.07f),
-                        (slot.progress + 0.001f).coerceIn(0.05f, 1f) to Color.Transparent,
+                        (slot.progress - 0.06f).coerceIn(0f, 1f) to t.c.text.copy(alpha = 0.07f),
+                        slot.progress.coerceIn(0.06f, 1f) to Color.Transparent,
                     ))
             )
         }
@@ -208,12 +210,19 @@ private fun SlotPill(slot: Slot, light: Float, isCurrent: Boolean, modifier: Mod
         val read by androidx.compose.animation.core.animateFloatAsState(
             if (slot.loading) 0f else slot.reading, tween(StillTokens.slideMs, easing = StillTokens.easeOut), label = "read",
         )
-        if (!slot.loading && read > 0.005f && light > 0.01f && app.still.browser.StillApp.instance.store.readingProgress) {
+        // It fades in over the first few percent and ends in a soft edge, so
+        // a page barely begun shows no stray band at the pill's end.
+        if (!slot.loading && read > 0.02f && light > 0.01f && app.still.browser.StillApp.instance.store.readingProgress) {
+            val fill = t.c.text.copy(alpha = StillTokens.readingFill * light.coerceIn(0f, 1f) * ((read - 0.02f) / 0.08f).coerceIn(0f, 1f))
             Box(
-                Modifier
-                    .fillMaxHeight()
-                    .fillMaxWidth(read.coerceIn(0f, 1f))
-                    .background(t.c.text.copy(alpha = StillTokens.readingFill * light.coerceIn(0f, 1f)))
+                Modifier.matchParentSize().drawBehind {
+                    val end = size.width * read.coerceIn(0f, 1f)
+                    val soft = 18.dp.toPx().coerceAtMost(end)
+                    drawRect(
+                        Brush.horizontalGradient(0f to fill, ((end - soft) / end).coerceIn(0f, 1f) to fill, 1f to fill.copy(alpha = 0f), startX = 0f, endX = end),
+                        size = androidx.compose.ui.geometry.Size(end, size.height),
+                    )
+                }
             )
         }
         // A slot you are not on is just its icon, centred; as the light
