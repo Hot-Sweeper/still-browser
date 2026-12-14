@@ -51,6 +51,9 @@
   }
 
   const ICON_SEARCH = "M10.5 5a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11Zm4 9.5L19 19";
+  const ICON_NEXT = "m9 6 6 6-6 6";
+  const ICON_RETURN = "M20 5v10H4m5-5-5 5 5 5";
+  const ICON_PERSON = "M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM5 20a7 5 0 0 1 14 0";
   const ICON_KEY = "M14.5 4.5a5 5 0 1 1-4.6 7l-5.4 5.4V19.5h2.6V18h1.6v-1.6h1.6l1.4-1.4a5 5 0 0 1 2.8-10.5Zm1.2 3.3a.6.6 0 1 0 0 1.2.6.6 0 0 0 0-1.2Z";
 
   // ------------------------------------------------------------ the logins
@@ -115,10 +118,10 @@
     autocomplete: "off", spellcheck: "false", "aria-controls": "still-login-list"
   });
   const count = h("small", { class: "login-count" });
+  const head = h("label", { class: "login-head" }, h("span", { class: "login-head-icon" }, icon(ICON_SEARCH)), search, count);
   const list = h("div", { class: "login-list", id: "still-login-list", role: "listbox", "aria-label": "Saved logins" });
   const sheet = h("div", { class: "login-sheet", hidden: true, role: "dialog", "aria-label": "Saved logins" },
-    h("div", { class: "login-head" }, h("span", { class: "login-head-icon" }, icon(ICON_SEARCH)), search, count),
-    list);
+    head, list);
   layer?.append(sheet);
 
   const state = {
@@ -160,20 +163,20 @@
     const site = scored.filter((item) => item.near > 0 && matches(item.entry));
     const others = scored.filter((item) => item.near === 0 && matches(item.entry));
     if (site.length) {
-      rows.push({ type: "label", text: `For ${page.name}` });
+      rows.push({ type: "label", text: `For ${page.host}`, site: true });
       for (const item of site) rows.push({ type: "login", entry: item.entry, near: item.near });
-    } else if (!text) {
+    } else if (!text && !state.showAll) {
       rows.push({ type: "empty", text: `No login saved for ${page.name}` });
     }
     if (text || state.showAll) {
       if (others.length) {
-        rows.push({ type: "label", text: site.length || !text ? "Other saved logins" : "Saved logins" });
+        rows.push({ type: "label", text: site.length ? "Other saved logins" : "Saved logins" });
         for (const item of others) rows.push({ type: "login", entry: item.entry, near: 0 });
       } else if (!site.length) {
         rows.push({ type: "empty", text: `No saved login matches "${text}"` });
       }
     } else if (others.length) {
-      rows.push({ type: "more", text: `Show all ${state.entries.length} saved logins` });
+      rows.push({ type: "more", text: state.entries.length === 1 ? "Show saved login" : `Show all ${state.entries.length} saved logins` });
     }
     return rows;
   }
@@ -197,6 +200,10 @@
     state.rows = buildRows();
     state.selected = selectFirst ? state.rows.findIndex(selectable) : -1;
     const elements = state.rows.map((row, index) => {
+      if (row.site) {
+        return h("div", { class: "login-label site", role: "presentation" },
+          siteIcon(state.page.origin, state.page.host), h("span", { text: row.text }));
+      }
       if (row.type === "label") return h("div", { class: "login-label", role: "presentation", text: row.text });
       if (row.type === "empty") return h("div", { class: "login-empty", role: "presentation", text: row.text });
       const props = {
@@ -204,7 +211,8 @@
         role: "option", "aria-selected": index === state.selected ? "true" : "false", "data-index": index, tabindex: "-1"
       };
       if (row.type === "more") {
-        return h("div", props, h("span", { class: "address-icon glyph" }, icon(ICON_SEARCH)), h("span", { class: "address-title", text: row.text }));
+        return h("div", props, h("span", { class: "address-icon glyph" }, icon(ICON_KEY)),
+          h("span", { class: "address-title", text: row.text }), h("span", { class: "login-next" }, icon(ICON_NEXT)));
       }
       if (row.type === "unlock") {
         return h("div", props, h("span", { class: "address-icon glyph" }, icon(ICON_KEY)),
@@ -213,13 +221,26 @@
       }
       const { entry } = row;
       const where = row.near === 1 ? `${entry.host} · related site` : entry.host;
-      return h("div", props, siteIcon(entry.origin, entry.host),
+      // Only exact matches can share the origin shown in the heading.
+      const exact = entry.origin === state.page.origin;
+      const name = entry.username || "Saved password";
+      if (exact) {
+        props.class += " exact";
+        props["aria-label"] = `${name}, ${entry.host}`;
+      }
+      const mark = exact ? h("span", { class: "address-icon glyph" }, icon(entry.username ? ICON_PERSON : ICON_KEY))
+        : siteIcon(entry.origin, entry.host);
+      return h("div", props, mark,
         h("span", { class: "login-text" },
-          h("span", { class: `address-title${entry.username ? "" : " none"}`, text: entry.username || "No username" }),
-          h("small", { text: where, title: entry.origin })));
+          h("span", { class: "address-title", text: name }),
+          !exact && h("small", { text: where, title: entry.origin })),
+        h("span", { class: "login-return" }, icon(ICON_RETURN)));
     });
     list.replaceChildren(...elements);
     const logins = state.rows.filter((row) => row.type === "login").length;
+    // Keep a short site list compact. Longer lists and the full vault
+    // have a pinned search field that stays put while filtering.
+    head.hidden = !state.showAll && !search.value && document.activeElement !== search && logins < VISIBLE_ROWS;
     count.textContent = state.entries && (search.value.trim() || state.showAll) ? String(logins) : "";
     place();
     revealSelected();
@@ -246,15 +267,15 @@
     const left = Math.round(Math.min(Math.max(8, x), viewW - width - 8));
     const below = viewH - (y + rect.height) - 12;
     const above = y - 12;
-    const head = 46;
-    const want = head + 12 + Math.min(state.rows.length, VISIBLE_ROWS + 0.5) * ROW_HEIGHT;
+    const headerHeight = head.hidden ? 0 : 44;
+    const want = headerHeight + 14 + Math.min(state.rows.length, VISIBLE_ROWS + 0.5) * ROW_HEIGHT;
     const down = below >= Math.min(want, 240) || below >= above;
     const room = Math.max(120, down ? below : above);
     const height = Math.min(want, room);
     sheet.style.width = `${width}px`;
     sheet.style.left = `${left}px`;
     sheet.style.maxHeight = `${Math.floor(height)}px`;
-    list.style.maxHeight = `${Math.floor(height - head)}px`;
+    list.style.maxHeight = `${Math.floor(height - headerHeight)}px`;
     if (down) { sheet.style.top = `${Math.round(y + rect.height + 4)}px`; sheet.style.bottom = ""; }
     else { sheet.style.top = ""; sheet.style.bottom = `${Math.round(viewH - y + 4)}px`; }
     sheet.toggleAttribute("above", !down);

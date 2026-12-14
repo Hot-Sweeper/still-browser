@@ -6,11 +6,11 @@
     --text-color: var(--still-text) !important;
     --text-color-deemphasized: var(--still-muted) !important;
     --focus-outline-color: var(--still-accent) !important;
-    --button-border-radius: 9px !important;
-    --button-background-color: var(--still-prompt-button) !important;
+    --button-border-radius: 999px !important;
+    --button-background-color: transparent !important;
     --button-background-color-hover: var(--still-prompt-button-hover) !important;
     --button-background-color-active: var(--still-prompt-button-hover) !important;
-    --button-text-color: var(--still-text) !important;
+    --button-text-color: var(--still-prompt-secondary) !important;
     --button-text-color-hover: var(--still-text) !important;
     --button-text-color-active: var(--still-text) !important;
     --button-border-color: transparent !important;
@@ -24,14 +24,51 @@
     --button-text-color-primary-active: var(--still-prompt-bg) !important;
   }
   #commonDialog {
-    font-family: Inter, "Segoe UI Variable Text", "Segoe UI", sans-serif !important;
-    line-height: 1.45 !important;
-    --grid-padding: 18px !important;
+    font: 13px/1.45 Inter, "Segoe UI Variable Text", "Segoe UI", sans-serif !important;
+    --grid-padding: 16px !important;
+    padding-block: 14px 12px !important;
+  }
+  /* Firefox supplies the trusted origin, its crop direction and any
+     security warning icon. Fit them to Still's permission prompt. */
+  #titleContainer {
+    align-items: center !important;
+    gap: 10px !important;
+    margin-bottom: 10px !important;
+  }
+  #titleContainer .titleIcon {
+    box-sizing: border-box !important;
+    width: 32px !important;
+    height: 32px !important;
+    padding: 0 !important;
+    border-radius: 50% !important;
+    background-color: var(--still-prompt-button) !important;
+    background-position: center !important;
+  }
+  #titleContainer #titleCropper { translate: none !important; }
+  #titleText { font-weight: 650 !important; }
+  #infoBody {
+    color: var(--still-prompt-secondary) !important;
+    line-height: 1.5 !important;
+    text-wrap: pretty !important;
+  }
+  #commonDialog input {
+    background: var(--still-prompt-button) !important;
+    color: var(--still-text) !important;
+    font: inherit !important;
+    border: 1px solid var(--still-muted) !important;
+    border-radius: 10px !important;
+    padding: 8px 10px !important;
+  }
+  #commonDialog input:focus-visible {
+    outline: 2px solid var(--still-accent) !important;
+    outline-offset: 1px !important;
   }
   #commonDialog::part(dialog-button) {
     font-family: inherit !important;
     font-weight: 600 !important;
-    min-inline-size: 6em !important;
-    border-radius: 9px !important;
+    min-block-size: 34px !important;
+    min-inline-size: 5.5em !important;
+    border-radius: 999px !important;
+    transition: background-color 130ms ease-out, color 130ms ease-out !important;
   }
 }

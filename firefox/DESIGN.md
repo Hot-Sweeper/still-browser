@@ -128,8 +128,11 @@ still show agent activity.
   spreads a ring from the tip. The agent waits 220 ms (`AIM_MS`) so the
   pointer arrives first. It fades 2.6 s after the last step and leaves when
   you switch slots.
-- Steps without an element ("Reading the page") are told in a line at the
-  bottom left, with a turning star.
+- The connection notice and steps without a target share one line at the
+  bottom left. The star turns while the agent acts. Its name stays bold
+  and the current step is quieter. Only Stop takes clicks. It stays in
+  place for 4.2 seconds and while hovered or focused. Activity fades after
+  2.6 seconds or gives way to the pointer at the next target.
 - The optional 340 px live view shows the agent's pointer, the target ring
   and the current step. "Show" brings the tab into a slot.
 - A slot behind the current one that the agent works in is outlined, and a
@@ -310,10 +313,14 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   Done: the key turns into a green check, the line shrinks to "Signed in to
   github.com" and goes.
 - Prompts with their own fields (saving a password, add-ons) keep a card.
-- Firefox's confirmation dialogs, including Resend, use the same colours,
-  14 px corners and one quiet edge. Firefox keeps the origin, wording,
-  focus and button actions. Forced colours keep the system appearance.
-- Saved logins start with no selection. Hover gives visual feedback only.
+- Firefox's confirmation dialogs, including Resend, use the site's origin
+  beside the 32 px icon, a quieter explanation and rounded actions. The
+  frame has 18 px corners and the slot edge or shadow. Firefox keeps the
+  wording, security icons, focus and actions. Forced colours stay native.
+- Saved logins group exact matches under one site icon and origin. Related
+  sites keep the host on each row. Search stays pinned for long lists and
+  opens with Show all. Hover gives visual feedback only. A Return glyph
+  shows which account a keyboard selection will fill.
   Password edits dismiss the list and Return stays with the page until
   the user explicitly navigates the suggestions.
 - The popup's shadow must fit inside `--panel-box-shadow-margin`, or the

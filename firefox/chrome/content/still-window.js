@@ -4240,7 +4240,7 @@
   const AGENT_POINTER_REST_MS = 2600;
   const AGENT_LOG_MAX = 40;
   state.agentOpening = 0;
-  const agentState = { clients: [], engine: false, activity: null, idleTimer: 0, log: [], nextStep: 1, pointerTimer: 0, narrateTimer: 0, clockTimer: 0, busyTab: null, busyTimer: 0 };
+  const agentState = { clients: [], engine: false, activity: null, idleTimer: 0, log: [], nextStep: 1, pointerTimer: 0, narrateTimer: 0, connectionTimer: 0, clockTimer: 0, busyTab: null, busyTimer: 0 };
   // A tab stays marked as the agent's workplace this long after its last
   // step, so the light keeps running while the agent thinks between steps.
   const AGENT_BUSY_LINGER_MS = 8000;
@@ -4257,9 +4257,16 @@
     icon([["path", { class: "agent-pointer-arrow", d: "M4.6 3.4 19.2 11l-6.5 1.7-3.1 6.2Z" }]], "agent-pointer-icon"),
     h("span", { class: "agent-pointer-label" }, agentPointerVerb, agentPointerTarget));
   const agentFocus = h("div", { id: "still-agent-focus", "aria-hidden": "true" });
+  const agentNarrationName = h("strong", { class: "agent-narration-name" });
   const agentNarrationText = h("span", { class: "agent-narration-text" });
-  const agentNarration = h("div", { id: "still-agent-narration", "aria-hidden": "true" },
-    icon([["path", { class: "agent-star", d: starPath }]], "agent-narration-star"), agentNarrationText);
+  const agentStop = h("button", { type: "button", text: "Stop", hidden: true, "aria-label": "Stop agent access" });
+  const agentNarration = h("div", { id: "still-agent-narration" },
+    h("span", { class: "agent-narration-mark", "aria-hidden": "true" },
+      icon([["path", { class: "agent-star", d: starPath }]], "agent-narration-star")),
+    agentNarrationName, agentNarrationText, agentStop);
+  agentStop.addEventListener("click", () => lazy.StillAgent.disconnectAll().catch(console.error));
+  agentStop.addEventListener("blur", finishConnectionNotice);
+  agentStop.addEventListener("pointerleave", finishConnectionNotice);
   chrome.before(agentPanel);
   layer.append(agentFocus, agentPointer, agentNarration, agentEdge, agentLive);
 
@@ -5802,10 +5809,31 @@
       .finished.then(() => scan.remove(), () => scan.remove());
   }
 
-  // Steps that have no element of their own are told in a line at the
-  // bottom left, where browsers show status.
+  // Connection and activity share one surface. A fast first step must
+  // neither cover Stop nor make it disappear under the pointer.
+  function showConnectionNotice() {
+    agentStop.hidden = false;
+    agentNarration.classList.add("connecting");
+    agentNarrationName.textContent = agentNames();
+    agentNarrationText.textContent = "Connected";
+    clearTimeout(agentState.connectionTimer);
+    agentState.connectionTimer = setTimeout(() => {
+      agentState.connectionTimer = 0;
+      finishConnectionNotice();
+    }, 4200);
+  }
+
+  function finishConnectionNotice() {
+    if (agentState.clients.length && (agentState.connectionTimer || agentStop.matches(":hover, :focus"))) return;
+    clearTimeout(agentState.connectionTimer);
+    agentNarration.classList.remove("connecting");
+    agentStop.hidden = true;
+  }
+
   function narrateAgent(activity) {
-    agentNarrationText.textContent = `${agentNames()} · ${stepText(activity)}`;
+    hideAgentPointer();
+    agentNarrationName.textContent = activity.client || agentNames();
+    agentNarrationText.textContent = stepText(activity);
     agentNarration.classList.add("visible");
     clearTimeout(agentState.narrateTimer);
     agentState.narrateTimer = setTimeout(hideNarration, AGENT_POINTER_REST_MS);
@@ -5814,6 +5842,10 @@
   function hideNarration() {
     clearTimeout(agentState.narrateTimer);
     agentNarration.classList.remove("visible");
+    if (!agentStop.hidden) {
+      agentNarrationName.textContent = agentNames();
+      agentNarrationText.textContent = "Connected";
+    }
   }
 
   function hideAgentOverlays() {
@@ -6056,9 +6088,12 @@
     agentButton.setAttribute("aria-label", label);
     if (arrived.length) {
       agentLive.textContent = `${new Intl.ListFormat("en").format(arrived)} connected`;
-      showToast(`${new Intl.ListFormat("en").format(arrived)} can now use Still`, 4200, { label: "Stop", run: () => lazy.StillAgent.disconnectAll().catch(console.error) });
+      showConnectionNotice();
+    } else if (connected && !agentStop.hidden && !agentNarration.classList.contains("visible")) {
+      agentNarrationName.textContent = agentNames();
     }
     if (!connected) {
+      finishConnectionNotice();
       clearAgentBusy();
       hideAgentPanel();
       settleAgentTurn();
@@ -7014,7 +7049,7 @@
     if (!common) return;
     const palette = getComputedStyle(box);
     for (const token of ["--still-text", "--still-muted", "--still-prompt-bg", "--still-prompt-button",
-      "--still-prompt-button-hover", "--still-accent"]) {
+      "--still-prompt-button-hover", "--still-prompt-secondary", "--still-accent"]) {
       doc.documentElement.style.setProperty(token, palette.getPropertyValue(token));
     }
     const utils = frame.contentWindow.windowUtils;

@@ -77,7 +77,9 @@ async function main() {
     let now = await view();
     assert.equal(now.open, true, 'the list opens on focus');
     assert.equal(now.selected, -1, 'focus alone does not arm a saved login');
-    assert.equal(now.rows[0].text, 'For login.webgo.de');
+    assert.equal(now.rows[0].text, `For login.webgo.de:${port}`);
+    assert.equal(await m.run('return document.querySelectorAll(".login-row.exact").length;'), 12);
+    assert.equal(await m.run('return document.querySelector(".login-head").hidden;'), false, 'long site lists keep search available');
     const site = now.rows.filter((row) => row.type === 'login');
     assert.equal(site.length, 13, 'this site\'s 12 logins and the related one');
     assert.ok(site.some((row) => row.host === 's307.goserver.host' && row.near === 1), 'the goserver.host login is offered on login.webgo.de');
@@ -202,6 +204,8 @@ async function main() {
     assert.deepEqual(now.rows.map((row) => row.type), ['label', 'login', 'more']);
     assert.equal(now.rows[1].host, 's307.goserver.host');
     assert.equal(now.rows[2].text, 'Show all 32 saved logins');
+    assert.equal(await m.run('return document.querySelector(".login-head").hidden;'), true, 'short lists start with the site');
+    assert.match(await m.run('return document.querySelector(".login-row.login small").textContent;'), /goserver\.host/, 'related logins retain their origin');
     await shot('logins-webgo');
 
     // Typing invalidates an earlier keyboard selection. The site receives

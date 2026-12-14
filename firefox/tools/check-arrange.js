@@ -120,6 +120,13 @@ async function main() {
     const agentTab = await m.run(`const tab = StillChrome.agent.openTab(arguments[0]); return tab.linkedBrowser.browserId;`, [page('#e9ecef', 'AGENT', '<br><button style="font-size:28px;padding:14px 26px">Sign in</button>').replace('color%3Awhite', 'color%3A%23222')]);
     await m.run(`StillChrome.agent.update({ clients: ["Check"], engine: true });`);
     await wait(500);
+    const notice = () => m.run(`const line = document.querySelector("#still-agent-narration");
+      const step = line.querySelector(".agent-narration-text");
+      const stop = line.querySelector("button");
+      return { stop: !stop.hidden, left: stop.getBoundingClientRect().left,
+        fits: step.scrollWidth <= step.clientWidth + 1, passive: getComputedStyle(line).pointerEvents === "none" };`);
+    const connected = await notice();
+    assert.ok(connected.stop && connected.passive, 'Stop is available while the notice lets page clicks through');
     assert.equal(await m.run('return document.querySelectorAll(".agent-chip").length;'), 1, 'the agent tab shows beside the mark');
     const front = await m.run('return gBrowser.selectedBrowser.browserId;');
     const send = (activity) => m.run(`StillChrome.agent.update({ clients: ["Check"], engine: true, activity: arguments[0] });`, [activity]);
@@ -127,6 +134,8 @@ async function main() {
     await send({ tab: front, label: "Reading the page", target: "" });
     await wait(250);
     assert.ok(await m.run('return document.querySelector("#still-agent-narration").classList.contains("visible");'), 'steps without an element are narrated');
+    const reading = await notice();
+    assert.ok(reading.fits && reading.left === connected.left, 'the step fits and Stop stays in place');
     await capture('agent-narrate');
     const box = await m.run(`const area = gBrowser.selectedBrowser.getBoundingClientRect(); return { x: area.width / 2 - 90, y: area.height / 2 + 30, width: 180, height: 56 };`);
     await send({ tab: front, label: "Clicking", target: "Sign in", box });
