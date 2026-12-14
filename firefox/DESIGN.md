@@ -489,10 +489,17 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   own permission is asked only after Allow. A long press on a link offers
   Peek, a new slot, copy and share. Images can be saved. Peek is the same
   card with the same entrance, and dragging its bar down puts it away. The
-  slot chooser, reading progress and error pages match desktop. Find on
+  slot chooser and error pages match desktop. Loading and reading progress
+  are one thin line along the pill's foot, between its round ends: a fill
+  across part of a small dark pill read as a colour glitch. The slot you are
+  on shows Close at its far end, opposite the icon (as desktop reveals it);
+  closing slides to the nearest page beside it and offers Undo. Find on
   the page is the first suggestion while you type. Downloads show one line
   with a ring of progress, then Open. A video filling the screen hides the
   bar and the system bars and turns the phone sideways when the video is wide.
+- Tapping the slot opens the sheet ready to type. While the keyboard is up
+  only the field, its suggestions and the words Bookmarks, History and
+  Settings show; picking one puts the keyboard away and opens that list.
 - Still Search on the phone is the computer's own results page
   (firefox/extension/newtab.*), copied into the app at build time with
   `android/app/src/phone-search`. SearXNG runs inside the app: the
@@ -503,6 +510,10 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   or when all its engines fail, phone-engines.js answers instead: DuckDuckGo
   and Bing (web), DuckDuckGo (images, videos, news) and Wikipedia, without
   cookies, in SearXNG's JSON. Settings shows which of the two is answering.
+  Nothing may leave the page waiting: questions to the app go by the page's
+  own native message or, failing that, through the background script's
+  port, each with a short limit, and the settings from last time answer at
+  once. Problems are reported to the computer with the crash reports.
   msgspec has no Android build anywhere, so `android/tools/build-msgspec-wheel.sh`
   builds one into `android/wheels/`. The computer only supplies the
   engines added in its Settings and the summary model's address

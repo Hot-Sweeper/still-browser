@@ -1,6 +1,7 @@
 package app.still.browser.web
 
 import android.net.Uri
+import app.still.browser.CrashLog
 import app.still.browser.StillApp
 import app.still.browser.ui.theme as stillTheme
 import kotlinx.coroutines.CoroutineScope
@@ -93,8 +94,14 @@ object StillSearch {
         "search-config" -> GeckoResult<Any>().also { result ->
             scope.launch {
                 withTimeoutOrNull(2500) { refresh(app) }
-                result.complete(JSONObject().put("aiEndpoint", aiEndpoint(app)).put("theme", themeName(app)))
+                result.complete(JSONObject().put("aiEndpoint", aiEndpoint(app)).put("theme", themeName(app)).put("local", LocalSearch.state.name))
             }
+        }
+        // Still Search's page reports what went wrong; it reaches the computer with the crash reports.
+        "log" -> {
+            CrashLog.note("search", message.optString("text").take(2000))
+            app.reportSoon(20_000)
+            GeckoResult.fromValue(JSONObject().put("ok", true))
         }
         "history-search" -> GeckoResult.fromValue(JSONObject().put("items", history(app, message.optString("text"))))
         "icons" -> {

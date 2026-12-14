@@ -2,6 +2,9 @@ package app.still.browser.web
 
 import android.content.Context
 import android.util.Log
+import app.still.browser.BuildConfig
+import app.still.browser.CrashLog
+import app.still.browser.StillApp
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import java.io.File
@@ -38,7 +41,7 @@ object LocalSearch {
             while (tries < 3) {
                 tries++
                 val began = System.currentTimeMillis()
-                watchUntilReady(began)
+                watchUntilReady(app, began)
                 try {
                     if (!Python.isStarted()) Python.start(AndroidPlatform(app))
                     val home = File(app.noBackupFilesDir, "still-search")
@@ -46,6 +49,8 @@ object LocalSearch {
                     Python.getInstance().getModule("still_search").callAttr("run", home.path, PORT, token)
                 } catch (error: Throwable) {
                     Log.w(TAG, "Still Search stopped", error)
+                    CrashLog.note("searxng", "SearXNG stopped (try $tries):\n${error.stackTraceToString().take(6000)}")
+                    StillApp.instance.reportSoon(5_000)
                 }
                 state = State.Starting
                 // A quick failure (the port is taken, a broken install) is not worth repeating fast.
@@ -56,10 +61,21 @@ object LocalSearch {
     }
 
     /** Marks it running once its health address answers with this run's token. */
-    private fun watchUntilReady(began: Long) {
+    private fun watchUntilReady(app: Context, began: Long) {
         thread(name = "still-search-ready", isDaemon = true) {
             while (state == State.Starting && System.currentTimeMillis() - began < 120_000) {
-                if (healthy()) { state = State.Running; Log.i(TAG, "ready in ${System.currentTimeMillis() - began} ms"); return@thread }
+                if (healthy()) {
+                    state = State.Running
+                    val took = System.currentTimeMillis() - began
+                    Log.i(TAG, "ready in $took ms")
+                    // Once per app version: how long the first start took (it unpacks SearXNG).
+                    val prefs = app.getSharedPreferences("still-search", Context.MODE_PRIVATE)
+                    if (prefs.getInt("reported", 0) != BuildConfig.VERSION_CODE) {
+                        prefs.edit().putInt("reported", BuildConfig.VERSION_CODE).apply()
+                        CrashLog.note("searxng", "SearXNG ready in $took ms")
+                    }
+                    return@thread
+                }
                 Thread.sleep(300)
             }
         }

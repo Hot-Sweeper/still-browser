@@ -273,6 +273,29 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         }
     }
 
+    /**
+     * Closes a slot, with Undo. Closing the one you are on slides to the
+     * nearest page beside it, as desktop does; with none, the slot stays open
+     * as a new one.
+     */
+    fun closeSlot(index: Int) {
+        val url = slots.all[index].url
+        val next = if (index != slots.current) null
+            else (1..4).flatMap { listOf(index + it, index - it) }.firstOrNull { it in 0..4 && !slots.all[it].empty }
+        if (next != null) {
+            // The page slides away whole first; it is cleared once it is gone.
+            slideTo(next)
+            val sliding = stripJob
+            scope.launch {
+                sliding?.join()
+                if (slots.current != index) slots.clear(index)
+            }
+        } else slots.clear(index)
+        if (url.isNotBlank()) notice = Notice(Glyph.Close, app.getString(R.string.slot_closed), app.getString(R.string.undo)) {
+            slots.open(index, url)
+        }
+    }
+
     DisposableEffect(slots) {
         slots.listener = object : Slots.Listener {
             override fun onScroll(slot: Slot, dy: Int) {
@@ -621,6 +644,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                     onOpenCurrent = { openSheet(slots.current) },
                     onOpenEmpty = { openSheet(it) },
                     onLongPress = { index -> if (!slots.all[index].empty) openSheet(index) },
+                    onCloseSlot = { closeSlot(it) },
                     enabled = c < 0.5f,
                 )
             }
@@ -703,6 +727,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                     onGo = { url -> slots.open(open.slot, url); sheet = null },
                     onOpen = { url -> slots.open(if (slot.empty) open.slot else slots.current, url); sheet = null },
                     onClose = { sheet = null },
+                    onCloseSlot = { index -> sheet = null; closeSlot(index) },
                     onPair = { sheet = null; onPairOpen(true) },
                     onFind = { words -> finding = words; closeSheet() },
                     onBookmarked = { url ->

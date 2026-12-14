@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
@@ -79,13 +80,24 @@ fun StillMark(size: Int = 56) {
     val t = LocalStill.current
     Canvas(Modifier.size(size.dp)) {
         val u = this.size.width / 1024f
-        val bars = listOf(382f to 641f, 296.5f to 617f, 257f to 766f, 405.5f to 722.5f, 395f to 641f)
-        val tops = listOf(212f, 336f, 461f, 584f, 709f)
-        bars.forEachIndexed { i, (a, b) ->
-            drawRoundRect(t.c.text, Offset((a - 49f) * u, tops[i] * u), Size((b - a + 98f) * u, 98f * u), CornerRadius(49f * u))
+        scale(u, u, pivot = Offset.Zero) {
+            STILL_MARK.forEach { drawPath(it, t.c.text) }
         }
     }
 }
+
+/**
+ * Still's mark, the same five bars as the app icon and desktop's
+ * still-mark.svg (in 1024 units): the second bar's right end and the fourth
+ * bar's left end curve inward.
+ */
+private val STILL_MARK = listOf(
+    "M382 212H641A49 49 0 0 1 641 310H382A49 49 0 0 1 382 212Z",
+    "M296.5 336H617A49.5 49.5 0 0 0 617 435H296.5A49.5 49.5 0 0 1 296.5 336Z",
+    "M257 461H766A49 49 0 0 1 766 559H257A49 49 0 0 1 257 461Z",
+    "M405.5 584H722.5A49.5 49.5 0 0 1 722.5 683H405.5A49.5 49.5 0 0 0 405.5 584Z",
+    "M395 709H641A49.5 49.5 0 0 1 641 808H395A49.5 49.5 0 0 1 395 709Z",
+).map { androidx.compose.ui.graphics.vector.PathParser().parsePathString(it).toPath() }
 
 @Composable
 fun PairScreen(app: StillApp, link: PairLink?, onDone: (String?) -> Unit) {

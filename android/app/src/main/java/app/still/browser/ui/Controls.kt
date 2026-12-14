@@ -28,6 +28,9 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -186,8 +189,16 @@ fun Segmented(options: List<String>, chosen: Int, onSelect: (Int) -> Unit, modif
     val t = LocalStill.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val position = remember { Animatable(chosen.toFloat()) }
-    LaunchedEffect(chosen) { position.animateTo(chosen.toFloat(), tween(StillTokens.segmentSlideMs, easing = StillTokens.easeInOut)) }
+    // chosen < 0: nothing is chosen (the words are buttons); the pill waits
+    // out of sight and appears under the word picked next, without sliding.
+    val none = chosen < 0
+    val position = remember { Animatable(chosen.coerceAtLeast(0).toFloat()) }
+    var hidden by remember { mutableStateOf(none) }
+    LaunchedEffect(chosen) {
+        if (none) { hidden = true; return@LaunchedEffect }
+        if (hidden) { position.snapTo(chosen.toFloat()); hidden = false }
+        else position.animateTo(chosen.toFloat(), tween(StillTokens.segmentSlideMs, easing = StillTokens.easeInOut))
+    }
     val last = (options.size - 1).toFloat()
     // The word under the pill right now, so the labels follow a drag.
     val near = kotlin.math.round(position.value).toInt().coerceIn(0, options.size - 1)
@@ -236,6 +247,7 @@ fun Segmented(options: List<String>, chosen: Int, onSelect: (Int) -> Unit, modif
         Box(
             Modifier
                 .offset(x = segment * position.value)
+                .graphicsLayer { alpha = if (hidden) 0f else 1f }
                 .width(segment)
                 .fillMaxHeight()
                 .clip(RoundedCornerShape(17.dp))
@@ -253,7 +265,7 @@ fun Segmented(options: List<String>, chosen: Int, onSelect: (Int) -> Unit, modif
                         .semantics { selected = i == chosen; role = Role.RadioButton },
                     contentAlignment = Alignment.Center,
                 ) {
-                    BasicText(label, style = Type.title.copy(color = if (i == near) t.c.text else t.c.muted, fontSize = Type.small.fontSize))
+                    BasicText(label, style = Type.title.copy(color = if (hidden || i == near) t.c.text else t.c.muted, fontSize = Type.small.fontSize))
                 }
             }
         }

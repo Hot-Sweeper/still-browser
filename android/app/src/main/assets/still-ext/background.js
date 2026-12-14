@@ -43,7 +43,27 @@ async function removeOne(record) {
   }
 }
 
+// Still Search's page (search/phone.js) can ask the app through here as
+// well: this port is always open, a page's own native messages may not be.
+// Only the extension's own pages are answered.
+let asks = 0;
+const asking = new Map();
+browser.runtime.onMessage.addListener((message, sender) => {
+  if (!message?.still || !String(sender.url || "").startsWith(location.origin)) return undefined;
+  const id = `page-${++asks}`;
+  return new Promise((resolve) => {
+    asking.set(id, resolve);
+    port.postMessage({ ask: id, message: message.still });
+    setTimeout(() => { if (asking.delete(id)) resolve(null); }, 4000);
+  });
+});
+
 port.onMessage.addListener(async (message) => {
+  if (message.answer) {
+    asking.get(message.answer)?.(message.result ?? null);
+    asking.delete(message.answer);
+    return;
+  }
   try {
     let result = null;
     if (message.type === "getAll") {

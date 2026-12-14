@@ -48,6 +48,15 @@ class CookieBridge(runtime: GeckoRuntime) {
                         port.setDelegate(object : WebExtension.PortDelegate {
                             override fun onPortMessage(message: Any, port: WebExtension.Port) {
                                 val json = message as? JSONObject ?: return
+                                // Still Search's page, asking through the background script.
+                                val ask = json.optString("ask")
+                                if (ask.isNotEmpty()) {
+                                    val question = json.optJSONObject("message") ?: JSONObject()
+                                    val reply = { result: Any? -> runCatching { port.postMessage(JSONObject().put("answer", ask).put("result", result ?: JSONObject.NULL)) } }
+                                    val answer = app.still.browser.web.StillSearch.answer(app.still.browser.StillApp.instance, question)
+                                    if (answer == null) reply(null) else answer.accept({ reply(it) }, { reply(null) })
+                                    return
+                                }
                                 waiting.remove(json.optInt("id"))?.complete(json)
                             }
 

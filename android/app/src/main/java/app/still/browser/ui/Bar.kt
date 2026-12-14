@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -84,6 +85,8 @@ fun SlotBar(
     onOpenCurrent: () -> Unit,
     onOpenEmpty: (Int) -> Unit,
     onLongPress: (Int) -> Unit,
+    /** The close button on the slot you are on. */
+    onCloseSlot: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
     /** Where the page strip holds the light while pages slide (a slot position), or null at rest. */
     follow: () -> Float? = { null },
@@ -134,13 +137,18 @@ fun SlotBar(
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     onLongPress(slot.index)
                 },
+                onClose = {
+                    if (!enabled) return@SlotPill
+                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                    onCloseSlot(slot.index)
+                },
             )
         }
     }
 }
 
 @Composable
-private fun SlotPill(slot: Slot, light: Float, isCurrent: Boolean, modifier: Modifier, onTap: () -> Unit, onLongPress: () -> Unit) {
+private fun SlotPill(slot: Slot, light: Float, isCurrent: Boolean, modifier: Modifier, onTap: () -> Unit, onLongPress: () -> Unit, onClose: () -> Unit) {
     val t = LocalStill.current
     val shape = RoundedCornerShape(24.dp)
     val description = if (slot.empty) stringResource(R.string.slot_open, slot.index + 1)
@@ -180,6 +188,7 @@ private fun SlotPill(slot: Slot, light: Float, isCurrent: Boolean, modifier: Mod
         return
     }
 
+    val closeLabel = stringResource(R.string.close_slot)
     val fill = lerp(t.c.slotFill, t.c.soulFill, light)
     val edge = lerp(t.c.slotEdge, t.c.soulEdge, light)
     val titleColor = lerp(t.c.titleRest, t.c.titleLit, light)
@@ -192,46 +201,30 @@ private fun SlotPill(slot: Slot, light: Float, isCurrent: Boolean, modifier: Mod
             .then(gestures),
         contentAlignment = Alignment.CenterStart,
     ) {
-        // Loading fills the slot from the left, quietly.
-        if (slot.loading) {
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .padding(end = 0.dp)
-                    // A soft front edge, like the reading fill.
-                    .background(Brush.horizontalGradient(
-                        0f to t.c.text.copy(alpha = 0.07f),
-                        (slot.progress - 0.06f).coerceIn(0f, 1f) to t.c.text.copy(alpha = 0.07f),
-                        slot.progress.coerceIn(0.06f, 1f) to Color.Transparent,
-                    ))
-            )
-        }
-        // How far down the page you have read: a quiet fill from the left,
-        // as on desktop, on the slot you are on.
+        // Loading, then how far down the page you have read: one thin line
+        // along the pill's foot, between its round ends, so the pill itself
+        // keeps one colour (a fill across half of it read as a glitch).
         val read by androidx.compose.animation.core.animateFloatAsState(
             if (slot.loading) 0f else slot.reading, tween(StillTokens.slideMs, easing = StillTokens.easeOut), label = "read",
         )
-        // It fades in over the first few percent and ends in a soft edge, so
-        // a page barely begun shows no stray band at the pill's end.
-        if (!slot.loading && read > 0.02f && light > 0.01f && app.still.browser.StillApp.instance.store.readingProgress) {
-            val fill = t.c.text.copy(alpha = StillTokens.readingFill * light.coerceIn(0f, 1f) * ((read - 0.02f) / 0.08f).coerceIn(0f, 1f))
-            Box(
-                Modifier.matchParentSize().drawBehind {
-                    val end = size.width * read.coerceIn(0f, 1f)
-                    val soft = 18.dp.toPx().coerceAtMost(end)
-                    drawRect(
-                        Brush.horizontalGradient(0f to fill, ((end - soft) / end).coerceIn(0f, 1f) to fill, 1f to fill.copy(alpha = 0f), startX = 0f, endX = end),
-                        size = androidx.compose.ui.geometry.Size(end, size.height),
-                    )
-                }
-            )
+        val readOn = app.still.browser.StillApp.instance.store.readingProgress
+        val amount = if (slot.loading) slot.progress.coerceIn(0.04f, 1f) else if (readOn && read > 0.02f) read.coerceIn(0f, 1f) else 0f
+        if (amount > 0f) {
+            val strength = if (slot.loading) 0.55f else 0.38f * ((read - 0.02f) / 0.06f).coerceIn(0f, 1f)
+            val line = titleColor.copy(alpha = titleColor.alpha * strength * (0.4f + 0.6f * light))
+            Canvas(Modifier.matchParentSize()) {
+                val inset = size.height / 2
+                val y = size.height - 4.dp.toPx()
+                val width = (size.width - inset * 2).coerceAtLeast(0f)
+                drawLine(line, Offset(inset, y), Offset(inset + width * amount, y), strokeWidth = 2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            }
         }
         // A slot you are not on is just its icon, centred; as the light
         // arrives the icon glides to the left and the title comes in after it.
         val k = ((light - 0.15f) / 0.85f).coerceIn(0f, 1f)
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.matchParentSize()) {
         val start = androidx.compose.ui.unit.lerp((maxWidth - 20.dp) / 2, 12.dp, k).coerceAtLeast(0.dp)
-        Row(Modifier.fillMaxHeight().padding(start = start, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxHeight().padding(start = start, end = if (isCurrent) androidx.compose.ui.unit.lerp(12.dp, 42.dp, k) else 12.dp), verticalAlignment = Alignment.CenterVertically) {
             SiteIcon(slot.host, slot.url, lerp(t.c.titleRest, t.c.titleLit, light))
             if (light > 0.15f) {
                 Spacer(Modifier.width(8.dp))
@@ -239,7 +232,27 @@ private fun SlotPill(slot: Slot, light: Float, isCurrent: Boolean, modifier: Mod
                     color = titleColor.copy(alpha = titleColor.alpha * ((light - 0.15f) / 0.85f).coerceIn(0f, 1f)),
                     fontWeight = FontWeight((520 + 100 * light).toInt()),
                 )
-                if (slot.loading) ShimmerText(slot.label, style) else BasicText(slot.label, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false)
+                Box(Modifier.weight(1f)) {
+                    if (slot.loading) ShimmerText(slot.label, style) else BasicText(slot.label, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false)
+                }
+            }
+        }
+        // Close sits at the far end of the slot you are on, opposite the icon
+        // (as desktop reveals it), concentric with the pill's round end.
+        if (isCurrent && k > 0.6f) {
+            val closeAlpha = ((k - 0.6f) / 0.4f).coerceIn(0f, 1f)
+            Box(
+                Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 4.dp)
+                    .size(36.dp)
+                    .graphicsLayer { alpha = closeAlpha }
+                    .clip(CircleShape)
+                    .semantics { contentDescription = closeLabel }
+                    .clickable(onClick = onClose),
+                contentAlignment = Alignment.Center,
+            ) {
+                GlyphIcon(Glyph.Close, titleColor.copy(alpha = titleColor.alpha * 0.75f), 14.dp)
             }
         }
         }

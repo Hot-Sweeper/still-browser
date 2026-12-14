@@ -13,7 +13,8 @@
     <string name="share">Teilen</string>
     <string name="bookmark">Lesezeichen</string>
     <string name="bookmarked">Gespeichert</string>
-    <string name="close_slot">Platz leeren</string>
+    <string name="close_slot">Slot schließen</string>
+    <string name="slot_closed">Slot geschlossen</string>
     <string name="bookmarks">Lesezeichen</string>
     <string name="history">Verlauf</string>
     <string name="settings">Einstellungen</string>

@@ -14,7 +14,8 @@
     <string name="share">Share</string>
     <string name="bookmark">Bookmark</string>
     <string name="bookmarked">Bookmarked</string>
-    <string name="close_slot">Clear slot</string>
+    <string name="close_slot">Close slot</string>
+    <string name="slot_closed">Slot closed</string>
     <string name="bookmarks">Bookmarks</string>
     <string name="history">History</string>
     <string name="settings">Settings</string>

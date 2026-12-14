@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package app.still.browser.ui
 
 import androidx.compose.foundation.verticalScroll
@@ -27,6 +29,10 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -89,6 +95,8 @@ fun AddressSheet(
     onGo: (String) -> Unit,
     onOpen: (String) -> Unit,
     onClose: () -> Unit,
+    /** Close this slot (the caller offers Undo). */
+    onCloseSlot: (Int) -> Unit,
     onPair: () -> Unit,
     /** Find the words on the page instead of going anywhere. */
     onFind: ((String) -> Unit)? = null,
@@ -106,8 +114,12 @@ fun AddressSheet(
     var field by remember { mutableStateOf(TextFieldValue(shownUrl, TextRange(0, shownUrl.length))) }
     var tab by rememberSaveable { mutableIntStateOf(startTab) }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(focusReady) { if (focusReady && startTab == 0 && slot.empty) focus.requestFocus() }
+    // Opening the sheet from the bar is for going somewhere: the field is ready to type.
+    LaunchedEffect(focusReady) { if (focusReady && startTab == 0) focus.requestFocus() }
     val typing = field.text.isNotBlank() && field.text != shownUrl
+    val keyboardUp = WindowInsets.isImeVisible
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
 
     Column(Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
         // Grab handle
@@ -132,7 +144,7 @@ fun AddressSheet(
                 RoundButton(Glyph.Share, stringResource(R.string.share), {
                     context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, slot.url), null))
                 })
-                RoundButton(Glyph.Close, stringResource(R.string.close_slot), { app.slots.clear(slot.index); onClose() })
+                RoundButton(Glyph.Close, stringResource(R.string.close_slot), { onCloseSlot(slot.index) })
             }
         }
 
@@ -170,13 +182,17 @@ fun AddressSheet(
         if (typing) {
             Box(Modifier.weight(1f).fillMaxWidth()) { Suggestions(app, field.text, onOpen, { onGo(addressFor(app, it)) }, onFind.takeIf { !slot.empty }) }
         } else {
+            // While the keyboard is up the sheet is for typing: the lists wait
+            // behind their names, and choosing one puts the keyboard away.
             Segmented(
                 listOf(stringResource(R.string.bookmarks), stringResource(R.string.history), stringResource(R.string.settings)),
-                tab, { tab = it }, Modifier.fillMaxWidth(),
+                if (keyboardUp) -1 else tab,
+                { tab = it; focusManager.clearFocus(); keyboard?.hide() },
+                Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(10.dp))
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                when (tab) {
+                if (!keyboardUp) when (tab) {
                     0 -> BookmarkList(app, onOpen)
                     1 -> HistoryList(app, onOpen)
                     else -> SettingsList(app, onPair)

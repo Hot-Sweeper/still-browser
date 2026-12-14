@@ -27,7 +27,14 @@ import java.net.URL
  * after a day. Until an icon is there, the round letter stands in.
  */
 class Favicons(context: Context, private val sync: SyncClient) {
-    private val dir = File(context.cacheDir, "icons").apply { mkdirs() }
+    private val dir = File(context.cacheDir, "icons").apply {
+        mkdirs()
+        // Sites once marked as having no icon get another look with the icon service.
+        if (!File(this, ".service").exists()) {
+            listFiles()?.filter { it.length() == 0L }?.forEach { it.delete() }
+            File(this, ".service").createNewFile()
+        }
+    }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val shown = mutableStateMapOf<String, ImageBitmap>()
     private val looks = java.util.concurrent.ConcurrentHashMap<String, Look>()
@@ -92,10 +99,16 @@ class Favicons(context: Context, private val sync: SyncClient) {
         val fromComputer = runCatching { if (sync.paired) sync.icons(missing.values.toList(), SIZE) else emptyMap() }.getOrDefault(emptyMap())
         missing.map { (host, page) ->
             scope.async {
-                val bytes = fromComputer[page] ?: direct.withPermit { fetch("https://$host/favicon.ico") }
-                val image = bytes?.let { decode(host, it) }
+                var bytes = fromComputer[page] ?: direct.withPermit { fetch("https://$host/favicon.ico") }
+                var image = bytes?.let { decode(host, it) }
+                // Some sites keep no favicon.ico (Brave Search): the icon
+                // service desktop Still Search uses has them.
+                if (image == null) {
+                    bytes = direct.withPermit { fetch("https://icons.duckduckgo.com/ip3/$host.ico") }
+                    image = bytes?.let { decode(host, it) }
+                }
                 val file = File(dir, key(host))
-                if (image != null) { file.writeBytes(bytes); shown[host] = image } else file.writeBytes(ByteArray(0))
+                if (image != null && bytes != null) { file.writeBytes(bytes); shown[host] = image } else file.writeBytes(ByteArray(0))
             }
         }.awaitAll()
     }
