@@ -187,7 +187,11 @@
 }
 :root[still] .dialogBox[still-line] {
   align-self: stretch !important;
-  border-radius: 22px !important;
+  /* The button and the end of the bar share a centre even when the
+     actions wrap onto a second row. */
+  --still-line-control: 32px;
+  --still-line-inset: 10px;
+  border-radius: calc(var(--still-line-control) / 2 + var(--still-line-inset)) !important;
 }
 
 :root[still] #notification-popup popupnotification {
@@ -304,7 +308,7 @@
   width: max-content;
   max-width: calc(100vw - 24px);
   min-height: 46px;
-  padding: 6px 6px 6px 8px;
+  padding: 6px 6px 6px 7px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -313,7 +317,7 @@
   color: var(--still-text);
   background: var(--still-prompt-bg);
   border: 1px solid var(--still-prompt-edge);
-  border-radius: 23px;
+  border-radius: 24px;
   box-shadow: var(--panel-box-shadow);
   pointer-events: auto;
   -moz-window-dragging: no-drag;
@@ -2371,6 +2375,8 @@
 /* One transient line for connection and visible-page activity. Only
    Stop receives input, so the page remains usable through the strip. */
 #still-agent-narration {
+  --agent-control: 30px;
+  --agent-inset: 5px;
   position: absolute;
   left: 16px;
   bottom: 16px;
@@ -2379,11 +2385,12 @@
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 5px 14px 5px 5px;
+  padding: var(--agent-inset);
+  padding-inline-end: 14px;
   color: var(--still-text);
   background: var(--still-prompt-bg);
   border: 1px solid var(--still-slot-active-edge);
-  border-radius: 22px;
+  border-radius: 999px;
   box-shadow: var(--still-slot-shadow);
   opacity: 0;
   visibility: hidden;
@@ -2398,7 +2405,7 @@
   transition-delay: 0s;
 }
 /* Keep Stop stationary while the activity text changes. */
-#still-agent-narration.connecting { width: 312px; padding-right: 5px; }
+#still-agent-narration.connecting { width: 312px; padding-inline-end: var(--agent-inset); }
 .agent-narration-name, .agent-narration-text {
   min-width: 0;
   overflow: hidden;
@@ -2409,8 +2416,8 @@
 .agent-narration-text { flex: 1 1 auto; color: var(--still-prompt-secondary); font-size: 12.5px; }
 .agent-narration-mark {
   flex: none;
-  width: 30px;
-  height: 30px;
+  width: var(--agent-control);
+  height: var(--agent-control);
   display: grid;
   place-items: center;
   border-radius: 50%;
@@ -2435,10 +2442,10 @@
 #still-agent-view.done .agent-client-logo { visibility: hidden; }
 #still-agent-narration button:not([hidden]) {
   flex: none;
-  height: 30px;
+  height: var(--agent-control);
   padding: 0 13px;
   border: none;
-  border-radius: 15px;
+  border-radius: 999px;
   background: var(--still-prompt-button);
   font-weight: 600;
   cursor: pointer;

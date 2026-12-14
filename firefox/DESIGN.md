@@ -317,6 +317,10 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
 - Prompts with their own fields (saving a password, add-ons) keep a card.
 - Short confirmations appear at the top centre with the origin and question
   beside the native actions. On narrow windows the buttons wrap underneath.
+  The 32 px controls sit 10 px from the edge. The 26 px outer radius puts
+  the button and the corner on the same centre even after wrapping.
+  The agent notice applies the same rule with 30 px controls and 5 px
+  of padding inside the hairline.
   Resend uses a reload icon and a short warning in English and German.
   Site text stays unchanged. Longer prompts and forms keep the centred
   layout. Firefox owns focus, modal behaviour and actions. Forced colours

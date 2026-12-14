@@ -123,11 +123,16 @@ async function main() {
     const notice = () => m.run(`const line = document.querySelector("#still-agent-narration");
       const step = line.querySelector(".agent-narration-text");
       const stop = line.querySelector("button");
-      return { stop: !stop.hidden, left: stop.getBoundingClientRect().left,
+      const bar = line.getBoundingClientRect();
+      const button = stop.getBoundingClientRect();
+      const mark = line.querySelector(".agent-narration-mark").getBoundingClientRect();
+      return { stop: !stop.hidden, left: button.left,
+        insets: [mark.left - bar.left, button.top - bar.top, bar.right - button.right, bar.bottom - button.bottom],
         logo: line.querySelector(".agent-client-logo")?.getAttribute("src") || "",
         fits: step.scrollWidth <= step.clientWidth + 1, passive: getComputedStyle(line).pointerEvents === "none" };`);
     const connected = await notice();
     assert.ok(connected.stop && connected.passive, 'Stop is available while the notice lets page clicks through');
+    assert.ok(Math.max(...connected.insets) - Math.min(...connected.insets) < 0.1, 'the mark and Stop share the curve of the bar');
     assert.equal(connected.logo, '', 'an unknown client keeps the Still mark');
     assert.equal(await m.run('return document.querySelectorAll(".agent-dock:not([hidden]) .agent-dock-site").length;'), 1, 'the agent tab shows beside the mark');
     const front = await m.run('return gBrowser.selectedBrowser.browserId;');

@@ -87,7 +87,10 @@
     align-items: center !important;
     justify-content: end !important;
     gap: 8px 14px !important;
-    padding: 9px 6px 9px 10px !important;
+    padding: var(--still-line-inset) !important;
+    /* Firefox's native button box adds 4px at its trailing edge. */
+    padding-inline-end: calc(var(--still-line-inset) - 4px) !important;
+    line-height: calc(var(--still-line-control) / 2) !important;
   }
   [still-line] #commonDialog::part(content-box) {
     flex: 1 1 auto !important;
@@ -111,18 +114,19 @@
     inset-inline-start: 0 !important;
     top: 50% !important;
     translate: 0 -50% !important;
-    width: 34px !important;
-    height: 34px !important;
+    width: var(--still-line-control) !important;
+    height: var(--still-line-control) !important;
   }
   [still-repost] #titleContainer .titleIcon {
     background-image: url("chrome://global/skin/icons/reload.svg") !important;
   }
   [still-line] #infoBody {
     font-size: 12.5px !important;
-    line-height: 1.4 !important;
+    line-height: inherit !important;
   }
   [still-line] #commonDialog::part(dialog-button) {
-    margin-inline: 2px !important;
+    margin-inline: 4px !important;
+    min-block-size: var(--still-line-control) !important;
     min-inline-size: auto !important;
     padding-inline: 14px !important;
   }

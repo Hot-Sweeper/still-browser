@@ -7077,6 +7077,10 @@
     doc.documentElement.style.setProperty("--still-line-limit", `${Math.max(240, window.innerWidth - 48)}px`);
     doc.documentElement.setAttribute("still-line", "");
     frame.parentElement.setAttribute("still-line", "");
+    const style = getComputedStyle(frame.parentElement);
+    for (const token of ["--still-line-control", "--still-line-inset"]) {
+      doc.documentElement.style.setProperty(token, style.getPropertyValue(token));
+    }
   }
 
   // Reloading a POST uses Firefox's own document inside a tab dialog. Share
