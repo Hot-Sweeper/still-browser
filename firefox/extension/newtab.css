@@ -141,13 +141,15 @@ html[data-view="results"] .home-mark { display: block; }
   color: var(--muted);
   background: var(--field);
   border: 1px solid var(--border);
-  /* A pill, on the computer and the phone alike, at every height. */
-  border-radius: 999px;
+  /* A pill (half its height, so its corners can ease into the open list),
+     on the computer and the phone alike. */
+  border-radius: 29px;
   box-shadow: var(--edge-light), var(--shadow);
-  transition: border-color 180ms ease, box-shadow 220ms ease, background-color 180ms ease, height 260ms var(--ease), padding 260ms var(--ease);
+  transition: border-color 180ms ease, box-shadow 220ms ease, background-color 180ms ease, height 260ms var(--ease),
+    padding 260ms var(--ease), border-radius 240ms var(--ease);
 }
 
-html[data-view="results"] .search-box { height: 50px; padding: 0 17px; }
+html[data-view="results"] .search-box { height: 50px; padding: 0 17px; border-radius: 25px; }
 
 .search-box:focus-within {
   border-color: color-mix(in srgb, var(--muted) 34%, transparent);
@@ -179,24 +181,46 @@ input::placeholder { color: var(--muted); }
 
 /* ------------------------------------------------------- suggestions */
 
-/* The list floats as its own rounded card just under the pill. */
+/* Typing, the pill grows into its list: one surface, the pill's lower
+   corners straighten as the list unrolls from under it, split by a
+   hairline. Closing folds it back into the pill. */
 .suggestions {
   position: absolute;
-  top: calc(100% + 8px);
+  top: calc(100% - 1px);
   left: 0;
   right: 0;
-  padding: 6px;
+  padding: 0 6px 6px;
   background: var(--field);
-  border: 1px solid color-mix(in srgb, var(--muted) 26%, transparent);
-  border-radius: 24px;
-  box-shadow: var(--edge-light), var(--shadow-focus);
-  transform-origin: top center;
-  animation: still-card-in 180ms var(--ease) both;
+  border: 1px solid color-mix(in srgb, var(--muted) 34%, transparent);
+  border-top: 0;
+  border-radius: 0 0 26px 26px;
+  box-shadow: var(--shadow-focus);
+  clip-path: inset(0 -40px -40px -40px);
+  animation: still-unroll 260ms var(--ease) both;
 }
 
 .suggestions[hidden] { display: none; }
 
-@keyframes still-card-in { from { opacity: 0; transform: translateY(-4px) scale(.985); } }
+@keyframes still-unroll { from { clip-path: inset(0 -40px 100% -40px); } }
+
+form.open .search-box,
+form.open .search-box:focus-within {
+  border-color: color-mix(in srgb, var(--muted) 34%, transparent);
+  border-bottom-color: transparent;
+  border-radius: 26px 26px 0 0;
+  box-shadow: var(--edge-light), 0 -1px 2px rgba(0, 0, 0, .12);
+}
+
+html[data-view="results"] form.open .search-box { border-radius: 24px 24px 0 0; }
+html[data-view="results"] .suggestions { border-radius: 0 0 24px 24px; }
+
+.suggestions::before {
+  content: "";
+  display: block;
+  height: 1px;
+  margin: 0 14px 6px;
+  background: var(--border);
+}
 
 .suggestion {
   width: 100%;
@@ -209,10 +233,11 @@ input::placeholder { color: var(--muted); }
   text-align: start;
   background: transparent;
   border: 0;
-  border-radius: 18px;
+  /* Pills inside the open pill, concentric with its 6 px inset. */
+  border-radius: 20px;
   font: inherit;
   cursor: pointer;
-  animation: still-row-in 140ms var(--ease) both;
+  animation: still-row-in 160ms var(--ease) both;
 }
 
 @keyframes still-row-in { from { opacity: 0; transform: translateY(-2px); } }

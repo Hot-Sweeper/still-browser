@@ -348,9 +348,13 @@ Community, playlists, podcasts and channel search results also stay native.
 
 ## Still Search
 - The search box is a pill at every height (58 px at home, 50 px over
-  results), the same on the computer and the phone. Its suggestions float
-  as their own card 8 px below (24 px corners, rows 18 px, concentric with
-  the card's 6 px inset), entering with a 4 px drop and a hair of scale.
+  results), the same on the computer and the phone. Typing grows the pill
+  into its suggestions as one surface: the pill's lower corners square off
+  (26 px top corners, 24 px over results) while the list unrolls from under
+  it in 260 ms, its own corners rounding the bottom, a hairline between the
+  field and the first row. Rows are 20 px round, concentric with the
+  surface's 6 px inset. Clearing or leaving the field rolls it back into
+  the pill.
 - Switching kinds of results never searches again: page-one answers are
   kept per search and kind for ten minutes and come straight back without
   placeholder shapes. After an All search, Images are found quietly, so the
