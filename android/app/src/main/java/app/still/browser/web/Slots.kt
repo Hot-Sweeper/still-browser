@@ -24,6 +24,10 @@ class Slot(val index: Int) {
     var progress by mutableFloatStateOf(0f)
     var canGoBack by mutableStateOf(false)
     var canGoForward by mutableStateOf(false)
+    /** A picture of the page as it last looked, for the page strip. */
+    var shot by mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
+    /** The colour along the page's top edge, carried up behind the status bar. */
+    var tint by mutableStateOf<Int?>(null)
     val empty get() = session == null
 
     val host: String get() = runCatching { Uri.parse(url).host ?: "" }.getOrDefault("").removePrefix("www.")
@@ -118,6 +122,9 @@ class Slots(private val app: StillApp) {
         slot.title = ""
         slot.loading = false
         slot.progress = 0f
+        slot.shot = null
+        slot.tint = null
+        java.io.File(app.cacheDir, "shots").listFiles { f -> f.name.startsWith("slot-$index.") }?.forEach { it.delete() }
         app.store.saveSlot(index, null)
     }
 

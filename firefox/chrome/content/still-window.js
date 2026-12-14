@@ -5609,6 +5609,13 @@
   const phoneState = { code: null, expires: 0, timer: null, refresh: null, closeTimer: null };
 
   function syncedText(device) {
+    const synced = syncedWhen(device);
+    // Which Still the phone runs, from its last sync ("0.3.0 (14)" shows as "Still 0.3.0").
+    const version = typeof device.app === "string" ? device.app.split(" ")[0] : "";
+    return version ? `${synced} · Still ${version}` : synced;
+  }
+
+  function syncedWhen(device) {
     if (!device.lastSeen || device.lastSeen <= device.created) return "Paired, not synced yet";
     const seconds = Math.round((Date.now() - device.lastSeen) / 1000);
     if (seconds < 45) return "Synced just now";

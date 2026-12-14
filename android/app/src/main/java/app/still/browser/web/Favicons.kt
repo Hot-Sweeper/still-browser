@@ -30,6 +30,16 @@ class Favicons(context: Context, private val sync: SyncClient) {
     private val dir = File(context.cacheDir, "icons").apply { mkdirs() }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val shown = mutableStateMapOf<String, ImageBitmap>()
+    private val looks = java.util.concurrent.ConcurrentHashMap<String, Look>()
+
+    /**
+     * How an icon reads: [mono] when it is one plain colour on a clear
+     * background (GitHub's black cat), so it can be redrawn in the theme's
+     * text colour; [light] is how bright its visible pixels are on average.
+     */
+    data class Look(val mono: Boolean, val light: Float)
+
+    fun look(host: String): Look? = looks[host]
     private val asked = HashSet<String>()
     private val pending = LinkedHashMap<String, String>()
     private var flushing = false
@@ -55,7 +65,7 @@ class Favicons(context: Context, private val sync: SyncClient) {
         for ((host, page) in batch) {
             val file = File(dir, key(host))
             when {
-                file.length() > 0 -> decode(file.readBytes())?.let { shown[host] = it } ?: missing.put(host, page)
+                file.length() > 0 -> decode(host, file.readBytes())?.let { shown[host] = it } ?: missing.put(host, page)
                 file.exists() && System.currentTimeMillis() - file.lastModified() < DAY -> {} // known: no icon
                 else -> missing[host] = page
             }
@@ -65,7 +75,7 @@ class Favicons(context: Context, private val sync: SyncClient) {
         missing.map { (host, page) ->
             scope.async {
                 val bytes = fromComputer[page] ?: direct.withPermit { fetch("https://$host/favicon.ico") }
-                val image = bytes?.let { decode(it) }
+                val image = bytes?.let { decode(host, it) }
                 val file = File(dir, key(host))
                 if (image != null) { file.writeBytes(bytes); shown[host] = image } else file.writeBytes(ByteArray(0))
             }
@@ -86,11 +96,40 @@ class Favicons(context: Context, private val sync: SyncClient) {
     }.getOrNull()
 
     // PNG, ICO, WebP, JPEG and GIF all decode; SVG does not and keeps the letter.
-    private fun decode(bytes: ByteArray): ImageBitmap? = runCatching {
+    private fun decode(host: String, bytes: ByteArray): ImageBitmap? = runCatching {
         val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
         if (bitmap.width < 8) return null
         val scaled = if (bitmap.width > SIZE * 2) Bitmap.createScaledBitmap(bitmap, SIZE * 2, SIZE * 2 * bitmap.height / bitmap.width, true) else bitmap
+        measure(scaled)?.let { looks[host] = it }
         scaled.asImageBitmap()
+    }.getOrNull()
+
+    private fun measure(bitmap: Bitmap): Look? = runCatching {
+        val w = bitmap.width
+        val h = bitmap.height
+        val pixels = IntArray(w * h)
+        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+        var seen = 0
+        var plain = 0
+        var sum = 0f
+        val lights = FloatArray(pixels.size)
+        for (p in pixels) {
+            if ((p ushr 24) < 128) continue
+            val r = (p shr 16) and 0xFF
+            val g = (p shr 8) and 0xFF
+            val b = p and 0xFF
+            val l = (0.2126f * r + 0.7152f * g + 0.0722f * b) / 255f
+            lights[seen++] = l
+            sum += l
+            if (maxOf(r, g, b) - minOf(r, g, b) < 32) plain++
+        }
+        if (seen == 0) return null
+        val mean = sum / seen
+        var close = 0
+        for (i in 0 until seen) if (kotlin.math.abs(lights[i] - mean) < 0.16f) close++
+        // One colour, no colour, with room around it: a glyph, not a picture.
+        val mono = plain >= seen * 0.9f && close >= seen * 0.85f && seen <= pixels.size * 0.85f
+        Look(mono, mean)
     }.getOrNull()
 
     private fun key(host: String) = host.lowercase().replace(Regex("[^a-z0-9.-]"), "_")

@@ -25,7 +25,7 @@ class MainActivity : ComponentActivity() {
     private var pairRequest by mutableStateOf<PairLink?>(null)
     private var pairOpen by mutableStateOf(false)
     private var starting by mutableStateOf(false)
-    private var iconDark: Boolean? = null
+    private var iconLook: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,8 +38,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             StillThemed(app.store.theme) {
                 val theme = LocalStill.current
-                LaunchedEffect(theme.dark) {
-                    iconDark = theme.dark
+                LaunchedEffect(theme.dark, theme.name) {
+                    iconLook = when { theme.name == "oled" -> "oled"; theme.dark -> "dark"; else -> "light" }
                     val style = if (theme.dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
                     else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
                     enableEdgeToEdge(style, style)
@@ -59,9 +59,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        StillApp.instance.updater.visible = true
+    }
+
     override fun onStop() {
         super.onStop()
-        iconDark?.let { AppIcon.apply(this, it) }
+        iconLook?.let { AppIcon.apply(this, it) }
+        // A downloaded update installs now that you have left Still.
+        StillApp.instance.updater.visible = false
+        StillApp.instance.updater.installIfIdle()
     }
 
     override fun onNewIntent(intent: Intent) {

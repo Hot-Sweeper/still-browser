@@ -492,6 +492,9 @@ class Hub {
       await this.db.execute("CREATE INDEX IF NOT EXISTS visit_device_date ON visit_device (visit_date)");
       await this.db.execute("CREATE TABLE IF NOT EXISTS history_removed (id INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT, at INTEGER)");
     });
+    // Which Still each phone runs (added later, so older databases gain the column).
+    const columns = await this.db.execute("PRAGMA table_info(devices)");
+    if (!columns.some((row) => row.getResultByName("name") === "app")) await this.db.execute("ALTER TABLE devices ADD COLUMN app TEXT");
     lazy.Sqlite.shutdown.addBlocker("Still sync: closing its database", () => this.db.close());
     this.identity = await this.#loadIdentity();
     this.onHistoryRemoved = (events) => this.#recordRemovals(events).catch(console.error);
@@ -596,7 +599,7 @@ class Hub {
     const devices = await this.#devices();
     return {
       serving: this.serving,
-      devices: devices.map(({ id, name, model, created, lastSeen }) => ({ id, name, model, created, lastSeen }))
+      devices: devices.map(({ id, name, model, created, lastSeen, app }) => ({ id, name, model, created, lastSeen, app }))
     };
   }
 
@@ -667,7 +670,7 @@ class Hub {
     };
     if (request.method === "GET" && url.pathname === "/v1/hello") return { status: 200, body: { still: true, protocol: PROTOCOL, name: this.name } };
     if (request.method === "POST" && url.pathname === "/v1/pair") return { status: 200, body: await this.#pair(json()) };
-    const device = await this.#authenticate(request.headers.authorization);
+    const device = await this.#authenticate(request.headers.authorization, request.headers["still-app"]);
     if (request.method === "POST" && url.pathname === "/v1/sync") return { status: 200, body: await this.#serial(() => this.#sync(device, json())) };
     if (request.method === "POST" && url.pathname === "/v1/ack") return { status: 200, body: await this.#serial(() => this.#ack(device, json())) };
     if (request.method === "GET" && url.pathname === "/v1/app") {
@@ -753,7 +756,8 @@ class Hub {
       publicKey: row.getResultByName("public_key"),
       secretHash: row.getResultByName("secret_hash"),
       created: row.getResultByName("created"),
-      lastSeen: row.getResultByName("last_seen")
+      lastSeen: row.getResultByName("last_seen"),
+      app: row.getResultByName("app")
     }));
   }
 
@@ -793,12 +797,13 @@ class Hub {
     return { device: id, secret, protocol: PROTOCOL, desktop: { name: this.name, publicKey: this.identity.publicKey } };
   }
 
-  async #authenticate(header) {
+  async #authenticate(header, app = null) {
     const match = /^Bearer ([\w-]+)\.([\w-]+)$/.exec(header || "");
     if (!match) throw new HttpError(401, "This phone is not paired.");
     const device = (await this.#devices()).find((d) => d.id === match[1]);
     if (!device || !sameText(await sha256(match[2]), device.secretHash)) throw new HttpError(401, "This phone is no longer paired. Pair it again in Still's Settings.");
-    await this.db.execute("UPDATE devices SET last_seen = :now WHERE id = :id", { now: Date.now(), id: device.id });
+    const version = typeof app === "string" && /^[\w .()-]{1,40}$/.test(app) ? app : null;
+    await this.db.execute("UPDATE devices SET last_seen = :now, app = COALESCE(:app, app) WHERE id = :id", { now: Date.now(), app: version, id: device.id });
     return device;
   }
 

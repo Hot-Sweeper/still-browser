@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -83,19 +84,23 @@ fun SlotBar(
     onOpenEmpty: (Int) -> Unit,
     onLongPress: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    /** How far a swipe has carried the light towards another slot, in slots. */
-    pull: Float = 0f,
+    /** Where the page strip holds the light while pages slide (a slot position), or null at rest. */
+    follow: Float? = null,
     enabled: Boolean = true,
 ) {
     val haptics = LocalHapticFeedback.current
     val soul = remember { Animatable(current.toFloat()) }
     // Where the light was last drawn, so a swipe that lands hands over from there.
     var lastShown by remember { mutableFloatStateOf(current.toFloat()) }
-    LaunchedEffect(current) {
+    // The strip carries the light while pages slide; on its own (a jump the
+    // strip does not draw) the light glides there by itself.
+    val following = follow != null
+    LaunchedEffect(current, following) {
+        if (following) return@LaunchedEffect
         soul.snapTo(lastShown)
         soul.animateTo(current.toFloat(), tween(StillTokens.slideMs + 80, easing = StillTokens.ease))
     }
-    val shown = soul.value + pull
+    val shown = follow ?: soul.value
     SideEffect { lastShown = shown }
     Row(
         modifier
@@ -197,7 +202,12 @@ private fun SlotPill(slot: Slot, light: Float, isCurrent: Boolean, modifier: Mod
                     ))
             )
         }
-        Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        // A slot you are not on is just its icon, centred; as the light
+        // arrives the icon glides to the left and the title comes in after it.
+        val k = ((light - 0.15f) / 0.85f).coerceIn(0f, 1f)
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.matchParentSize()) {
+        val start = androidx.compose.ui.unit.lerp((maxWidth - 20.dp) / 2, 12.dp, k).coerceAtLeast(0.dp)
+        Row(Modifier.fillMaxHeight().padding(start = start, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             SiteIcon(slot.host, slot.url, lerp(t.c.titleRest, t.c.titleLit, light))
             if (light > 0.15f) {
                 Spacer(Modifier.width(8.dp))
@@ -207,6 +217,7 @@ private fun SlotPill(slot: Slot, light: Float, isCurrent: Boolean, modifier: Mod
                 )
                 if (slot.loading) ShimmerText(slot.label, style) else BasicText(slot.label, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false)
             }
+        }
         }
     }
 }
@@ -258,10 +269,20 @@ fun SiteIcon(host: String, page: String, color: Color, size: Int = 20) {
         Monogram(host, color, size)
         return
     }
+    // Icons made for a white tab strip vanish on a dark one (and the other
+    // way round). A plain one-colour glyph takes the theme's text colour; a
+    // coloured icon that would still sink in gets a small plate of its own.
+    val look = app.still.browser.StillApp.instance.favicons.look(host)
+    val onDark = LocalStill.current.dark
+    val sinks = look != null && if (onDark) look.light < 0.24f else look.light > 0.86f
+    val recolour = sinks && look?.mono == true
+    val plate = sinks && !recolour
     Box(Modifier.size(size.dp), contentAlignment = Alignment.Center) {
+        if (plate) Box(Modifier.size((size * 0.92f).dp).clip(RoundedCornerShape((size * 0.26f).dp)).background(if (onDark) Color(0xF2F1F1EE) else Color(0xFF1D1D1E)))
         androidx.compose.foundation.Image(
             image, null,
-            Modifier.size((size * 0.72f).dp).clip(RoundedCornerShape((size * 0.16f).dp)),
+            Modifier.size((size * if (plate) 0.62f else 0.72f).dp).clip(RoundedCornerShape((size * 0.16f).dp)),
+            colorFilter = if (recolour) androidx.compose.ui.graphics.ColorFilter.tint(color, androidx.compose.ui.graphics.BlendMode.SrcIn) else null,
             filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
         )
     }

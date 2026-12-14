@@ -17,7 +17,9 @@ class StillApp : Application() {
     lateinit var runtime: GeckoRuntime
     lateinit var cookies: CookieBridge
     lateinit var sync: SyncClient
-    lateinit var slots: Slots
+    // Pages start only when the screen needs them, not when a background
+    // update check wakes the app.
+    val slots: Slots by lazy { Slots(this) }
     lateinit var favicons: app.still.browser.web.Favicons
     lateinit var updater: app.still.browser.sync.Updater
 
@@ -38,10 +40,15 @@ class StillApp : Application() {
         runtime.autocompleteStorageDelegate = LoginStorage(store)
         cookies = CookieBridge(runtime)
         sync = SyncClient(store, cookies)
-        slots = Slots(this)
         favicons = app.still.browser.web.Favicons(this, sync)
         updater = app.still.browser.sync.Updater(this, store)
         reportSoon(3000)
+        app.still.browser.sync.Updater.schedule(this)
+    }
+
+    /** After a sync: look for a newer app on the computer without holding the sync up. */
+    fun updateSoon() {
+        reporter.launch { runCatching { updater.updateQuietly() } }
     }
 
     private val reporter = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)

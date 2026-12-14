@@ -1,48 +1,82 @@
 package app.still.browser.sync
 
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
+import android.net.ConnectivityManager
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
 import app.still.browser.BuildConfig
+import app.still.browser.R
 import app.still.browser.StillApp
 import app.still.browser.data.Store
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
 
 /** A newer Still for Android that the computer offers. */
 data class Release(val versionCode: Int, val versionName: String, val size: Long, val sha256: String)
 
 /**
  * Updates come from the paired computer, like everything else: desktop Still
- * holds the newest build (`npm run android:publish`), the phone sees it after
- * a sync, and one tap downloads it over the tailnet and hands it to Android's
- * installer. After the first update Still is its own installer, so later
- * ones need no extra confirmation.
+ * holds the newest build (`npm run android:publish`) and the phone keeps
+ * itself current without being asked.
+ *
+ * - After every sync, and every few hours in the background, the phone asks
+ *   the computer for its newest build.
+ * - On Wi-Fi it downloads a newer one quietly and checks it.
+ * - It installs when you are not using Still: as you leave the app, or in
+ *   the background check. Never while you browse, since installing restarts it.
+ * - The first update needs one confirmation (Android asks whether Still may
+ *   install apps); after that Still owns its updates and they install silently.
+ * Settings still has an Update button for doing it right away.
  */
 class Updater(private val context: Context, private val store: Store) {
     var available by mutableStateOf<Release?>(null)
         private set
-    /** 0..1 while downloading, then 1 while Android installs. */
+    /** Downloaded and checked, waiting for a quiet moment to install. */
+    var ready by mutableStateOf<Release?>(null)
+        private set
+    /** 0..1 while downloading in front of you, then 1 while Android installs. */
     var progress by mutableStateOf<Float?>(null)
         private set
     var problem by mutableStateOf<String?>(null)
 
-    private val file get() = File(context.cacheDir, "update.apk")
+    /** Whether Still is on screen; installs wait until it is not. */
+    @Volatile var visible = false
 
-    suspend fun check() {
-        val pairing = store.pairing ?: return
+    private val lock = Mutex()
+    private var installing = false
+
+    private fun fileFor(release: Release) = File(context.cacheDir, "update-${release.versionCode}.apk")
+
+    /** Asks the computer for its newest build; true when it is newer than this one. */
+    suspend fun check(): Boolean {
+        val pairing = store.pairing ?: return false
         runCatching {
             val json = withContext(Dispatchers.IO) {
                 val connection = open(pairing.host, pairing.port, "/v1/app", "${pairing.deviceId}.${pairing.secret}")
@@ -56,12 +90,30 @@ class Updater(private val context: Context, private val store: Store) {
                 Release(it.getInt("versionCode"), it.optString("versionName"), it.optLong("size"), it.optString("sha256"))
             }
         }
+        // Old downloads go away once they are installed or replaced.
+        context.cacheDir.listFiles { f -> f.name.startsWith("update") && f.name.endsWith(".apk") && f != available?.let(::fileFor) }?.forEach { it.delete() }
+        if (available == null) ready = null
+        return available != null
     }
 
+    /** After a sync: fetch a newer build in the background when on Wi-Fi, and install it if Still is not open. */
+    suspend fun updateQuietly() {
+        if (!check()) return
+        val unmetered = context.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered == false
+        if (unmetered) runCatching { download(showProgress = false) }
+        installIfIdle()
+    }
+
+    /** Installs a downloaded update now, unless you are using Still. */
+    fun installIfIdle() {
+        val release = ready ?: return
+        if (visible || installing || !context.packageManager.canRequestPackageInstalls()) return
+        runCatching { commit(release) }.onFailure { problem = it.message }
+    }
+
+    /** The Update button: download (with progress) and install right away. */
     suspend fun install() {
-        val release = available ?: return
-        val pairing = store.pairing ?: return
-        if (progress != null) return
+        if (available == null || progress != null) return
         problem = null
         // Android asks once whether Still may install apps.
         if (!context.packageManager.canRequestPackageInstalls()) {
@@ -71,48 +123,72 @@ class Updater(private val context: Context, private val store: Store) {
         }
         progress = 0f
         try {
-            withContext(Dispatchers.IO) {
-                val connection = open(pairing.host, pairing.port, "/v1/app.apk", "${pairing.deviceId}.${pairing.secret}")
-                val digest = MessageDigest.getInstance("SHA-256")
-                try {
-                    if (connection.responseCode != 200) throw IllegalStateException("the computer answered ${connection.responseCode}")
-                    val total = connection.contentLengthLong.takeIf { it > 0 } ?: release.size
-                    var done = 0L
-                    var shown = 0f
-                    connection.inputStream.use { input ->
-                        file.outputStream().use { output ->
-                            val buffer = ByteArray(64 * 1024)
-                            while (true) {
-                                val read = input.read(buffer)
-                                if (read < 0) break
-                                output.write(buffer, 0, read)
-                                digest.update(buffer, 0, read)
-                                done += read
-                                val now = (done.toFloat() / total).coerceIn(0f, 1f)
-                                if (now - shown >= 0.01f) { shown = now; withContext(Dispatchers.Main) { progress = now } }
-                            }
-                        }
-                    }
-                } finally {
-                    connection.disconnect()
-                }
-                val hash = digest.digest().joinToString("") { "%02x".format(it) }
-                if (release.sha256.isNotBlank() && hash != release.sha256) throw IllegalStateException("the download was damaged")
-            }
+            val release = download(showProgress = true)
             progress = 1f
-            withContext(Dispatchers.IO) { commit() }
+            withContext(Dispatchers.IO) { commit(release) }
         } catch (error: Exception) {
             progress = null
             problem = error.message ?: "unreachable"
-            file.delete()
         }
     }
 
-    private fun commit() {
+    /** Downloads and checks the available build once; later calls reuse the file. */
+    private suspend fun download(showProgress: Boolean): Release = lock.withLock {
+        val release = available ?: throw IllegalStateException("no update")
+        if (ready == release && fileFor(release).length() == release.size) return@withLock release
+        val pairing = store.pairing ?: throw IllegalStateException("not paired")
+        val file = fileFor(release)
+        val partial = File(file.path + ".part")
+        withContext(Dispatchers.IO) {
+            val connection = open(pairing.host, pairing.port, "/v1/app.apk", "${pairing.deviceId}.${pairing.secret}")
+            val digest = MessageDigest.getInstance("SHA-256")
+            try {
+                if (connection.responseCode != 200) throw IllegalStateException("the computer answered ${connection.responseCode}")
+                val total = connection.contentLengthLong.takeIf { it > 0 } ?: release.size
+                var done = 0L
+                var shown = 0f
+                connection.inputStream.use { input ->
+                    partial.outputStream().use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            output.write(buffer, 0, read)
+                            digest.update(buffer, 0, read)
+                            done += read
+                            val now = (done.toFloat() / total).coerceIn(0f, 1f)
+                            if (showProgress && now - shown >= 0.01f) { shown = now; withContext(Dispatchers.Main) { progress = now } }
+                        }
+                    }
+                }
+            } catch (error: Exception) {
+                partial.delete()
+                throw error
+            } finally {
+                connection.disconnect()
+            }
+            val hash = digest.digest().joinToString("") { "%02x".format(it) }
+            if (release.sha256.isNotBlank() && hash != release.sha256) {
+                partial.delete()
+                throw IllegalStateException("the download was damaged")
+            }
+            partial.renameTo(file)
+        }
+        ready = release
+        release
+    }
+
+    private fun commit(release: Release) {
+        val file = fileFor(release)
+        if (!file.exists()) return
+        installing = true
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
             setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+            // Still becomes the one that updates Still, so later updates need no confirmation.
+            if (Build.VERSION.SDK_INT >= 34) setRequestUpdateOwnership(true)
+            setInstallReason(android.content.pm.PackageManager.INSTALL_REASON_USER)
         }
         val id = installer.createSession(params)
         installer.openSession(id).use { session ->
@@ -120,16 +196,37 @@ class Updater(private val context: Context, private val store: Store) {
                 file.inputStream().use { it.copyTo(out) }
                 session.fsync(out)
             }
-            val result = Intent(context, InstallResult::class.java)
+            val result = Intent(context, InstallResult::class.java).putExtra("version", release.versionName)
             val pending = PendingIntent.getBroadcast(context, id, result, PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             session.commit(pending.intentSender)
         }
     }
 
     internal fun finished(message: String?) {
+        installing = false
         progress = null
         problem = message
-        file.delete()
+    }
+
+    /** Android wants a confirmation: on screen if Still is open, else as a notification to tap. */
+    internal fun confirm(confirm: Intent, version: String) {
+        installing = false
+        progress = null
+        if (visible) {
+            context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(NotificationChannel("updates", context.getString(R.string.update_channel), NotificationManager.IMPORTANCE_LOW))
+        val tap = PendingIntent.getActivity(context, 1, confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        manager.notify(1, android.app.Notification.Builder(context, "updates")
+            .setSmallIcon(R.drawable.ic_launcher_mono)
+            .setContentTitle(context.getString(R.string.update_ready))
+            .setContentText(context.getString(R.string.update_tap, version))
+            .setContentIntent(tap)
+            .setAutoCancel(true)
+            .build())
     }
 
     private fun open(host: String, port: Int, path: String, auth: String): HttpURLConnection =
@@ -138,19 +235,38 @@ class Updater(private val context: Context, private val store: Store) {
             readTimeout = 60000
             setRequestProperty("Authorization", "Bearer $auth")
         }
+
+    companion object {
+        /** Every six hours on Wi-Fi, even when Still is closed. */
+        fun schedule(context: Context) {
+            val request = PeriodicWorkRequestBuilder<UpdateWorker>(6, TimeUnit.HOURS, 1, TimeUnit.HOURS)
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).setRequiresBatteryNotLow(true).build())
+                .build()
+            WorkManager.getInstance(context).enqueueUniquePeriodicWork("still-update", ExistingPeriodicWorkPolicy.UPDATE, request)
+        }
+    }
+}
+
+/** The background check: newest build from the computer, installed while Still is closed. */
+class UpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val app = applicationContext as? StillApp ?: return Result.success()
+        withContext(Dispatchers.Main) { app.updater.updateQuietly() }
+        return Result.success()
+    }
 }
 
 /** Android's answer about an update: confirm it, or what went wrong. */
 class InstallResult : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val updater = runCatching { StillApp.instance.updater }.getOrNull()
+        val updater = runCatching { StillApp.instance.updater }.getOrNull() ?: return
         when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 val confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java) ?: return
-                context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                updater.confirm(confirm, intent.getStringExtra("version").orEmpty())
             }
-            PackageInstaller.STATUS_SUCCESS -> updater?.finished(null)
-            else -> updater?.finished(intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "Android said no")
+            PackageInstaller.STATUS_SUCCESS -> updater.finished(null)
+            else -> updater.finished(intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "Android said no")
         }
     }
 }

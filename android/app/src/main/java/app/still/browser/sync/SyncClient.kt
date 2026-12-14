@@ -50,6 +50,8 @@ class SyncClient(private val store: Store, private val cookies: CookieBridge) {
                 connection.doOutput = true
                 connection.setRequestProperty("Content-Type", "application/json")
                 if (auth != null) connection.setRequestProperty("Authorization", "Bearer $auth")
+                // So the computer can show which Still the phone runs.
+                connection.setRequestProperty("Still-App", "${app.still.browser.BuildConfig.VERSION_NAME} (${app.still.browser.BuildConfig.VERSION_CODE})")
                 connection.outputStream.use { it.write(body.toString().toByteArray()) }
                 val status = connection.responseCode
                 val text = (if (status in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
@@ -236,7 +238,7 @@ class SyncClient(private val store: Store, private val cookies: CookieBridge) {
                 kotlinx.coroutines.yield() // let the screen draw between batches
             } while (answer.optJSONObject("history")?.optBoolean("more") == true && rounds < 30)
             sendReports(pairing, auth)
-            runCatching { app.still.browser.StillApp.instance.updater.check() }
+            app.still.browser.StillApp.instance.updateSoon()
         } catch (error: SyncException) {
             problem = error.message
             if (error.message?.contains("no longer paired") == true) {

@@ -4,21 +4,26 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 
-// The launcher icon matches the chosen theme: the dark tile for dark and OLED,
-// the light tile for light. Switched while Still is in the background, since
-// some launchers redraw (or briefly drop) the icon when it changes.
+// The launcher icon matches the chosen theme: a pure black tile for OLED, the
+// dark tile for dark, the light tile for light. Switched while Still is in the
+// background, since some launchers redraw (or briefly drop) the icon when it changes.
 object AppIcon {
-    private const val DARK = "app.still.browser.IconDark"
-    private const val LIGHT = "app.still.browser.IconLight"
+    private val looks = mapOf(
+        "oled" to "app.still.browser.IconOled",
+        "dark" to "app.still.browser.IconDark",
+        "light" to "app.still.browser.IconLight",
+    )
 
-    fun apply(context: Context, dark: Boolean) {
+    /** [look] is the resolved theme: "oled", "dark" or "light". */
+    fun apply(context: Context, look: String) {
         val pm = context.packageManager
-        val on = ComponentName(context, if (dark) DARK else LIGHT)
-        val off = ComponentName(context, if (dark) LIGHT else DARK)
+        val wanted = looks[look] ?: looks.getValue("dark")
+        val on = ComponentName(context, wanted)
+        val others = looks.values.filter { it != wanted }.map { ComponentName(context, it) }
         if (pm.getComponentEnabledSetting(on) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED &&
-            pm.getComponentEnabledSetting(off) == PackageManager.COMPONENT_ENABLED_STATE_DISABLED) return
+            others.all { pm.getComponentEnabledSetting(it) == PackageManager.COMPONENT_ENABLED_STATE_DISABLED }) return
         // Enable the new one first, so there is never a moment without a launcher entry.
         pm.setComponentEnabledSetting(on, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
-        pm.setComponentEnabledSetting(off, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
+        others.forEach { pm.setComponentEnabledSetting(it, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP) }
     }
 }

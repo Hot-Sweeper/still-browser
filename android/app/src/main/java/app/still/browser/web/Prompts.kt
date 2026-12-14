@@ -38,6 +38,20 @@ class Prompts : PromptDelegate {
         return result
     }
 
+    /** A page's own Share button (navigator.share): Android's share sheet. */
+    override fun onSharePrompt(session: GeckoSession, prompt: PromptDelegate.SharePrompt): GeckoResult<PromptResponse> {
+        val body = listOfNotNull(prompt.text?.takeIf { it.isNotBlank() }, prompt.uri?.takeIf { it.isNotBlank() }).joinToString("\n")
+        if (body.isEmpty()) return GeckoResult.fromValue(prompt.confirm(PromptDelegate.SharePrompt.Result.FAILURE))
+        val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(android.content.Intent.EXTRA_TEXT, body)
+        prompt.title?.takeIf { it.isNotBlank() }?.let { send.putExtra(android.content.Intent.EXTRA_SUBJECT, it) }
+        val shared = runCatching {
+            val context = app.still.browser.StillApp.instance
+            context.startActivity(android.content.Intent.createChooser(send, null).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.isSuccess
+        return GeckoResult.fromValue(prompt.confirm(if (shared) PromptDelegate.SharePrompt.Result.SUCCESS else PromptDelegate.SharePrompt.Result.FAILURE))
+    }
+
     fun dismiss() {
         val current = ask ?: return
         ask = null

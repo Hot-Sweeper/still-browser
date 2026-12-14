@@ -1,5 +1,8 @@
 package app.still.browser.ui
 
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -143,17 +146,58 @@ fun PillButton(text: String, onClick: () -> Unit, filled: Boolean = false, heigh
 /**
  * Words in one pill track; a filled pill slides behind the chosen word
  * (240 ms, ease-in-out). Radii concentric: track 20, segments 17, 3 dp in.
+ * The pill can also be dragged: it follows the finger, ticks as it passes
+ * each word, and settles on the nearest one.
  */
 @Composable
 fun Segmented(options: List<String>, chosen: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val t = LocalStill.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val position = remember { Animatable(chosen.toFloat()) }
     LaunchedEffect(chosen) { position.animateTo(chosen.toFloat(), tween(StillTokens.segmentSlideMs, easing = StillTokens.easeInOut)) }
+    val last = (options.size - 1).toFloat()
+    // The word under the pill right now, so the labels follow a drag.
+    val near = kotlin.math.round(position.value).toInt().coerceIn(0, options.size - 1)
     BoxWithConstraints(
         modifier
             .height(40.dp)
             .clip(RoundedCornerShape(20.dp))
             .background(t.c.text.copy(alpha = 0.08f))
+            .pointerInput(options.size) {
+                val inset = 3.dp.toPx()
+                var at = 0f
+                var ticked = 0
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        at = position.value
+                        ticked = kotlin.math.round(at).toInt()
+                        // Grabbed off the pill: it comes to the finger first.
+                        val segmentPx = (size.width - 2 * inset) / options.size
+                        val under = ((offset.x - inset) / segmentPx).toInt().coerceIn(0, options.size - 1)
+                        if (under != ticked) { at = under.toFloat(); ticked = under; scope.launch { position.animateTo(at, tween(160, easing = StillTokens.easeOut)) } }
+                    },
+                    onDragEnd = {
+                        val target = kotlin.math.round(position.value).toInt().coerceIn(0, options.size - 1)
+                        scope.launch { position.animateTo(target.toFloat(), StillTokens.dropSpring.spec()) }
+                        if (target != chosen) onSelect(target)
+                    },
+                    onDragCancel = { scope.launch { position.animateTo(chosen.toFloat(), StillTokens.dropSpring.spec()) } },
+                ) { change, dx ->
+                    change.consume()
+                    val segmentPx = (size.width - 2 * inset) / options.size
+                    at += dx / segmentPx
+                    // Past either end it resists, like a rubber band.
+                    val shown = when {
+                        at < 0f -> at * 0.25f
+                        at > last -> last + (at - last) * 0.25f
+                        else -> at
+                    }
+                    scope.launch { position.snapTo(shown) }
+                    val over = kotlin.math.round(shown).toInt().coerceIn(0, options.size - 1)
+                    if (over != ticked) { ticked = over; haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick) }
+                }
+            }
             .padding(3.dp)
     ) {
         val segment = maxWidth / options.size
@@ -177,7 +221,7 @@ fun Segmented(options: List<String>, chosen: Int, onSelect: (Int) -> Unit, modif
                         .semantics { selected = i == chosen; role = Role.RadioButton },
                     contentAlignment = Alignment.Center,
                 ) {
-                    BasicText(label, style = Type.title.copy(color = if (i == chosen) t.c.text else t.c.muted, fontSize = Type.small.fontSize))
+                    BasicText(label, style = Type.title.copy(color = if (i == near) t.c.text else t.c.muted, fontSize = Type.small.fontSize))
                 }
             }
         }

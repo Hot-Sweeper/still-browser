@@ -2,4 +2,5 @@
 <resources>
     <color name="still_icon_background">#1D1D1E</color>
     <color name="still_icon_background_light">#F1F1EE</color>
+    <color name="still_icon_background_oled">#000000</color>
 </resources>

@@ -1,5 +1,6 @@
 package app.still.browser.ui
 
+import androidx.compose.foundation.verticalScroll
 import android.content.Intent
 import android.text.format.DateUtils
 import androidx.compose.foundation.background
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -79,6 +81,8 @@ fun AddressSheet(
     onOpen: (String) -> Unit,
     onClose: () -> Unit,
     onPair: () -> Unit,
+    /** The sheet has settled, so the keyboard may come up without shaking it. */
+    focusReady: Boolean = true,
 ) {
     val t = LocalStill.current
     val context = LocalContext.current
@@ -87,10 +91,10 @@ fun AddressSheet(
     var field by remember { mutableStateOf(TextFieldValue(if (slot.empty) "" else slot.url, TextRange(0, if (slot.empty) 0 else slot.url.length))) }
     var tab by rememberSaveable { mutableIntStateOf(startTab) }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { if (startTab == 0 && slot.empty) focus.requestFocus() }
+    LaunchedEffect(focusReady) { if (focusReady && startTab == 0 && slot.empty) focus.requestFocus() }
     val typing = field.text.isNotBlank() && field.text != slot.url
 
-    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp)) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
         // Grab handle
         Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp), contentAlignment = Alignment.Center) {
             Box(Modifier.width(36.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(t.c.text.copy(alpha = 0.18f)))
@@ -144,18 +148,21 @@ fun AddressSheet(
         }
         Spacer(Modifier.height(12.dp))
 
+        // The lists run to the bottom of the sheet.
         if (typing) {
-            Suggestions(app, field.text, onOpen)
+            Box(Modifier.weight(1f).fillMaxWidth()) { Suggestions(app, field.text, onOpen) }
         } else {
             Segmented(
                 listOf(stringResource(R.string.bookmarks), stringResource(R.string.history), stringResource(R.string.settings)),
                 tab, { tab = it }, Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(10.dp))
-            when (tab) {
-                0 -> BookmarkList(app, onOpen)
-                1 -> HistoryList(app, onOpen)
-                else -> SettingsList(app, onPair)
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                when (tab) {
+                    0 -> BookmarkList(app, onOpen)
+                    1 -> HistoryList(app, onOpen)
+                    else -> SettingsList(app, onPair)
+                }
             }
         }
     }
@@ -205,7 +212,7 @@ private fun Suggestions(app: StillApp, query: String, onOpen: (String) -> Unit) 
     val history = app.store.history.asReversed().asSequence()
         .filter { (it.title.lowercase().contains(q) || it.url.lowercase().contains(q)) && bookmarks.none { b -> b.url == it.url } }
         .distinctBy { it.url }.take(8).toList()
-    LazyColumn(Modifier.heightIn(max = 420.dp), contentPadding = PaddingValues(bottom = 8.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 8.dp)) {
         items(bookmarks, key = { "b" + it.guid }) { Row42(it.title.ifBlank { it.url!! }, it.url!!) { onOpen(it.url) } }
         items(history, key = { "h" + it.url }) { Row42(it.title.ifBlank { it.url }, it.url, it.device, it.deviceKind) { onOpen(it.url) } }
     }
@@ -215,7 +222,7 @@ private fun Suggestions(app: StillApp, query: String, onOpen: (String) -> Unit) 
 private fun BookmarkList(app: StillApp, onOpen: (String) -> Unit) {
     val marks = app.store.bookmarks.values.filter { it.kind == "bookmark" && it.url != null }.sortedByDescending { it.added }
     if (marks.isEmpty()) return Empty(stringResource(R.string.no_bookmarks))
-    LazyColumn(Modifier.heightIn(max = 460.dp), contentPadding = PaddingValues(bottom = 8.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 8.dp)) {
         items(marks, key = { it.guid }) { Row42(it.title.ifBlank { it.url!! }, it.url!!) { onOpen(it.url) } }
     }
 }
@@ -224,7 +231,7 @@ private fun BookmarkList(app: StillApp, onOpen: (String) -> Unit) {
 private fun HistoryList(app: StillApp, onOpen: (String) -> Unit) {
     val visits: List<Visit> = app.store.history.asReversed().distinctBy { it.url }.take(300)
     if (visits.isEmpty()) return Empty(stringResource(R.string.no_history))
-    LazyColumn(Modifier.heightIn(max = 460.dp), contentPadding = PaddingValues(bottom = 8.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 8.dp)) {
         items(visits, key = { it.url + it.at }) { Row42(it.title.ifBlank { it.url }, it.url, it.device, it.deviceKind) { onOpen(it.url) } }
     }
 }
@@ -234,7 +241,7 @@ private fun SettingsList(app: StillApp, onPair: () -> Unit) {
     val t = LocalStill.current
     val store = app.store
     val scope = rememberCoroutineScope()
-    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(bottom = 12.dp)) {
         SectionTitle(stringResource(R.string.theme))
         val themes = listOf("system", "light", "dark", "oled")
         Segmented(
@@ -279,6 +286,7 @@ private fun SettingsList(app: StillApp, onPair: () -> Unit) {
                     progress != null && progress >= 1f -> stringResource(R.string.update_installing)
                     progress != null -> stringResource(R.string.update_downloading, (progress * 100).toInt())
                     updater.problem == "allow" -> stringResource(R.string.update_allow)
+                    updater.ready == release && updater.problem == null -> stringResource(R.string.update_waiting, release.versionName)
                     updater.problem != null -> stringResource(R.string.update_failed, if (updater.problem == "unreachable") stringResource(R.string.unreachable) else updater.problem!!)
                     else -> stringResource(R.string.update_detail, release.versionName, android.text.format.Formatter.formatShortFileSize(LocalContext.current, release.size))
                 }
