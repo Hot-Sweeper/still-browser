@@ -2415,7 +2415,6 @@
 }
 #still-layer .agent-narration-star { width: 24px; height: 24px; }
 #still-layer .agent-narration-star .agent-star { fill: currentColor; stroke: none; }
-#still-layer.agent-acting .agent-narration-star { animation: still-agent-spin 2.6s linear infinite; }
 #still-layer .agent-client-logo {
   grid-area: 1 / 1;
   place-self: center;
@@ -2459,7 +2458,6 @@
 @keyframes still-agent-spin { to { rotate: 360deg; } }
 
 @media (prefers-reduced-motion: reduce) {
-  #still-layer.agent-acting .agent-narration-star { animation: none; }
   #still-agent-focus,
   #still-agent-narration,
   .agent-pointer-label { scale: 1 !important; transition: opacity 150ms var(--still-ease-out) !important; }
@@ -2624,9 +2622,14 @@
   transition-duration: 160ms, 210ms, 260ms, 380ms;
   transition-timing-function: var(--still-ease-out), var(--still-ease-out-strong), var(--still-ease), var(--still-ease);
 }
-/* The agent notice and the pill never cover each other: while the notice
-   shows, the pill steps up above it. */
-#still-agent-narration:is(.visible, .connecting, .expanded) ~ #still-agent-view { bottom: 66px; }
+/* One pill, never two: while the live view shows, it is the agent notice
+   (it carries Stop), and the notice itself steps aside. */
+#still-layer:has(#still-agent-view.visible) #still-agent-narration {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition-delay: 0s;
+}
 
 /* The picture unrolls from nothing to its own height above the caption. */
 .agent-view-reveal {
@@ -2722,12 +2725,16 @@
 #still-layer .agent-view-close:hover svg { rotate: 90deg; }
 #still-layer .agent-view-close:active { scale: .93; transition-duration: 70ms; }
 
-/* The caption: the pill itself, and the card's last line once open. */
+/* The caption: the pill itself, and the card's last line once open, where
+   Stop joins it at the end (the notice's own button). */
+.agent-view-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 #still-layer .agent-view-caption {
+  flex: 1 1 auto;
   display: flex;
   align-items: center;
   gap: 9px;
   min-width: 0;
+  min-height: var(--agent-control);
   margin: 0;
   padding: 0 10px 0 0;
   color: inherit;
@@ -2761,6 +2768,25 @@
   font-variant-numeric: tabular-nums;
 }
 #still-agent-view.done .agent-view-step { color: var(--still-text); }
+#still-agent-view.open .agent-view-caption { padding-inline-end: 2px; }
+#still-layer .agent-view-stop {
+  display: none;
+  flex: none;
+  width: 58px;
+  height: var(--agent-control);
+  padding: 0;
+  color: var(--still-text);
+  font: inherit;
+  font-weight: 600;
+  background: var(--still-prompt-button);
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background-color 130ms var(--still-ease-out), scale 220ms var(--still-ease-out-strong);
+}
+#still-agent-view.open .agent-view-stop { display: block; }
+#still-layer .agent-view-stop:is(:hover, :focus-visible) { background: var(--still-prompt-button-hover); }
+#still-layer .agent-view-stop:active { scale: .93; transition-duration: 70ms; }
 
 /* Sweep just the action text. Keep names and idle connection status steady. */
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {

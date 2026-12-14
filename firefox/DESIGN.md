@@ -153,8 +153,9 @@ activity.
 - At rest it is the agent notice's twin: the same surface, edge and
   height (a 30 px circle 5 px inside, so a 21 px radius), holding the
   site's icon in its circle, the site in bold, the step and the run's time
-  in tabular figures. While the notice itself shows, the pill steps up
-  above it (260 ms, `--still-ease`), so they never overlap.
+  in tabular figures. It is the agent notice while it shows: one pill,
+  never two. The notice steps aside, and opened, the pill carries the
+  notice's Stop at the end of its row.
 - Hover (after 90 ms) or a click opens it upward into the page itself: the
   width glides to 360 px (measured, Web Animations, so it turns around from
   anywhere) while the picture unrolls above the caption (grid rows 0fr to

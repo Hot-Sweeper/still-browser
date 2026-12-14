@@ -4308,7 +4308,8 @@
   const agentPanel = h("section", { id: "still-agent-gallery", hidden: true, role: "dialog", "aria-label": "Agent tabs", tabindex: "-1" });
   const agentLive = h("span", { class: "visually-hidden", role: "status", "aria-live": "polite" });
   const agentEdge = h("div", { id: "still-agent-edge", "aria-hidden": "true" });
-  const starPath = "M12 4.2c.55 3.9 2.6 6 6.6 6.6-4 .6-6.05 2.7-6.6 6.6-.55-3.9-2.6-6-6.6-6.6 4-.6 6.05-2.7 6.6-6.6Z";
+  // The four-point star, centred in its 24 px box.
+  const starPath = "M12 5.4c.55 3.9 2.6 6 6.6 6.6-4 .6-6.05 2.7-6.6 6.6-.55-3.9-2.6-6-6.6-6.6 4-.6 6.05-2.7 6.6-6.6Z";
 
   // The agent's pointer: an arrow in the agent's light, distinct from yours,
   // with the step it is taking beside it.
@@ -6407,8 +6408,12 @@
   agentViewReveal.inert = true;
   const agentViewCaption = h("button", { type: "button", class: "agent-view-caption", "aria-expanded": "false" },
     agentViewIcon, agentViewTitle, agentViewStep, agentViewClock, agentViewPlace);
+  // It stands in for the agent notice while it shows (one pill, never two),
+  // so it carries the notice's Stop, shown once it is open.
+  const agentViewStop = h("button", { type: "button", class: "agent-view-stop", text: "Stop", "aria-label": "Stop agent access" });
+  agentViewStop.addEventListener("click", () => lazy.StillAgent.disconnectAll().catch(console.error));
   const agentView = h("section", { id: "still-agent-view", "aria-label": "What the agent is doing" },
-    agentViewReveal, agentViewCaption);
+    agentViewReveal, h("div", { class: "agent-view-row" }, agentViewCaption, agentViewStop));
   agentView.inert = true;
   layer.append(agentView);
 

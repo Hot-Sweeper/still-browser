@@ -238,6 +238,7 @@ async function main() {
     console.log('live pill', JSON.stringify(pill));
     assert.ok(pill.visible && !pill.open && pill.centered, 'the live view rests as a pill at the bottom centre');
     assert.equal(pill.radius, '21px', 'a pill: radius half its height');
+    assert.equal(await m.run('return getComputedStyle(document.querySelector("#still-agent-narration")).visibility;'), 'hidden', 'one pill: the notice steps aside');
     await m.run('document.querySelector(".agent-view-caption").click();');
     await wait(1200);
     const live = await m.run(`const view = document.querySelector("#still-agent-view");
