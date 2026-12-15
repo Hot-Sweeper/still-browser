@@ -187,21 +187,25 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     // When the picture was taken, so a page that has not moved is not taken again.
     var capturedTick by remember { mutableIntStateOf(-1) }
     var capturedAt by remember { mutableStateOf(0L) }
+    // Taken while the page was still loading: never counts as fresh, so the
+    // finished page (and the status bar's colour) is taken again.
+    var capturedLoading by remember { mutableStateOf(false) }
     var stripJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     /** A picture of the current page taken since it last moved, if there is one. */
     fun freshPicture(): ImageBitmap? = picture?.takeIf {
-        it.slot == slots.current && capturedTick == scrollTick && !slots.currentSlot.loading &&
+        it.slot == slots.current && capturedTick == scrollTick && !slots.currentSlot.loading && !capturedLoading &&
             android.os.SystemClock.uptimeMillis() - capturedAt < 4000
     }?.image
 
     /** Takes a picture of the live page: kept full size for the strip, and on disk for later. */
-    suspend fun capture(): ImageBitmap? {
-        freshPicture()?.let { return it }
+    suspend fun capture(again: Boolean = false): ImageBitmap? {
+        if (!again) freshPicture()?.let { return it }
         val view = geckoView ?: return null
         val slot = slots.currentSlot
         if (slot.empty || view.session !== slot.session) return null
         val tick = scrollTick
+        val loading = slot.loading
         val bitmap = withTimeoutOrNull(160) {
             suspendCancellableCoroutine<android.graphics.Bitmap?> { done ->
                 runCatching { view.capturePixels().accept({ done.resume(it) }, { done.resume(null) }) }
@@ -213,12 +217,13 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         val image = bitmap.asImageBitmap()
         picture = Picture(slot.index, image)
         capturedTick = tick
+        capturedLoading = loading
         capturedAt = android.os.SystemClock.uptimeMillis()
         // The same full-size picture is the slot's, so when the strip lands
         // on this page later it matches the live page to the pixel.
         slot.shot = image
         scope.launch {
-            val tint = withContext(Dispatchers.Default) { topTint(bitmap) }
+            val tint = withContext(Dispatchers.Default) { topEdge(bitmap) }
             if (slot.session != null) {
                 slot.tint = tint
                 // Kept on disk too, so the strip has every page's picture after a restart.
@@ -431,6 +436,11 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         if (current.empty) return@LaunchedEffect
         delay(if (current.loading) 1200 else 380)
         if (!stripOn && sheet == null) capture()
+        // Pages keep drawing after they load (a site's own header, a player
+        // replacing the page, dark styles): look once more when it has settled.
+        if (current.loading) return@LaunchedEffect
+        delay(1400)
+        if (!stripOn && sheet == null) capture(again = true)
     }
 
     // Sync: on start, when coming back to the app, a few seconds after you
@@ -484,9 +494,15 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
 
     // The status bar wears the colour of the page's top edge (as Safari does),
     // so the page reads as reaching the top of the screen.
-    val tintWanted = current.tint?.takeIf { sheet == null && !current.empty }?.let { Color(it) } ?: t.canvas
-    val tint by animateColorAsState(tintWanted, tween(280, easing = StillTokens.easeOut), label = "tint")
-    val lightIcons = tintWanted.luminance() > 0.5f
+    // Every stop of the edge is carried, so a glow or gradient across the top
+    // continues behind the status bar instead of meeting a flat band.
+    val edgeWanted = current.tint?.takeIf { sheet == null && !current.empty && it.size == EDGE_STOPS }
+    val tints = List(EDGE_STOPS) { i ->
+        val wanted = edgeWanted?.let { Color(it[i]) } ?: t.canvas
+        animateColorAsState(wanted, tween(280, easing = StillTokens.easeOut), label = "tint$i").value
+    }
+    val tintBrush = Brush.horizontalGradient(tints)
+    val lightIcons = (edgeWanted?.map { Color(it).luminance() }?.average()?.toFloat() ?: t.canvas.luminance()) > 0.5f
     val view = LocalView.current
     LaunchedEffect(lightIcons, t.name, t.dark) {
         withFrameNanos { }
@@ -528,7 +544,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         Column(Modifier.fillMaxSize()) {
             // Tapping the status bar takes the page back to its top.
             if (!fullScreen) Spacer(
-                Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(tint)
+                Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(tintBrush)
                     .clickable(remember { MutableInteractionSource() }, null) {
                         current.session?.panZoomController?.scrollToTop()
                         showBar(true)
@@ -1001,41 +1017,52 @@ private const val OVERLAP_MS = 120L
 
 private fun shotFile(app: StillApp, index: Int) = java.io.File(java.io.File(app.cacheDir, "shots").apply { mkdirs() }, "slot-$index.jpg")
 
-private suspend fun keepShot(app: StillApp, index: Int, bitmap: android.graphics.Bitmap, tint: Int?) = withContext(Dispatchers.IO) {
+private suspend fun keepShot(app: StillApp, index: Int, bitmap: android.graphics.Bitmap, tint: List<Int>?) = withContext(Dispatchers.IO) {
     runCatching {
         val file = shotFile(app, index)
         val part = java.io.File(file.path + ".part")
         part.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, it) }
         part.renameTo(file)
-        java.io.File(file.path + ".tint").writeText(tint?.toString() ?: "")
+        java.io.File(file.path + ".tint").writeText(tint?.joinToString(",") ?: "")
     }
 }
 
-private fun loadShot(app: StillApp, index: Int): Pair<ImageBitmap, Int?>? = runCatching {
+private fun loadShot(app: StillApp, index: Int): Pair<ImageBitmap, List<Int>?>? = runCatching {
     val file = shotFile(app, index)
     if (!file.exists()) return null
     val bitmap = android.graphics.BitmapFactory.decodeFile(file.path, android.graphics.BitmapFactory.Options().apply { inPreferredConfig = android.graphics.Bitmap.Config.RGB_565 }) ?: return null
     bitmap.prepareToDraw()
-    val tint = java.io.File(file.path + ".tint").takeIf { it.exists() }?.readText()?.toIntOrNull()
+    val tint = java.io.File(file.path + ".tint").takeIf { it.exists() }?.readText()
+        ?.split(",")?.mapNotNull { it.trim().toIntOrNull() }?.takeIf { it.size == EDGE_STOPS }
     bitmap.asImageBitmap() to tint
 }.getOrNull()
 
+/** How many colours the status bar carries across the page's top edge. */
+private const val EDGE_STOPS = 12
+
 /**
- * The colour along a page's top edge, when the edge is one colour (a header,
- * a plain page). A busy edge (a photo, mixed blocks) gives none, and the
- * status bar keeps the theme's canvas.
+ * The colours along a page's top edge, left to right: each stop is the
+ * average of its twelfth of the width over the first rows, so a flat header
+ * gives one colour, a glow or gradient carries across, and a photo's edge
+ * gives its own soft colours rather than a band that does not belong.
  */
-private fun topTint(bitmap: android.graphics.Bitmap): Int? = runCatching {
+private fun topEdge(bitmap: android.graphics.Bitmap): List<Int>? = runCatching {
     val w = bitmap.width
-    if (w < 24 || bitmap.height < 8) return null
-    val samples = IntArray(48)
-    var n = 0
-    for (y in intArrayOf(2, 5)) for (i in 0 until 24) samples[n++] = bitmap.getPixel(((i + 0.5f) * w / 24).toInt(), y)
-    val r = samples.sumOf { (it shr 16) and 0xFF } / n
-    val g = samples.sumOf { (it shr 8) and 0xFF } / n
-    val b = samples.sumOf { it and 0xFF } / n
-    val near = samples.count { abs(((it shr 16) and 0xFF) - r) + abs(((it shr 8) and 0xFF) - g) + abs((it and 0xFF) - b) < 30 }
-    if (near < n * 0.85f) null else (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+    if (w < EDGE_STOPS * 2 || bitmap.height < 8) return null
+    List(EDGE_STOPS) { stop ->
+        var r = 0; var g = 0; var b = 0; var n = 0
+        val from = stop * w / EDGE_STOPS
+        val to = (stop + 1) * w / EDGE_STOPS
+        for (y in intArrayOf(1, 3, 5)) {
+            var x = from
+            while (x < to) {
+                val p = bitmap.getPixel(x, y)
+                r += (p shr 16) and 0xFF; g += (p shr 8) and 0xFF; b += p and 0xFF; n++
+                x += 3
+            }
+        }
+        (0xFF shl 24) or ((r / n) shl 16) or ((g / n) shl 8) or (b / n)
+    }
 }.getOrNull()
 
 /**

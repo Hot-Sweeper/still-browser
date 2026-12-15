@@ -32,8 +32,11 @@ class Slot(index: Int) {
     var canGoForward by mutableStateOf(false)
     /** A picture of the page as it last looked, for the page strip. */
     var shot by mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
-    /** The colour along the page's top edge, carried up behind the status bar. */
-    var tint by mutableStateOf<Int?>(null)
+    /**
+     * The colours along the page's top edge, left to right (a few stops), carried
+     * up behind the status bar so a header, a glow or a gradient reaches the top.
+     */
+    var tint by mutableStateOf<List<Int>?>(null)
     /** How far down a long page you have read (0 to 1), from the page itself. */
     var reading by mutableFloatStateOf(0f)
     /** The page keeps its own tab bar along the bottom (assets/still-ext/page.js). */

@@ -840,6 +840,13 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
 - Switches are desktop's: track the text at 18% when off, the agent green
   when on (#34805c light, #84d6aa dark, OLED's deeper #1fa35c), and a white
   knob with a soft shadow.
+- The status bar continues the page: it carries the colours of the page's
+  top edge, left to right in 12 stops (each the average of its twelfth of
+  the width over the first rows), so a header, YouTube's red glow or a
+  gradient reaches the top of the screen without a band. It follows the
+  page as it loads, settles (looked at again 1.4 s after loading ends) and
+  scrolls, fading to new colours in 280 ms; with the sheet open or on an
+  open place it is the theme's canvas. Its icons go dark on light edges.
 - Slot pills are desktop's solid tints, no blur: a slot is the pill colour
   (OLED black at 96%, dark #171918 at 92%, light #eaebe7 at 95%), and the
   light of the slot you are on lies on top of that fill (white at 7% in
