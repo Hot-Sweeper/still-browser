@@ -68,7 +68,8 @@ function channelAvatarFromHtml(html) {
     source.match(/<meta\s+property="og:image"\s+content="([^"]+)/i)?.[1],
     source.match(/<meta\s+content="([^"]+)"\s+property="og:image"/i)?.[1],
     source.match(/"avatar":\{"thumbnails":\[\{"url":"([^"]+)/)?.[1],
-    source.match(/"avatarViewModel":\{"image":\{"sources":\[\{"url":"([^"]+)/)?.[1]
+    source.match(/"avatarViewModel":\{"image":\{"sources":\[\{"url":"([^"]+)/)?.[1],
+    source.match(/"decoratedAvatarViewModel":\{"avatar":\{"avatarViewModel":\{"image":\{"sources":\[\{"url":"([^"]+)/)?.[1]
   ];
   for (const candidate of candidates) {
     const decoded = String(candidate || '').replace(/\\u0026/g, '&').replace(/\\\//g, '/');
@@ -127,11 +128,28 @@ async function videosForChannel(channel) {
     };
   }).filter(Boolean).filter((video) => !channel.feedKeywords?.length
     || channel.feedKeywords.some((term) => video.title.toLowerCase().includes(term.toLowerCase())));
-  const avatar = await avatarPromise.catch(() => '');
-  const finished = avatar ? videos.map((video) => ({ ...video, avatar })) : videos;
-  feedCache.set(channel.id, { time: Date.now(), videos: finished });
+  await avatarPromise.catch(() => '');
+  feedCache.set(channel.id, { time: Date.now(), videos });
   saveCaches();
-  return finished;
+  return withAvatars(videos);
+}
+
+// Pictures are joined to videos when the feed is read, so a picture found
+// later shows at once instead of waiting for the feed's next refresh.
+function withAvatars(videos) {
+  return videos.map((video) => {
+    const avatar = avatarCache.get(video.channelId)?.url || video.avatar || '';
+    return avatar ? { ...video, avatar } : video;
+  });
+}
+
+// Channels whose picture is still missing, asked again even while their
+// feed is fresh. avatarForChannel keeps its own short retry window.
+async function fillMissingAvatars(channels) {
+  const missing = channels.filter((channel) => !avatarCache.get(channel.id)?.url);
+  if (!missing.length) return false;
+  const found = await limited(missing, avatarForChannel);
+  return found.some((result) => result.status === 'fulfilled' && result.value);
 }
 
 function rotateVideos(videos, channels) {
@@ -153,7 +171,7 @@ function cachedFeed(channels) {
   let missing = 0;
   for (const channel of channels) {
     const entry = feedCache.get(channel.id);
-    if (entry) videos.push(...entry.videos);
+    if (entry) videos.push(...withAvatars(entry.videos));
     else missing++;
   }
   return { videos: rotateVideos(videos, channels), failed: [], loading: missing === channels.length && channels.length > 0 };
@@ -241,7 +259,13 @@ async function refreshTab(tabId, url) {
   let path = '';
   try { path = new URL(url).pathname; } catch {}
   if (path !== '/') return;
-  if (version !== selectionVersion || !feedStale([...learning, ...source.musicChannels])) return;
+  if (version !== selectionVersion) return;
+  if (!feedStale([...learning, ...source.musicChannels])) {
+    if (await fillMissingAvatars([...learning, ...source.musicChannels]) && version === selectionVersion) {
+      try { await inject(tabId, { ...base(), homeFeed: cachedFeed(learning), musicHomeFeed: cachedFeed(source.musicChannels) }); } catch {}
+    }
+    return;
+  }
   // Share in-flight requests. Re-evaluate the new selection against the updated
   // cache before issuing requests for any newly enabled channels.
   if (refreshing && refreshing.version !== version) {

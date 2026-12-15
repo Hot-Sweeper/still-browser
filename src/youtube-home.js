@@ -317,6 +317,22 @@
   const avatarTargets = new WeakMap();
   const avatarAbort = new AbortController();
   const avatarRetryAfter = new Map();
+  // A channel whose picture could not be found is asked again later, sooner
+  // at first (a blip), then less often, never given up on while visible.
+  const avatarAttempts = new Map();
+  const imageFailures = new Map();
+  let avatarRetryTimer = 0;
+  function retryDelay(key) {
+    const attempt = (avatarAttempts.get(key) || 0) + 1;
+    avatarAttempts.set(key, attempt);
+    if (avatarAttempts.size > 400) avatarAttempts.delete(avatarAttempts.keys().next().value);
+    return Math.min(4000 * 2 ** (attempt - 1), 120000);
+  }
+  function scheduleAvatarRetry(at) {
+    if (destroyed) return;
+    clearTimeout(avatarRetryTimer);
+    avatarRetryTimer = setTimeout(drainAvatarQueue, Math.max(250, at - Date.now()));
+  }
 
   async function fetchChannelAvatar(key) {
     const options = {
@@ -335,6 +351,7 @@
 
   function drainAvatarQueue() {
     if (destroyed) return;
+    let nextRetry = Infinity;
     for (const [element, video] of avatarQueue) {
       if (!element.isConnected) {
         avatarQueue.delete(element);
@@ -342,19 +359,28 @@
       }
       const key = avatarCacheKey(video);
       const avatar = knownAvatar(video);
-      if (avatar || !key || avatarRetryAfter.get(key) > Date.now()) {
+      if (avatar || !key) {
         avatarQueue.delete(element);
         avatarObserver?.unobserve(element);
         if (avatar) showAvatar(element, video, avatar);
+        continue;
+      }
+      // Waiting to ask again: stay queued while visible, so it still fills in.
+      const retryAt = avatarRetryAfter.get(key) || 0;
+      if (retryAt > Date.now()) {
+        nextRetry = Math.min(nextRetry, retryAt);
         continue;
       }
       if (channelAvatarJobs.has(key)) continue;
       if (channelAvatarJobs.size >= 2) continue;
       const job = fetchChannelAvatar(key).catch(() => '').then((url) => {
         if (destroyed) return;
-        if (url) knownAvatar({ ...video, avatar: url });
-        else {
-          avatarRetryAfter.set(key, Date.now() + 60000);
+        if (url) {
+          knownAvatar({ ...video, avatar: url });
+          avatarAttempts.delete(key);
+          avatarRetryAfter.delete(key);
+        } else {
+          avatarRetryAfter.set(key, Date.now() + retryDelay(key));
           if (avatarRetryAfter.size > 400) avatarRetryAfter.delete(avatarRetryAfter.keys().next().value);
         }
         channelAvatarJobs.delete(key);
@@ -362,6 +388,7 @@
       });
       channelAvatarJobs.set(key, job);
     }
+    if (nextRetry < Infinity) scheduleAvatarRetry(nextRetry);
   }
 
   const avatarObserver = typeof IntersectionObserver === 'function' ? new IntersectionObserver((entries) => {
@@ -376,6 +403,7 @@
   function destroyAvatars() {
     avatarObserver?.disconnect();
     avatarAbort.abort();
+    clearTimeout(avatarRetryTimer);
     avatarQueue.clear();
     channelAvatarJobs.clear();
   }
@@ -392,7 +420,19 @@
     }, { once: true });
     image.addEventListener('error', () => {
       if (destroyed || avatarTargets.get(element) !== video) return;
+      // One failed load is usually the network or a busy image server: try the
+      // same picture again a little later before looking for another one.
+      const failures = (imageFailures.get(avatar) || 0) + 1;
+      imageFailures.set(avatar, failures);
+      if (imageFailures.size > 400) imageFailures.delete(imageFailures.keys().next().value);
+      if (failures < 3) {
+        setTimeout(() => {
+          if (!destroyed && element.isConnected && avatarTargets.get(element) === video) showAvatar(element, video, avatar);
+        }, 1500 * failures);
+        return;
+      }
       badAvatarUrls.add(avatar);
+      for (const [key, url] of channelAvatarCache) if (url === avatar) channelAvatarCache.delete(key);
       hydrateAvatar(element, video);
     }, { once: true });
     image.src = avatar;
