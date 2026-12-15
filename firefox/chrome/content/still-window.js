@@ -3986,33 +3986,159 @@
     return guids.map((guid) => ({ guid }));
   }
 
-  async function renderHistory() {
-    openPanel("history");
+  // History, as on the phone: each page with its site's icon, its title and
+  // a short address, newest first under its day. Typing searches all of it.
+  // Runs of the same page (a sign-in hopping through redirects) show once.
+  const iconLooks = new Map(); // host -> { light, mono } of its icon, or null
+  function readIconLook(img) {
+    try {
+      const canvas = document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
+      canvas.width = canvas.height = 16;
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+      context.drawImage(img, 0, 0, 16, 16);
+      const data = context.getImageData(0, 0, 16, 16).data;
+      let weight = 0, light = 0, chroma = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        const alpha = data[i + 3] / 255;
+        if (alpha < 0.2) continue;
+        const [r, g, b] = [data[i], data[i + 1], data[i + 2]];
+        light += alpha * (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+        chroma += alpha * (Math.max(r, g, b) - Math.min(r, g, b)) / 255;
+        weight += alpha;
+      }
+      return weight ? { light: light / weight, mono: chroma / weight < 0.08 } : null;
+    } catch {
+      return null;
+    }
+  }
+  // The site's icon, or its letter in a round tint. An icon made for a white
+  // page that would sink into a dark one (or the other way round) takes the
+  // text colour when it is one colour, or sits on a small plate.
+  function historyIcon(url, host) {
+    // The letter of the site's own name: W for en.wikipedia.org.
+    let site = host;
+    try { site = Services.eTLD.getBaseDomainFromHost(host) || host; } catch {}
+    const box = h("span", { class: "history-icon", "aria-hidden": "true" },
+      h("span", { class: "history-letter", text: (site.match(/[a-z0-9]/i)?.[0] || "\u00b7").toUpperCase() }));
+    if (!/^https?:/i.test(url)) return box;
+    PlacesUtils.favicons.getFaviconForPage(Services.io.newURI(url), 32).then((favicon) => {
+      if (!favicon || !box.isConnected) return;
+      const img = h("img", { alt: "", src: `page-icon:${url}` });
+      img.addEventListener("load", () => {
+        if (!iconLooks.has(host)) iconLooks.set(host, readIconLook(img));
+        const look = iconLooks.get(host);
+        const sinks = Boolean(look) && (systemDark.matches ? look.light < 0.24 : look.light > 0.86);
+        box.classList.toggle("recolour", sinks && look.mono);
+        box.classList.toggle("plate", sinks && !look.mono);
+        box.replaceChildren(img);
+      }, { once: true });
+    }, () => {});
+    return box;
+  }
+  function shortAddress(url) {
+    try {
+      const parsed = new URL(url);
+      const path = decodeURI(parsed.pathname).replace(/\/$/, "");
+      return `${parsed.host.replace(/^www\./, "")}${path}${parsed.search.length > 1 && parsed.search.length < 40 ? parsed.search : ""}`;
+    } catch {
+      return url;
+    }
+  }
+  function dayLabel(ms) {
+    const day = new Date(ms);
+    const start = (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+    const ago = Math.round((start(new Date()) - start(day)) / 86400000);
+    const locale = Services.locale.appLocaleAsBCP47;
+    if (ago <= 0) return "Today";
+    if (ago === 1) return "Yesterday";
+    if (ago < 7) return day.toLocaleDateString(locale, { weekday: "long" });
+    return day.toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long", ...(day.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) });
+  }
+  async function historyRows(query) {
     const db = await PlacesUtils.promiseDBConnection();
+    const words = query.trim();
     const rows = await db.executeCached(
       `SELECT url, title, last_visit_date FROM moz_places WHERE hidden = 0 AND last_visit_date NOT NULL
          AND substr(url, 1, 4) = 'http'
-       ORDER BY last_visit_date DESC LIMIT 14`);
-    // Pages last opened on a paired phone carry a small phone.
-    let devices = new Map();
-    try {
-      devices = await lazy.StillSync.visitDevices(rows.map((row) => ({ url: row.getResultByName("url"), date: row.getResultByName("last_visit_date") })));
-    } catch (error) { console.error(error); }
-    if (utilityPanel.dataset.mode !== "history" || utilityPanel.hidden) return;
-    const items = rows.map((row) => {
+         AND (:words = '' OR url LIKE :pattern ESCAPE '\\' OR title LIKE :pattern ESCAPE '\\')
+       ORDER BY last_visit_date DESC LIMIT 240`,
+      { words, pattern: `%${words.replace(/[\\%_]/g, (match) => `\\${match}`)}%` });
+    const pages = [];
+    for (const row of rows) {
       const url = row.getResultByName("url");
-      const title = row.getResultByName("title") || displayUrl(url);
-      const item = listItem(title, url, { onClick: () => openUrlFromPanel(url) });
-      const device = devices.get(url);
-      if (device) {
-        item.classList.add("from-device");
-        item.append(h("span", { class: "history-device", title: `Opened on ${device.name}` },
-          icon("phone")));
-        item.setAttribute("aria-label", `${title}, opened on ${device.name}`);
+      let host = "";
+      try { host = new URL(url).hostname.replace(/^www\./, ""); } catch {}
+      const page = { url, host, title: row.getResultByName("title") || "", date: row.getResultByName("last_visit_date") };
+      const last = pages[pages.length - 1];
+      if (last && last.host === host && (last.title || last.url) === (page.title || page.url)) continue;
+      pages.push(page);
+    }
+    return pages;
+  }
+  async function renderHistory() {
+    openPanel("history");
+    const search = h("input", { class: "history-search", type: "search", placeholder: "Search history", spellcheck: "false", "aria-label": "Search history" });
+    const list = h("div", { class: "history-list", role: "list" });
+    utilityPanel.append(h("div", { class: "history-top" }, icon("search", "history-search-glyph"), search), list);
+    let shown = "";
+    let token = 0;
+    const fill = async (query) => {
+      const mine = ++token;
+      const pages = await historyRows(query);
+      // Pages last opened on a paired phone carry a small phone.
+      let devices = new Map();
+      try { devices = await lazy.StillSync.visitDevices(pages.map((page) => ({ url: page.url, date: page.date }))); } catch (error) { console.error(error); }
+      if (mine !== token || utilityPanel.dataset.mode !== "history" || utilityPanel.hidden) return;
+      shown = query;
+      const nodes = [];
+      let day = "";
+      for (const page of pages) {
+        const label = dayLabel(page.date / 1000);
+        if (label !== day) { day = label; nodes.push(h("div", { class: "history-day", role: "presentation", text: label })); }
+        const title = page.title || shortAddress(page.url);
+        const row = h("button", { type: "button", class: "history-row", role: "listitem" },
+          historyIcon(page.url, page.host),
+          h("span", { class: "history-copy" }, h("span", { text: title }), h("small", { text: shortAddress(page.url) })));
+        row.title = page.url;
+        const device = devices.get(page.url);
+        if (device) {
+          row.append(h("span", { class: "history-device", title: `Opened on ${device.name}` }, icon("phone")));
+          row.setAttribute("aria-label", `${title}, opened on ${device.name}`);
+        }
+        row.addEventListener("click", () => openUrlFromPanel(page.url));
+        nodes.push(row);
       }
-      return item;
+      list.replaceChildren(...(nodes.length ? nodes : [emptyNote(query.trim() ? `Nothing in your history matches \u201c${query.trim()}\u201d.` : "No history yet.")]));
+    };
+    let timer = 0;
+    search.addEventListener("input", () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => { if (search.value !== shown) fill(search.value).catch(console.error); }, 90);
     });
-    utilityPanel.append(...(items.length ? items : [emptyNote("No history yet.")]));
+    // Arrows walk from the search into the list and back; Escape clears the
+    // search first, then closes as usual.
+    const keys = (event) => {
+      const rows = [...list.querySelectorAll(".history-row")];
+      const at = rows.indexOf(document.activeElement);
+      if (event.key === "Escape" && document.activeElement === search && search.value) {
+        event.preventDefault();
+        event.stopPropagation();
+        search.value = "";
+        fill("").catch(console.error);
+      } else if (event.key === "ArrowDown" && (at >= 0 || document.activeElement === search)) {
+        event.preventDefault();
+        rows[at + 1]?.focus();
+      } else if (event.key === "ArrowUp" && at >= 0) {
+        event.preventDefault();
+        (at === 0 ? search : rows[at - 1]).focus();
+      } else if (event.key.length === 1 && at >= 0 && !event.ctrlKey && !event.altKey && !event.metaKey) {
+        search.focus();
+      }
+    };
+    search.addEventListener("keydown", keys);
+    list.addEventListener("keydown", keys);
+    await fill("");
+    if (utilityPanel.dataset.mode === "history" && !utilityPanel.hidden) search.focus({ preventScroll: true });
   }
 
   function downloadRow(download) {
@@ -8177,6 +8303,8 @@
     // Inside the peeked page the page helper decides (the page may use Esc).
     if (peek.browser && event.target !== peek.browser) { event.preventDefault(); closePeek(); return; }
     if (state.dock.visible) { hideDock(true); return; }
+    // A history search with words in it clears first (renderHistory).
+    if (!utilityPanel.hidden && event.target?.matches?.(".history-search") && event.target.value) return;
     if (!utilityPanel.hidden) { hideUtilityPanel(); return; }
     if (document.documentElement.hasAttribute("still-edge")) cancelEdgeEffects();
   }, true);
