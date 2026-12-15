@@ -3260,6 +3260,135 @@
 #still-layer .settings-mode-icon svg { width: 18px; height: 18px; }
 .settings-mode-icon .agent-star { fill: currentColor; stroke: none; }
 .settings-mode-icon .agent-orbit { fill: currentColor; stroke: none; }
+
+/* The tool button's wheel: its modes as round buttons in scroll order,
+   the bar's own 44 px circles, with the rest on a shelf below. The one the
+   button shows now carries the chosen swatch's tight ring. Tiles glide on
+   the slot springs (in script); a held one lifts like a dragged slot. */
+.wheel-editor {
+  position: relative;
+  display: grid;
+  padding: 10px 8px 12px;
+  background: color-mix(in srgb, var(--still-text) 4%, transparent);
+  border-radius: 12px;
+}
+.wheel-track { display: flex; flex-wrap: wrap; min-height: 84px; }
+.wheel-track.shelf { min-height: 0; }
+.wheel-shelf {
+  display: grid;
+  gap: 4px;
+  margin-top: 10px;
+  padding-top: 12px;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--still-text) 7%, transparent);
+}
+.wheel-label, .wheel-empty { padding: 0 8px; color: var(--still-muted); font-size: 12.5px; }
+.wheel-empty { padding-block: 6px 2px; }
+.wheel-empty[hidden] { display: none; }
+#still-layer .wheel-caption {
+  min-height: 18px;
+  margin: 4px 0 0;
+  padding: 0 8px;
+  color: var(--still-muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+#still-layer .wheel-tile {
+  position: relative;
+  width: 74px;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 6px;
+  padding: 8px 2px 6px;
+  color: var(--still-text);
+  font: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 12px;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  transition: scale 220ms var(--still-ease-out-strong);
+}
+#still-layer .wheel-tile:active:not(.lifted) { scale: .98; transition-duration: 70ms; }
+#still-layer .wheel-tile:focus-visible { outline: 2px solid color-mix(in srgb, var(--still-accent) 70%, transparent); outline-offset: -2px; }
+.wheel-disc {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--still-text) 8%, transparent);
+  transition: background-color 130ms var(--still-ease-out), box-shadow 220ms var(--still-ease-out-strong), opacity 130ms var(--still-ease-out);
+}
+#still-layer .wheel-disc > svg:first-child { width: 20px; height: 20px; transition: opacity 130ms var(--still-ease-out); }
+.wheel-disc .agent-star, .wheel-disc .agent-orbit { fill: currentColor; stroke: none; }
+.wheel-disc .theme-mode-icon .theme-fill { fill: currentColor; stroke: none; }
+.wheel-disc .theme-mode-icon :is(.theme-full, .theme-ring) { display: none; }
+.wheel-name {
+  max-width: 100%;
+  font-size: 12px;
+  line-height: 1.25;
+  text-align: center;
+  overflow-wrap: anywhere;
+  transition: color 130ms var(--still-ease-out);
+}
+#still-layer .wheel-tile:hover .wheel-disc { background: color-mix(in srgb, var(--still-text) 14%, transparent); }
+#still-layer .wheel-tile.current .wheel-disc { background: color-mix(in srgb, var(--still-text) 16%, transparent); box-shadow: 0 0 0 1.5px var(--still-text); }
+#still-layer .wheel-tile.current .wheel-name { font-weight: 600; }
+
+/* Resting on the shelf: an open place, like an empty slot. */
+#still-layer .wheel-tile:not(.on) .wheel-disc {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--still-text) 22%, transparent);
+}
+#still-layer .wheel-tile:not(.on) .wheel-disc > svg:first-child { opacity: .55; }
+#still-layer .wheel-tile:not(.on) .wheel-name { color: var(--still-muted); }
+#still-layer .wheel-tile:not(.on):hover .wheel-disc { background: color-mix(in srgb, var(--still-text) 7%, transparent); }
+#still-layer .wheel-tile:not(.on):hover .wheel-disc > svg:first-child { opacity: 1; }
+#still-layer .wheel-tile:not(.on):hover .wheel-name { color: var(--still-text); }
+
+/* Plus on the shelf, minus on the wheel, shown when reached for: the
+   upright stroke folds away as a mode joins the wheel. */
+.wheel-badge {
+  position: absolute;
+  top: -4px;
+  right: -6px;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  color: var(--still-canvas);
+  background: var(--still-text);
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--still-canvas);
+  transition: opacity 130ms var(--still-ease-out), scale 220ms var(--still-ease-out-strong);
+}
+#still-layer .wheel-badge svg { width: 14px; height: 14px; stroke-width: 2.2; }
+#still-layer .wheel-badge-v { transform-origin: center; transform-box: fill-box; transition: scale 240ms var(--still-ease-out-strong); }
+#still-layer .wheel-tile.on .wheel-badge-v { scale: 1 0; }
+#still-layer .wheel-badge { opacity: 0; scale: .6; pointer-events: none; }
+#still-layer .wheel-tile:is(:hover, :focus-visible) .wheel-badge { opacity: 1; scale: 1; pointer-events: auto; }
+#still-layer .wheel-tile.on .wheel-badge:hover { scale: 1.12; }
+
+/* Held: lifts like a dragged slot; the rest stop answering hover. */
+.wheel-editor.dragging, .wheel-editor.dragging * { cursor: grabbing !important; }
+#still-layer .wheel-tile.lifted { z-index: 2; scale: 1.035; transition-duration: 240ms; }
+#still-layer .wheel-tile.lifted .wheel-disc {
+  background: var(--still-slot-lifted);
+  box-shadow: 0 0 0 1px var(--still-slot-lifted-edge), var(--still-slot-lifted-shadow);
+  opacity: 1;
+}
+#still-layer .wheel-tile.lifted .wheel-disc > svg:first-child { opacity: 1; }
+#still-layer .wheel-tile.lifted .wheel-name { color: var(--still-text); }
+#still-layer .wheel-tile.lifted .wheel-badge,
+.wheel-editor.dragging .wheel-tile:not(.lifted) .wheel-badge { opacity: 0; }
+.wheel-editor.dragging .wheel-tile:not(.lifted) { pointer-events: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  #still-layer :is(.wheel-tile, .wheel-badge, .wheel-badge-v) { transition-property: opacity; }
+}
 #still-layer .settings-row[aria-checked="true"] .agent-switch { background: var(--still-switch-on); }
 #still-layer .settings-row[aria-checked="true"] .agent-switch-knob { translate: 14px 0; }
 #still-layer .settings-chevron { width: 16px; height: 16px; color: var(--still-muted); }

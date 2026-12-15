@@ -94,8 +94,9 @@
     return svg;
   }
 
-  // Every mode the utility button can have, in its order. Settings picks
-  // which are on; by default the first five. Settings itself always stays.
+  // Every mode the utility button can have. Its wheel (the modes scrolling
+  // goes through, in their order) is a list in still.utility.modes; by
+  // default the first five. Settings itself always stays on it.
   const utilityModes = ["downloads", "agents", "history", "bookmarks", "settings", "chat", "permissions", "browser", "theme", "tabdock"];
   const PREF_UTILITY_MODES = "still.utility.modes";
   const DEFAULT_UTILITY_MODES = "downloads,agents,history,bookmarks,settings";
@@ -106,22 +107,25 @@
     bookmarks: { label: "Bookmarks", paths: ["m12 3.7 2.5 5.1 5.6.8-4.05 3.95.96 5.58L12 16.5l-5.01 2.63.96-5.58L3.9 9.6l5.6-.8L12 3.7Z"] },
     history: { label: "History", paths: ["M4.5 5.8v4.4h4.4M5 10a7.5 7.5 0 1 1 .8 5.2M12 7.6V12l3.1 1.8"] },
     downloads: { label: "Downloads", paths: ["M12 3.5v11m-4-4 4 4 4-4M5 19.5h14"] },
-    permissions: { label: "Site Permissions", paths: ["M12 3.2 19 6v5.1c0 4.4-2.8 7.6-7 9.7-4.2-2.1-7-5.3-7-9.7V6l7-2.8Z", "M9.2 12.1 11 14l3.9-4.2"] },
-    browser: { label: "Browser Setup", paths: [["circle", { cx: "12", cy: "12", r: "8.5" }], "M3.8 12h16.4M12 3.5c-2.2 2.3-3.4 5.2-3.4 8.5s1.2 6.2 3.4 8.5c2.2-2.3 3.4-5.2 3.4-8.5S14.2 5.8 12 3.5Z"] },
+    permissions: { label: "Site permissions", paths: ["M12 3.2 19 6v5.1c0 4.4-2.8 7.6-7 9.7-4.2-2.1-7-5.3-7-9.7V6l7-2.8Z", "M9.2 12.1 11 14l3.9-4.2"] },
+    browser: { label: "Browser setup", paths: [["circle", { cx: "12", cy: "12", r: "8.5" }], "M3.8 12h16.4M12 3.5c-2.2 2.3-3.4 5.2-3.4 8.5s1.2 6.2 3.4 8.5c2.2-2.3 3.4-5.2 3.4-8.5S14.2 5.8 12 3.5Z"] },
     theme: { label: "Appearance", className: "theme-mode-icon", paths: [["circle", { cx: "12", cy: "12", r: "8.5" }], ["path", { class: "theme-fill", d: "M12 3.5a8.5 8.5 0 0 0 0 17Z" }], ["circle", { class: "theme-full", cx: "12", cy: "12", r: "8.5" }], ["circle", { class: "theme-ring", cx: "12", cy: "12", r: "11" }]] },
-    tabdock: { label: "Dock Slide", className: "tab-dock-mode-icon", paths: [["rect", { x: "3", y: "7.5", width: "18", height: "9", rx: "4.5" }], "M8.5 12h7m-2.3-2.2 2.3 2.2-2.3 2.2"] }
+    tabdock: { label: "Dock slide", className: "tab-dock-mode-icon", paths: [["rect", { x: "3", y: "7.5", width: "18", height: "9", rx: "4.5" }], "M8.5 12h7m-2.3-2.2 2.3 2.2-2.3 2.2"] }
   };
-  function enabledUtilityModes() {
-    const modes = new Set(Services.prefs.getStringPref(PREF_UTILITY_MODES, DEFAULT_UTILITY_MODES).split(",").map((mode) => mode.trim()));
-    modes.add("settings");
-    return modes;
-  }
+  // The wheel in its order: known modes once each, Settings always on it.
   function activeUtilityModes() {
-    const enabled = enabledUtilityModes();
-    return utilityModes.filter((mode) => enabled.has(mode));
+    const list = [];
+    for (const raw of Services.prefs.getStringPref(PREF_UTILITY_MODES, DEFAULT_UTILITY_MODES).split(",")) {
+      const mode = raw.trim();
+      if (utilityMeta[mode] && !list.includes(mode)) list.push(mode);
+    }
+    if (!list.includes("settings")) list.push("settings");
+    return list;
   }
-  function setUtilityModes(modes) {
-    Services.prefs.setStringPref(PREF_UTILITY_MODES, utilityModes.filter((mode) => modes.has(mode) || mode === "settings").join(","));
+  function setUtilityModes(order) {
+    const list = order.filter((mode, index) => utilityMeta[mode] && order.indexOf(mode) === index);
+    if (!list.includes("settings")) list.push("settings");
+    Services.prefs.setStringPref(PREF_UTILITY_MODES, list.join(","));
     if (!activeUtilityModes().includes(state.utilityMode)) {
       state.utilityMode = activeUtilityModes()[0];
       Services.prefs.setStringPref(PREF_UTILITY, state.utilityMode);
@@ -5015,17 +5019,18 @@
     settingsBody)));
   chrome.before(settingsPage);
 
+  // What a press of the tool button does in each mode, in one line.
   const MODE_NOTES = {
     downloads: "Files you downloaded",
     agents: "Tabs agents work in, live",
     history: "Pages you visited",
     bookmarks: "Bookmark this page, open saved ones",
-    settings: "Always on the button",
-    chat: "Ask an agent beside the page (Ctrl+E works anyway)",
+    settings: "This page. It stays on the button, so it is always in reach",
+    chat: "Ask an agent beside the page. Ctrl+E opens it anyway",
     permissions: "Camera, microphone and more for this site",
     browser: "Import sign-ins, history and bookmarks",
-    theme: "Click to cycle the theme",
-    tabdock: "Slide pages when switching from the dock"
+    theme: "Each press switches to the next theme",
+    tabdock: "Each press turns sliding pages from the dock on or off"
   };
 
   function settingSwitch(label, note, on, onChange) {
@@ -5118,23 +5123,323 @@
     return { model: data.model || "unknown model", seconds: (performance.now() - started) / 1000 };
   }
 
-  function buttonModeRow(mode) {
-    const meta = utilityMeta[mode];
-    const locked = mode === "settings";
-    const on = locked || enabledUtilityModes().has(mode);
-    const row = h("button", { type: "button", class: "settings-row mode", role: "switch", "aria-checked": String(on), "aria-disabled": String(locked) },
-      h("span", { class: "settings-mode-icon" }, icon(meta.paths, meta.className || "")),
-      h("span", { class: "settings-copy" }, h("strong", { text: meta.label.replace(/ \(.*\)$/, "") }), h("small", { text: MODE_NOTES[mode] || "" })),
-      h("span", { class: "agent-switch", "aria-hidden": "true" }, h("span", { class: "agent-switch-knob" })));
-    if (!locked) {
-      row.addEventListener("click", () => {
-        const modes = enabledUtilityModes();
-        if (modes.has(mode)) modes.delete(mode); else modes.add(mode);
-        setUtilityModes(modes);
-        row.setAttribute("aria-checked", String(modes.has(mode)));
-      });
+  // ------------------------------------------------ the tool button's wheel
+  // The tool button in the bar does one thing at a time, and scrolling it
+  // turns to the next thing on its wheel. Settings shows that wheel as it
+  // is: the modes on it as round buttons, left to right in scroll order,
+  // and the rest resting on a shelf below. Drag one to reorder it or to
+  // move it between the two; click a shelf one to add it, a wheel one to
+  // put it on the button now, its minus to take it off. Keyboard: arrows
+  // move along, Alt+arrows move the mode, Delete takes it off, Enter picks
+  // or adds. The tiles glide on the slot springs, so nothing jumps.
+  const WHEEL_HINT = "Scroll the tool button to go through these, left to right. Drag to reorder.";
+
+  function buttonWheel() {
+    const track = h("div", { class: "wheel-track", role: "group", "aria-label": "On the tool button, in scroll order" });
+    const shelf = h("div", { class: "wheel-track shelf", role: "group", "aria-label": "Not on the tool button" });
+    const shelfEmpty = h("div", { class: "wheel-empty", text: "Everything is on the button" });
+    const caption = h("p", { class: "wheel-caption" });
+    const shelfArea = h("div", { class: "wheel-shelf" }, h("div", { class: "wheel-label", text: "Not on the button. Click one to add it" }), shelf, shelfEmpty);
+    const editor = h("div", { class: "wheel-editor" }, track, caption, shelfArea);
+    const tiles = new Map();
+    const motion = new Map();
+    let frame = 0;
+    let at = 0;
+    let pending = null;
+    let drag = null;
+    let suppressClick = false;
+
+    const nameOf = (mode) => utilityMeta[mode].label.replace(/ \(.*\)$/, "");
+    const onWheel = (tile) => tile.parentNode === track;
+    const wheelOrder = () => [...track.children].map((tile) => tile.dataset.mode);
+    const position = (mode) => {
+      const order = activeUtilityModes();
+      return `${order.indexOf(mode) + 1} of ${order.length}`;
+    };
+
+    // What was just done stays readable a moment, even as tiles glide
+    // under a resting pointer.
+    let heldUntil = 0;
+    function say(text, { announce = false } = {}) {
+      if (announce) { slotLive.textContent = text; heldUntil = performance.now() + 1600; }
+      else if (performance.now() < heldUntil) return;
+      if (caption.textContent === text) return;
+      caption.textContent = text;
+      if (animationsAllowed()) caption.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 130, easing: "cubic-bezier(0, 0, .58, 1)" });
     }
-    return row;
+    const describe = (mode) => say(mode ? `${nameOf(mode)}: ${MODE_NOTES[mode]}` : WHEEL_HINT);
+    const hovered = (mode) => { if (!drag) describe(mode); };
+
+    function paint() {
+      const order = activeUtilityModes();
+      for (const [mode, tile] of tiles) {
+        const on = onWheel(tile);
+        const current = on && mode === state.utilityMode;
+        tile.classList.toggle("on", on);
+        tile.classList.toggle("current", current);
+        if (current) tile.setAttribute("aria-current", "true"); else tile.removeAttribute("aria-current");
+        tile.setAttribute("aria-label", on
+          ? `${nameOf(mode)}, ${order.indexOf(mode) + 1} of ${order.length} on the button${current ? ", showing now" : ""}`
+          : `Add ${nameOf(mode)} to the button`);
+      }
+    }
+
+    // Layout positions, free of the glide's translate and the lean.
+    const spot = (tile) => ({ x: tile.offsetLeft, y: tile.offsetTop });
+
+    // Puts the tiles in the given wheel order (the rest on the shelf, in
+    // their usual order). Each keeps its place on screen and glides from
+    // there to its new spot.
+    function arrange(order) {
+      const before = new Map([...tiles].map(([mode, tile]) => [mode, spot(tile)]));
+      const focused = document.activeElement;
+      track.replaceChildren(...order.map((mode) => tiles.get(mode)));
+      const off = utilityModes.filter((mode) => !order.includes(mode)).map((mode) => tiles.get(mode));
+      shelf.replaceChildren(...off);
+      shelfEmpty.hidden = off.length > 0;
+      if (focused?.classList?.contains("wheel-tile") && document.activeElement !== focused) focused.focus({ preventScroll: true });
+      for (const [mode, tile] of tiles) {
+        const was = before.get(mode);
+        const now = spot(tile);
+        const m = motionFor(mode);
+        m.x += was.x - now.x;
+        m.y += was.y - now.y;
+        if (drag?.mode !== mode) m.spring = ROOM_SPRING;
+      }
+      paint();
+      kick();
+    }
+
+    function commit(order) {
+      setUtilityModes(order);
+      arrange(activeUtilityModes());
+    }
+
+    function pick(mode) {
+      if (state.utilityMode !== mode) {
+        state.utilityMode = mode;
+        Services.prefs.setStringPref(PREF_UTILITY, mode);
+        renderUtilityButton({ animate: true });
+        paint();
+      }
+      say(`The button shows ${nameOf(mode)} now. Scroll it to switch.`, { announce: true });
+    }
+
+    function add(mode, index = Infinity) {
+      const order = activeUtilityModes().filter((each) => each !== mode);
+      order.splice(Math.min(index, order.length), 0, mode);
+      commit(order);
+      say(`${nameOf(mode)} is on the button, ${position(mode)}`, { announce: true });
+    }
+
+    function remove(mode) {
+      if (mode === "settings") { say(MODE_NOTES.settings, { announce: true }); return; }
+      const tile = tiles.get(mode);
+      const hadFocus = document.activeElement === tile;
+      const index = wheelOrder().indexOf(mode);
+      commit(activeUtilityModes().filter((each) => each !== mode));
+      // Focus stays on the wheel, on the one that took its place.
+      if (hadFocus) track.children[Math.min(index, track.children.length - 1)]?.focus({ preventScroll: true });
+      say(`${nameOf(mode)} is off the button`, { announce: true });
+    }
+
+    function shift(mode, by) {
+      const order = wheelOrder();
+      const from = order.indexOf(mode);
+      const to = clamp(from + by, 0, order.length - 1);
+      if (from === to) return;
+      order.splice(from, 1);
+      order.splice(to, 0, mode);
+      commit(order);
+      say(`${nameOf(mode)} moved to ${position(mode)}`, { announce: true });
+    }
+
+    // ---- glide: the slot springs, stepped in small fixed steps
+    function motionFor(mode) {
+      let m = motion.get(mode);
+      if (!m) motion.set(mode, m = { x: 0, y: 0, vx: 0, vy: 0, tx: 0, ty: 0, rot: 0, vr: 0, lean: 0, spring: ROOM_SPRING });
+      return m;
+    }
+    function kick() {
+      if (frame) return;
+      at = performance.now();
+      frame = window.requestAnimationFrame(step);
+    }
+    function step(now) {
+      frame = 0;
+      if (!editor.isConnected) { motion.clear(); return; }
+      const elapsed = Math.min(0.05, Math.max(0, (now - at) / 1000));
+      at = now;
+      const instant = !animationsAllowed();
+      let busy = false;
+      for (const [mode, m] of motion) {
+        const held = drag?.mode === mode;
+        const spring = held ? FOLLOW_SPRING : m.spring;
+        if (instant) {
+          m.x = m.tx; m.y = m.ty; m.vx = m.vy = m.rot = m.vr = 0;
+        } else {
+          let left = elapsed;
+          while (left > 0) {
+            const dt = Math.min(left, 1 / 240);
+            left -= dt;
+            [m.x, m.vx] = springStep(m.x, m.vx, m.tx, spring, dt);
+            [m.y, m.vy] = springStep(m.y, m.vy, m.ty, spring, dt);
+            [m.rot, m.vr] = springStep(m.rot, m.vr, held ? m.lean : 0, LEAN_SPRING, dt);
+          }
+        }
+        const resting = !held && Math.abs(m.x - m.tx) < 0.3 && Math.abs(m.y - m.ty) < 0.3
+          && Math.abs(m.vx) + Math.abs(m.vy) < 8 && Math.abs(m.rot) < 0.05;
+        if (resting) { m.x = m.tx; m.y = m.ty; m.vx = m.vy = m.rot = m.vr = 0; } else busy = true;
+        const tile = tiles.get(mode);
+        tile.style.translate = m.x || m.y ? `${m.x.toFixed(2)}px ${m.y.toFixed(2)}px` : "";
+        tile.style.rotate = m.rot ? `${m.rot.toFixed(2)}deg` : "";
+      }
+      if (busy) frame = window.requestAnimationFrame(step);
+    }
+
+    // ---- drag: lift past 5 px, follow the pointer, the others make room
+    // The pointer is followed through the window, and captured by the
+    // editor (which stays put while tiles move between rows) once lifted.
+    const ended = (event) => release(event);
+    const cancelled = (event) => release(event, true);
+    function listen(on) {
+      const method = on ? "addEventListener" : "removeEventListener";
+      window[method]("pointermove", follow, true);
+      window[method]("pointerup", ended, true);
+      window[method]("pointercancel", cancelled, true);
+    }
+    function press(event, mode, tile) {
+      if (event.button !== 0 || pending) return;
+      pending = { mode, tile, id: event.pointerId, x0: event.clientX, y0: event.clientY };
+      listen(true);
+    }
+
+    function follow(event) {
+      if (!pending || event.pointerId !== pending.id) return;
+      if (!drag) {
+        if (Math.hypot(event.clientX - pending.x0, event.clientY - pending.y0) < 5) return;
+        const box = editor.getBoundingClientRect();
+        const here = spot(pending.tile);
+        const m = motionFor(pending.mode);
+        drag = { ...pending, grabX: pending.x0 - box.left - here.x - m.x, grabY: pending.y0 - box.top - here.y - m.y,
+          lastX: event.clientX, lastAt: event.timeStamp };
+        pending.tile.classList.add("lifted");
+        editor.classList.add("dragging");
+        try { editor.setPointerCapture(pending.id); } catch {}
+        describe(drag.mode);
+      }
+      const dt = Math.max(8, event.timeStamp - drag.lastAt);
+      const speed = (event.clientX - drag.lastX) / dt;          // px per ms
+      drag.lastX = event.clientX;
+      drag.lastAt = event.timeStamp;
+      drag.px = event.clientX;
+      drag.py = event.clientY;
+      motionFor(drag.mode).lean = clamp(speed * 4, -6, 6);
+      relocate();
+      aim();
+      kick();
+    }
+
+    // Where the held tile would land: on the wheel among the others (by
+    // its centre, row by row), or on the shelf below the caption.
+    function relocate() {
+      const box = editor.getBoundingClientRect();
+      const tile = drag.tile;
+      const cx = drag.px - box.left - drag.grabX + tile.offsetWidth / 2;
+      const cy = drag.py - box.top - drag.grabY + tile.offsetHeight / 2;
+      const split = shelfArea.offsetTop;
+      const toShelf = drag.mode !== "settings" && cy > split;
+      const order = wheelOrder().filter((mode) => mode !== drag.mode);
+      if (!toShelf) {
+        const others = [...track.children].filter((each) => each !== tile);
+        let index = others.findIndex((each) => {
+          const half = each.offsetHeight / 2;
+          const ey = each.offsetTop + half;
+          return cy < ey - half || (Math.abs(cy - ey) <= half && cx < each.offsetLeft + each.offsetWidth / 2);
+        });
+        if (index < 0) index = others.length;
+        order.splice(index, 0, drag.mode);
+      }
+      if (order.join() !== wheelOrder().join()) arrange(order);
+    }
+
+    function aim() {
+      const box = editor.getBoundingClientRect();
+      const here = spot(drag.tile);
+      const m = motionFor(drag.mode);
+      m.tx = drag.px - box.left - drag.grabX - here.x;
+      m.ty = drag.py - box.top - drag.grabY - here.y;
+    }
+
+    function release(event, cancelled = false) {
+      if (!pending || (event && event.pointerId !== pending.id)) return;
+      const held = drag;
+      pending = null;
+      drag = null;
+      listen(false);
+      if (!held) return;
+      suppressClick = true;
+      setTimeout(() => { suppressClick = false; }, 0);
+      held.tile.classList.remove("lifted");
+      editor.classList.remove("dragging");
+      try { editor.releasePointerCapture(held.id); } catch {}
+      const m = motionFor(held.mode);
+      m.tx = 0; m.ty = 0; m.lean = 0; m.spring = DROP_SPRING;
+      const before = activeUtilityModes();
+      const order = wheelOrder();
+      if (cancelled || order.join() === before.join()) { arrange(before); return; }
+      setUtilityModes(order);
+      arrange(activeUtilityModes());
+      const name = nameOf(held.mode);
+      const nowOn = order.includes(held.mode);
+      say(!nowOn ? `${name} is off the button`
+        : before.includes(held.mode) ? `${name} moved to ${position(held.mode)}` : `${name} is on the button, ${position(held.mode)}`, { announce: true });
+    }
+
+    function keys(event, mode, tile) {
+      if (event.key === "Escape" && drag) { event.preventDefault(); event.stopPropagation(); release(null, true); return; }
+      const along = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+      if (along && event.altKey) {
+        if (!onWheel(tile)) return;
+        event.preventDefault();
+        shift(mode, along);
+        return;
+      }
+      if (along) {
+        event.preventDefault();
+        const list = [...tile.parentNode.children];
+        list[clamp(list.indexOf(tile) + along, 0, list.length - 1)]?.focus();
+        return;
+      }
+      if ((event.key === "Delete" || event.key === "Backspace") && onWheel(tile)) { event.preventDefault(); remove(mode); }
+    }
+
+    function makeTile(mode) {
+      const meta = utilityMeta[mode];
+      const badge = mode === "settings" ? null : h("span", { class: "wheel-badge", "aria-hidden": "true" },
+        icon(["M6.5 12h11", ["path", { class: "wheel-badge-v", d: "M12 6.5v11" }]]));
+      const tile = h("button", { type: "button", class: "wheel-tile", "data-mode": mode },
+        h("span", { class: "wheel-disc" }, icon(meta.paths, meta.className || ""), badge),
+        h("span", { class: "wheel-name", text: nameOf(mode) }));
+      tile.addEventListener("pointerenter", () => hovered(mode));
+      tile.addEventListener("focus", () => hovered(mode));
+      tile.addEventListener("click", (event) => {
+        if (suppressClick) { suppressClick = false; return; }
+        if (!onWheel(tile)) add(mode);
+        else if (event.detail > 0 && event.target.closest?.(".wheel-badge")) remove(mode);
+        else pick(mode);
+      });
+      tile.addEventListener("keydown", (event) => keys(event, mode, tile));
+      tile.addEventListener("pointerdown", (event) => press(event, mode, tile));
+      tiles.set(mode, tile);
+    }
+
+    for (const mode of utilityModes) makeTile(mode);
+    editor.addEventListener("pointerleave", () => hovered(null));
+    editor.addEventListener("lostpointercapture", (event) => { if (drag?.id === event.pointerId) release(event); });
+    describe(null);
+    arrange(activeUtilityModes());
+    return editor;
   }
 
   // Bare logos in a row. The others rest grey and faint; the chosen one is
@@ -6137,7 +6442,7 @@
       settingsGroup("Theme", themePicker),
       settingsGroup("Browsing", browsing),
       settingsGroup("Phone", phoneSection()),
-      settingsGroup("Button", h("div", { class: "settings-rows" }, ...utilityModes.map(buttonModeRow))),
+      settingsGroup("Tool button", buttonWheel()),
       settingsGroup("Agents", h("div", { class: "settings-rows" },
         settingSwitch("Let agents use Still", "", agentsOn, (on) => {
           Services.prefs.setBoolPref("still.agent.enabled", on);

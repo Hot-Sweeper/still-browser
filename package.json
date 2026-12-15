@@ -54,7 +54,8 @@
     "firefox:check-address-list": "node firefox/build.js && node firefox/tools/check-address-list.js",
     "android:publish": "node android/tools/publish.js",
     "android:check-engine": "node android/tools/check-engine.js",
-    "firefox:check-jit": "node firefox/tools/check-jit.js"
+    "firefox:check-jit": "node firefox/tools/check-jit.js",
+    "firefox:check-wheel": "node firefox/tools/check-wheel.js"
   },
   "devDependencies": {
     "electron": "43.4.0",

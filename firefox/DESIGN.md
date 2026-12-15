@@ -106,6 +106,19 @@ applies it, detail by detail.
   unless it is in use (it is Max asked for in the prompt). In Settings
   the meter sits right of the label, and under the label a line says
   what the level does (the harness's own words, else Still's).
+- Tool button: the button's wheel as it is, not a list of switches. The
+  modes on it are the bar's 44 px circles with their names, left to right
+  in scroll order; the one the button shows now has the chosen swatch's
+  tight 1.5 px ring. The others wait on a shelf below as open places (a
+  22% outline, the icon at 55%). Click a shelf mode to add it at the end,
+  a wheel mode to put it on the button now, its minus (shown on hover or
+  focus) to take it off; drag to reorder or between wheel and shelf. A
+  held tile lifts like a dragged slot (`--still-slot-lifted`, 1.035) and
+  leans with its speed; the others make room on `ROOM_SPRING`, and it
+  lands on `DROP_SPRING`. One caption line says what the pointed mode
+  does, or what just changed. Keys: arrows move along, Alt+arrows move
+  the mode, Delete takes it off. Settings always stays on the wheel.
+  Checked by `tools/check-wheel.js`.
 - Ultracode is a switch, not a level: its note says it hands big tasks to
   many agents at once and uses more of your limits.
 - Ultracode's switch is purple when on (#8b5cf6, the side chat's
