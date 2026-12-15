@@ -289,6 +289,57 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         }
     }
 
+    // A sideways slide between pages, the same whether it starts on the bar
+    // or at the bottom edge while the bar is gone: the pages ride with the
+    // thumb, and letting go lands on the next one or springs back.
+    fun slideStart() {
+        stripFrom = slots.current
+        stripTo = null
+        scope.launch { stripX.snapTo(0f); stretch.snapTo(0f); veil.snapTo(1f) }
+        stripOn = true
+    }
+    /** The thumb is [dx] px from where the slide began. */
+    fun slideMove(dx: Float) {
+        val width = pageWidth.toFloat()
+        val dir = if (dx < 0) 1 else -1
+        val target = neighbour(dir)
+        if (target != stripTo) stripTo = target
+        scope.launch {
+            if (target != null) {
+                stripX.snapTo((-dx * dir / width).coerceIn(0f, 1f))
+                stretch.snapTo(0f)
+            } else {
+                // No slot that way: the page stretches, harder the further you push.
+                val d = abs(dx) / width
+                stripX.snapTo(0f)
+                stretch.snapTo(dir * STRETCH_MAX * d / (d + 0.35f))
+            }
+        }
+    }
+    /** Let go [dx] px from the start, moving at [vx] px/s. */
+    fun slideEnd(dx: Float, vx: Float) {
+        val width = pageWidth.toFloat()
+        val target = stripTo
+        val dir = if (dx < 0) 1 else -1
+        // Toward the next page, in pages per second.
+        val v = -vx * dir / width
+        val newSlot = target != null && slots.all[target].empty
+        val reach = if (newSlot) 0.38f else 0.28f
+        val go = target != null && (stripX.value > reach || (v > 0.75f && stripX.value > 0.04f))
+        runStrip {
+            if (go && target != null) {
+                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                if (newSlot) showBar(true)
+                land(target, v.coerceAtLeast(0f))
+            } else {
+                launch { stretch.animateTo(0f, stretchSpring.spec()) }
+                stripX.animateTo(0f, stripSpring.spec(), initialVelocity = v.coerceAtMost(0f))
+                if (stretch.isRunning) delay(120)
+                endStrip()
+            }
+        }
+    }
+
     /**
      * Closes a slot, with Undo. Closing the one you are on slides to the
      * nearest page beside it, as desktop does; with none, the slot stays open
@@ -339,9 +390,9 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     }
     // The bottom edge belongs to the bar, even while it is gone: a thumb
     // there brings it up, the slots rising one after another outward from
-    // where the thumb is, and following the thumb like a dock. Sliding along
-    // the edge picks the slot under the thumb when it lifts; a plain tap
-    // still reaches the page too. Let go and the bar goes again a moment later.
+    // where the thumb is. Sliding along the edge slides the pages, exactly as
+    // swiping the bar does; a plain tap still reaches the page too. Let go
+    // and the bar goes again a moment later.
     val navBottom = WindowInsets.navigationBars.getBottom(density)
     val reach = remember { BarReach() }
     val feel = rememberFeel()
@@ -488,50 +539,46 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                             val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
                             val zone = 56.dp.toPx() + navBottom
                             if (down.position.y < size.height - zone || sheet != null || fullScreen || stripOn || slots.currentSlot.empty) return@awaitEachGesture
+                            // A picture of the page now, as the bar takes one, so a slide starts from it.
+                            if (freshPicture() == null) scope.launch { capture() }
                             // A plain tap is the page's (a site's own bottom bar keeps
                             // working); only a slide along the edge or a swipe up is the bar's.
-                            var taken = false
+                            // Along the edge it is the bar's own sideways slide: the pages
+                            // ride with the thumb and letting go lands on the next one.
+                            var sliding = false
                             var summoned = false
                             var total = Offset.Zero
-                            var under: Int? = null
-                            try {
-                                while (true) {
-                                    val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!change.pressed) { if (taken) change.consume(); break }
-                                    total += change.position - change.previousPosition
-                                    if (!summoned && total.getDistance() > viewConfiguration.touchSlop) {
-                                        if (abs(total.x) > abs(total.y)) {
-                                            // Along the edge: the bar rises from the thumb and follows it; the page lets go.
-                                            taken = true
-                                        } else if (total.y >= 0f) {
-                                            // Down: the page's.
-                                            return@awaitEachGesture
-                                        }
-                                        summoned = true
-                                        hideJob?.cancel()
-                                        reach.origin = down.position.x
-                                        if (compact.targetValue != 0f) { feel.tick(0.35f); showBar(true) }
-                                        // Up: the bar comes, and the page scrolls on as well (nothing is taken from it).
+                            val tracker = VelocityTracker()
+                            tracker.addPosition(down.uptimeMillis, down.position)
+                            while (true) {
+                                val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) { if (sliding) change.consume(); break }
+                                total += change.position - change.previousPosition
+                                tracker.addPosition(change.uptimeMillis, change.position)
+                                if (!summoned && total.getDistance() > viewConfiguration.touchSlop) {
+                                    if (abs(total.x) > abs(total.y)) {
+                                        // Along the edge: the page lets go and the slide begins.
+                                        sliding = true
+                                        settleStrip()
+                                        slideStart()
+                                    } else if (total.y >= 0f) {
+                                        // Down: the page's.
+                                        return@awaitEachGesture
                                     }
-                                    if (taken) {
-                                        change.consume()
-                                        reach.x = change.position.x
-                                        val at = reach.slotAt(change.position.x)
-                                        if (at != under) { under = at; if (at != null) feel.tick(0.4f) }
-                                    }
+                                    summoned = true
+                                    hideJob?.cancel()
+                                    reach.origin = down.position.x
+                                    if (compact.targetValue != 0f) { feel.tick(0.35f); showBar(true) }
+                                    // Up: the bar comes, and the page scrolls on as well (nothing is taken from it).
                                 }
-                            } finally {
-                                reach.x = null
+                                if (sliding) {
+                                    change.consume()
+                                    slideMove(total.x)
+                                }
                             }
                             if (!summoned) return@awaitEachGesture
-                            val pick = under
-                            if (taken && pick != null) {
-                                when {
-                                    slots.all[pick].empty -> { reach.origin = null; slideTo(pick); scope.launch { delay(OVERLAP_MS); if (slots.current == pick) startSearch = true } }
-                                    pick != slots.current -> { feel.click(0.55f); slideTo(pick) }
-                                }
-                            }
+                            if (sliding) slideEnd(total.x, tracker.calculateVelocity().x)
                             hideSoon(1200)
                         }
                     }
@@ -642,7 +689,6 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                         if (freshPicture() == null) scope.launch { capture() }
                         var axis = 0
                         var total = Offset.Zero
-                        val width = pageWidth.toFloat()
                         while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
@@ -652,30 +698,12 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                             tracker.addPosition(change.uptimeMillis, change.position)
                             if (axis == 0 && total.getDistance() > viewConfiguration.touchSlop) {
                                 axis = if (abs(total.x) > abs(total.y)) 1 else 2
-                                if (axis == 1) {
-                                    stripFrom = slots.current
-                                    stripTo = null
-                                    scope.launch { stripX.snapTo(0f); stretch.snapTo(0f); veil.snapTo(1f) }
-                                    stripOn = true
-                                }
+                                if (axis == 1) slideStart()
                             }
                             if (axis == 0) continue
                             change.consume()
                             if (axis == 1) {
-                                val dir = if (total.x < 0) 1 else -1
-                                val target = neighbour(dir)
-                                if (target != stripTo) stripTo = target
-                                scope.launch {
-                                    if (target != null) {
-                                        stripX.snapTo((-total.x * dir / width).coerceIn(0f, 1f))
-                                        stretch.snapTo(0f)
-                                    } else {
-                                        // No slot that way: the page stretches, harder the further you push.
-                                        val d = abs(total.x) / width
-                                        stripX.snapTo(0f)
-                                        stretch.snapTo(dir * STRETCH_MAX * d / (d + 0.35f))
-                                    }
-                                }
+                                slideMove(total.x)
                             } else if (compact.value < 0.5f) {
                                 val up = -total.y
                                 if (up > 0f && sheet == null) {
@@ -691,25 +719,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                         }
                         val velocity = tracker.calculateVelocity()
                         if (axis == 1) {
-                            val target = stripTo
-                            val dir = if (total.x < 0) 1 else -1
-                            // Toward the next page, in pages per second.
-                            val v = -velocity.x * dir / width
-                            val newSlot = target != null && slots.all[target].empty
-                            val reach = if (newSlot) 0.38f else 0.28f
-                            val go = target != null && (stripX.value > reach || (v > 0.75f && stripX.value > 0.04f))
-                            runStrip {
-                                if (go && target != null) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                    if (newSlot) showBar(true)
-                                    land(target, v.coerceAtLeast(0f))
-                                } else {
-                                    launch { stretch.animateTo(0f, stretchSpring.spec()) }
-                                    stripX.animateTo(0f, stripSpring.spec(), initialVelocity = v.coerceAtMost(0f))
-                                    if (stretch.isRunning) delay(120)
-                                    endStrip()
-                                }
-                            }
+                            slideEnd(total.x, velocity.x)
                         } else if (axis == 2) {
                             val handSheet = sheet != null && sheetByHand
                             when {

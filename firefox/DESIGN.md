@@ -654,13 +654,14 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   bar even while it is gone, but a plain tap there is only the page's, so
   a site's own bottom bar or floating island keeps working. A swipe up
   from the edge brings the bar while the page scrolls on. Sliding along
-  the edge brings it like a dock: the slots rise one after another
-  outward from the thumb, each on its own part of the entrance (the far
-  ones start up to 42% later), the shade fades in under them, and the
-  touch becomes the bar's (the page is let go): the slots nearest the thumb lift up to
-  7 dp and grow up to 5% on a quick spring, a tick as the thumb crosses
-  each one, and lifting the thumb on a slot goes there (an open place
-  lifts its search on the way). Going away, the far slots leave first.
+  the edge brings the bar (the slots rise one after another outward from
+  the thumb, each on its own part of the entrance, the far ones starting
+  up to 42% later, the shade fading in under them) and is the bar's own
+  sideways swipe from the first move: the page is let go, the pages ride
+  with the thumb, the light hands over between slots, and letting go
+  lands on the next page or springs back, on the same thresholds and
+  springs. No slot lights up under the thumb on the way and nothing is
+  picked on release. Going away, the far slots leave first.
 - The sheet's row for the page: Reload (Stop while loading), Bookmark and
   Share together on the left; closing the slot sits apart at the far end
   as a red bin (desktop's error colour on a 13% red circle). No back and
