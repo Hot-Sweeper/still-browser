@@ -26,7 +26,7 @@ class Feel(private val view: View) {
     ) == true
 
     /** The faintest tick: one notch of tension. */
-    fun notch(strength: Float) = play(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, strength, HapticFeedbackConstants.CLOCK_TICK)
+    fun notch(strength: Float) = play(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, strength, Haptic.TICK)
 
     /** A tick: something gave way or settled. */
     fun tick(strength: Float = 0.5f) = play(VibrationEffect.Composition.PRIMITIVE_TICK, strength, HapticFeedbackConstants.KEYBOARD_TAP)
@@ -58,10 +58,17 @@ fun rememberFeel(): Feel {
 object Haptic {
     /** A button or row: a light tap as it is pressed. */
     fun tap(view: View) { view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY) }
-    /** A switch: a tick on each flip. */
-    fun toggle(view: View) { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
-    /** Segments, swatches, pickers: a tick on each change. */
-    fun segment(view: View) { view.performHapticFeedback(if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.SEGMENT_TICK else HapticFeedbackConstants.CLOCK_TICK) }
+    /**
+     * A switch: Android's own on and off feel (API 34+), a context click
+     * below. Never CLOCK_TICK: Pixels play it faintly or not at all.
+     */
+    fun toggle(view: View, on: Boolean) {
+        view.performHapticFeedback(if (Build.VERSION.SDK_INT >= 34) (if (on) HapticFeedbackConstants.TOGGLE_ON else HapticFeedbackConstants.TOGGLE_OFF) else HapticFeedbackConstants.CONTEXT_CLICK)
+    }
+    /** Segments, swatches, pickers, a switch's middle: a tick on each change. */
+    fun segment(view: View) { view.performHapticFeedback(TICK) }
+    /** The tick every phone plays clearly. */
+    val TICK get() = if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.SEGMENT_TICK else HapticFeedbackConstants.CONTEXT_CLICK
     /** A confirmed action (closing, deleting): a confirm. */
     fun confirm(view: View) { view.performHapticFeedback(HapticFeedbackConstants.CONFIRM) }
 }

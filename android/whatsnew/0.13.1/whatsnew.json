@@ -1,0 +1,12 @@
+{
+  "version": "0.13.1",
+  "date": "2026-12-15",
+  "summary": "Switches you can grab and slide, and a flip you can feel.",
+  "new": [
+    { "title": "Slide a switch", "line": "Hold the knob and slide it across. Letting go halfway lands it on the nearer side; a quick flick sends it all the way." }
+  ],
+  "changed": [
+    { "title": "Switch feel", "was": "A faint tick, often none", "now": "A clear on and off you can feel", "line": "Tabs and colour swatches tick clearly too." }
+  ],
+  "removed": []
+}

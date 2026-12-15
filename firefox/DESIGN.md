@@ -731,11 +731,19 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
 - Haptics on every control (still-ecosystem DESIGN.md, Haptics), through
   `Haptic` in `ui/Feel.kt` and the system's constants, so the touch
   feedback setting is respected: buttons, pills and rows tap lightly as
-  they go down; a switch ticks on each flip (its row does not also tap);
-  segments, theme swatches, the engine choice and colour swatches tick on
-  each change; tapping the current slot or an open place taps, another
+  they go down; a switch plays Android's TOGGLE_ON or TOGGLE_OFF on each
+  flip (CONTEXT_CLICK before Android 14; never CLOCK_TICK, which Pixels
+  barely play; its row does not also tap); segments, theme swatches, the
+  engine choice and colour swatches tick on each change (SEGMENT_TICK,
+  CONTEXT_CLICK before 14); tapping the current slot or an open place taps, another
   slot ticks; the status bar and the start page's box tap; closing a slot
   confirms; long presses, thresholds and drops keep their own.
+- Switches you can grab (`StillSwitch` in `ui/Sheet.kt`): the row's tap
+  still flips; holding the knob widens it 6 dp toward the middle, sliding
+  moves it 1:1 with the track blending to green, crossing the middle ticks,
+  and letting go lands on the nearer side or where a 300 dp/s flick sends
+  it, on the overshoot curve. One flip per gesture; a gesture that starts
+  vertical scrolls the settings instead.
 - Show how far you have read starts off on the phone (desktop keeps it on).
 - Swiping across the sheet's pages ticks as each page takes over.
 - Holding a slot in the bar picks it up (scale 1.035 over 240 ms, a

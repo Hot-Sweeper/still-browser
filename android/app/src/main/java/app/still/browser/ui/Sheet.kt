@@ -2,6 +2,10 @@
 
 package app.still.browser.ui
 
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.foundation.verticalScroll
 import android.content.Intent
 import android.text.format.DateUtils
@@ -1025,26 +1029,104 @@ private fun ThemeSwatches(chosen: String, onPick: (String) -> Unit) {
 
 @Composable
 internal fun SwitchRow(glyph: Glyph, title: String, detail: String?, on: Boolean, onChange: (Boolean) -> Unit) {
-    // A switch answers with a tick on each flip (not the row's press tap).
+    // A switch answers each flip with Android's toggle feel (not the row's press tap).
     val view = androidx.compose.ui.platform.LocalView.current
-    SettingsRow(glyph, title, detail, tap = false, onClick = { Haptic.toggle(view); onChange(!on) }) { StillSwitch(on) }
+    val flip = { next: Boolean -> Haptic.toggle(view, next); onChange(next) }
+    SettingsRow(glyph, title, detail, tap = false, onClick = { flip(!on) }) { StillSwitch(on, flip) }
 }
 
-/** Desktop's switch: a pill track, green when on, a white knob sliding on Still's curve. */
+/**
+ * Desktop's switch: a pill track, green when on, a white knob. A tap on the
+ * row flips it; the knob can also be held and slid (ecosystem DESIGN.md,
+ * "Switches you can grab"): held, it widens 6 dp toward the middle; dragged,
+ * it follows the finger 1:1 while the track turns green with it; crossing
+ * the middle ticks; on release it lands on the nearer side, or where a
+ * 300 dp/s flick sends it, on the overshoot curve. One flip per gesture at
+ * most, and a gesture that starts vertical is the list's scroll.
+ */
 @Composable
-internal fun StillSwitch(on: Boolean) {
+internal fun StillSwitch(on: Boolean, onChange: ((Boolean) -> Unit)? = null) {
     val t = LocalStill.current
-    val k by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, androidx.compose.animation.core.tween(StillTokens.segmentSlideMs, easing = StillTokens.easeInOut), label = "switch")
+    val view = androidx.compose.ui.platform.LocalView.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val k = remember { androidx.compose.animation.core.Animatable(if (on) 1f else 0f) }
+    var dragging by remember { mutableStateOf(false) }
+    var held by remember { mutableStateOf(false) }
+    LaunchedEffect(on) {
+        if (!dragging) k.animateTo(if (on) 1f else 0f, tween(StillTokens.liftMs, easing = StillTokens.easeOvershoot))
+    }
+    val grow by androidx.compose.animation.core.animateDpAsState(if (held) 6.dp else 0.dp,
+        tween(if (held) StillTokens.pressInMs else StillTokens.pressOutMs, easing = StillTokens.easeOut), label = "knob")
+    val current by androidx.compose.runtime.rememberUpdatedState(on)
+    val onFlip by androidx.compose.runtime.rememberUpdatedState(onChange)
     // Desktop's settings switch: off is the text at 18%, on is still-switch-on.
-    val green = t.c.switchOn
-    val track = androidx.compose.ui.graphics.lerp(t.c.text.copy(alpha = 0.18f), green, k)
-    Box(Modifier.width(44.dp).height(26.dp).clip(RoundedCornerShape(13.dp)).background(track).padding(3.dp)) {
+    val track = androidx.compose.ui.graphics.lerp(t.c.text.copy(alpha = 0.18f), t.c.switchOn, k.value.coerceIn(0f, 1f))
+    Box(
+        Modifier.width(44.dp).height(26.dp).clip(RoundedCornerShape(13.dp)).background(track).padding(3.dp)
+            .then(if (onChange == null) Modifier else Modifier.pointerInput(Unit) {
+                val travel = 18.dp.toPx()
+                val flick = 300.dp.toPx()
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    held = true
+                    val start = if (current) 1f else 0f
+                    val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+                    tracker.addPosition(down.uptimeMillis, down.position)
+                    var dx = 0f
+                    var dy = 0f
+                    var side = start > 0.5f
+                    var sliding = false
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                if (sliding) {
+                                    change.consume()
+                                    val vx = tracker.calculateVelocity().x
+                                    val next = if (kotlin.math.abs(vx) > flick) vx > 0f else k.value > 0.5f
+                                    dragging = false
+                                    if (next != current) onFlip?.invoke(next)
+                                    else scope.launch { k.animateTo(if (next) 1f else 0f, tween(StillTokens.liftMs, easing = StillTokens.easeOvershoot)) }
+                                }
+                                break
+                            }
+                            if (change.isConsumed && !sliding) break
+                            tracker.addPosition(change.uptimeMillis, change.position)
+                            val delta = change.positionChange()
+                            dx += delta.x
+                            dy += delta.y
+                            if (!sliding) {
+                                // A gesture that starts vertical belongs to the list.
+                                if (kotlin.math.abs(dy) > viewConfiguration.touchSlop && kotlin.math.abs(dy) > kotlin.math.abs(dx)) break
+                                if (kotlin.math.abs(dx) > viewConfiguration.touchSlop / 2f) { sliding = true; dragging = true }
+                            }
+                            if (sliding) {
+                                change.consume()
+                                val now = (start + dx / travel).coerceIn(0f, 1f)
+                                scope.launch { k.snapTo(now) }
+                                if ((now > 0.5f) != side) { side = now > 0.5f; Haptic.segment(view) }
+                            }
+                        }
+                    } finally {
+                        held = false
+                        if (dragging) {
+                            dragging = false
+                            scope.launch { k.animateTo(if (current) 1f else 0f, tween(StillTokens.liftMs, easing = StillTokens.easeOvershoot)) }
+                        }
+                    }
+                }
+            }),
+    ) {
+        val extra = with(density) { grow.toPx() }
         Box(
             Modifier
-                .graphicsLayer { translationX = 18.dp.toPx() * k }
+                .graphicsLayer { translationX = (18.dp.toPx() - extra) * k.value }
                 .shadow(2.dp, androidx.compose.foundation.shape.CircleShape)
-                .size(20.dp)
-                .clip(androidx.compose.foundation.shape.CircleShape)
+                .width(20.dp + grow)
+                .height(20.dp)
+                .clip(RoundedCornerShape(10.dp))
                 .background(androidx.compose.ui.graphics.Color.White)
         )
     }
