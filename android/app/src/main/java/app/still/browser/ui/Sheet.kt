@@ -57,6 +57,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asComposeRenderEffect
@@ -165,6 +166,12 @@ fun AddressSheet(
     val keyboardUp = WindowInsets.isImeVisible
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
+    // The keyboard put away (back, or its own button) ends typing too.
+    var keyboardWasUp by remember { mutableStateOf(false) }
+    LaunchedEffect(keyboardUp) {
+        if (keyboardWasUp && !keyboardUp) focusManager.clearFocus()
+        keyboardWasUp = keyboardUp
+    }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
         // Grab handle
@@ -219,7 +226,13 @@ fun AddressSheet(
                     cursorBrush = SolidColor(t.c.text),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
                     keyboardActions = KeyboardActions(onGo = { if (field.text.isNotBlank()) onGo(addressFor(app, field.text)) }),
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { state ->
+                        // The address is marked only while you can type over it: leaving
+                        // the field (a list, Settings, the keyboard put away) lets it go,
+                        // back at its start so the site shows; coming back marks it again.
+                        field = if (state.isFocused) { if (field.text == shownUrl) field.copy(selection = TextRange(0, field.text.length)) else field }
+                        else field.copy(selection = TextRange(0))
+                    },
                 )
             }
             if (field.text.isNotEmpty()) RoundButton(Glyph.Clear, stringResource(R.string.cancel), { field = TextFieldValue(""); focus.requestFocus() }, size = 36.dp, fill = androidx.compose.ui.graphics.Color.Transparent, tint = t.c.muted)
