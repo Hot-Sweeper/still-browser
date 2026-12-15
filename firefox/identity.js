@@ -12,6 +12,8 @@ function browserArgs() {
 // playback and live edges cost almost nothing) in exchange for a less
 // contained decoder process. Variables already set in the environment win.
 function nvidiaVideoEnv() {
+  // STILL_GPU_VIDEO=0 keeps Firefox's media sandbox (video on the CPU).
+  if (process.env.STILL_GPU_VIDEO === '0') return {};
   const fs = require('node:fs');
   const drivers = ['/usr/lib/dri', '/usr/lib64/dri', '/usr/lib/x86_64-linux-gnu/dri']
     .map((dir) => `${dir}/nvidia_drv_video.so`);

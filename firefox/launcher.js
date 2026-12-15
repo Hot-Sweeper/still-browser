@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { install, runtime: installedRuntime, executableName, dataRoot } = require('./install-runtime');
 const { browserArgs, browserEnv } = require('./identity');
+const sandbox = require('./sandbox');
 
 const root = path.resolve(__dirname, '..');
 const prototypeRoot = path.join(path.parse(root).root, 'Still Firefox Prototype');
@@ -35,7 +36,12 @@ async function main() {
   fs.mkdirSync(profile, { recursive: true });
 
   console.log(`Profile: ${profile}`);
-  const child = spawn(path.join(runtime, executableName), [...browserArgs(), '-profile', profile, '--wait-for-browser', ...process.argv.slice(2)], {
+  const firefox = [path.join(runtime, executableName), ...browserArgs(), '-profile', profile, '--wait-for-browser', ...process.argv.slice(2)];
+  // Linux: inside Still's outer sandbox (sandbox.js) unless STILL_SANDBOX=0.
+  const boxed = sandbox.sandboxAvailable() ? await sandbox.prepare({ runtime, profile, dataRoot }) : null;
+  if (boxed) console.log('Sandbox: on');
+  process.on('exit', () => boxed?.cleanup());
+  const child = spawn(boxed ? boxed.command : firefox[0], boxed ? [...boxed.args, '--', ...firefox] : firefox.slice(1), {
     cwd: runtime,
     env: browserEnv(),
     stdio: 'inherit'
@@ -55,6 +61,7 @@ async function main() {
   });
   child.on('exit', (code) => {
     stop();
+    boxed?.cleanup();
     process.exitCode = code || 0;
   });
 }

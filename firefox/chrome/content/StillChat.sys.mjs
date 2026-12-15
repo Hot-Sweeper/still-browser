@@ -18,7 +18,7 @@ import { setTimeout } from "resource://gre/modules/Timer.sys.mjs";
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   StillShared: "resource://still/StillShared.sys.mjs",
-  Subprocess: "resource://gre/modules/Subprocess.sys.mjs"
+  StillHost: "resource://still/StillHost.sys.mjs"
 });
 
 const PROTOCOL_VERSION = 1;
@@ -45,6 +45,8 @@ function searchDirs() {
 
 // Quick, synchronous: is this command on the computer?
 function commandExists(name) {
+  // Inside the sandbox the launcher says what is installed.
+  if (lazy.StillHost.sandboxed) return lazy.StillHost.hasCommand(name);
   for (const dir of searchDirs()) {
     try {
       const file = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile);
@@ -72,6 +74,11 @@ export function chatAgents() {
 
 async function findCommand(name) {
   if (name.includes("/")) return name;
+  // Inside the sandbox the host broker finds (and allows) the program.
+  if (lazy.StillHost.sandboxed) {
+    if (lazy.StillHost.hasCommand(name)) return name;
+    throw Object.assign(new Error(`${name} was not found on this computer`), { code: "missing" });
+  }
   for (const dir of searchDirs()) {
     if (!dir) continue;
     const candidate = PathUtils.join(dir, name);
@@ -234,7 +241,7 @@ export class AcpChat {
   async boot() {
     const command = await findCommand(this.agent.command);
     const cwd = await chatDir();
-    const proc = await lazy.Subprocess.call({
+    const proc = await lazy.StillHost.call({
       command,
       arguments: this.agent.args || [],
       workdir: cwd,
@@ -412,7 +419,7 @@ export class T3Chat {
 
   async t3(args, input = null) {
     const command = await findCommand(this.agent.command || "t3");
-    const proc = await lazy.Subprocess.call({ command, arguments: args, workdir: home(), environmentAppend: true, environment: {}, stderr: "stdout" });
+    const proc = await lazy.StillHost.call({ command, arguments: args, workdir: home(), environmentAppend: true, environment: {}, stderr: "stdout" });
     if (input !== null) { await proc.stdin.write(input); await proc.stdin.close(); }
     let out = "";
     for (;;) { const chunk = await proc.stdout.readString(); if (!chunk) break; out += chunk; }
@@ -742,7 +749,7 @@ function t3Base() {
 // Runs the t3 command and returns its standard output alone.
 async function runT3(args) {
   const command = await findCommand("t3");
-  const proc = await lazy.Subprocess.call({ command, arguments: args, workdir: home(), environmentAppend: true, environment: {}, stderr: "pipe" });
+  const proc = await lazy.StillHost.call({ command, arguments: args, workdir: home(), environmentAppend: true, environment: {}, stderr: "pipe" });
   let out = "";
   const drain = (async () => { try { for (;;) { const chunk = await proc.stderr.readString(); if (!chunk) break; } } catch {} })();
   for (;;) { const chunk = await proc.stdout.readString(); if (!chunk) break; out += chunk; }
@@ -761,7 +768,7 @@ const t3Voice = {
   },
 
   async origin() {
-    const runtime = await IOUtils.readJSON(PathUtils.join(t3Base(), "userdata", "server-runtime.json"));
+    const runtime = await lazy.StillHost.readJSON(PathUtils.join(t3Base(), "userdata", "server-runtime.json"));
     if (!runtime?.port) throw new Error("T3 Code is not running");
     return `http://127.0.0.1:${runtime.port}`;
   },
@@ -817,7 +824,7 @@ const t3Voice = {
 
   async options() {
     let settings = {};
-    try { settings = await IOUtils.readJSON(PathUtils.join(t3Base(), "userdata", "client-settings.json")); } catch {}
+    try { settings = await lazy.StillHost.readJSON(PathUtils.join(t3Base(), "userdata", "client-settings.json")); } catch {}
     const options = {
       speechLanguage: typeof settings.speechLanguage === "string" ? settings.speechLanguage : "auto",
       speechTranslateToEnglish: settings.speechTranslateToEnglish === true,

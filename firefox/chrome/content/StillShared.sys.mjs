@@ -11,7 +11,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
   SessionStore: "moz-src:///browser/components/sessionstore/SessionStore.sys.mjs",
   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
   SearchService: "moz-src:///toolkit/components/search/SearchService.sys.mjs",
-  Subprocess: "resource://gre/modules/Subprocess.sys.mjs"
+  Subprocess: "resource://gre/modules/Subprocess.sys.mjs",
+  StillHost: "resource://still/StillHost.sys.mjs"
 });
 
 // Each Still window registers its handlers here. Modules cannot rely on
@@ -50,7 +51,7 @@ async function gridApiServer() {
     : [PathUtils.join(home, ".config", "GridUI Desktop", "data", "settings.json")];
   for (const path of candidates) {
     try {
-      const server = (await IOUtils.readJSON(path))?.server;
+      const server = (await lazy.StillHost.readJSON(path))?.server;
       if (/^https?:\/\//.test(server || "")) return server;
     } catch {}
   }
@@ -814,7 +815,10 @@ async function writeAppIcon(look) {
   const home = Services.dirsvc.get("Home", Ci.nsIFile).path;
   const data = env.get("XDG_DATA_HOME") || PathUtils.join(home, ".local", "share");
   const entry = PathUtils.join(data, "applications", "still.desktop");
-  if (!await IOUtils.exists(entry)) return;
+  // Inside the sandbox the entry is out of sight: the icons are copied here,
+  // and the launcher's host broker points the entry at the right one.
+  const sandboxed = lazy.StillHost.sandboxed;
+  if (!sandboxed && !await IOUtils.exists(entry)) return;
   const icons = PathUtils.join(data, "still", "icons");
   await IOUtils.makeDirectory(icons);
   for (const name of ["dark", "light", "oled"]) {
@@ -826,6 +830,7 @@ async function writeAppIcon(look) {
     try { old = await IOUtils.read(target); } catch {}
     if (!old || old.length !== fresh.length || old.some((byte, i) => byte !== fresh[i])) await IOUtils.write(target, fresh);
   }
+  if (sandboxed) { await lazy.StillHost.setAppIcon(look); return; }
   const text = await IOUtils.readUTF8(entry);
   const line = `Icon=${PathUtils.join(icons, `still-icon-${look}.svg`)}`;
   const next = /^Icon=.*$/m.test(text) ? text.replace(/^Icon=.*$/m, line) : text.replace(/^\[Desktop Entry\]$/m, `$&\n${line}`);

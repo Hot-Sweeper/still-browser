@@ -10,7 +10,7 @@ const { browserArgs, browserEnv } = require('../identity');
 
 const extensionDir = path.join(__dirname, '..', 'build');
 
-async function launch({ profile, port = 2828 + Math.floor(Math.random() * 500), headless = false, extension = false, imports = false, cleanup = false, args = [], marionette: useMarionette = true, prefs = {} } = {}) {
+async function launch({ profile, port = 2828 + Math.floor(Math.random() * 500), headless = false, extension = false, imports = false, cleanup = false, args = [], marionette: useMarionette = true, prefs = {}, sandbox = false } = {}) {
   const runtime = install(testRuntime);
   const disposable = !profile;
   const profileDir = profile || fs.mkdtempSync(path.join(os.tmpdir(), 'still-ff-'));
@@ -35,10 +35,13 @@ async function launch({ profile, port = 2828 + Math.floor(Math.random() * 500), 
     // checks want them.
     ...(imports ? [] : ['user_pref("still.import.electron.done", true);', 'user_pref("still.import.history.done", true);'])
   ].join('\n'));
-  const child = spawn(path.join(runtime, executableName), [
+  const firefox = [path.join(runtime, executableName),
     ...browserArgs(), '-no-remote', '-profile', profileDir, ...(useMarionette ? ['--marionette', '--remote-allow-system-access'] : []),
     ...(headless ? ['--headless'] : []), ...args
-  ], { stdio: process.env.STILL_TEST_LOG ? ['ignore', fs.openSync(process.env.STILL_TEST_LOG, 'a'), fs.openSync(process.env.STILL_TEST_LOG, 'a')] : 'ignore', windowsHide: false, env: { ...browserEnv(), MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1' } });
+  ];
+  // sandbox: run inside Still's outer sandbox, as the launcher does.
+  const boxed = sandbox ? await require('../sandbox').prepare({ runtime, profile: profileDir, dataRoot: require('../install-runtime').dataRoot, extraBinds: extension ? [[extensionDir, extensionDir, 'ro']] : [] }) : null;
+  const child = spawn(boxed ? boxed.command : firefox[0], boxed ? [...boxed.args, '--', ...firefox] : firefox.slice(1), { stdio: process.env.STILL_TEST_LOG ? ['ignore', fs.openSync(process.env.STILL_TEST_LOG, 'a'), fs.openSync(process.env.STILL_TEST_LOG, 'a')] : 'ignore', windowsHide: false, env: { ...browserEnv(), MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1' } });
   const marionette = useMarionette ? await new Marionette(port).connect(45000) : null;
   if (marionette) await marionette.session();
   if (marionette && extension && fs.existsSync(path.join(extensionDir, 'manifest.json'))) {
@@ -46,6 +49,7 @@ async function launch({ profile, port = 2828 + Math.floor(Math.random() * 500), 
   }
   return {
     child, marionette, profileDir, runtime, agentDir: path.join(profileDir, 'agent'),
+    sandbox: boxed,
     async stop() {
       if (marionette) {
         try { await marionette.send('Marionette:Quit', { flags: ['eForceQuit'] }); } catch {}
@@ -58,6 +62,7 @@ async function launch({ profile, port = 2828 + Math.floor(Math.random() * 500), 
         const timer = setTimeout(() => { try { child.kill(); } catch {} resolve(); }, 5000);
         child.once('exit', () => { clearTimeout(timer); resolve(); });
       });
+      boxed?.cleanup();
       // Disposable profiles hold a full cache; never leave them behind.
       if (disposable || cleanup) {
         for (let attempt = 0; attempt < 20; attempt++) {

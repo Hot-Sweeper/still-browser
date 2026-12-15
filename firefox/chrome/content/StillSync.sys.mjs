@@ -23,7 +23,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
   StillShared: "resource://still/StillShared.sys.mjs",
   Sqlite: "resource://gre/modules/Sqlite.sys.mjs",
-  Subprocess: "resource://gre/modules/Subprocess.sys.mjs"
+  Subprocess: "resource://gre/modules/Subprocess.sys.mjs",
+  StillHost: "resource://still/StillHost.sys.mjs"
 });
 
 const PROTOCOL = 1;
@@ -96,8 +97,8 @@ class HttpError extends Error {
 }
 
 async function runTailscale(args) {
-  const command = await lazy.Subprocess.pathSearch("tailscale");
-  const proc = await lazy.Subprocess.call({ command, arguments: args, stderr: "stdout" });
+  const command = lazy.StillHost.sandboxed ? "tailscale" : await lazy.Subprocess.pathSearch("tailscale");
+  const proc = await lazy.StillHost.call({ command, arguments: args, stderr: "stdout" });
   let out = "";
   for (let chunk; (chunk = await proc.stdout.readString());) out += chunk;
   const { exitCode } = await proc.wait();

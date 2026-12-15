@@ -15,7 +15,7 @@
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   OSKeyStore: "resource://gre/modules/OSKeyStore.sys.mjs",
-  Subprocess: "resource://gre/modules/Subprocess.sys.mjs"
+  StillHost: "resource://still/StillHost.sys.mjs"
 });
 
 const FILE = "still-passkeys.json";
@@ -140,7 +140,7 @@ export const StillPasskeys = {
     for (const helper of ["/usr/bin/unix_chkpwd", "/usr/sbin/unix_chkpwd", "/sbin/unix_chkpwd"]) {
       if (!(await IOUtils.exists(helper))) continue;
       try {
-        const proc = await lazy.Subprocess.call({ command: helper, arguments: [user, "nonull"], stderr: "pipe" });
+        const proc = await lazy.StillHost.call({ command: helper, arguments: [user, "nonull"], stderr: "pipe" });
         await proc.stdin.write(password + "\0");
         await proc.stdin.close();
         const { exitCode } = await proc.wait();

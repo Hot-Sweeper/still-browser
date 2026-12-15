@@ -12,7 +12,7 @@ for (const file of ['still.cfg', 'still-autoconfig.js', 'content/still-window.js
 for (const file of fs.readdirSync(path.join(dir, 'content')).filter((name) => name.endsWith('.mjs'))) {
   execFileSync(process.execPath, ['--check', path.join(dir, 'content', file)], { stdio: 'inherit' });
 }
-for (const file of ['launcher.js', 'identity.js', 'install-runtime.js', 'tools/create-shortcut.js', 'tools/session.js', 'tools/check-linux-launch.js', 'tools/check-scrolling.js', 'tools/check-refresh.js', 'tools/check-watch-refresh.js', 'tools/check-youtube-startup.js', 'tools/check-youtube-chat.js', 'tools/check-security.js', 'tools/check-arrange.js', 'tools/capture-slots.js', 'agent/client.js', 'agent/mcp.js', 'agent/view.js', 'agent/cli.js', 'tools/bench-agent.js']) {
+for (const file of ['launcher.js', 'identity.js', 'install-runtime.js', 'tools/create-shortcut.js', 'tools/session.js', 'tools/check-linux-launch.js', 'tools/check-scrolling.js', 'tools/check-refresh.js', 'tools/check-watch-refresh.js', 'tools/check-youtube-startup.js', 'tools/check-youtube-chat.js', 'tools/check-security.js', 'tools/check-sandbox.js', 'sandbox.js', 'tools/check-arrange.js', 'tools/capture-slots.js', 'agent/client.js', 'agent/mcp.js', 'agent/view.js', 'agent/cli.js', 'tools/bench-agent.js']) {
   execFileSync(process.execPath, ['--check', path.join(__dirname, '..', file)], { stdio: 'inherit' });
 }
 console.log('Still Firefox layer: syntax OK');

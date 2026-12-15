@@ -16,6 +16,49 @@ swaps it in whole (`install-runtime.js`). Still is never more than one
 restart behind a Firefox security release. A running Still is never touched.
 Before this change, the copy was made once and never refreshed.
 
+**Outer sandbox (Linux).** The launcher starts Still inside bubblewrap
+(`sandbox.js`), a second wall around the whole browser, like Flatpak's.
+Still keeps its own Firefox sandbox inside it, unchanged. Inside, Still sees
+only:
+- its profile, side chat folder and icons;
+- Downloads, which it can write;
+- Desktop, Documents, Pictures, Videos and Music, read only, so uploads and
+  drag and drop just work;
+- its own runtime, read only, so nothing inside can change Still itself.
+
+The rest of the home folder is not there: SSH and GPG keys, other apps'
+settings and tokens, T3's data, projects, shell startup files and autostart.
+Other files reach Still through the system file picker (the document
+portal). X11 is not available, so Still cannot read other windows' input.
+It uses Wayland only.
+
+D-Bus passes only through a filter: the portals, notifications, the file
+manager, the keyring (for passkeys), media keys and screen-saver inhibit.
+Everything else on the session bus is refused.
+
+A host broker in the launcher runs a fixed list of programs outside for
+Still:
+- the side chat's agents (codex, claude, t3, gemini, opencode, qwen);
+- `tailscale serve` and `tailscale status` for phone sync;
+- the system password check for passkeys;
+- Plasma's menu cache.
+
+It also reads three settings files (T3's server address and settings,
+GridUI's server) and sets Still's app icon. Anything else is refused. This
+includes `bash` and `tailscale up`, which `npm run firefox:check-sandbox`
+checks. Agents outside still reach Still through its agent socket.
+`STILL_SANDBOX=0` starts Still without the outer sandbox.
+
+What the outer sandbox does not stop:
+- The side chat's agents and T3 run outside on purpose, with your full
+  access. A Still taken over completely could ask them to do things, as you
+  can.
+- The keyring is reachable, because passkeys need it, so its secrets are too.
+- On NVIDIA, the video decoder process runs without Firefox's own media
+  sandbox, so video decodes on the GPU (`identity.js`). The outer sandbox
+  now contains it. `STILL_GPU_VIDEO=0` brings Firefox's media sandbox back,
+  with video decoded on the CPU.
+
 **Process isolation and sandbox.** These are Firefox defaults, written down
 so nothing can weaken them by accident. Every site runs in its own process
 (Fission). Content processes run in Firefox's strictest Linux sandbox
@@ -95,6 +138,22 @@ These would cost more in everyday use than they protect.
 - **Punycode for every international domain.** Firefox already shows
   punycode for mixed-script lookalikes. Always showing it would turn
   umlaut domains into `xn--` names.
+
+## Compared with Vanadium
+
+Still now matches Vanadium on:
+- keeping the engine current;
+- blocking trackers and ads;
+- HTTPS only;
+- protecting the local network;
+- leaking less;
+- walling the browser off from the rest of the system (bubblewrap instead
+  of GrapheneOS's app sandbox).
+
+Still also beats it on ad blocking, because uBlock Origin has full blocking
+power in Firefox. Vanadium stays ahead on compiled exploit protections and
+the per-site JIT switch (below), and on GrapheneOS's own hardening
+underneath it.
 
 ## What only a custom Firefox build could add
 
