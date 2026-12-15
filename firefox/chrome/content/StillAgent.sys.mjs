@@ -23,7 +23,15 @@ ChromeUtils.defineESModuleGetters(lazy, {
 const { setTimeout, clearTimeout, setInterval, clearInterval } = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
 
 const PROTOCOL = 1;
+// Agents are off until the person turns them on in Settings, after a plain
+// warning of what an agent can do. Then each agent, by the name its client
+// gives, asks once ("Claude Code wants to use Still as you"); the answer
+// Allow is kept in PREF_ALLOWED and can be taken back in Settings. Debug
+// profiles (tests, which already have full chrome access) skip the asking.
 const PREF_ENABLED = "still.agent.enabled";
+const PREF_ALLOWED = "still.agent.allowed";
+const ASK_MS = 2 * 60 * 1000;
+const OFF_NOTICE_MS = 60 * 1000;
 const PREF_DIR = "still.agent.dir";
 const PREF_DEBUG = "still.agent.debug";
 const SANDBOX = "still-agent";
@@ -359,6 +367,19 @@ function binaryString(bytes) {
   let out = "";
   for (let i = 0; i < bytes.length; i += 0x8000) out += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
   return out;
+}
+
+function allowedAgents() {
+  try {
+    const list = JSON.parse(Services.prefs.getStringPref(PREF_ALLOWED, "[]"));
+    return Array.isArray(list) ? list.filter((name) => typeof name === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function setAllowedAgents(list) {
+  Services.prefs.setStringPref(PREF_ALLOWED, JSON.stringify([...new Set(list)]));
 }
 
 function stillWindow() {
@@ -920,6 +941,11 @@ class Bridge {
 
   dropConnection(connection) {
     this.connections.delete(connection);
+    // An agent that leaves while it is being asked about takes its question
+    // with it, unless another connection of the same agent still waits.
+    if (connection.asking && ![...this.connections].some((other) => other.asking && other.client === connection.client)) {
+      try { stillWindow()?.StillChrome.agent?.unask?.(connection.client); } catch {}
+    }
     this.updateUi();
     // Its hidden tabs are no longer needed once it is gone.
     try { stillWindow()?.StillChrome.agent?.ownerLeft(connection.id); } catch (error) { console.error(error); }
@@ -930,7 +956,8 @@ class Bridge {
   }
 
   clients() {
-    return [...this.connections].filter((connection) => connection.authorized).map((connection) => connection.client);
+    // Only agents let in count as connected; one still asking does not.
+    return [...this.connections].filter((connection) => connection.authorized && connection.allowed).map((connection) => connection.client);
   }
 
   updateUi(activity) {
@@ -947,12 +974,20 @@ class Bridge {
         if (this.token && params.token !== this.token) throw fail("Wrong token", "unauthorized");
         connection.authorized = true;
         connection.client = String(params.client || "agent").slice(0, 60);
+        if (Services.prefs.getBoolPref(PREF_ENABLED, false)
+          && (Services.prefs.getBoolPref(PREF_DEBUG, false) || allowedAgents().includes(connection.client))) connection.allowed = true;
         this.updateUi();
         connection.send({ id, result: { still: true, protocol: PROTOCOL, version: Services.appinfo.version } });
         return;
       }
       if (!connection.authorized) throw fail("Say hello with the token first", "unauthorized");
-      if (!Services.prefs.getBoolPref(PREF_ENABLED, true)) throw fail("Agent access is turned off in Still", "disabled");
+      if (!Services.prefs.getBoolPref(PREF_ENABLED, false)) {
+        this.refusedWhileOff(connection);
+        throw fail("Agent access is off in Still. Ask the person to turn on Settings > Agents > Let agents use Still, then try again.", "disabled");
+      }
+      if (!(await this.allowed(connection))) {
+        throw fail(`The person did not allow ${connection.client} to use Still. Ask them before trying again.`, "not_allowed");
+      }
       const handler = METHODS[method];
       if (!handler) throw fail(`Unknown method ${method}`, "unknown_method");
       clearTimeout(this.idleTimer);
@@ -971,10 +1006,57 @@ class Bridge {
     }
   }
 
+  // Whether this agent may act: allowed before by name, or asked now in
+  // the window. Calls made while the question is open wait for it.
+  async allowed(connection) {
+    if (connection.allowed) return true;
+    if (connection.denied) return false;
+    if (Services.prefs.getBoolPref(PREF_DEBUG, false) || allowedAgents().includes(connection.client)) {
+      connection.allowed = true;
+      return true;
+    }
+    connection.asking ||= (async () => {
+      const win = stillWindow();
+      if (!win?.StillChrome.agent?.ask) return false;
+      let timer = 0;
+      const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve(false), ASK_MS); });
+      try {
+        return Boolean(await Promise.race([win.StillChrome.agent.ask(connection.client), timeout]));
+      } catch (error) {
+        console.error(error);
+        return false;
+      } finally {
+        clearTimeout(timer);
+        try { win.StillChrome.agent.unask?.(connection.client); } catch {}
+      }
+    })().then((yes) => {
+      if (connection.closed) return false;
+      if (yes) {
+        connection.allowed = true;
+        setAllowedAgents([...allowedAgents(), connection.client]);
+        this.updateUi();
+      } else {
+        connection.denied = true;
+      }
+      connection.asking = null;
+      return yes;
+    });
+    return connection.asking;
+  }
+
+  // While agents are off, the person hears that one asked (at most once a
+  // minute), with a way to Settings.
+  refusedWhileOff(connection) {
+    const now = Date.now();
+    if (now - (this.offNoticeAt || 0) < OFF_NOTICE_MS) return;
+    this.offNoticeAt = now;
+    try { stillWindow()?.StillChrome.agent?.refused?.(connection.client); } catch (error) { console.error(error); }
+  }
+
   // Tell every client about something it did not ask for (a popup, a dialog).
   broadcast(event) {
     for (const connection of this.connections) {
-      if (connection.authorized && connection.events.length < 50) connection.events.push(event);
+      if (connection.authorized && connection.allowed && connection.events.length < 50) connection.events.push(event);
     }
   }
 
@@ -2254,5 +2336,11 @@ export const StillAgent = {
   },
   status() {
     return { clients: bridge.clients(), engine: Boolean(bridge.bidi?.open) };
+  },
+  allowedAgents,
+  // Takes an agent's permission back and ends its connections.
+  forget(name) {
+    setAllowedAgents(allowedAgents().filter((each) => each !== name));
+    for (const connection of [...bridge.connections]) if (connection.client === name) connection.close();
   }
 };

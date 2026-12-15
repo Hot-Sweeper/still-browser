@@ -55,7 +55,8 @@
     "android:publish": "node android/tools/publish.js",
     "android:check-engine": "node android/tools/check-engine.js",
     "firefox:check-jit": "node firefox/tools/check-jit.js",
-    "firefox:check-wheel": "node firefox/tools/check-wheel.js"
+    "firefox:check-wheel": "node firefox/tools/check-wheel.js",
+    "firefox:check-agent-consent": "node firefox/tools/check-agent-consent.js"
   },
   "devDependencies": {
     "electron": "43.4.0",

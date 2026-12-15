@@ -5046,6 +5046,51 @@
   }
 
 
+  // The warning before agents are let in, opened under the switch: what an
+  // agent you allow can do as you, then Not now and Allow. Nothing changes
+  // until Allow; Esc and Not now close it.
+  function agentConsent() {
+    const allow = h("button", { type: "button", class: "settings-pill primary", text: "Allow agents" });
+    const cancel = h("button", { type: "button", class: "settings-pill", text: "Not now" });
+    const node = h("div", { class: "settings-row agent-consent", hidden: true, role: "group", "aria-label": "Before agents can use Still" },
+      h("p", { class: "agent-consent-lead", text: "An agent you allow acts as you in Still. It can:" }),
+      h("ul", { class: "agent-consent-list" },
+        h("li", { text: "Use the sites you are signed in to, like your mail and accounts" }),
+        h("li", { text: "Click, type and send forms, also purchases and messages" }),
+        h("li", { text: "Read every page it opens, and see the slots you have open" }),
+        h("li", { text: "Sign in with your saved passwords, without seeing them" })),
+      h("p", { class: "agent-consent-foot", text: "Each agent asks you once before it starts. Turn this off to stop them all at once." }),
+      h("div", { class: "agent-consent-actions" }, cancel, allow));
+    const consent = {
+      node,
+      onAllow: null,
+      onCancel: null,
+      open(row) {
+        row?.setAttribute("aria-expanded", "true");
+        consent.row = row;
+        if (!node.hidden) return;
+        node.hidden = false;
+        if (animationsAllowed()) node.animate([{ opacity: 0, translate: "0 -6px" }, { opacity: 1, translate: "0 0" }], { duration: 220, easing: "cubic-bezier(0, 0, .58, 1)" });
+        allow.focus({ preventScroll: true });
+        requestAnimationFrame(() => node.scrollIntoView({ block: "nearest", behavior: animationsAllowed() ? "smooth" : "instant" }));
+      },
+      close() {
+        consent.row?.setAttribute("aria-expanded", "false");
+        node.hidden = true;
+      }
+    };
+    allow.addEventListener("click", () => { consent.close(); consent.onAllow?.(); });
+    cancel.addEventListener("click", () => { consent.close(); consent.onCancel?.(); });
+    node.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      consent.close();
+      consent.onCancel?.();
+    });
+    return consent;
+  }
+
   // Ad blocking is uBlock Origin, the signed release from addons.mozilla.org,
   // installed the first time it is switched on and kept up to date there.
   const AD_BLOCK_ID = "uBlock0@raymondhill.net";
@@ -6382,14 +6427,61 @@
     ], theme, { onPick: (name) => { Services.prefs.setStringPref(PREF_THEME, name); applyTheme(name); } });
 
     // ---- agents
+    // Off until turned on. Turning on first shows, in plain words, what an
+    // agent can do as you, with Not now and Allow; the switch moves only on
+    // Allow. Then each agent asks once by name, and the ones allowed are
+    // listed here to take back.
     const connected = [...new Set(agentState.clients)];
-    const agentsOn = Services.prefs.getBoolPref("still.agent.enabled", true);
-    const agentRows = [
+    const agentsOn = Services.prefs.getBoolPref("still.agent.enabled", false);
+    let allowedNodes = [];
+    const paintAllowed = () => {
+      const names = lazy.StillAgent.allowedAgents();
+      const nodes = names.length ? names.map((name) => {
+        const row = settingInfo(name, "", { note: "Allowed to use Still" });
+        const remove = h("button", { type: "button", class: "settings-mini", text: "Remove", "aria-label": `Remove ${name}` });
+        remove.addEventListener("click", () => {
+          lazy.StillAgent.forget(name);
+          paintAllowed();
+          showToast(`${name} has to ask again next time`);
+        });
+        row.querySelector(".settings-value-wrap").replaceChildren(remove);
+        return row;
+      }) : [settingInfo("Allowed", "Nobody yet. Each agent asks the first time")];
+      const on = Services.prefs.getBoolPref("still.agent.enabled", false);
+      for (const node of nodes) node.hidden = !on;
+      if (allowedNodes[0]?.parentNode) allowedNodes[0].before(...nodes);
+      for (const node of allowedNodes) node.remove();
+      allowedNodes = nodes;
+    };
+    paintAllowed();
+    const connectRows = [
       settingInfo("Connect with", "still mcp", { mono: true, copy: true }),
-      settingInfo("Connected", connected.length ? new Intl.ListFormat("en").format(connected) : "Nobody right now"),
-      settingSwitch("Live view", "", agentViewEnabled(), (on) => { Services.prefs.setBoolPref(PREF_AGENT_VIEW, on); if (!on) hideAgentView(); })
+      settingInfo("Connected", connected.length ? new Intl.ListFormat("en").format(connected) : "Nobody right now")
     ];
-    for (const row of agentRows) row.hidden = !agentsOn;
+    const liveRow = settingSwitch("Live view", "", agentViewEnabled(), (on) => { Services.prefs.setBoolPref(PREF_AGENT_VIEW, on); if (!on) hideAgentView(); });
+    const agentRows = () => [...connectRows, ...allowedNodes, liveRow];
+    for (const row of agentRows()) row.hidden = !agentsOn;
+    const agentsNote = (on) => on ? "Each agent asks you once before it starts" : "Off. Agents that ask are turned away";
+    const consent = agentConsent();
+    const agentsSwitch = settingSwitch("Let agents use Still", agentsNote(agentsOn), agentsOn, (on, row) => {
+      if (on) {
+        // Not yet: the warning first.
+        row.setAttribute("aria-checked", "false");
+        consent.open(row);
+        return;
+      }
+      consent.close();
+      setAgents(false);
+    });
+    function setAgents(on) {
+      Services.prefs.setBoolPref("still.agent.enabled", on);
+      agentsSwitch.setAttribute("aria-checked", String(on));
+      agentsSwitch.querySelector("small").textContent = agentsNote(on);
+      for (const row of agentRows()) row.hidden = !on;
+      if (!on) lazy.StillAgent.disconnectAll().catch(console.error);
+    }
+    consent.onAllow = () => { setAgents(true); agentsSwitch.focus({ preventScroll: true }); };
+    consent.onCancel = () => agentsSwitch.focus({ preventScroll: true });
 
     // ---- browsing
     const adBlocker = await adBlockAddon();
@@ -6443,12 +6535,8 @@
       settingsGroup("Browsing", browsing),
       settingsGroup("Phone", phoneSection()),
       settingsGroup("Tool button", buttonWheel()),
-      settingsGroup("Agents", h("div", { class: "settings-rows" },
-        settingSwitch("Let agents use Still", "", agentsOn, (on) => {
-          Services.prefs.setBoolPref("still.agent.enabled", on);
-          for (const row of agentRows) row.hidden = !on;
-          if (!on) lazy.StillAgent.disconnectAll().catch(console.error);
-        }), ...agentRows)),
+      ((section) => { section.dataset.section = "agents"; return section; })(
+        settingsGroup("Agents", h("div", { class: "settings-rows" }, agentsSwitch, consent.node, ...agentRows()))),
       h("section", { class: "settings-section" }, moreButton, more));
     if (settingsState.openImport) {
       settingsState.openImport = false;
@@ -6461,14 +6549,18 @@
   }
 
   const settingsState = { opener: null };
-  function showSettings({ keyboard = false } = {}) {
+  function showSettings({ keyboard = false, section = "" } = {}) {
     hideUtilityPanel();
     hideAgentPanel();
     settingsState.opener = document.activeElement;
     settingsPage.hidden = false;
     utilityButton.classList.add("panel-open");
     renderSettings().then(() => {
-      if (keyboard) settingsBody.querySelector("button")?.focus({ preventScroll: true });
+      const target = section && settingsBody.querySelector(`[data-section="${section}"]`);
+      if (target) {
+        target.scrollIntoView({ block: "start", behavior: "instant" });
+        target.querySelector("button")?.focus({ preventScroll: true });
+      } else if (keyboard) settingsBody.querySelector("button")?.focus({ preventScroll: true });
     });
     if (!keyboard) settingsPage.focus({ preventScroll: true });
     if (animationsAllowed()) {
@@ -7051,6 +7143,59 @@
   // The side chat's agent finished its reply.
   function agentFinished() {
     if (view.run) endAgentView(true);
+  }
+
+  // An agent Still has not met asks once, in a pill like the toast at the
+  // bottom centre: "Claude Code wants to use Still as you", Not now, Allow.
+  // It stays until answered (the bridge gives up after two minutes) and
+  // never takes focus from the page; Esc on it is Not now. Several asking
+  // wait their turn.
+  const askName = h("strong");
+  const askNo = h("button", { type: "button", text: "Not now" });
+  const askYes = h("button", { type: "button", class: "primary", text: "Allow" });
+  const agentAsk = h("div", { id: "still-agent-ask", role: "group", "aria-label": "An agent asks to use Still" },
+    h("span", { class: "ask-glyph", "aria-hidden": "true" }, icon(utilityMeta.agents.paths, "agents-mode-icon")),
+    h("span", { class: "ask-text" }, askName, " wants to use Still as you"), askNo, askYes);
+  agentAsk.title = "It could use the sites you are signed in to, click, type and read pages";
+  layer.append(agentAsk);
+  const asking = new Map();
+  let askingNow = null;
+  function askAgent(client) {
+    let entry = asking.get(client);
+    if (!entry) {
+      entry = {};
+      entry.promise = new Promise((resolve) => { entry.resolve = resolve; });
+      asking.set(client, entry);
+      if (!askingNow) nextAsk();
+    }
+    return entry.promise;
+  }
+  function nextAsk() {
+    const next = asking.keys().next();
+    askingNow = next.done ? null : next.value;
+    if (!askingNow) { agentAsk.classList.remove("show"); return; }
+    askName.textContent = askingNow;
+    agentAsk.classList.add("show");
+    agentLive.textContent = `${askingNow} wants to use Still as you. Allow or Not now, at the bottom of the window.`;
+  }
+  function answerAsk(client, yes, { quiet = false } = {}) {
+    const entry = asking.get(client);
+    if (!entry) return;
+    asking.delete(client);
+    entry.resolve(yes);
+    if (!quiet) showToast(yes ? `${client} can use Still now. Settings takes it back` : `${client} was turned away this time`);
+    if (askingNow === client) nextAsk();
+  }
+  askYes.addEventListener("click", () => answerAsk(askingNow, true));
+  askNo.addEventListener("click", () => answerAsk(askingNow, false));
+  agentAsk.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && askingNow) { event.preventDefault(); event.stopPropagation(); answerAsk(askingNow, false); }
+  });
+  const unaskAgent = (client) => answerAsk(client, false, { quiet: true });
+
+  // An agent asked while agents are off: say so, with the way to Settings.
+  function agentRefused(client) {
+    showToast(`${client} asked to use Still. Agents are off`, { label: "Settings", run: () => showSettings({ section: "agents" }) });
   }
 
   function updateAgent({ clients = [], engine = false, activity } = {}) {
@@ -8264,7 +8409,7 @@
     landSlot,
     tiles: { drop: splitDrop, sync: syncTiles, zoneAt, showZones, hideZones, plan: planTiles, size: () => { if (!tileSize.plan) return null; const size = readTileSize(); return { ...size, col: size.cols[0] }; } },
     peek: { open: openPeek, close: closePeek, promote: promotePeek },
-    agent: { update: updateAgent, finished: agentFinished, openTab: openAgentTab, showTab: showAgentTab, tabs: agentTabs, onScreen: agentOnScreen, ownerLeft: agentOwnerLeft, changed: agentChanged }
+    agent: { ask: askAgent, unask: unaskAgent, refused: agentRefused, update: updateAgent, finished: agentFinished, openTab: openAgentTab, showTab: showAgentTab, tabs: agentTabs, onScreen: agentOnScreen, ownerLeft: agentOwnerLeft, changed: agentChanged }
   };
 
   renderSlots();

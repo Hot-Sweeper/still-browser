@@ -26,6 +26,8 @@ async function launch({ profile, port = 2828 + Math.floor(Math.random() * 500), 
     // Test browsers get their own agent socket, never the running Still's.
     `user_pref("still.agent.dir", ${JSON.stringify(path.join(profileDir, 'agent'))});`,
     'user_pref("still.agent.debug", true);',
+    // Agents are off by default; test profiles let their own clients in.
+    'user_pref("still.agent.enabled", true);',
     // Checks run without the ad blocker unless they ask for it.
     `user_pref("still.security.adblock", ${process.env.STILL_TEST_UBLOCK === '1'});`,
     // A fresh profile knows no sites, so every site would run without the

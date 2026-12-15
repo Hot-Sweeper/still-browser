@@ -157,6 +157,18 @@ policy file.
 It only answers the owner's own tailnet (`StillSync.sys.mjs`). The agent
 socket is a Unix socket only this user can open.
 
+**Agents are off until you let them in.** An agent acts as you: it uses
+your sign-ins, clicks, types, reads pages and can sign in with saved
+passwords (without seeing them). So Settings > Agents starts off, and
+turning it on first says exactly that, with Not now and Allow. Then each
+agent asks once by name ("Claude Code wants to use Still as you") in a
+pill at the bottom; Allow is remembered and can be taken back under
+Settings > Agents, Not now turns it away. While off, or before an agent
+is allowed, the socket refuses every call and sends it no events, and an
+agent kept out never counts as connected (`StillAgent.sys.mjs`). The name
+is what the agent's client says, so this guards your attention, not your
+account: the socket itself (yours only) is what keeps other users out.
+
 ## When a site breaks
 
 Right-click its slot and choose **Site protection and permissions**. The
