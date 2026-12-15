@@ -35,7 +35,7 @@ async function main() {
       kicker: dialog.querySelector(".st-wn-kicker")?.textContent,
       summary: dialog.querySelector(".st-wn-sum")?.textContent,
       pictures: [...dialog.querySelectorAll(".st-wn-media img")].map((img) => [img.complete && img.naturalWidth > 0, img.alt]),
-      groups: [...dialog.querySelectorAll(".st-wn-group h3, .st-wn-group summary")].map((h) => h.childNodes[1].textContent),
+      groups: [...dialog.querySelectorAll(".st-wn-group h3, .st-wn-group summary")].map((h) => h.querySelector(".st-wn-label").textContent),
       struck: [...dialog.querySelectorAll(".st-wn-was s")].map((s) => s.textContent),
       theme: doc.documentElement.dataset.stillTheme,
       focused: doc.activeElement?.textContent || ""
@@ -63,11 +63,27 @@ async function main() {
     assert.equal(state.pictures.length, notes.new.filter((item) => item.media).length, 'every headline picture loads');
     assert.deepEqual(state.groups, [notes.new.length > 1 && 'Also new', notes.changed?.length && 'Changed'].filter(Boolean));
     assert.deepEqual(state.struck, notes.changed.map((item) => item.was).filter(Boolean), 'the old way is struck through');
+    const geometry = await m.run(`const doc = document.getElementById("still-whatsnew").contentDocument;
+      const panel = doc.querySelector(".st-whatsnew"), button = panel.querySelector(".st-primary");
+      const outer = panel.getBoundingClientRect(), inner = button.getBoundingClientRect();
+      return [inner.left - outer.left, outer.bottom - inner.bottom, outer.right - inner.right,
+        parseFloat(doc.defaultView.getComputedStyle(panel).borderBottomLeftRadius) - inner.height / 2];`);
+    assert.ok(geometry.every(v => Math.abs(v - geometry[0]) < 1), 'Continue and the outer corners share a centre');
     assert.equal(state.theme, 'oled', 'it wears Still\'s theme');
     state = await waitFor((s) => s.focused === 'Continue', 'Continue has the focus', 3000);
     assert.equal(await m.run('return Services.prefs.getStringPref("still.whatsnew.seen", "");'), version);
     await wait(700);
     await capture('whatsnew-oled');
+    if (notes.new[0].demo === 'tabs') {
+      const titles = await m.run(`const doc = document.getElementById("still-whatsnew").contentDocument;
+        const buttons = doc.querySelectorAll(".st-wn-rail button");
+        const title = () => doc.querySelector('.st-wn-page[aria-hidden="false"] h2').textContent;
+        buttons[1].click();
+        const second = title();
+        buttons[1].dispatchEvent(new doc.defaultView.KeyboardEvent("keydown", {key:"ArrowRight", bubbles:true}));
+        return [second, title()];`);
+      assert.deepEqual(titles, notes.new.slice(1, 3).map(item => item.title));
+    }
     await close('continue');
 
     // Once per version: the next start says nothing.

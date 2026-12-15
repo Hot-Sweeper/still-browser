@@ -1,7 +1,9 @@
-/* The page is only the window and its scrim: the Still window shows through. */
+/* A transparent child frame can otherwise paint an opaque white canvas
+   when Gecko selects a different colour scheme for the parent window. */
 html, body {
   margin: 0;
   height: 100%;
   overflow: hidden;
   background: transparent;
+  color-scheme: normal;
 }

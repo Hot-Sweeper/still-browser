@@ -72,12 +72,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * What's new, the phone's form of `StillUI.whatsNew` (ecosystem `ui/`): the
- * draggable bottom sheet with a muted "What's new", the version, one
- * feature to see or try with a green New
- * tag, then New, Changed and Removed rows. Colour always comes with a word
- * and a glyph. Parts rise in one after another; with reduced motion they
- * are simply there. Continue, a swipe down, Back or the scrim close it.
+ * The phone sheet mirrors StillUI.whatsNew. Lead with one feature, fold the
+ * other features and changes under their headings, and keep removals visible.
+ * Continue, a swipe down, Back or the scrim closes the sheet.
  */
 @Composable
 fun WhatsNewSheet(notes: WhatsNewNotes, onClose: () -> Unit) {
@@ -110,9 +107,6 @@ fun WhatsNewSheet(notes: WhatsNewNotes, onClose: () -> Unit) {
         else scope.launch { rise.animateTo(0f, StillTokens.dropSpring.spec()) }
     }
 
-    val newColor = t.c.switchOn
-    val changedColor = t.c.changed
-    val removedColor = t.c.danger
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val tallest = maxHeight * 0.9f
         Box(
@@ -158,11 +152,6 @@ fun WhatsNewSheet(notes: WhatsNewNotes, onClose: () -> Unit) {
                             }
                         } else lead?.media?.let { Media(it, reduced, 16f / 10f, 14) }
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (lead != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                                GlyphIcon(Glyph.Plus, newColor, 16.dp)
-                                Spacer(Modifier.width(6.dp))
-                                BasicText(stringResource(R.string.whats_new_new), style = Type.small.copy(color = t.c.text))
-                            }
                             BasicText(lead?.title ?: notes.summary.ifBlank { stringResource(R.string.whats_new) },
                                 style = Type.heading.copy(color = t.c.text, fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight(650)))
                             if (lead != null) lead.line.ifBlank { notes.summary }.takeIf { it.isNotBlank() }?.let {
@@ -172,28 +161,26 @@ fun WhatsNewSheet(notes: WhatsNewNotes, onClose: () -> Unit) {
                     }
                 }
                 val groups = listOf(
-                    Triple(R.string.whats_new_new_more, notes.new.drop(1), Pair(Glyph.Plus, newColor)),
-                    Triple(R.string.whats_new_changed, notes.changed, Pair(Glyph.Edit, changedColor)),
-                    Triple(R.string.whats_new_removed, notes.removed, Pair(Glyph.Minus, removedColor)),
+                    R.string.whats_new_new_more to notes.new.drop(1),
+                    R.string.whats_new_changed to notes.changed,
+                    R.string.whats_new_removed to notes.removed,
                 )
-                for ((label, items, look) in groups) {
+                for ((label, items) in groups) {
                     if (items.isEmpty()) continue
                     Rise(order++, reduced) {
                         Column {
-                            val fold = items.size > 2 && look.first != Glyph.Minus
+                            val fold = label != R.string.whats_new_removed
                             var expanded by remember(label, notes) { mutableStateOf(!fold) }
                             Row(Modifier.fillMaxWidth().then(if (fold) Modifier.heightIn(min = 48.dp)
                                 .clickable { Haptic.tap(view); expanded = !expanded } else Modifier),
                                 verticalAlignment = Alignment.CenterVertically) {
-                                GlyphIcon(look.first, look.second, 16.dp)
-                                Spacer(Modifier.width(6.dp))
                                 BasicText(stringResource(label), Modifier.weight(1f), style = Type.small.copy(color = t.c.text, fontWeight = FontWeight(650)))
                                 if (fold) {
                                     BasicText(items.size.toString(), style = Type.small.copy(color = t.c.muted))
                                     Box(Modifier.graphicsLayer { rotationZ = if (expanded) -90f else 90f }) { GlyphIcon(Glyph.ArrowRight, t.c.muted, 16.dp) }
                                 }
                             }
-                            if (expanded) for (item in items) Item(item, removed = look.first == Glyph.Minus, reduced = reduced)
+                            if (expanded) for (item in items) Item(item, removed = label == R.string.whats_new_removed, reduced = reduced)
                         }
                     }
                 }
@@ -210,7 +197,6 @@ fun WhatsNewSheet(notes: WhatsNewNotes, onClose: () -> Unit) {
 private fun Item(item: WhatsNewItem, removed: Boolean, reduced: Boolean) {
     val t = LocalStill.current
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-        Spacer(Modifier.width(22.dp))
         Column(Modifier.weight(1f).padding(top = 1.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             BasicText(item.title, style = Type.body.copy(color = t.c.text, fontSize = 13.5.sp, lineHeight = 19.sp, fontWeight = FontWeight(600),
                 textDecoration = if (removed) TextDecoration.LineThrough else null))

@@ -612,26 +612,60 @@
 .st-phone .st-review.st-open, .st-review.st-as-sheet.st-open { translate: 0 0; transition: translate var(--still-dur-sheet-enter) var(--still-ease-drawer), visibility 0s; }
 .st-phone .st-review-foot .st-pill, .st-review.st-as-sheet .st-review-foot .st-pill { height: 40px; padding: 0 18px; }
 
-/* ------------------------------------------------------------ what's new
-   Shown once after an update lands, and from the Updates row. Centred on
-   the desktop (wider than the review sheet, for pictures), a bottom sheet
-   on phones. New in green, changed in amber with the old way struck
-   through, removed in red and struck through. Colour always comes with a
-   word and a glyph, never alone. */
-.st-whatsnew { --wn-new: var(--still-switch-on); --wn-changed: var(--still-changed); --wn-removed: var(--still-danger); }
-.st-review.st-whatsnew { width: min(520px, calc(100% - 32px)); padding: 26px 22px 18px; }
-.st-whatsnew .st-review-body, .st-whatsnew .st-sheet-body { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 22px; padding-bottom: 2px; }
-.st-whatsnew :is(.st-review-body, .st-sheet-body) { gap: 16px; overflow-wrap: anywhere; }
-.st-wn-byline, .st-wn-tag, .st-wn-group :is(summary,h3) {
-  display: flex; align-items: center; gap: 6px; margin: 0;
-  color: var(--still-text); font-size: 13px; font-weight: 650;
+/* What's new. The inset and the pill radius share a centre at both
+   bottom corners. The footer stays fixed when a disclosure grows. */
+.st-whatsnew {
+  --wn-inset: 12px;
+  --wn-action: 44px;
+  --wn-corner: calc(var(--wn-inset) + var(--wn-action) / 2);
+  --wn-muted: color-mix(in srgb, var(--still-muted) 78%, var(--still-text));
+  --wn-divider: color-mix(in srgb, var(--still-text) 10%, transparent);
 }
-.st-wn-byline { justify-content: space-between; color: var(--still-muted); font-weight: 500; }
-.st-wn-feature { margin: 0; min-width: 0; }
-.st-wn-feature figcaption { display: grid; gap: 6px; }
-.st-whatsnew h2 { margin: 0; font-size: 26px; font-weight: 650; letter-spacing: -.035em; line-height: 1.12; text-wrap: balance; }
-.st-wn-head h2 { margin-top: 16px; }
-.st-wn-feature p { margin: 0; color: var(--still-muted); font-size: 14px; line-height: 1.5; text-wrap: pretty; }
+/* A bright page behind an OLED window should stay quiet. */
+:root:is([data-still-theme="dark"], [data-still-theme="oled"]) .st-scrim.st-show:has(+ .st-review.st-whatsnew) {
+  opacity: .9;
+}
+.st-review.st-whatsnew {
+  width: min(460px, calc(100% - 32px)); padding: var(--wn-inset);
+  border-radius: var(--wn-corner); overflow: hidden;
+  box-shadow: inset 0 0 0 1px var(--still-slot-active-edge), var(--still-slot-shadow);
+}
+.st-whatsnew :is(.st-review-body, .st-sheet-body) {
+  display: grid; grid-template-columns: minmax(0, 1fr); align-content: start;
+  padding: 14px 14px 0; overflow-wrap: anywhere;
+}
+.st-wn-byline, .st-wn-group :is(summary,h3) {
+  display: flex; align-items: center; gap: 8px; margin: 0;
+  color: var(--still-text); font-size: 13px; font-weight: 600;
+}
+.st-wn-byline { justify-content: space-between; margin-bottom: 20px; }
+.st-wn-version, .st-wn-count { color: var(--wn-muted); font-weight: 500; font-variant-numeric: tabular-nums; }
+.st-wn-feature, .st-wn-chapters { margin: 0 0 22px; min-width: 0; }
+.st-whatsnew h2 { margin: 0; font-size: 26px; font-weight: 650; letter-spacing: -.035em; line-height: 1.15; text-wrap: balance; }
+.st-wn-head h2 { margin-bottom: 20px; }
+.st-wn-sum { margin: 8px 0 0; color: var(--wn-muted); font-size: 14px; line-height: 1.5; text-wrap: pretty; }
+.st-wn-rail {
+  position: relative; display: flex; padding: 4px; background: var(--st-tint);
+  border-radius: 999px; touch-action: pan-y; user-select: none; margin-bottom: 24px;
+}
+.st-wn-rail button {
+  position: relative; min-width: 0; width: calc(100% / 3); min-height: 40px; border-radius: inherit;
+  font-size: 13px; font-weight: 600; color: var(--wn-muted);
+}
+.st-wn-rail button[aria-pressed=true] { color: var(--still-text); }
+.st-wn-marker {
+  position: absolute; inset: 4px auto 4px 4px; width: calc((100% - 8px) / 3);
+  border-radius: inherit; background: var(--still-soul-fill); box-shadow: inset 0 0 0 1px var(--still-soul-edge);
+}
+.st-wn-viewport { overflow: hidden; }
+.st-wn-strip { display: flex; align-items: start; }
+.st-wn-page { flex: 0 0 100%; min-width: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .st-wn-chapters:not(.st-tracking) :is(.st-wn-strip,.st-wn-marker) {
+    transition: transform var(--still-dur-segment-slide) var(--still-ease);
+  }
+  .st-wn-group summary .st-ic { transition: rotate var(--still-dur-menu) var(--still-ease); }
+}
 .st-wn-media, .st-whatsnew .st-wn-trial {
   display: grid; place-items: center; width: 100%; min-width: 0; overflow: hidden;
   border-radius: 14px; background: var(--st-tint); margin: 0 0 16px;
@@ -647,35 +681,31 @@
 }
 .st-whatsnew .st-wn-trial { --st-switch-w: 102px; --st-switch-h: 60px; height: clamp(112px, 23vh, 176px); }
 .st-wn-trial .st-settings-copy { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
-.st-wn-tag, .st-wn-group :is(summary,h3) { font-size: 12.5px; }
-.st-wn-tag .st-ic, .st-wn-group :is(summary,h3) > .st-ic:first-child { width: 16px; height: 16px; color: var(--wn-c); }
-.st-wn-group { border-top: 1px solid var(--still-slot-active-edge); padding-top: 12px; }
-.st-wn-group + .st-wn-group { margin-top: -6px; }
-.st-wn-group summary { cursor: pointer; min-height: 44px; margin: -10px 0; list-style: none; }
+.st-wn-group { border-top: 1px solid var(--wn-divider); }
+.st-wn-group :is(summary,h3) { min-height: 48px; }
+.st-wn-group summary { cursor: pointer; list-style: none; }
 .st-wn-group summary::-webkit-details-marker { display:none; }
-.st-wn-count { margin-left: auto; font-weight: 500; color: var(--still-muted); font-variant-numeric: tabular-nums; }
-.st-wn-group summary .st-ic:last-child { width: 16px; height: 16px; color: var(--still-muted); }
-.st-wn-group[open] summary .st-ic:last-child { rotate: 180deg; }
-.st-wn-group ul { display: grid; gap: 14px; margin: 10px 0 0; padding: 0 0 0 22px; list-style: none; }
+.st-wn-count { margin-left: auto; }
+.st-wn-group summary .st-ic { width: 16px; height: 16px; color: var(--wn-muted); }
+.st-wn-group[open] summary .st-ic { rotate: 180deg; }
+.st-wn-group ul { display: grid; gap: 16px; margin: 0; padding: 2px 0 18px; list-style: none; }
 .st-wn-item { min-width: 0; }
-.st-whatsnew .st-review-foot .st-pill { width: 100%; min-height: 44px; }
+.st-whatsnew .st-review-foot { margin-top: 12px; }
+.st-whatsnew .st-review-foot .st-pill { width: 100%; height: var(--wn-action); padding: 0; }
 .st-whatsnew :focus-visible { outline-offset: -2px; }
 .st-wn-copy { display: grid; gap: 2px; padding-top: 1px; min-width: 0; }
 .st-wn-copy b { font-size: 13.5px; font-weight: 600; overflow-wrap: anywhere; }
-.st-wn-copy > span { color: var(--still-muted); font-size: 12.5px; line-height: 1.45; }
+.st-wn-copy > span { color: var(--wn-muted); font-size: 12.5px; line-height: 1.45; }
 .st-wn-was { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 12.5px; line-height: 1.45; }
-.st-wn-was s { color: var(--still-muted); text-decoration-color: color-mix(in srgb, var(--wn-removed) 70%, transparent); text-decoration-thickness: 1.5px; }
+.st-wn-was s { color: var(--still-muted); text-decoration-color: color-mix(in srgb, var(--still-muted) 70%, transparent); text-decoration-thickness: 1.5px; }
 .st-wn-was .st-ic { width: 13px; height: 13px; color: var(--still-muted); flex: none; }
 .st-wn-was span { color: var(--still-text); }
-.st-wn-new { --wn-c: var(--wn-new); }
-.st-wn-changed { --wn-c: var(--wn-changed); }
-.st-wn-removed { --wn-c: var(--wn-removed); }
-.st-wn-removed .st-wn-copy b { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--wn-removed) 70%, transparent); text-decoration-thickness: 1.5px; }
+.st-wn-removed .st-wn-copy b { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--still-danger) 70%, transparent); text-decoration-thickness: 1.5px; }
 .st-wn-group .st-wn-media { margin: 8px 0 0; border-radius: 12px; }
 /* Arrival: the parts rise into place one after another as it opens. */
 .st-whatsnew.st-open .st-wn-in { animation: st-wn-rise var(--still-dur-sheet-enter) var(--still-ease-drawer) backwards; animation-delay: calc(80ms + var(--i, 0) * 45ms); }
 @keyframes st-wn-rise { from { opacity: 0; translate: 0 10px; } }
-.st-sheet.st-whatsnew { padding-top: 30px; }
+.st-sheet.st-whatsnew { --wn-action: 48px; padding: 18px var(--wn-inset) calc(var(--wn-inset) + env(safe-area-inset-bottom, 0px)); }
 
 /* ------------------------------------------------------ reduced motion
    Keep every state change, drop the travel. */

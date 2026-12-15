@@ -1,36 +1,39 @@
 {
   "version": "0.2.0",
   "date": "2026-12-15",
-  "summary": "Still now keeps itself up to date, works with your fingers, and shows pages the way you like them.",
+  "summary": "Slide between tabs, find a page by day and let Still update when you close it.",
   "new": [
     {
-      "title": "Slide between slots with a finger",
-      "line": "On a touch screen, pull the bar down from the top edge and slide along it. Press and hold a slot for its menu.",
-      "media": {
-        "src": "touch.png",
-        "alt": "Two pages side by side while a finger slides along Still's bar",
-        "kind": "image"
-      }
+      "demo": "tabs",
+      "tab": "Tabs",
+      "title": "Slide between tabs",
+      "line": "Drag across the bar above to try it. On a touchscreen, pull down from the top edge, then slide to the tab you want."
     },
     {
-      "title": "Updates by itself",
-      "line": "Still downloads new versions quietly and installs them when you close it. The version before stays, so you can go back."
+      "tab": "History",
+      "title": "Find the page you saw yesterday",
+      "line": "History groups pages by day. Look for the site’s icon, or type the part of the title you remember."
     },
     {
-      "title": "History, like on your phone",
-      "line": "Site icons, pages grouped by day, and a search field."
+      "tab": "Updates",
+      "title": "Update when you close Still",
+      "line": "Still downloads updates while you browse. The next time you close it, the new version takes its place."
     },
     {
-      "title": "Original page",
-      "line": "One press on the tool button shows a site the way it normally looks."
+      "title": "Hold a tab for its menu",
+      "line": "On a touchscreen, keep your finger on a tab to see what you can do with it."
     },
     {
-      "title": "The side chat changes settings",
-      "line": "Ask it to switch the theme or the tool button, and it does."
+      "title": "See the original page",
+      "line": "Press the tool button to see a site in its own colours."
     },
     {
-      "title": "Two fingers on the touchpad",
-      "line": "Over the open bar, they slide between slots too."
+      "title": "Change a setting from chat",
+      "line": "Ask the side chat to switch themes or change what the tool button does."
+    },
+    {
+      "title": "Switch tabs on a touchpad",
+      "line": "With the bar open, slide two fingers across it."
     }
   ],
   "changed": [
@@ -38,7 +41,7 @@
       "title": "Pages follow your theme",
       "was": "Dark pages",
       "now": "Pages follow your theme",
-      "line": "A page that would come out hard to read now stays as it was."
+      "line": "If matching your theme would make a page hard to read, Still keeps its original colours."
     }
   ]
 }

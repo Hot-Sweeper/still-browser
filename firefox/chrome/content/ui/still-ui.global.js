@@ -1028,11 +1028,11 @@ function topBand(el, { onToggleMaximize } = {}) {
    labels: the words in another language, { kicker, new, more, changed, removed,
    was, done } (English by default).
    notes: { app, version, date?, summary?,
-            new:     [{ title, line?, media?, demo?: 'switch' }],
+            new:     [{ title, line?, media?, demo?: 'switch' | 'tabs', tab? }],
             changed: [{ title, was?, now?, line?, media? }],
             removed: [{ title, line? }] }
    media: { src, alt, kind: 'image' | 'video' }. The first new item leads.
-   Long groups fold. Removals stay visible. Centred on the desktop, the
+   Additional features and changes fold. Removals stay visible. Centred on the desktop, the
    draggable bottom sheet on phones. Shown once per version: see
    whatsNew.due(key, version) and whatsNew.seen(key, version). */
 function whatsNew(notes = {}, { onClose, phone, container = doc.body, open = true, labels = {} } = {}) {
@@ -1062,11 +1062,69 @@ function whatsNew(notes = {}, { onClose, phone, container = doc.body, open = tru
     frame.firstChild.addEventListener('error', () => frame.remove(), { once: true });
     return frame;
   };
-  const kinds = {
-    new: { label: L.new, glyph: 'plus', cls: 'st-wn-new' },
-    changed: { label: L.changed, glyph: 'edit', cls: 'st-wn-changed' },
-    removed: { label: L.removed, glyph: 'minus', cls: 'st-wn-removed' },
-  };
+  // The tabs themselves teach the gesture. No remote pages, timers or
+  // simulated browser controls: each tab opens a real release highlight.
+  function chapters(items) {
+    const feature = rise(el('section', 'st-wn-chapters'));
+    const rail = el('div', 'st-wn-rail');
+    rail.setAttribute('role', 'group');
+    rail.setAttribute('aria-label', L.kicker);
+    const marker = el('span', 'st-wn-marker');
+    rail.append(marker);
+    const viewport = el('div', 'st-wn-viewport');
+    const strip = el('div', 'st-wn-strip');
+    viewport.append(strip);
+    let active = 0;
+    const buttons = items.map((item, i) => {
+      const button = el('button', '', item.tab);
+      button.type = 'button';
+      button.onclick = () => select(i);
+      button.onkeydown = event => {
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+        event.preventDefault();
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? 2 : (i + (event.key === 'ArrowRight' ? 1 : 2)) % 3;
+        select(next);
+        buttons[next].focus({ preventScroll: true });
+      };
+      rail.append(button);
+      const page = el('div', 'st-wn-page');
+      const heading = i ? el('h2', '', item.title) : title;
+      page.append(heading, el('p', 'st-wn-sum', item.line));
+      strip.append(page);
+      return button;
+    });
+    function position(index) {
+      marker.style.transform = `translateX(${index * 100}%)`;
+      strip.style.transform = `translateX(${-index * 100}%)`;
+    }
+    function select(index) {
+      active = index;
+      buttons.forEach((button, i) => {
+        button.setAttribute('aria-pressed', String(i === index));
+        strip.children[i].setAttribute('aria-hidden', String(i !== index));
+      });
+      position(index);
+    }
+    let from, current;
+    drag(rail, {
+      axis: 'x',
+      start() { from = current = active; feature.classList.add('st-tracking'); },
+      move(g) {
+        const rect = rail.getBoundingClientRect();
+        const at = Math.max(0, Math.min(2, 3 * (g.x0 + g.dx - rect.left) / rect.width - .5));
+        const next = Math.round(at);
+        if (next !== current) { current = next; select(next); haptic('tick'); }
+        if (!reduce.matches) position(at);
+      },
+      end(g) {
+        feature.classList.remove('st-tracking');
+        select(g.cancelled ? from : current);
+      },
+    });
+    feature.append(rail, viewport);
+    select(0);
+    return feature;
+  }
   const isPhone = phone ?? doc.documentElement.classList.contains('st-phone');
   const root = el('div', `st-ui st-whatsnew ${isPhone ? '' : 'st-review'}`.trim());
   root.setAttribute('role', 'dialog');
@@ -1074,7 +1132,9 @@ function whatsNew(notes = {}, { onClose, phone, container = doc.body, open = tru
   const body = el('div', isPhone ? 'st-sheet-body' : 'st-review-body');
   const head = rise(el('header', 'st-wn-head'));
   const fresh = Array.isArray(notes.new) ? notes.new : [];
-  const [lead, ...rest] = fresh;
+  const lead = fresh[0];
+  const showTabs = lead?.demo === 'tabs' && fresh.length >= 3 && fresh.slice(0, 3).every(item => item.tab && item.line);
+  const rest = fresh.slice(showTabs ? 3 : 1);
   const version = [notes.app, notes.version].filter(Boolean).join(' ');
   const byline = el('div', 'st-wn-byline');
   byline.append(el('span', 'st-wn-kicker', L.kicker), el('span', 'st-wn-version', version));
@@ -1083,7 +1143,11 @@ function whatsNew(notes = {}, { onClose, phone, container = doc.body, open = tru
   title.id = `st-wn-${Math.random().toString(36).slice(2, 8)}`;
   root.setAttribute('aria-labelledby', title.id);
   body.append(head);
-  if (lead) {
+  if (showTabs) {
+    byline.id = title.id + '-byline';
+    root.setAttribute('aria-labelledby', byline.id);
+    body.append(chapters(fresh.slice(0, 3)));
+  } else if (lead) {
     const fig = rise(el('figure', 'st-wn-feature st-wn-new'));
     // Only local, built-in examples. A note can never change a preference.
     if (lead.demo === 'switch') {
@@ -1092,9 +1156,7 @@ function whatsNew(notes = {}, { onClose, phone, container = doc.body, open = tru
       fig.append(trial);
     } else if (lead.media?.src) fig.append(media(lead.media));
     const cap = el('figcaption');
-    const tag = el('span', 'st-wn-tag');
-    tag.append(h(icon(kinds.new.glyph, { cls: 'st-ic' })), doc.createTextNode(L.new));
-    cap.append(tag, title);
+    cap.append(title);
     if (lead.line || notes.summary) cap.append(el('p', 'st-wn-sum', lead.line || notes.summary));
     fig.append(cap);
     body.append(fig);
@@ -1103,18 +1165,17 @@ function whatsNew(notes = {}, { onClose, phone, container = doc.body, open = tru
   const groups = { new: rest, changed: notes.changed || [], removed: notes.removed || [] };
   for (const [kind, items] of Object.entries(groups)) {
     if (!Array.isArray(items) || !items.length) continue;
-    const k = kinds[kind];
-    const fold = items.length > 2 && kind !== 'removed';
-    const section = rise(el(fold ? 'details' : 'section', `st-wn-group ${k.cls}`));
+    const fold = kind !== 'removed';
+    const section = rise(el(fold ? 'details' : 'section', `st-wn-group st-wn-${kind}`));
     const label = el(fold ? 'summary' : 'h3', '');
-    label.append(h(icon(k.glyph, { cls: 'st-ic' })), doc.createTextNode(kind === 'new' ? L.more : k.label));
+    label.append(el('span', 'st-wn-label', kind === 'new' ? L.more : L[kind]));
     if (fold) label.append(el('span', 'st-wn-count', items.length), h(icon('chevron-down', { cls: 'st-ic' })));
     section.append(label);
     const list = el('ul');
     for (const item of items) {
       const li = el('li', 'st-wn-item');
       const copy = el('div', 'st-wn-copy');
-      copy.append(el('b', '', item.title));
+      if (item.title !== item.now || !item.was) copy.append(el('b', '', item.title));
       if (kind === 'changed' && (item.was || item.now)) {
         const was = el('span', 'st-wn-was');
         if (item.was) {
