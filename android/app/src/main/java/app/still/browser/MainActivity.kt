@@ -67,7 +67,9 @@ class MainActivity : ComponentActivity() {
         if (!app.store.welcomed && app.store.pairing == null) pairOpen = true
         // The startup mark plays once per launch, not when the activity is rebuilt.
         starting = savedInstanceState == null
-        handle(intent)
+        // A rebuilt activity, or one reopened from recent apps, gets the link it
+        // was started with again: it was opened then, not now.
+        if (savedInstanceState == null && (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) handle(intent)
         setContent {
             StillThemed(app.store.theme) {
                 val theme = LocalStill.current

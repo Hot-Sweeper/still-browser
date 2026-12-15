@@ -326,6 +326,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
             }
             override fun onNoRoom(url: String) { noRoom = url }
         }
+        slots.waitingForRoom?.let { noRoom = it; slots.waitingForRoom = null }
         onDispose { slots.listener = null }
     }
     // On a page with its own bottom tab bar (YouTube), Still's bar shows for

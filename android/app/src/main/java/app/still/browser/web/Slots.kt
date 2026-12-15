@@ -138,9 +138,14 @@ class Slots(private val app: StillApp) {
         when {
             free != null -> { open(free, url); listener?.onNewSlot(free) }
             listener != null -> listener?.onNoRoom(url)
-            else -> open(current, url)
+            // A link from another app while Still starts: the screen asks as soon
+            // as it is there, never replacing a slot without asking.
+            else -> waitingForRoom = url
         }
     }
+
+    /** A link that came before the screen did, with all five slots in use. */
+    var waitingForRoom: String? = null
 
     fun clear(index: Int) {
         val slot = all[index]

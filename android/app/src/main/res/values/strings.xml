@@ -152,6 +152,10 @@
     <string name="reading_progress_detail">Each slot fills as you scroll down its page</string>
     <string name="dark_pages">Dark pages</string>
     <string name="dark_pages_detail">Bright sites turn dark while Still is dark</string>
+    <string name="default_browser">Make Still your browser</string>
+    <string name="default_browser_detail">Links from other apps open in Still</string>
+    <string name="default_browser_on">Still is your browser</string>
+    <string name="default_browser_on_detail">Links from other apps open in a free slot, or Still asks which one to replace</string>
     <string name="site_notifications_setting">Sites can ask to send notifications</string>
     <string name="site_notifications_detail">Sites you already allowed keep sending them</string>
 </resources>

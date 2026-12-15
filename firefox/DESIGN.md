@@ -756,6 +756,15 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   (300 ms, Still's ease). Up-and-down scrolling stays the page's own
   (`touch-action: pan-y`); swipes that start in a field, in something that
   scrolls sideways or in the image preview are left alone.
+- Still can be the phone's browser: Settings > Browsing > "Make Still your
+  browser" asks Android (its own dialog; its list of default apps after
+  two refusals), and then only says "Still is your browser". A link from
+  another app, like a page's link that would open a new tab, goes into the
+  first free slot; with all five in use, the slot chooser asks which one to
+  replace, as on the computer. That holds when the link starts Still too:
+  it waits for the screen and asks then, never replacing a slot unasked. A
+  rebuilt activity, or one reopened from recent apps, does not open its
+  link a second time.
 - YouTube on the phone is the computer's YouTube made for one hand
   (`assets/still-ext/youtube-phone.js` and `.css`, on m.youtube.com):
   OLED black with #f1f1f1 and #aaa text and #292929 edges from the first

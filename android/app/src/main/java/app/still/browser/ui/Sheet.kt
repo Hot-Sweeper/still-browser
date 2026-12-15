@@ -482,6 +482,33 @@ private fun HistoryList(app: StillApp, onOpen: (String) -> Unit) {
     }
 }
 
+/**
+ * Still as the phone's browser: links from other apps then open in a free
+ * slot, or Still asks which slot to replace. Android asks you itself; once
+ * Still is your browser the row only says so.
+ */
+@Composable
+private fun DefaultBrowserRow() {
+    val context = LocalContext.current
+    val roles = remember { context.getSystemService(android.app.role.RoleManager::class.java) }
+    if (roles == null || !roles.isRoleAvailable(android.app.role.RoleManager.ROLE_BROWSER)) return
+    var held by remember { mutableStateOf(roles.isRoleHeld(android.app.role.RoleManager.ROLE_BROWSER)) }
+    val ask = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { held = roles.isRoleHeld(android.app.role.RoleManager.ROLE_BROWSER) }
+    if (held) {
+        SettingsRow(Glyph.Link, stringResource(R.string.default_browser_on), stringResource(R.string.default_browser_on_detail))
+    } else {
+        SettingsRow(Glyph.Link, stringResource(R.string.default_browser), stringResource(R.string.default_browser_detail), onClick = {
+            // After two refusals Android stops asking; its own list of default apps still works.
+            runCatching { ask.launch(roles.createRequestRoleIntent(android.app.role.RoleManager.ROLE_BROWSER)) }.onFailure {
+                runCatching { ask.launch(android.content.Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }
+            }
+        })
+    }
+    Hairline()
+}
+
 @Composable
 private fun SettingsList(app: StillApp, onPair: () -> Unit) {
     val t = LocalStill.current
@@ -496,6 +523,7 @@ private fun SettingsList(app: StillApp, onPair: () -> Unit) {
         Spacer(Modifier.height(20.dp))
         SectionTitle(stringResource(R.string.browsing))
         Column(group) {
+            DefaultBrowserRow()
             SwitchRow(Glyph.Eye, stringResource(R.string.reading_progress), stringResource(R.string.reading_progress_detail), store.readingProgress) {
                 store.readingProgress = it; store.changed()
             }
