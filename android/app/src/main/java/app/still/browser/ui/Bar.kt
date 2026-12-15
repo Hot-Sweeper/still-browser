@@ -56,6 +56,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -352,13 +353,14 @@ private fun SlotPill(
         }
 
     if (slot.empty) {
-        // An open place, not a slot: no fill of its own, a dashed outline, a plus.
+        // An open place, not a slot: desktop's pill at 70% (so a little more
+        // of the page shows through than on a slot), a dashed outline, a plus.
         val outline = if (t.dark) Color.White.copy(alpha = 0.38f) else t.c.text.copy(alpha = 0.3f)
         Box(
             modifier
                 .height(44.dp)
                 .clip(shape)
-                .background((if (t.dark) Color.White else t.c.text).copy(alpha = 0.05f))
+                .background(t.c.pill.copy(alpha = t.c.pill.alpha * 0.7f))
                 .then(gestures),
             contentAlignment = Alignment.Center,
         ) {
@@ -378,7 +380,9 @@ private fun SlotPill(
     }
 
     val closeLabel = stringResource(R.string.close_slot)
-    val fill = lerp(t.c.slotFill, t.c.soulFill, light)
+    // As on desktop, the light lies on top of the slot's own fill (it does
+    // not replace it), so a lit slot is as solid as the others, only brighter.
+    val fill = t.c.soulFill.copy(alpha = t.c.soulFill.alpha * light).compositeOver(t.c.slotFill)
     val edge = lerp(t.c.slotEdge, t.c.soulEdge, light)
     val titleColor = lerp(t.c.titleRest, t.c.titleLit, light)
     Box(

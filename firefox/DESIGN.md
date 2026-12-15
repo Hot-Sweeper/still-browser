@@ -837,3 +837,8 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
 - Switches are desktop's: track the text at 18% when off, the agent green
   when on (#34805c light, #84d6aa dark, OLED's deeper #1fa35c), and a white
   knob with a soft shadow.
+- Slot pills are desktop's solid tints, no blur: a slot is the pill colour
+  (OLED black at 96%, dark #171918 at 92%, light #eaebe7 at 95%), and the
+  light of the slot you are on lies on top of that fill (white at 7% in
+  OLED, 9% dark, 96% light), never in place of it. An open place is the
+  pill colour at 70% with its dashed outline.
