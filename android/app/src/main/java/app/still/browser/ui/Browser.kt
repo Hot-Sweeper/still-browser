@@ -160,7 +160,10 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     // The sheet: 0 open, 1 put away. Pulling the bar up carries it with the finger.
     val rise = remember { Animatable(1f) }
     var sheetByHand by remember { mutableStateOf(false) }
-    var sheetPx by remember { mutableIntStateOf(1) }
+    // The sheet's height, measured once it is drawn; until then 90% of the
+    // screen, so the very first pull already follows the thumb one to one.
+    val screenPx = androidx.compose.ui.platform.LocalContext.current.resources.displayMetrics.heightPixels
+    var sheetPx by remember { mutableIntStateOf((screenPx * 0.9f).toInt().coerceAtLeast(1)) }
 
     // ---- The page strip. Gecko draws the live page on its own surface, which
     // cannot move, so while pages slide the strip shows pictures of them: the
@@ -255,6 +258,37 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         rise.animateTo(1f, if (velocity > 0f) StillTokens.dropSpring.spec() else tween(220, easing = StillTokens.easeOut), initialVelocity = velocity)
         sheet = null
         sheetByHand = false
+    }
+
+    /**
+     * The sheet pulled up by hand, from the bar or straight from the bottom
+     * edge while the bar is gone: it comes up under the finger ([up] px
+     * risen so far), resisting past the top.
+     */
+    fun pullSheet(up: Float) {
+        if (up > 0f && sheet == null) {
+            sheetByHand = true
+            sheet = SheetFor(slots.current, 0, type = false)
+        }
+        if (sheet != null && sheetByHand) {
+            val r = 1f - up / sheetPx
+            scope.launch { rise.snapTo(if (r >= 0f) r.coerceAtMost(1f) else r * 0.12f) }
+        }
+    }
+
+    /** Letting go of a pulled sheet: a flick up or most of the way opens it, else it goes. */
+    fun releaseSheet(velocityY: Float) {
+        if (sheet == null || !sheetByHand) return
+        // Sheet heights per second, + toward putting it away.
+        val v = velocityY / sheetPx
+        val open = v < -0.7f || (v < 0.7f && rise.value < 0.7f)
+        if (open) {
+            haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+            scope.launch {
+                rise.animateTo(0f, StillTokens.dropSpring.spec(), initialVelocity = v)
+                sheetByHand = false
+            }
+        } else closeSheet(v.coerceAtLeast(0.1f))
     }
 
     /** The slot beside this one in direction [dir] (+1 right, -1 left), open place or page. */
@@ -650,7 +684,10 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                             // working); only a slide along the edge or a swipe up is the bar's.
                             // Along the edge it is the bar's own sideways slide: the pages
                             // ride with the thumb and letting go lands on the next one.
+                            // Up it is the bar's own pull: the sheet comes up under the
+                            // thumb at once, as it does from the bar, in one swipe.
                             var sliding = false
+                            var pulling = false
                             var summoned = false
                             var total = Offset.Zero
                             val tracker = VelocityTracker()
@@ -670,20 +707,26 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                                     } else if (total.y >= 0f) {
                                         // Down: the page's.
                                         return@awaitEachGesture
+                                    } else {
+                                        // Up: the page lets go and the sheet follows the thumb.
+                                        pulling = true
                                     }
                                     summoned = true
                                     hideJob?.cancel()
                                     reach.origin = down.position.x
                                     if (compact.targetValue != 0f) { feel.tick(0.35f); showBar(true) }
-                                    // Up: the bar comes, and the page scrolls on as well (nothing is taken from it).
                                 }
                                 if (sliding) {
                                     change.consume()
                                     slideMove(total.x)
+                                } else if (pulling) {
+                                    change.consume()
+                                    pullSheet(-total.y)
                                 }
                             }
                             if (!summoned) return@awaitEachGesture
                             if (sliding) slideEnd(total.x, tracker.calculateVelocity().x)
+                            if (pulling) releaseSheet(tracker.calculateVelocity().y)
                             hideSoon(1200)
                         }
                     }
@@ -818,16 +861,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                             if (axis == 1) {
                                 slideMove(total.x)
                             } else if (compact.value < 0.5f) {
-                                val up = -total.y
-                                if (up > 0f && sheet == null) {
-                                    sheetByHand = true
-                                    sheet = SheetFor(slots.current, 0, type = false)
-                                }
-                                if (sheet != null && sheetByHand) {
-                                    // The sheet comes up under your finger, resisting past the top.
-                                    val r = 1f - up / sheetPx
-                                    scope.launch { rise.snapTo(if (r >= 0f) r.coerceAtMost(1f) else r * 0.12f) }
-                                }
+                                pullSheet(-total.y)
                             }
                         }
                         val velocity = tracker.calculateVelocity()
@@ -836,18 +870,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                         } else if (axis == 2) {
                             val handSheet = sheet != null && sheetByHand
                             when {
-                                handSheet -> {
-                                    // Sheet heights per second, + toward putting it away.
-                                    val v = velocity.y / sheetPx
-                                    val open = v < -0.7f || (v < 0.7f && rise.value < 0.7f)
-                                    if (open) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
-                                        scope.launch {
-                                            rise.animateTo(0f, StillTokens.dropSpring.spec(), initialVelocity = v)
-                                            sheetByHand = false
-                                        }
-                                    } else closeSheet(v.coerceAtLeast(0.1f))
-                                }
+                                handSheet -> releaseSheet(velocity.y)
                                 total.y > with(density) { 22.dp.toPx() } || velocity.y > 900f -> showBar(false)
                             }
                         }

@@ -700,7 +700,10 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   a site's own bottom bar or floating island keeps working. The system's
   home bar strip below it is Android's alone: a swipe there (going home,
   or half way and back) neither calls the bar nor keeps it. A swipe up
-  from the edge brings the bar while the page scrolls on. Sliding along
+  from the edge is the bar's own pull, in one swipe: the page lets go,
+  the bar comes and the sheet rises under the thumb from the first move,
+  opening on a flick or past 30% and going again otherwise, exactly as
+  pulling it from the bar. Sliding along
   the edge brings the bar (the slots rise one after another outward from
   the thumb, each on its own part of the entrance, the far ones starting
   up to 42% later, the shade fading in under them) and is the bar's own
