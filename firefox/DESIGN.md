@@ -436,10 +436,12 @@ instead of waiting for YouTube to draw its own grid.
 
 ## Site protection
 - Right-click a slot, then **Site protection and permissions** (also under
-  the utility button). Above the saved permissions sit two rows in the same
-  style: Tracking protection ("Turn off" or "Turn on" for this site,
-  reloading it) and Ad blocker ("Controls" opens uBlock Origin's panel in
-  the compact peek card, in its portrait layout).
+  the utility button). Above the saved permissions sit three rows in the
+  same style: Tracking protection ("Turn off" or "Turn on" for this site,
+  reloading it), Fast JavaScript (on for sites you know, off for new ones;
+  the note says which and why, and switching loads the page again) and Ad
+  blocker ("Controls" opens uBlock Origin's panel in the compact peek card,
+  in its portrait layout).
 - What is blocked and why: `firefox/SECURITY.md`.
 
 ## Still Search

@@ -43,7 +43,8 @@ const EXPECTED = {
   'browser.safebrowsing.malware.enabled': true,
   'browser.safebrowsing.phishing.enabled': true,
   'toolkit.telemetry.enabled': false,
-  'datareporting.healthreport.uploadEnabled': false
+  'datareporting.healthreport.uploadEnabled': false,
+  'still.security.jit': 'familiar'
 };
 
 const PANEL = `const panel = document.querySelector('.utility-panel');
@@ -59,7 +60,7 @@ async function main() {
   let session;
   try {
     // Marionette's own test prefs would hide Firefox's real defaults.
-    session = await launch({ headless: true, args: ['--width', '1400', '--height', '900'], prefs: { 'remote.prefs.recommended': false } });
+    session = await launch({ headless: true, args: ['--width', '1400', '--height', '900'], prefs: { 'remote.prefs.recommended': false, 'still.security.jit': 'familiar' } });
     const m = session.marionette;
 
     assert.equal(engineBuild(testRuntime), engineBuild(sourceRuntime), 'Still runs an older Firefox than the one installed');
@@ -107,8 +108,7 @@ async function main() {
         const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
         AddonManager.getAddonByID(${JSON.stringify(UBLOCK)}).then((addon) => done(Boolean(addon?.isActive)), () => done(false));`), 'uBlock Origin installed', 90000);
       await m.run('window.StillChrome.showSitePanel(); return true;');
-      rows = await until(async () => { const list = await m.run(PANEL); return list?.length > 1 && list; }, 'ad blocker row');
-      assert.equal(rows[1].title, 'Ad blocker');
+      rows = await until(async () => { const list = await m.run(PANEL); return list?.some((item) => item.title === 'Ad blocker') && list; }, 'ad blocker row');
       await m.run(CLICK('Ad blocker'));
       const url = await until(() => m.run('const b = window.StillChrome.state && document.querySelector("#still-peek:not([hidden]) browser"); const u = b?.currentURI?.spec || ""; return u.includes("popup-fenix.html") && b.contentTitle ? u : "";'), 'uBlock Origin controls in the peek card', 20000);
       console.log(`ad blocker: uBlock Origin active, controls open in the peek card (${url.replace(/^moz-extension:\/\/[^/]+/, 'moz-extension://...')})`);

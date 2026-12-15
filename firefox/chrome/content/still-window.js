@@ -29,6 +29,7 @@
     StillImport: "resource://still/StillImport.sys.mjs",
     StillSync: "resource://still/StillSync.sys.mjs",
     StillQR: "resource://still/StillQR.sys.mjs",
+    StillJit: "resource://still/StillJit.sys.mjs",
     ContentBlockingAllowList: "resource://gre/modules/ContentBlockingAllowList.sys.mjs",
     ExtensionParent: "resource://gre/modules/ExtensionParent.sys.mjs"
   });
@@ -4121,6 +4122,29 @@
           renderPermissions();
         });
         rows.push(row("Tracking protection", off ? "Off for this site" : "Trackers, fingerprinters and cryptominers blocked", button));
+      }
+    } catch (error) { console.error(error); }
+    // The JavaScript JIT compiler (StillJit.sys.mjs): on for sites you
+    // know, off for new ones. Switching reloads the page into the right
+    // kind of process.
+    try {
+      const jit = lazy.StillJit.stateFor(browser);
+      if (jit) {
+        const notes = {
+          known: "On: a site you know",
+          new: "Off: a new site, so scripts run without the JIT compiler. Safer, a little slower",
+          on: "On for every site",
+          off: "Off until you turn it on for this site"
+        };
+        const note = jit.reason === "yours" ? (jit.on ? "On: you turned it on for this site" : "Off: you turned it off for this site")
+          : notes[jit.reason];
+        const button = h("button", { type: "button", text: jit.on ? "Turn off" : "Turn on",
+          title: jit.on ? "Run this site's scripts without the JIT compiler (safer, slower)" : "Give this site the full JavaScript engine (for games, editors and other heavy pages)" });
+        button.addEventListener("click", () => {
+          lazy.StillJit.toggle(browser);
+          renderPermissions();
+        });
+        rows.push(row("Fast JavaScript", jit.on === jit.running ? note : `${note} (after the page reloads)`, button));
       }
     } catch (error) { console.error(error); }
     const blocker = WebExtensionPolicy.getByID(UBLOCK_ID);

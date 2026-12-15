@@ -64,6 +64,32 @@ so nothing can weaken them by accident. Every site runs in its own process
 (Fission). Content processes run in Firefox's strictest Linux sandbox
 (seccomp and namespaces). Network access runs in its own socket process.
 
+**JavaScript JIT only for sites you know.** Most browser attacks go through
+the JavaScript JIT compiler, which is why Vanadium turns it off. Still does
+the same per site, using Firefox's own per-site switch
+(`StillJit.sys.mjs`):
+- A site you know keeps the full engine. "Known" means visited on two
+  different days in the last year, typed into the address bar, bookmarked,
+  or with a saved sign-in.
+- Every other site runs without any JIT, in its own kind of process. Its
+  scripts are interpreted and it has no WebAssembly. That is safer but
+  slower for heavy pages (in tests, plain loops ran about 15 times slower).
+- A frame from another site (an ad, an embed) is judged by its own site.
+  So an unknown frame inside a known page gets no JIT either.
+- A few sign-in checks that other sites embed (Google, reCAPTCHA,
+  hCaptcha, Cloudflare, Arkose) keep the JIT, so signing in to a new site
+  never breaks.
+- The site panel turns it on or off for one site, and that choice wins. A
+  system policy in `/etc/firefox/policies` that turns the JIT off for a
+  site always wins over Still.
+- `still.security.jit` sets the mode: `familiar` is the default; `off`
+  means only the sites you turn on, as in Vanadium; `on` is Firefox's
+  default, with the JIT everywhere.
+
+Firefox's ready spare processes stay on for known sites, so they open as
+fast as before. The list of known sites is worked out from history once an
+hour and kept in `still-familiar-sites.json` in the profile.
+
 **Strict tracking protection.** Firefox's Strict mode blocks known trackers,
 fingerprinters, cryptominers and social trackers in every window. It keeps
 each site's cookies in their own jar (Total Cookie Protection). Mozilla's
@@ -120,6 +146,9 @@ panel is also under the utility button.
 
 - **Tracking protection: Turn off** lets that one site load its trackers,
   then reloads it. **Turn on** blocks them again.
+- **Fast JavaScript: Turn on** gives a new site the full JavaScript engine,
+  for games, editors and other heavy pages. **Turn off** runs a known site
+  without the JIT. The page loads again in the right kind of process.
 - **Ad blocker: Controls** opens uBlock Origin's own panel for the page in
   a small card. Its power button pauses blocking for the site.
 
@@ -127,9 +156,6 @@ panel is also under the utility button.
 
 These would cost more in everyday use than they protect.
 
-- **Turning off the JavaScript JIT.** Vanadium can turn it off per site.
-  Firefox can only turn it off for every site, which makes heavy sites
-  (YouTube, Docs, web apps) several times slower.
 - **resistFingerprinting.** It fixes the time zone to UTC, breaks dark
   mode, and letterboxes windows. Strict's fingerprinting protection covers
   the known fingerprinting scripts instead.
@@ -150,10 +176,14 @@ Still now matches Vanadium on:
 - walling the browser off from the rest of the system (bubblewrap instead
   of GrapheneOS's app sandbox).
 
-Still also beats it on ad blocking, because uBlock Origin has full blocking
-power in Firefox. Vanadium stays ahead on compiled exploit protections and
-the per-site JIT switch (below), and on GrapheneOS's own hardening
-underneath it.
+Still also matches it on the per-site JIT switch. Vanadium's default is
+stricter, with the JIT off until you turn it on for a site; set
+`still.security.jit` to `off` for exactly that. Still's default keeps
+known sites fast instead.
+
+Still beats it on ad blocking, because uBlock Origin has full blocking
+power in Firefox. Vanadium stays ahead on compiled exploit protections
+(below) and on GrapheneOS's own hardening underneath it.
 
 ## What only a custom Firefox build could add
 
