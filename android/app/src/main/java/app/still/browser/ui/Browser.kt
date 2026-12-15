@@ -130,7 +130,7 @@ private val stripSpring = StillSpring(22f, 1f)
 private val stretchSpring = StillSpring(17f, 1f)
 /** How far a page pulled past its end stretches at most (a share of its height). */
 private const val PULL_MAX = 0.12f
-private val pullSpring = StillSpring(19f, 1f)
+private val pullSpring = StillTokens.ringSpring
 private const val STRETCH_MAX = 0.075f
 
 @Composable

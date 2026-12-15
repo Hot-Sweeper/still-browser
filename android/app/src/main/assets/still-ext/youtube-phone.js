@@ -624,6 +624,34 @@
   };
   addEventListener("scroll", nearEnd, { passive: true });
 
+  // A comment's replies open from its reply count, in the row with the
+  // likes, so there is no extra line for "Mehr Antworten ansehen". The count
+  // is blue with a chevron while there are replies; a tap opens them under
+  // the comment (YouTube's own button, hidden), the next folds them away.
+  const replyCount = (thread) => thread.querySelectorAll(":scope > ytm-comment-renderer .YtmCommentRendererDetails > .YtmCommentRendererIcons")[2] || null;
+  const moreReplies = (thread) => thread.querySelector(":scope > ytm-comment-replies-renderer > ytm-continuation-item-renderer:only-child button");
+  function markReplies() {
+    if (!root.classList.contains("still-yt-comments")) return;
+    for (const thread of document.querySelectorAll(".engagement-panel-comments-section ytm-comment-thread-renderer")) {
+      const shown = !!thread.querySelector(":scope > ytm-comment-replies-renderer > ytm-comment-renderer");
+      const has = shown || !!moreReplies(thread);
+      if (thread.classList.contains("still-yt-replies") !== has) thread.classList.toggle("still-yt-replies", has);
+      const open = shown && !thread.classList.contains("still-yt-replies-shut");
+      if (thread.classList.contains("still-yt-replies-open") !== open) thread.classList.toggle("still-yt-replies-open", open);
+    }
+  }
+  document.addEventListener("click", (event) => {
+    const count = event.target.closest?.(".YtmCommentRendererIcons");
+    const thread = count?.closest("ytm-comment-thread-renderer.still-yt-replies");
+    if (!thread || count !== replyCount(thread)) return;
+    event.preventDefault(); event.stopImmediatePropagation();
+    const more = moreReplies(thread);
+    if (more) { thread.classList.remove("still-yt-replies-shut"); more.click(); }
+    else thread.classList.toggle("still-yt-replies-shut");
+    markReplies();
+  }, true);
+  new MutationObserver(() => markReplies()).observe(document.documentElement, { childList: true, subtree: true });
+
   let commentsFor = "";
   let arrived = { id: "", at: 0 };
   const commentPanel = () => document.querySelector("ytm-engagement-panel > .engagement-panel-comments-section")?.parentElement || null;

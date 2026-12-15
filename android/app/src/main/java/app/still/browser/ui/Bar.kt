@@ -394,22 +394,46 @@ private fun SlotPill(
             .then(gestures),
         contentAlignment = Alignment.CenterStart,
     ) {
-        // Loading, then how far down the page you have read: one thin line
-        // along the pill's foot, between its round ends, so the pill itself
-        // keeps one colour (a fill across half of it read as a glitch).
-        val read by androidx.compose.animation.core.animateFloatAsState(
-            if (slot.loading) 0f else slot.reading, tween(StillTokens.slideMs, easing = StillTokens.easeOut), label = "read",
-        )
+        // Loading, then how far down the page you have read: a thin bar along
+        // the pill's foot, between its round ends, so the pill itself keeps
+        // one colour. A faint track shows where the end is; the fill moves on
+        // the ring spring, so it runs rather than jumps. A load runs on to the
+        // end and fades; reading fades in after it on the same track.
         val readOn = app.still.browser.StillApp.instance.store.readingProgress
-        val amount = if (slot.loading) slot.progress.coerceIn(0.04f, 1f) else if (readOn && read > 0.02f) read.coerceIn(0f, 1f) else 0f
-        if (amount > 0f) {
-            val strength = if (slot.loading) 0.55f else 0.38f * ((read - 0.02f) / 0.06f).coerceIn(0f, 1f)
-            val line = titleColor.copy(alpha = titleColor.alpha * strength * (0.4f + 0.6f * light))
+        val loadFill = remember(slot) { Animatable(0f) }
+        val loadAlpha = remember(slot) { Animatable(0f) }
+        val readFill = remember(slot) { Animatable(slot.reading) }
+        val readAlpha = remember(slot) { Animatable(0f) }
+        val loading = slot.loading
+        LaunchedEffect(slot, loading) {
+            if (loading) {
+                loadFill.snapTo(0f); loadAlpha.snapTo(1f)
+            } else if (loadAlpha.value > 0f) {
+                loadFill.animateTo(1f, StillTokens.ringSpring.spec())
+                loadAlpha.animateTo(0f, tween(StillTokens.slideMs, easing = StillTokens.easeOut))
+            }
+        }
+        LaunchedEffect(slot, loading) {
+            if (!loading) return@LaunchedEffect
+            snapshotFlow { slot.progress.coerceIn(0.06f, 1f) }.collect { launch { loadFill.animateTo(it, StillTokens.ringSpring.spec()) } }
+        }
+        val reading = if (readOn && !loading) slot.reading.coerceIn(0f, 1f) else 0f
+        LaunchedEffect(reading) { readFill.animateTo(reading, StillTokens.ringSpring.spec()) }
+        LaunchedEffect(reading > 0.02f, loadAlpha.value == 0f) {
+            readAlpha.animateTo(if (reading > 0.02f && loadAlpha.value == 0f) 1f else 0f, tween(StillTokens.slideMs, easing = StillTokens.easeOut))
+        }
+        val show = maxOf(loadAlpha.value, readAlpha.value)
+        if (show > 0f) {
+            val ink = titleColor.copy(alpha = titleColor.alpha * (0.4f + 0.6f * light))
             Canvas(Modifier.matchParentSize()) {
                 val inset = size.height / 2
                 val y = size.height - 4.dp.toPx()
                 val width = (size.width - inset * 2).coerceAtLeast(0f)
-                drawLine(line, Offset(inset, y), Offset(inset + width * amount, y), strokeWidth = 2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                val stroke = 2.dp.toPx()
+                val cap = androidx.compose.ui.graphics.StrokeCap.Round
+                if (light > 0.01f) drawLine(ink.copy(alpha = ink.alpha * 0.12f * show * light), Offset(inset, y), Offset(inset + width, y), strokeWidth = stroke, cap = cap)
+                if (loadAlpha.value > 0f) drawLine(ink.copy(alpha = ink.alpha * 0.6f * loadAlpha.value), Offset(inset, y), Offset(inset + width * loadFill.value.coerceIn(0f, 1f), y), strokeWidth = stroke, cap = cap)
+                else drawLine(ink.copy(alpha = ink.alpha * 0.45f * readAlpha.value), Offset(inset, y), Offset(inset + width * readFill.value.coerceIn(0f, 1f), y), strokeWidth = stroke, cap = cap)
             }
         }
         // A slot you are not on is just its icon, centred; as the light

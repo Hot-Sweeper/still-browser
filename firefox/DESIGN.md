@@ -624,8 +624,12 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   Peek, a new slot, copy and share. Images can be saved. Peek is the same
   card with the same entrance, and dragging its bar down puts it away. The
   slot chooser matches desktop. Loading and reading progress
-  are one thin line along the pill's foot, between its round ends: a fill
-  across part of a small dark pill read as a colour glitch. The slot you are
+  are one thin bar along the pill's foot, between its round ends: a fill
+  across part of a small dark pill read as a colour glitch. On the slot you
+  are on a faint track (the title's colour at 12%) shows where the end is,
+  so a short fill reads as progress, not a stray line; the fill moves on
+  the ring spring. A load runs on to the end and fades (260 ms), then
+  reading fades in on the same track. The slot you are
   on shows Close at its far end, opposite the icon (as desktop reveals it);
   closing slides to the nearest page beside it and offers Undo. Find on
   the page is the first suggestion while you type. Downloads show one line
@@ -841,10 +845,13 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   the box instead of over it, the pinned player and YouTube's bar staying
   above as they scroll underneath. "Kommentare 200" is the heading (20 px,
   bold), the field to write one a true pill at a 6% fill, the comments 10
-  px apart above and below whether or not they have replies. "Mehr
-  Antworten ansehen" is a quiet link (14 px, 500, #3ea6ff like the
-  description's links) lined up with the comment's text just under its
-  buttons, and the comment's menu has the buttons' #aaa at 20 px. More load
+  px apart above and below whether or not they have replies. Replies open
+  from the reply count in the row with the likes, so no line of its own:
+  with replies it is #3ea6ff (the description's link blue) with a small
+  chevron, a tap opens them under the comment (YouTube's own button,
+  hidden) and turns the chevron up (240 ms), the next folds them away.
+  Further "more replies" inside an open thread stay a quiet blue link.
+  The comment's menu has the buttons' #aaa at 20 px. More load
   only as the end of the list comes within two and a half screens.
   Built-in pages may send the app native messages only with
   `nativeMessagingFromContent`, which the extension asks for.
