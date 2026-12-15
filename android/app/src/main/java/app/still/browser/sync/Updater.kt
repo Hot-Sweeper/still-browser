@@ -58,7 +58,7 @@ import java.util.concurrent.TimeUnit
  * A newer Still for Android. [apkUrl] is set when it comes from Still's
  * public releases; without it the paired computer serves the file.
  */
-data class Release(val versionCode: Int, val versionName: String, val size: Long, val sha256: String, val whatsNew: String = "", val apkUrl: String? = null)
+data class Release(val versionCode: Int, val versionName: String, val size: Long, val sha256: String, val whatsNew: String = "", val apkUrl: String? = null, val path: String = "/v1/app.apk")
 
 /**
  * Still keeps itself current, as in every Still app (ecosystem DESIGN.md, Updates).
@@ -72,7 +72,12 @@ data class Release(val versionCode: Int, val versionName: String, val size: Long
  *   it quietly on Wi-Fi and installs when you are not using Still: as you
  *   leave the app, or in the background check. Never while you browse.
  * - Every build is checked against its sha256 and against Still's own signing
- *   key before it is installed, and the running build is kept so you can go back.
+ *   key before it is installed.
+ * - Going back: when the computer has prepared the previous version under a
+ *   higher versionCode (`publish --rollback`), it installs like any update and
+ *   keeps everything. Otherwise the running build, kept on the phone, can be
+ *   saved to Downloads, since Android only installs an older build after
+ *   Still is removed.
  * - The first update needs one confirmation (Android asks whether Still may
  *   install apps); after that Still owns its updates and they install silently.
  * Settings has an Install button for doing it right away. Its download keeps
@@ -95,6 +100,12 @@ class Updater(private val context: Context, private val store: Store) {
     /** The last check reached nobody. */
     var checkFailed by mutableStateOf(false)
         private set
+    /** The previous version, prepared by the computer to install over this one. */
+    var back by mutableStateOf<Release?>(null)
+        private set
+    /** Which build the running download is for: the update, or [back]. */
+    var chosen by mutableStateOf<Release?>(null)
+        private set
     /** The build before this one, kept for going back; null when there is none. */
     var previous by mutableStateOf(readPrevious())
         private set
@@ -110,13 +121,15 @@ class Updater(private val context: Context, private val store: Store) {
 
     /** Looks for a newer build; true when there is one. */
     suspend fun check(): Boolean {
-        val found = runCatching { withContext(Dispatchers.IO) { store.pairing?.let { fromComputer(it) } ?: fromReleases() } }
+        val found = runCatching { withContext(Dispatchers.IO) { store.pairing?.let { fromComputer(it) } ?: (fromReleases() to null) } }
         checkFailed = found.isFailure
         if (found.isFailure) return available != null
-        available = found.getOrNull()?.takeIf { it.versionCode > BuildConfig.VERSION_CODE }
+        val (newest, previous) = found.getOrThrow()
+        available = newest?.takeIf { it.versionCode > BuildConfig.VERSION_CODE }
+        back = previous?.takeIf { it.versionCode > BuildConfig.VERSION_CODE && it.versionName != BuildConfig.VERSION_NAME }
         // Old downloads go away once they are installed or replaced.
         withContext(Dispatchers.IO) {
-            context.cacheDir.listFiles { f -> f.name.startsWith("update") && f.name.endsWith(".apk") && f != available?.let(::fileFor) }?.forEach { it.delete() }
+            context.cacheDir.listFiles { f -> f.name.startsWith("update") && f.name.endsWith(".apk") && f != available?.let(::fileFor) && f != back?.let(::fileFor) }?.forEach { it.delete() }
         }
         if (available == null) ready = null
         return available != null
@@ -133,14 +146,18 @@ class Updater(private val context: Context, private val store: Store) {
         checking = false
     }
 
-    /** The paired computer's newest build (`/v1/app`). */
-    private fun fromComputer(pairing: Pairing): Release? {
+    /** The paired computer's newest build (`/v1/app`), and its way back when one is prepared. */
+    private fun fromComputer(pairing: Pairing): Pair<Release?, Release?> {
         val connection = open(pairing.host, pairing.port, "/v1/app", "${pairing.deviceId}.${pairing.secret}")
         try {
             if (connection.responseCode != 200) throw IllegalStateException("the computer answered ${connection.responseCode}")
             val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-            if (!json.optBoolean("available")) return null
-            return Release(json.getInt("versionCode"), json.optString("versionName"), json.optLong("size"), json.optString("sha256"), json.optString("whatsNew").trim())
+            if (!json.optBoolean("available")) return null to null
+            val newest = Release(json.getInt("versionCode"), json.optString("versionName"), json.optLong("size"), json.optString("sha256"), json.optString("whatsNew").trim())
+            val back = json.optJSONObject("back")?.let {
+                Release(it.getInt("versionCode"), it.optString("versionName"), it.optLong("size"), it.optString("sha256"), it.optString("whatsNew").trim(), path = "/v1/app-back.apk")
+            }
+            return newest to back
         } finally {
             connection.disconnect()
         }
@@ -189,7 +206,7 @@ class Updater(private val context: Context, private val store: Store) {
     suspend fun updateQuietly() {
         if (!check() || !store.autoUpdate) return
         val unmetered = context.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered == false
-        if (unmetered) runCatching { download(showProgress = false) }
+        available?.let { release -> if (unmetered) runCatching { download(release, showProgress = false) } }
         // The background check waits for the hand-over, so Android does not stop it halfway.
         installIfIdle()?.join()
     }
@@ -209,8 +226,10 @@ class Updater(private val context: Context, private val store: Store) {
      * The Update button: download (with progress) and install right away.
      * The work runs in [UpdateNowWorker], so leaving Still does not stop it.
      */
-    fun install() {
-        if (available == null || progress != null) return
+    fun install(goBack: Boolean = false) {
+        val target = (if (goBack) back else available) ?: return
+        if (progress != null) return
+        chosen = target
         problem = null
         // Android asks once whether Still may install apps.
         if (!context.packageManager.canRequestPackageInstalls()) {
@@ -228,27 +247,29 @@ class Updater(private val context: Context, private val store: Store) {
 
     /** What the Update button starts, run by [UpdateNowWorker]: [onProgress] hears each percent. */
     internal suspend fun installNow(onProgress: suspend (Float) -> Unit) {
-        if (available == null) check()
-        if (available == null) { progress = null; return }
+        if (chosen == null && available == null) check()
+        val target = chosen ?: available
+        if (target == null) { progress = null; return }
+        chosen = target
         progress = 0f
         try {
-            val release = download(showProgress = true, onProgress = onProgress)
+            val release = download(target, showProgress = true, onProgress = onProgress)
             progress = 1f
             withContext(Dispatchers.IO) { commit(release) }
         } catch (error: Exception) {
             progress = null
+            chosen = null
             problem = error.message ?: "unreachable"
         }
     }
 
     /** Downloads and checks the available build once; later calls reuse the file. */
-    private suspend fun download(showProgress: Boolean, onProgress: (suspend (Float) -> Unit)? = null): Release = lock.withLock {
-        val release = available ?: throw IllegalStateException("no update")
+    private suspend fun download(release: Release, showProgress: Boolean, onProgress: (suspend (Float) -> Unit)? = null): Release = lock.withLock {
         if (ready == release && fileFor(release).length() == release.size) return@withLock release
         val file = fileFor(release)
         val partial = File(file.path + ".part")
         withContext(Dispatchers.IO) {
-            val connection = release.apkUrl?.let(::public) ?: store.pairing?.let { open(it.host, it.port, "/v1/app.apk", "${it.deviceId}.${it.secret}") }
+            val connection = release.apkUrl?.let(::public) ?: store.pairing?.let { open(it.host, it.port, release.path, "${it.deviceId}.${it.secret}") }
                 ?: throw IllegalStateException("not paired")
             val digest = MessageDigest.getInstance("SHA-256")
             try {
@@ -383,6 +404,7 @@ class Updater(private val context: Context, private val store: Store) {
 
     internal fun finished(message: String?) {
         installing = false
+        chosen = null
         progress = null
         problem = message
     }
@@ -448,7 +470,7 @@ class UpdateNowWorker(context: Context, params: WorkerParameters) : CoroutineWor
         val app = applicationContext
         val manager = app.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel("updates", app.getString(R.string.update_channel), NotificationManager.IMPORTANCE_LOW))
-        val version = (app as? StillApp)?.updater?.available?.versionName.orEmpty()
+        val version = (app as? StillApp)?.updater?.let { it.chosen ?: it.available }?.versionName.orEmpty()
         val notification = android.app.Notification.Builder(app, "updates")
             .setSmallIcon(R.drawable.ic_launcher_mono)
             .setContentTitle(app.getString(R.string.update_fetching, version))

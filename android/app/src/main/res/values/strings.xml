@@ -82,6 +82,8 @@
     <string name="update_auto">Update by itself</string>
     <string name="update_auto_detail">Downloads quietly and installs while you\'re not using Still</string>
     <string name="update_back">Go back to the previous version</string>
+    <string name="update_back_ready">Your computer has Still %1$s ready. It installs like an update, and everything on this phone stays.</string>
+    <string name="update_back_go">Go back to %1$s</string>
     <string name="update_back_note">Still %1$s is kept on this phone. Android only installs an older Still after this one is removed, which clears what is on the phone: save it to Downloads, remove Still, then open the file.</string>
     <string name="update_back_synced">Bookmarks, passwords and history come back from the computer.</string>
     <string name="update_back_save">Save to Downloads</string>

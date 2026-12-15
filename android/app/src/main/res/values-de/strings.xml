@@ -81,6 +81,8 @@
     <string name="update_auto">Von selbst aktualisieren</string>
     <string name="update_auto_detail">Lädt leise und installiert, während du Still nicht nutzt</string>
     <string name="update_back">Zur vorherigen Version zurück</string>
+    <string name="update_back_ready">Dein Computer hält Still %1$s bereit. Es installiert sich wie ein Update, und alles auf dem Handy bleibt.</string>
+    <string name="update_back_go">Zurück zu %1$s</string>
     <string name="update_back_note">Still %1$s bleibt auf diesem Handy. Android installiert ein älteres Still erst, wenn dieses entfernt ist, und das löscht, was auf dem Handy liegt: in Downloads sichern, Still entfernen, dann die Datei öffnen.</string>
     <string name="update_back_synced">Lesezeichen, Passwörter und Verlauf kommen vom Computer zurück.</string>
     <string name="update_back_save">In Downloads sichern</string>

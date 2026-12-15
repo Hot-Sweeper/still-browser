@@ -615,7 +615,8 @@ private fun UpdateSettings(app: StillApp, group: Modifier) {
             SettingsRow(Glyph.Check, stringResource(R.string.up_to_date, BuildConfig.VERSION_NAME), detail, shimmer = updater.checking,
                 onClick = { scope.launch { updater.checkNow() } }, trailing = {})
         } else {
-            val progress = updater.progress
+            // A download for going back shows in the fold, not here.
+            val progress = updater.progress.takeIf { updater.chosen == null || updater.chosen == release }
             val detail = when {
                 progress != null && progress >= 1f -> stringResource(R.string.update_installing)
                 progress != null -> stringResource(R.string.update_downloading, (progress * 100).toInt())
@@ -638,11 +639,15 @@ private fun UpdateSettings(app: StillApp, group: Modifier) {
         SwitchRow(Glyph.Sync, stringResource(R.string.update_auto), stringResource(R.string.update_auto_detail), store.autoUpdate) {
             store.autoUpdate = it; store.changed()
         }
+        // Going back: from the computer as an ordinary update when it has
+        // prepared one (nothing is lost), else the manual way with the kept build.
+        val back = updater.back
         val previous = updater.previous
-        if (previous != null) {
+        if (back != null || previous != null) {
             Hairline()
             var open by remember { mutableStateOf(false) }
             var saved by remember { mutableStateOf<String?>(null) }
+            var tried by remember { mutableStateOf(false) }
             val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, tween(StillTokens.peekEnterMs, easing = StillTokens.easeOutStrong), label = "fold")
             SettingsRow(Glyph.History, stringResource(R.string.update_back), null, onClick = { open = !open }) {
                 GlyphIcon(Glyph.Down, t.c.muted, 16.dp, Modifier.graphicsLayer { rotationZ = turn })
@@ -651,13 +656,29 @@ private fun UpdateSettings(app: StillApp, group: Modifier) {
                 enter = androidx.compose.animation.fadeIn(tween(StillTokens.peekEnterMs, easing = StillTokens.easeOutStrong)) + androidx.compose.animation.expandVertically(tween(StillTokens.peekEnterMs, easing = StillTokens.easeOutStrong), expandFrom = Alignment.Top),
                 exit = androidx.compose.animation.fadeOut(tween(StillTokens.pressOutMs)) + androidx.compose.animation.shrinkVertically(tween(StillTokens.pressOutMs), shrinkTowards = Alignment.Top)) {
                 Column(Modifier.fillMaxWidth().padding(start = 52.dp, end = 14.dp, bottom = 14.dp)) {
-                    val note = stringResource(R.string.update_back_note, previous.second) +
-                        if (store.pairing != null) " " + stringResource(R.string.update_back_synced) else ""
-                    BasicText(note, style = Type.small.copy(color = t.c.muted))
-                    Spacer(Modifier.height(10.dp))
-                    val done = saved
-                    if (done != null) BasicText(stringResource(R.string.update_back_saved, done), style = Type.small.copy(color = t.c.text))
-                    else PillButton(stringResource(R.string.update_back_save), { scope.launch { saved = updater.saveBack() } }, height = 34.dp)
+                    if (back != null) {
+                        val going = updater.chosen == back
+                        val progress = updater.progress.takeIf { going }
+                        val note = when {
+                            progress != null && progress >= 1f -> stringResource(R.string.update_installing)
+                            progress != null -> stringResource(R.string.update_downloading, (progress * 100).toInt())
+                            updater.problem == "allow" -> stringResource(R.string.update_allow)
+                            tried && updater.problem != null -> stringResource(R.string.update_failed, if (updater.problem == "unreachable") stringResource(R.string.unreachable) else updater.problem!!)
+                            else -> stringResource(R.string.update_back_ready, back.versionName)
+                        }
+                        if (progress != null) ShimmerText(note, Type.small.copy(color = t.c.muted))
+                        else BasicText(note, style = Type.small.copy(color = t.c.muted))
+                        Spacer(Modifier.height(10.dp))
+                        PillButton(stringResource(R.string.update_back_go, back.versionName), { tried = true; updater.install(goBack = true) }, height = 34.dp, enabled = updater.progress == null)
+                    } else if (previous != null) {
+                        val note = stringResource(R.string.update_back_note, previous.second) +
+                            if (store.pairing != null) " " + stringResource(R.string.update_back_synced) else ""
+                        BasicText(note, style = Type.small.copy(color = t.c.muted))
+                        Spacer(Modifier.height(10.dp))
+                        val done = saved
+                        if (done != null) BasicText(stringResource(R.string.update_back_saved, done), style = Type.small.copy(color = t.c.text))
+                        else PillButton(stringResource(R.string.update_back_save), { scope.launch { saved = updater.saveBack() } }, height = 34.dp)
+                    }
                 }
             }
         }

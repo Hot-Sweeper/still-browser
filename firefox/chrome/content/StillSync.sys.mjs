@@ -677,7 +677,18 @@ class Hub {
     if (request.method === "POST" && url.pathname === "/v1/ack") return { status: 200, body: await this.#serial(() => this.#ack(device, json())) };
     if (request.method === "GET" && url.pathname === "/v1/app") {
       const { path, ...release } = await this.#release();
+      // The way back, when `publish --rollback` prepared one above this build.
+      const back = await this.#release("still-back");
+      if (back.available && release.available && back.versionCode > release.versionCode) {
+        const { path: backPath, available, ...rest } = back;
+        release.back = rest;
+      }
       return { status: 200, body: release };
+    }
+    if (request.method === "GET" && url.pathname === "/v1/app-back.apk") {
+      const back = await this.#release("still-back");
+      if (!back.available) throw new HttpError(404, "No way back prepared.");
+      return { status: 200, file: { path: back.path, size: back.size, type: "application/vnd.android.package-archive" } };
     }
     if (request.method === "GET" && url.pathname === "/v1/app.apk") {
       const release = await this.#release();
@@ -696,11 +707,11 @@ class Hub {
 
   // The newest phone app this computer has (put there by `npm run
   // android:publish`), so paired phones update over the tailnet.
-  async #release() {
+  async #release(name = "still") {
     const dir = Services.prefs.getStringPref("still.sync.appDir", "") || PathUtils.join(PathUtils.parent(PathUtils.profileDir), "android");
     try {
-      const manifest = JSON.parse(await IOUtils.readUTF8(PathUtils.join(dir, "still.json")));
-      const path = PathUtils.join(dir, "still.apk");
+      const manifest = JSON.parse(await IOUtils.readUTF8(PathUtils.join(dir, `${name}.json`)));
+      const path = PathUtils.join(dir, `${name}.apk`);
       const { size } = await IOUtils.stat(path);
       return { available: true, versionCode: manifest.versionCode, versionName: manifest.versionName, sha256: manifest.sha256, whatsNew: manifest.whatsNew || "", size, path };
     } catch {

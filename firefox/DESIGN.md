@@ -882,10 +882,16 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   on screen. Builds come from the paired computer, or with none from the
   newest `android-*` GitHub release (`publish --github`, never run unasked),
   asked with nothing but "Still/<version>". Every build must match its
-  sha256 and Still's signing key, the running build is kept, and "Go back
-  to the previous version" folds open under the row. Android only installs
-  an older build after Still is removed, so the fold says so and saves the
-  kept build to Downloads instead of pretending.
+  sha256 and Still's signing key, and the running build is kept. "Go back
+  to the previous version" folds open under the row. When the computer has
+  prepared the way back (`npm run android:publish -- --rollback`: the
+  previous release's commit built in a worktree on the AI Drive with a
+  versionCode above the published one, served at `/v1/app-back.apk`), the
+  fold offers "Go back to 0.12.2", which installs like an update and keeps
+  everything. Otherwise it says plainly that Android only installs an older
+  build after Still is removed, and saves the kept build to Downloads. The
+  next release has to go past the way back's versionCode; publish refuses
+  until it does, and then drops the way back.
 - YouTube on the phone is the computer's YouTube made for one hand
   (`assets/still-ext/youtube-phone.js` and `.css`, on m.youtube.com):
   OLED black with #f1f1f1 and #aaa text and #292929 edges from the first
