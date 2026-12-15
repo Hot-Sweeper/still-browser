@@ -1,5 +1,7 @@
 # Still's visual language
 
+The intent behind all of it is in `~/Projects/still-ecosystem/PHILOSOPHY.md`; read that first.
+
 This is how anything in the Still family looks, moves and speaks: the
 browser on the computer, Still on the phone, and whatever comes next. The
 numbers live in `design/tokens.json`. `firefox/DESIGN.md` is the browser's
@@ -59,7 +61,9 @@ Three themes plus System, which follows the device and changes with it.
 | `still-muted` (secondary text) | `#777b78` | `#969b97` | `#8d8d8d` |
 | `still-line` (hairline) | white 48% | white 16% | white 14% |
 | `still-agent-rgb` | `52,128,92` deep green | `132,214,170` mint | as dark |
-| error | `#c0362c` | `#ef6b62` | as dark |
+| `still-danger` (errors, delete, close) | `#c84646`, pressed `#a93838` | as light | as light |
+| `still-switch-on` | `#34805c` | `#84d6aa` | `#1fa35c` |
+| `still-canvas` (app background) | `#f2f2ee` | `#050605` | `#000` |
 
 - Text has two strengths: `still-text` and `still-muted`. A third level is
   the text colour mixed into the surface (6% for a quiet fill, 9 to 13% for
