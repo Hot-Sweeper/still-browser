@@ -26,6 +26,7 @@ const fs = require('node:fs');
 const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
+const { setAppIcon } = require('./identity');
 
 const APP_ID = 'app.still.Browser';
 const home = os.homedir();
@@ -82,19 +83,6 @@ const READABLE = () => [
 
 // Points still.desktop at the icon for the current look. The icons sit in
 // Still's own data folder, which the sandbox can write.
-function setAppIcon(look) {
-  if (!['dark', 'light', 'oled'].includes(look)) throw new Error('unknown look');
-  const data = process.env.XDG_DATA_HOME || path.join(home, '.local', 'share');
-  const entry = path.join(data, 'applications', 'still.desktop');
-  const text = fs.readFileSync(entry, 'utf8');
-  const line = `Icon=${path.join(data, 'still', 'icons', `still-icon-${look}.svg`)}`;
-  const next = /^Icon=.*$/m.test(text) ? text.replace(/^Icon=.*$/m, line) : text.replace(/^\[Desktop Entry\]$/m, `$&\n${line}`);
-  if (next === text) return;
-  fs.writeFileSync(`${entry}.tmp`, next);
-  fs.renameSync(`${entry}.tmp`, entry);
-  const tool = which('kbuildsycoca6') || which('kbuildsycoca5');
-  if (tool) spawn(tool, [], { stdio: 'ignore' }).on('error', () => {});
-}
 
 // Frames: one type byte, a 4-byte big-endian length, then the bytes.
 // From the sandbox: i stdin, e stdin closed, k signal. To it: o stdout,

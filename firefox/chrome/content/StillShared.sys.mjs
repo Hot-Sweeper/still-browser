@@ -804,6 +804,8 @@ function applyWindowIcon(win) {
 let appIconLook = "";
 let appIconWork = Promise.resolve();
 function applyAppIcon(look) {
+  // Test copies of Still (firefox/tools/session.js) leave the real icon alone.
+  if (!Services.prefs.getBoolPref("still.appIcon.follow", true)) return appIconWork;
   if (Services.appinfo.OS !== "Linux" || !["dark", "light", "oled"].includes(look) || look === appIconLook) return appIconWork;
   appIconLook = look;
   appIconWork = appIconWork.then(() => writeAppIcon(look)).catch((error) => console.error("Still could not change its app icon", error));

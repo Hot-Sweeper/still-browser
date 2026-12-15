@@ -31,6 +31,8 @@ async function launch({ profile, port = 2828 + Math.floor(Math.random() * 500), 
     // A fresh profile knows no sites, so every site would run without the
     // JIT; checks measure Still itself unless they ask (check-jit does).
     'user_pref("still.security.jit", "on");',
+    // Checks never change the app icon of the Still you use.
+    'user_pref("still.appIcon.follow", false);',
     ...Object.entries(prefs).map(([name, value]) => `user_pref(${JSON.stringify(name)}, ${JSON.stringify(value)});`),
     // Checks never make sound; the personal profile keeps its own volume.
     ...(disposable ? ['user_pref("media.volume_scale", "0.0");'] : []),

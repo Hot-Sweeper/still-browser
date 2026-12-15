@@ -5,7 +5,7 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const { install, runtime: installedRuntime, executableName, dataRoot } = require('./install-runtime');
-const { browserArgs, browserEnv } = require('./identity');
+const { browserArgs, browserEnv, setAppIcon, savedLook } = require('./identity');
 const sandbox = require('./sandbox');
 
 const root = path.resolve(__dirname, '..');
@@ -37,6 +37,10 @@ async function main() {
 
   console.log(`Profile: ${profile}`);
   const firefox = [path.join(runtime, executableName), ...browserArgs(), '-profile', profile, '--wait-for-browser', ...process.argv.slice(2)];
+  // The app icon for the saved theme, before the window exists (identity.js).
+  if (process.platform === 'linux') {
+    try { const look = savedLook(profile); if (look) setAppIcon(look, { wait: true }); } catch (error) { console.error(error.message); }
+  }
   // Linux: inside Still's outer sandbox (sandbox.js) unless STILL_SANDBOX=0.
   const boxed = sandbox.sandboxAvailable() ? await sandbox.prepare({ runtime, profile, dataRoot }) : null;
   if (boxed) console.log('Sandbox: on');
