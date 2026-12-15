@@ -3,14 +3,14 @@
    and the one thing to do at the bottom, where the thumb is. */
 @font-face { font-family: "Inter"; src: url("inter.ttf") format("truetype"); font-weight: 100 900; font-display: block; }
 :root {
-  /* OLED, Still's default */
+  /* OLED, Still's default. Canvases are still-canvas from design/tokens.json. */
   --canvas: #000; --text: #eef0ee; --muted: #8d8d8d;
   --field: rgba(238, 240, 238, .09); --edge: rgba(255, 255, 255, .14);
   --ease: cubic-bezier(.32, .72, 0, 1);
   color-scheme: dark;
 }
-:root[data-theme="dark"] { --canvas: #111312; --muted: #969b97; --field: rgba(238, 240, 238, .08); --edge: rgba(255, 255, 255, .16); }
-:root[data-theme="light"] { --canvas: #f7f7f5; --text: #252625; --muted: #777b78; --field: rgba(37, 38, 37, .06); --edge: rgba(37, 38, 37, .12); color-scheme: light; }
+:root[data-theme="dark"] { --canvas: #050605; --muted: #969b97; --field: rgba(238, 240, 238, .08); --edge: rgba(255, 255, 255, .16); }
+:root[data-theme="light"] { --canvas: #f2f2ee; --text: #252625; --muted: #777b78; --field: rgba(37, 38, 37, .06); --edge: rgba(37, 38, 37, .12); color-scheme: light; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; background: var(--canvas); color: var(--text); }
 body { font: 450 16px/1.5 "Inter", system-ui, sans-serif; -webkit-font-smoothing: antialiased; text-align: center; }

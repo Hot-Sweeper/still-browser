@@ -93,7 +93,7 @@ fun StillMark(size: Int = 56) {
  * no tile, cropped to the bars so it sits close to a name beside it.
  */
 @Composable
-fun StillGlyph(size: Int = 44) {
+fun StillBars(size: Int = 44) {
     val t = LocalStill.current
     Canvas(Modifier.size(size.dp)) {
         val u = this.size.width / 622f

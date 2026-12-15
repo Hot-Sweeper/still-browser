@@ -173,7 +173,7 @@ fun PressMenu(
             Spacer(Modifier.height(4.dp))
             rows.forEach { (glyph, label, action) ->
                 Row(
-                    Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(20.dp)).clickable(onClick = action).padding(horizontal = 14.dp),
+                    Modifier.fillMaxWidth().height(52.dp).pressRow(RoundedCornerShape(20.dp), onClick = action).padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     GlyphIcon(glyph, t.c.text, 20.dp)
@@ -309,7 +309,7 @@ fun SlotChooser(slots: List<Slot>, url: String, onPick: (Int) -> Unit, onClose: 
         ) {
             Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
-                    BasicText(stringResource(R.string.chooser_title), style = Type.label.copy(color = t.c.text))
+                    BasicText(stringResource(R.string.chooser_title), style = Type.sheetTitle.copy(color = t.c.text))
                     Spacer(Modifier.height(4.dp))
                     BasicText(bolded(stringResource(R.string.chooser_body, "\uE000"), hostOf(url)), style = Type.small.copy(color = t.c.muted))
                 }
@@ -317,8 +317,8 @@ fun SlotChooser(slots: List<Slot>, url: String, onPick: (Int) -> Unit, onClose: 
             }
             slots.forEach { slot ->
                 Row(
-                    Modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(20.dp))
-                        .clickable { onPick(slot.index); closing = true }
+                    Modifier.fillMaxWidth().height(54.dp)
+                        .pressRow(RoundedCornerShape(20.dp)) { onPick(slot.index); closing = true }
                         .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -416,15 +416,39 @@ fun DownloadLine(downloads: Downloads, modifier: Modifier) {
     ) { downloads.open(item); downloads.shown = null }
 }
 
-/** A short confirmation at the top (Bookmarked, with Undo), gone after 2.6 s. */
-data class Notice(val glyph: Glyph, val text: String, val button: String? = null, val action: (() -> Unit)? = null)
+/** A short confirmation (Bookmarked, Slot closed), with at most one action (Undo). */
+data class Notice(val text: String, val button: String? = null, val action: (() -> Unit)? = null)
 
+/**
+ * Still's toast (.st-toast): a true pill at the bottom centre on the slot
+ * edge, the words, and one quiet action pill. It stays 3200 ms, 6000 ms when
+ * it has an action, and rises in on Still's strong ease-out.
+ */
 @Composable
-fun NoticeLine(notice: Notice, modifier: Modifier, onGone: () -> Unit) {
-    LaunchedEffect(notice) { delay(StillTokens.confirmLingerMs.toLong()); onGone() }
-    Line(notice, notice.glyph, androidx.compose.ui.text.AnnotatedString(notice.text), modifier, onClose = null, button = notice.button) {
-        notice.action?.invoke()
+fun Toast(notice: Notice, modifier: Modifier, onGone: () -> Unit) {
+    val t = LocalStill.current
+    LaunchedEffect(notice) {
+        delay((if (notice.button != null) StillTokens.toastWithActionMs else StillTokens.toastMs).toLong())
         onGone()
+    }
+    val enter = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(Unit) { enter.animateTo(1f, tween(StillTokens.peekEnterMs, easing = StillTokens.easeOutStrong)) }
+    val pill = RoundedCornerShape(percent = 50)
+    Row(
+        modifier
+            .graphicsLayer { alpha = enter.value; translationY = 8.dp.toPx() * (1f - enter.value) }
+            .heightIn(min = 44.dp)
+            .clip(pill)
+            .background(t.c.pillStrong.copy(alpha = 1f))
+            .border(1.dp, t.c.slotActiveEdge, pill)
+            .padding(start = 18.dp, end = if (notice.button != null) 5.dp else 18.dp, top = 5.dp, bottom = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BasicText(notice.text, style = Type.small.copy(color = t.c.text), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        if (notice.button != null) {
+            Spacer(Modifier.width(10.dp))
+            PillButton(notice.button, { notice.action?.invoke(); onGone() }, height = 34.dp)
+        }
     }
 }
 
@@ -459,7 +483,7 @@ fun SiteProtection(app: StillApp, slot: Slot, onClose: () -> Unit) {
         ) {
             Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                    BasicText(stringResource(R.string.site_protection), style = Type.label.copy(color = t.c.text))
+                    BasicText(stringResource(R.string.site_protection), style = Type.sheetTitle.copy(color = t.c.text))
                     Spacer(Modifier.height(2.dp))
                     BasicText(slot.host, style = Type.small.copy(color = t.c.muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -518,7 +542,7 @@ fun AdBlockerPanel(session: GeckoSession, onClose: () -> Unit) {
                 .clickable(remember { MutableInteractionSource() }, null) {},
         ) {
             Row(Modifier.fillMaxWidth().height(56.dp).padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                BasicText(stringResource(R.string.ad_blocker), style = Type.label.copy(color = t.c.text), modifier = Modifier.weight(1f))
+                BasicText(stringResource(R.string.ad_blocker), style = Type.sheetTitle.copy(color = t.c.text), modifier = Modifier.weight(1f))
                 RoundButton(Glyph.Close, stringResource(R.string.close), { closing = true }, size = 38.dp)
             }
             AndroidView(

@@ -163,7 +163,7 @@ private fun AskCard(prompts: Prompts, ask: Ask, modifier: Modifier) {
                 Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
                     ask.request.options.forEach { option ->
                         Row(
-                            Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(18.dp)).clickable { prompts.answer(ask.request.confirm(option)) }.padding(horizontal = 12.dp),
+                            Modifier.fillMaxWidth().height(48.dp).pressRow(RoundedCornerShape(18.dp)) { prompts.answer(ask.request.confirm(option)) }.padding(horizontal = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Monogram(option.value.username.ifBlank { "?" }, t.c.text, 24)
@@ -181,8 +181,8 @@ private fun AskCard(prompts: Prompts, ask: Ask, modifier: Modifier) {
                 Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
                     choices.forEach { choice ->
                         Row(
-                            Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(18.dp))
-                                .clickable(enabled = !choice.disabled) { prompts.answer(ask.prompt.confirm(choice)) }
+                            Modifier.fillMaxWidth().height(48.dp)
+                                .pressRow(RoundedCornerShape(18.dp), enabled = !choice.disabled) { prompts.answer(ask.prompt.confirm(choice)) }
                                 .padding(horizontal = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {

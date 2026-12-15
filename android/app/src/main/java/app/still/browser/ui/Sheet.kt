@@ -75,6 +75,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.still.browser.BuildConfig
 import app.still.browser.R
 import app.still.browser.StillApp
@@ -274,8 +275,7 @@ private fun Row42(title: String, detail: String, device: String? = null, deviceK
         Modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
+            .pressRow(RoundedCornerShape(16.dp), onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -425,9 +425,7 @@ private fun SuggestionRow(
             .fillMaxWidth()
             .padding(vertical = 2.dp)
             .heightIn(min = 56.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .then(if (strong) Modifier.background(t.c.text.copy(alpha = 0.07f)) else Modifier)
-            .clickable(onClick = onClick)
+            .pressRow(RoundedCornerShape(18.dp), fill = if (strong) t.c.text.copy(alpha = 0.07f) else null, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -455,8 +453,7 @@ private fun FindRow(query: String, onClick: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
+            .pressRow(RoundedCornerShape(16.dp), onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -814,7 +811,7 @@ private fun EnginePicker(engines: List<StillSearch.Engine>, chosen: String, deta
                         contentAlignment = Alignment.Center,
                     ) {
                         when {
-                            engine.id == "still" -> StillGlyph(22)
+                            engine.id == "still" -> StillBars(22)
                             hasEngineLogo(engine.id) -> EngineLogo(engine.id, 26)
                             else -> SiteIcon(engine.site, "https://${engine.site}/", t.c.text, 26)
                         }
@@ -857,6 +854,12 @@ private fun EnginePicker(engines: List<StillSearch.Engine>, chosen: String, deta
  * diagonally into light and dark. The chosen one is whole and ringed, the
  * others step back; its name sits under the row.
  */
+/**
+ * The shared theme picker (.st-theme-picker): four bare swatches, System
+ * split diagonally, Light, Dark, OLED. The chosen one grows 1.36 on the
+ * overshoot curve with a tight 1.5 dp ring; the others rest at 55 %. Its
+ * name glides along to sit centred under it.
+ */
 @Composable
 private fun ThemeSwatches(chosen: String, onPick: (String) -> Unit) {
     val t = LocalStill.current
@@ -867,42 +870,55 @@ private fun ThemeSwatches(chosen: String, onPick: (String) -> Unit) {
         Triple("dark", R.string.theme_dark, Color(0xFF2A2C2B) to Color(0xFF2A2C2B)),
         Triple("oled", R.string.theme_oled, Color.Black to Color.Black),
     )
-    val name = stringResource(themes.firstOrNull { it.first == chosen }?.second ?: R.string.theme_system)
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            themes.forEach { (id, label, colors) ->
-                val on = id == chosen
-                val ring by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, tween(StillTokens.segmentSlideMs, easing = StillTokens.easeOut), label = "ring")
-                val description = stringResource(label)
-                Box(
-                    Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .semantics { contentDescription = description; selected = on; role = Role.RadioButton }
-                        .clickable { if (!on) { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick); onPick(id) } },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Canvas(Modifier.size(52.dp)) {
-                        val r = 18.dp.toPx()
-                        val c = center
-                        // The swatch: one colour, or System's two halves.
-                        val swatch = androidx.compose.ui.graphics.Path().apply { addOval(androidx.compose.ui.geometry.Rect(c, r)) }
-                        clipPath(swatch) {
-                            drawRect(colors.first)
-                            drawPath(androidx.compose.ui.graphics.Path().apply {
-                                moveTo(size.width, 0f); lineTo(size.width, size.height); lineTo(0f, size.height); close()
-                            }, colors.second)
+    val index = themes.indexOfFirst { it.first == chosen }.coerceAtLeast(0)
+    val name = stringResource(themes[index].second)
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val cell = maxWidth / themes.size
+        Column(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth()) {
+                themes.forEach { (id, label, colors) ->
+                    val on = id == chosen
+                    val grow by androidx.compose.animation.core.animateFloatAsState(if (on) 1.36f else 1f, tween(320, easing = StillTokens.easeOvershoot), label = "grow")
+                    val lit by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, tween(220, easing = StillTokens.easeOut), label = "lit")
+                    val description = stringResource(label)
+                    Box(
+                        Modifier
+                            .width(cell)
+                            .height(64.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .semantics { contentDescription = description; selected = on; role = Role.RadioButton }
+                            .clickable { if (!on) { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick); onPick(id) } },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Canvas(Modifier.size(32.dp).graphicsLayer { scaleX = grow; scaleY = grow; alpha = 0.55f + 0.45f * lit }) {
+                            val r = size.width / 2f
+                            val swatch = androidx.compose.ui.graphics.Path().apply { addOval(androidx.compose.ui.geometry.Rect(center, r)) }
+                            clipPath(swatch) {
+                                drawRect(colors.first)
+                                drawPath(androidx.compose.ui.graphics.Path().apply {
+                                    moveTo(size.width, 0f); lineTo(size.width, size.height); lineTo(0f, size.height); close()
+                                }, colors.second)
+                            }
+                            // At rest a 1 dp edge at 30 %; chosen, a tight 1.5 dp ring in the text colour.
+                            val edge = (1f + 0.5f * lit).dp.toPx() / grow
+                            drawCircle(androidx.compose.ui.graphics.lerp(t.c.text.copy(alpha = 0.3f), t.c.text, lit), r + edge / 2f, center, style = Stroke(edge))
                         }
-                        drawCircle(t.c.text.copy(alpha = 0.3f * (1f - ring)), r, c, style = Stroke(1.dp.toPx()))
-                        // The chosen one: a ring around it with a little air between.
-                        if (ring > 0.01f) drawCircle(t.c.text.copy(alpha = ring), r + 4.5.dp.toPx(), c, style = Stroke(1.5.dp.toPx()))
                     }
-                    if (!on) Box(Modifier.matchParentSize().background(t.canvas.copy(alpha = 0.3f), CircleShape))
                 }
             }
-        }
-        androidx.compose.animation.Crossfade(name, animationSpec = tween(StillTokens.segmentSlideMs), label = "theme name") { shown ->
-            BasicText(shown, style = Type.small.copy(color = t.c.muted), modifier = Modifier.padding(top = 4.dp))
+            // The name glides to sit under the chosen swatch.
+            var nameWidth by remember { mutableIntStateOf(0) }
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            val target = with(density) { (cell * (index + 0.5f)).toPx() - nameWidth / 2f }
+            val x by androidx.compose.animation.core.animateFloatAsState(target, tween(300, easing = StillTokens.easeOutStrong), label = "caption")
+            BasicText(
+                name,
+                style = Type.small.copy(color = t.c.text, fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight(600)),
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .onSizeChanged { nameWidth = it.width }
+                    .graphicsLayer { translationX = x },
+            )
         }
     }
 }
@@ -917,9 +933,8 @@ internal fun SwitchRow(glyph: Glyph, title: String, detail: String?, on: Boolean
 internal fun StillSwitch(on: Boolean) {
     val t = LocalStill.current
     val k by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, androidx.compose.animation.core.tween(StillTokens.segmentSlideMs, easing = StillTokens.easeInOut), label = "switch")
-    // Exactly desktop's settings switch: off is the text at 18%, on is the
-    // agent green (#34805c light, #84d6aa dark), and OLED's deeper #1fa35c.
-    val green = if (t.name == "oled") androidx.compose.ui.graphics.Color(0xFF1FA35C) else t.c.agent
+    // Desktop's settings switch: off is the text at 18%, on is still-switch-on.
+    val green = t.c.switchOn
     val track = androidx.compose.ui.graphics.lerp(t.c.text.copy(alpha = 0.18f), green, k)
     Box(Modifier.width(44.dp).height(26.dp).clip(RoundedCornerShape(13.dp)).background(track).padding(3.dp)) {
         Box(
@@ -952,7 +967,7 @@ internal fun SettingsRow(glyph: Glyph, title: String, detail: String?, shimmer: 
         Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.pressRow(androidx.compose.ui.graphics.RectangleShape, onClick = onClick) else Modifier)
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

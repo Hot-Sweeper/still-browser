@@ -3,7 +3,7 @@
 
 html[data-theme="light"] {
   color-scheme: light;
-  --background: #f7f7f5;
+  --background: #f2f2ee; /* still-canvas, design/tokens.json */
   --text: #202220;
   --muted: #858a86;
   --link: #24539c;
@@ -19,7 +19,7 @@ html[data-theme="light"] {
 
 html[data-theme="dark"], html[data-theme="oled"] {
   color-scheme: dark;
-  --background: #111312;
+  --background: #050605; /* still-canvas */
   --text: #eceeec;
   --muted: #8c918d;
   --link: #a9c2ee;

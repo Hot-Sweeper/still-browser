@@ -615,6 +615,16 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   (`android/.../ui/StillTokens.kt`) and checks that `still-window.css` and
   `still-window.js` still use the same values; `npm run tokens:check` fails
   on any drift. Change a token there and on desktop together.
+- The phone speaks the shared Still design (still-ecosystem `DESIGN.md`):
+  the canvas is `still-canvas` (OLED #000, dark #050605, light #f2f2ee, the
+  built-in pages too), switches are `still-switch-on`, the one red is
+  `still-danger`. Every glyph comes from the shared icon set
+  (`ui/StillIcons.kt`, copied from `ui/icons`; the app's `Glyph` names map
+  onto it). Buttons press to .93; rows, tiles and cards to .98. The sheet
+  closes past 35% of its height or at 900 dp/s. Short notices (Bookmarked,
+  Slot closed, an update) are the shared toast: a true pill at the bottom
+  centre above the bar (just above the keyboard when it is up) and over
+  sheets, 3200 ms, 6000 ms with Undo. Headings weigh 650.
 - Settings > Phone lists paired phones (phone glyph, name, model, "Synced 3
   minutes ago" in words, Remove) and "Pair a phone" with a plus in the icon
   column, so every row shares one column. Its chevron turns a quarter when
@@ -647,7 +657,7 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   the ring spring. A load runs on to the end and fades (260 ms), then
   reading fades in on the same track. The slot you are
   on shows Close at its far end, opposite the icon (as desktop reveals it);
-  closing slides to the nearest page beside it and offers Undo. Find on
+  closing slides to the nearest page beside it and offers Undo in a toast. Find on
   the page is the first suggestion while you type. Downloads show one line
   with a ring of progress, then Open. A video filling the screen hides the
   bar and the system bars and turns the phone sideways when the video is wide.
@@ -662,9 +672,10 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   the bottom of the screen. Pulling the sheet up from the bar
   opens it on Bookmarks with no keyboard: a swipe is for the lists, not for
   typing. The field takes the keyboard once per opening, never again when
-  the sheet settles after a list nudges it. Theme is four round swatches as
-  on desktop (System split diagonally), the chosen one ringed, its name
-  below. The search engine is desktop's logo row with desktop's own logos:
+  the sheet settles after a list nudges it. Theme is the shared picker:
+  four round swatches (System split diagonally), the others at 55%, the
+  chosen one grown 1.36 on the overshoot curve with a tight 1.5 dp ring,
+  its name gliding along to sit under it (300 ms, strong ease-out). The search engine is desktop's logo row with desktop's own logos:
   the others grey at 36%, the chosen one in colour at 1.36x on a spring,
   its name gliding under it, what it means on the phone in a muted line.
   The logos spread across the width like the swatches. Plain SearXNG is

@@ -48,6 +48,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.mandatorySystemGestures
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -140,7 +143,6 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     val scope = rememberCoroutineScope()
     var sheet by remember { mutableStateOf<SheetFor?>(null) }
     var barHeight by remember { mutableIntStateOf(0) }
-    var toast by remember { mutableStateOf<String?>(null) }
     val current = slots.currentSlot
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
@@ -368,7 +370,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                 if (slots.current != index) slots.clear(index)
             }
         } else slots.clear(index)
-        if (url.isNotBlank()) notice = Notice(Glyph.Close, app.getString(R.string.slot_closed), app.getString(R.string.undo)) {
+        if (url.isNotBlank()) notice = Notice(app.getString(R.string.slot_closed), app.getString(R.string.undo)) {
             slots.open(index, url)
         }
     }
@@ -473,7 +475,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(updateReady) {
         if (updateReady == null) return@LaunchedEffect
-        toast = updateText
+        notice = Notice(updateText)
         val prefs = context.getSharedPreferences("still", android.content.Context.MODE_PRIVATE)
         if (android.os.Build.VERSION.SDK_INT >= 33 && !prefs.getBoolean("askedNotifications", false) &&
             context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -486,7 +488,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     LaunchedEffect(Unit) {
         val prefs = context.getSharedPreferences("still", android.content.Context.MODE_PRIVATE)
         val last = prefs.getInt("lastVersion", 0)
-        if (last != 0 && last < BuildConfig.VERSION_CODE) { delay(1400); toast = updatedText }
+        if (last != 0 && last < BuildConfig.VERSION_CODE) { delay(1400); notice = Notice(updatedText) }
         prefs.edit().putInt("lastVersion", BuildConfig.VERSION_CODE).apply()
     }
     LaunchedEffect(Unit) {
@@ -725,7 +727,6 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
             }
             AskLine(slots.prompts)
             DownloadLine(app.downloads, Modifier)
-            notice?.let { n -> NoticeLine(n, Modifier) { if (notice === n) notice = null } }
         }
 
         // The bar, floating over the page's bottom. Swipe it sideways to go
@@ -871,21 +872,13 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
             }
         }
 
-        // Toast: one line above the bar.
-        toast?.let { text ->
-            LaunchedEffect(text) { delay(2600); toast = null }
-            Box(
-                Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 72.dp)
-                    .clip(RoundedCornerShape(22.dp)).background(t.c.pillStrong).border(1.dp, t.c.line, RoundedCornerShape(22.dp))
-                    .padding(horizontal = 18.dp, vertical = 12.dp)
-            ) { BasicText(text, style = Type.small.copy(color = t.c.text)) }
-        }
-
         // The sheet.
         val open = sheet
         fun moveSheet(dy: Float) { scope.launch { rise.snapTo((rise.value + dy / sheetPx).coerceIn(0f, 1f)) } }
         fun settleSheet(velocity: Float) {
-            if (rise.value > 0.22f || velocity > 1100f) closeSheet(velocity / sheetPx)
+            // Shared sheet rule: closes past 35 % of its height or at 900 dp/s.
+            val flick = with(density) { StillTokens.sheetCloseVelocity.dp.toPx() }
+            if (rise.value > StillTokens.sheetCloseFraction || velocity > flick) closeSheet(velocity / sheetPx)
             else scope.launch { rise.animateTo(0f, StillTokens.dropSpring.spec()) }
         }
         val sheetDrag = rememberDraggableState { dy -> moveSheet(dy) }
@@ -960,7 +953,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                     onPair = { sheet = null; onPairOpen(true) },
                     onFind = { words -> finding = words; closeSheet() },
                     onBookmarked = { url ->
-                        notice = Notice(Glyph.StarFilled, app.getString(R.string.bookmarked), app.getString(R.string.undo)) {
+                        notice = Notice(app.getString(R.string.bookmarked), app.getString(R.string.undo)) {
                             app.store.bookmarkFor(url)?.let { app.store.removeBookmark(it.guid) }
                         }
                     },
@@ -979,7 +972,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                     onPeek = { url -> peek = url },
                     onNewSlot = { url -> slots.openSomewhere(url) },
                     onSave = { url -> app.downloads.fetch(url) },
-                    onNotice = { text -> notice = Notice(Glyph.Copy, text) },
+                    onNotice = { text -> notice = Notice(text) },
                     onClose = { if (pressed === element) pressed = null },
                 )
             }
@@ -1013,7 +1006,15 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                 onPairHandled()
                 app.store.welcomed = true
                 app.store.changed()
-                if (name != null) toast = app.getString(R.string.paired_with, name)
+                if (name != null) notice = Notice(app.getString(R.string.paired_with, name))
+            }
+        }
+
+        // Toast: Still's shared toast, a true pill above the bar with at most
+        // one action, over everything (sheets too) so it is never hidden.
+        notice?.let { n ->
+            key(n) {
+                Toast(n, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)).padding(start = 16.dp, end = 16.dp, bottom = if (WindowInsets.ime.getBottom(density) > 0) 12.dp else 72.dp)) { if (notice === n) notice = null }
             }
         }
     }
@@ -1327,7 +1328,7 @@ private fun StartPage(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            StillGlyph(52)
+            StillBars(52)
             Spacer(Modifier.width(13.dp))
             BasicText("Still", style = Type.body.copy(
                 color = t.c.text, fontSize = 42.sp, lineHeight = 46.sp,
@@ -1406,7 +1407,7 @@ private fun SiteTiles(app: StillApp, onOpen: (String) -> Unit) {
             val host = runCatching { android.net.Uri.parse(url).host.orEmpty() }.getOrDefault("").removePrefix("www.")
             // Just the site's own icon, large, and its name: no card around it.
             Column(
-                Modifier.clip(RoundedCornerShape(18.dp)).clickable { onOpen(url) }.padding(vertical = 10.dp),
+                Modifier.pressRow(RoundedCornerShape(18.dp)) { onOpen(url) }.padding(vertical = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) { SiteIcon(host, url, t.c.muted, 56) }

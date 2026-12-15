@@ -23,16 +23,19 @@ data class StillTheme(
     val scrim: Color,
 )
 
-/** Something wrong or destructive (closing a slot): desktop's prompt error colour. */
-val StillTheme.danger: Color get() = if (dark) Color(0xFFEF6B62) else Color(0xFFC0362C)
+/** The only red: closing a slot, deleting, errors (still-danger). */
+val StillTheme.danger: Color get() = c.danger
+/** The red while it is pressed (still-danger, pressed). */
+val StillTheme.dangerPress: Color get() = c.dangerPress
 
 val LocalStill = staticCompositionLocalOf { theme("oled", true) }
 
 fun theme(name: String, systemDark: Boolean): StillTheme = when (name) {
-    "light" -> StillTheme("light", StillTokens.light, false, Color(0xFFF7F7F5), Color(0xFFEDEDEA))
-    "dark" -> StillTheme("dark", StillTokens.dark, true, Color(0xFF111312), Color(0xFF0B0C0B))
+    // The canvas is the shared still-canvas token; the scrim sits a step off it.
+    "light" -> StillTheme("light", StillTokens.light, false, StillTokens.light.canvas, Color(0xFFEDEDEA))
+    "dark" -> StillTheme("dark", StillTokens.dark, true, StillTokens.dark.canvas, Color(0xFF0B0C0B))
     "system" -> if (systemDark) theme("dark", true).copy(name = "system") else theme("light", false).copy(name = "system")
-    else -> StillTheme("oled", StillTokens.oled, true, Color.Black, Color.Black)
+    else -> StillTheme("oled", StillTokens.oled, true, StillTokens.oled.canvas, StillTokens.oled.canvas)
 }
 
 @OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
@@ -45,8 +48,10 @@ object Type {
     val title = TextStyle(fontFamily = Inter, fontSize = 13.sp, fontWeight = FontWeight(560), letterSpacing = (-0.1).sp)
     val body = TextStyle(fontFamily = Inter, fontSize = 15.sp, fontWeight = FontWeight(450), lineHeight = 21.sp)
     val small = TextStyle(fontFamily = Inter, fontSize = 12.5.sp, fontWeight = FontWeight(450), lineHeight = 17.sp)
-    val heading = TextStyle(fontFamily = Inter, fontSize = 24.sp, fontWeight = FontWeight(620), letterSpacing = (-0.6).sp, lineHeight = 29.sp)
+    val heading = TextStyle(fontFamily = Inter, fontSize = 24.sp, fontWeight = FontWeight(650), letterSpacing = (-0.6).sp, lineHeight = 29.sp)
     val label = TextStyle(fontFamily = Inter, fontSize = 15.sp, fontWeight = FontWeight(600))
+    /** A sheet's or card's own title: Still's heading weight, dialog spacing (-0.01em). */
+    val sheetTitle = TextStyle(fontFamily = Inter, fontSize = 15.sp, fontWeight = FontWeight(650), letterSpacing = (-0.15).sp)
     val section = TextStyle(fontFamily = Inter, fontSize = 13.sp, fontWeight = FontWeight(650))
     val code = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 22.sp, fontWeight = FontWeight(600), letterSpacing = 2.sp)
 }
