@@ -67,3 +67,11 @@ html[data-phone] .result .thumb { width: 92px; height: 68px; }
 /* Results swipe sideways between All, Images, Videos and News (phone.js);
    the page keeps its own up-and-down scrolling. */
 html[data-phone][data-view="results"] #layout { touch-action: pan-y pinch-zoom; }
+
+/* Results enter by sliding and fading only: both run on the compositor at
+   the screen's full rate. The computer's version also unrolls a clip, which
+   repaints every result on each frame and made swiping between kinds lag. */
+@keyframes still-arrive {
+  from { opacity: 0; transform: translate3d(-10px, 0, 0); }
+  to { opacity: 1; transform: none; }
+}

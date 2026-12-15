@@ -754,10 +754,28 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   underline glides between the two names, the first and last kind give
   like a rubber band (0.22), and a release past 22 % of the width or a
   quick flick (0.35 px/ms) goes on, the old results leaving in the swipe's
-  direction (110 ms) and the new ones arriving from the other side
-  (300 ms, Still's ease). Up-and-down scrolling stays the page's own
-  (`touch-action: pan-y`); swipes that start in a field, in something that
-  scrolls sideways or in the image preview are left alone.
+  direction (70 to 130 ms, quicker for a faster flick) and the new ones
+  arriving from the other side (320 ms, Still's ease). Up-and-down
+  scrolling stays the page's own (`touch-action: pan-y`); swipes that
+  start in a field, in something that scrolls sideways or in the image
+  preview are left alone.
+- That swipe stays at the screen's full rate. The finger's position is
+  applied once per frame on a layer of its own (only while moving), the
+  names' positions are measured once per swipe, and the kinds beside the
+  one shown are fetched as soon as a sideways swipe begins. The new kind is
+  built while nothing shows, then slides in as one piece (no one-by-one
+  entrance). Only the first screens are built at once (24 images, 14
+  results, 8 videos, 12 news); the rest follow a dozen at a time when the
+  phone is idle. Results enter by sliding and fading only (the computer's
+  clip unrolls every result on each frame). Measured on the Pixel 10 Pro
+  XL: switching kinds used to stop for 80 to 150 ms; now it stays under
+  42 ms between frames once a kind has loaded.
+- Still runs at the screen's highest rate (120 Hz on the Pixel) while a
+  finger is down, a page scrolls or a fling coasts: its window and the
+  pages' surfaces ask Android for it (`ui/Smooth.kt`), and stop 1.2 s after
+  the last movement, so a still page lets the display slow down and save
+  the battery. Left alone, neither asked, and a fling or an animation after
+  the finger lifted could drop to 60.
 - Still can be the phone's browser: Settings > Browsing > "Make Still your
   browser" asks Android (its own dialog; its list of default apps after
   two refusals), and then only says "Still is your browser". A link from
@@ -765,8 +783,8 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   first free slot; with all five in use, the slot chooser asks which one to
   replace, as on the computer. That holds when the link starts Still too:
   it waits for the screen and asks then, never replacing a slot unasked. A
-  rebuilt activity, or one reopened from recent apps, does not open its
-  link a second time.
+  rebuilt activity, one reopened from recent apps, or one rebuilt after an
+  update does not open its link a second time.
 - YouTube on the phone is the computer's YouTube made for one hand
   (`assets/still-ext/youtube-phone.js` and `.css`, on m.youtube.com):
   OLED black with #f1f1f1 and #aaa text and #292929 edges from the first

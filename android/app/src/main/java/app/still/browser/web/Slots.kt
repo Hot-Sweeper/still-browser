@@ -1,5 +1,6 @@
 package app.still.browser.web
 
+import app.still.browser.ui.Smooth
 import app.still.browser.R
 import app.still.browser.ui.theme as stillTheme
 import app.still.browser.CrashLog
@@ -344,7 +345,11 @@ class Slots(private val app: StillApp) {
             override fun onScrollChanged(session: GeckoSession, scrollX: Int, scrollY: Int) {
                 val dy = scrollY - lastY
                 lastY = scrollY
-                if (slot.index == current) listener?.onScroll(slot, dy)
+                if (slot.index == current) {
+                    // A page scrolling, or a fling coasting on: keep the full frame rate.
+                    Smooth.moving()
+                    listener?.onScroll(slot, dy)
+                }
             }
         }
 

@@ -15,6 +15,7 @@ import app.still.browser.ui.LocalStill
 import app.still.browser.ui.PairLink
 import app.still.browser.ui.StartupSplash
 import app.still.browser.ui.StillThemed
+import app.still.browser.ui.Smooth
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
@@ -52,6 +53,7 @@ class MainActivity : ComponentActivity() {
         // Still Search's engine starts with the app, so a first search finds it ready.
         if (app.store.searchEngine in setOf("still", "searxng")) LocalSearch.start(app)
         Host.attach(this)
+        Smooth.attach(this)
         Host.askAndroid = { permissions, reply ->
             // One question at a time: an older one counts as declined.
             permissionReply?.invoke(false)
@@ -69,7 +71,7 @@ class MainActivity : ComponentActivity() {
         starting = savedInstanceState == null
         // A rebuilt activity, or one reopened from recent apps, gets the link it
         // was started with again: it was opened then, not now.
-        if (savedInstanceState == null && (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) handle(intent)
+        if (savedInstanceState == null && (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0 && firstTime(intent)) handle(intent)
         setContent {
             StillThemed(app.store.theme) {
                 val theme = LocalStill.current
@@ -111,14 +113,35 @@ class MainActivity : ComponentActivity() {
         StillApp.instance.updater.installIfIdle()
     }
 
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        // A finger on the screen: everything moves at the screen's full rate (ui/Smooth.kt).
+        Smooth.moving()
+        return super.dispatchTouchEvent(event)
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         Host.detach(this)
+        Smooth.detach(this)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handle(intent)
+    }
+
+    /**
+     * Whether this task has not opened [intent] yet. After an update, Android
+     * rebuilds Still with the link that first opened its task, saved state
+     * gone; without this, that old link would open again (or ask for a slot).
+     */
+    private fun firstTime(intent: Intent): Boolean {
+        val link = intent.dataString ?: return true
+        val mark = "$taskId $link"
+        val prefs = getSharedPreferences("still-links", MODE_PRIVATE)
+        if (prefs.getString("opened", null) == mark) return false
+        prefs.edit().putString("opened", mark).apply()
+        return true
     }
 
     private fun handle(intent: Intent?) {

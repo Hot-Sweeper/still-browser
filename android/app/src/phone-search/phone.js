@@ -215,6 +215,9 @@
     const EASE = "cubic-bezier(.16, 1, .3, 1)";
     const SLOP = 12;
     let touch = null;
+    let frame = 0;
+    // The animation that slid the last kind in; a new swipe takes over from it.
+    let landing = null;
 
     const kinds = () => [...tabs.querySelectorAll('[role="tab"]')];
     const sideways = (node) => {
@@ -226,6 +229,33 @@
       return false;
     };
     const place = (left, width) => { indicator.style.transform = `translateX(${left}px) scaleX(${width / 100})`; };
+    // The results move on their own layer only while a finger or an
+    // animation moves them, so a still page costs no extra memory.
+    const lift = (on) => { layout.style.willChange = on ? "transform, opacity" : ""; };
+    // The kinds next door are found as soon as a sideways swipe begins, so
+    // the one you land on is usually there already.
+    const prepare = (all, from) => {
+      if (typeof cachedResults !== "function" || !current?.query) return;
+      for (const index of [from - 1, from + 1]) {
+        const kind = all[index]?.dataset.category;
+        if (kind && !knownResults(current.query, kind)) cachedResults(current.query, kind).catch(() => {});
+      }
+    };
+
+    // One change per screen frame, however many touch events arrive.
+    const paint = () => {
+      frame = 0;
+      if (!touch || touch.mode !== "side") return;
+      const { dx, geometry, from, to, edge } = touch;
+      layout.style.transform = `translate3d(${dx}px, 0, 0)`;
+      layout.style.opacity = String(1 - Math.min(Math.abs(dx) / innerWidth, 1) * 0.5);
+      if (!edge) {
+        const [aLeft, aWidth] = geometry[from];
+        const [bLeft, bWidth] = geometry[to];
+        const p = Math.min(Math.abs(touch.raw) / (innerWidth * 0.6), 1);
+        place(aLeft + (bLeft - aLeft) * p, aWidth + (bWidth - aWidth) * p);
+      }
+    };
 
     document.addEventListener("touchstart", (event) => {
       touch = null;
@@ -235,7 +265,7 @@
       const from = all.findIndex((tab) => tab.getAttribute("aria-selected") === "true");
       if (from < 0) return;
       const t = event.touches[0];
-      touch = { x: t.clientX, y: t.clientY, at: performance.now(), dx: 0, mode: null, all, from, last: [t.clientX, performance.now()], v: 0 };
+      touch = { x: t.clientX, y: t.clientY, dx: 0, raw: 0, mode: null, all, from, to: from, edge: false, geometry: null, last: [t.clientX, event.timeStamp], v: 0 };
     }, { passive: true });
 
     document.addEventListener("touchmove", (event) => {
@@ -246,60 +276,124 @@
       if (!touch.mode) {
         if (Math.hypot(dx, dy) < SLOP) return;
         touch.mode = Math.abs(dx) > Math.abs(dy) * 1.3 ? "side" : "scroll";
-        if (touch.mode === "side") { indicator.style.transition = "none"; layout.getAnimations().forEach((a) => a.cancel()); }
+        if (touch.mode === "side") {
+          // Measured once, not on every move: reading layout while moving
+          // things makes the page lay itself out again each time.
+          touch.geometry = touch.all.map((tab) => [tab.offsetLeft, tab.offsetWidth]);
+          if (landing) { landing.cancel(); landing = null; }
+          layout.getAnimations().forEach((a) => a.cancel());
+          indicator.style.transition = "none";
+          lift(true);
+          prepare(touch.all, touch.from);
+        }
       }
       if (touch.mode !== "side") return;
-      const now = performance.now();
+      const now = event.timeStamp;
       const [lastX, lastAt] = touch.last;
       if (now > lastAt) touch.v = 0.7 * ((t.clientX - lastX) / (now - lastAt)) + 0.3 * touch.v;
       touch.last = [t.clientX, now];
-      const to = touch.from + (dx < 0 ? 1 : -1);
+      touch.to = touch.from + (dx < 0 ? 1 : -1);
       // Past the first or last kind the results give a little, then hold.
-      const edge = to < 0 || to >= touch.all.length;
-      touch.dx = edge ? dx * 0.22 : dx;
-      layout.style.transform = `translateX(${touch.dx}px)`;
-      layout.style.opacity = String(1 - Math.min(Math.abs(touch.dx) / innerWidth, 1) * 0.5);
-      if (!edge) {
-        const a = touch.all[touch.from];
-        const b = touch.all[to];
-        const p = Math.min(Math.abs(dx) / (innerWidth * 0.6), 1);
-        place(a.offsetLeft + (b.offsetLeft - a.offsetLeft) * p, a.offsetWidth + (b.offsetWidth - a.offsetWidth) * p);
-      }
+      touch.edge = touch.to < 0 || touch.to >= touch.all.length;
+      touch.raw = dx;
+      touch.dx = touch.edge ? dx * 0.22 : dx;
+      if (!frame) frame = requestAnimationFrame(paint);
     }, { passive: true });
 
     const release = () => {
       const done = touch;
       touch = null;
+      if (frame) { cancelAnimationFrame(frame); frame = 0; }
       if (!done || done.mode !== "side") return;
       const to = done.from + (done.dx < 0 ? 1 : -1);
       const far = Math.abs(done.dx) > innerWidth * 0.22;
       const quick = Math.abs(done.v) > 0.35 && Math.sign(done.v) === Math.sign(done.dx);
       const go = to >= 0 && to < done.all.length && (far || quick);
-      const start = { transform: `translateX(${done.dx}px)`, opacity: layout.style.opacity || "1" };
+      const start = { transform: `translate3d(${done.dx}px, 0, 0)`, opacity: String(1 - Math.min(Math.abs(done.dx) / innerWidth, 1) * 0.5) };
       layout.style.transform = "";
       layout.style.opacity = "";
       indicator.style.transition = "";
       if (!go) {
         // Back where it was: the underline returns to its kind.
-        const a = done.all[done.from];
-        place(a.offsetLeft, a.offsetWidth);
-        if (motion) layout.animate([start, { transform: "none", opacity: 1 }], { duration: 320, easing: EASE });
+        const [left, width] = done.geometry[done.from];
+        place(left, width);
+        if (!motion) { lift(false); return; }
+        landing = layout.animate([start, { transform: "translate3d(0, 0, 0)", opacity: 1 }], { duration: 320, easing: EASE });
+        landing.finished.then(() => lift(false), () => {});
         return;
       }
       const sign = done.dx < 0 ? -1 : 1;
-      const out = () => {
-        done.all[to].click();
-        if (motion) layout.animate([{ transform: `translateX(${-sign * innerWidth * 0.18}px)`, opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 300, easing: EASE });
+      const arrive = () => {
+        // Results that came straight from memory slide in with the page as
+        // one piece; their own one-by-one entrance would only add work.
+        for (const node of document.querySelectorAll("#results .arrive")) node.classList.remove("arrive");
       };
-      if (!motion) { out(); return; }
-      const leaving = layout.animate([start, { transform: `translateX(${sign * innerWidth * 0.35}px)`, opacity: 0 }], { duration: 110, easing: "cubic-bezier(.4, 0, 1, 1)", fill: "forwards" });
-      leaving.finished.catch(() => {}).then(() => { leaving.cancel(); out(); });
+      if (!motion) { done.all[to].click(); arrive(); lift(false); return; }
+      // Out of the way, quickly and with the finger's speed.
+      const speed = Math.max(Math.abs(done.v), 0.6);
+      const rest = innerWidth * 0.35 - Math.abs(done.dx);
+      const leaving = layout.animate([start, { transform: `translate3d(${sign * innerWidth * 0.35}px, 0, 0)`, opacity: 0 }],
+        { duration: Math.round(Math.min(130, Math.max(70, rest / speed))), easing: "cubic-bezier(.3, 0, 1, 1)", fill: "forwards" });
+      leaving.finished.then(() => {
+        // The next kind is built while nothing shows. Gecko starts an
+        // animation only once the frame with the new results is painted,
+        // so the slide in begins smooth instead of skipping the frames the
+        // building took.
+        done.all[to].click();
+        leaving.cancel();
+        const coming = landing = layout.animate([{ transform: `translate3d(${-sign * innerWidth * 0.18}px, 0, 0)`, opacity: 0 }, { transform: "translate3d(0, 0, 0)", opacity: 1 }],
+          { duration: 320, easing: EASE });
+        coming.finished.then(() => { if (landing === coming) { landing = null; lift(false); } }, () => {});
+        // The results are built just after the click, once the search has
+        // its settings; they slide in as one piece.
+        requestAnimationFrame(arrive);
+      }, () => {});
     };
     document.addEventListener("touchend", release, { passive: true });
     document.addEventListener("touchcancel", release, { passive: true });
   };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", swipeBetweenKinds, { once: true });
   else swipeBetweenKinds();
+
+  // A search can bring a hundred videos or a few hundred images; building
+  // them all at once held the page for about 100 ms, a stop in every swipe
+  // to that kind. What fills the first screens is built at once, the rest a
+  // dozen at a time when the phone is idle, after the results have slid in.
+  const resultsInSteps = () => {
+    const FIRST = { images: 24, general: 14, videos: 8, news: 12 };
+    const STEP = 12;
+    const render = window.renderPage;
+    if (typeof render !== "function" || typeof masonryAdd !== "function") return;
+    let queue = null;
+    const idle = (fn) => (window.requestIdleCallback ? requestIdleCallback(fn, { timeout: 600 }) : setTimeout(fn, 50));
+    window.renderPage = function (data, query, category, page) {
+      const first = FIRST[category];
+      if (page !== 1 || !first || !Array.isArray(data?.results) || data.results.length <= first) return render.call(this, data, query, category, page);
+      const rest = data.results.slice(first);
+      const out = render.call(this, { ...data, results: data.results.slice(0, first) }, query, category, page);
+      const mine = queue = { rest };
+      const step = () => {
+        if (queue !== mine || current.query !== query || current.category !== category || root.dataset.view !== "results") return;
+        const chunk = mine.rest.splice(0, STEP);
+        if (category === "images") {
+          if (!masonry.grid?.isConnected) return;
+          masonryAdd(chunk.map((item, index) => imageResult(item, first + index)).filter(Boolean), { animate: false });
+        } else {
+          // Built as a later page would be, placed before "More results".
+          const { nodes } = render.call(this, { ...data, results: chunk, answers: [], corrections: [] }, query, category, 2);
+          for (const node of nodes) node.classList?.remove("arrive");
+          const before = results.querySelector(":scope > .more, :scope > .related");
+          for (const node of nodes) results.insertBefore(node, before);
+          requestIcons(results);
+        }
+        if (mine.rest.length) idle(step);
+      };
+      setTimeout(() => idle(step), 450);
+      return { ...out, count: out.count + rest.length };
+    };
+  };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", resultsInSteps, { once: true });
+  else resultsInSteps();
 
   // The app's theme changed while this page was open.
   document.addEventListener("visibilitychange", () => {
