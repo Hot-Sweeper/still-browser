@@ -925,10 +925,14 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
 - The status bar continues the page: it carries the colours of the page's
   top edge, left to right in 12 stops (each the average of its twelfth of
   the width over the first rows), so a header, YouTube's red glow or a
-  gradient reaches the top of the screen without a band. It follows the
-  page as it loads, settles (looked at again 1.4 s after loading ends) and
-  scrolls, fading to new colours in 280 ms; with the sheet open or on an
-  open place it is the theme's canvas. Its icons go dark on light edges.
+  gradient reaches the top of the screen without a band. While the page
+  moves (a drag, a fling coasting on, and 450 ms after) the edge is read
+  live every frame: the top 6 rows shrunk on the GPU to a 48 × 2 strip, so
+  the colour changes with the page, meeting each frame within 70 ms. A new
+  page, a load settling (looked at again 1.4 s after loading ends) or
+  another slot fades over 280 ms; with the sheet open or on an open place
+  it is the theme's canvas. Its icons go dark on light edges, with a
+  margin (light above 58%, back below 42%) so a grey never flickers them.
 - Pages stretch past their ends, as Android's own lists do: pull down at
   the top or up at the bottom and the page grows away from that edge with
   the finger (at most 12% of its height, rubber-banded, so it slows as you

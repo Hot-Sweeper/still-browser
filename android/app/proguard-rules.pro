@@ -6,3 +6,8 @@
 -keep class com.google.ai.edge.litertlm.** { *; }
 -keep class com.google.ai.edge.litert.** { *; }
 -dontwarn com.google.ai.edge.**
+
+# The live status bar reads GeckoView's display (no public getter) to take a
+# small picture of the page's top edge each frame (ui/Browser.kt liveEdgeOf).
+-keepclassmembers class org.mozilla.geckoview.GeckoView { *** mDisplay; }
+-keepclassmembers class org.mozilla.geckoview.GeckoView$Display { *** mDisplay; }

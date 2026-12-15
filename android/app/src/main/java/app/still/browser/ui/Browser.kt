@@ -115,6 +115,8 @@ import app.still.browser.web.Protection
 import app.still.browser.web.Slot
 import app.still.browser.web.Slots
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.mozilla.geckoview.GeckoSession
@@ -174,6 +176,10 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     var picture by remember { mutableStateOf<Picture?>(null) }
     var geckoView by remember { mutableStateOf<GeckoView?>(null) }
     var scrollTick by remember { mutableIntStateOf(0) }
+    // When the page last moved (uptime ms), for the live status bar.
+    val movedAt = remember { longArrayOf(0L) }
+    // The status bar is following a moving page frame by frame.
+    var liveEdge by remember { mutableStateOf(false) }
     // Desktop's extras: a video filling the screen, the long-press menu,
     // Peek, the slot chooser, find on the page and short notices.
     var fullScreen by remember { mutableStateOf(false) }
@@ -380,6 +386,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
             override fun onScroll(slot: Slot, dy: Int) {
                 // Reading down puts the bar away; scrolling back up leaves the page whole.
                 if (dy > 14) showBar(false)
+                movedAt[0] = android.os.SystemClock.uptimeMillis()
                 scrollTick++
             }
             override fun onNewSlot(index: Int) { showBar(true) }
@@ -449,6 +456,31 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         if (!stripOn && sheet == null) capture(again = true)
     }
 
+    // The status bar follows the page live: while it moves (a drag, a fling
+    // coasting on) and a moment after, the top few rows of the page are read
+    // every frame, shrunk to a strip of a few dozen pixels on the GPU, so the
+    // colour above changes with the page instead of after it stops.
+    LaunchedEffect(slots.current, current.session, geckoView) {
+        val view = geckoView ?: return@LaunchedEffect
+        val slot = current
+        if (slot.empty) return@LaunchedEffect
+        val strip = android.graphics.Bitmap.createBitmap(EDGE_STOPS * 4, 2, android.graphics.Bitmap.Config.ARGB_8888)
+        try {
+            while (isActive) {
+                // Wait for the page to move.
+                androidx.compose.runtime.snapshotFlow { scrollTick }.drop(1).first()
+                while (isActive && android.os.SystemClock.uptimeMillis() - movedAt[0] < 450) {
+                    if (sheet == null && !stripOn && view.session === slot.session) {
+                        val edge = liveEdgeOf(view, strip)
+                        if (edge != null && slot.session != null) { liveEdge = true; slot.tint = edge }
+                    }
+                    withFrameNanos { }
+                }
+                liveEdge = false
+            }
+        } finally { liveEdge = false }
+    }
+
     // Sync: on start, when coming back to the app, a few seconds after you
     // save a bookmark or password, and every ten minutes while open.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -503,12 +535,20 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     // Every stop of the edge is carried, so a glow or gradient across the top
     // continues behind the status bar instead of meeting a flat band.
     val edgeWanted = current.tint?.takeIf { sheet == null && !current.empty && it.size == EDGE_STOPS }
+    // Live, each frame's colours are met within a frame or two (no lag
+    // behind the page); a new page or a slot change still fades over.
+    val tintSpec: androidx.compose.animation.core.AnimationSpec<Color> =
+        if (liveEdge) tween(StillTokens.pressInMs, easing = LinearEasing) else tween(280, easing = StillTokens.easeOut)
     val tints = List(EDGE_STOPS) { i ->
         val wanted = edgeWanted?.let { Color(it[i]) } ?: t.canvas
-        animateColorAsState(wanted, tween(280, easing = StillTokens.easeOut), label = "tint$i").value
+        animateColorAsState(wanted, tintSpec, label = "tint$i").value
     }
     val tintBrush = Brush.horizontalGradient(tints)
-    val lightIcons = (edgeWanted?.map { Color(it).luminance() }?.average()?.toFloat() ?: t.canvas.luminance()) > 0.5f
+    // The clock and icons turn dark or light with a margin, so a page
+    // scrolling through a middle grey never makes them flicker.
+    val edgeLight = edgeWanted?.map { Color(it).luminance() }?.average()?.toFloat() ?: t.canvas.luminance()
+    var lightIcons by remember { mutableStateOf(edgeLight > 0.5f) }
+    LaunchedEffect(edgeLight) { lightIcons = if (lightIcons) edgeLight > 0.42f else edgeLight > 0.58f }
     val view = LocalView.current
     LaunchedEffect(lightIcons, t.name, t.dark) {
         withFrameNanos { }
@@ -1114,6 +1154,46 @@ private fun topEdge(bitmap: android.graphics.Bitmap): List<Int>? = runCatching {
         (0xFF shl 24) or ((r / n) shl 16) or ((g / n) shl 8) or (b / n)
     }
 }.getOrNull()
+
+/** Where GeckoView keeps its display, read once (GeckoView has no public getter). */
+private val displayFields: Pair<java.lang.reflect.Field, java.lang.reflect.Field>? by lazy {
+    runCatching {
+        val outer = GeckoView::class.java.getDeclaredField("mDisplay").apply { isAccessible = true }
+        val inner = outer.type.getDeclaredField("mDisplay").apply { isAccessible = true }
+        outer to inner
+    }.getOrNull()
+}
+
+/**
+ * The page's top edge right now: the top rows of the live page, shrunk on
+ * the GPU into [into] (a strip [EDGE_STOPS] × 4 wide), then averaged into
+ * the same stops as [topEdge]. Cheap enough for every frame of a scroll.
+ */
+private suspend fun liveEdgeOf(view: GeckoView, into: android.graphics.Bitmap): List<Int>? {
+    val (outer, inner) = displayFields ?: return null
+    val display = runCatching { inner.get(outer.get(view)) as? org.mozilla.geckoview.GeckoDisplay }.getOrNull() ?: return null
+    val w = view.width
+    if (w < EDGE_STOPS * 2 || view.height < 16) return null
+    val shot = withTimeoutOrNull(120) {
+        suspendCancellableCoroutine<android.graphics.Bitmap?> { done ->
+            runCatching {
+                display.screenshot().source(0, 0, w, 6).size(into.width, into.height).bitmap(into).capture()
+                    .accept({ done.resume(it) }, { done.resume(null) })
+            }.onFailure { done.resume(null) }
+        }
+    } ?: return null
+    return runCatching {
+        val per = shot.width / EDGE_STOPS
+        List(EDGE_STOPS) { stop ->
+            var r = 0; var g = 0; var b = 0; var n = 0
+            for (y in 0 until shot.height) for (x in stop * per until (stop + 1) * per) {
+                val p = shot.getPixel(x, y)
+                r += (p shr 16) and 0xFF; g += (p shr 8) and 0xFF; b += p and 0xFF; n++
+            }
+            (0xFF shl 24) or ((r / n) shl 16) or ((g / n) shl 8) or (b / n)
+        }
+    }.getOrNull()
+}
 
 /**
  * An open place's start page: Still's mark over one search box. Tapping the
