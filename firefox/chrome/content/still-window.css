@@ -1689,19 +1689,30 @@
   border-color: color-mix(in srgb, var(--still-accent) 55%, transparent);
 }
 
+/* One rounded card that grows out of the edited slot: the slot's own
+   surface steps aside and the field becomes the card's top row, with the
+   suggestions under a hairline. Placed and grown by placeSheet(). */
 .address-sheet {
   position: absolute;
   z-index: 60;
   overflow: hidden;
   /* Twice the slightly see-through fill: solid over the page. */
   background: linear-gradient(var(--still-pill-strong), var(--still-pill-strong)), var(--still-pill-strong);
-  border: 1px solid color-mix(in srgb, var(--still-accent) 40%, transparent);
-  border-radius: 26px;
+  border: 1px solid color-mix(in srgb, var(--still-accent) 55%, transparent);
+  border-radius: calc(var(--still-toolbar-height) / 2 + 1px);
   box-shadow: 0 2px 6px rgba(0, 0, 0, .18), 0 18px 38px -16px rgba(0, 0, 0, .6);
   pointer-events: auto;
   -moz-window-dragging: no-drag;
   --still-glass-tint: var(--still-pill-strong);
-  animation: still-sheet-in 160ms var(--still-ease) both;
+}
+
+.address-sheet::before {
+  content: "";
+  position: absolute;
+  top: var(--field-height, 0px);
+  inset-inline: 14px;
+  height: 1px;
+  background: color-mix(in srgb, var(--still-muted) 18%, transparent);
 }
 
 .address-sheet[hidden] { display: none; }
@@ -1712,10 +1723,7 @@
 /* The slot being edited is the address field. */
 #still-chrome .slot.editing { z-index: 61; cursor: text; padding-inline-end: 14px; }
 #still-chrome .slot.editing .slot-close { display: none; }
-#still-chrome .slot.editing.open {
-  border-bottom-color: transparent;
-  border-radius: calc(var(--still-toolbar-height) / 2) calc(var(--still-toolbar-height) / 2) 0 0;
-}
+#still-chrome .slot.editing.open .slot-surface { visibility: hidden; }
 
 .slot-inline { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; }
 

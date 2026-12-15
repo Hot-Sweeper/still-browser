@@ -38,6 +38,17 @@ async function main() {
     assert.ok(now.scrollHeight > now.clientHeight + 100, 'the list scrolls');
     assert.ok(now.bottom <= now.windowHeight, 'the list stays inside the window');
     assert.ok(now.clientHeight > 220 && now.clientHeight < 270, `the box is as tall as five hits and the search row (${now.clientHeight})`);
+    // One card with the slot: it starts at the slot's top edge, the field
+    // stays on top and takes clicks, and the slot's own fill steps aside.
+    const card = await m.run(`const pill = document.querySelector('#still-chrome .slot.editing'); const sheet = document.querySelector('.address-sheet');
+      const p = pill.getBoundingClientRect(); const c = sheet.getBoundingClientRect(); const input = pill.querySelector('.slot-inline input'); const i = input.getBoundingClientRect();
+      return { dTop: c.top - p.top, inside: c.left <= p.left && c.right >= p.right, onTop: document.elementFromPoint(i.left + 10, i.top + i.height / 2) === input,
+        surface: getComputedStyle(pill.querySelector('.slot-surface')).visibility, radius: parseFloat(getComputedStyle(sheet).borderTopLeftRadius), half: p.height / 2 };`);
+    assert.ok(Math.abs(card.dTop + 1) < 1.5, `the card starts at the slot's edge (${card.dTop})`);
+    assert.ok(card.inside, 'the card holds the whole slot');
+    assert.ok(card.onTop, 'the field stays on top of the card');
+    assert.equal(card.surface, 'hidden', "the slot's own fill steps aside");
+    assert.ok(Math.abs(card.radius - card.half - 1) < 1.5, `round like the slot (${card.radius} vs ${card.half})`);
     await shot('address-list');
 
     const wheeled = await m.runAsync(`const done = arguments[arguments.length - 1]; const list = document.querySelector('#still-address-list');
@@ -59,6 +70,16 @@ async function main() {
     await wait(200);
     assert.equal((await look()).selected, 7, 'Page Down jumps a page');
     await shot('address-list-scrolled');
+
+    // A short query: the search row alone, as narrow slots see it most.
+    await m.run(`const input = document.querySelector('.slot-inline input'); input.value = 'satisfying renders'; input.dispatchEvent(new Event('input'));`);
+    await wait(700);
+    await shot('address-list-short');
+    for (const theme of ['light', 'dark', 'oled']) {
+      await m.run(`StillChrome.applyTheme(arguments[0]);`, [theme]);
+      await wait(400);
+      await shot(`address-list-short-${theme}`);
+    }
   } finally {
     await session.stop();
   }

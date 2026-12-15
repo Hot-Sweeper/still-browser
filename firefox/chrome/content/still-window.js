@@ -2775,19 +2775,25 @@
     }
   }
 
-  // Under the edited slot, at least wide enough to read, kept in the window.
-  // Layout coordinates, so it lines up even while the bar is sliding in.
+  // The card lies over the edited slot (its field is the card's top row) and
+  // reaches down with the suggestions: at least wide enough to read, kept in
+  // the window. Layout coordinates, so it lines up even while the bar slides.
+  // Returns the clip that shows only the slot, to grow from or fold back to.
   function placeSheet(sheet, pill) {
-    const box = { x: pill.offsetLeft + slotRow.offsetLeft, y: pill.offsetTop + slotRow.offsetTop, width: pill.offsetWidth, height: pill.offsetHeight };
+    const box = { x: pill.offsetLeft + slotRow.offsetLeft - 1, y: pill.offsetTop + slotRow.offsetTop - 1, width: pill.offsetWidth + 2, height: pill.offsetHeight + 2 };
     const inset = parseFloat(getComputedStyle(chrome).getPropertyValue("--still-toolbar-edge")) || 16;
     const width = Math.min(Math.max(box.width, 520), chrome.clientWidth - 2 * inset);
     const left = Math.max(inset, Math.min(box.x, chrome.clientWidth - width - inset));
     sheet.style.width = `${width}px`;
     sheet.style.left = `${left}px`;
-    sheet.style.top = `${box.y + box.height - 1}px`;
-    // Square the corner where the slot joins the list.
-    sheet.style.borderTopLeftRadius = Math.abs(left - box.x) < 1 ? "0" : "";
-    sheet.style.borderTopRightRadius = Math.abs(left + width - (box.x + box.width)) < 1 ? "0" : "";
+    sheet.style.top = `${box.y}px`;
+    sheet.style.paddingTop = `${box.height - 2}px`;
+    sheet.style.setProperty("--field-height", `${box.height - 2}px`);
+    return () => {
+      const right = Math.max(0, sheet.offsetWidth - (box.x - left) - box.width);
+      const bottom = Math.max(0, sheet.offsetHeight - box.height);
+      return `inset(0 ${right}px ${bottom}px ${Math.max(0, box.x - left)}px round ${box.height / 2}px)`;
+    };
   }
 
   function finishEdit({ hide = false, animate = true } = {}) {
@@ -2802,10 +2808,11 @@
     }
     const sheet = chrome.querySelector(".address-sheet");
     if (sheet) {
-      if (animate && animationsAllowed() && !sheet.hidden) {
+      if (animate && animationsAllowed() && !sheet.hidden && sheet.stillSlotClip) {
+        // Folds back into the slot it grew from.
         sheet.style.pointerEvents = "none";
-        sheet.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(-4px)" }],
-          { duration: 130, easing: "ease-in", fill: "forwards" }).finished.then(() => sheet.remove(), () => sheet.remove());
+        sheet.animate([{ clipPath: "inset(0 round 0px)", opacity: 1 }, { clipPath: sheet.stillSlotClip(), opacity: 0 }],
+          { duration: 150, easing: EASE, fill: "forwards" }).finished.then(() => sheet.remove(), () => sheet.remove());
       } else {
         sheet.remove();
       }
@@ -2913,20 +2920,31 @@
     input.value = current;
     const list = h("div", { class: "address-list", id: "still-address-list", role: "listbox" });
     sheet.append(list);
+    // The card's top row is the field too: a press there keeps typing.
+    sheet.addEventListener("mousedown", (event) => {
+      if (list.contains(event.target)) return;
+      event.preventDefault();
+      input.focus();
+    });
     let suggestions = [];
     let suggestionsFor = "";
     let selected = -1;
     const showList = (visible) => {
+      const opening = visible && sheet.hidden;
       sheet.hidden = !visible;
       pill.classList.toggle("open", visible);
       if (!visible) return;
-      placeSheet(sheet, pill);
+      sheet.stillSlotClip = placeSheet(sheet, pill);
       // The box stays as tall as the first five hits and the search row;
       // the rest of your history scrolls up inside it.
       const anchor = list.querySelector(".address-row:not(.page)");
-      const fit = anchor ? anchor.offsetTop + anchor.offsetHeight + 6 : Infinity;
-      const room = Math.floor(window.innerHeight - sheet.getBoundingClientRect().top - 24);
+      const fit = anchor ? anchor.offsetTop - list.offsetTop + anchor.offsetHeight + 6 : Infinity;
+      const room = Math.floor(window.innerHeight - list.getBoundingClientRect().top - 24);
       list.style.maxHeight = Number.isFinite(fit) ? `${Math.max(120, Math.min(fit, room))}px` : "";
+      // Grows out of the slot: the slot's shape opens into the card.
+      if (opening && animationsAllowed()) {
+        sheet.animate([{ clipPath: sheet.stillSlotClip() }, { clipPath: "inset(0 round 0px)" }], { duration: 190, easing: EASE });
+      }
     };
 
     const rows = () => [...list.querySelectorAll(".address-row")];
