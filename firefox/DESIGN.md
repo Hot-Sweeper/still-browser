@@ -44,6 +44,19 @@ applies it, detail by detail.
   a dashed 38% white outline, a plus icon and "Slot N" at 80% white, the same
   in every theme because the open bar always sits on its dark scrim. Hover
   fills them to 11% and turns the plus a quarter.
+- The row is elastic, the same as on the phone: pages sit side by side
+  from the left and exactly one open place follows them while a slot is
+  free; the other free slots are not shown, and the slots share the row's
+  full width. When a new page takes the open place's spot it simply
+  becomes the page, and the next open place grows in after it from
+  nothing. A closed page narrows away where it was, riding the right edge
+  of the slot before it, while the ones after it close up and widen. Every
+  slot goes from where it was to its new place and width on the room
+  spring (critically damped, ω 30), fading in or out with its width; with
+  five pages there is no open place. Without motion it changes at once,
+  and while a slot is carried the row moves the way it always has. The
+  slot overview (Ctrl+Alt) shows the same places: the pages and one open
+  place.
 - The slot overview (Ctrl+Alt) is a full pill with round items and
   round letter placeholders.
 - A saved bookmark shows a star, the confirmation and a round Undo button

@@ -719,7 +719,7 @@
   const pills = new WeakMap();        // tab -> the pill showing it now
   const singlePills = new WeakMap();  // tab -> its own pill
   const groupPills = new WeakMap();   // split -> its double pill
-  const emptyPills = [];
+  let openPlace = null;               // the one open place after the pages
 
   function faviconFor(tab, className = "slot-favicon") {
     const url = tabUrl(tab);
@@ -796,8 +796,11 @@
     return icon("close", "page-close-icon");
   }
 
-  function emptyPill(index) {
-    if (emptyPills[index]) return emptyPills[index];
+  // The row is elastic: pages sit side by side from the left and exactly
+  // one open place follows them, never a row of empty slots. It is one
+  // element, wherever it is in the row.
+  function emptyPill() {
+    if (openPlace) return openPlace;
     const pill = h("div", { class: "slot empty", role: "button", tabindex: "0" });
     const label = h("span", { class: "slot-empty-label" });
     pill.append(icon("plus", "slot-empty-plus"), label);
@@ -807,7 +810,7 @@
       if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); }
     });
     pill.append(h("span", { class: "slot-drop-hint", "aria-hidden": "true" }));
-    emptyPills[index] = pill;
+    openPlace = pill;
     return pill;
   }
 
@@ -1033,11 +1036,12 @@
       }
       visual = visualLefts();
     }
-    // Empty slots wait only in the main window. A window that holds a
+    // The open place waits only in the main window. A window that holds a
     // detached slot shows just its own slots while the main one is open.
+    // One open place, however many slots are free: when it gets a page the
+    // next one grows in after it, until all five hold pages.
     const free = holdsDetached() ? 0 : Math.max(0, slotCapacity() - tabs.length);
-    const cells = Math.max(1, units.length + free);
-    slotRow.style.setProperty("--slot-cells", String(cells));
+    const cells = Math.max(1, units.length + Math.min(1, free));
     for (let index = 0; index < cells; index++) {
       const unit = units[index];
       if (unit?.splitview) {
@@ -1056,19 +1060,28 @@
         pill.style.setProperty("--i", String(index));
         nodes.push(pill);
       } else {
-        const pill = emptyPill(index);
+        const pill = emptyPill();
         // Counted in pages: a double slot holds two of the five.
-        const number = tabs.length + index - units.length + 1;
+        const number = tabs.length + 1;
         pill.querySelector(".slot-empty-label").textContent = `Slot ${number}`;
         pill.setAttribute("aria-label", `Open slot ${number}`);
         nodes.push(pill);
       }
     }
+    const shown = [...slotRow.children];
+    const changed = shown.length !== nodes.length || nodes.some((node, index) => shown[index] !== node);
+    // Slots come and go elastically when the bar is in view (not while a
+    // slot is carried or dropped, which move the row themselves).
+    const elastic = changed && !before && !regroup && !reorder?.active && !dropPreview
+      && animationsAllowed() && chrome.classList.contains("open");
+    const was = elastic ? elasticBefore(shown) : null;
+    slotRow.style.setProperty("--slot-cells", String(cells));
     nodes.forEach((node, index) => {
       if (slotRow.children[index] !== node) slotRow.insertBefore(node, slotRow.children[index] || null);
     });
     while (slotRow.children.length > cells) slotRow.lastElementChild.remove();
     if (before) playRegroup(before, previous, visual);
+    if (was) playElastic(was, nodes);
     // Nothing is being dragged: every slot heads home. One that was moved
     // (the row closed up behind a slot that left) keeps its place on screen
     // and springs from there, so no slot stays shifted off its place.
@@ -1081,7 +1094,7 @@
           surfaceOf(pill).style.removeProperty("rotate");
           continue;
         }
-        if (pill.stillTab?.stillLeaving) continue;
+        if (pill.stillTab?.stillLeaving || m.ghost) continue;
         const left = pill.offsetLeft;
         if (left !== m.left) { m.x += m.left - left; m.left = left; }
         m.held = false;
@@ -1090,11 +1103,117 @@
       }
       kickMotion();
     }
-    if (!reorder?.active) for (const pill of slotRow.children) pill.style.removeProperty("width");
+    if (!reorder?.active) for (const pill of slotRow.children) if (!slotMotion.get(pill)?.w) pill.style.removeProperty("width");
     placeShimmerAnchors();
     auraSync();
     renderUtilityButton();
     if (state.dock.visible) buildDock();
+  }
+
+  // ---- the elastic row: where every slot was on screen before the row
+  // changed, so each one can go from there to its new place and width on
+  // the room spring. A new page or the open place grows in from nothing; a
+  // closed page narrows away where it was and the ones after it close up.
+  // A page that takes the open place's spot simply becomes it.
+  function elasticBefore(shown) {
+    const rects = new Map();
+    for (const node of shown) {
+      rects.set(node, { left: node.offsetLeft + (slotMotion.get(node)?.x || 0), top: node.offsetTop, width: node.offsetWidth });
+    }
+    return { rects, shown, open: shown.indexOf(openPlace) };
+  }
+
+  function playElastic(was, nodes) {
+    const { rects } = was;
+    const openNow = nodes.indexOf(openPlace);
+    // A new page where the open place was takes over its shape.
+    const heir = was.open >= 0 && openNow !== was.open && !rects.has(nodes[was.open]) ? nodes[was.open] : null;
+    for (const [node, from] of rects) {
+      if (nodes.includes(node)) continue;
+      // The open place became a page: nothing goes. A page carried to
+      // another window leaves with the pointer, not in place.
+      if (node === openPlace && heir) continue;
+      if (node.stillTab?.stillLeaving) continue;
+      // It rides just after the slot that was before it, between its
+      // neighbours, as they close up.
+      const at = was.shown.indexOf(node);
+      const after = was.shown.slice(0, at).reverse().find((other) => nodes.includes(other)) || null;
+      leaveInPlace(node, from, after);
+    }
+    // Read every new place first, then write (one layout).
+    for (const node of nodes) node.style.removeProperty("width");
+    const now = nodes.map((node) => ({ node, left: node.offsetLeft, width: node.offsetWidth }));
+    for (const { node, left, width } of now) {
+      let from = node === heir ? rects.get(openPlace) : rects.get(node);
+      // The open place moved on because a page took its spot: it grows in anew.
+      if (node === openPlace && heir) from = null;
+      const m = motionOf(node);
+      m.left = left;
+      m.base = width;
+      m.spring = ROOM_SPRING;
+      m.target = 0;
+      if (from) {
+        m.x = from.left - left;
+        m.w = from.width - width;
+        m.fadeW = 0;
+      } else {
+        m.x = 0;
+        m.w = -width;
+        m.vw = 0;
+        m.fadeW = width;
+      }
+      const title = node.querySelector(".slot-title");
+      m.titleLeft = title ? title.offsetLeft : 0;
+      if (m.w || m.fadeW) paintWidth(node, m);
+      else restWidth(node, m);
+      // From this very frame, not the next.
+      node.style.translate = `${m.x}px ${m.y}px`;
+    }
+    kickMotion();
+  }
+
+  // A slot that left the row narrows away where it was, over the bar.
+  function leaveInPlace(node, from, after) {
+    const ghost = node.cloneNode(true);
+    ghost.classList.remove("active", "lifted", "torn", "away", "drop-load", "drop-new", "drop-replace", "drop-consumed");
+    ghost.classList.add("leaving");
+    ghost.removeAttribute("tabindex");
+    ghost.removeAttribute("draggable");
+    ghost.setAttribute("aria-hidden", "true");
+    ghost.inert = true;
+    ghost.style.left = `${slotRow.offsetLeft + from.left}px`;
+    ghost.style.top = `${slotRow.offsetTop + from.top}px`;
+    ghost.style.removeProperty("translate");
+    chrome.append(ghost);
+    const m = motionOf(ghost);
+    m.ghost = true;
+    m.after = after;
+    m.gap = gapOf();
+    m.left = from.left;
+    m.base = 0;
+    m.w = from.width;
+    m.fadeW = from.width;
+    m.spring = ROOM_SPRING;
+    paintWidth(ghost, m);
+  }
+
+  // A slot on its way to its width: narrower or wider than its place, and
+  // faded while it is less than whole (growing in, or narrowing away). The
+  // fade is a filter, so the bar's own entrance and exit (opacity) still
+  // take it along.
+  function paintWidth(pill, m) {
+    const width = Math.max(0, m.base + m.w);
+    pill.classList.add("elastic");
+    pill.style.width = `${width}px`;
+    if (m.fadeW) pill.style.filter = `opacity(${Math.min(1, width / m.fadeW).toFixed(3)})`;
+  }
+
+  function restWidth(pill, m) {
+    pill.classList.remove("elastic");
+    pill.style.removeProperty("width");
+    pill.style.removeProperty("filter");
+    m.w = m.vw = m.fadeW = 0;
+    if (m.ghost) pill.remove();
   }
 
   function queueRender() {
@@ -1168,6 +1287,7 @@
     if (!m) {
       const title = pill.querySelector(".slot-title");
       m = { x: 0, v: 0, target: 0, y: 0, vy: 0, ty: 0, rot: 0, vr: 0, lean: 0, held: false, spring: ROOM_SPRING,
+        w: 0, vw: 0, base: 0, fadeW: 0, ghost: false,
         left: pill.offsetLeft, titleLeft: title ? title.offsetLeft : 0 };
       slotMotion.set(pill, m);
     }
@@ -1200,6 +1320,7 @@
       if (instant) {
         m.x = m.target; m.y = m.ty;
         m.v = m.vy = m.vr = m.rot = 0;
+        m.w = m.vw = 0;
       } else {
         // Small fixed steps keep the springs stable on slow frames.
         let left = elapsed;
@@ -1209,10 +1330,13 @@
           [m.x, m.v] = springStep(m.x, m.v, m.target, m.spring, dt);
           [m.y, m.vy] = springStep(m.y, m.vy, m.ty, m.spring, dt);
           [m.rot, m.vr] = springStep(m.rot, m.vr, m.held ? m.lean : 0, LEAN_SPRING, dt);
+          if (m.w || m.vw) [m.w, m.vw] = springStep(m.w, m.vw, 0, m.spring, dt);
         }
       }
       const settled = !m.held && Math.abs(m.x - m.target) < 0.3 && Math.abs(m.v) < 8
-        && Math.abs(m.y - m.ty) < 0.3 && Math.abs(m.vy) < 8 && Math.abs(m.rot) < 0.05 && Math.abs(m.vr) < 1;
+        && Math.abs(m.y - m.ty) < 0.3 && Math.abs(m.vy) < 8 && Math.abs(m.rot) < 0.05 && Math.abs(m.vr) < 1
+        && Math.abs(m.w) < 0.3 && Math.abs(m.vw) < 8;
+      if (settled && (m.w || m.vw || m.fadeW || m.ghost)) restWidth(pill, m);
       if (settled && !m.target && !m.ty) {
         pill.style.removeProperty("translate");
         surfaceOf(pill).style.removeProperty("rotate");
@@ -1220,6 +1344,7 @@
         continue;
       }
       if (settled) { m.x = m.target; m.y = m.ty; m.v = m.vy = 0; }
+      else if (m.w || m.vw || m.fadeW || m.ghost) paintWidth(pill, m);
       // Device-pixel steps keep the title on the pixel grid, so it stays
       // sharp while it moves. Only the surface leans; the text stays level.
       const px = 1 / (window.devicePixelRatio || 1);
@@ -1229,17 +1354,26 @@
       pill.style.setProperty("--pill-x", `${m.left + m.x}px`);
       pill.querySelector(".slot-title")?.style.setProperty("--title-x", `${m.left + m.x + m.titleLeft}px`);
     }
+    // A slot narrowing away keeps to the right edge of the one before it.
+    for (const [pill, m] of slotMotion) {
+      const after = m.ghost && m.after;
+      if (!after?.isConnected) continue;
+      const am = slotMotion.get(after);
+      const right = (am ? am.left + am.x : after.offsetLeft) + (am?.w || am?.fadeW ? Math.max(0, am.base + am.w) : after.offsetWidth);
+      pill.style.left = `${slotRow.offsetLeft + right + m.gap}px`;
+    }
     auraFollowMotion();
-    const busy = [...slotMotion.values()].some((m) => m.held || m.x !== m.target || m.v || m.y !== m.ty || m.vy || m.rot);
+    const busy = [...slotMotion.values()].some((m) => m.held || m.x !== m.target || m.v || m.y !== m.ty || m.vy || m.rot || m.w || m.vw);
     if (busy) motionFrame = window.requestAnimationFrame(stepMotion);
     else if (!reorder?.active && !dropPreview) settleMotion();
   }
 
 
   function settleMotion() {
-    for (const [pill] of slotMotion) {
+    for (const [pill, m] of slotMotion) {
       pill.style.removeProperty("translate");
       surfaceOf(pill).style.removeProperty("rotate");
+      if (m.w || m.vw || m.fadeW || m.ghost) restWidth(pill, m);
     }
     slotMotion.clear();
     slotRow.classList.remove("reordering");
@@ -3759,11 +3893,17 @@
 
   // ---------------------------------------------------------- tab dock
 
+  // Like the row: the pages, then one open place while there is room.
+  function dockCount() {
+    const count = slotTabs().length;
+    return Math.max(1, Math.min(SLOT_COUNT, count + (slotCapacity() > count ? 1 : 0)));
+  }
+
   function buildDock() {
     const tabs = slotTabs();
     const active = Math.max(0, tabs.indexOf(gBrowser.selectedTab));
     dockIcons.replaceChildren();
-    for (let index = 0; index < SLOT_COUNT; index++) {
+    for (let index = 0, count = dockCount(); index < count; index++) {
       const tab = tabs[index];
       const item = h("button", { type: "button", class: `tab-dock-item${tab ? "" : " empty"}`,
         title: tab ? slotTitle(tab) : "Empty slot", "aria-label": tab ? `Slot ${index + 1}: ${slotTitle(tab)}` : `Open slot ${index + 1}` });
@@ -3869,7 +4009,8 @@
     const step = Math.sign(direction);
     state.dock.hover = -1;
     state.dock.direction = step;
-    state.dock.selected = (state.dock.selected + step + SLOT_COUNT) % SLOT_COUNT;
+    const count = dockCount();
+    state.dock.selected = (state.dock.selected + step + count) % count;
     magnifyDock(state.dock.selected);
     scheduleDockHide(4000);
   }

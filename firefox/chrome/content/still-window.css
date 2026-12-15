@@ -902,6 +902,21 @@
 }
 
 #still-chrome .slot:hover { background: var(--still-pill-hover); }
+
+/* The elastic row: a slot growing in or narrowing away keeps what it
+   holds inside its own width. One that left the row narrows away over the
+   bar where it was. */
+#still-chrome .slot.elastic {
+  overflow: clip;
+  /* Its place comes from the spring each frame: no easing on top. */
+  transition-property: transform, opacity, color, background, border-color, box-shadow;
+}
+#still-chrome .slot.leaving {
+  position: absolute;
+  z-index: 0;
+  margin: 0;
+  pointer-events: none;
+}
 #still-chrome .slot:focus-visible { outline: 2px solid color-mix(in srgb, var(--still-accent) 70%, transparent); outline-offset: 1px; }
 
 #still-chrome .slot.empty {
