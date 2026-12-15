@@ -32,6 +32,7 @@ function normalizeInput(value) {
   if (!query) return '';
   const normalizedQuery = query.toLocaleLowerCase();
   if (normalizedQuery === 'editor') return editorPageUrl;
+  if (/^(timer|stopwatch)$/i.test(normalizedQuery)) return new URL('timer.html' + (normalizedQuery === 'stopwatch' ? '#stopwatch' : ''), editorPageUrl).href;
   if (normalizedQuery === 'learn' || normalizedQuery === 'still learn') return learnPageUrl;
   if (/^https?:\/\//i.test(query)) return query;
   if (/^(localhost|127\.0\.0\.1)(:\d+)?(\/.*)?$/i.test(query)) return `http://${query}`;
@@ -82,16 +83,16 @@ function renderSuggestions(query) {
   search.className = 'suggestion search-option';
   const title = document.createElement('span');
   const normalizedQuery = query.toLocaleLowerCase();
-  const opensEditor = normalizedQuery === 'editor';
+  const opensUtility = /^(editor|timer|stopwatch)$/i.test(normalizedQuery);
   const opensLearn = normalizedQuery === 'learn' || normalizedQuery === 'still learn';
-  title.textContent = opensEditor
-    ? 'Open blank editor'
+  title.textContent = opensUtility
+    ? (normalizedQuery === 'editor' ? 'Open blank editor' : 'Open ' + normalizedQuery)
     : opensLearn
       ? 'Open Still Learn'
       : `Search Still Search for “${query}”`;
   const label = document.createElement('small');
-  label.textContent = opensEditor
-    ? 'Local writing page'
+  label.textContent = opensUtility
+    ? 'In this tab'
     : opensLearn
       ? 'Your selected YouTube channels only'
       : 'Private local metasearch';
@@ -124,8 +125,8 @@ async function updateSuggestions() {
 
 function submitSearch() {
   const normalizedInput = input.value.trim().toLocaleLowerCase();
-  if (normalizedInput === 'editor') {
-    navigate(editorPageUrl);
+  if (/^(timer|stopwatch|editor)$/i.test(normalizedInput)) {
+    navigate(normalizeInput(input.value));
     return;
   }
   if (normalizedInput === 'learn' || normalizedInput === 'still learn') {

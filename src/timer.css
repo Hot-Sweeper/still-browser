@@ -1,0 +1,29 @@
+body { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; }
+main { position: relative; display: grid; justify-items: center; gap: clamp(24px, 7vh, 64px); padding: 48px 0; }
+.modes, .actions { display: flex; gap: 8px; }
+.modes { border-radius: 999px; background: var(--st-tint); padding: 3px; gap: 0; }
+.modes button {
+  color: var(--still-muted); font-weight: 600; min-width: 92px; min-height: 36px;
+  padding: 0 14px; border-radius: 999px;
+  transition: background-color var(--still-dur-hover) var(--still-ease-out), color var(--still-dur-hover) var(--still-ease-out);
+}
+.modes [aria-pressed=true] { color: var(--still-text); background: var(--still-soul-fill); box-shadow: inset 0 0 0 1px var(--still-soul-edge); }
+.face {
+  display: flex; align-items: baseline; color: var(--still-muted);
+  font-size: min(17vw, 25vh, 136px); line-height: 1.1; font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.face input {
+  font: inherit; font-variant-numeric: tabular-nums; color: var(--still-text);
+  width: 2.15ch; min-width: 0; border: none; padding: 0; background: transparent;
+  text-align: center; border-radius: 12px; cursor: text;
+}
+.face input:read-only { cursor: default; }
+.face input:enabled:not(:read-only):hover { background: var(--st-tint); }
+.actions .st-pill { min-width: 108px; height: 44px; font-size: 14px; }
+#status { position: absolute; bottom: 14px; color: var(--still-muted); }
+@media (pointer: coarse) { .modes button { min-height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .modes button { transition: none; } }
+#whole { color: var(--still-text); }
+#fraction { font-size: .54em; }
+#elapsed.long { font-size: min(14vw, 25vh, 136px); }

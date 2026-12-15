@@ -53,6 +53,27 @@ object StillSearch {
 
     private fun pageBase(app: StillApp): String? = app.cookies.extension?.metaData?.baseUrl
 
+    fun utility(app: StillApp, text: String): String? {
+        val name = text.trim().lowercase()
+        val path = when (name) {
+            "editor" -> "editor.html"
+            "timer", "stopwatch" -> "timer.html"
+            else -> return null
+        }
+        val base = pageBase(app) ?: "resource://android/assets/still-ext/"
+        return "${base}search/$path?theme=${themeName(app)}" + if (name == "stopwatch") "#stopwatch" else ""
+    }
+
+    fun utilityName(app: StillApp, url: String): String? {
+        val base = pageBase(app) ?: return null
+        if (!url.startsWith("${base}search/")) return null
+        return when (url.substringBefore('?').substringBefore('#').removePrefix("${base}search/")) {
+            "editor.html" -> "editor"
+            "timer.html" -> if (url.endsWith("#stopwatch")) "stopwatch" else "timer"
+            else -> null
+        }
+    }
+
     /** Still Search's page (or another engine's) for [query]. */
     fun urlFor(app: StillApp, query: String): String {
         val chosen = engine(app)

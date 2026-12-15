@@ -87,6 +87,7 @@ dependencies {
 // copied in at build time with the phone's small additions, so both stay one page.
 abstract class StillSearchPage : DefaultTask() {
     @get:InputFiles abstract val page: ConfigurableFileCollection
+    @get:InputFiles abstract val tools: ConfigurableFileCollection
     @get:InputFiles abstract val phone: ConfigurableFileCollection
     @get:OutputDirectory abstract val output: DirectoryProperty
 
@@ -95,6 +96,17 @@ abstract class StillSearchPage : DefaultTask() {
         val dir = output.get().asFile.resolve("still-ext/search")
         dir.deleteRecursively()
         dir.mkdirs()
+        tools.files.forEach { file ->
+            val dest = when (file.name) {
+                "InterVariable.woff2" -> dir.resolve("fonts")
+                "still-ui.css", "still-tokens.css" -> dir.resolve("ui")
+                else -> dir
+            }
+            dest.mkdirs()
+            val out = dest.resolve(file.name)
+            if (file.extension == "html") out.writeText(file.readText().replace("../firefox/chrome/content/", ""))
+            else file.copyTo(out, overwrite = true)
+        }
         (page.files + phone.files).forEach { file ->
             var text = file.readText()
             if (file.name == "newtab.html") {
@@ -111,6 +123,9 @@ abstract class StillSearchPage : DefaultTask() {
 val stillSearchPage = tasks.register<StillSearchPage>("stillSearchPage") {
     val desktop = rootProject.layout.projectDirectory.dir("../firefox/extension")
     page.from(listOf("newtab.html", "newtab.js", "newtab.css", "still-mark.svg").map { desktop.file(it) })
+    val root = rootProject.layout.projectDirectory.dir("..")
+    tools.from(listOf("editor.html", "editor.css", "editor.js", "timer.html", "timer.css", "timer.js", "utility.js").map { root.file("src/$it") })
+    tools.from(listOf("ui/still-ui.css", "ui/still-tokens.css", "fonts/InterVariable.woff2").map { root.file("firefox/chrome/content/$it") })
     phone.from(layout.projectDirectory.dir("src/phone-search").asFileTree)
 }
 

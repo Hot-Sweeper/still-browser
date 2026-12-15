@@ -11,7 +11,8 @@ Still is a calm, open-source Chromium browser built around five fixed browsing s
 - Middle-click and incoming web links use an empty slot or ask which slot to replace
 - Back, forward, reload, hard reload, and address-search shortcuts
 - A bundled, loopback-only SearXNG instance as the default search engine
-- Type `editor` in the address bar to open a blank, local writing page
+- Type `editor` for a blank writing page. Reloading keeps the draft in that tab. Press Ctrl+S to save a text file before closing it.
+- Type `timer` to set a countdown or `stopwatch` to time something. Keep the tab open. Suspended tabs may sound late.
 - Type `learn` to manage the channels allowed in the balanced feed and on YouTube Home; optional suggestions are discovered from local watch history
 - Downloads view with pause, resume, retry, reveal, and recovery support
 - YouTube video, audio, and thumbnail downloads through a verified bundled `yt-dlp`

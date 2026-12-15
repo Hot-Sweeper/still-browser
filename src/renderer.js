@@ -1072,6 +1072,9 @@ function hideHistoryTimeline() {
 }
 
 function displayUrl(url) {
+  if (editorPageUrl && url === editorPageUrl) return 'editor';
+  if (editorPageUrl && url === new URL('timer.html', editorPageUrl).href) return 'timer';
+  if (editorPageUrl && url === new URL('timer.html#stopwatch', editorPageUrl).href) return 'stopwatch';
   if (!url || url.startsWith('file:')) return '';
   try {
     const parsed = new URL(url);
@@ -1087,6 +1090,7 @@ function normalizeInput(value) {
   if (!input) return startPageUrl;
   const normalizedInput = input.toLocaleLowerCase();
   if (normalizedInput === 'editor') return editorPageUrl;
+  if (/^(timer|stopwatch)$/i.test(normalizedInput)) return new URL('timer.html' + (normalizedInput === 'stopwatch' ? '#stopwatch' : ''), editorPageUrl).href;
   if (normalizedInput === 'learn' || normalizedInput === 'still learn') return learnPageUrl;
   if (/^https?:\/\//i.test(input)) return input;
   if (/^(localhost|127\.0\.0\.1)(:\d+)?(\/.*)?$/i.test(input)) return `http://${input}`;
@@ -1917,16 +1921,16 @@ function slotEditor(slot) {
     search.className = 'slot-suggestion search-option';
     const searchTitle = document.createElement('span');
     const normalizedQuery = query.toLocaleLowerCase();
-    const opensEditor = normalizedQuery === 'editor';
+    const opensUtility = /^(editor|timer|stopwatch)$/i.test(normalizedQuery);
     const opensLearn = normalizedQuery === 'learn' || normalizedQuery === 'still learn';
-    searchTitle.textContent = opensEditor
-      ? 'Open blank editor'
+    searchTitle.textContent = opensUtility
+      ? (normalizedQuery === 'editor' ? 'Open blank editor' : 'Open ' + normalizedQuery)
       : opensLearn
         ? 'Open Still Learn'
         : `Search Still Search for “${query}”`;
     const searchLabel = document.createElement('small');
-    searchLabel.textContent = opensEditor
-      ? 'Local writing page'
+    searchLabel.textContent = opensUtility
+      ? 'In this tab'
       : opensLearn
         ? 'Your selected YouTube channels only'
         : 'Private local metasearch';
@@ -1942,8 +1946,8 @@ function slotEditor(slot) {
 
   const commitEdit = () => {
     const normalizedInput = input.value.trim().toLocaleLowerCase();
-    if (normalizedInput === 'editor') {
-      finishSlotEdit(slot.index, input.value, editorPageUrl);
+    if (/^(timer|stopwatch|editor)$/i.test(normalizedInput)) {
+      finishSlotEdit(slot.index, input.value);
       return;
     }
     if (normalizedInput === 'learn' || normalizedInput === 'still learn') {
@@ -2382,7 +2386,7 @@ function openInAvailableSlot(url, { edit = false, fallbackToCurrent = false } = 
 }
 
 function isHomeSlot(slot) {
-  return slot.occupied && (!slot.url || slot.url === startPageUrl || slot.url.startsWith('file:'));
+  return slot.occupied && (!slot.url || slot.url === startPageUrl);
 }
 
 function hideSlotReplacementModal() {

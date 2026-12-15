@@ -60,6 +60,14 @@ function svgIcon(shapes) {
 const SEARCH_GLYPH = [['circle', { cx: '10.8', cy: '10.8', r: '6.8' }], ['path', { d: 'm16 16 4.2 4.2' }]];
 const GO_GLYPH = [['path', { d: 'M5 12h13m-5-5 5 5-5 5' }]];
 
+function utilityPage(query) {
+  if (!/^(editor|timer|stopwatch)$/i.test(query)) return '';
+  const name = query.toLowerCase();
+  const file = name === 'editor' ? 'editor.html' : 'timer.html';
+  const theme = document.documentElement.dataset.theme;
+  return file + (theme ? '?theme=' + encodeURIComponent(theme) : '') + (name === 'stopwatch' ? '#stopwatch' : '');
+}
+
 function asAddress(value) {
   const text = value.trim();
   if (/^(https?|about|file|moz-extension):/i.test(text)) return text;
@@ -222,7 +230,7 @@ function hideSuggestions() {
 async function renderSuggestions() {
   const query = input.value.trim();
   const token = ++suggestToken;
-  if (!query || query === current.query) { hideSuggestions(); return; }
+  if (!query || utilityPage(query) || query === current.query) { hideSuggestions(); return; }
   const address = asAddress(query);
   const matches = address ? [] : await historyMatches(query);
   if (token !== suggestToken) return;
@@ -662,6 +670,8 @@ function stateUrl(query, category) {
 async function search(query, { category = 'general', push = true, animate = true } = {}) {
   query = query.trim();
   if (!query) return;
+  const tool = push && utilityPage(query);
+  if (tool) { location.href = tool; return; }
   if (!CATEGORIES.includes(category)) category = 'general';
   const address = asAddress(query);
   if (address) { location.href = address; return; }

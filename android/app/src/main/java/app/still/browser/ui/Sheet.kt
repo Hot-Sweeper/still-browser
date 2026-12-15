@@ -105,7 +105,7 @@ fun addressIn(text: String): String? {
 
 /** Where the words in the field go: the address, or a search with the chosen engine. */
 fun addressFor(app: StillApp, text: String): String =
-    addressIn(text) ?: if (text.isBlank()) "about:blank" else StillSearch.urlFor(app, text.trim())
+    StillSearch.utility(app, text) ?: addressIn(text) ?: if (text.isBlank()) "about:blank" else StillSearch.urlFor(app, text.trim())
 
 /**
  * The sheet that rises from the bar: Bookmarks, History and Settings at the
@@ -144,7 +144,7 @@ fun AddressSheet(
     store.version // redraw on changes
     val page = !slot.empty
     // A Still Search page shows what was searched, not its inner address.
-    val shownUrl = if (slot.empty) "" else StillSearch.queryOf(slot.url) ?: slot.url
+    val shownUrl = if (slot.empty) "" else StillSearch.utilityName(app, slot.url) ?: StillSearch.queryOf(slot.url) ?: slot.url
     var field by remember { mutableStateOf(TextFieldValue(shownUrl, TextRange(0, shownUrl.length))) }
     var focused by remember { mutableStateOf(false) }
     // Bookmarks, History and Settings are pages side by side: swipe between
@@ -514,7 +514,8 @@ private fun shortUrl(url: String): String = runCatching {
 internal fun Suggestions(app: StillApp, query: String, onOpen: (String) -> Unit, onSearch: (String) -> Unit, onFind: ((String) -> Unit)?, nearBar: Boolean = false) {
     val t = LocalStill.current
     val words = query.trim()
-    val address = addressIn(words)
+    val utility = StillSearch.utility(app, words)
+    val address = utility ?: addressIn(words)
     val found = remember(words, app.store.version) { if (address != null) emptyList() else matches(app, words) }
     val engine = StillSearch.engine(app)
     // Under a bar at the bottom the list starts there: what Go does sits right above it.
@@ -524,13 +525,14 @@ internal fun Suggestions(app: StillApp, query: String, onOpen: (String) -> Unit,
             SuggestionRow(
                 icon = {
                     when {
+                        utility != null -> StillMark(24)
                         address != null -> SiteIcon(runCatching { android.net.Uri.parse(address).host.orEmpty() }.getOrDefault("").removePrefix("www."), address, t.c.muted, 26)
                         engine.id == "still" -> StillMark(24)
                         else -> SiteIcon(engine.site, "https://${engine.site}/", t.c.muted, 26)
                     }
                 },
                 title = highlighted(words, words, t.c.text),
-                detail = if (address != null) stringResource(R.string.open_address) else stringResource(R.string.search_with, engine.name),
+                detail = if (utility != null) stringResource(R.string.open_utility) else if (address != null) stringResource(R.string.open_address) else stringResource(R.string.search_with, engine.name),
                 strong = true,
             ) { if (address != null) onOpen(address) else onSearch(words) }
         }

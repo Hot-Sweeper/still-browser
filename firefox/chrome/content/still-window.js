@@ -244,6 +244,13 @@
     } catch { return ""; }
   }
 
+  function utilityUrl(word) {
+    if (!/^(editor|timer|stopwatch)$/i.test(word)) return "";
+    const page = word.toLowerCase() === "editor" ? "editor.html" : "timer.html";
+    const base = WebExtensionPolicy.getByID(EXTENSION_ID)?.getURL(page);
+    return base ? base + (word.toLowerCase() === "stopwatch" ? "#stopwatch" : "") : "";
+  }
+
   function managerUrl() {
     try { return WebExtensionPolicy.getByID(EXTENSION_ID)?.getURL("manage.html") || ""; } catch { return ""; }
   }
@@ -267,6 +274,10 @@
     try {
       const parsed = new URL(url);
       if (`${parsed.origin}/` === SEARCH_BASE && parsed.pathname === "/search") return parsed.searchParams.get("q") || url;
+      if (parsed.protocol === "moz-extension:" && /^\/(editor|timer)\.html$/.test(parsed.pathname)) {
+        const name = parsed.hash === "#stopwatch" ? "stopwatch" : parsed.pathname.slice(1, -5);
+        if (utilityUrl(name) === url) return name;
+      }
       if (parsed.protocol === "moz-extension:" && parsed.pathname === "/newtab.html") return parsed.searchParams.get("q") || "";
     } catch {}
     return url;
@@ -282,6 +293,8 @@
     const input = value.trim();
     if (!input) return BROWSER_NEW_TAB_URL;
     const lower = input.toLocaleLowerCase();
+    const utility = utilityUrl(input);
+    if (utility) return utility;
     if ((lower === "learn" || lower === "still learn") && managerUrl()) return managerUrl();
     if (/^(https?|about|file|moz-extension):/i.test(input)) return input;
     if (/^(localhost|127\.0\.0\.1)(:\d+)?(\/.*)?$/i.test(input)) return `http://${input}`;
@@ -2957,7 +2970,10 @@
       const lower = query.toLocaleLowerCase();
       const learn = (lower === "learn" || lower === "still learn") && managerUrl();
       const direct = !learn && !/\s/.test(query) && /^(https?:|localhost|[\w-]+(\.[\w-]+)*\.[a-z]{2,}(:\d+)?(\/\S*)?$)/i.test(query);
-      const searchItem = learn
+      const utility = utilityUrl(query);
+      const searchItem = utility
+        ? { kind: "action", url: utility, title: lower === "editor" ? "Open blank editor" : lower === "timer" ? "Open timer" : "Open stopwatch", label: "In this tab" }
+        : learn
         ? { kind: "action", url: managerUrl(), title: "Open Still Learn", label: "Your selected YouTube channels only" }
         : direct
           ? { kind: "action", url: normalizeInput(query), title: `Go to ${query}`, label: normalizeInput(query) }
@@ -2965,7 +2981,7 @@
       // The first five hits and the search row stay where they always were;
       // more of your history follows below, scrolled to.
       const pages = ranked.map((item) => ({ kind: "page", ...item }));
-      const searchAt = Math.min(5, pages.length);
+      const searchAt = utility ? 0 : Math.min(5, pages.length);
       suggestions = [...pages.slice(0, searchAt), searchItem, ...pages.slice(searchAt)];
       suggestionsFor = query;
       // A strong history hit (typed the start of a site you use) goes first.
@@ -4377,7 +4393,7 @@
   const themes = ["system", "light", "dark", "oled"];
   const themeNames = { system: "follow system", light: "light", dark: "dark", oled: "OLED (pure black)" };
   const OLED_SHEET = Services.io.newURI("data:text/css;charset=utf-8," + encodeURIComponent(`
-    @-moz-document regexp("moz-extension://[^/]+/(newtab|manage)\\.html.*") {
+    @-moz-document regexp("moz-extension://[^/]+/(newtab|manage|editor|timer)\\.html.*") {
       :root {
         --background: #000 !important;
         --field: #0b0b0b !important;

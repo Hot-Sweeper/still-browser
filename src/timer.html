@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en" data-still-theme="oled">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Timer</title>
+  <script src="utility.js"></script>
+  <link rel="stylesheet" href="../firefox/chrome/content/ui/still-tokens.css">
+  <link rel="stylesheet" href="../firefox/chrome/content/ui/still-ui.css">
+  <link rel="stylesheet" href="timer.css">
+</head>
+<body class="st-ui">
+  <main>
+    <div class="modes" role="group" aria-label="Mode">
+      <button id="timer" aria-pressed="true">Timer</button>
+      <button id="watch-mode" aria-pressed="false">Stopwatch</button>
+    </div>
+    <div class="face" id="duration" role="timer">
+      <input id="hours" aria-label="Hours" inputmode="numeric" maxlength="2" value="00">:<input id="minutes" aria-label="Minutes" inputmode="numeric" maxlength="2" value="05">:<input id="seconds" aria-label="Seconds" inputmode="numeric" maxlength="2" value="00">
+    </div>
+    <div id="elapsed" class="face" role="timer" hidden><span id="whole"></span><span id="fraction"></span></div>
+    <div class="actions">
+      <button class="st-pill" id="reset">Reset</button>
+      <button class="st-pill st-primary" id="toggle">Start</button>
+    </div>
+    <div id="status" role="status"></div>
+  </main>
+  <script src="timer.js"></script>
+</body>
+</html>

@@ -371,10 +371,14 @@ installed Electron Still is unchanged.
 - [ ] Microphone, camera, file uploads, and external app links (passkeys: Still's own, see Passkeys)
 - [ ] Default-browser registration, profile migration, and update/rollback path
 
+## Local tools
+
+Type `editor`, `timer` or `stopwatch` in a slot or the start page. These exact words open bundled pages without searching. The editor keeps its draft for the tab session. Save it with Ctrl+S before closing the tab. Set the countdown by typing hours, minutes and seconds. Both clocks can run together in one tab. Keep it open for the chime.
+
 ## Not ported yet
 
 - YouTube downloads (yt-dlp bridge), the back/forward history timeline, Browser
-  Setup panel, Opera import, the `editor` page.
+  Setup panel and Opera import.
 - The page-edge stretch behind wall bumps (Firefox shows black there).
 
 ## Native fork (later)
