@@ -48,6 +48,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.mandatorySystemGestures
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
@@ -394,6 +395,10 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     // swiping the bar does; a plain tap still reaches the page too. Let go
     // and the bar goes again a moment later.
     val navBottom = WindowInsets.navigationBars.getBottom(density)
+    // The system's own strip at the very bottom (the home bar and its
+    // gestures). A swipe there is Android's, going home or to other apps,
+    // never Still's: the bar does not stir for it.
+    val homeBar = maxOf(navBottom, WindowInsets.mandatorySystemGestures.getBottom(density))
     val reach = remember { BarReach() }
     val feel = rememberFeel()
     var hideJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
@@ -534,11 +539,11 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                     .fillMaxSize()
                     .onSizeChanged { pageWidth = it.width.coerceAtLeast(1) }
                     // The bottom edge, while the bar is gone (when it is there it takes its own touches).
-                    .pointerInput(navBottom) {
+                    .pointerInput(navBottom, homeBar) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
                             val zone = 56.dp.toPx() + navBottom
-                            if (down.position.y < size.height - zone || sheet != null || fullScreen || stripOn || slots.currentSlot.empty) return@awaitEachGesture
+                            if (down.position.y < size.height - zone || down.position.y > size.height - homeBar || sheet != null || fullScreen || stripOn || slots.currentSlot.empty) return@awaitEachGesture
                             // A picture of the page now, as the bar takes one, so a slide starts from it.
                             if (freshPicture() == null) scope.launch { capture() }
                             // A plain tap is the page's (a site's own bottom bar keeps
@@ -677,10 +682,12 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                     // The sheet rises over the bar; the bar steps aside under it.
                     if (sheet != null) alpha = rise.value.coerceIn(0f, 1f)
                 }
-                .pointerInput(Unit) {
+                .pointerInput(homeBar) {
                     val tracker = VelocityTracker()
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
+                        // The home bar's swipe is Android's (going home), not the bar's.
+                        if (down.position.y > size.height - homeBar) return@awaitEachGesture
                         tracker.resetTracking()
                         tracker.addPosition(down.uptimeMillis, down.position)
                         // A slide still landing finishes now, so this one starts clean.
@@ -750,9 +757,11 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                     .fillMaxWidth()
                     .drawBehind { drawRect(scrimBrush, alpha = (1f - compact.value * 1.15f).coerceIn(0f, 1f)) }
                     // Touching the bar keeps it; letting go starts the short wait before it goes.
-                    .pointerInput(Unit) {
+                    .pointerInput(homeBar) {
                         awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                            // A swipe on the home bar neither keeps the bar nor calls it back.
+                            if (down.position.y > size.height - homeBar) return@awaitEachGesture
                             hideJob?.cancel()
                             // Caught on its way out, it comes back.
                             if (compact.targetValue != 0f) showBar(true)

@@ -652,7 +652,9 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   it, and catches it on its way out). An open place keeps its bar.
 - The bottom edge (56 dp above the system's gesture area) can call the
   bar even while it is gone, but a plain tap there is only the page's, so
-  a site's own bottom bar or floating island keeps working. A swipe up
+  a site's own bottom bar or floating island keeps working. The system's
+  home bar strip below it is Android's alone: a swipe there (going home,
+  or half way and back) neither calls the bar nor keeps it. A swipe up
   from the edge brings the bar while the page scrolls on. Sliding along
   the edge brings the bar (the slots rise one after another outward from
   the thumb, each on its own part of the entrance, the far ones starting
