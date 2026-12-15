@@ -15,7 +15,6 @@
 
   const { StillShared } = ChromeUtils.importESModule("resource://still/StillShared.sys.mjs");
   const HTML = "http://www.w3.org/1999/xhtml";
-  const SVG = "http://www.w3.org/2000/svg";
   const ROW_HEIGHT = 43;
   const VISIBLE_ROWS = 7;
   // Sites that share one account. A login saved for one is offered on the
@@ -40,21 +39,14 @@
     return element;
   }
 
-  function icon(d) {
-    const svg = document.createElementNS(SVG, "svg");
-    svg.setAttribute("viewBox", "0 0 24 24");
-    svg.setAttribute("aria-hidden", "true");
-    const path = document.createElementNS(SVG, "path");
-    path.setAttribute("d", d);
-    svg.append(path);
-    return svg;
-  }
+  const { iconNode } = ChromeUtils.importESModule("resource://still/StillIcons.sys.mjs");
+  const icon = (name) => iconNode(document, name);
 
-  const ICON_SEARCH = "M10.5 5a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11Zm4 9.5L19 19";
-  const ICON_NEXT = "m9 6 6 6-6 6";
-  const ICON_RETURN = "M20 5v10H4m5-5-5 5 5 5";
-  const ICON_PERSON = "M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM5 20a7 5 0 0 1 14 0";
-  const ICON_KEY = "M14.5 4.5a5 5 0 1 1-4.6 7l-5.4 5.4V19.5h2.6V18h1.6v-1.6h1.6l1.4-1.4a5 5 0 0 1 2.8-10.5Zm1.2 3.3a.6.6 0 1 0 0 1.2.6.6 0 0 0 0-1.2Z";
+  const ICON_SEARCH = "search";
+  const ICON_NEXT = "chevron-right";
+  const ICON_RETURN = "enter";
+  const ICON_PERSON = "artist";
+  const ICON_KEY = "key";
 
   // ------------------------------------------------------------ the logins
 

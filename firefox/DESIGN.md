@@ -50,6 +50,22 @@ applies it, detail by detail.
   in a single pill. Only Undo takes clicks. If the agent is narrating,
   the confirmation sits above its pill.
 
+## Icons
+- Every icon is from the Still icon set (`still-ecosystem/ui/icons`,
+  Still Music's phone style: 24 grid, round 1.8 strokes), copied into
+  `chrome/content/StillIcons.sys.mjs` by `tools/sync-icons.js` (`--check`
+  fails when stale). Code names icons (`icon("settings")`), never paths;
+  a missing meaning goes into the shared `icons.json` first.
+- Each stroke of an icon can carry a class (`parts`), so Still still moves
+  pieces on their own: the agent star's orbit, the dock pill's fill when
+  dock slide is on, the wheel badge folding plus into minus, the restore
+  square (the second stroke of `window-restore`) sliding in behind
+  maximize. The theme glyph fills its circle in dark and adds a ring
+  (an outline round the svg) in OLED.
+- The shared close spans 11 of 24 units, so small crosses (slot close,
+  page close, peek close) draw it at 14 to 15 px with a heavier stroke
+  to keep their old 1.5 px line.
+
 ## Motion tokens
 - `--still-ease`: `cubic-bezier(.16, 1, .3, 1)`, for the bar's entrance and
   for slots sliding.

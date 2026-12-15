@@ -79,19 +79,13 @@
     return element;
   }
 
-  // Icons are built from path data so no markup parsing happens in chrome.
-  function icon(paths, className = "") {
-    const svg = document.createElementNS(SVG, "svg");
-    svg.setAttribute("viewBox", "0 0 24 24");
-    svg.setAttribute("aria-hidden", "true");
-    if (className) svg.setAttribute("class", className);
-    for (const spec of paths) {
-      const [name, attributes] = typeof spec === "string" ? ["path", { d: spec }] : spec;
-      const node = document.createElementNS(SVG, name);
-      for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
-      svg.append(node);
-    }
-    return svg;
+  // Icons are the Still icon set (StillIcons.sys.mjs, synced from
+  // still-ecosystem by tools/sync-icons.js), built as DOM so no markup is
+  // parsed in chrome: a name, or strokes of several ("window-restore#2").
+  // parts names each stroke, to style or move it on its own.
+  const { iconNode } = ChromeUtils.importESModule("resource://still/StillIcons.sys.mjs");
+  function icon(name, className = "", parts = []) {
+    return iconNode(document, name, { className, parts });
   }
 
   // Every mode the utility button can have. Its wheel (the modes scrolling
@@ -101,16 +95,16 @@
   const PREF_UTILITY_MODES = "still.utility.modes";
   const DEFAULT_UTILITY_MODES = "downloads,agents,history,bookmarks,settings";
   const utilityMeta = {
-    chat: { label: "Side chat (Ctrl+E)", paths: ["M6.8 5h10.4a2.3 2.3 0 0 1 2.3 2.3v6.2a2.3 2.3 0 0 1-2.3 2.3h-5.7l-4 3.2v-3.2h-.7a2.3 2.3 0 0 1-2.3-2.3V7.3A2.3 2.3 0 0 1 6.8 5Z", "M9 9.6h6M9 12.2h3.6"] },
-    agents: { label: "Agent tabs", className: "agents-mode-icon", paths: [["path", { class: "agent-star", d: "M12 4.2c.55 3.9 2.6 6 6.6 6.6-4 .6-6.05 2.7-6.6 6.6-.55-3.9-2.6-6-6.6-6.6 4-.6 6.05-2.7 6.6-6.6Z" }], ["circle", { class: "agent-orbit", cx: "18.2", cy: "5.6", r: "1.15" }]] },
-    settings: { label: "Settings", paths: ["M12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8Z", "M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.4-2.3.9a7.5 7.5 0 0 0-2.6-1.5L14.1 2.6h-4.2L9.5 5a7.5 7.5 0 0 0-2.6 1.5l-2.3-.9-2 3.4 2 1.5a7.6 7.6 0 0 0 0 3l-2 1.5 2 3.4 2.3-.9A7.5 7.5 0 0 0 9.5 19l.4 2.4h4.2l.4-2.4a7.5 7.5 0 0 0 2.6-1.5l2.3.9 2-3.4Z"] },
-    bookmarks: { label: "Bookmarks", paths: ["m12 3.7 2.5 5.1 5.6.8-4.05 3.95.96 5.58L12 16.5l-5.01 2.63.96-5.58L3.9 9.6l5.6-.8L12 3.7Z"] },
-    history: { label: "History", paths: ["M4.5 5.8v4.4h4.4M5 10a7.5 7.5 0 1 1 .8 5.2M12 7.6V12l3.1 1.8"] },
-    downloads: { label: "Downloads", paths: ["M12 3.5v11m-4-4 4 4 4-4M5 19.5h14"] },
-    permissions: { label: "Site permissions", paths: ["M12 3.2 19 6v5.1c0 4.4-2.8 7.6-7 9.7-4.2-2.1-7-5.3-7-9.7V6l7-2.8Z", "M9.2 12.1 11 14l3.9-4.2"] },
-    browser: { label: "Browser setup", paths: [["circle", { cx: "12", cy: "12", r: "8.5" }], "M3.8 12h16.4M12 3.5c-2.2 2.3-3.4 5.2-3.4 8.5s1.2 6.2 3.4 8.5c2.2-2.3 3.4-5.2 3.4-8.5S14.2 5.8 12 3.5Z"] },
-    theme: { label: "Appearance", className: "theme-mode-icon", paths: [["circle", { cx: "12", cy: "12", r: "8.5" }], ["path", { class: "theme-fill", d: "M12 3.5a8.5 8.5 0 0 0 0 17Z" }], ["circle", { class: "theme-full", cx: "12", cy: "12", r: "8.5" }], ["circle", { class: "theme-ring", cx: "12", cy: "12", r: "11" }]] },
-    tabdock: { label: "Dock slide", className: "tab-dock-mode-icon", paths: [["rect", { x: "3", y: "7.5", width: "18", height: "9", rx: "4.5" }], "M8.5 12h7m-2.3-2.2 2.3 2.2-2.3 2.2"] }
+    chat: { label: "Side chat (Ctrl+E)", icon: "chat" },
+    agents: { label: "Agent tabs", className: "agents-mode-icon", icon: "agent", parts: ["agent-star", "agent-orbit"] },
+    settings: { label: "Settings", icon: "settings" },
+    bookmarks: { label: "Bookmarks", icon: "star" },
+    history: { label: "History", icon: "history" },
+    downloads: { label: "Downloads", icon: "download" },
+    permissions: { label: "Site permissions", icon: "shield-check" },
+    browser: { label: "Browser setup", icon: "globe" },
+    theme: { label: "Appearance", className: "theme-mode-icon", icon: "theme", parts: ["theme-circle", "theme-fill"] },
+    tabdock: { label: "Dock slide", className: "tab-dock-mode-icon", icon: "dock", parts: ["dock-pill"] }
   };
   // The wheel in its order: known modes once each, Settings always on it.
   function activeUtilityModes() {
@@ -357,21 +351,17 @@
   const utilityStage = h("span", { class: "utility-icon-stage", "aria-hidden": "true" });
   const utilityButton = h("button", { class: "top-control utility-button", type: "button" }, utilityStage);
   const minimizeButton = h("button", { class: "top-control minimize-control", type: "button", title: "Minimize", "aria-label": "Minimize" },
-    icon(["M6.5 12h11"], "control-icon"));
+    icon("window-minimize", "control-icon"));
   // One square while the window is normal; a second square slides in behind
   // it once the window fills the screen, so the button reads as "restore".
   const maximizeButton = h("button", { class: "top-control maximize-control", type: "button" },
-    icon([
-      ["path", { class: "restore-back", d: "M9.5 6.5h6.3a1.7 1.7 0 0 1 1.7 1.7v6.3" }],
-      ["rect", { class: "maximize-front", x: "6.5", y: "6.5", width: "11", height: "11", rx: "2.2" }]
-    ], "control-icon"));
+    icon(["window-maximize", "window-restore#2"], "control-icon", ["maximize-front", "restore-back"]));
   const closeButton = h("button", { class: "top-control close-control danger", type: "button", title: "Close", "aria-label": "Close window" },
-    icon(["m7.5 7.5 9 9m0-9-9 9"], "control-icon"));
+    icon("window-close", "control-icon"));
   // Shown only while an AI agent is connected (see the agents section).
   const agentButton = h("button", { class: "top-control agent-control", type: "button", hidden: true, "aria-haspopup": "dialog", "aria-expanded": "false" },
     h("span", { class: "agent-mark", "aria-hidden": "true" },
-      icon([["path", { class: "agent-star", d: "M12 4.2c.55 3.9 2.6 6 6.6 6.6-4 .6-6.05 2.7-6.6 6.6-.55-3.9-2.6-6-6.6-6.6 4-.6 6.05-2.7 6.6-6.6Z" }],
-        ["circle", { class: "agent-orbit", cx: "18.2", cy: "5.6", r: "1.15" }]], "control-icon agent-glyph")));
+      icon("agent", "control-icon agent-glyph", ["agent-star", "agent-orbit"])));
   const topControls = h("div", { class: "top-controls" }, agentButton, utilityButton, minimizeButton, maximizeButton, closeButton);
   const utilityPanel = h("div", { class: "utility-panel", hidden: true });
   // The current slot's soft light. It moves to whichever slot is selected.
@@ -380,13 +370,13 @@
   const toastMessage = h("span");
   const toastAction = h("button", { type: "button", hidden: true });
   const toastBookmark = h("span", { class: "toast-bookmark", hidden: true, "aria-hidden": "true" },
-    icon(utilityMeta.bookmarks.paths));
+    icon("star-filled"));
   const toast = h("div", { id: "still-toast", role: "status", "aria-live": "polite" }, toastBookmark, toastMessage, toastAction);
 
   const replacementList = h("div", { id: "still-replacement-list" });
   const replacementUrl = h("div", { id: "still-replacement-url" });
   const replacementCancel = h("button", { id: "still-replacement-cancel", type: "button", "aria-label": "Cancel", title: "Cancel" },
-    icon(["m7.5 7.5 9 9m0-9-9 9"], "control-icon"));
+    icon("close", "control-icon"));
   const replacementBackdrop = h("div", { id: "still-replacement-backdrop", hidden: true },
     h("section", { id: "still-replacement-modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "still-replacement-title" },
       h("div", { class: "replacement-heading" },
@@ -720,7 +710,7 @@
   function faviconFor(tab, className = "slot-favicon") {
     const url = tabUrl(tab);
     if (isHomeUrl(url)) return h("img", { class: `${className} brand-favicon`, src: ICON, alt: "" });
-    if (tab.stillDownload) return h("span", { class: `${className} download-favicon`, "aria-hidden": "true" }, icon(arrowPaths));
+    if (tab.stillDownload) return h("span", { class: `${className} download-favicon`, "aria-hidden": "true" }, icon("download"));
     const image = tab.getAttribute("image");
     const letter = () => h("span", { class: `${className} placeholder`, "aria-hidden": "true",
       text: slotTitle(tab).trim().charAt(0).toLocaleUpperCase() || "·" });
@@ -782,21 +772,21 @@
   function closeGlyph() {
     // Not Firefox's .close-icon class: it brings a hover fill of its own,
     // which stacked a square inside the round hover.
-    return icon(["M8 8l8 8M16 8l-8 8"], "still-close-glyph");
+    return icon("close", "still-close-glyph");
   }
 
   // The cross of the window's own close control, for the round close
   // buttons of full pages (Settings, agent tabs). Not Firefox's
   // .close-icon, which brings its own padding and hover fill.
   function pageCloseGlyph() {
-    return icon(["m7.5 7.5 9 9m0-9-9 9"], "page-close-icon");
+    return icon("close", "page-close-icon");
   }
 
   function emptyPill(index) {
     if (emptyPills[index]) return emptyPills[index];
     const pill = h("div", { class: "slot empty", role: "button", tabindex: "0" });
     const label = h("span", { class: "slot-empty-label" });
-    pill.append(icon(["M12 6.5v11M6.5 12h11"], "slot-empty-plus"), label);
+    pill.append(icon("plus", "slot-empty-plus"), label);
     const open = () => openNewSlot({ edit: true });
     pill.addEventListener("click", open);
     pill.addEventListener("keydown", (event) => {
@@ -2981,7 +2971,7 @@
       const nodes = suggestions.map((item, index) => {
         const glyph = item.kind === "page" ? siteIcon(item.url)
           : h("span", { class: "address-icon glyph", "aria-hidden": "true" },
-            icon(item.kind === "search" ? [["circle", { cx: "10.8", cy: "10.8", r: "6.6" }], "m15.8 15.8 4 4"] : ["M5 12h13m-5-5 5 5-5 5"]));
+            icon(item.kind === "search" ? "search" : "arrow-right"));
         const row = h("button", { type: "button", role: "option", class: `address-row ${item.kind}` },
           glyph, h("span", { class: "address-title", text: item.title || item.label }), h("small", { text: item.label }));
         row.addEventListener("mousedown", (event) => event.preventDefault());
@@ -3887,7 +3877,7 @@
     const key = state.utilityMode;
     if (!animate && utilityStage.dataset.mode === key) return;
     utilityStage.dataset.mode = key;
-    const incoming = h("span", { class: "utility-glyph" }, icon(meta.paths, meta.className || ""));
+    const incoming = h("span", { class: "utility-glyph" }, icon(meta.icon, meta.className || "", meta.parts));
     const outgoing = utilityStage.lastElementChild;
     if (!animate || !outgoing || !animationsAllowed()) {
       utilityStage.replaceChildren(incoming);
@@ -4016,7 +4006,7 @@
       if (device) {
         item.classList.add("from-device");
         item.append(h("span", { class: "history-device", title: `Opened on ${device.name}` },
-          icon([["rect", { x: 7, y: 2.75, width: 10, height: 18.5, rx: 2.75 }], ["path", { d: "M10.75 18h2.5" }]])));
+          icon("phone")));
         item.setAttribute("aria-label", `${title}, opened on ${device.name}`);
       }
       return item;
@@ -4412,21 +4402,20 @@
   const agentLive = h("span", { class: "visually-hidden", role: "status", "aria-live": "polite" });
   const agentEdge = h("div", { id: "still-agent-edge", "aria-hidden": "true" });
   // The four-point star, centred in its 24 px box.
-  const starPath = "M12 5.4c.55 3.9 2.6 6 6.6 6.6-4 .6-6.05 2.7-6.6 6.6-.55-3.9-2.6-6-6.6-6.6 4-.6 6.05-2.7 6.6-6.6Z";
 
   // The agent's pointer: an arrow in the agent's light, distinct from yours,
   // with the step it is taking beside it.
   const agentPointerVerb = h("span", { class: "agent-pointer-verb" });
   const agentPointerTarget = h("span", { class: "agent-pointer-target" });
   const agentPointer = h("div", { id: "still-agent-pointer", "aria-hidden": "true" },
-    icon([["path", { class: "agent-pointer-arrow", d: "M4.6 3.4 19.2 11l-6.5 1.7-3.1 6.2Z" }]], "agent-pointer-icon"),
+    icon("pointer", "agent-pointer-icon", ["agent-pointer-arrow"]),
     h("span", { class: "agent-pointer-label" }, agentPointerVerb, agentPointerTarget));
   const agentFocus = h("div", { id: "still-agent-focus", "aria-hidden": "true" });
   const agentNarrationName = h("strong", { class: "agent-narration-name" });
   const agentNarrationText = h("span", { class: "agent-narration-text" });
   const agentStop = h("button", { type: "button", text: "Stop", hidden: true, "aria-label": "Stop agent access" });
   const agentNarrationMark = h("span", { class: "agent-narration-mark", "aria-hidden": "true" },
-    icon([["path", { class: "agent-star", d: starPath }]], "agent-narration-star"));
+    icon("agent#1", "agent-narration-star", ["agent-star"]));
   const agentSummary = h("div", { class: "agent-narration-summary" },
     agentNarrationMark, agentNarrationName, agentNarrationText);
   const agentNarration = h("div", { id: "still-agent-narration" }, agentSummary, agentStop);
@@ -4777,7 +4766,7 @@
     const ring = h("div", { class: "agent-tile-ring" });
     const who = h("span", { class: "agent-tile-who" });
     const pointer = h("div", { class: "agent-tile-pointer" },
-      icon([["path", { class: "agent-pointer-arrow", d: "M4.6 3.4 19.2 11l-6.5 1.7-3.1 6.2Z" }]], "agent-view-arrow"), who);
+      icon("pointer", "agent-view-arrow", ["agent-pointer-arrow"]), who);
     const close = h("button", { type: "button", class: "agent-tile-close", title: "Close tab" }, closeGlyph());
     const frame = h("div", { class: "agent-tile-frame" }, canvas, ring, pointer);
     const icon_ = h("span", { class: "agent-tile-icon" });
@@ -5123,7 +5112,7 @@
   function settingAction(label, note, onClick) {
     const row = h("button", { type: "button", class: "settings-row action" },
       h("span", { class: "settings-copy" }, h("strong", { text: label }), note ? h("small", { text: note }) : null),
-      icon([["path", { d: "m9.5 6 6 6-6 6" }]], "settings-chevron"));
+      icon("chevron-right", "settings-chevron"));
     row.addEventListener("click", onClick);
     return row;
   }
@@ -5462,9 +5451,9 @@
     function makeTile(mode) {
       const meta = utilityMeta[mode];
       const badge = mode === "settings" ? null : h("span", { class: "wheel-badge", "aria-hidden": "true" },
-        icon(["M6.5 12h11", ["path", { class: "wheel-badge-v", d: "M12 6.5v11" }]]));
+        icon("plus", "", ["wheel-badge-v"]));
       const tile = h("button", { type: "button", class: "wheel-tile", "data-mode": mode },
-        h("span", { class: "wheel-disc" }, icon(meta.paths, meta.className || ""), badge),
+        h("span", { class: "wheel-disc" }, icon(meta.icon, meta.className || "", meta.parts), badge),
         h("span", { class: "wheel-name", text: nameOf(mode) }));
       tile.addEventListener("pointerenter", () => hovered(mode));
       tile.addEventListener("focus", () => hovered(mode));
@@ -5548,7 +5537,7 @@
     };
     if (onAdd) {
       add = h("button", { type: "button", class: "logo-add", title: "Add your own", "aria-pressed": "false", "aria-label": `Add your own ${label.toLowerCase()}` },
-        icon([["path", { d: "M12 6v12M6 12h12" }]]));
+        icon("plus"));
       add.addEventListener("click", () => {
         if (adding) { restore(); onPick?.(chosen); return; }
         adding = true;
@@ -5777,7 +5766,7 @@
     let showOlder = false;
     const face = h("span", { class: "icon-select-face" });
     const button = h("button", { type: "button", class: "icon-select", "aria-haspopup": "listbox", "aria-expanded": "false", "aria-label": label },
-      face, icon([["path", { d: "m8.5 9.5 3.5-3.5 3.5 3.5M8.5 14.5l3.5 3.5 3.5-3.5" }]], "icon-select-chevron"));
+      face, icon("chevrons-up-down", "icon-select-chevron"));
     // The highlight lives inside the scrolling list, so it scrolls with the
     // items and never shows outside them.
     const highlight = h("span", { class: "icon-select-highlight", "aria-hidden": "true" });
@@ -5815,7 +5804,7 @@
       const option = h("button", { type: "button", class: "icon-select-option", role: "option", "aria-selected": String(item.id === current.id) },
         ...[glyph(item), h("span", { class: "icon-select-text" }, h("span", { class: "icon-select-name", text: item.name }),
           item.description ? h("small", { text: item.description }) : null),
-        icon([["path", { d: "m6.5 12.5 3.5 3.5 7.5-8" }]], "icon-select-check")].filter(Boolean));
+        icon("check", "icon-select-check")].filter(Boolean));
       option.addEventListener("click", () => choose(item));
       option.addEventListener("pointerenter", () => glide(option));
       option.addEventListener("focus", () => glide(option));
@@ -5826,7 +5815,7 @@
       const nodes = [highlight, ...main.map(optionFor)];
       if (older.length) {
         const more = h("button", { type: "button", class: "icon-select-more", "aria-expanded": String(showOlder) },
-          h("span", { text: `Older models (${older.length})` }), icon([["path", { d: "m7 10 5 5 5-5" }]], "icon-select-more-chevron"));
+          h("span", { text: `Older models (${older.length})` }), icon("chevron-down", "icon-select-more-chevron"));
         more.addEventListener("click", () => {
           showOlder = !showOlder;
           const top = list.scrollTop;
@@ -5951,7 +5940,7 @@
   }
 
   function importRows() {
-    const chevron = icon([["path", { d: "m9.5 6 6 6-6 6" }]], "settings-chevron");
+    const chevron = icon("chevron-right", "settings-chevron");
     const toggle = h("button", { type: "button", class: "settings-row action import-toggle", "aria-expanded": "false", "aria-controls": "still-import-picker" },
       h("span", { class: "settings-copy" }, h("strong", { text: "Import from browser" })), chevron);
     const panel = h("div", { id: "still-import-picker", class: "import-picker", role: "group", "aria-label": "Import from browser", hidden: true });
@@ -5991,8 +5980,8 @@
         const isLocked = Boolean(locked[kind]);
         const pill = h("button", { type: "button", class: `import-kind${isLocked ? " locked" : ""}`, role: "checkbox", "data-kind": kind,
           "aria-checked": String(!isLocked), "aria-disabled": isLocked ? "true" : null, "aria-describedby": isLocked ? noteId : null },
-          isLocked ? icon([["rect", { x: "7", y: "11", width: "10", height: "8", rx: "2" }], ["path", { d: "M9.5 11V8.8a2.5 2.5 0 0 1 5 0V11" }]], "import-kind-check")
-            : icon([["path", { d: "m6.5 12.5 3.5 3.5 7.5-8" }]], "import-kind-check"),
+          isLocked ? icon("lock", "import-kind-check")
+            : icon("check", "import-kind-check"),
           h("span", { text: lazy.StillImport.KINDS[kind] || kind }));
         pill.addEventListener("click", () => {
           if (busy || isLocked) return;
@@ -6132,7 +6121,7 @@
       "Still for Android scans a code here, then keeps bookmarks, passwords, sign-ins and history in step over your tailnet. Tabs stay on each device.",
       () => (phoneState.code || !card.hidden ? closePairing() : openPairing()));
     pairRow.classList.add("pair-toggle", "mode");
-    pairRow.prepend(h("span", { class: "settings-mode-icon" }, icon([["path", { d: "M12 5.5v13M5.5 12h13" }]])));
+    pairRow.prepend(h("span", { class: "settings-mode-icon" }, icon("plus")));
     pairRow.setAttribute("aria-expanded", "false");
     pairRow.setAttribute("aria-controls", "still-pair-card");
     const card = h("div", { id: "still-pair-card", class: "pair-card", hidden: true });
@@ -6149,7 +6138,7 @@
             () => { remove.disabled = false; showToast("Could not remove the phone."); });
         });
         return h("div", { class: "settings-row info device-row" },
-          icon([["rect", { x: 7, y: 2.75, width: 10, height: 18.5, rx: 2.75 }], ["path", { d: "M10.75 18h2.5" }]], "settings-device-icon"),
+          icon("phone", "settings-device-icon"),
           h("span", { class: "settings-copy" }, h("strong", { text: device.name }), h("small", { text: [device.model !== device.name ? device.model : "", syncedText(device)].filter(Boolean).join(" · ") })),
           h("span", { class: "settings-value-wrap" }, remove));
       });
@@ -6225,7 +6214,8 @@
       clearInterval(phoneState.timer);
       phoneState.code = null;
       card.classList.add("paired");
-      const check = icon([["path", { d: "m6.5 12.5 3.5 3.5 7.5-8", pathLength: 1 }]], "pair-check");
+      const check = icon("check", "pair-check");
+      check.firstChild.setAttribute("pathLength", "1");
       card.replaceChildren(h("div", { class: "pair-done" }, check),
         h("div", { class: "pair-copy" }, h("strong", { text: `Paired with ${device.name}` }), h("small", { text: "It syncs whenever both are on your tailnet." })));
       phoneState.closeTimer = setTimeout(() => { closePairing(); render(); }, 2600);
@@ -6525,7 +6515,7 @@
       siteHost ? settingAction(`Permissions for ${siteHost}`, "", () => { hideSettings(); renderPermissions(); }) : null,
       ...importRows());
     const moreButton = h("button", { type: "button", class: "settings-more", "aria-expanded": "false" },
-      h("span", { text: "More" }), icon([["path", { d: "m7 10 5 5 5-5" }]], "settings-more-chevron"));
+      h("span", { text: "More" }), icon("chevron-down", "settings-more-chevron"));
     moreButton.addEventListener("click", () => { more.hidden = !more.hidden; moreButton.setAttribute("aria-expanded", String(!more.hidden)); });
 
     settingsBody.replaceChildren(
@@ -6890,7 +6880,7 @@
   const agentViewCanvases = [h("canvas", { class: "agent-view-canvas" }), h("canvas", { class: "agent-view-canvas" })];
   const agentViewRing = h("div", { class: "agent-view-ring" });
   const agentViewPointer = h("div", { class: "agent-view-pointer" },
-    icon([["path", { class: "agent-pointer-arrow", d: "M4.6 3.4 19.2 11l-6.5 1.7-3.1 6.2Z" }]], "agent-view-arrow"));
+    icon("pointer", "agent-view-arrow", ["agent-pointer-arrow"]));
   const agentViewIcon = h("span", { class: "agent-view-icon", "aria-hidden": "true" });
   const agentViewTitle = h("span", { class: "agent-view-title" });
   const agentViewPlace = h("span", { class: "agent-view-place visually-hidden" });
@@ -7154,7 +7144,7 @@
   const askNo = h("button", { type: "button", text: "Not now" });
   const askYes = h("button", { type: "button", class: "primary", text: "Allow" });
   const agentAsk = h("div", { id: "still-agent-ask", role: "group", "aria-label": "An agent asks to use Still" },
-    h("span", { class: "ask-glyph", "aria-hidden": "true" }, icon(utilityMeta.agents.paths, "agents-mode-icon")),
+    h("span", { class: "ask-glyph", "aria-hidden": "true" }, icon("agent", "agents-mode-icon", ["agent-star", "agent-orbit"])),
     h("span", { class: "ask-text" }, askName, " wants to use Still as you"), askNo, askYes);
   agentAsk.title = "It could use the sites you are signed in to, click, type and read pages";
   layer.append(agentAsk);
@@ -7291,7 +7281,6 @@
 
   const DOWNLOAD_KEY = "still-download";
   const downloadPages = new Map();     // tab -> page
-  const arrowPaths = ["M12 4.5v11m-4.5-4.5 4.5 4.5 4.5-4.5"];
 
   function downloadName(download) {
     try { return PathUtils.filename(download.target.path); } catch { return "Download"; }
@@ -7338,7 +7327,7 @@
       h("div", { class: "dl-body" },
         h("div", { class: "dl-icon" }, fileIcon, badge),
         name, meta, bar, status, actions, live));
-    fileIcon.addEventListener("error", () => fileIcon.replaceWith(icon(["M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10A.5.5 0 0 1 6.5 20V4a.5.5 0 0 1 .5-.5Z", "M14 3.5V8h4"], "dl-file dl-file-generic")), { once: true });
+    fileIcon.addEventListener("error", () => fileIcon.replaceWith(icon("file", "dl-file dl-file-generic")), { once: true });
     return { tab, root, fileIcon, badge, name, meta, bar, fill, status, actions, live, download: null, kind: "", timeLeft: -1, buttons: "" };
   }
 
@@ -7423,7 +7412,7 @@
     if (page.kind !== kind) {
       if (page.kind) page.live.textContent = { done: `${fileName} downloaded`, failed: `${fileName} failed`, blocked: `${fileName} blocked`, paused: "Paused", canceled: "Canceled", running: "Downloading" }[kind];
       page.kind = kind;
-      page.badge.replaceChildren(kind === "running" ? icon(arrowPaths) : kind === "done" ? icon(["M6.5 12.5l3.5 3.5 7.5-8"]) : kind === "paused" ? icon(["M9.5 7.5v9M14.5 7.5v9"]) : icon(["M12 7v6.5M12 16.8v.2"]));
+      page.badge.replaceChildren(kind === "running" ? icon("download") : kind === "done" ? icon("check") : kind === "paused" ? icon("pause") : icon("alert"));
     }
     if (syncDownloadTitle(page)) queueRender();
   }
@@ -7523,10 +7512,10 @@
   const peekTitle = h("strong", { class: "peek-title" });
   const peekHost = h("span", { class: "peek-host" });
   const peekOpen = h("button", { type: "button", class: "peek-open", title: "Open in a slot" },
-    icon(["M13.5 5.5h5v5", "m18.5 5.5-7.4 7.4", "M16.5 13.6v3.6a1.3 1.3 0 0 1-1.3 1.3H6.8a1.3 1.3 0 0 1-1.3-1.3V8.8a1.3 1.3 0 0 1 1.3-1.3h3.6"], "control-icon"),
+    icon("open-external", "control-icon"),
     h("span", { text: "Open in slot" }));
   const peekClose = h("button", { type: "button", class: "peek-close", title: "Close (Esc)", "aria-label": "Close peek" },
-    icon(["m7.5 7.5 9 9m0-9-9 9"], "control-icon"));
+    icon("close", "control-icon"));
   const peekFrame = h("div", { class: "peek-frame" });
   const peekCard = h("section", { id: "still-peek-card", role: "dialog", "aria-label": "Peek at a link" },
     h("header", { class: "peek-bar" }, peekIcon, h("span", { class: "peek-copy" }, peekTitle, peekHost), peekOpen, peekClose),
@@ -8300,34 +8289,27 @@
   // keep their layout.
   // What the prompt is about, as a small icon at the start of the line.
   const PROMPT_ICONS = [
-    [/location/i, ["M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11Z", "M12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"]],
-    [/notification/i, ["M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15Z", "M10 20.5a2 2 0 0 0 4 0"]],
-    [/screen|window/i, ["M3.5 5h17v11h-17Z", "M9 20h6", "M12 16v4"]],
-    [/camera|video/i, ["M4 7.5h11v9H4Z", "M15 10.5l5-3v9l-5-3"]],
-    [/microphone|audio|speaker/i, ["M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z", "M6 11a6 6 0 0 0 12 0", "M12 17v4"]],
-    [/storage|data|cookie/i, ["M4 7l8-4 8 4-8 4Z", "M4 12l8 4 8-4", "M4 17l8 4 8-4"]],
-    [/key|passkey|security|sign in|log in|password/i, ["M8 11.5a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z", "M10.9 12.6 19.5 4", "M16.5 7l2.2 2.2", "M14.3 9.2l1.7 1.7"]],
-    [/download|file/i, ["M12 4v11", "M7.5 10.5 12 15l4.5-4.5", "M5 20h14"]],
-    [/./, ["M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6Z"]]
+    [/location/i, "location"],
+    [/notification/i, "bell"],
+    [/screen|window/i, "computer"],
+    [/camera|video/i, "camera"],
+    [/microphone|audio|speaker/i, "mic"],
+    [/storage|data|cookie/i, "storage"],
+    [/key|passkey|security|sign in|log in|password/i, "key"],
+    [/download|file/i, "download"],
+    [/./, "shield"]
   ];
   function promptIcon(element) {
     const text = `${element.getAttribute("popupid") || ""} ${element.getAttribute("endlabel") || ""}`;
-    const paths = PROMPT_ICONS.find(([test]) => test.test(text))[1];
-    let icon = element.querySelector(":scope > .still-prompt-icon");
-    if (!icon) {
-      icon = document.createElementNS("http://www.w3.org/1999/xhtml", "span");
-      icon.className = "still-prompt-icon";
-      icon.setAttribute("aria-hidden", "true");
-      element.prepend(icon);
+    const name = PROMPT_ICONS.find(([test]) => test.test(text))[1];
+    let holder = element.querySelector(":scope > .still-prompt-icon");
+    if (!holder) {
+      holder = document.createElementNS("http://www.w3.org/1999/xhtml", "span");
+      holder.className = "still-prompt-icon";
+      holder.setAttribute("aria-hidden", "true");
+      element.prepend(holder);
     }
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("viewBox", "0 0 24 24");
-    for (const d of paths) {
-      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-      path.setAttribute("d", d);
-      svg.append(path);
-    }
-    icon.replaceChildren(svg);
+    holder.replaceChildren(iconNode(document, name));
   }
 
   function shortenPrompt(element) {

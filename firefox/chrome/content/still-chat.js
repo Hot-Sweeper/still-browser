@@ -10,7 +10,6 @@
   if (window.StillChat || !window.StillChrome) return;
 
   const HTML = "http://www.w3.org/1999/xhtml";
-  const SVG = "http://www.w3.org/2000/svg";
   const PREF_AGENT = "still.chat.agent";
   const PREF_WIDTH = "still.chat.width";
   const PREF_EDGE = "still.chat.edgeOpen";
@@ -46,30 +45,23 @@
     return element;
   }
 
-  function icon(paths, className = "") {
-    const svg = document.createElementNS(SVG, "svg");
-    svg.setAttribute("viewBox", "0 0 24 24");
-    svg.setAttribute("aria-hidden", "true");
-    if (className) svg.setAttribute("class", className);
-    for (const d of paths) {
-      const path = document.createElementNS(SVG, "path");
-      path.setAttribute("d", d);
-      svg.append(path);
-    }
-    return svg;
+  // The Still icon set (StillIcons.sys.mjs), built as DOM.
+  const { iconNode } = ChromeUtils.importESModule("resource://still/StillIcons.sys.mjs");
+  function icon(name, className = "") {
+    return iconNode(document, name, { className });
   }
 
   const ICONS = {
-    close: ["m7.5 7.5 9 9m0-9-9 9"],
-    plus: ["M12 6.5v11M6.5 12h11"],
-    send: ["M12 18.5v-13m-5 5 5-5 5 5"],
-    stop: ["M8.5 8.5h7v7h-7z"],
-    chevron: ["m8 10 4 4 4-4"],
-    check: ["m6.5 12.5 3.5 3.5 7.5-8"],
-    cross: ["m8 8 8 8m0-8-8 8"],
-    page: ["M7 4.5h7l3.5 3.5v11.5H7z", "M13.5 4.5V8.5h4"],
-    mic: ["M12 4.5a2.6 2.6 0 0 0-2.6 2.6v4.6a2.6 2.6 0 0 0 5.2 0V7.1A2.6 2.6 0 0 0 12 4.5Z", "M6.8 11.4a5.2 5.2 0 0 0 10.4 0", "M12 16.6v2.9"],
-    search: ["M10.8 16.1a5.3 5.3 0 1 0 0-10.6 5.3 5.3 0 0 0 0 10.6Z", "m14.7 14.7 3.8 3.8"]
+    close: "close",
+    plus: "plus",
+    send: "send",
+    stop: "stop",
+    chevron: "chevron-down",
+    check: "check",
+    cross: "close",
+    page: "file",
+    mic: "mic",
+    search: "search"
   };
 
   function tabUrl(tab) {

@@ -659,7 +659,7 @@
   overflow: visible;
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.75;
+  stroke-width: 1.8;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
@@ -1006,7 +1006,8 @@
   transition: translate var(--slot-motion), opacity 90ms ease-out, background-color 130ms ease-out,
     transform 120ms ease, pointer-events 0s allow-discrete;
 }
-#still-chrome .slot-close svg { width: 20px; height: 20px; stroke-width: 1.9; }
+/* The shared close spans 11 of 24 units: 14.5 px keeps the cross small, 2.5 keeps its line 1.5 px. */
+#still-chrome .slot-close svg { width: 14.5px; height: 14.5px; stroke-width: 2.5; }
 #still-chrome :is(.slot, .slot-part):is(:hover, :focus-visible, :has(> .slot-close:focus)) > .slot-close {
   opacity: 1;
   pointer-events: auto;
@@ -1195,17 +1196,13 @@
 }
 
 .utility-glyph svg { width: 20px; height: 20px; }
-.utility-glyph .theme-mode-icon .theme-fill { fill: currentColor; stroke: none; }
-/* The icon shows the mode: half (system), empty (light), full (dark), and
-   full with a ring (OLED). */
-.utility-glyph .theme-mode-icon :is(.theme-full, .theme-ring) { display: none; }
-.utility-glyph .theme-mode-icon .theme-full { fill: currentColor; stroke: none; }
-.utility-glyph .theme-mode-icon .theme-ring { stroke-width: 1.4; }
+/* The shared "theme" icon shows the mode: half (system), empty (light),
+   full (dark), and full with a ring round it (OLED). */
 :root[still-theme="light"] .utility-glyph .theme-mode-icon .theme-fill { display: none; }
-:root:is([still-theme="dark"], [still-theme="oled"]) .utility-glyph .theme-mode-icon .theme-full { display: inline; }
-:root[still-theme="oled"] .utility-glyph .theme-mode-icon .theme-ring { display: inline; }
+:root:is([still-theme="dark"], [still-theme="oled"]) .utility-glyph .theme-mode-icon .theme-circle { fill: currentColor; }
+:root[still-theme="oled"] .utility-glyph .theme-mode-icon { border-radius: 50%; outline: 1.2px solid currentColor; outline-offset: -1.6px; }
 .utility-button.bookmarked .utility-glyph svg { fill: currentColor; }
-.utility-button.dock-slide-enabled .tab-dock-mode-icon rect { fill: currentColor; fill-opacity: .22; }
+.utility-button.dock-slide-enabled .tab-dock-mode-icon .dock-pill { fill: currentColor; fill-opacity: .22; }
 #still-chrome .utility-button.panel-open { background: var(--still-pill-strong); }
 
 /* --------------------------------------------------------- utility panel */
@@ -3017,10 +3014,8 @@
 #still-layer .agent-gallery-action[hidden] { display: none; }
 #still-layer .agent-gallery-action.danger:is(:hover, :focus-visible) { color: #fff; background: var(--still-danger); }
 #still-layer .agent-gallery-switch { padding-left: 8px; background: transparent; }
-#still-layer .agent-gallery-switch .agent-switch { width: 30px; height: 18px; }
-#still-layer .agent-gallery-switch .agent-switch-knob { width: 14px; height: 14px; }
 #still-layer .agent-gallery-switch[aria-checked="true"] .agent-switch { background: var(--still-switch-on); }
-#still-layer .agent-gallery-switch[aria-checked="true"] .agent-switch-knob { translate: 12px 0; }
+#still-layer .agent-gallery-switch[aria-checked="true"] .agent-switch-knob { translate: 14px 0; }
 /* Close: a round button like the window controls. Its surface lifts toward
    the text colour on hover, it presses to .93, and the cross turns 90°. On
    OLED it is a black circle with one hairline, never a grey disc. */
@@ -3058,9 +3053,9 @@
   transition-duration: 70ms;
 }
 #still-layer .agent-gallery-close .page-close-icon {
-  width: 18px;
-  height: 18px;
-  stroke-width: 1.9;
+  width: 15px;
+  height: 15px;
+  stroke-width: 2.3;
   transition: rotate 220ms var(--still-ease-out-strong);
 }
 #still-layer .agent-gallery-close:hover .page-close-icon { rotate: 90deg; }
@@ -3324,8 +3319,6 @@
 }
 #still-layer .wheel-disc > svg:first-child { width: 20px; height: 20px; transition: opacity 130ms var(--still-ease-out); }
 .wheel-disc .agent-star, .wheel-disc .agent-orbit { fill: currentColor; stroke: none; }
-.wheel-disc .theme-mode-icon .theme-fill { fill: currentColor; stroke: none; }
-.wheel-disc .theme-mode-icon :is(.theme-full, .theme-ring) { display: none; }
 .wheel-name {
   max-width: 100%;
   font-size: 12px;
@@ -3953,6 +3946,7 @@
 #still-layer :is(.peek-open, .peek-close):hover { background: color-mix(in srgb, var(--still-text) 13%, transparent); }
 #still-layer :is(.peek-open, .peek-close):active { scale: .93; }
 #still-layer :is(.peek-open, .peek-close) .control-icon { width: 17px; height: 17px; }
+#still-layer .peek-close .control-icon { width: 14px; height: 14px; stroke-width: 2.2; }
 
 .peek-frame { min-height: 0; display: flex; background: var(--still-pill-strong); }
 .peek-frame > .peek-browser { flex: 1; min-width: 0; min-height: 0; }

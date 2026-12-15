@@ -10,7 +10,6 @@
 
   const { StillPasskeys } = ChromeUtils.importESModule("resource://still/StillPasskeys.sys.mjs");
   const HTML = "http://www.w3.org/1999/xhtml";
-  const SVG = "http://www.w3.org/2000/svg";
 
   function h(tag, props = {}, ...children) {
     const element = document.createElementNS(HTML, tag);
@@ -25,21 +24,12 @@
     return element;
   }
 
-  function icon(paths, extra = {}) {
-    const svg = document.createElementNS(SVG, "svg");
-    svg.setAttribute("viewBox", extra.viewBox || "0 0 24 24");
-    svg.setAttribute("aria-hidden", "true");
-    for (const d of paths) {
-      const path = document.createElementNS(SVG, "path");
-      path.setAttribute("d", d);
-      svg.append(path);
-    }
-    return svg;
-  }
-  const keyIcon = () => icon(["M8 11.5a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z", "M10.9 12.6 19.5 4", "M16.5 7l2.2 2.2", "M14.3 9.2l1.7 1.7"]);
+  const { iconNode } = ChromeUtils.importESModule("resource://still/StillIcons.sys.mjs");
+  const icon = (name, className = "") => iconNode(document, name, { className });
+  const keyIcon = () => icon("key");
   // A USB security key.
-  const usbIcon = () => icon(["M9 3h6v6H9z", "M7 9h10v8a4 4 0 0 1-4 4h-2a4 4 0 0 1-4-4z", "M11 5.5v1", "M13 5.5v1"]);
-  const chevron = () => icon(["M2.5 4 5 6.5 7.5 4"], { viewBox: "0 0 10 10" });
+  const usbIcon = () => icon("security-key");
+  const chevron = () => icon("chevron-down");
 
   // After the right password, Still trusts it is you for a few minutes,
   // the way sudo does, so signing in again does not ask again.
@@ -70,9 +60,9 @@
     if (next) show(next);
   }
 
-  const checkIcon = () => icon(["M5 12.5 10 17l9-10"]);
-  const arrowIcon = () => icon(["M5 12h13", "M13 7l5 5-5 5"]);
-  const closeIcon = () => icon(["M7 7l10 10", "M17 7 7 17"]);
+  const checkIcon = () => icon("check");
+  const arrowIcon = () => icon("arrow-right");
+  const closeIcon = () => icon("close");
 
   function show(item) {
     const { browser, req, resolve } = item;

@@ -75,7 +75,7 @@
     margin: 0 0 10px !important;
     color: var(--still-text) !important;
     font-size: clamp(24px, 3.2vw, 30px) !important;
-    font-weight: 620 !important;
+    font-weight: 650 !important;
     line-height: 1.18 !important;
     letter-spacing: -.035em !important;
   }
@@ -163,9 +163,9 @@
   }
   #main-button {
     box-shadow: var(--still-shadow) !important;
-    transition: background-color 140ms cubic-bezier(.23, 1, .32, 1), scale 120ms cubic-bezier(.23, 1, .32, 1) !important;
+    transition: background-color 130ms cubic-bezier(0, 0, .58, 1), scale 220ms cubic-bezier(.23, 1, .32, 1) !important;
   }
-  #main-button:active { scale: .97; }
+  #main-button:active { scale: .93; transition-duration: 130ms, 70ms !important; }
   /* Older pages still use plain buttons. */
   button.primary {
     min-height: 38px !important;
