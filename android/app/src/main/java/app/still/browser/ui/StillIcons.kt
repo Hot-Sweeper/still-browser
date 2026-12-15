@@ -159,6 +159,8 @@ enum class StillGlyph(val id: String, val path: String, val fill: Boolean = fals
     NewTab("new-tab", "M12 8.5v7 M8.5 12h7 M6 3.5h12A2.5 2.5 0 0 1 20.5 6v12a2.5 2.5 0 0 1-2.5 2.5H6A2.5 2.5 0 0 1 3.5 18V6A2.5 2.5 0 0 1 6 3.5Z"),
     /** Close this slot or tab (new-tab's frame with a cross, so it reads as this one page, not deleting) */
     CloseTab("close-tab", "M9.4 9.4l5.2 5.2 M14.6 9.4l-5.2 5.2 M6 3.5h12A2.5 2.5 0 0 1 20.5 6v12a2.5 2.5 0 0 1-2.5 2.5H6A2.5 2.5 0 0 1 3.5 18V6A2.5 2.5 0 0 1 6 3.5Z"),
+    /** Close this page: Still's page pill with a cross, so it reads as this page going and not as closing a menu */
+    ClosePage("close-page", "M8 6.5h8a5.5 5.5 0 0 1 0 11H8a5.5 5.5 0 0 1 0-11Z M10.2 10.2l3.6 3.6 M13.8 10.2l-3.6 3.6"),
     /** File */
     File("file", "M13.5 3H7a1.5 1.5 0 0 0-1.5 1.5v15A1.5 1.5 0 0 0 7 21h10a1.5 1.5 0 0 0 1.5-1.5V8Z M13.5 3v5h5"),
     /** Image */

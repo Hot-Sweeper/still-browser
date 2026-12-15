@@ -100,6 +100,8 @@ class BarReach {
     /** Where the slots rise from (window px), or null for the middle. */
     var origin by mutableStateOf<Float?>(null)
     internal var rowLeft = 0f
+    internal var rowTop = 0f
+    internal var rowHeight = 0f
     internal var gap = 0f
     internal val lefts = FloatArray(5)
     internal val widths = FloatArray(5)
@@ -109,6 +111,15 @@ class BarReach {
         val x = at - rowLeft
         if (widths[4] <= 0f || x < lefts[0] - gap || x > lefts[4] + widths[4] + gap) return null
         return (0..4).minBy { abs(lefts[it] + widths[it] / 2 - x) }
+    }
+
+    /** Where slot [index]'s pill is in the window, or null before the row is laid out. */
+    fun pill(index: Int): androidx.compose.ui.geometry.Rect? {
+        if (index !in 0..4 || widths[index] <= 0f || rowHeight <= 0f) return null
+        // A pill is 44 dp in the 48 dp row, centred.
+        val h = rowHeight * 44f / 48f
+        val top = rowTop + (rowHeight - h) / 2f
+        return androidx.compose.ui.geometry.Rect(rowLeft + lefts[index], top, rowLeft + lefts[index] + widths[index], top + h)
     }
 }
 
@@ -257,7 +268,12 @@ fun SlotBar(
         modifier
             .fillMaxWidth()
             .height(48.dp)
-            .onGloballyPositioned { reach.rowLeft = it.positionInWindow().x },
+            .onGloballyPositioned {
+                val at = it.positionInWindow()
+                reach.rowLeft = at.x
+                reach.rowTop = at.y
+                reach.rowHeight = it.size.height.toFloat()
+            },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         slots.forEach { slot -> key(slot) {

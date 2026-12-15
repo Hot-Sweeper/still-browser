@@ -187,4 +187,12 @@
     <string name="ad_blocker">Ad blocker</string>
     <string name="ad_blocker_on">uBlock Origin. Open it to pause it for this site</string>
     <string name="ad_blocker_coming">uBlock Origin is being installed</string>
+    <string name="close_page">Close page</string>
+    <string name="copy_address">Copy</string>
+    <string name="address_copied">Address copied</string>
+    <string name="protection_short">Protection</string>
+    <string name="bookmark_removed">Removed from bookmarks</string>
+    <string name="bar_hold_hint">Hold the bar for share, protection and close</string>
+    <string name="bar_hold_hint_plain">Hold the bar for share, copy and close</string>
+    <string name="page_actions">Page actions</string>
 </resources>

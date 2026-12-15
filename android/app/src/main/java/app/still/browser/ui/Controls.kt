@@ -67,7 +67,7 @@ enum class Glyph(val icon: StillGlyph) {
     Link(StillGlyph.Link), Copy(StillGlyph.Copy), Image(StillGlyph.Image), Eye(StillGlyph.Eye),
     NewSlot(StillGlyph.NewTab), File(StillGlyph.File), Up(StillGlyph.ChevronUp), Down(StillGlyph.ChevronDown),
     Palette(StillGlyph.Palette), Calendar(StillGlyph.Calendar), History(StillGlyph.History), Settings(StillGlyph.Settings),
-    Trash(StillGlyph.Trash), CloseTab(StillGlyph.CloseTab), Shield(StillGlyph.Shield), Blocker(StillGlyph.Blocker),
+    Trash(StillGlyph.Trash), CloseTab(StillGlyph.CloseTab), ClosePage(StillGlyph.ClosePage), Shield(StillGlyph.Shield), Blocker(StillGlyph.Blocker),
     Sync(StillGlyph.Sync), Plus(StillGlyph.Plus), Minus(StillGlyph.Minus), Edit(StillGlyph.Edit), ArrowRight(StillGlyph.ArrowRight),
 }
 

@@ -1,0 +1,47 @@
+{
+  "version": "0.14.0",
+  "date": "2026-12-15",
+  "summary": "The address bar is now at the bottom, and holding it shows what you can do with the page.",
+  "new": [
+    {
+      "title": "Hold the bar",
+      "line": "Hold the address bar and Share, Protection, Copy and Close page rise above it. Slide onto one and let go, or let go first and tap.",
+      "de": {
+        "title": "Leiste halten",
+        "line": "Halte die Adressleiste, dann erscheinen darüber Teilen, Schutz, Kopieren und Seite schließen. Schieb den Finger auf eins und lass los, oder lass zuerst los und tippe."
+      }
+    }
+  ],
+  "changed": [
+    {
+      "title": "Address bar",
+      "was": "At the top of the sheet, with a row of buttons at the bottom",
+      "now": "At the bottom, right under your thumb",
+      "line": "Tap a page's slot and it widens into the address bar where it is. The star and reload are inside the bar. Tap the bar to type.",
+      "de": {
+        "title": "Adressleiste",
+        "was": "Oben im Fenster, mit einer Reihe Knöpfe unten",
+        "now": "Unten, direkt unter deinem Daumen",
+        "line": "Tippe auf den Slot einer Seite und er wird an Ort und Stelle zur Adressleiste. Stern und Neu laden sind in der Leiste. Tippe auf die Leiste, um zu schreiben."
+      }
+    },
+    {
+      "title": "Closing a page",
+      "line": "Close page now lives in the hold and shows the page with a cross, so it never looks like closing a menu.",
+      "de": {
+        "title": "Seite schließen",
+        "line": "Seite schließen findest du jetzt beim Halten der Leiste. Das Symbol zeigt die Seite mit einem Kreuz, damit es nicht wie das Schließen eines Menüs aussieht."
+      }
+    }
+  ],
+  "removed": [
+    {
+      "title": "Button row under the sheet",
+      "line": "Its buttons moved into the bar and into the hold.",
+      "de": {
+        "title": "Knopfreihe unten",
+        "line": "Ihre Knöpfe sind jetzt in der Leiste und beim Halten der Leiste."
+      }
+    }
+  ]
+}

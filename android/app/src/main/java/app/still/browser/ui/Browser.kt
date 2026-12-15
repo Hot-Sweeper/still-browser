@@ -72,6 +72,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
@@ -643,7 +645,9 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     LaunchedEffect(slots.current, current.empty) { if (!current.empty) startSearch = false }
     BackHandler(enabled = slots.prompts.ask != null) { slots.prompts.dismiss() }
 
-    Box(Modifier.fillMaxSize().background(t.canvas)) {
+    // Where the screen ends in the window, for the sheet's rest.
+    val rootBottom = remember { floatArrayOf(0f) }
+    Box(Modifier.fillMaxSize().background(t.canvas).onGloballyPositioned { rootBottom[0] = it.positionInWindow().y + it.size.height }) {
         // The page, edge to edge; the bar floats over its bottom and Gecko
         // knows, so fixed footers sit above it.
         Column(Modifier.fillMaxSize()) {
@@ -993,7 +997,6 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         }
         // Opened by a tap it rises by itself; pulled up, it is already under your finger.
         LaunchedEffect(open) { if (open != null && !sheetByHand) { rise.snapTo(1f); rise.animateTo(0f, tween(StillTokens.sheetEnterMs, easing = StillTokens.easeDrawer)) } }
-        val settled by remember { derivedStateOf { rise.value < 0.02f && !sheetByHand } }
         if (open != null) {
             Box(
                 Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f * (1f - rise.value)))
@@ -1022,8 +1025,9 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                         drawLine(t.c.line, Offset(h, size.height - 1f), Offset(h, size.height + below), w)
                         drawLine(t.c.line, Offset(size.width - h, size.height - 1f), Offset(size.width - h, size.height + below), w)
                     }
-                    .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                    .background(t.c.pillStrong)
+                    // Not clipped: while it rises the address bar is drawn above
+                    // it, where the slot was (BarMorph). The lists clip themselves.
+                    .background(t.c.pillStrong, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                     // The outline runs over the top and down the sides and off
                     // the screen: no line along the bottom edge.
                     .drawWithContent {
@@ -1047,22 +1051,24 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                 contentAlignment = Alignment.TopCenter,
             ) {
                 val slot = slots.all[open.slot]
+                // The slot it was opened from, if the bar was there to tap or pull.
+                val pillFrom = remember(open) { if (compact.value < 0.05f && enter.value > 0.95f) reach.pill(open.slot) else null }
                 AddressSheet(
                     app, slot, open.tab,
                     onGo = { url -> slots.open(open.slot, url); sheet = null },
                     onOpen = { url -> slots.open(if (slot.empty) open.slot else slots.current, url); sheet = null },
-                    onClose = { sheet = null },
+                    onClose = { closeSheet() },
                     // Closing a slot is a confirmed action: a confirm in the hand.
                     onCloseSlot = { index -> Haptic.confirm(view); sheet = null; closeSlot(index) },
                     onPair = { sheet = null; onPairOpen(true) },
                     onFind = { words -> finding = words; closeSheet() },
-                    onBookmarked = { url ->
-                        notice = Notice(app.getString(R.string.bookmarked), app.getString(R.string.undo)) {
-                            app.store.bookmarkFor(url)?.let { app.store.removeBookmark(it.guid) }
-                        }
-                    },
-                    focusReady = settled,
-                    typeFirst = open.type,
+                    onNotice = { notice = it },
+                    morph = BarMorph(
+                        from = pillFrom,
+                        open = { 1f - rise.value },
+                        restTop = { rootBottom[0] - sheetPx },
+                        lift = { rise.value * sheetPx },
+                    ),
                     onProtection = { protecting = slot; sheet = null; showBar(false) },
                 )
             }

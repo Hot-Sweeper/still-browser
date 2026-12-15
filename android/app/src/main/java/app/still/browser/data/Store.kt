@@ -111,6 +111,9 @@ class Store(context: Context) {
     var siteNotifications by mutableStateOf(true)
     // Updates download quietly and install when Still is not in use.
     var autoUpdate by mutableStateOf(true)
+    // How often the page bar has been held for its actions: the hint under
+    // it goes once the hold has been learnt.
+    var barHolds by mutableIntStateOf(0)
 
     /** Bumped by changes worth syncing soon (bookmarks, passwords). */
     var syncDirty by mutableIntStateOf(0)
@@ -276,6 +279,7 @@ class Store(context: Context) {
         put("darkPages", darkPages)
         put("siteNotifications", siteNotifications)
         put("autoUpdate", autoUpdate)
+        put("barHolds", barHolds)
         put("slots", JSONArray().apply {
             slots.forEach { s ->
                 put(if (s == null) JSONObject.NULL else JSONObject().put("url", s.url).put("title", s.title).put("sessionState", s.sessionState ?: JSONObject.NULL))
@@ -317,6 +321,7 @@ class Store(context: Context) {
             darkPages = o.optBoolean("darkPages", true)
             siteNotifications = o.optBoolean("siteNotifications", true)
             autoUpdate = o.optBoolean("autoUpdate", true)
+            barHolds = o.optInt("barHolds", 0)
             o.optJSONArray("slots")?.let { a ->
                 for (i in 0 until minOf(5, a.length())) {
                     val s = a.optJSONObject(i) ?: continue

@@ -68,6 +68,8 @@ import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -106,9 +108,11 @@ fun addressFor(app: StillApp, text: String): String =
     addressIn(text) ?: if (text.isBlank()) "about:blank" else StillSearch.urlFor(app, text.trim())
 
 /**
- * The sheet that rises from the bar: the address field with the slot's
- * actions, and under it Bookmarks, History and Settings. Typing turns the
- * list into suggestions from bookmarks and history (both from every device).
+ * The sheet that rises from the bar: Bookmarks, History and Settings at the
+ * top, and at the bottom, under the thumb, the address bar: the lit slot,
+ * widened in place. Tap the bar to type (the lists turn into suggestions
+ * from bookmarks and history, from every device, nearest the bar); hold it
+ * and the page's actions rise above it: share, protection, copy and close.
  */
 @Composable
 fun AddressSheet(
@@ -117,28 +121,32 @@ fun AddressSheet(
     startTab: Int,
     onGo: (String) -> Unit,
     onOpen: (String) -> Unit,
+    /** Put the sheet away (after a reload). */
     onClose: () -> Unit,
     /** Close this slot (the caller offers Undo). */
     onCloseSlot: (Int) -> Unit,
     onPair: () -> Unit,
     /** Find the words on the page instead of going anywhere. */
     onFind: ((String) -> Unit)? = null,
-    /** A bookmark was just added for this url (the caller offers Undo). */
-    onBookmarked: ((String) -> Unit)? = null,
     /** The page's site protection: tracking protection and the ad blocker. */
     onProtection: (() -> Unit)? = null,
-    /** The sheet has settled, so the keyboard may come up without shaking it. */
-    focusReady: Boolean = true,
-    /** Opened by a tap, to go somewhere: the field takes the keyboard once settled. */
-    typeFirst: Boolean = true,
+    /** A short line in Still's toast. */
+    onNotice: (Notice) -> Unit = {},
+    /** Where the bar widens from while the sheet rises. */
+    morph: BarMorph = BarMorph.None,
 ) {
     val t = LocalStill.current
     val context = LocalContext.current
+    val view = androidx.compose.ui.platform.LocalView.current
+    val feel = rememberFeel()
+    val density = androidx.compose.ui.platform.LocalDensity.current
     val store = app.store
     store.version // redraw on changes
+    val page = !slot.empty
     // A Still Search page shows what was searched, not its inner address.
     val shownUrl = if (slot.empty) "" else StillSearch.queryOf(slot.url) ?: slot.url
     var field by remember { mutableStateOf(TextFieldValue(shownUrl, TextRange(0, shownUrl.length))) }
+    var focused by remember { mutableStateOf(false) }
     // Bookmarks, History and Settings are pages side by side: swipe between
     // them, or pick one above; the pill rides along with the swipe.
     val pages = androidx.compose.foundation.pager.rememberPagerState(initialPage = startTab.coerceIn(0, 2)) { 3 }
@@ -153,20 +161,13 @@ fun AddressSheet(
     }
     LaunchedEffect(pages) {
         var last = pages.currentPage
-        androidx.compose.runtime.snapshotFlow { pages.currentPage }.collect { page ->
-            if (page != last && bySwipe) pageHaptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
-            last = page
+        androidx.compose.runtime.snapshotFlow { pages.currentPage }.collect { now ->
+            if (now != last && bySwipe) pageHaptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
+            last = now
         }
     }
     val focus = remember { FocusRequester() }
-    // Tapping the slot is for going somewhere: the field is ready to type,
-    // once. Settling again later (a list pulled at its top nudges the sheet)
-    // must never call the keyboard back over what you are doing.
-    var focusedOnce by remember { mutableStateOf(false) }
-    LaunchedEffect(focusReady) {
-        if (focusReady && typeFirst && startTab == 0 && !focusedOnce) { focusedOnce = true; focus.requestFocus() }
-    }
-    val typing = field.text.isNotBlank() && field.text != shownUrl
+    val typing = focused && field.text.isNotBlank() && field.text != shownUrl
     val keyboardUp = WindowInsets.isImeVisible
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -176,125 +177,233 @@ fun AddressSheet(
         if (keyboardWasUp && !keyboardUp) focusManager.clearFocus()
         keyboardWasUp = keyboardUp
     }
+
+    // ---- Holding the bar: the page's actions rise above it.
+    var holdOpen by remember { mutableStateOf(false) }
+    var hot by remember { mutableIntStateOf(-1) }
+    val holdRects = remember { Array(4) { androidx.compose.ui.geometry.Rect.Zero } }
+    val canProtect = onProtection != null && slot.url.startsWith("http")
+    val shareText = stringResource(R.string.share)
+    val protectText = stringResource(R.string.protection_short)
+    val copyText = stringResource(R.string.copy_address)
+    val closeText = stringResource(R.string.close_page)
+    val actions = if (!page) emptyList() else buildList {
+        add(HoldAction(Glyph.Share, shareText) {
+            context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, slot.url), null))
+        })
+        if (canProtect) add(HoldAction(Glyph.Shield, protectText) { onProtection?.invoke() })
+        add(HoldAction(Glyph.Copy, copyText) {
+            val clip = context.getSystemService(android.content.ClipboardManager::class.java)
+            clip?.setPrimaryClip(android.content.ClipData.newPlainText(slot.title, slot.url))
+            // Android 13 and later show their own line for the clipboard.
+            if (android.os.Build.VERSION.SDK_INT < 33) onNotice(Notice(app.getString(R.string.address_copied)))
+        })
+        // Closing is the only red, and only here: one deliberate hold away.
+        add(HoldAction(Glyph.ClosePage, closeText, danger = true) { onCloseSlot(slot.index) })
+    }
+    fun hideHold() { holdOpen = false; hot = -1 }
+    fun pick(i: Int) {
+        val action = actions.getOrNull(i) ?: return
+        hideHold()
+        if (!action.danger) Haptic.tap(view)
+        action.run()
+    }
+    fun learnt() { if (store.barHolds < 3) { store.barHolds++; store.changed() } }
+    // Back puts the actions away before the sheet.
+    androidx.activity.compose.BackHandler(enabled = holdOpen) { hideHold() }
+    // Settings is not for typing: reaching it puts the keyboard away.
     LaunchedEffect(pages) {
-        androidx.compose.runtime.snapshotFlow { pages.currentPage }.collect { page ->
-            if (page == 2) { focusManager.clearFocus(); keyboard?.hide() }
+        androidx.compose.runtime.snapshotFlow { pages.currentPage }.collect { now ->
+            if (now == 2) { focusManager.clearFocus(); keyboard?.hide() }
         }
     }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
-        // Grab handle
-        Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp), contentAlignment = Alignment.Center) {
-            Box(Modifier.width(36.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(t.c.text.copy(alpha = 0.18f)))
-        }
-        // The field: a 48 dp pill; its clear button sits concentric with the end.
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(t.c.text.copy(alpha = 0.06f))
-                .border(1.dp, t.c.text.copy(alpha = 0.1f), RoundedCornerShape(24.dp))
-                .padding(start = 16.dp, end = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            GlyphIcon(Glyph.Search, t.c.muted, 18.dp)
-            Spacer(Modifier.width(10.dp))
-            Box(Modifier.weight(1f)) {
-                if (field.text.isEmpty()) BasicText(stringResource(R.string.search_hint), style = Type.body.copy(color = t.c.muted), maxLines = 1)
-                BasicTextField(
-                    value = field,
-                    onValueChange = { field = it },
-                    singleLine = true,
-                    textStyle = Type.body.copy(color = t.c.text),
-                    cursorBrush = SolidColor(t.c.text),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
-                    keyboardActions = KeyboardActions(onGo = { if (field.text.isNotBlank()) onGo(addressFor(app, field.text)) }),
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { state ->
-                        // The address is marked only while you can type over it: leaving
-                        // the field (a list, Settings, the keyboard put away) lets it go,
-                        // back at its start so the site shows; coming back marks it again.
-                        field = if (state.isFocused) { if (field.text == shownUrl) field.copy(selection = TextRange(0, field.text.length)) else field }
-                        else field.copy(selection = TextRange(0))
-                    },
-                )
-            }
-            if (field.text.isNotEmpty()) RoundButton(Glyph.Clear, stringResource(R.string.cancel), { field = TextFieldValue(""); focus.requestFocus() }, size = 36.dp, fill = androidx.compose.ui.graphics.Color.Transparent, tint = t.c.muted)
-        }
-        Spacer(Modifier.height(12.dp))
+    // ---- The star's flight into Bookmarks.
+    val flight = remember { androidx.compose.animation.core.Animatable(0f) }
+    var flyFrom by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
+    val tabsAt = remember { arrayOf(androidx.compose.ui.geometry.Rect.Zero) }
+    val landed = remember { androidx.compose.animation.core.Animatable(0f) }
+    var rootCoords by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
+    val mark = if (page) store.bookmarkFor(slot.url) else null
 
-        // The lists run to the bottom of the sheet.
-        if (typing) {
-            Box(Modifier.weight(1f).fillMaxWidth()) { Suggestions(app, field.text, onOpen, { onGo(addressFor(app, it)) }, onFind.takeIf { !slot.empty }) }
-        } else {
-            // Bookmarks and History swipe with the keyboard up as well, ready
-            // to tap; Settings is not for typing, so reaching it puts the
-            // keyboard away.
-            Segmented(
-                listOf(stringResource(R.string.bookmarks), stringResource(R.string.history), stringResource(R.string.settings)),
-                pages.targetPage,
-                { i ->
-                    pageScope.launch { pages.animateScrollToPage(i, animationSpec = tween(StillTokens.segmentSlideMs, easing = StillTokens.easeInOut)) }
-                },
-                Modifier.fillMaxWidth(),
-                glyphs = listOf(Glyph.Star, Glyph.History, Glyph.Settings),
-                follow = pages.currentPage + pages.currentPageOffsetFraction,
-            )
-            Spacer(Modifier.height(10.dp))
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                androidx.compose.foundation.pager.HorizontalPager(
-                    pages,
-                    Modifier.fillMaxSize(),
-                    beyondViewportPageCount = 1,
-                    pageSpacing = 14.dp,
-                ) { page ->
-                    when (page) {
-                        0 -> BookmarkList(app, onOpen)
-                        1 -> HistoryList(app, onOpen)
-                        else -> SettingsList(app, onPair)
+    // ---- Where the bar's place is: its left in the window, its top in the sheet.
+    val spot = remember { floatArrayOf(0f, 0f) }
+    var spotTop by remember { mutableStateOf(0f) }
+
+    Box(Modifier.fillMaxSize().onGloballyPositioned { rootCoords = it }) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
+            // Grab handle
+            Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.width(36.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(t.c.text.copy(alpha = 0.18f)))
+            }
+            if (typing) {
+                // Suggestions sit nearest the bar, the best one right above it.
+                Box(Modifier.weight(1f).fillMaxWidth()) { Suggestions(app, field.text, onOpen, { onGo(addressFor(app, it)) }, onFind.takeIf { page }, nearBar = true) }
+            } else {
+                Segmented(
+                    listOf(stringResource(R.string.bookmarks), stringResource(R.string.history), stringResource(R.string.settings)),
+                    pages.targetPage,
+                    { i ->
+                        pageScope.launch { pages.animateScrollToPage(i, animationSpec = tween(StillTokens.segmentSlideMs, easing = StillTokens.easeInOut)) }
+                    },
+                    Modifier.fillMaxWidth().onGloballyPositioned { tabsAt[0] = it.boundsInWindow() },
+                    glyphs = listOf(Glyph.Star, Glyph.History, Glyph.Settings),
+                    follow = pages.currentPage + pages.currentPageOffsetFraction,
+                )
+                Spacer(Modifier.height(10.dp))
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    androidx.compose.foundation.pager.HorizontalPager(
+                        pages,
+                        Modifier.fillMaxSize(),
+                        beyondViewportPageCount = 1,
+                        pageSpacing = 14.dp,
+                    ) { tab ->
+                        when (tab) {
+                            0 -> BookmarkList(app, onOpen)
+                            1 -> HistoryList(app, onOpen)
+                            else -> SettingsList(app, onPair)
+                        }
                     }
                 }
             }
-        }
-        // What you do with the page sits at the bottom, under your thumb:
-        // reload in the corner, then bookmark and share; closing the slot
-        // sits apart at the far left, a red bin. Back and forward are the
-        // system's back gesture and the page's own links. It stays above the
-        // keyboard; once you type somewhere new it steps aside for the
-        // suggestions.
-        if (!slot.empty) {
-            androidx.compose.animation.AnimatedVisibility(
-                visible = !typing,
-                enter = androidx.compose.animation.fadeIn(tween(StillTokens.peekEnterMs, easing = StillTokens.easeOutStrong)) + androidx.compose.animation.expandVertically(tween(StillTokens.peekEnterMs, easing = StillTokens.easeOutStrong), expandFrom = Alignment.Top),
-                exit = androidx.compose.animation.fadeOut(tween(StillTokens.pressOutMs)) + androidx.compose.animation.shrinkVertically(tween(StillTokens.pressOutMs), shrinkTowards = Alignment.Top),
+            Spacer(Modifier.height(10.dp))
+            // The bar's place. While the sheet rises the bar is drawn where
+            // the slot was, growing to this width (BarMorph).
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .onGloballyPositioned { c ->
+                        spot[0] = c.positionInWindow().x
+                        // The column only pads its sides, so its y is the sheet's.
+                        spot[1] = c.positionInParent().y
+                        spotTop = spot[1]
+                    }
             ) {
-                // Thumb-sized: 52 dp rounds with 24 dp glyphs, spread across
-                // the width so each is easy to hit without looking.
-                val big = 52.dp
-                val glyph = 24.dp
-                Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    // Closing this slot: a page with a cross (this one page goes,
-                    // with Undo), not a bin that reads as deleting everything.
-                    RoundButton(Glyph.CloseTab, stringResource(R.string.close_slot), { onCloseSlot(slot.index) }, size = big, iconSize = glyph, tint = t.danger, fill = t.danger.copy(alpha = 0.13f))
-                    Spacer(Modifier.weight(1f))
-                    if (onProtection != null && slot.url.startsWith("http")) RoundButton(Glyph.Shield, stringResource(R.string.site_protection), onProtection, size = big, iconSize = glyph)
-                    RoundButton(Glyph.Share, stringResource(R.string.share), {
-                        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, slot.url), null))
-                    }, size = big, iconSize = glyph)
-                    val mark = store.bookmarkFor(slot.url)
-                    RoundButton(
-                        if (mark != null) Glyph.StarFilled else Glyph.Star,
-                        stringResource(if (mark != null) R.string.bookmarked else R.string.bookmark),
-                        {
-                            if (mark != null) store.removeBookmark(mark.guid)
-                            else { store.addBookmark(slot.url, slot.title); onBookmarked?.invoke(slot.url) }
+                Box(Modifier.fillMaxSize().widenFrom(morph) { androidx.compose.ui.geometry.Offset(spot[0], spot[1]) }) {
+                    PageBar(
+                        slot = slot,
+                        shownUrl = shownUrl,
+                        field = field,
+                        onField = { field = it },
+                        focus = focus,
+                        focused = focused,
+                        onFocused = { now ->
+                            if (now == focused) return@PageBar
+                            focused = now
+                            if (now) {
+                                hideHold()
+                                // Typing over the address: it is marked, ready to replace.
+                                if (field.text == shownUrl) field = field.copy(selection = TextRange(0, field.text.length))
+                                // Settings is not for typing; the lists that are come along.
+                                if (pages.currentPage == 2) pageScope.launch { pages.scrollToPage(0) }
+                            } else field = TextFieldValue(shownUrl, TextRange(0, shownUrl.length))
                         },
-                        size = big, iconSize = glyph,
+                        onGo = { if (field.text.isNotBlank()) onGo(addressFor(app, field.text)) },
+                        morph = morph,
+                        starred = mark != null,
+                        onStar = { centre ->
+                            if (mark != null) {
+                                val title = slot.title
+                                store.removeBookmark(mark.guid)
+                                onNotice(Notice(app.getString(R.string.bookmark_removed), app.getString(R.string.undo)) { store.addBookmark(slot.url, title) })
+                            } else {
+                                store.addBookmark(slot.url, slot.title)
+                                // A small star flies up into Bookmarks.
+                                flyFrom = centre
+                                pageScope.launch {
+                                    flight.snapTo(0f)
+                                    flight.animateTo(1f, tween(620, easing = StillTokens.easeDrawer))
+                                    flyFrom = null
+                                    feel.tick(0.4f)
+                                    landed.snapTo(1f)
+                                    landed.animateTo(0f, tween(1200, easing = StillTokens.easeOut))
+                                }
+                            }
+                        },
+                        onReload = { slot.session?.reload(); onClose() },
+                        actions = actions,
+                        onHoldStart = {
+                            feel.click(0.7f)
+                            holdOpen = true
+                            hot = -1
+                            learnt()
+                        },
+                        onHoldMove = { at ->
+                            val now = hotAt(at, holdRects, actions.size, with(density) { 40.dp.toPx() })
+                            if (now != hot) { if (now >= 0) Haptic.segment(view); hot = now }
+                        },
+                        onHoldEnd = { at ->
+                            val now = at?.let { hotAt(it, holdRects, actions.size, with(density) { 40.dp.toPx() }) } ?: -1
+                            // Slid onto one and let go: it runs. Let go on the bar: they stay for a tap.
+                            if (now >= 0) pick(now) else hot = -1
+                        },
+                        onIconTap = { if (holdOpen) hideHold() else { holdOpen = true; learnt() } },
                     )
-                    if (slot.loading) RoundButton(Glyph.Stop, stringResource(R.string.stop), { slot.session?.stop() }, size = big, iconSize = glyph)
-                    else RoundButton(Glyph.Reload, stringResource(R.string.reload), { slot.session?.reload(); onClose() }, size = big, iconSize = glyph)
                 }
             }
+            // Until the hold is learnt, one quiet line says it is there.
+            if (page && !focused && store.barHolds < 3) BasicText(
+                stringResource(if (canProtect) R.string.bar_hold_hint else R.string.bar_hold_hint_plain),
+                Modifier.fillMaxWidth().padding(top = 6.dp),
+                style = Type.small.copy(color = t.c.muted.copy(alpha = t.c.muted.alpha * 0.8f), fontSize = 11.5.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(10.dp))
+        }
+
+        // The hold: what is above the bar dims, and the actions rise over it.
+        if (page) {
+            val dim by androidx.compose.animation.core.animateFloatAsState(if (holdOpen) 1f else 0f, tween(if (holdOpen) StillTokens.peekEnterMs else StillTokens.pressOutMs, easing = StillTokens.easeOutStrong), label = "dim")
+            if (dim > 0f || holdOpen) Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(with(density) { spotTop.toDp() })
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = dim }
+                        .background(t.scrim.copy(alpha = 0.55f))
+                        .then(if (holdOpen) Modifier.clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { hideHold() } else Modifier)
+                )
+                HoldRow(actions, holdOpen, hot, holdRects, onPick = { pick(it) }, Modifier.align(Alignment.BottomCenter).padding(horizontal = 14.dp).padding(bottom = 14.dp))
+            }
+        }
+
+        // The star on its way, and the +1 where it lands.
+        val root = rootCoords
+        val from = flyFrom
+        if (root != null && root.isAttached && tabsAt[0].width > 0f) {
+            val tabs = tabsAt[0]
+            val end = root.windowToLocal(androidx.compose.ui.geometry.Offset(tabs.left + tabs.width / 6f, tabs.center.y))
+            if (from != null) {
+                val start = root.windowToLocal(from)
+                val bend = with(density) { 30.dp.toPx() }
+                Box(Modifier.graphicsLayer {
+                    val k = flight.value
+                    val mid = androidx.compose.ui.geometry.Offset((start.x + end.x) / 2f + bend, (start.y + end.y) / 2f)
+                    val u = 1f - k
+                    val x = u * u * start.x + 2 * u * k * mid.x + k * k * end.x
+                    val y = u * u * start.y + 2 * u * k * mid.y + k * k * end.y
+                    val half = 8.dp.toPx()
+                    translationX = x - half
+                    translationY = y - half
+                    val s = 1f + 0.2f * kotlin.math.sin(k * Math.PI.toFloat()) - 0.4f * k * k
+                    scaleX = s
+                    scaleY = s
+                    alpha = 1f - 0.8f * k * k
+                }) { GlyphIcon(Glyph.StarFilled, t.c.text, 16.dp) }
+            }
+            if (landed.value > 0f) BasicText(
+                "+1",
+                Modifier.graphicsLayer {
+                    translationX = end.x + 12.dp.toPx()
+                    translationY = end.y - 18.dp.toPx() - (1f - landed.value) * 6.dp.toPx()
+                    alpha = landed.value
+                },
+                style = Type.small.copy(color = t.c.changed, fontWeight = androidx.compose.ui.text.font.FontWeight(650), fontSize = 11.sp),
+            )
         }
     }
 }
@@ -402,13 +511,14 @@ private fun shortUrl(url: String): String = runCatching {
 }.getOrDefault(url)
 
 @Composable
-internal fun Suggestions(app: StillApp, query: String, onOpen: (String) -> Unit, onSearch: (String) -> Unit, onFind: ((String) -> Unit)?) {
+internal fun Suggestions(app: StillApp, query: String, onOpen: (String) -> Unit, onSearch: (String) -> Unit, onFind: ((String) -> Unit)?, nearBar: Boolean = false) {
     val t = LocalStill.current
     val words = query.trim()
     val address = addressIn(words)
     val found = remember(words, app.store.version) { if (address != null) emptyList() else matches(app, words) }
     val engine = StillSearch.engine(app)
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 8.dp)) {
+    // Under a bar at the bottom the list starts there: what Go does sits right above it.
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 8.dp), reverseLayout = nearBar) {
         // What Go does, first: open the address, or search with the chosen engine.
         item(key = "go") {
             SuggestionRow(

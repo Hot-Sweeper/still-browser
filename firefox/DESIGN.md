@@ -692,19 +692,41 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   the page is the first suggestion while you type. Downloads show one line
   with a ring of progress, then Open. A video filling the screen hides the
   bar and the system bars and turns the phone sideways when the video is wide.
-- Tapping the slot opens the sheet ready to type. While the keyboard is up
-  and nothing new is typed, your bookmarks wait under the field (Bookmarks
-  lit in the three glyphs, drawn as desktop's panel icons), so a page you
-  keep is one tap away; typing turns them into suggestions. Bookmarks,
+- Tapping the lit slot widens it in place into the address bar: the sheet
+  rises under it while the bar stays where the slot was and grows to the
+  sheet's width, its title giving way to the address (host strong, path
+  quiet); star and reload fade in once it is wide. Pulling the sheet down
+  shrinks the bar back into the slot the same way. One sheet: Bookmarks,
+  History and Settings (the three glyphs) at the top, the lists, and the
+  bar at the bottom under the thumb, 48 dp, the lit slot's fill and edge.
+  The sheet is not clipped, so the bar can be drawn above it while it
+  rises; the lists clip themselves. Opening does not bring the keyboard:
+  a tap on the bar does. Typing keeps the sheet's top where it is and
+  lifts the bar above the keyboard; suggestions fill from the bar upward,
+  what Go does right above it. Bookmarks,
   History and Settings are pages side by side: swipe across the sheet to
   move between them, with the keyboard up as well, and the pill rides
   along with the swipe; drag or throw the pill itself to pick. Reaching
   Settings puts the keyboard away, since it is not for typing.
-  The sheet's outline runs over the top and down the sides, never along
-  the bottom of the screen. Pulling the sheet up from the bar
-  opens it on Bookmarks with no keyboard: a swipe is for the lists, not for
-  typing. The field takes the keyboard once per opening, never again when
-  the sheet settles after a list nudges it. Theme is the shared picker:
+- The star in the bar fills and pops (1.35 on the overshoot), and a small
+  star flies on a curve into the Bookmarks glyph (620 ms, drawer curve),
+  landing with a faint tick and a "+1" in the changed colour. Taking the
+  star off says so in the toast, with Undo. Reload spins once (600 ms)
+  and puts the sheet away; Stop while loading.
+- Holding the bar (the system's long press time) raises the page's
+  actions above it, one after another 30 ms apart on the overshoot curve,
+  while everything above the bar dims: Share, Protection (web pages),
+  Copy, and Close page. Slide onto one and let go to use it, or let go on
+  the bar and they stay for a tap; a tap on the site icon raises them
+  too, back or a tap on the dim puts them away. The one under the finger
+  grows 1.14 with a tick; the whole band of the row counts, nearest
+  across. Close page is the only red, drawn as the shared close-page icon
+  (Still's page pill with a cross), never a plain cross, which reads as
+  closing a menu. A quiet line under the bar says the hold is there until
+  it has been used three times. TalkBack gets them as the bar's actions.
+- The sheet's outline runs over the top and down the sides, never along
+  the bottom of the screen. Pulling the sheet up from the bar opens it on
+  Bookmarks, the bar following the thumb out of the slot. Theme is the shared picker:
   four round swatches (System split diagonally), the others at 55%, the
   chosen one grown 1.36 on the overshoot curve with a tight 1.5 dp ring,
   its name gliding along to sit under it (300 ms, strong ease-out). The search engine is desktop's logo row with desktop's own logos:
@@ -744,17 +766,9 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   lands on the next page or springs back, on the same thresholds and
   springs. No slot lights up under the thumb on the way and nothing is
   picked on release. Going away, the far slots leave first.
-- The sheet's row for the page sits at its bottom, under the thumb, and
-  above the keyboard when it is up: Reload (Stop while loading) in the
-  right corner, Bookmark and Share to its left (the shield after them for
-  web pages); closing the slot sits apart at the far left as a page with a
-  cross (the shared close-tab icon, new-tab's frame; a bin read as
-  deleting everything) in desktop's error colour on a 13% red circle. All
-  are thumb-sized: 52 dp rounds with 24 dp glyphs, 12 dp apart. The sheet
-  goes on below its bottom edge, so a pull past the top or the spring's
-  landing never shows a black band under it. Typing somewhere new folds
-  the row away for the suggestions. No back and forward: the system's back
-  gesture does that.
+- The sheet goes on below its bottom edge, so a pull past the top or the
+  spring's landing never shows a black band under it. No back and
+  forward: the system's back gesture does that.
 - Haptics on every control (still-ecosystem DESIGN.md, Haptics), through
   `Haptic` in `ui/Feel.kt` and the system's constants, so the touch
   feedback setting is respected: buttons, pills and rows tap lightly as
@@ -993,8 +1007,7 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   chosen engine, or open the address), then at most five pages ranked as
   desktop's suggestions are, with the typed words in bold, then "Find on
   this page".
-- Site protection: a shield button in the address sheet (left of Share, only
-  for web pages) raises a card like the slot chooser, opaque so nothing
+- Site protection: Protection in the bar's hold (only for web pages) raises a card like the slot chooser, opaque so nothing
   shows through, with the slot bar tucked away: "Site protection" and the
   host, a round close at the top right, then Settings' rows straight on
   the card (no card inside the card), a hairline between them. Tracking protection is a switch, the whole

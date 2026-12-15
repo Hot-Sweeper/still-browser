@@ -186,4 +186,12 @@
     <string name="ad_blocker">Werbeblocker</string>
     <string name="ad_blocker_on">uBlock Origin. Öffnen, um ihn für diese Seite zu pausieren</string>
     <string name="ad_blocker_coming">uBlock Origin wird installiert</string>
+    <string name="close_page">Seite schließen</string>
+    <string name="copy_address">Kopieren</string>
+    <string name="address_copied">Adresse kopiert</string>
+    <string name="protection_short">Schutz</string>
+    <string name="bookmark_removed">Aus den Lesezeichen entfernt</string>
+    <string name="bar_hold_hint">Halte die Leiste für Teilen, Schutz und Schließen</string>
+    <string name="bar_hold_hint_plain">Halte die Leiste für Teilen, Kopieren und Schließen</string>
+    <string name="page_actions">Aktionen für die Seite</string>
 </resources>
