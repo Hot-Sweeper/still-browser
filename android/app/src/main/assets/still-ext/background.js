@@ -136,3 +136,95 @@ browser.runtime.onMessage.addListener((message, sender) => {
     return data.byteLength > 8 * 1024 * 1024 ? null : { type: response.headers.get("content-type") || "", data };
   }).catch(() => null);
 });
+
+// Still's YouTube on the phone (youtube-phone.js): Selective and Music read
+// the same channel lists as the desktop (channel-catalog.json, built from
+// src/main.js), and Subscriptions reads the channels you follow, all from
+// YouTube's public channel feeds. Feeds change slowly: each is kept 15
+// minutes (and across restarts), at most six are read at a time.
+const FEED_LIFETIME_MS = 15 * 60_000;
+const feedCache = new Map();
+const feedsReady = browser.storage.local.get("youtubeFeeds").then(({ youtubeFeeds }) => {
+  for (const [id, entry] of Object.entries(youtubeFeeds || {})) feedCache.set(id, entry);
+}).catch(() => {});
+let feedSave = 0;
+function saveFeeds() {
+  clearTimeout(feedSave);
+  feedSave = setTimeout(() => {
+    // Only what is still fresh enough to show is kept.
+    const keep = [...feedCache].filter(([, entry]) => Date.now() - entry.time < 7 * 86_400_000);
+    browser.storage.local.set({ youtubeFeeds: Object.fromEntries(keep) }).catch(() => {});
+  }, 2000);
+}
+let catalogPromise = null;
+const youtubeCatalog = () => catalogPromise ||= fetch(browser.runtime.getURL("channel-catalog.json")).then((r) => r.json())
+  .catch(() => ({ learningChannels: [], musicChannels: [] }));
+
+const xmlDecode = (value) => String(value || "").replace(/&(?:#(\d+)|#x([0-9a-f]+)|(amp|lt|gt|quot|apos));/gi, (_, dec, hex, name) =>
+  dec ? String.fromCodePoint(Number(dec)) : hex ? String.fromCodePoint(parseInt(hex, 16)) : ({ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" })[name.toLowerCase()]);
+const xmlValue = (block, tag) => xmlDecode(block.match(new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`, "i"))?.[1]).trim();
+const compact = new Intl.NumberFormat(navigator.language, { notation: "compact", maximumFractionDigits: 1 });
+const VIEWS = /^de\b/i.test(navigator.language) ? "Aufrufe" : "views";
+
+async function channelVideos(channel) {
+  const cached = feedCache.get(channel.id);
+  if (cached && Date.now() - cached.time < FEED_LIFETIME_MS) return cached.videos;
+  const response = await fetch(`https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(channel.id)}`, {
+    credentials: "omit", signal: AbortSignal.timeout(12_000)
+  });
+  if (!response.ok) throw new Error(`feed ${response.status}`);
+  const xml = await response.text();
+  if (xml.length > 2_000_000) throw new Error("feed too large");
+  const videos = [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/gi)].map(([, entry]) => {
+    const id = xmlValue(entry, "yt:videoId");
+    const published = xmlValue(entry, "published");
+    // Shorts come through the same feed; the desktop's feeds leave them out too.
+    if (!/^[\w-]{11}$/.test(id) || !Number.isFinite(Date.parse(published)) || /\/shorts\//.test(entry)) return null;
+    const views = Number(entry.match(/<media:statistics\b[^>]*\bviews="(\d+)"/i)?.[1]);
+    return {
+      id, published, channelId: channel.id, channel: xmlValue(entry, "name") || channel.name,
+      title: xmlValue(entry, "title").slice(0, 300),
+      meta: Number.isSafeInteger(views) ? `${compact.format(views)} ${VIEWS}` : ""
+    };
+  }).filter(Boolean);
+  feedCache.set(channel.id, { time: Date.now(), videos });
+  saveFeeds();
+  return videos;
+}
+
+// Newest first per channel, then one from each channel in turn, so no
+// channel floods the list (as on the desktop).
+function rotate(videos, channels) {
+  const buckets = new Map(channels.map((channel) => [channel.id, []]));
+  for (const video of videos) buckets.get(video.channelId)?.push(video);
+  const active = [...buckets.values()].filter((bucket) => bucket.length);
+  active.forEach((bucket) => bucket.sort((a, b) => Date.parse(b.published) - Date.parse(a.published)));
+  active.sort((a, b) => Date.parse(b[0].published) - Date.parse(a[0].published));
+  const mixed = [];
+  for (let round = 0; active.some((bucket) => bucket[round]); round++) for (const bucket of active) if (bucket[round]) mixed.push(bucket[round]);
+  return mixed.slice(0, 180);
+}
+
+async function youtubeFeed(channels, cachedOnly) {
+  await feedsReady;
+  const list = (Array.isArray(channels) ? channels : []).filter((c) => /^UC[\w-]{22}$/.test(c?.id || "")).slice(0, 90)
+    .map((c) => ({ id: c.id, name: String(c.name || "").slice(0, 120), avatar: String(c.avatar || "") }));
+  if (cachedOnly) return { videos: rotate(list.flatMap((c) => feedCache.get(c.id)?.videos || []), list), failed: [] };
+  const videos = [];
+  const failed = [];
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(6, list.length) }, async () => {
+    while (next < list.length) {
+      const channel = list[next++];
+      try { videos.push(...(await channelVideos(channel)).map((v) => ({ ...v, avatar: channel.avatar }))); } catch { failed.push(channel.name); }
+    }
+  }));
+  return { videos: rotate(videos, list), failed };
+}
+
+browser.runtime.onMessage.addListener((message, sender) => {
+  if (!message?.youtube || !/^https:\/\/(?:m|www)\.youtube\.com\//.test(String(sender.url || ""))) return undefined;
+  if (message.youtube === "catalog") return youtubeCatalog();
+  if (message.youtube === "feed") return youtubeFeed(message.channels, !!message.cached);
+  return undefined;
+});

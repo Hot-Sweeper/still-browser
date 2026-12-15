@@ -1,8 +1,8 @@
 {
   "manifest_version": 2,
   "name": "Still",
-  "version": "1.5",
-  "description": "Lets Still for Android keep site sign-ins in step with the computer, fill a slot as you read, and run Still Search on the phone.",
+  "version": "1.11",
+  "description": "Lets Still for Android keep site sign-ins in step with the computer, fill a slot as you read, run Still Search on the phone and give YouTube Still's look.",
   "browser_specific_settings": {
     "gecko": {
       "id": "cookies@still.app"
@@ -16,6 +16,7 @@
   "permissions": [
     "cookies",
     "nativeMessaging",
+    "nativeMessagingFromContent",
     "geckoViewAddons",
     "storage",
     "webRequest",
@@ -31,6 +32,23 @@
         "page.js"
       ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "*://m.youtube.com/*",
+        "*://www.youtube.com/*",
+        "*://youtube.com/*"
+      ],
+      "exclude_matches": [
+        "*://*.youtube.com/live_chat*"
+      ],
+      "js": [
+        "youtube-phone.js"
+      ],
+      "css": [
+        "youtube-phone.css"
+      ],
+      "run_at": "document_start"
     }
   ]
 }

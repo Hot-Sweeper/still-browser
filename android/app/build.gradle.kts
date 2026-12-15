@@ -18,8 +18,8 @@ android {
         applicationId = "app.still.browser"
         minSdk = 31
         targetSdk = 35 // what Firefox for Android targets; GeckoView is tested against it
-        versionCode = 31
-        versionName = "0.8.0"
+        versionCode = 32
+        versionName = "0.8.1"
         // The computer this phone usually pairs with; the code screen fills it in.
         buildConfigField("String", "DEFAULT_HOST", "\"${project.findProperty("still.defaultHost") ?: ""}\"")
         // Phones are arm64; `-Pstill.abis=x86_64` builds one for the emulator.
@@ -118,6 +118,7 @@ val stillSearchPage = tasks.register<StillSearchPage>("stillSearchPage") {
 // copied in beside the phone's own answer to them (assets/still-ext/dark-phone.js).
 abstract class StillDarkPages : DefaultTask() {
     @get:InputFiles abstract val files: ConfigurableFileCollection
+    @get:InputFile abstract val desktopMain: RegularFileProperty
     @get:OutputDirectory abstract val output: DirectoryProperty
 
     @TaskAction
@@ -127,12 +128,25 @@ abstract class StillDarkPages : DefaultTask() {
         dir.mkdirs()
         files.files.forEach { it.copyTo(dir.resolve(it.name), overwrite = true) }
         check("globalThis.stillDarkAnswer" in dir.resolve("dark-pages.js").readText()) { "dark-pages.js lost the phone's hook; see assets/still-ext/dark-phone.js" }
+        // YouTube's Selective and Music feeds use the desktop's channel lists
+        // (src/main.js, the same source firefox/build.js reads).
+        val main = desktopMain.get().asFile.readText()
+        fun channels(name: String): List<Map<String, String>> {
+            val block = Regex("const $name = Object\\.freeze\\(\\[([\\s\\S]*?)\\]\\);").find(main)?.groupValues?.get(1)
+                ?: error("$name is missing from src/main.js")
+            return Regex("\\{\\s*id: '(UC[\\w-]{22})', name: '((?:[^'\\\\]|\\\\.)*)'").findAll(block)
+                .map { mapOf("id" to it.groupValues[1], "name" to it.groupValues[2].replace("\\'", "'")) }.toList()
+                .also { check(it.isNotEmpty()) { "$name in src/main.js has no channels" } }
+        }
+        dir.resolve("channel-catalog.json").writeText(groovy.json.JsonOutput.toJson(mapOf(
+            "learningChannels" to channels("learningChannels"), "musicChannels" to channels("musicChannels"))))
     }
 }
 
 val stillDarkPages = tasks.register<StillDarkPages>("stillDarkPages") {
     val desktop = rootProject.layout.projectDirectory.dir("../firefox/extension")
     files.from(listOf("dark-pages.js", "darkreader.js", "darkreader-LICENSE.txt").map { desktop.file(it) })
+    desktopMain.set(rootProject.layout.projectDirectory.file("../src/main.js"))
 }
 
 androidComponents {

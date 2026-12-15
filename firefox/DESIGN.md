@@ -457,6 +457,13 @@ instead of waiting for YouTube to draw its own grid.
   first switch to Images is instant too. Images use the whole width; the
   box and the kinds glide there (520 ms, a hair of overshoot) instead of
   jumping.
+- When the engine already answers the question itself (an answer of at
+  least 80 characters, or a topic panel summary of at least 120), there is
+  no AI summary: two summaries of the same thing only make you read twice.
+  The engine's text gets the AI summary's marks instead (`emphasised()` in
+  newtab.js): the topic's name, the query's words where the text has them
+  as names (capitalised, not starting a sentence), dates and figures with
+  their units, each marked once, in the summary's bold.
 
 ## Reading progress
 - A slot fills from the left (6% of the text colour) as you scroll down its
@@ -749,6 +756,30 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   (300 ms, Still's ease). Up-and-down scrolling stays the page's own
   (`touch-action: pan-y`); swipes that start in a field, in something that
   scrolls sideways or in the image preview are left alone.
+- YouTube on the phone is the computer's YouTube made for one hand
+  (`assets/still-ext/youtube-phone.js` and `.css`, on m.youtube.com):
+  OLED black with #f1f1f1 and #aaa text and #292929 edges from the first
+  paint, YouTube's dark palette even when YouTube is set to light, no ads.
+  The home page opens with Still's header in place of YouTube's bar: the
+  #800000 glow, the wordmark, one round search field (the arrow appears
+  with text) and the five feeds as pills, Normal, Selective, Music,
+  Subscriptions and History, also switched by swiping the feed sideways
+  (the same feel as Still Search's kinds). Normal keeps YouTube's own feed
+  under the header without its chips and Shorts shelves; the other four are
+  Still's own list, one column of 16:9 pictures with 12 px corners, the
+  channel's face, the title in two lines and the channel, views and age.
+  Selective and Music read the computer's channel lists (src/main.js,
+  built into `channel-catalog.json`) through YouTube's public channel feeds
+  in the extension's background page, six at a time, kept 15 minutes and
+  across restarts, newest first and one channel after another; Selective
+  adds one of YouTube's own AI picks after every six. Subscriptions reads
+  the channels you follow the same way, after YouTube's newest few; History
+  is YouTube's, with the red watched bar. A feed shows what it had at once
+  and updates in place; shapes shimmer only the first time. The feed is
+  remembered on the phone. Watching stays focused: under the video only
+  its details and the comments, nothing recommended under it, after it or
+  over it when it pauses. Built-in pages may send the app native messages
+  only with `nativeMessagingFromContent`, which the extension asks for.
 - Typing in the sheet: the first row is what Go does (search with the
   chosen engine, or open the address), then at most five pages ranked as
   desktop's suggestions are, with the typed words in bold, then "Find on

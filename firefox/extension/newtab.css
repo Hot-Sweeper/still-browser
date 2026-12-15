@@ -784,6 +784,8 @@ html[data-category="images"] .results-layout { margin-left: 0; }
   white-space: pre-line;
 }
 .summary-text strong { color: var(--text); font-weight: 680; }
+/* The engine's own answer gets the same marks (newtab.js emphasised()). */
+.answer strong, #infobox p strong { color: var(--text); font-weight: 680; }
 
 .summary .cite {
   display: inline-flex;

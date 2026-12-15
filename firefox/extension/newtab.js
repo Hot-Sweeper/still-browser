@@ -511,6 +511,57 @@ const nearBottom = new IntersectionObserver((entries) => {
   }
 }, { rootMargin: '900px 0px' });
 
+// An engine's own summary (an answer or the topic panel) comes as plain text.
+// Mark what to look at, as the AI summary does: the topic's name and the
+// query's names where they appear capitalised, then dates and figures. Each
+// thing is marked once, so the text stays calm.
+const MONTH = '(?:Jan(?:uary|uar)?|Feb(?:ruary|ruar)?|M(?:arch|ärz)|Apr(?:il)?|Ma[iy]|June?|Juni|July?|Juli|Aug(?:ust)?|Sep(?:tember)?|O[ck]t(?:ober)?|Nov(?:ember)?|De[cz](?:ember)?)';
+const FIGURES = new RegExp([
+  `\\b\\d{1,2}\\.?\\s${MONTH}\\s\\d{3,4}\\b`,
+  `\\b${MONTH}\\s\\d{1,2},?\\s\\d{3,4}\\b`,
+  `\\b\\d[\\d.,]*\\s?(?:%|percent|Prozent|(?:k|c|m)?m\\b|km²|ft\\b|feet\\b|metres?\\b|meters?\\b|kg\\b|tonnes?\\b|°C|°F|(?:million|billion|Millionen|Milliarden)\\b)`,
+  '\\b(?:1[0-9]|20)\\d{2}\\b'
+].join('|'), 'g');
+const PLAIN_WORDS = new Set('the a an of and or in on at to for from by with what when where who whom whose which why how is are was were be been did does do has have had der die das ein eine und oder wie was wer wann wo warum ist sind war waren hat haben von zu mit im am'.split(' '));
+function emphasised(text, query, topic) {
+  const words = [...new Set(String(query || '').toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || [])].filter((word) => !PLAIN_WORDS.has(word));
+  const escape = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const name = words.length ? `(?:${words.map(escape).join('|')})` : '';
+  const patterns = [
+    topic && topic.length > 2 ? escape(topic) : '',
+    name ? `\\b${name}(?:\\s+${name})*\\b` : '',
+    FIGURES.source
+  ].filter(Boolean);
+  const any = new RegExp(patterns.join('|'), 'giu');
+  const nodes = [];
+  const marked = new Set();
+  let last = 0;
+  for (const match of text.matchAll(any)) {
+    const part = match[0];
+    const key = part.toLowerCase();
+    // Query words count only as names (capitalised in the text), never "built" or "tall".
+    const isFigure = new RegExp(`^(?:${FIGURES.source})$`, 'u').test(part);
+    const isTopic = topic && key === topic.toLowerCase();
+    const inMarked = [...marked].some((done) => done !== key && ` ${done} `.includes(` ${key} `));
+    // A lone query word capitalised only because a sentence starts with it is no name.
+    const sentenceStart = !/\s/.test(part) && /(?:^|[.!?]\s+)$/.test(text.slice(0, match.index));
+    if (marked.has(key) || inMarked || (!isFigure && !isTopic && sentenceStart) || (!isFigure && !isTopic && !/^\p{Lu}/u.test(part))) continue;
+    marked.add(key);
+    if (match.index > last) nodes.push(document.createTextNode(text.slice(last, match.index)));
+    nodes.push(el('strong', { text: part }));
+    last = match.index + part.length;
+  }
+  if (last < text.length) nodes.push(document.createTextNode(text.slice(last)));
+  return nodes;
+}
+
+// Does the engine already answer the question itself? Then no AI summary.
+function engineSummary(data) {
+  const box = clean((data.infoboxes || [])[0]?.content);
+  const answers = (data.answers || []).map((answer) => clean(typeof answer === 'string' ? answer : answer?.answer));
+  return box.length >= 120 || answers.some((text) => text.length >= 80);
+}
+
 function renderInfobox(data) {
   const box = (data.infoboxes || [])[0];
   infobox.replaceChildren();
@@ -527,7 +578,7 @@ function renderInfobox(data) {
   infobox.append(...[
     picture,
     el('h2', { text: clean(box.infobox) || clean(box.title) }),
-    clean(box.content) ? el('p', { text: clean(box.content) }) : null,
+    clean(box.content) ? el('p', {}, ...emphasised(clean(box.content), current.query, clean(box.infobox) || clean(box.title))) : null,
     facts.length ? el('dl', {}, ...facts.flatMap((fact) => [el('dt', { text: fact.label }), el('dd', { text: fact.value })])) : null,
     links.length ? el('div', { class: 'infobox-links' }, ...links.map((link) => el('a', { href: link.url, text: link.title || hostOf(link.url) }))) : null
   ].filter(Boolean));
@@ -547,7 +598,7 @@ function renderPage(data, query, category, page) {
       const summary = clean((data.infoboxes || [])[0]?.content).slice(0, 80);
       for (const answer of data.answers || []) {
         const text = clean(typeof answer === 'string' ? answer : answer.answer);
-        if (text && !(summary && text.startsWith(summary.slice(0, 60)))) nodes.push(el('div', { class: 'answer', text }));
+        if (text && !(summary && text.startsWith(summary.slice(0, 60)))) nodes.push(el('div', { class: 'answer' }, ...emphasised(text, query, clean((data.infoboxes || [])[0]?.infobox))));
       }
     }
   }
@@ -856,6 +907,7 @@ async function renderSummary(data, query) {
   summaryController?.abort();
   const config = await aiConfig;
   if (!config.aiEndpoint || current.query !== query || current.category !== 'general') return;
+  if (engineSummary(data)) return;
   const sources = (data.results || []).filter((item) => safeHttp(item.url) && clean(item.content))
     .slice(0, SUMMARY_SOURCES).map((item) => ({ title: clean(item.title) || hostOf(item.url), url: item.url, content: clean(item.content).slice(0, 500) }));
   if (sources.length < 2) return;
