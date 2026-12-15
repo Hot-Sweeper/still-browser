@@ -3271,12 +3271,13 @@
 
   // Critically damped: the strip keeps its momentum but lands crisp and
   // exact on the slot, never past it, so nothing beyond the last page shows.
-  const SPRING = { omega: 22 };            // ~0.21 s to 95%, no overshoot
+  const STRIP_SPRING = { omega: 22 };      // ~0.21 s to 95%, no overshoot
   // Edges stretch the page instead of sliding it (no gap behind the page).
-  const STRETCH = { omega: 17, kick: 0.9, max: 0.075, hold: 0.018 };
+  const STRETCH_SPRING = { omega: 17 };
+  const STRETCH = { kick: 0.9, max: 0.075, hold: 0.018 };
 
   // Critically damped spring toward `target` from position x0 with speed v0.
-  function springAt(seg, t, omega = SPRING.omega) {
+  function springAt(seg, t, omega = STRIP_SPRING.omega) {
     const a0 = seg.x0 - seg.target;
     const b0 = seg.v0 + omega * a0;
     const decay = Math.exp(-omega * t);
@@ -3286,7 +3287,7 @@
     };
   }
 
-  function springDuration(seg, omega = SPRING.omega) {
+  function springDuration(seg, omega = STRIP_SPRING.omega) {
     // Until the motion is within ~0.3 px of rest on a wide window.
     for (let t = 0.05; t < 1.2; t += 0.01) {
       const { x, v } = springAt(seg, t, omega);
@@ -3373,7 +3374,7 @@
     // spring would overshoot, so it still lands exactly on the slot.
     if (!now && !kick && target !== x0) {
       const distance = target - x0;
-      v0 = Math.sign(distance) * Math.min(7, SPRING.omega * Math.abs(distance) * 0.45);
+      v0 = Math.sign(distance) * Math.min(7, STRIP_SPRING.omega * Math.abs(distance) * 0.45);
     }
     if (kick) {
       v0 = Math.sign(kick) === Math.sign(v0) || !v0 ? v0 + kick : kick;
@@ -3515,7 +3516,7 @@
     const time = stretch.animation?.currentTime;
     const t = Math.max(0, (Number.isFinite(time) ? time : performance.now() - stretch.start) / 1000);
     if (stretch.hold) return { x: stretch.target, v: 0 };
-    return t >= stretch.duration ? { x: stretch.target, v: 0 } : springAt(stretch, t, STRETCH.omega);
+    return t >= stretch.duration ? { x: stretch.target, v: 0 } : springAt(stretch, t, STRETCH_SPRING.omega);
   }
 
   function clearStretch() {
@@ -3536,14 +3537,14 @@
     const seg = { x0: previous.x, v0: previous.v + kick, target };
     // Cap how far repeated notches can stretch.
     if (seg.v0 > 0) {
-      const peak = seg.x0 + seg.v0 / (STRETCH.omega * Math.E);
+      const peak = seg.x0 + seg.v0 / (STRETCH_SPRING.omega * Math.E);
       if (peak > STRETCH.max) seg.v0 *= (STRETCH.max - seg.x0) / Math.max(0.0001, peak - seg.x0);
     }
-    seg.duration = springDuration(seg, STRETCH.omega);
+    seg.duration = springDuration(seg, STRETCH_SPRING.omega);
     const steps = Math.max(24, Math.round(seg.duration * 90));
     const frames = [];
     for (let k = 0; k <= steps; k++) {
-      const x = k === steps ? target : springAt(seg, (k / steps) * seg.duration, STRETCH.omega).x;
+      const x = k === steps ? target : springAt(seg, (k / steps) * seg.duration, STRETCH_SPRING.omega).x;
       frames.push({ scale: `${(1 + Math.max(0, x)).toFixed(4)} 1`, offset: k / steps });
     }
     // Pushing past the right edge pulls the page toward the left, and back.

@@ -35,6 +35,10 @@ data class StillColors(
     val slotLifted: Color,
     val slotLiftedEdge: Color,
     val slotLiftedShadow: List<StillShadow>,
+    val canvas: Color,
+    val switchOn: Color,
+    val danger: Color,
+    val dangerPress: Color,
 )
 
 object StillTokens {
@@ -59,6 +63,10 @@ object StillTokens {
         slotLifted = Color(0xFFFFFFFF),
         slotLiftedEdge = Color(0x00000000),
         slotLiftedShadow = listOf(StillShadow(0f, 10f, 28f, Color(0x52000000)), StillShadow(0f, 2f, 6f, Color(0x2E000000))),
+        canvas = Color(0xFFF2F2EE),
+        switchOn = Color(0xFF34805C),
+        danger = Color(0xFFC84646),
+        dangerPress = Color(0xFFA93838),
     )
     val dark = StillColors(
         pill = Color(0xEB171918),
@@ -81,6 +89,10 @@ object StillTokens {
         slotLifted = Color(0xFF2B2E2C),
         slotLiftedEdge = Color(0x33FFFFFF),
         slotLiftedShadow = listOf(StillShadow(0f, 12f, 30f, Color(0x8C000000))),
+        canvas = Color(0xFF050605),
+        switchOn = Color(0xFF84D6AA),
+        danger = Color(0xFFC84646),
+        dangerPress = Color(0xFFA93838),
     )
     val oled = StillColors(
         pill = Color(0xF5000000),
@@ -103,6 +115,10 @@ object StillTokens {
         slotLifted = Color(0xFF141414),
         slotLiftedEdge = Color(0x4DFFFFFF),
         slotLiftedShadow = listOf(StillShadow(0f, 12f, 30f, Color(0xB3000000))),
+        canvas = Color(0xFF000000),
+        switchOn = Color(0xFF1FA35C),
+        danger = Color(0xFFC84646),
+        dangerPress = Color(0xFFA93838),
     )
 
     val ease = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
@@ -118,6 +134,8 @@ object StillTokens {
     val tearSpring = StillSpring(26f, 0.74f)
     val pointerSpring = StillSpring(21f, 0.9f)
     val ringSpring = StillSpring(19f, 1f)
+    val stripSpring = StillSpring(22f, 1f)
+    val stretchSpring = StillSpring(17f, 1f)
 
     const val slideMs = 260
     const val hoverMs = 130
@@ -134,6 +152,8 @@ object StillTokens {
     const val peekEnterMs = 320
     const val peekExitMs = 160
     const val confirmLingerMs = 2600
+    const val toastMs = 3200
+    const val toastWithActionMs = 6000
 
     const val liftScale = 1.035f
     const val pressScale = 0.93f
@@ -145,4 +165,10 @@ object StillTokens {
     const val readingFill = 0.06f
     const val darkHoverLift = 0.09f
     const val lightHoverLift = 0.13f
+    const val rowPressScale = 0.98f
+    const val sheetCloseFraction = 0.35f
+    const val sheetCloseVelocity = 900f
+    const val swipeCommitFraction = 0.28f
+    const val swipeCommitVelocity = 0.75f
+    const val rowSwipeArm = 80f
 }
