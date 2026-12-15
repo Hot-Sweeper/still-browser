@@ -492,6 +492,8 @@
     const onHome = isHome();
     root.classList.toggle("still-yt-home", onHome);
     if (!onHome) { root.classList.remove("still-yt-own"); home?.remove(); return; }
+    // At once, before there is a body: YouTube's own feed never shows before Still's.
+    root.classList.toggle("still-yt-own", mode !== "normal");
     if (!document.body) return;
     if (!home) build();
     const browse = document.querySelector("ytm-browse");
