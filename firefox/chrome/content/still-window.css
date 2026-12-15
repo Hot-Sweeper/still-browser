@@ -812,7 +812,9 @@
   inset: 0 0 -148px;
   opacity: 0;
   pointer-events: none;
-  background: linear-gradient(to bottom, rgba(0, 0, 0, .84) 0%, rgba(0, 0, 0, .64) 28%, rgba(0, 0, 0, .38) 54%, rgba(0, 0, 0, .14) 76%, transparent 100%);
+  /* The shade the bar sits on: dark in dark themes, paper in light. */
+  --shade: var(--still-bar-shade, 0, 0, 0);
+  background: linear-gradient(to bottom, rgba(var(--shade), .84) 0%, rgba(var(--shade), .64) 28%, rgba(var(--shade), .38) 54%, rgba(var(--shade), .14) 76%, rgba(var(--shade), 0) 100%);
   transform: translateY(-26px);
   will-change: transform, opacity;
   transition: opacity 160ms ease, transform 240ms var(--still-ease);
@@ -2652,8 +2654,7 @@
    tint of their own. The bar's scrim fades out toward the bottom, so a white
    page can sit right behind them; the tint keeps the label readable there
    while staying quieter than a filled slot. Dark themes: light on a dark
-   tint. Light theme: a paler, see-through take on the light slots, ink on
-   it. Hover deepens it and turns the plus a quarter. */
+   tint; light theme below. Hover deepens it and turns the plus a quarter. */
 #still-chrome .slot.empty {
   --empty-ink: rgba(255, 255, 255, .7);
   --empty-ink-hover: rgba(255, 255, 255, .95);
@@ -2667,22 +2668,27 @@
   border: 1px dashed var(--empty-edge);
   box-shadow: none;
 }
+/* Light theme: the bar sits on paper, and an empty slot is nearly clear,
+   ink on it (the shared emptySlot tokens: 5 % fill, 38 % outline, 80 %
+   text, 11 % fill on hover). */
+:root[still-theme="light"] { --still-bar-shade: 246, 246, 243; }
 :root[still-theme="light"] #still-chrome .slot.empty {
-  --empty-ink: rgba(24, 26, 25, .6);
-  --empty-ink-hover: rgba(24, 26, 25, .88);
-  --empty-fill: rgba(246, 246, 243, .8);
-  --empty-fill-hover: rgba(246, 246, 243, .92);
-  --empty-edge: rgba(24, 26, 25, .26);
-  --empty-edge-hover: rgba(24, 26, 25, .42);
+  --empty-ink: rgba(24, 26, 25, .8);
+  --empty-ink-hover: rgb(24, 26, 25);
+  --empty-fill: rgba(24, 26, 25, .05);
+  --empty-fill-hover: rgba(24, 26, 25, .11);
+  --empty-edge: rgba(24, 26, 25, .38);
+  --empty-edge-hover: rgba(24, 26, 25, .55);
 }
 @media (prefers-color-scheme: light) {
+  :root:not([still-theme="dark"], [still-theme="oled"]) { --still-bar-shade: 246, 246, 243; }
   :root:not([still-theme="dark"], [still-theme="oled"]) #still-chrome .slot.empty {
-    --empty-ink: rgba(24, 26, 25, .6);
-    --empty-ink-hover: rgba(24, 26, 25, .88);
-    --empty-fill: rgba(246, 246, 243, .8);
-    --empty-fill-hover: rgba(246, 246, 243, .92);
-    --empty-edge: rgba(24, 26, 25, .26);
-    --empty-edge-hover: rgba(24, 26, 25, .42);
+    --empty-ink: rgba(24, 26, 25, .8);
+    --empty-ink-hover: rgb(24, 26, 25);
+    --empty-fill: rgba(24, 26, 25, .05);
+    --empty-fill-hover: rgba(24, 26, 25, .11);
+    --empty-edge: rgba(24, 26, 25, .38);
+    --empty-edge-hover: rgba(24, 26, 25, .55);
   }
 }
 #still-chrome .slot.empty:is(:hover, :focus-visible) {
