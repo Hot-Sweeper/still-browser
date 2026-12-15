@@ -20,7 +20,7 @@
   --chat-solid: rgb(from var(--still-pill-strong) r g b / 1);
   /* Ultracode's purple: 5:1 on OLED black, 4:1 on the light sheet. */
   --chat-ultracode: #8b5cf6;
-  --chat-error: #c4473f;
+  --chat-error: var(--still-danger);
   position: relative;
   z-index: 2;
   /* Firefox orders the boxes in #browser; the chat is always last. */
@@ -37,11 +37,6 @@
   border-left: 1px solid var(--chat-hair);
   -moz-window-dragging: no-drag;
 }
-@media (prefers-color-scheme: dark) {
-  #still-chat { --chat-error: #e5827a; }
-}
-:root[still-theme="dark"] #still-chat { --chat-error: #e5827a; }
-:root[still-theme="light"] #still-chat { --chat-error: #c4473f; }
 /* OLED: pure black surfaces; fields and sheets keep only their hairline. */
 :root[still-theme="oled"] #still-chat {
   --chat-surface: #000;
@@ -49,7 +44,6 @@
   --chat-field: #000;
   --chat-field-edge: rgba(255, 255, 255, .16);
   --chat-hair: rgba(255, 255, 255, .12);
-  --chat-error: #e5827a;
 }
 #still-chat[hidden] { display: none; }
 #still-chat * { box-sizing: border-box; }
@@ -100,7 +94,7 @@
 #still-chat .chat-round[hidden] { display: none; }
 #still-chat .chat-quiet { color: var(--chat-muted); }
 #still-chat .chat-quiet:is(:hover, :focus-visible) { color: var(--chat-ink); background: var(--chat-raise-strong); }
-#still-chat .chat-round:not(:disabled):active { scale: .92; transition-duration: 70ms; }
+#still-chat .chat-round:not(:disabled):active { scale: .93; transition-duration: 70ms; }
 #still-chat .chat-quiet:hover svg { transition: rotate 220ms var(--still-ease-out-strong); }
 #still-chat [aria-label="Close side chat"]:hover svg { rotate: 90deg; }
 
@@ -159,7 +153,7 @@
   transition: background-color 130ms var(--still-ease-out), scale 220ms var(--still-ease-out-strong);
 }
 #still-chat .chat-agent:is(:hover, :focus-visible, [aria-expanded="true"]) { background: var(--chat-raise-strong); }
-#still-chat .chat-agent:active { scale: .97; transition-duration: 70ms; }
+#still-chat .chat-agent:active { scale: .93; transition-duration: 70ms; }
 .chat-agent-logo { display: inline-grid; }
 .chat-agent-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -334,8 +328,8 @@
   border-radius: 50%;
   transition: translate 220ms var(--still-ease-out-strong), background-color 180ms var(--still-ease-out);
 }
-.chat-toggle[aria-checked="true"] .chat-switch { background: var(--still-text); }
-.chat-toggle[aria-checked="true"] .chat-switch i { translate: 12px 0; background: var(--chat-solid); }
+.chat-toggle[aria-checked="true"] .chat-switch { background: var(--still-switch-on); }
+.chat-toggle[aria-checked="true"] .chat-switch i { translate: 12px 0; background: #fff; }
 .chat-toggle.ultracode[aria-checked="true"] .chat-switch { background: var(--chat-ultracode); }
 .chat-toggle.ultracode[aria-checked="true"] .chat-switch i { background: #fff; }
 
@@ -510,7 +504,7 @@
 @media (prefers-color-scheme: dark) { :root:not([still-theme="light"]) #still-chat .chat-option.primary { color: #06140d; } }
 #still-chat .chat-option:not(.primary):is(:hover, :focus-visible) { background: color-mix(in srgb, var(--still-text) 16%, transparent); }
 #still-chat .chat-option.primary:is(:hover, :focus-visible) { background: rgba(var(--still-agent-rgb), .88); }
-#still-chat .chat-option:active { scale: .97; transition-duration: 70ms; }
+#still-chat .chat-option:active { scale: .93; transition-duration: 70ms; }
 
 .chat-note { margin: 0; color: var(--chat-muted); font-size: 12px; }
 
@@ -543,7 +537,7 @@
 #still-chat .chat-picker[hidden],
 #still-chat .chat-context[hidden] { display: none; }
 #still-chat .chat-picker:is(:hover, :focus-visible, [aria-expanded="true"]) { background: var(--chat-raise-strong); }
-#still-chat :is(.chat-picker, .chat-context):active { scale: .97; transition-duration: 70ms; }
+#still-chat :is(.chat-picker, .chat-context):active { scale: .93; transition-duration: 70ms; }
 .chat-picker-logo { display: inline-grid; }
 .chat-picker-logo .chat-logo { width: 16px; height: 16px; }
 .chat-picker-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -551,7 +551,7 @@
       const worst = Math.max(...frames);
       const text = `${label}: ${Math.round(1000 / average)} fps, worst frame ${worst.toFixed(1)} ms (${utils.layerManagerType})`;
       console.log(`[Still] ${text}`, frames.map((ms) => +ms.toFixed(1)));
-      showToast(text, 4000);
+      showToast(text);
     }, duration);
   }
 
@@ -2657,7 +2657,7 @@
       gBrowser.removeTab(replaced, { animate: false });
       clearDropPreview();
       renderAgentChips();
-      showToast(`${title} closed to make room`, 6000, { label: "Undo", run: () => undoAgentReplace(tab, at) });
+      showToast(`${title} closed to make room`, { label: "Undo", run: () => undoAgentReplace(tab, at) });
       return;
     }
     const tabs = slotTabs();
@@ -3954,7 +3954,7 @@
             const saved = await PlacesUtils.bookmarks.insert({
               parentGuid: PlacesUtils.bookmarks.unfiledGuid, url, title: slotTitle(gBrowser.selectedTab)
             });
-            showToast("Bookmark saved", 5000, {
+            showToast("Bookmark saved", {
               label: "Undo", bookmark: url,
               run: async () => {
                 try {
@@ -4206,17 +4206,17 @@
     try {
       const report = await lazy.StillImport.importCookies(window, source);
       if (report.imported) {
-        showToast(`Brought over ${report.imported} sign-in cookies from ${label}.`, 7000,
+        showToast(`Brought over ${report.imported} sign-in cookies from ${label}.`,
           { label: "Reload pages", run: reloadSignedInPages });
       } else if (!quiet) {
         showToast(report.failed
           ? `${label}'s sign-ins could not be read (${report.failed} are locked to ${label} itself).`
-          : `Nothing new to bring over from ${label}.`, 5000);
+          : `Nothing new to bring over from ${label}.`);
       }
       return report;
     } catch (error) {
       console.error("Still sign-in import failed", error);
-      if (!quiet) showToast(error.message, 6000);
+      if (!quiet) showToast(error.message);
       return null;
     }
   }
@@ -4224,11 +4224,11 @@
   async function runHistoryImport({ quiet = false } = {}) {
     try {
       const report = await lazy.StillImport.importHistory(window, "opera");
-      if (report.pages) showToast(`Brought over ${report.pages.toLocaleString()} pages of history and ${report.icons.toLocaleString()} site icons from Opera GX.`, 6000);
-      else if (!quiet) showToast("Nothing new to bring over from Opera GX.", 4000);
+      if (report.pages) showToast(`Brought over ${report.pages.toLocaleString()} pages of history and ${report.icons.toLocaleString()} site icons from Opera GX.`);
+      else if (!quiet) showToast("Nothing new to bring over from Opera GX.");
     } catch (error) {
       console.error("Still history import failed", error);
-      if (!quiet) showToast(error.message, 6000);
+      if (!quiet) showToast(error.message);
     }
   }
 
@@ -4358,7 +4358,11 @@
     toastAction.onclick = null;
   }
 
-  function showToast(message, duration = 3200, action = null) {
+  // A toast stays 3.2 s, 6 s when it carries an action (Undo) so there is
+  // time to reach it. `hold` is only for progress notes that wait on work.
+  const TOAST_MS = 3200;
+  const TOAST_ACTION_MS = 6000;
+  function showToast(message, action = null, hold = 0) {
     clearTimeout(state.toastTimer);
     toastMessage.textContent = message;
     toastBookmark.hidden = !action?.bookmark;
@@ -4370,7 +4374,7 @@
       toastAction.onclick = () => { hideToast(); action.run(); };
     }
     toast.classList.add("show");
-    state.toastTimer = setTimeout(hideToast, duration);
+    state.toastTimer = setTimeout(hideToast, hold || (action ? TOAST_ACTION_MS : TOAST_MS));
   }
 
   // --------------------------------------------------------------- agents
@@ -4973,7 +4977,7 @@
   galleryCloseAll.addEventListener("click", () => {
     const tabs = agentTabs();
     closeAgentTabs(tabs);
-    showToast(`${tabs.length} agent tabs closed`, 6000, { label: "Undo", run: () => {
+    showToast(`${tabs.length} agent tabs closed`, { label: "Undo", run: () => {
       state.bypassLimit = true;
       try { for (let i = 0; i < tabs.length; i++) { const tab = SessionStore.undoCloseTab(window, 0); if (tab) adoptAgentTab(tab); } } finally { state.bypassLimit = false; }
     } });
@@ -5052,7 +5056,7 @@
       const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
       let addon = await AddonManager.getAddonByID(AD_BLOCK_ID);
       if (on && !addon) {
-        showToast("Adding uBlock Origin…", 20000);
+        showToast("Adding uBlock Origin…", null, 20000);
         const install = await AddonManager.getInstallForURL(AD_BLOCK_URL, { telemetryInfo: { source: "still-settings" } });
         addon = await install.install();
       }
@@ -7548,6 +7552,9 @@
   // Right-click a slot: reopen or close it.
   const slotMenu = document.createXULElement("menupopup");
   slotMenu.id = "still-slot-menu";
+  // Firefox fades and slides popups with this class; still-window.css sets
+  // the menu timing (190 ms in) and Still's look.
+  slotMenu.className = "animatable-menupopup";
   const slotMenuItem = (label, run) => {
     const item = document.createXULElement("menuitem");
     item.setAttribute("label", label);

@@ -124,7 +124,7 @@
   --still-prompt-edge: rgba(37, 38, 37, .12);
   --still-prompt-button: rgba(37, 38, 37, .07);
   --still-prompt-button-hover: rgba(37, 38, 37, .12);
-  --still-prompt-error: #c0362c;
+  --still-prompt-error: var(--still-danger);
   --still-prompt-secondary: color-mix(in srgb, var(--still-text) 34%, var(--still-muted));
 }
 
@@ -173,7 +173,7 @@
     --still-prompt-edge: rgba(255, 255, 255, .1);
     --still-prompt-button: rgba(238, 240, 238, .08);
     --still-prompt-button-hover: rgba(238, 240, 238, .14);
-    --still-prompt-error: #ef6b62;
+    --still-prompt-error: var(--still-danger);
   }
   :root[still] :is(#notification-popup, #still-passkey-sheet, .dialogBox[still-prompt]) {
     --panel-box-shadow: 0 6px 18px rgba(0, 0, 0, .42), 0 1px 4px rgba(0, 0, 0, .3);
@@ -185,7 +185,7 @@
   --still-prompt-edge: rgba(255, 255, 255, .16);
   --still-prompt-button: rgba(255, 255, 255, .08);
   --still-prompt-button-hover: rgba(255, 255, 255, .14);
-  --still-prompt-error: #ef6b62;
+  --still-prompt-error: var(--still-danger);
 }
 :root[still][still-theme="oled"] :is(#notification-popup, #still-passkey-sheet, .dialogBox[still-prompt]) {
   --panel-box-shadow: none;
@@ -504,7 +504,7 @@
   transition: background-color 130ms var(--still-ease-out), color 130ms var(--still-ease-out), scale 160ms var(--still-ease-out-strong), opacity 160ms var(--still-ease-out);
 }
 #still-passkey-sheet .passkey-button:hover { color: var(--still-text); background: var(--still-prompt-button); }
-#still-passkey-sheet .passkey-button:active { scale: .95; }
+#still-passkey-sheet .passkey-button:active { scale: .93; }
 #still-passkey-sheet .passkey-button.primary { color: var(--still-prompt-bg); background: var(--still-text); }
 #still-passkey-sheet .passkey-button.primary:hover { background: color-mix(in srgb, var(--still-text) 86%, var(--still-prompt-bg)); }
 #still-passkey-sheet .passkey-button:disabled { opacity: .55; cursor: progress; }
@@ -1013,7 +1013,7 @@
   transition-delay: 0s, 65ms, 0s, 0s, 140ms;
 }
 #still-chrome .slot-close:is(:hover, :focus-visible) { background: var(--still-prompt-button-hover); }
-#still-chrome .slot-close:active { transform: scale(.88); background: color-mix(in srgb, var(--still-text) 20%, transparent); }
+#still-chrome .slot-close:active { transform: scale(.93); background: color-mix(in srgb, var(--still-text) 20%, transparent); }
 @media (hover: none) {
   #still-chrome .slot:not(.group, .empty) { --slot-inset: 0px; }
   #still-chrome .slot-close { opacity: 1; pointer-events: auto; }
@@ -1143,11 +1143,11 @@
   transition-duration: 430ms, 210ms, 70ms, 70ms, 70ms, 70ms, 70ms, 180ms;
 }
 #still-chrome .top-control.danger:is(:hover, :focus-visible) {
-  --still-glass-tint: #c84646;
+  --still-glass-tint: var(--still-danger);
   color: #fff;
-  border-color: #c84646;
+  border-color: var(--still-danger);
 }
-#still-chrome .top-control.danger:active { --still-glass-tint: #a93838; border-color: #a93838; }
+#still-chrome .top-control.danger:active { --still-glass-tint: var(--still-danger-press); border-color: var(--still-danger-press); }
 
 /* Each glyph answers the pointer in its own way. */
 .top-control .control-icon,
@@ -1439,7 +1439,7 @@
   color: var(--still-text);
   background: var(--still-prompt-bg);
   border: 1px solid var(--still-slot-active-edge);
-  border-radius: calc(var(--toast-control) / 2 + var(--toast-inset) + 1px);
+  border-radius: 999px;
   box-shadow: var(--still-slot-shadow);
   opacity: 0;
   visibility: hidden;
@@ -1472,6 +1472,44 @@
 #still-toast.show button { pointer-events: auto; }
 #still-toast button:is(:hover, :focus-visible) { background: var(--still-prompt-button-hover); }
 #still-toast button:active { background: color-mix(in srgb, var(--still-text) 20%, transparent); }
+
+/* ------------------------------------------------------------ slot menu
+   Right-clicking a slot opens a native XUL menupopup, dressed like Still's
+   own menus (passkey and icon-select): pill coloured, the slot hairline,
+   radius 14 with 10 px rows 4 px in, Inter at 13 px, a quiet hover fill.
+   Native popups need opaque colours, so the pill is made solid. It enters
+   on the 190 ms menu timing and leaves on the 110 ms menu exit. */
+:root[still] #still-slot-menu {
+  appearance: none;
+  font: 13px/1.4 Inter, "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  --panel-background-color: rgb(from var(--still-pill-strong) r g b / 1);
+  --panel-text-color: var(--still-text);
+  --panel-border-color: var(--still-slot-edge);
+  --panel-border-radius: 14px;
+  --panel-padding: 4px;
+  --panel-box-shadow-margin: 16px;
+  --panel-box-shadow: var(--still-slot-shadow);
+  --menuitem-border-radius: 10px;
+  --menuitem-padding-block: 7px;
+  --menuitem-padding-inline: 10px;
+  --menuitem-margin: 0;
+  min-width: 200px;
+  transform-origin: 0 0;
+}
+:root[still] #still-slot-menu > menuitem { color: var(--still-text); }
+:root[still] #still-slot-menu > menuitem[_moz-menuactive]:not([disabled]) {
+  color: var(--still-text);
+  background-color: color-mix(in srgb, var(--still-text) 9%, transparent);
+}
+:root[still] #still-slot-menu.animatable-menupopup {
+  transition-duration: 190ms;
+  transition-timing-function: var(--still-ease-out-strong), var(--still-ease-out);
+}
+:root[still] #still-slot-menu.animatable-menupopup[animate="cancel"] { transition-duration: 110ms; }
+@media (-moz-panel-animations) and (not (prefers-reduced-motion)) {
+  :root[still] #still-slot-menu.animatable-menupopup { transform: translateY(-4px) scale(.97); }
+  :root[still] #still-slot-menu.animatable-menupopup:is([animate="false"], [animate="open"], [animate="cancel"]) { transform: none; }
+}
 
 /* --------------------------------------------------- slot replacement */
 
@@ -1512,7 +1550,7 @@
   padding: 2px 4px 12px;
 }
 
-.replacement-heading h2 { margin: 0; font-size: 19px; font-weight: 680; }
+.replacement-heading h2 { margin: 0; font-size: 19px; font-weight: 650; letter-spacing: -.01em; }
 .replacement-heading p { margin: 5px 0 0; color: var(--still-muted); font-size: 12px; }
 
 #still-replacement-cancel {
@@ -1905,6 +1943,7 @@
   overflow: hidden;
   font-size: 24px;
   font-weight: 650;
+  letter-spacing: -.01em;
   line-height: 1.25;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
@@ -1960,7 +1999,7 @@
 .dl-button:hover { background: color-mix(in srgb, var(--still-text) 13%, transparent); }
 .dl-button.primary { color: var(--still-download-bg); background: var(--still-text); }
 .dl-button.primary:hover { background: color-mix(in srgb, var(--still-text) 86%, var(--still-download-bg)); }
-.dl-button:active { transform: scale(.97); }
+.dl-button:active { transform: scale(.93); }
 .dl-button:focus-visible { outline: 2px solid var(--still-text); outline-offset: 2px; }
 
 .dl-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -2146,8 +2185,8 @@
   --surface-edge: rgba(var(--still-agent-rgb), .85);
 }
 #still-chrome .slot.empty:is(.drop-load, .drop-new) { border-style: solid; }
-#still-chrome .slot.drop-replace .slot-surface { --surface-edge: rgba(200, 70, 70, .9); }
-#still-chrome .slot.drop-replace .slot-drop-hint { color: #fff; background: #c84646; }
+#still-chrome .slot.drop-replace .slot-surface { --surface-edge: rgb(from var(--still-danger) r g b / .9); }
+#still-chrome .slot.drop-replace .slot-drop-hint { color: #fff; background: var(--still-danger); }
 #still-chrome .slot.drop-consumed { opacity: 0 !important; transition-duration: 430ms, 120ms !important; }
 
 /* Where a dragged agent tab will land. */
@@ -2706,7 +2745,7 @@
   scale: 1;
   transition: scale 220ms var(--still-ease-out-strong);
 }
-#still-layer .agent-view-stage:active { scale: .985; transition-duration: 70ms; }
+#still-layer .agent-view-stage:active { scale: .98; transition-duration: 70ms; }
 #still-layer .agent-view-stage:focus-visible { outline: 2px solid color-mix(in srgb, var(--still-accent) 70%, transparent); outline-offset: -2px; }
 .agent-view-canvas {
   position: absolute;
@@ -2974,13 +3013,13 @@
 #still-layer :is(.agent-gallery-action, .agent-gallery-switch, .agent-gallery-close):is(:hover, :focus-visible) {
   background: color-mix(in srgb, var(--still-text) 13%, transparent);
 }
-#still-layer :is(.agent-gallery-action, .agent-gallery-switch, .agent-gallery-close):active { scale: .96; }
+#still-layer :is(.agent-gallery-action, .agent-gallery-switch, .agent-gallery-close):active { scale: .93; }
 #still-layer .agent-gallery-action[hidden] { display: none; }
-#still-layer .agent-gallery-action.danger:is(:hover, :focus-visible) { color: #fff; background: #c84646; }
+#still-layer .agent-gallery-action.danger:is(:hover, :focus-visible) { color: #fff; background: var(--still-danger); }
 #still-layer .agent-gallery-switch { padding-left: 8px; background: transparent; }
 #still-layer .agent-gallery-switch .agent-switch { width: 30px; height: 18px; }
 #still-layer .agent-gallery-switch .agent-switch-knob { width: 14px; height: 14px; }
-#still-layer .agent-gallery-switch[aria-checked="true"] .agent-switch { background: rgb(var(--still-agent-rgb)); }
+#still-layer .agent-gallery-switch[aria-checked="true"] .agent-switch { background: var(--still-switch-on); }
 #still-layer .agent-gallery-switch[aria-checked="true"] .agent-switch-knob { translate: 12px 0; }
 /* Close: a round button like the window controls. Its surface lifts toward
    the text colour on hover, it presses to .93, and the cross turns 90°. On
@@ -3162,8 +3201,8 @@
   transition: opacity 130ms var(--still-ease-out), background-color 130ms var(--still-ease-out), scale 160ms var(--still-ease-out-strong);
 }
 .agent-tile:is(:hover, :focus-within) .agent-tile-close { opacity: 1; }
-#still-layer .agent-tile-close:is(:hover, :focus-visible) { background: #c84646; }
-#still-layer .agent-tile-close:active { scale: .92; }
+#still-layer .agent-tile-close:is(:hover, :focus-visible) { background: var(--still-danger); }
+#still-layer .agent-tile-close:active { scale: .93; }
 
 @media (prefers-reduced-motion: reduce) {
   .agent-gallery-status.working .agent-status-light { animation: none; }
@@ -3205,15 +3244,15 @@
   border: 0;
   border-radius: 0;
   cursor: pointer;
-  transition: background-color 120ms var(--still-ease-out);
+  transition: background-color 120ms var(--still-ease-out), scale 220ms var(--still-ease-out-strong);
 }
+/* Rows press to the shared row scale (.98); buttons press to .93. */
+#still-layer .settings-row:not(:disabled, [aria-disabled="true"], .info, .field-row):active { scale: .98; transition-duration: 120ms, 70ms; }
 #still-layer .settings-row.mode { grid-template-columns: 22px minmax(0, 1fr) auto; }
 #still-layer .settings-row:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--still-text) 7%, transparent); }
 #still-layer .settings-row:disabled { opacity: .5; cursor: default; background: transparent; }
 #still-layer .settings-row[aria-disabled="true"] { cursor: default; }
 #still-layer .settings-row[aria-disabled="true"] .agent-switch { opacity: .45; }
-#still-layer .settings-row.segmented-row { cursor: default; }
-#still-layer .settings-row.segmented-row:hover { background: transparent; }
 .settings-copy { min-width: 0; display: grid; gap: 2px; }
 .settings-copy strong { font-size: 14px; font-weight: 600; }
 .settings-copy small { color: var(--still-muted); font-size: 12.5px; line-height: 1.4; }
@@ -3221,35 +3260,9 @@
 #still-layer .settings-mode-icon svg { width: 18px; height: 18px; }
 .settings-mode-icon .agent-star { fill: currentColor; stroke: none; }
 .settings-mode-icon .agent-orbit { fill: currentColor; stroke: none; }
-#still-layer .settings-row[aria-checked="true"] .agent-switch { background: rgb(var(--still-agent-rgb)); }
+#still-layer .settings-row[aria-checked="true"] .agent-switch { background: var(--still-switch-on); }
 #still-layer .settings-row[aria-checked="true"] .agent-switch-knob { translate: 14px 0; }
 #still-layer .settings-chevron { width: 16px; height: 16px; color: var(--still-muted); }
-.settings-segmented {
-  display: inline-flex;
-  gap: 2px;
-  padding: 3px;
-  background: color-mix(in srgb, var(--still-text) 7%, transparent);
-  border-radius: 10px;
-}
-#still-layer .settings-segmented button {
-  height: 28px;
-  padding: 0 12px;
-  color: var(--still-muted);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 560;
-  background: transparent;
-  border: 0;
-  border-radius: 8px;
-  cursor: pointer;
-  transition: background-color 140ms var(--still-ease-out), color 140ms var(--still-ease-out);
-}
-#still-layer .settings-segmented button:hover { color: var(--still-text); }
-#still-layer .settings-segmented button[aria-checked="true"] {
-  color: var(--still-text);
-  background: var(--still-pill-strong);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, .18);
-}
 #still-layer .settings-row:is(.info, .field-row) { cursor: default; }
 #still-layer .settings-row:is(.info, .field-row):hover { background: transparent; }
 .settings-value-wrap { min-width: 0; display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
@@ -3298,9 +3311,9 @@
 }
 #still-layer .settings-field::placeholder { color: var(--still-muted); }
 #still-layer .settings-field:focus-visible { box-shadow: 0 0 0 2px color-mix(in srgb, var(--still-accent) 60%, transparent); }
-#still-layer .settings-field[aria-invalid="true"] { box-shadow: 0 0 0 2px #c84646; }
+#still-layer .settings-field[aria-invalid="true"] { box-shadow: 0 0 0 2px var(--still-danger); }
 @media (max-width: 720px) {
-  #still-layer .settings-row:is(.info, .field-row, .segmented-row) { grid-template-columns: minmax(0, 1fr); }
+  #still-layer .settings-row:is(.info, .field-row) { grid-template-columns: minmax(0, 1fr); }
   .settings-value-wrap { justify-content: flex-start; }
   #still-layer .settings-field { width: 100%; }
 }
@@ -3396,7 +3409,7 @@
   transition: transform 300ms var(--still-ease-out-strong);
 }
 #still-layer .logo-remove { padding: 0; color: var(--still-muted); font: inherit; font-size: 12.5px; font-weight: 500; background: none; border: 0; cursor: pointer; }
-#still-layer .logo-remove:hover { color: #e06060; }
+#still-layer .logo-remove:hover { color: var(--still-danger); }
 .theme-swatch {
   border-radius: 50%;
   background: linear-gradient(135deg, var(--a) 50%, var(--b) 50%);
@@ -3541,7 +3554,7 @@
   box-shadow: inset 0 0 0 1px transparent;
 }
 #still-layer .import-kind[aria-checked="true"]:hover { background: color-mix(in srgb, var(--still-text) 15%, transparent); }
-#still-layer .import-kind:active { scale: .96; transition-duration: 130ms, 130ms, 130ms, 70ms; }
+#still-layer .import-kind:active { scale: .93; transition-duration: 130ms, 130ms, 130ms, 70ms; }
 #still-layer :is(.import-kind, .import-run, .import-other):focus-visible { outline: 2px solid color-mix(in srgb, var(--still-text) 55%, transparent); outline-offset: 2px; }
 #still-layer .import-kind-check {
   width: 15px;
@@ -3588,7 +3601,7 @@
   transition: opacity 130ms var(--still-ease-out), scale 220ms var(--still-ease-out-strong);
 }
 #still-layer .import-run:hover { opacity: .86; }
-#still-layer .import-run:active { scale: .96; transition-duration: 130ms, 70ms; }
+#still-layer .import-run:active { scale: .93; transition-duration: 130ms, 70ms; }
 #still-layer .import-run:disabled { opacity: .4; cursor: default; scale: 1; }
 #still-layer .import-run.pending { opacity: .7; cursor: progress; }
 #still-layer .import-result { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 13px; line-height: 1.45; }
@@ -3710,9 +3723,6 @@
 #still-layer .logo-add.active svg { opacity: 1; scale: 1.3; rotate: 0deg; }
 #still-layer .logo-add svg { transition: opacity 160ms var(--still-ease-out), rotate 240ms var(--still-ease-out-strong), scale 320ms var(--still-ease-spring); }
 
-/* OLED: switches that are on use a deep, saturated green on the black,
-   not the pastel one of the dark theme. */
-:root[still-theme="oled"] #still-layer :is(.settings-row, .agent-gallery-switch)[aria-checked="true"] .agent-switch { background: #1fa35c; }
 #still-layer .icon-select-more {
   min-height: 32px;
   display: flex;
@@ -3812,7 +3822,7 @@
 }
 #still-layer .peek-close { width: 30px; padding: 0; background: transparent; }
 #still-layer :is(.peek-open, .peek-close):hover { background: color-mix(in srgb, var(--still-text) 13%, transparent); }
-#still-layer :is(.peek-open, .peek-close):active { scale: .96; }
+#still-layer :is(.peek-open, .peek-close):active { scale: .93; }
 #still-layer :is(.peek-open, .peek-close) .control-icon { width: 17px; height: 17px; }
 
 .peek-frame { min-height: 0; display: flex; background: var(--still-pill-strong); }
