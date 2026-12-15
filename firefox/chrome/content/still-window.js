@@ -8569,6 +8569,48 @@
     document.documentElement.removeAttribute("still-moving");
   }, 1500);
 
+  // Keep the native image target and commands (including the file picker
+  // and image clipboard format). Only Still Search gets these three rows.
+  const contentMenu = document.getElementById("contentAreaContextMenu");
+  if (contentMenu) {
+    const imageActions = [
+      ["Open image in new tab", "open-external", "context-viewimage"],
+      ["Copy image", "copy", "context-copyimage-contents"],
+      ["Save image…", "download", "context-saveimage"]
+    ].map(([label, glyph, id]) => {
+      const row = document.createXULElement("menuitem");
+      row.className = "still-image-action";
+      row.setAttribute("label", label);
+      const svg = icon(glyph);
+      svg.setAttribute("fill", "none");
+      svg.setAttribute("stroke", "currentColor");
+      svg.setAttribute("stroke-width", "1.8");
+      svg.setAttribute("stroke-linecap", "round");
+      svg.setAttribute("stroke-linejoin", "round");
+      const data = encodeURIComponent(new XMLSerializer().serializeToString(svg));
+      row.style.setProperty("--still-action-icon", `url("data:image/svg+xml,${data}")`);
+      const command = document.getElementById(id);
+      row.addEventListener("command", () => command.doCommand());
+      contentMenu.append(row);
+      return { row, command };
+    });
+    contentMenu.addEventListener("popupshowing", (event) => {
+      if (event.target !== contentMenu || !window.gContextMenu?.onImage) return;
+      const base = WebExtensionPolicy.getByID(EXTENSION_ID)?.getURL("newtab.html");
+      const url = new URL(gContextMenu.browser.currentURI.spec);
+      if (!base || url.href.split("?")[0] !== base || url.searchParams.get("c") !== "images") return;
+      for (const { row, command } of imageActions) {
+        row.disabled = !command || command.hidden || command.disabled;
+      }
+      contentMenu.classList.add("still-image-menu");
+    });
+    contentMenu.addEventListener("popuphidden", (event) => {
+      if (event.target === contentMenu && contentMenu.classList.contains("still-image-menu")) {
+        contentMenu.classList.remove("still-image-menu");
+      }
+    });
+  }
+
   // Right-click a slot: reopen or close it.
   const slotMenu = document.createXULElement("menupopup");
   slotMenu.id = "still-slot-menu";

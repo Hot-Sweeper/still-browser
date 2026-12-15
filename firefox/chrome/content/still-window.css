@@ -1490,13 +1490,24 @@
 #still-toast button:is(:hover, :focus-visible) { background: var(--still-prompt-button-hover); }
 #still-toast button:active { background: color-mix(in srgb, var(--still-text) 20%, transparent); }
 
+#contentAreaContextMenu:not(.still-image-menu) > .still-image-action,
+#contentAreaContextMenu.still-image-menu > :not(.still-image-action) { display: none !important; }
+#contentAreaContextMenu.still-image-menu > .still-image-action::before {
+  content: "";
+  width: 18px;
+  height: 18px;
+  margin-inline-end: 10px;
+  background: currentColor;
+  mask: var(--still-action-icon) center / contain no-repeat;
+}
+
 /* ------------------------------------------------------------ slot menu
    Right-clicking a slot opens a native XUL menupopup, dressed like Still's
    own menus (passkey and icon-select): pill coloured, the slot hairline,
    radius 14 with 10 px rows 4 px in, Inter at 13 px, a quiet hover fill.
    Native popups need opaque colours, so the pill is made solid. It enters
    on the 190 ms menu timing and leaves on the 110 ms menu exit. */
-:root[still] #still-slot-menu {
+:root[still] :is(#still-slot-menu, #contentAreaContextMenu.still-image-menu) {
   appearance: none;
   font: 13px/1.4 Inter, "Segoe UI Variable Text", "Segoe UI", sans-serif;
   --panel-background-color: rgb(from var(--still-pill-strong) r g b / 1);
@@ -1513,8 +1524,8 @@
   min-width: 200px;
   transform-origin: 0 0;
 }
-:root[still] #still-slot-menu > menuitem { color: var(--still-text); }
-:root[still] #still-slot-menu > menuitem[_moz-menuactive]:not([disabled]) {
+:root[still] :is(#still-slot-menu, #contentAreaContextMenu.still-image-menu) > menuitem { color: var(--still-text); }
+:root[still] :is(#still-slot-menu, #contentAreaContextMenu.still-image-menu) > menuitem[_moz-menuactive]:not([disabled]) {
   color: var(--still-text);
   background-color: color-mix(in srgb, var(--still-text) 9%, transparent);
 }

@@ -544,6 +544,9 @@ what it touches 1:1, the axis locks after 8 px of slop, commit at 28 % or a
   or middle button pans. The percentage is relative to fit. Click it or
   press 0 to reset. Escape or a click outside returns to the grid. The
   arrows and close button are circles. Reduced motion skips the travel.
+- Right-click an image in the search grid or viewer for three actions:
+  open the image in a new tab, copy its pixels or save it with the file
+  picker. The menu shares the slot menu’s shape and uses Still’s icons.
 - When the engine already answers the question itself (an answer of at
   least 80 characters, or a topic panel summary of at least 120), there is
   no AI summary: two summaries of the same thing only make you read twice.
