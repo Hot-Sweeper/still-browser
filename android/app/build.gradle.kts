@@ -18,8 +18,8 @@ android {
         applicationId = "app.still.browser"
         minSdk = 31
         targetSdk = 35 // what Firefox for Android targets; GeckoView is tested against it
-        versionCode = 45
-        versionName = "0.9.4"
+        versionCode = 47
+        versionName = "0.9.6"
         // The computer this phone usually pairs with; the code screen fills it in.
         buildConfigField("String", "DEFAULT_HOST", "\"${project.findProperty("still.defaultHost") ?: ""}\"")
         // Phones are arm64; `-Pstill.abis=x86_64` builds one for the emulator.

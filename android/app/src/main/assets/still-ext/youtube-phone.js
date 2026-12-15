@@ -7,7 +7,8 @@
 // Still's lists. Selective and Music come from the same channel lists as
 // the desktop (src/main.js, built into channel-catalog.json); the extension's
 // background page reads their feeds. Watching stays focused: nothing is
-// recommended under, after or over the video.
+// recommended under, after or over the video; under it are its description
+// and the comments, as on the computer.
 (() => {
   if (window.top !== window) return;
   const root = document.documentElement;
@@ -28,6 +29,10 @@
     retry: "Try again", signIn: "Sign in to YouTube to see your subscriptions and history here.",
     home: "YouTube home", openChannel: (name) => `Open ${name} channel`, watched: (p) => `Watched ${p}%`
   };
+  // The watch page speaks YouTube's language (its "mehr" and "Kommentare"), which can differ from the phone's.
+  const W = () => /^de\b/i.test(root.lang || navigator.language || "")
+    ? { about: "Beschreibung", more: "mehr", less: "Weniger anzeigen", noAbout: "Keine Beschreibung." }
+    : { about: "Description", more: "more", less: "Show less", noAbout: "No description." };
   const MODES = ["normal", "selective", "music", "subscriptions", "history"];
   const AI_TERMS = /(?:\bai\b|\bki\b|artificial intelligence|künstliche intelligenz|machine learning|deep learning|\bllm(?:s)?\b|large language model|openai|anthropic|claude|chatgpt|\bgpt[-\s]?\d|gemini|gemma|google deepmind|qwen|mistral|llama|deepseek|hugging face|transformers?|diffusion|stable diffusion|flux|comfyui|ollama|local ai|local llm|lm studio|vllm|agentic|ai agent|computer use|multimodal|vision model|text.to.video|image generation|robotics|neural network)/i;
   const MUSIC_RELEASE = /\b(?:official\s+(?:music\s+)?(?:video|audio|visualizer)|music\s+video|lyric(?:s)?\s+video|visualizer|full\s+album|new\s+single)\b/i;
@@ -503,8 +508,147 @@
     if (mode !== "normal") load(mode);
     setTimeout(askFaces, 1500);
   }
+  // ---- Watching: the description and the comments under the video -----
+  // As on the computer: under the title and the buttons a box with the views,
+  // the date and the description (three lines, a tap opens it all), then the
+  // comments themselves. They are YouTube's own comment panel (replies, likes
+  // and writing work as YouTube made them), opened once per video and laid
+  // into the page instead of over it.
+
+  const videoId = () => location.pathname === "/watch" ? new URL(location.href).searchParams.get("v") || "" : "";
+  const abouts = new Map(); // video id -> { head, body: {content, commandRuns} } | "loading" | null
+  function aboutIn(data) {
+    let header = null; let body = null;
+    const seen = new WeakSet();
+    const walk = (value, depth) => {
+      if (!value || typeof value !== "object" || depth > 30 || seen.has(value) || (header && body)) return;
+      seen.add(value);
+      if (value.videoDescriptionHeaderRenderer) header ||= value.videoDescriptionHeaderRenderer;
+      if (value.attributedDescriptionBodyText) body ||= value.attributedDescriptionBodyText;
+      for (const child of Object.values(value)) walk(child, depth + 1);
+    };
+    walk(data?.engagementPanels, 0);
+    if (!body) walk(data, 0);
+    // Only the date: the views and the age already stand under the title.
+    const head = header ? text(header.publishDate) : "";
+    return { head, body: body && typeof body.content === "string" ? body : { content: "" } };
+  }
+  async function loadAbout(id) {
+    if (abouts.has(id)) return;
+    abouts.set(id, "loading");
+    try { abouts.set(id, aboutIn(await fetchPage(`/watch?v=${id}`))); }
+    catch { abouts.delete(id); return; }
+    if (videoId() === id) showAbout(id, true);
+  }
+  // A link inside the description: a time in this video seeks, the rest open.
+  function linkFor(run, id) {
+    const command = run?.onTap?.innertubeCommand || {};
+    const watchAt = command.watchEndpoint;
+    if (watchAt?.videoId === id && Number.isFinite(watchAt.startTimeSeconds)) {
+      return el("a", { href: `/watch?v=${id}&t=${watchAt.startTimeSeconds}s`, onclick: (event) => {
+        event.preventDefault(); event.stopPropagation();
+        const media = document.querySelector("#player video, video");
+        if (media) { media.currentTime = watchAt.startTimeSeconds; media.play?.().catch(() => {}); }
+        scrollTo({ top: 0, behavior: reduced() ? "auto" : "smooth" });
+      } });
+    }
+    let href = command.urlEndpoint?.url || command.commandMetadata?.webCommandMetadata?.url || "";
+    try {
+      const url = new URL(href, location.origin);
+      if (url.pathname === "/redirect" && url.searchParams.get("q")) href = url.searchParams.get("q");
+    } catch { return null; }
+    return href ? el("a", { href, onclick: (event) => event.stopPropagation() }) : null;
+  }
+  function describeText(body, id) {
+    const out = document.createDocumentFragment();
+    const content = body?.content || "";
+    const runs = (body?.commandRuns || []).filter((r) => Number.isFinite(r.startIndex) && r.length > 0).sort((a, b) => a.startIndex - b.startIndex);
+    let at = 0;
+    for (const run of runs) {
+      if (run.startIndex < at) continue;
+      out.append(content.slice(at, run.startIndex));
+      const link = linkFor(run, id);
+      const words = content.slice(run.startIndex, run.startIndex + run.length);
+      if (link) { link.textContent = words; out.append(link); } else out.append(words);
+      at = run.startIndex + run.length;
+    }
+    out.append(content.slice(at));
+    return out;
+  }
+  let aboutBox = null;
+  function showAbout(id, fresh = false) {
+    const meta = document.querySelector("ytm-single-column-watch-next-results-renderer ytm-slim-video-metadata-section-renderer");
+    if (!meta) return;
+    const about = abouts.get(id);
+    if (!about) { loadAbout(id); }
+    if (!aboutBox || aboutBox.dataset.id !== id || fresh) {
+      const ready = about && about !== "loading";
+      const body = el("div", { class: "still-yt-about-text" });
+      if (ready) body.append(about.body.content ? describeText(about.body, id) : W().noAbout);
+      const toggle = el("button", { class: "still-yt-about-toggle", type: "button" }, W().more);
+      const box = el("section", { id: "still-yt-about", class: ready ? "" : "still-yt-about-loading", "data-id": id, "aria-label": W().about },
+        el("p", { class: "still-yt-about-head" }, ready ? about.head : ""), body, toggle);
+      const open = (on) => {
+        box.classList.toggle("still-yt-about-open", on);
+        toggle.textContent = on ? W().less : W().more;
+        toggle.setAttribute("aria-expanded", String(on));
+      };
+      box.addEventListener("click", (event) => {
+        if (event.target.closest("a")) return;
+        const on = !box.classList.contains("still-yt-about-open");
+        if (!on && event.target !== toggle) return; // an open box closes from its button only, so text can be selected
+        open(on);
+      });
+      open(false);
+      aboutBox?.remove();
+      aboutBox = box;
+      requestAnimationFrame(() => box.classList.toggle("still-yt-about-short", ready && body.scrollHeight <= body.clientHeight + 2));
+    }
+    if (aboutBox.previousElementSibling !== meta) meta.after(aboutBox);
+  }
+  // YouTube's own "more" under the title opens its description sheet; here it opens the box.
+  document.addEventListener("click", (event) => {
+    if (!videoId() || !aboutBox?.isConnected) return;
+    if (!event.target.closest?.("ytm-slim-video-metadata-section-renderer yt-video-metadata-view-model")) return;
+    event.preventDefault(); event.stopImmediatePropagation();
+    aboutBox.classList.add("still-yt-about-open");
+    const toggle = aboutBox.querySelector(".still-yt-about-toggle");
+    if (toggle) { toggle.textContent = W().less; toggle.setAttribute("aria-expanded", "true"); }
+    aboutBox.scrollIntoView({ block: "nearest", behavior: reduced() ? "auto" : "smooth" });
+  }, true);
+
+  // The next comments load as the end of the list comes near (see the CSS).
+  const nearEnd = () => {
+    const end = document.querySelector(".engagement-panel-comments-section .engagement-panel-content-wrapper");
+    root.classList.toggle("still-yt-more", !!end && end.getBoundingClientRect().bottom < innerHeight * 2.5);
+  };
+  addEventListener("scroll", nearEnd, { passive: true });
+
+  let commentsFor = "";
+  let arrived = { id: "", at: 0 };
+  const commentPanel = () => document.querySelector("ytm-engagement-panel > .engagement-panel-comments-section")?.parentElement || null;
+  function watching() {
+    const id = videoId();
+    if (!id) { root.classList.remove("still-yt-watch", "still-yt-comments"); aboutBox?.remove(); aboutBox = null; return; }
+    root.classList.add("still-yt-watch");
+    if (arrived.id !== id) arrived = { id, at: Date.now() };
+    showAbout(id);
+    const panel = commentPanel();
+    root.classList.toggle("still-yt-comments", !!panel && commentsFor === id);
+    nearEnd();
+    if (commentsFor === id || Date.now() - arrived.at < 900 || document.fullscreenElement) return;
+    // YouTube's entry to the comments (its teaser card); opening it loads them.
+    const teaser = document.querySelector("ytm-single-column-watch-next-results-renderer yt-video-metadata-carousel-view-model");
+    if (!teaser) return;
+    commentsFor = id;
+    const y = scrollY;
+    teaser.click();
+    setTimeout(() => { root.classList.toggle("still-yt-comments", !!commentPanel()); if (Math.abs(scrollY - y) > 2) scrollTo(0, y); }, 60);
+  }
+
   let address = "";
   const watch = () => {
+    watching();
     if (location.href !== address) { address = location.href; place(); }
     else if (isHome() && (!home || !home.isConnected || (document.querySelector("ytm-browse") && home.nextElementSibling !== document.querySelector("ytm-browse")))) place();
   };

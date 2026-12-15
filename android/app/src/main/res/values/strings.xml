@@ -160,12 +160,9 @@
     <string name="site_notifications_detail">Sites you already allowed keep sending them</string>
     <string name="site_protection">Site protection</string>
     <string name="tracking_protection">Tracking protection</string>
-    <string name="tracking_protection_on">Trackers are blocked here</string>
-    <string name="tracking_protection_off">Off for this site</string>
-    <string name="turn_off">Turn off</string>
-    <string name="turn_on">Turn on</string>
+    <string name="tracking_protection_on">Trackers can\'t follow you on %1$s</string>
+    <string name="tracking_protection_off">Off for %1$s. Trackers can follow you here</string>
     <string name="ad_blocker">Ad blocker</string>
-    <string name="ad_blocker_on">uBlock Origin. Its power button pauses it here</string>
+    <string name="ad_blocker_on">uBlock Origin. Open it to pause it for this site</string>
     <string name="ad_blocker_coming">uBlock Origin is being installed</string>
-    <string name="ad_blocker_controls">Controls</string>
 </resources>

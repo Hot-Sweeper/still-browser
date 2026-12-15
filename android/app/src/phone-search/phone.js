@@ -395,6 +395,30 @@
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", resultsInSteps, { once: true });
   else resultsInSteps();
 
+  // The bar over the results gives the page the room. The Still mark sits
+  // beside the field only at the very top; reading down, the field steps
+  // away, and scrolling back up brings it back as just the field. Typing
+  // keeps it where it is.
+  let lastY = scrollY;
+  let travel = 0;
+  const followScroll = () => {
+    const y = Math.max(0, scrollY);
+    const dy = y - lastY;
+    lastY = y;
+    root.toggleAttribute("data-at-top", y < 12);
+    // The field holds focus from the start (autofocus), so typing means its suggestions are open.
+    const typing = !!document.querySelector("#suggestions:not([hidden])");
+    if (y < 12 || typing || root.dataset.view !== "results") { root.removeAttribute("data-bar-away"); travel = 0; return; }
+    travel = Math.sign(dy) === Math.sign(travel) ? travel + dy : dy;
+    if (travel > 28 && !root.hasAttribute("data-bar-away")) {
+      root.setAttribute("data-bar-away", "");
+      if (document.activeElement?.id === "search-input") document.activeElement.blur();
+    }
+    else if (travel < -28) root.removeAttribute("data-bar-away");
+  };
+  addEventListener("scroll", followScroll, { passive: true });
+  followScroll();
+
   // The app's theme changed while this page was open.
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") ask({ type: "search-config" }).then((answer) => { config = answer || config; theme(answer?.theme); }).catch(() => {});

@@ -908,13 +908,13 @@ private fun ThemeSwatches(chosen: String, onPick: (String) -> Unit) {
 }
 
 @Composable
-private fun SwitchRow(glyph: Glyph, title: String, detail: String?, on: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(glyph: Glyph, title: String, detail: String?, on: Boolean, onChange: (Boolean) -> Unit) {
     SettingsRow(glyph, title, detail, onClick = { onChange(!on) }) { StillSwitch(on) }
 }
 
 /** Desktop's switch: a pill track, green when on, a white knob sliding on Still's curve. */
 @Composable
-private fun StillSwitch(on: Boolean) {
+internal fun StillSwitch(on: Boolean) {
     val t = LocalStill.current
     val k by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, androidx.compose.animation.core.tween(StillTokens.segmentSlideMs, easing = StillTokens.easeInOut), label = "switch")
     // Exactly desktop's settings switch: off is the text at 18%, on is the
@@ -940,13 +940,13 @@ fun SectionTitle(text: String) {
 }
 
 @Composable
-private fun Hairline() {
+internal fun Hairline() {
     val t = LocalStill.current
     Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(1.dp).background(t.c.text.copy(alpha = 0.07f)))
 }
 
 @Composable
-private fun SettingsRow(glyph: Glyph, title: String, detail: String?, shimmer: Boolean = false, onClick: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null) {
+internal fun SettingsRow(glyph: Glyph, title: String, detail: String?, shimmer: Boolean = false, onClick: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null) {
     val t = LocalStill.current
     Row(
         Modifier

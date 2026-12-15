@@ -775,6 +775,13 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   scrolling stays the page's own (`touch-action: pan-y`); swipes that
   start in a field, in something that scrolls sideways or in the image
   preview are left alone.
+- The results' bar gives the page the room: Still's mark sits beside the
+  field only at the very top and folds away (width, fade and a 0.6 scale,
+  320 ms) as the page leaves the top, so the field takes the width. Reading
+  down, the field steps up out of view after 28 px; 28 px back up brings
+  it back as just the field (360 ms, Still's ease; a fade with reduced
+  motion). With its suggestions open it stays. The four kinds share the
+  width evenly (space-evenly), each its own name's width, 15 px.
 - That swipe stays at the screen's full rate. The finger's position is
   applied once per frame on a layer of its own (only while moving), the
   names' positions are measured once per swipe, and the kinds beside the
@@ -823,20 +830,36 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   and updates in place; shapes shimmer only the first time. The feed is
   remembered on the phone. Watching stays focused: under the video only
   its details and the comments, nothing recommended under it, after it or
-  over it when it pauses. Built-in pages may send the app native messages
-  only with `nativeMessagingFromContent`, which the extension asks for.
+  over it when it pauses. As on the computer, under the title and buttons
+  comes the description in a box (12px corners, white at 10%, 12px in):
+  the date in bold (the views and age already stand under the title), the
+  text with its links in three lines and "mehr"/"more" (in YouTube's
+  language), a tap opens it all; times in it seek the video. YouTube's own
+  "more" under the title opens this box instead of its sheet. Then the
+  comments, YouTube's own panel (replies, likes and writing work as
+  YouTube made them) opened once per video and laid into the page under
+  the box instead of over it, the pinned player and YouTube's bar staying
+  above as they scroll underneath. "Kommentare 200" is the heading (20 px,
+  bold), the field to write one a true pill at a 6% fill, the comments 10
+  px apart above and below whether or not they have replies. More load
+  only as the end of the list comes within two and a half screens.
+  Built-in pages may send the app native messages only with
+  `nativeMessagingFromContent`, which the extension asks for.
 - Typing in the sheet: the first row is what Go does (search with the
   chosen engine, or open the address), then at most five pages ranked as
   desktop's suggestions are, with the typed words in bold, then "Find on
   this page".
 - Site protection: a shield button in the address sheet (after Share, only
-  for web pages) raises a card like the slot chooser: "Site protection" and
-  the host, then two rows in the sheet's row style, each with a glyph, a
-  title, one muted line and a pill on the right. Tracking protection
-  ("Trackers are blocked here" or "Off for this site"; "Turn off" / "Turn
-  on" loads the page again) and Ad blocker (uBlock Origin; "Controls"
-  raises its own panel in a card with a close button, where its power
-  button pauses it for the site). Close bottom right.
+  for web pages) raises a card like the slot chooser, opaque so nothing
+  shows through, with the slot bar tucked away: "Site protection" and the
+  host, a round close at the top right, then Settings' rows straight on
+  the card (no card inside the card), a hairline between them. Tracking protection is a switch, the whole
+  row ("Trackers can't follow you on github.com" or "Off for github.com.
+  Trackers can follow you here"); it moves at once, the page loads again
+  and the card stays. Ad blocker is a row with a chevron (uBlock Origin)
+  that raises its own panel in a card with a close button, where its
+  power button pauses it for the site. Outside the card or Back closes it.
+  The slot chooser has the same opaque card and round close (no Cancel).
 - Error pages wear the app's own theme (OLED #000, dark #111312, light
   #f7f7f5, the app's text and muted greys) and Inter, the same file the app
   uses. Everything is centred: Still's mark (the middle bar slips out, the

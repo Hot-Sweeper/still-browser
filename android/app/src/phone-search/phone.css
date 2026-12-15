@@ -52,7 +52,34 @@ html[data-phone][data-view="results"] main {
   padding-bottom: 132px;
 }
 
-html[data-phone][data-view="results"] .bar { top: 10px; }
+html[data-phone][data-view="results"] .bar {
+  top: 10px;
+  transition: transform 360ms cubic-bezier(.32, .72, 0, 1);
+}
+/* Reading down: the field steps up out of the way (phone.js). */
+html[data-phone][data-view="results"][data-bar-away] .bar { transform: translate3d(0, calc(-100% - 24px), 0); }
+/* The Still mark only at the very top; below it the field has the width. */
+html[data-phone][data-view="results"] .home-mark {
+  width: 34px;
+  overflow: hidden;
+  transition: width 320ms cubic-bezier(.32, .72, 0, 1), margin 320ms cubic-bezier(.32, .72, 0, 1), opacity 180ms ease, transform 320ms cubic-bezier(.32, .72, 0, 1);
+}
+html[data-phone][data-view="results"]:not([data-at-top]) .home-mark {
+  width: 0;
+  margin-right: -14px;
+  opacity: 0;
+  transform: scale(.6);
+  pointer-events: none;
+}
+
+/* The four kinds share the width evenly, each its own name's width. */
+html[data-phone][data-view="results"] .tabs { justify-content: space-evenly; gap: 0; margin-top: 16px; }
+html[data-phone] .tabs button { font-size: 15px; padding: 10px 14px 12px; }
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-phone][data-view="results"] :is(.bar, .home-mark) { transition: opacity 180ms ease; }
+  html[data-phone][data-view="results"][data-bar-away] .bar { transform: none; opacity: 0; pointer-events: none; }
+}
 html[data-phone] .home-mark:hover { transform: none; }
 html[data-phone] .result h3 { font-size: 17px; line-height: 1.3; }
 html[data-phone] .result p { font-size: 14px; }

@@ -966,7 +966,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                     },
                     focusReady = settled,
                     typeFirst = open.type,
-                    onProtection = { protecting = slot; sheet = null },
+                    onProtection = { protecting = slot; sheet = null; showBar(false) },
                 )
             }
         }

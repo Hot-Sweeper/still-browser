@@ -39,6 +39,92 @@ html[data-still-youtube] .html5-endscreen {
   display: none !important;
 }
 
+/* ---- Watching: the description, then the comments, as on the computer -- */
+#still-yt-about {
+  display: block;
+  margin: 4px 12px 16px;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, .1);
+  color: #f1f1f1;
+  font: 400 14px/20px Roboto, Arial, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  cursor: pointer;
+}
+#still-yt-about.still-yt-about-open { cursor: auto; }
+#still-yt-about:not(.still-yt-about-open):active { background: rgba(255, 255, 255, .14); }
+.still-yt-about-head { margin: 0 0 4px; font-weight: 500; white-space: pre-wrap; }
+.still-yt-about-head:empty { display: none; }
+.still-yt-about-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.still-yt-about-open .still-yt-about-text { display: block; -webkit-line-clamp: none; overflow: visible; user-select: text; }
+.still-yt-about-text a { color: #3ea6ff; text-decoration: none; }
+.still-yt-about-toggle {
+  display: inline-block;
+  margin: 2px 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #f1f1f1;
+  font: 500 14px/20px Roboto, Arial, sans-serif;
+  cursor: pointer;
+}
+.still-yt-about-open .still-yt-about-toggle { margin-top: 12px; }
+#still-yt-about.still-yt-about-short:not(.still-yt-about-open) .still-yt-about-toggle { display: none; }
+/* Before the text arrives: three quiet lines in its place. */
+#still-yt-about.still-yt-about-loading .still-yt-about-text { display: block; height: 60px; border-radius: 6px;
+  background: linear-gradient(rgba(255,255,255,.08) 0 14px, transparent 14px 20px, rgba(255,255,255,.08) 20px 34px, transparent 34px 40px, rgba(255,255,255,.08) 40px 54px, transparent 54px) no-repeat 0 0 / 72% 100%; }
+#still-yt-about.still-yt-about-loading .still-yt-about-toggle { display: none; }
+/* The description is in the box, so the "more" under the title has nothing left to open. */
+html.still-yt-watch .ytVideoSubtitleViewModelShowMore { display: none !important; }
+
+/* The comments: YouTube's own panel, in the page under the description
+   instead of a sheet over it. The teaser card it came from steps aside. */
+html.still-yt-comments ytm-single-column-watch-next-results-renderer ytm-item-section-renderer:has(yt-video-metadata-carousel-view-model) { display: none !important; }
+html.still-yt-comments body { position: static !important; top: auto !important; overflow: visible !important; }
+html.still-yt-comments panel-container { display: block !important; }
+html.still-yt-comments ytm-engagement-panel:has(> .engagement-panel-comments-section) {
+  position: static !important; inset: auto !important; top: auto !important;
+  height: auto !important; max-height: none !important; transform: none !important; z-index: auto !important;
+}
+html.still-yt-comments .engagement-panel-comments-section,
+html.still-yt-comments .engagement-panel-comments-section :is(.engagement-panel-section-list-background, .engagement-panel-container, .engagement-panel-content-wrapper) {
+  position: static !important; height: auto !important; max-height: none !important; min-height: 0 !important;
+  overflow: visible !important; transform: none !important; border-radius: 0 !important;
+  background: #000 !important; box-shadow: none !important;
+}
+html.still-yt-comments .engagement-panel-comments-section :is(ytw-scrim, .engagement-panel-drag-line, .close-button) { display: none !important; }
+/* YouTube loads the next comments when its loading row shows inside the
+   panel. Laid into the page the panel is as tall as its list, so the row
+   would always show and every comment would load at once: Still lets it
+   show (room for it at the end) only when you scroll near it (youtube-phone.js). */
+html.still-yt-comments .engagement-panel-comments-section .engagement-panel-content-wrapper { min-height: 96px !important; padding-bottom: 64px !important; position: relative !important; }
+html.still-yt-comments:not(.still-yt-more) .engagement-panel-comments-section ytm-item-section-renderer > lazy-list > ytm-continuation-item-renderer:last-child { display: none !important; }
+/* The comments now come after the player in the page, so the pinned player
+   and YouTube's bar must stay above them as they scroll underneath. */
+html.still-yt-comments ytm-engagement-panel:has(> .engagement-panel-comments-section) { position: relative !important; z-index: 0 !important; }
+html.still-yt-comments :is(#player-container-id, #header-bar) { z-index: 4 !important; }
+/* Even rhythm: YouTube keeps a gap for replies under every comment, even
+   one without any, so comments with replies sat closer than those without. */
+html.still-yt-comments ytm-comment-thread-renderer { padding: 10px 12px !important; }
+html.still-yt-comments ytm-comment-replies-renderer { margin-top: 2px !important; }
+html.still-yt-comments ytm-comment-replies-renderer:not(:has(*)) { margin-top: 0 !important; }
+/* Writing a comment: a true pill with a quiet fill, like the live chat's field. */
+html.still-yt-comments ytm-comment-simplebox-renderer { align-items: center !important; }
+html.still-yt-comments :is(.YtmCommentSimpleboxRendererInput, .YtmCommentSimpleboxRendererPlaceholder) {
+  border: 0 !important; border-radius: 999px !important; background: rgba(255, 255, 255, .06) !important;
+  min-height: 40px !important; box-shadow: none !important; outline: 0 !important;
+}
+html.still-yt-comments .YtmCommentSimpleboxRendererReply { min-height: 40px !important; padding: 0 16px !important; border-radius: 999px !important; }
+html.still-yt-comments .engagement-panel-comments-section .engagement-panel-section-list-header { padding-top: 4px !important; border-bottom: 0 !important; }
+html.still-yt-comments .engagement-panel-comments-section .engagement-panel-section-list-header-title { font-size: 20px !important; line-height: 28px !important; font-weight: 700 !important; }
+
 /* ---- Home: Still's header above the feed ---------------------------- */
 html.still-yt-home :is(.mobile-topbar-header, ytm-mobile-topbar-renderer, ytm-feed-filter-chip-bar-renderer, .chip-bar, ytm-chip-cloud-renderer),
 html.still-yt-home ytm-browse :is(ytm-reel-shelf-renderer, ytm-rich-section-renderer:has(ytm-reel-shelf-renderer, ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2)) {
