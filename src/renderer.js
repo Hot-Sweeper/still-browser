@@ -2468,6 +2468,13 @@ elements.permissionBlock.addEventListener('click', () => answerPermissionRequest
 document.querySelector('#minimize').addEventListener('click', () => window.focusSlots.windowAction('minimize'));
 document.querySelector('#maximize').addEventListener('click', () => window.focusSlots.windowAction('maximize'));
 document.querySelector('#close-window').addEventListener('click', () => window.focusSlots.windowAction('close'));
+window.focusSlots.onWindowFilled((filled) => {
+  const button = document.querySelector('#maximize');
+  const label = filled ? 'Exit fullscreen' : 'Fullscreen';
+  button.classList.toggle('restore', filled);
+  button.title = label;
+  button.setAttribute('aria-label', label);
+});
 window.focusSlots.onNewWindow((details) => {
   const url = typeof details === 'string' ? details : details?.url;
   if (/^https?:\/\//i.test(url)) openInAvailableSlot(url);

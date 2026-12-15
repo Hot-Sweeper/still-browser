@@ -1200,6 +1200,9 @@ function createWindow() {
     openExternalUrl(url);
   });
   mainWindow.once('ready-to-show', () => mainWindow.show());
+  // The maximize control shows a restore glyph while Still fills the screen.
+  mainWindow.on('enter-full-screen', () => mainWindow.webContents.send('window:filled', true));
+  mainWindow.on('leave-full-screen', () => mainWindow.webContents.send('window:filled', false));
   startTopEdgeTracking();
 
   mainWindow.on('app-command', (_event, command) => {

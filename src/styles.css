@@ -220,7 +220,7 @@ body.new-slot-edge-preview #new-slot-edge:hover {
   z-index: 100;
   inset: 0 0 auto 0;
   height: 68px;
-  padding: 13px 194px 10px 14px;
+  padding: 13px 218px 10px 14px;
   pointer-events: none;
   -webkit-app-region: drag;
 }
@@ -444,24 +444,89 @@ body.new-slot-edge-preview #new-slot-edge:hover {
   top: 13px;
   right: 14px;
   display: flex;
-  gap: 6px;
+  gap: 8px;
   pointer-events: none;
   -webkit-app-region: no-drag;
 }
 
+/* Window controls as on Linux (firefox/chrome/content/still-window.css):
+   43px circles in the slots' pill tint and edge. Hover only lifts the
+   colour toward the text; press sinks to .93 on `scale`, which stays
+   separate from the transform the bar's entrance owns. */
 .top-control {
-  width: 39px;
-  height: 39px;
+  --control-lift: 13%;
+  width: 43px;
+  height: 43px;
   display: grid;
   place-items: center;
   padding: 0;
-  border-radius: 13px;
+  border-radius: 50%;
   cursor: pointer;
-  font-size: 16px;
+  scale: 1;
+  transition:
+    transform 430ms cubic-bezier(.16, 1, .3, 1),
+    opacity 210ms ease,
+    scale 220ms cubic-bezier(.23, 1, .32, 1),
+    background 130ms cubic-bezier(0, 0, .58, 1),
+    border-color 130ms cubic-bezier(0, 0, .58, 1),
+    color 130ms cubic-bezier(0, 0, .58, 1),
+    box-shadow 130ms cubic-bezier(0, 0, .58, 1);
+}
+@media (prefers-color-scheme: dark) {
+  .top-control { --control-lift: 9%; }
+}
+#chrome.open .top-control { transition-delay: var(--enter-delay, 0ms), var(--enter-delay, 0ms), 0ms, 0ms, 0ms, 0ms, 0ms; }
+
+.top-control:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--text) var(--control-lift), var(--pill-hover));
+  border-color: color-mix(in srgb, var(--text) 22%, var(--line));
+}
+.top-control:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent); outline-offset: 1px; }
+.top-control:active {
+  scale: .93;
+  background: color-mix(in srgb, var(--text) calc(var(--control-lift) + 7%), var(--pill-hover));
+  transition-duration: 430ms, 210ms, 70ms, 70ms, 70ms, 70ms, 70ms;
+}
+.top-control.danger:is(:hover, :focus-visible) { color: #fff; background: #c84646; border-color: #c84646; }
+.top-control.danger:active { background: #a93838; border-color: #a93838; }
+
+.control-icon {
+  width: 17px;
+  height: 17px;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
-.top-control:hover { background: var(--pill-hover); transform: translateY(-2px) scale(1.04); }
-.top-control.danger:hover { color: white; background: #c84646; border-color: #c84646; }
+/* Each glyph answers the pointer in its own way. */
+.top-control .control-icon,
+.top-control .control-icon * {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 220ms cubic-bezier(.23, 1, .32, 1), opacity 160ms cubic-bezier(0, 0, .58, 1);
+}
+.minimize-control:hover .control-icon { transform: translateY(1.5px); }
+.close-control:hover .control-icon { transform: rotate(90deg); }
+.maximize-control:hover:not(.restore) .maximize-front { transform: scale(1.12); }
+
+/* While Still fills the screen a second square slides in behind: restore. */
+.maximize-control .restore-back { opacity: 0; transform: translate(-3px, 3px); }
+.maximize-control.restore .maximize-front { transform: translate(-1.3px, 1.3px) scale(.82); }
+.maximize-control.restore .restore-back { opacity: 1; transform: none; }
+.maximize-control.restore:hover .maximize-front { transform: translate(-2px, 2px) scale(.82); }
+.maximize-control.restore:hover .restore-back { transform: translate(.7px, -.7px); }
+
+@media (prefers-reduced-motion: reduce) {
+  .top-control:active { scale: 1; }
+  .top-control .control-icon,
+  .top-control .control-icon * { transition: opacity 150ms ease; }
+  .minimize-control:hover .control-icon,
+  .close-control:hover .control-icon,
+  .maximize-control:hover .maximize-front { transform: none; }
+}
 
 .utility-icon-stage {
   position: relative;
@@ -505,8 +570,8 @@ body.new-slot-edge-preview #new-slot-edge:hover {
 .utility-panel {
   position: absolute;
   z-index: 55;
-  top: 61px;
-  right: 148px;
+  top: 64px;
+  right: 167px;
   width: min(340px, calc(100vw - 28px));
   max-height: min(480px, calc(100vh - 90px));
   padding: 7px;
@@ -1198,7 +1263,5 @@ body.new-slot-edge-preview #new-slot-edge:hover {
 .replacement-action { color: var(--muted); font-size: 10.5px; }
 
 @media (max-width: 920px) {
-  #chrome { padding-right: 176px; }
   .slot { padding: 0 8px; gap: 7px; }
-  .top-control { width: 35px; }
 }

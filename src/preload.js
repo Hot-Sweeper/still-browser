@@ -34,6 +34,11 @@ contextBridge.exposeInMainWorld('focusSlots', {
     ipcRenderer.on('app:shortcut', handler);
     return () => ipcRenderer.removeListener('app:shortcut', handler);
   },
+  onWindowFilled: (callback) => {
+    const handler = (_event, filled) => callback(Boolean(filled));
+    ipcRenderer.on('window:filled', handler);
+    return () => ipcRenderer.removeListener('window:filled', handler);
+  },
   onChromeShow: (callback) => {
     const handler = (_event, cursorRatio) => callback(cursorRatio);
     ipcRenderer.on('chrome:show', handler);

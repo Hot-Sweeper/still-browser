@@ -26,9 +26,15 @@
       <button class="top-control utility-button" id="utility-button" title="Utility" aria-label="Utility">
         <span class="utility-icon-stage" aria-hidden="true"></span>
       </button>
-      <button class="top-control" id="minimize" title="Minimize" aria-label="Minimize">−</button>
-      <button class="top-control" id="maximize" title="Fullscreen" aria-label="Fullscreen">□</button>
-      <button class="top-control danger" id="close-window" title="Close" aria-label="Close">×</button>
+      <button class="top-control minimize-control" id="minimize" title="Minimize" aria-label="Minimize">
+        <svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 12h11"/></svg>
+      </button>
+      <button class="top-control maximize-control" id="maximize" title="Fullscreen" aria-label="Fullscreen">
+        <svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true"><path class="restore-back" d="M9.5 6.5h6.3a1.7 1.7 0 0 1 1.7 1.7v6.3"/><rect class="maximize-front" x="6.5" y="6.5" width="11" height="11" rx="2.2"/></svg>
+      </button>
+      <button class="top-control close-control danger" id="close-window" title="Close" aria-label="Close">
+        <svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m7.5 7.5 9 9m0-9-9 9"/></svg>
+      </button>
     </div>
     <div class="utility-panel" id="utility-panel" hidden></div>
   </header>
