@@ -281,6 +281,14 @@ browser.runtime.onMessage.addListener((message, sender) => {
   if (message?.type === 'dark-pages-load' && sender.tab?.id !== undefined) {
     return browser.scripting.executeScript({ target: { tabId: sender.tab.id, frameIds: [sender.frameId ?? 0] }, files: ['darkreader.js'] }).then(() => true);
   }
+  // Sites whose darkening came out unreadable show as they normally do for
+  // the rest of the session.
+  if (message?.type === 'dark-pages-broken' && typeof message.host === 'string') {
+    const key = `dark-broken:${message.host.slice(0, 200)}`;
+    const store = browser.storage.session || browser.storage.local;
+    if (message.broken) return store.set({ [key]: true }).then(() => true);
+    return store.get(key).then((found) => Boolean(found[key]));
+  }
   if (message?.type === 'dark-pages-fetch' && sender.tab && /^https?:/.test(String(message.url))) {
     return fetch(message.url, { credentials: 'omit', cache: 'force-cache' }).then(async (response) => {
       if (!response.ok) return null;

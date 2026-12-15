@@ -116,12 +116,86 @@
     }
   }
 
+  // A darkened page must stay readable. Text is sampled where you can see
+  // it (and a screen below): its colour against the first solid background
+  // behind it. Text over pictures or gradients is left out, as is text a
+  // page hides for screen readers. Gives the share of sampled characters too
+  // faint to read, or null when there is too little text to judge.
+  function rgba(color) {
+    const m = /rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?/.exec(color || "");
+    return m ? { r: +m[1], g: +m[2], b: +m[3], a: m[4] === undefined ? 1 : +m[4] } : null;
+  }
+  const light = ({ r, g, b }) => {
+    const [R, G, B] = [r, g, b].map((v) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+    return 0.2126 * R + 0.7152 * G + 0.0722 * B;
+  };
+  function behind(element) {
+    for (let node = element; node && node.nodeType === 1; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      if (style.backgroundImage !== "none" || /^(IMG|VIDEO|CANVAS|PICTURE|SVG)$/i.test(node.tagName)) return null;
+      const color = rgba(style.backgroundColor);
+      if (color && color.a >= 0.9) return color;
+    }
+    // Nothing solid behind it: the page's canvas, white unless darkened.
+    const canvas = rgba(getComputedStyle(document.documentElement).backgroundColor);
+    if (canvas && canvas.a >= 0.9) return canvas;
+    if (!on) return { r: 255, g: 255, b: 255, a: 1 };
+    const hex = (at) => parseInt(on.bg.slice(at, at + 2), 16);
+    return { r: hex(1), g: hex(3), b: hex(5), a: 1 };
+  }
+  function unreadableShare() {
+    if (!document.body) return null;
+    const seen = new Set();
+    let chars = 0;
+    let faint = 0;
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(), count = 0; node && count < 400; node = walker.nextNode()) {
+      const text = node.data.trim();
+      const element = node.parentElement;
+      if (text.length < 3 || !element || seen.has(element) || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(element.tagName)) continue;
+      seen.add(element);
+      const box = element.getBoundingClientRect();
+      if (box.width < 4 || box.height < 4 || box.bottom < 0 || box.top > innerHeight * 2) continue;
+      const style = getComputedStyle(element);
+      if (style.visibility !== "visible" || Number(style.opacity) < 0.3) continue;
+      // Text painted with -webkit-text-fill-color shows that colour.
+      const fg = rgba(style.webkitTextFillColor) || rgba(style.color);
+      if (!fg || fg.a < 0.4) continue;
+      const bg = behind(element);
+      if (!bg) continue;
+      count++;
+      const [a, b] = [light(fg), light(bg)];
+      const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      chars += text.length;
+      if (ratio < 1.8) faint += text.length;
+    }
+    return chars >= 120 ? faint / chars : null;
+  }
+
+  // Sites whose darkening came out unreadable (or failed) show as they
+  // normally do for the rest of the session (background.js keeps the list).
+  const tell = (message) => Promise.race([browser.runtime.sendMessage(message), new Promise((resolve) => setTimeout(resolve, 400))]).catch(() => null);
+  const brokenHere = () => typeof browser === "undefined" ? Promise.resolve(false) : tell({ type: "dark-pages-broken", host }).then(Boolean);
+  function giveUp(why) {
+    try { if (on) DarkReader.disable(); } catch {}
+    on = null;
+    gaveUp = true;
+    guard.remove();
+    console.warn(`Still shows ${host} as it normally looks: ${why}`);
+    if (typeof browser !== "undefined") tell({ type: "dark-pages-broken", host, broken: true });
+  }
+
   let on = null; // the colours the page is darkened in, while it is
+  let gaveUp = false;
   const themeFor = (colors) => ({
     brightness: 100, contrast: 100, sepia: 0,
     darkSchemeBackgroundColor: colors.bg, darkSchemeTextColor: colors.text
   });
   async function darken(colors) {
+    // How readable the page is by itself, without the dark canvas.
+    guard.disabled = true;
+    const before = unreadableShare() ?? 0;
+    guard.disabled = false;
     try {
       if (typeof DarkReader === "undefined") await browser.runtime.sendMessage({ type: "dark-pages-load" });
       // Stylesheets and images from other sites come through the
@@ -134,8 +208,20 @@
       DarkReader.enable(themeFor(colors));
       on = colors;
     } catch (error) {
-      console.error("Still could not darken this page", error);
+      giveUp(`darkening failed (${error?.message || error})`);
+      return;
     }
+    // Checked once Dark Reader has gone through the styles, and again when
+    // the page has fully loaded (late styles, pictures, menus).
+    const check = () => {
+      if (on !== colors) return;
+      const after = unreadableShare();
+      if (after !== null && after > Math.max(0.12, before + 0.08)) giveUp(`${Math.round(after * 100)}% of its text came out too faint`);
+    };
+    setTimeout(check, 700);
+    const late = () => setTimeout(check, 1500);
+    if (document.readyState === "complete") late();
+    else window.addEventListener("load", late, { once: true });
   }
 
   // Decide now (the page has its styles), and again whenever Still's theme
@@ -157,8 +243,15 @@
       if (on !== colors) { DarkReader.disable(); DarkReader.enable(themeFor(colors)); on = colors; }
       return;
     }
-    if (darkAlready()) { guard.remove(); return; }
+    if (gaveUp || darkAlready()) { guard.remove(); return; }
+    if (await brokenHere()) { gaveUp = true; guard.remove(); return; }
+    // Dark Reader that does not come within 3 seconds is not waited for: the
+    // page shows as it normally looks.
+    let late = false;
+    const timer = setTimeout(() => { late = true; giveUp("darkening took too long"); }, 3000);
     await darken(colors);
+    clearTimeout(timer);
+    if (late && on) giveUp("darkening took too long");
     // Dark Reader paints its own fallback first; the guard can go.
     requestAnimationFrame(() => guard.remove());
   }
