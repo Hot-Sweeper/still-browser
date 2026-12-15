@@ -251,7 +251,7 @@ html[data-view="results"] .suggestions { border-radius: 0 0 24px 24px; }
   width: 18px;
   height: 18px;
   flex: 0 0 18px;
-  border-radius: 5px;
+  border-radius: 50%;
 }
 
 .suggestion .letter {
@@ -332,7 +332,7 @@ html[data-view="results"] .suggestions { border-radius: 0 0 24px 24px; }
   width: 16px;
   height: 16px;
   flex: 0 0 16px;
-  border-radius: 4px;
+  border-radius: 50%;
 }
 
 .result .site .letter {
@@ -597,8 +597,7 @@ html[data-category="images"] .tabs { margin-left: 0; }
 .result.video h3 { margin-top: 0; }
 .result.video .site { margin-bottom: 4px; }
 
-/* Pinterest-style columns (filled by newtab.js): images keep their real
-   proportions and nothing is cropped. */
+/* The grid reserves the reported proportions. The viewer reveals the full image. */
 .image-grid {
   display: flex;
   align-items: flex-start;
@@ -629,6 +628,7 @@ html[data-category="images"] .tabs { margin-left: 0; }
 
 .image-tile img {
   display: block;
+  object-fit: cover;
   width: 100%;
   height: auto;
   transition: transform 260ms var(--ease);
@@ -685,76 +685,100 @@ html[data-category="images"] .tabs { margin-left: 0; }
 
 /* -------------------------------------------------------- lightbox */
 
+html.previewing { overflow: hidden; }
+.image-tile.preview-source { visibility: hidden; }
 .lightbox {
   position: fixed;
   inset: 0;
   z-index: 50;
-  display: grid;
-  grid-template-columns: 64px minmax(0, 1fr) 64px;
-  align-items: center;
-  padding: 28px 12px;
-  background: rgba(0, 0, 0, .86);
+  overflow: hidden;
+  overscroll-behavior: contain;
+  touch-action: none;
+  user-select: none;
+  color: #fff;
+  cursor: zoom-out;
+  --preview-surface: rgba(25, 25, 25, .92);
+  --preview-edge: inset 0 0 0 1px rgba(255, 255, 255, .14);
 }
-
 .lightbox[hidden] { display: none; }
-
-.lightbox figure {
-  height: 100%;
-  margin: 0;
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
-  gap: 14px;
-  min-width: 0;
+.lightbox-shade {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, .89);
+  pointer-events: none;
 }
-
-.lightbox-frame { min-height: 0; display: grid; place-items: center; }
-
-#lightbox-image {
-  max-width: 100%;
-  max-height: 100%;
+.lightbox figure { margin: 0; pointer-events: none; }
+.lightbox-frame { position: absolute; inset: 20px 72px 80px; }
+#lightbox-image, .lightbox-departing {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
   object-fit: contain;
-  border-radius: 10px;
-  box-shadow: 0 30px 90px rgba(0, 0, 0, .5);
+  border-radius: 12px;
+  pointer-events: auto;
+  cursor: zoom-in;
+  touch-action: none;
 }
-
+.lightbox-departing { pointer-events: none; }
+.lightbox.zoomed #lightbox-image { cursor: grab; }
+.lightbox.dragging, .lightbox.dragging #lightbox-image { cursor: grabbing; }
 .lightbox figcaption {
-  display: flex;
-  align-items: baseline;
-  justify-content: center;
-  gap: 14px;
-  min-width: 0;
-  color: rgba(255, 255, 255, .72);
+  position: absolute;
+  inset: auto 0 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 18px;
+  padding: 34px 22px 16px;
+  background: linear-gradient(transparent, rgba(0, 0, 0, .85) 58%);
   font-size: 13px;
 }
-
-.lightbox figcaption strong { max-width: 50%; overflow: hidden; color: #fff; font-weight: 560; text-overflow: ellipsis; white-space: nowrap; }
-.lightbox figcaption a { color: #fff; text-decoration: underline; text-underline-offset: 3px; }
-
-.lightbox button {
-  width: 44px;
-  height: 44px;
+.lightbox-info { display: grid; gap: 2px; }
+.lightbox-info > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.lightbox-info strong { font-weight: 560; }
+#lightbox-meta { color: rgba(255, 255, 255, .76); font-size: 12px; }
+.lightbox button, .lightbox figcaption a, .lightbox-zoom {
   display: grid;
   place-items: center;
-  justify-self: center;
   padding: 0;
-  color: #fff;
-  background: rgba(255, 255, 255, .08);
-  border: 1px solid rgba(255, 255, 255, .14);
-  border-radius: 14px;
+  border: none;
+  color: inherit;
+  background: var(--preview-surface);
+  box-shadow: var(--preview-edge);
+  border-radius: 999px;
+  pointer-events: auto;
   cursor: pointer;
-  transition: background 140ms ease;
+  transition: background-color 130ms var(--ease), scale 220ms var(--ease), opacity 160ms var(--ease);
+}
+.lightbox button { width: 44px; height: 44px; }
+.lightbox figcaption a { justify-self: end; padding: 0 17px; height: 44px; white-space: nowrap; text-decoration: none; }
+.lightbox-zoom { display: flex; padding: 3px; cursor: default; }
+.lightbox-zoom button { width: 38px; height: 38px; background: transparent; box-shadow: none; }
+#lightbox-fit { width: 64px; font: inherit; font-variant-numeric: tabular-nums; }
+.lightbox :is(button:enabled, a):hover { background-color: #3a3a3a; }
+.lightbox :is(button:enabled, a):active { scale: .94; transition-duration: 70ms; }
+.lightbox button:disabled { opacity: .38; cursor: default; }
+.lightbox button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.lightbox-close, .lightbox-step { position: absolute; z-index: 1; }
+.lightbox-close { top: 16px; right: 16px; }
+.lightbox-step { top: 50%; translate: 0 -50%; }
+.lightbox-step.previous { left: 16px; }
+.lightbox-step.next { right: 16px; }
+.lightbox :is(button, a):focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .lightbox, .lightbox *, .image-tile { transition: none !important; }
+}
+@media (max-width: 720px) {
+  .lightbox-frame { inset: 16px 10px 76px; }
+  .lightbox figcaption { grid-template-columns: auto auto; justify-content: space-between; padding-inline: 12px; gap: 6px; }
+  .lightbox-info { display: none; }
+  .lightbox-step.previous { left: 8px; }
+  .lightbox-step.next { right: 8px; }
 }
 
-.lightbox button:hover { background: rgba(255, 255, 255, .16); }
-.lightbox button:disabled { opacity: .25; cursor: default; }
-.lightbox button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.lightbox-close { position: absolute; top: 18px; right: 18px; }
-
-.lightbox button:focus-visible { outline: 2px solid rgba(255, 255, 255, .75); outline-offset: 2px; }
-.lightbox figcaption a:focus-visible { outline: 2px solid rgba(255, 255, 255, .75); outline-offset: 3px; border-radius: 4px; }
-
 /* Real site icons, same footprint as the letters they replace. */
-.site-icon { width: 16px; height: 16px; flex: 0 0 16px; border-radius: 4px; object-fit: contain; }
+.site-icon { width: 16px; height: 16px; flex: 0 0 16px; border-radius: 50%; object-fit: contain; }
 
 /* Images use the whole window width, like Pinterest. */
 html[data-category="images"] main { width: calc(100vw - 48px); }

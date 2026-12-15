@@ -59,6 +59,7 @@
     "firefox:check-agent-consent": "node firefox/tools/check-agent-consent.js",
     "firefox:check-agent-settings": "node firefox/tools/check-agent-settings.js",
     "firefox:check-dark-pages": "node firefox/tools/check-dark-pages.js",
+    "firefox:check-image-viewer": "node firefox/build.js && node firefox/tools/check-image-viewer.js",
     "firefox:check-page-lists": "node firefox/tools/check-page-lists.js",
     "firefox:check-history": "node firefox/tools/check-history.js",
     "firefox:check-updates": "node firefox/tools/check-updates.js",

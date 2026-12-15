@@ -453,13 +453,13 @@ function imageResult(item, index) {
   const [width, height] = String(item.resolution || '').split(/\D+/).map(Number);
   const aspect = width && height ? Math.min(3, Math.max(0.33, width / height)) : 4 / 3;
   const ratio = `${aspect} / 1`;
-  const position = gallery.push(item) - 1;
   const img = el('img', { src, alt: item.title || '', loading: 'lazy', referrerpolicy: 'no-referrer', style: `aspect-ratio:${ratio}` });
   const tile = el('button', { type: 'button', class: 'image-tile', title: item.title || '', 'aria-label': `Preview: ${item.title || hostOf(item.url)}` },
     img, el('span', { class: 'caption', text: item.source || hostOf(item.url) }));
   tile.dataset.aspect = String(aspect);
   img.addEventListener('error', () => tile.remove(), { once: true });
-  tile.addEventListener('click', () => openLightbox(position, img));
+  const position = gallery.push({ item, tile, img }) - 1;
+  tile.addEventListener('click', () => openLightbox(position));
   return arrive(tile, index);
 }
 
@@ -993,68 +993,292 @@ function goHome({ push = true } = {}) {
 
 const lightbox = document.querySelector('#lightbox');
 const lightboxImage = document.querySelector('#lightbox-image');
-let lightboxIndex = -1;
-let lightboxReturn = null;
+const frame = lightbox.querySelector('.lightbox-frame');
+const fitButton = document.querySelector('#lightbox-fit');
+const smaller = document.querySelector('#lightbox-out');
+const larger = document.querySelector('#lightbox-in');
+const page = document.querySelector('#page');
+const MAX_ZOOM = 12;
+const TRAVEL = 'cubic-bezier(.32, .72, 0, 1)';
+let preview = null;
+let drag = null;
 
-function showInLightbox(index) {
-  const item = gallery[index];
-  if (!item) return;
-  lightboxIndex = index;
-  const full = safeHttp(item.img_src) || safeHttp(item.thumbnail_src);
-  const thumb = safeHttp(item.thumbnail_src) || full;
-  // Show the thumbnail at once, then swap in the full image when it is ready.
-  lightboxImage.src = thumb;
-  if (full && full !== thumb) {
-    const loader = new Image();
-    loader.referrerPolicy = 'no-referrer';
-    loader.onload = () => { if (lightboxIndex === index) lightboxImage.src = full; };
-    loader.src = full;
-  }
-  lightboxImage.alt = item.title || '';
-  document.querySelector('#lightbox-title').textContent = item.title || hostOf(item.url);
-  document.querySelector('#lightbox-meta').textContent = [item.source || hostOf(item.url), item.resolution].filter(Boolean).join(' · ');
-  document.querySelector('#lightbox-open').href = item.url;
-  document.querySelector('#lightbox-previous').disabled = index <= 0;
-  document.querySelector('#lightbox-next').disabled = index >= gallery.length - 1;
+function limit(value, extent) {
+  return Math.min(extent, Math.max(-extent, value));
 }
 
-function openLightbox(index, fromImage) {
-  lightboxReturn = document.activeElement;
-  showInLightbox(index);
+// All offsets are CSS pixels from the centre of the fitted picture. The
+// natural size sets only the aspect ratio, even for very small originals.
+function fitImage(aspect) {
+  const box = frame.getBoundingClientRect();
+  const width = Math.min(box.width, box.height * aspect);
+  Object.assign(preview, {
+    aspect, width, height: width / aspect, cx: box.left + box.width / 2, cy: box.top + box.height / 2
+  });
+  lightboxImage.style.width = `${width}px`;
+  lightboxImage.style.height = `${preview.height}px`;
+}
+
+function pose(x, y, scale) {
+  return `translate3d(${x}px, ${y}px, 0) scale(${scale})`;
+}
+
+function setViewpoint(x, y, scale, animate = false) {
+  const v = preview;
+  // Keep the original footprint covered, even for narrow portraits.
+  v.x = limit(x, Math.max(0, v.width * (scale - 1) / 2));
+  v.y = limit(y, Math.max(0, v.height * (scale - 1) / 2));
+  v.scale = scale;
+  const from = animate && motion ? getComputedStyle(lightboxImage).transform : null;
+  v.animation?.cancel();
+  const transform = pose(v.x, v.y, scale);
+  lightboxImage.style.transform = transform;
+  if (from && from !== 'none') {
+    v.animation = lightboxImage.animate([{ transform: from }, { transform }], { duration: 210, easing: EASE });
+  }
+  lightbox.classList.toggle('zoomed', scale > 1);
+  const label = `${Math.round(scale * 100)}%`;
+  if (fitButton.textContent !== label) {
+    fitButton.textContent = label;
+    fitButton.setAttribute('aria-label', `Fit to window, currently ${label}`);
+  }
+  smaller.disabled = scale <= 1;
+  larger.disabled = scale >= MAX_ZOOM;
+}
+
+// Accumulate wheel input against the destination, but always start the
+// next interpolation at the pixels currently on screen.
+function zoomTo(value, x = preview.cx, y = preview.cy) {
+  const v = preview;
+  if (v.closing || drag) return;
+  const scale = Math.max(1, Math.min(MAX_ZOOM, value));
+  if (scale === v.scale) return;
+  const ratio = scale / v.scale;
+  setViewpoint(v.x * ratio + (x - v.cx) * (1 - ratio),
+    v.y * ratio + (y - v.cy) * (1 - ratio), scale, true);
+}
+
+// Match the grid's object-fit: cover crop without stretching the image.
+function tilePose(v) {
+  const r = v.tile.getBoundingClientRect();
+  if (!r.width || !r.height || r.bottom <= 0 || r.top >= innerHeight) return null;
+  const scale = Math.max(r.width / v.width, r.height / v.height);
+  const dx = Math.max(0, (v.width - r.width / scale) / 2);
+  const dy = Math.max(0, (v.height - r.height / scale) / 2);
+  return {
+    transform: pose(r.left + r.width / 2 - v.cx, r.top + r.height / 2 - v.cy, scale),
+    clipPath: `inset(${dy}px ${dx}px round ${14 / scale}px)`
+  };
+}
+
+function fadeViewer(opening) {
+  if (!motion) return;
+  for (const node of lightbox.querySelectorAll('.lightbox-shade, figcaption, .lightbox-step, .lightbox-close')) {
+    const opacity = getComputedStyle(node).opacity;
+    node.getAnimations().forEach(animation => animation.cancel());
+    const shift = node.matches('figcaption') ? 'translateY(12px)' : node.matches('button') ? 'scale(.9)' : 'none';
+    const away = { opacity: 0, transform: shift };
+    const here = { opacity, transform: 'none' };
+    node.animate(opening ? [away, here] : [here, away],
+      { duration: opening ? 320 : 240, easing: opening ? EASE : 'ease-in', fill: opening ? 'none' : 'forwards' });
+  }
+}
+
+function neighbour(index, step) {
+  let next = index + step;
+  while (gallery[next] && !gallery[next].tile.isConnected) next += step;
+  return gallery[next] ? next : -1;
+}
+
+// Commons provides JPEG renditions for scans whose TIFF originals Firefox
+// cannot display. Keep the same host, file, page number and output format.
+function largeRendition(url) {
+  if (!/^https:\/\/(?:thumb|upload)\.wikimedia\.org\/[^?#]+\/thumb\//i.test(url)) return '';
+  return url.replace(/\d+px-(?=[^/]+$)/, '1920px-');
+}
+
+async function loadOriginal(v, item, source) {
+  const full = safeHttp(item.img_src);
+  const thumb = lightboxImage.src;
+  const rendition = largeRendition(thumb);
+  const scan = rendition && /\.tiff?(?:$|[?#])/i.test(full);
+  const candidates = new Set([scan ? rendition : full, rendition]);
+  const meta = document.querySelector('#lightbox-meta');
+  const settled = v.animation?.finished.catch(() => {});
+  for (const url of candidates) {
+    if (!url || url === thumb) continue;
+    const loader = new Image();
+    loader.referrerPolicy = 'no-referrer';
+    loader.fetchPriority = 'high';
+    loader.src = url;
+    // Never let an earlier decode overwrite a newer selection or interrupt
+    // the flight from the grid.
+    try { await Promise.all([loader.decode(), settled]); } catch {
+      if (preview !== v || v.closing) return;
+      continue;
+    }
+    if (preview !== v || v.closing) return;
+    if (loader.naturalWidth < lightboxImage.naturalWidth && loader.naturalHeight < lightboxImage.naturalHeight) continue;
+    lightboxImage.src = loader.src;
+    meta.textContent = [source, `${loader.naturalWidth} × ${loader.naturalHeight}`].filter(Boolean).join(' · ');
+    const aspect = loader.naturalWidth / loader.naturalHeight;
+    if (Math.abs(aspect / v.aspect - 1) > .005) {
+      fitImage(aspect);
+      setViewpoint(v.x, v.y, v.scale);
+    }
+    return;
+  }
+  if (full !== thumb) meta.textContent = [source, 'Preview only'].filter(Boolean).join(' · ');
+}
+
+function showInLightbox(index, step = 0) {
+  const { item, tile, img } = gallery[index];
+  const v = preview = { index, tile };
+  tile.classList.add('preview-source');
+  lightboxImage.src = img.currentSrc || img.src;
+  lightboxImage.alt = item.title || '';
+  fitImage(img.naturalWidth / img.naturalHeight || Number(tile.dataset.aspect));
+  setViewpoint(0, 0, 1);
+  document.querySelector('#lightbox-title').textContent = item.title || hostOf(item.url);
+  const source = item.source || hostOf(item.url);
+  document.querySelector('#lightbox-meta').textContent = source;
+  document.querySelector('#lightbox-open').href = item.url;
+  document.querySelector('#lightbox-previous').disabled = neighbour(index, -1) < 0;
+  document.querySelector('#lightbox-next').disabled = neighbour(index, 1) < 0;
+  if (motion) {
+    const start = step ? { opacity: 0, transform: pose(step * 54, 0, 1) } : tilePose(v);
+    if (start) v.animation = lightboxImage.animate([start, {
+      opacity: 1, transform: pose(0, 0, 1), clipPath: 'inset(0px round 12px)'
+    }], { duration: step ? 280 : 420, easing: TRAVEL });
+  }
+  loadOriginal(v, item, source);
+}
+
+function openLightbox(index) {
+  if (preview) return;
+  root.classList.add('previewing');
+  page.inert = true;
   lightbox.hidden = false;
+  showInLightbox(index);
+  fadeViewer(true);
   document.querySelector('#lightbox-close').focus({ preventScroll: true });
-  if (!motion || !fromImage) return;
-  // Grow out of the tile that was clicked.
+}
+
+async function closeLightbox() {
+  const v = preview;
+  if (!v || v.closing) return;
+  v.closing = true;
+  stopDrag();
+  fadeViewer(false);
+  if (motion) {
+    const style = getComputedStyle(lightboxImage);
+    const start = { transform: style.transform, opacity: style.opacity,
+      clipPath: style.clipPath === 'none' ? 'inset(0px round 12px)' : style.clipPath };
+    const end = tilePose(v) || { opacity: 0 };
+    v.animation?.cancel();
+    v.animation = lightboxImage.animate([start, end], { duration: 330, easing: TRAVEL, fill: 'forwards' });
+    await v.animation.finished.catch(() => {});
+  }
+  lightbox.hidden = true;
+  lightbox.getAnimations({ subtree: true }).forEach(animation => animation.cancel());
+  v.tile.classList.remove('preview-source');
+  lightboxImage.removeAttribute('src');
+  page.inert = false;
+  root.classList.remove('previewing');
+  preview = null;
+  // Let Firefox clear inertness and finish dispatching the backdrop click.
   requestAnimationFrame(() => {
-    const from = fromImage.getBoundingClientRect();
-    const to = lightboxImage.getBoundingClientRect();
-    if (!to.width || !to.height) return;
-    lightboxImage.animate([
-      { transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})` },
-      { transform: 'none' }
-    ], { duration: 380, easing: EASE });
-    lightbox.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'ease-out' });
+    if (!preview && v.tile.isConnected) v.tile.focus({ preventScroll: true });
   });
 }
 
-function closeLightbox() {
-  if (lightbox.hidden) return;
-  lightbox.hidden = true;
-  lightboxImage.removeAttribute('src');
-  lightboxReturn?.focus?.({ preventScroll: true });
-}
-
 function stepLightbox(step) {
-  const next = lightboxIndex + step;
-  if (next < 0 || next >= gallery.length) return;
-  showInLightbox(next);
-  if (motion) lightboxImage.animate([{ opacity: 0.2, transform: `translateX(${step * 28}px)` }, { opacity: 1, transform: 'none' }], { duration: 240, easing: EASE });
+  const v = preview;
+  if (!v || v.closing) return;
+  const next = neighbour(v.index, step);
+  if (next < 0) return;
+  stopDrag();
+  if (motion) {
+    const old = lightboxImage.cloneNode();
+    old.removeAttribute('id');
+    old.className = 'lightbox-departing';
+    old.setAttribute('aria-hidden', 'true');
+    const transform = getComputedStyle(lightboxImage).transform;
+    frame.prepend(old);
+    old.animate([{ transform }, { transform: `translateX(${-step * 54}px) ${transform}`, opacity: 0 }],
+      { duration: 180, easing: EASE }).finished.finally(() => old.remove()).catch(() => {});
+  }
+  v.animation?.cancel();
+  v.tile.classList.remove('preview-source');
+  gallery[next].tile.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+  showInLightbox(next, step);
 }
 
+function stopDrag() {
+  if (!drag) return;
+  if (lightbox.hasPointerCapture(drag.id)) lightbox.releasePointerCapture(drag.id);
+  lightbox.classList.remove('dragging');
+  drag = null;
+}
+
+lightbox.addEventListener('pointerdown', (event) => {
+  if (preview.closing || drag || event.target.closest('button, a')) return;
+  if (event.button !== 1 && (event.button !== 0 || event.target !== lightboxImage)) return;
+  event.preventDefault();
+  lightbox.setPointerCapture(event.pointerId);
+  drag = { id: event.pointerId, button: event.button, x: event.clientX, y: event.clientY, moved: false };
+});
+lightbox.addEventListener('pointermove', (event) => {
+  if (!drag || drag.id !== event.pointerId) return;
+  const dx = event.clientX - drag.x;
+  const dy = event.clientY - drag.y;
+  if (!drag.moved) {
+    if (Math.hypot(dx, dy) < 4) return;
+    drag.moved = true;
+    const matrix = new DOMMatrixReadOnly(getComputedStyle(lightboxImage).transform);
+    drag.startX = matrix.e;
+    drag.startY = matrix.f;
+    drag.scale = Math.max(1, matrix.a);
+    lightbox.classList.add('dragging');
+  }
+  setViewpoint(drag.startX + dx, drag.startY + dy, drag.scale);
+});
+lightbox.addEventListener('pointerup', (event) => {
+  if (!drag || drag.id !== event.pointerId) return;
+  const toggle = !drag.moved && drag.button === 0;
+  stopDrag();
+  if (toggle) zoomTo(preview.scale > 1 ? 1 : 2.5, event.clientX, event.clientY);
+});
+lightbox.addEventListener('pointercancel', stopDrag);
+lightbox.addEventListener('lostpointercapture', stopDrag);
+lightbox.addEventListener('mousedown', (event) => { if (event.button === 1) event.preventDefault(); });
+lightbox.addEventListener('auxclick', (event) => { if (event.button === 1) event.preventDefault(); });
+lightbox.addEventListener('wheel', (event) => {
+  event.preventDefault();
+  if (!event.deltaY) return;
+  const unit = event.deltaMode === 1 ? 32 : event.deltaMode === 2 ? 240 : 1;
+  zoomTo(preview.scale * Math.exp(-limit(event.deltaY * unit, 300) * .0025), event.clientX, event.clientY);
+}, { passive: false });
+
+smaller.addEventListener('click', () => zoomTo(preview.scale / 1.5));
+larger.addEventListener('click', () => zoomTo(preview.scale * 1.5));
+fitButton.addEventListener('click', () => zoomTo(1));
 document.querySelector('#lightbox-close').addEventListener('click', closeLightbox);
 document.querySelector('#lightbox-previous').addEventListener('click', () => stepLightbox(-1));
 document.querySelector('#lightbox-next').addEventListener('click', () => stepLightbox(1));
-lightbox.addEventListener('click', (event) => { if (event.target === lightbox) closeLightbox(); });
+// Image presses use pointer capture, so the resulting click also targets
+// the overlay. Only a press that began on the backdrop should dismiss it.
+let backdropPress = false;
+lightbox.addEventListener('pointerdown', (event) => { backdropPress = event.target === lightbox && event.button === 0; });
+lightbox.addEventListener('click', (event) => {
+  if (event.target === lightbox && backdropPress) closeLightbox();
+  backdropPress = false;
+});
+window.addEventListener('resize', () => {
+  if (!preview || preview.closing) return;
+  fitImage(preview.aspect);
+  setViewpoint(preview.x, preview.y, preview.scale);
+});
 
 // --------------------------------------------------------------- events
 
@@ -1125,6 +1349,17 @@ document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') { event.preventDefault(); closeLightbox(); }
     else if (event.key === 'ArrowLeft') { event.preventDefault(); stepLightbox(-1); }
     else if (event.key === 'ArrowRight') { event.preventDefault(); stepLightbox(1); }
+    else if (event.key === 'Tab') {
+      const controls = [...lightbox.querySelectorAll('button:enabled, a[href]')];
+      const index = controls.indexOf(document.activeElement);
+      if (index < 0 || (event.shiftKey ? index === 0 : index === controls.length - 1)) {
+        event.preventDefault();
+        controls[event.shiftKey ? controls.length - 1 : 0].focus();
+      }
+    } else if (!event.ctrlKey && !event.metaKey && ['+', '=', '-', '0'].includes(event.key)) {
+      event.preventDefault();
+      zoomTo(event.key === '0' ? 1 : preview.scale * (event.key === '-' ? 1 / 1.5 : 1.5));
+    }
     return;
   }
   // Typing anywhere on the page goes to the box.

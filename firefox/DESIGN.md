@@ -537,6 +537,13 @@ what it touches 1:1, the axis locks after 8 px of slop, commit at 28 % or a
   first switch to Images is instant too. Images use the whole width; the
   box and the kinds glide there (520 ms, a hair of overshoot) instead of
   jumping.
+- In Still Search a picture grows out of its own tile (420 ms) and folds
+  back into the current tile (330 ms). The grid stays in place. The frame
+  fits the full picture, including small originals. Wheel zoom follows the
+  pointer, click toggles between fit and 2.5×, and dragging with the left
+  or middle button pans. The percentage is relative to fit. Click it or
+  press 0 to reset. Escape or a click outside returns to the grid. The
+  arrows and close button are circles. Reduced motion skips the travel.
 - When the engine already answers the question itself (an answer of at
   least 80 characters, or a topic panel summary of at least 120), there is
   no AI summary: two summaries of the same thing only make you read twice.
