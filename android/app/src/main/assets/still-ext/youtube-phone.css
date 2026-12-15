@@ -116,27 +116,28 @@ html.still-yt-comments ytm-comment-thread-renderer { padding: 10px 12px !importa
 html.still-yt-comments ytm-comment-replies-renderer { margin-top: -6px !important; }
 html.still-yt-comments ytm-comment-replies-renderer:not(:has(*)) { margin-top: 0 !important; }
 /* "Mehr Antworten ansehen" is a quiet link under the comment, lined up with
-   its text, blue like the description's links (as on the computer), not a
-   loose white button. */
+   its text, in the comment's own light grey like the icons beside it (no
+   blue), not a loose white button. */
 html.still-yt-comments ytm-comment-replies-renderer > ytm-continuation-item-renderer, html.still-yt-comments ytm-comment-replies-renderer > ytm-continuation-item-renderer ytm-button-renderer { display: block !important; min-height: 0 !important; height: auto !important; margin: 0 !important; padding: 0 !important; }
 html.still-yt-comments ytm-comment-replies-renderer > ytm-continuation-item-renderer button {
   height: 32px !important; min-height: 0 !important; margin: 0 0 0 -5px !important; padding: 0 10px !important;
   border-radius: 999px !important; background: transparent !important;
-  color: #3ea6ff !important; font: 500 14px/20px Roboto, Arial, sans-serif !important;
+  color: #f1f1f1 !important; font: 500 14px/20px Roboto, Arial, sans-serif !important;
 }
 html.still-yt-comments ytm-comment-replies-renderer > ytm-continuation-item-renderer button * { color: inherit !important; font: inherit !important; }
-html.still-yt-comments ytm-comment-replies-renderer > ytm-continuation-item-renderer button:active { background: rgba(62, 166, 255, .14) !important; }
+html.still-yt-comments ytm-comment-replies-renderer > ytm-continuation-item-renderer button:active { background: rgba(255, 255, 255, .1) !important; }
 html.still-yt-comments ytm-comment-replies-renderer > ytm-continuation-item-renderer yt-touch-feedback-shape { display: none !important; }
 /* Replies open from the reply count beside the likes (youtube-phone.js):
-   no separate line for YouTube's button; blue with a chevron when there
-   are replies, the chevron turned up while they show. */
+   no separate line for YouTube's button; the same colour as the like and
+   dislike icons (never blue), with a chevron when there are replies,
+   turned up while they show. */
 html.still-yt-comments ytm-comment-replies-renderer:has(> ytm-continuation-item-renderer:only-child),
 html.still-yt-comments ytm-comment-thread-renderer.still-yt-replies-shut > ytm-comment-replies-renderer { display: none !important; }
 html.still-yt-comments .still-yt-replies > ytm-comment-renderer .YtmCommentRendererDetails > .YtmCommentRendererIcons:nth-child(3) {
-  color: #3ea6ff !important; cursor: pointer; display: inline-flex !important; align-items: center;
+  cursor: pointer; display: inline-flex !important; align-items: center;
   margin: -6px -8px !important; padding: 6px 8px !important; border-radius: 999px;
 }
-html.still-yt-comments .still-yt-replies > ytm-comment-renderer .YtmCommentRendererDetails > .YtmCommentRendererIcons:nth-child(3):active { background: rgba(62, 166, 255, .14); }
+html.still-yt-comments .still-yt-replies > ytm-comment-renderer .YtmCommentRendererDetails > .YtmCommentRendererIcons:nth-child(3):active { background: rgba(255, 255, 255, .1); }
 html.still-yt-comments .still-yt-replies > ytm-comment-renderer .YtmCommentRendererDetails > .YtmCommentRendererIcons:nth-child(3) :is(.YtmCommentRendererCount, .YtmCommentRendererCount *) { color: inherit !important; }
 html.still-yt-comments .still-yt-replies > ytm-comment-renderer .YtmCommentRendererDetails > .YtmCommentRendererIcons:nth-child(3)::after {
   /* A chevron drawn in the middle of its own 12 px box, so it sits on the

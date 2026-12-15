@@ -882,10 +882,11 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   bold), the field to write one a true pill at a 6% fill, the comments 10
   px apart above and below whether or not they have replies. Replies open
   from the reply count in the row with the likes, so no line of its own:
-  with replies it is #3ea6ff (the description's link blue) with a small
-  chevron, a tap opens them under the comment (YouTube's own button,
+  with replies it keeps the colour of the like and dislike icons beside
+  it (never blue) and gets a small chevron, a tap opens them under the comment (YouTube's own button,
   hidden) and turns the chevron up (240 ms), the next folds them away.
-  Further "more replies" inside an open thread stay a quiet blue link.
+  Further "more replies" inside an open thread are a quiet link in the
+  comment's light grey.
   The comment's menu has the buttons' #aaa at 20 px. More load
   only as the end of the list comes within two and a half screens.
   Built-in pages may send the app native messages only with

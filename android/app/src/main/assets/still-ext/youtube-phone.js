@@ -702,7 +702,7 @@
 
   // A comment's replies open from its reply count, in the row with the
   // likes, so there is no extra line for "Mehr Antworten ansehen". The count
-  // is blue with a chevron while there are replies; a tap opens them under
+  // has a chevron while there are replies (the colour of the icons beside it); a tap opens them under
   // the comment (YouTube's own button, hidden), the next folds them away.
   const replyCount = (thread) => thread.querySelectorAll(":scope > ytm-comment-renderer .YtmCommentRendererDetails > .YtmCommentRendererIcons")[2] || null;
   const moreReplies = (thread) => thread.querySelector(":scope > ytm-comment-replies-renderer > ytm-continuation-item-renderer:only-child button");
