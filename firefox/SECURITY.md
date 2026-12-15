@@ -169,6 +169,13 @@ agent kept out never counts as connected (`StillAgent.sys.mjs`). The name
 is what the agent's client says, so this guards your attention, not your
 account: the socket itself (yours only) is what keeps other users out.
 
+The side chat is the one exception: typing to an agent there is already
+asking it to act, so its own agent works while agents are off and does
+not ask. Still knows it by a pass made fresh each launch (agents Still
+starts itself) or, for a T3 Code chat, by the thread's scratch folder,
+where Still's MCP server starts. Like names, these keep out agents you
+did not mean, not programs of yours that set out to pretend.
+
 ## When a site breaks
 
 Right-click its slot and choose **Site protection and permissions**. The

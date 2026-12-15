@@ -382,6 +382,28 @@ function setAllowedAgents(list) {
   Services.prefs.setStringPref(PREF_ALLOWED, JSON.stringify([...new Set(list)]));
 }
 
+// Still's side chat is the person asking an agent directly, so that agent
+// may act even while agents are off, without the once-only question. Still
+// knows it two ways: an agent Still starts itself (ACP) carries a pass made
+// fresh each launch (STILL_AGENT_CHAT), and a T3 Code chat runs in T3's
+// scratch folder named after its thread, where Still's MCP server starts too.
+const chatPass = Services.uuid.generateUUID().toString().replace(/[{}-]/g, "");
+const chatThreads = new Set();
+
+function isSideChat(hello) {
+  if (typeof hello?.chat === "string" && hello.chat === chatPass) return true;
+  const cwd = typeof hello?.cwd === "string" ? hello.cwd : "";
+  if (!cwd.startsWith("/")) return false;
+  try {
+    const scratch = PathUtils.join(Services.dirsvc.get("Home", Ci.nsIFile).path, ".t3", "scratch");
+    if (PathUtils.parent(cwd) !== scratch) return false;
+  } catch {
+    return false;
+  }
+  const tail = PathUtils.filename(cwd).match(/-([0-9a-f]{8})$/)?.[1];
+  return Boolean(tail && chatThreads.has(tail));
+}
+
 function stillWindow() {
   for (const win of Services.wm.getEnumerator("navigator:browser")) {
     if (!win.closed && win.document.documentElement.hasAttribute("still") && win.StillChrome) return win;
@@ -974,14 +996,18 @@ class Bridge {
         if (this.token && params.token !== this.token) throw fail("Wrong token", "unauthorized");
         connection.authorized = true;
         connection.client = String(params.client || "agent").slice(0, 60);
-        if (Services.prefs.getBoolPref(PREF_ENABLED, false)
+        connection.hello = { chat: params.chat, cwd: params.cwd };
+        if (isSideChat(connection.hello)) this.markSideChat(connection);
+        else if (Services.prefs.getBoolPref(PREF_ENABLED, false)
           && (Services.prefs.getBoolPref(PREF_DEBUG, false) || allowedAgents().includes(connection.client))) connection.allowed = true;
         this.updateUi();
         connection.send({ id, result: { still: true, protocol: PROTOCOL, version: Services.appinfo.version } });
         return;
       }
       if (!connection.authorized) throw fail("Say hello with the token first", "unauthorized");
-      if (!Services.prefs.getBoolPref(PREF_ENABLED, false)) {
+      // A T3 chat's thread may become known only after its agent said hello.
+      if (!connection.chat && isSideChat(connection.hello)) this.markSideChat(connection);
+      if (!connection.chat && !Services.prefs.getBoolPref(PREF_ENABLED, false)) {
         this.refusedWhileOff(connection);
         throw fail("Agent access is off in Still. Ask the person to turn on Settings > Agents > Let agents use Still, then try again.", "disabled");
       }
@@ -1042,6 +1068,13 @@ class Bridge {
       return yes;
     });
     return connection.asking;
+  }
+
+  markSideChat(connection) {
+    connection.chat = true;
+    connection.allowed = true;
+    if (!connection.client.endsWith("(side chat)")) connection.client = `${connection.client} (side chat)`.slice(0, 60);
+    this.updateUi();
   }
 
   // While agents are off, the person hears that one asked (at most once a
@@ -2338,6 +2371,15 @@ export const StillAgent = {
     return { clients: bridge.clients(), engine: Boolean(bridge.bidi?.open) };
   },
   allowedAgents,
+  // For the side chat: the pass its own agents carry, and the T3 threads
+  // it started.
+  sideChat: {
+    pass: () => chatPass,
+    addThread(id) {
+      const tail = String(id || "").match(/([0-9a-f]{8})$/)?.[1];
+      if (tail) chatThreads.add(tail);
+    }
+  },
   // Takes an agent's permission back and ends its connections.
   forget(name) {
     setAllowedAgents(allowedAgents().filter((each) => each !== name));

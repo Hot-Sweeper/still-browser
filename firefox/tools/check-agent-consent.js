@@ -41,6 +41,31 @@ async function main() {
     assert.equal(await m.run('return document.querySelector("#still-agent-narration").matches(".connecting, .visible");'), false, 'no "Connected" for an agent kept out');
     await shot('off-toast');
 
+    // The side chat is you asking: its agent works while agents are off.
+    // An agent Still starts carries the pass...
+    const module = 'ChromeUtils.importESModule("resource://still/StillAgent.sys.mjs").StillAgent';
+    process.env.STILL_AGENT_CHAT = await m.run(`return ${module}.sideChat.pass();`);
+    const chat = await agent('Codex (side chat)');
+    delete process.env.STILL_AGENT_CHAT;
+    assert.equal(await code(chat.call('tabs.list')), 'ok', 'the side chat pass works while off');
+    chat.close?.();
+    process.env.STILL_AGENT_CHAT = 'not-the-pass';
+    const forged = await agent('Codex (side chat)');
+    delete process.env.STILL_AGENT_CHAT;
+    assert.equal(await code(forged.call('tabs.list')), 'disabled', 'a wrong pass is still refused');
+    forged.close?.();
+    // ...and a T3 chat is known by its thread's scratch folder.
+    const home = await m.run('return Services.dirsvc.get("Home", Ci.nsIFile).path;');
+    const token = JSON.parse(fs.readFileSync(path.join(session.agentDir, 'agent.json'), 'utf8')).token;
+    const t3 = await agent('Claude Code');
+    const folder = path.join(home, '.t3', 'scratch', '2026-12-15-go-back-to-all-vids-0a1b2c3d');
+    await t3.call('hello', { client: 'Claude Code', token, cwd: folder });
+    assert.equal(await code(t3.call('tabs.list')), 'disabled', 'an unknown T3 thread is refused');
+    await m.run(`${module}.sideChat.addThread("mcp:12345678-1234-1234-1234-12340a1b2c3d");`);
+    assert.equal(await code(t3.call('tabs.list')), 'ok', 'the side chat\'s T3 thread works while off');
+    assert.match(await m.run(`return ${module}.status().clients.join("|");`), /Claude Code \(side chat\)/);
+    t3.close?.();
+
     // The toast's Settings opens the Agents section; the switch asks first.
     await m.run('document.querySelector("#still-toast button").click();');
     await wait(900);

@@ -75,7 +75,9 @@ class StillClient {
       this.pending.clear();
     });
     socket.on('error', () => {});
-    await this.call('hello', { client: this.client, token: info.token });
+    // Still's side chat gives its agent a pass; the folder tells Still which
+    // T3 chat this is (StillAgent.sys.mjs, isSideChat).
+    await this.call('hello', { client: this.client, token: info.token, chat: process.env.STILL_AGENT_CHAT || undefined, cwd: process.cwd() });
     return this;
   }
 

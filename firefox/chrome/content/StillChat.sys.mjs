@@ -18,8 +18,15 @@ import { setTimeout } from "resource://gre/modules/Timer.sys.mjs";
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   StillShared: "resource://still/StillShared.sys.mjs",
-  StillHost: "resource://still/StillHost.sys.mjs"
+  StillHost: "resource://still/StillHost.sys.mjs",
+  StillAgent: "resource://still/StillAgent.sys.mjs"
 });
+
+// What the side chat's agent carries so Still knows it is yours to direct,
+// even while other agents are off (StillAgent.sys.mjs).
+function chatEnv() {
+  return { ...agentDirEnv(), STILL_AGENT_CHAT: lazy.StillAgent.sideChat.pass() };
+}
 
 const PROTOCOL_VERSION = 1;
 const PREF_AGENTS = "still.chat.agents";
@@ -246,7 +253,7 @@ export class AcpChat {
       arguments: this.agent.args || [],
       workdir: cwd,
       environmentAppend: true,
-      environment: { ...(this.agent.env || {}), ...agentDirEnv(), STILL_AGENT_CLIENT: `${this.agent.name} (side chat)` },
+      environment: { ...(this.agent.env || {}), ...chatEnv(), STILL_AGENT_CLIENT: `${this.agent.name} (side chat)` },
       stderr: "pipe"
     });
     const rpc = new RpcProcess(proc);
@@ -271,7 +278,7 @@ export class AcpChat {
 
   async newSession() {
     const still = await findCommand("still").catch(() => null);
-    const env = Object.entries({ ...agentDirEnv(), STILL_AGENT_CLIENT: `${this.agent.name} (side chat)` }).map(([name, value]) => ({ name, value }));
+    const env = Object.entries({ ...chatEnv(), STILL_AGENT_CLIENT: `${this.agent.name} (side chat)` }).map(([name, value]) => ({ name, value }));
     const mcpServers = still ? [{ name: "still", command: still, args: ["mcp"], env }] : [];
     let session;
     try {
@@ -545,6 +552,7 @@ export class T3Chat {
       const data = this.json(result.out);
       this.threadId = data?.threadId || data?.thread?.threadId || data?.id || (result.out.match(/[0-9a-f]{8}-[0-9a-f-]{27}/) || [])[0] || null;
       if (!this.threadId) throw new Error(`T3 Code did not start a thread: ${result.out.trim().slice(0, 300)}`);
+      lazy.StillAgent.sideChat.addThread(this.threadId);
       this.seen = 0;
     } else {
       result = await this.t3(["thread", "send", this.threadId, "-", "--json"], message);
