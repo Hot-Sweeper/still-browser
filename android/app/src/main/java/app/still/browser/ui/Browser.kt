@@ -292,7 +292,12 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     }
 
     /** The slot beside this one in direction [dir] (+1 right, -1 left), open place or page. */
-    fun neighbour(dir: Int): Int? = (slots.current + dir).takeIf { it in 0..4 }
+    fun neighbour(dir: Int): Int? {
+        // Only the places the row shows: the pages and the one open place.
+        var i = slots.current + dir
+        while (i in 0..4) { if (slots.shows(slots.all[i])) return i; i += dir }
+        return null
+    }
 
     fun endStrip() {
         stripOn = false
@@ -398,22 +403,35 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
      * as a new one.
      */
     fun closeSlot(index: Int) {
-        val url = slots.all[index].url
+        val slot = slots.all[index]
+        val url = slot.url
         val next = if (index != slots.current) null
             else (1..4).flatMap { listOf(index + it, index - it) }.firstOrNull { it in 0..4 && !slots.all[it].empty }
-        // The bar turns the slot into its open place at once, while the page slides away.
-        slots.all[index].closing = true
-        if (next != null) {
-            // The page slides away whole first; it is cleared once it is gone.
-            slideTo(next)
-            val sliding = stripJob
-            scope.launch {
-                sliding?.join()
-                if (slots.current != index) slots.clear(index) else slots.all[index].closing = false
-            }
-        } else slots.clear(index)
+        // The bar draws the slot away at once, while the page slides away;
+        // the pages after it close up and the open place stays at the end.
+        slot.closing = true
+        if (next != null) slideTo(next)
+        val sliding = stripJob
+        scope.launch {
+            if (next != null) sliding?.join()
+            // Undo came first, or you slid back to it: it keeps its page.
+            if (!slot.closing) return@launch
+            if (next != null && slots.currentSlot === slot) { slot.closing = false; return@launch }
+            slots.clear(slot.index)
+            // Once the bar has drawn it away, it goes to the end of the row.
+            delay(StillTokens.barEntranceMs.toLong())
+            slots.retire(slot)
+        }
         if (url.isNotBlank()) notice = Notice(app.getString(R.string.slot_closed), app.getString(R.string.undo)) {
-            slots.open(index, url)
+            when {
+                // Still on its way out: it comes back where it was.
+                slot.closing -> if (slot.empty) slots.open(slot.index, url) else slot.closing = false
+                // Gone to the end: the page opens in the open place and moves back to where it was.
+                else -> slots.firstEmpty()?.let { free ->
+                    slots.open(free, url)
+                    slots.move(free, minOf(index, free))
+                }
+            }
         }
     }
 
@@ -904,7 +922,8 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                         }
                     }
                     .navigationBarsPadding()
-                    .padding(start = 8.dp, end = 8.dp, top = 14.dp, bottom = 6.dp)
+                    // 5 dp, and each slot keeps 3 dp of air either side (none once it is gone).
+                    .padding(start = 5.dp, end = 5.dp, top = 14.dp, bottom = 6.dp)
             ) {
                 SlotBar(
                     slots = slots.all,
@@ -934,6 +953,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                     },
                     onCloseSlot = { closeSlot(it) },
                     enabled = c < 0.5f,
+                    shows = { slots.shows(it) },
                 )
             }
         }

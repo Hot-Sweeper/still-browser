@@ -658,11 +658,10 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   reading fades in on the same track. The slot you are
   on shows Close at its far end, opposite the icon (as desktop reveals it);
   closing slides to the nearest page beside it and offers Undo in a toast.
-  In the bar the closed slot turns into its open place at once, while the
-  page slides away: the pill draws in (to 90%) and fades, the dashed
-  outline draws itself around from the start, and the plus grows in
-  turning from the close cross (45° to 0°), over 430 ms on the strong ease
-  out; Undo runs it back over 380 ms. Find on
+  In the bar the closed slot draws away at once, while the page slides
+  away: the pill draws in (to 90%) and fades as it narrows to nothing on
+  the room spring, and the pages after it close up; once gone it moves to
+  the end of the row. Undo brings it back where it was. Find on
   the page is the first suggestion while you type. Downloads show one line
   with a ring of progress, then Open. A video filling the screen hides the
   bar and the system bars and turns the phone sideways when the video is wide.
@@ -743,9 +742,17 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   either end, and the others step aside on ROOM_SPRING with a tick as
   each place changes. Let go and it settles into its place on DROP_SPRING
   with a notch; the row takes the new order in that same frame, and each
-  slot keeps its page, picture and saved state. Open places move the same
-  way. TalkBack offers Move left and Move right. Swiping between pages
-  goes to the slot beside, open place or not (nothing is skipped). Holding no longer opens the sheet; a tap does.
+  slot keeps its page, picture and saved state. Only pages change place,
+  among pages; the open place lifts too but only gives a little under the
+  finger (22%) and flies back on release. TalkBack offers Move left and Move right. Swiping between
+  pages goes to the slot beside, the open place included.
+- The row is elastic, with no gaps: pages sit side by side from the left
+  and exactly one open place (Still Search) follows them; the other free
+  slots are not shown. When the open place gets a page, a new open place
+  grows in after it on the room spring (the pages make room, the row stays
+  full width), until all five hold pages. A closed page narrows away and
+  the rest close up. Pages saved with gaps close up on start. Each slot
+  keeps 3 dp of air either side, gone with it (the bar's edge is 5 dp). Holding no longer opens the sheet; a tap does.
 - The + of an open place you are not on starts its slide and, 120 ms in,
   the search starts to lift: one motion, not a slide and then a lift. The
   strip's picture of the open place lifts in step with the real one, so

@@ -45,6 +45,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.SideEffect
@@ -137,6 +138,8 @@ fun SlotBar(
     reach: BarReach = remember { BarReach() },
     /** How far the bar has come in (0 gone, 1 there); each slot rises in its own part of it. */
     reveal: () -> Float = { 1f },
+    /** Whether the row shows a slot: every page, then the one open place. */
+    shows: (Slot) -> Boolean = { true },
 ) {
     val haptics = LocalHapticFeedback.current
     val feel = rememberFeel()
@@ -174,6 +177,8 @@ fun SlotBar(
     val leanPx = with(density) { 7.dp.toPx() }
     val leanReach = with(density) { 64.dp.toPx() }
     val drag = remember { FloatArray(1) }   // how far the finger has carried it
+    // Pages are carried only among pages: the open place stays after them.
+    val lastPage = (slots.count { !it.empty && !it.closing } - 1).coerceAtLeast(0)
 
     fun asideFor(i: Int, from: Int, to: Int): Float {
         val step = widths[from] + gap
@@ -198,7 +203,13 @@ fun SlotBar(
         val dragged = drag[0]
         // It follows the finger, and pushes back softly past either end.
         val min = lefts[0] - lefts[from]
-        val max = (lefts[4] + widths[4]) - (lefts[from] + widths[from])
+        val max = (lefts[lastPage] + widths[lastPage]) - (lefts[from] + widths[from])
+        // The open place can be picked up, but it has no other place: it
+        // only gives a little under the finger and flies back on release.
+        if (slots[from].empty) {
+            scope.launch { heldX.snapTo(dragged * 0.22f) }
+            return
+        }
         val x = when {
             dragged < min -> min + (dragged - min) * 0.22f
             dragged > max -> max + (dragged - max) * 0.22f
@@ -206,7 +217,7 @@ fun SlotBar(
         }
         val centre = lefts[from] + widths[from] / 2 + x
         var to = from
-        for (i in from + 1..4) if (centre > lefts[i] + widths[i] / 2) to = i
+        for (i in from + 1..lastPage) if (centre > lefts[i] + widths[i] / 2) to = i
         for (i in from - 1 downTo 0) if (centre < lefts[i] + widths[i] / 2) to = i
         scope.launch { heldX.snapTo(x) }
         if (to != landing) {
@@ -247,10 +258,14 @@ fun SlotBar(
             .fillMaxWidth()
             .height(48.dp)
             .onGloballyPositioned { reach.rowLeft = it.positionInWindow().x },
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        slots.forEach { slot ->
+        slots.forEach { slot -> key(slot) {
+            // The row is elastic: a slot it starts to show grows in on the
+            // room spring and the others make room; one that goes (a closed
+            // page) draws in to nothing and the pages after it close up.
+            val presence by androidx.compose.animation.core.animateFloatAsState(
+                if (shows(slot)) 1f else 0f, StillTokens.roomSpring.spec(), label = "presence")
             val light = soulLight(slot.index - shown)
             val place = slot.index
             val isHeld = held == place
@@ -266,13 +281,15 @@ fun SlotBar(
                 light = light,
                 isCurrent = slot.index == current,
                 modifier = Modifier
-                    .weight(1f + 1.9f * light)
+                    .weight(((1f + 1.9f * light) * presence).coerceAtLeast(0.0001f))
+                    // 6 dp between slots, as 3 dp either side, gone with the slot.
+                    .padding(horizontal = 3.dp * presence.coerceIn(0f, 1f))
                     .onPlaced { if (held == null) { lefts[place] = it.positionInParent().x; widths[place] = it.size.width.toFloat() } }
                     .zIndex(if (isHeld) 1f else 0f)
                     // Outside the layer, so the finger is measured against the
                     // row and not against the pill that moves under it.
                     .slotPress(
-                        enabled = enabled && (held == null || isHeld),
+                        enabled = enabled && presence > 0.5f && shows(slot) && (held == null || isHeld),
                         onTap = {
                             when {
                                 // Opening the sheet or an open place: a light tap.
@@ -284,6 +301,7 @@ fun SlotBar(
                                 }
                             }
                         },
+                        // The open place lifts too, but always flies back to its place.
                         onPickUp = { pickUp(place) },
                         onCarry = { carry(it) },
                         onDrop = { drop() },
@@ -295,7 +313,7 @@ fun SlotBar(
                         val from = reach.origin?.let { it - reach.rowLeft } ?: (row / 2)
                         val far = if (row > 0f) (kotlin.math.abs(lefts[place] + widths[place] / 2 - from) / row).coerceIn(0f, 1f) else 0f
                         val k = StillTokens.ease.transform(((reveal() - 0.42f * far) / 0.58f).coerceIn(0f, 1f))
-                        alpha = (k * 1.4f).coerceAtMost(1f)
+                        alpha = (k * 1.4f).coerceAtMost(1f) * presence.coerceIn(0f, 1f)
                         translationY = (1f - k) * rise - lean * leanPx
                         if (isHeld) {
                             translationX = heldX.value
@@ -317,14 +335,14 @@ fun SlotBar(
                         else -> onSelect(slot.index)
                     }
                 },
-                onMoveBy = { step -> val to = (place + step).coerceIn(0, 4); if (to != place) { feel.tick(0.45f); onMove(place, to) } },
+                onMoveBy = { step -> val to = (place + step).coerceIn(0, lastPage); if (to != place && !slot.empty) { feel.tick(0.45f); onMove(place, to) } },
                 onClose = {
                     if (!enabled) return@SlotPill
                     haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                     onCloseSlot(slot.index)
                 },
             )
-        }
+        } }
     }
 }
 

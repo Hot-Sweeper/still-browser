@@ -50,7 +50,11 @@ class Slot(index: Int) {
     var httpsBlocked: String? = null
     /** The site's tracking protection setting, to turn it off for this site (web/Protection.kt). */
     var tracking by mutableStateOf<GeckoSession.PermissionDelegate.ContentPermission?>(null)
-    /** Closed from the bar or the sheet and on its way out: the bar already shows its open place. */
+    /**
+     * Closed from the bar or the sheet and on its way out: the bar draws it
+     * away at once. It stays set until the slot has gone to the end of the
+     * row ([Slots.retire]), so it never counts as the open place meanwhile.
+     */
     var closing by mutableStateOf(false)
     val empty get() = session == null
 
@@ -90,6 +94,9 @@ class Slots(private val app: StillApp) {
     /** Questions pages ask (save a password, pick a login, alerts). */
     val prompts = Prompts()
 
+    /** The page's process ended (crashed, or Android needed the memory): bring it back where it was. */
+    private val revivals = HashMap<Int, MutableList<Long>>()
+
     init {
         all.forEach { slot ->
             app.store.slots[slot.index]?.let { saved ->
@@ -100,6 +107,10 @@ class Slots(private val app: StillApp) {
                 if (restored != null) session.restoreState(restored) else session.loadUri(saved.url)
             }
         }
+        // Pages saved with gaps between them close up; you land on a page
+        // or on the open place, never on a free slot the row does not show.
+        compact()
+        if (currentSlot.empty) firstEmpty()?.let { current = it; app.store.currentSlot = it }
     }
 
     val currentSlot get() = all[current]
@@ -119,8 +130,6 @@ class Slots(private val app: StillApp) {
         all.forEach { slot -> slot.session?.let { runCatching { app.runtime.webExtensionController.setTabActive(it, slot.index == current) } } }
     }
 
-    /** The page's process ended (crashed, or Android needed the memory): bring it back where it was. */
-    private val revivals = HashMap<Int, MutableList<Long>>()
 
     private fun revive(slot: Slot, why: String) {
         val saved = app.store.slots[slot.index] ?: return
@@ -168,7 +177,6 @@ class Slots(private val app: StillApp) {
 
     fun clear(index: Int) {
         val slot = all[index]
-        slot.closing = false
         slot.session?.close()
         slot.session = null
         slot.url = ""
@@ -212,7 +220,36 @@ class Slots(private val app: StillApp) {
         app.store.changed()
     }
 
-    fun firstEmpty(): Int? = all.firstOrNull { it.empty }?.index
+    /**
+     * The one open place: pages sit side by side from the left, and the
+     * first free slot after them is where a new page goes (Still Search
+     * until then). The others wait unseen, so the row grows a slot each
+     * time the open place gets a page, up to five.
+     */
+    fun firstEmpty(): Int? = all.firstOrNull { it.empty && !it.closing }?.index
+
+    /** The slots the row shows: every page, then the open place. */
+    fun shows(slot: Slot): Boolean = (!slot.empty && !slot.closing) || slot.index == firstEmpty()
+
+    /** How many places the row shows (pages plus the open place, at most five). */
+    val shown: Int get() = all.count { shows(it) }
+
+    /** Pages first, in their order, then the free slots: no gaps between pages. */
+    fun compact() {
+        all.filter { !it.empty }.forEachIndexed { place, slot -> if (slot.index != place) move(slot.index, place) }
+    }
+
+    /**
+     * A closed slot, once the bar has drawn it away, goes to the end of the
+     * row; the pages after it close up and the open place stays the one
+     * that was there. With all five in use it becomes the open place there.
+     */
+    fun retire(slot: Slot) {
+        if (!slot.empty || !slot.closing) return
+        move(slot.index, 4)
+        slot.closing = false
+        if (currentSlot.empty && !shows(currentSlot)) firstEmpty()?.let { select(it) }
+    }
 
     private fun persist(slot: Slot, state: String? = app.store.slots[slot.index]?.sessionState) {
         if (slot.empty) return
