@@ -68,7 +68,7 @@ enum class Glyph(val icon: StillGlyph) {
     NewSlot(StillGlyph.NewTab), File(StillGlyph.File), Up(StillGlyph.ChevronUp), Down(StillGlyph.ChevronDown),
     Palette(StillGlyph.Palette), Calendar(StillGlyph.Calendar), History(StillGlyph.History), Settings(StillGlyph.Settings),
     Trash(StillGlyph.Trash), CloseTab(StillGlyph.CloseTab), Shield(StillGlyph.Shield), Blocker(StillGlyph.Blocker),
-    Sync(StillGlyph.Sync),
+    Sync(StillGlyph.Sync), Plus(StillGlyph.Plus), Minus(StillGlyph.Minus), Edit(StillGlyph.Edit), ArrowRight(StillGlyph.ArrowRight),
 }
 
 @Composable

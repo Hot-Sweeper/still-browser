@@ -892,6 +892,20 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   build after Still is removed, and saves the kept build to Downloads. The
   next release has to go past the way back's versionCode; publish refuses
   until it does, and then drops the way back.
+- What's new (`ui/WhatsNew.kt`, the phone's form of `StillUI.whatsNew`):
+  the first open after an update raises the sheet once, over everything:
+  a muted "What's new", "Still 0.13" big, the summary, headline features as
+  16:10 pictures or silent loops (radius 14) with a green New tag, then
+  New (green plus), Changed (amber `changed` token, pencil, the old way
+  struck through, an arrow, the new way) and Removed (red minus, struck
+  through). Parts rise 10 dp one after another (80 ms, then 45 ms apart;
+  none with reduced motion); one Continue pill, and a swipe down (35 % or
+  900 dp/s), Back or the scrim close it. A "What's new" pill on the
+  version row opens it again. The notes live in
+  `android/whatsnew/<version>/whatsnew.json` with their pictures; publish
+  copies them beside the build, desktop serves `/v1/app/whatsnew`, GitHub
+  releases carry them as `still-android-whatsnew.json`, and the phone keeps
+  them so they show offline. Without notes the old "Updated" toast stays.
 - YouTube on the phone is the computer's YouTube made for one hand
   (`assets/still-ext/youtube-phone.js` and `.css`, on m.youtube.com):
   OLED black with #f1f1f1 and #aaa text and #292929 edges from the first

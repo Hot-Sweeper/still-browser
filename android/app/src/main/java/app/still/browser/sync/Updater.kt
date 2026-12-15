@@ -60,6 +60,12 @@ import java.util.concurrent.TimeUnit
  */
 data class Release(val versionCode: Int, val versionName: String, val size: Long, val sha256: String, val whatsNew: String = "", val apkUrl: String? = null, val path: String = "/v1/app.apk")
 
+/** What changed in a version, as `whatsnew.json` carries it (ecosystem DESIGN.md, What's new). */
+data class WhatsNewNotes(val version: String, val summary: String, val new: List<WhatsNewItem>, val changed: List<WhatsNewItem>, val removed: List<WhatsNewItem>)
+data class WhatsNewItem(val title: String, val line: String, val was: String = "", val now: String = "", val media: WhatsNewMedia? = null)
+/** A picture or short silent loop, kept on the phone so it shows offline. */
+data class WhatsNewMedia(val file: File, val alt: String, val video: Boolean)
+
 /**
  * Still keeps itself current, as in every Still app (ecosystem DESIGN.md, Updates).
  *
@@ -105,6 +111,11 @@ class Updater(private val context: Context, private val store: Store) {
         private set
     /** Which build the running download is for: the update, or [back]. */
     var chosen by mutableStateOf<Release?>(null)
+        private set
+    /** The What's new sheet on screen, from the first open after an update or the Updates row. */
+    var showing by mutableStateOf<WhatsNewNotes?>(null)
+    /** This version's What's new is on the phone. */
+    var hasNotes by mutableStateOf(notesFile().exists())
         private set
     /** The build before this one, kept for going back; null when there is none. */
     var previous by mutableStateOf(readPrevious())
@@ -332,6 +343,77 @@ class Updater(private val context: Context, private val store: Store) {
         val theirsNow = keys(their.apkContentsSigners)
         val handedOver = !their.hasMultipleSigners() && keys(their.signingCertificateHistory).containsAll(mineNow)
         if (mineNow.isEmpty() || (theirsNow != mineNow && !handedOver)) throw IllegalStateException("the download is not signed by Still")
+    }
+
+    // ------------------------------------------------------------ what's new
+
+    private fun notesDir() = File(context.filesDir, "whatsnew/${BuildConfig.VERSION_NAME}")
+    private fun notesFile() = File(notesDir(), "whatsnew.json")
+
+    /**
+     * This version's What's new: kept on the phone once fetched, else asked
+     * from where updates come from (the computer, or Still's releases).
+     */
+    suspend fun notes(): WhatsNewNotes? = withContext(Dispatchers.IO) {
+        if (!notesFile().exists()) runCatching { fetchNotes() }.onFailure { notesDir().deleteRecursively() }
+        val notes = runCatching { parseNotes(JSONObject(notesFile().readText())) }.getOrNull()
+        withContext(Dispatchers.Main) { hasNotes = notes != null }
+        notes
+    }
+
+    private fun fetchNotes() {
+        val dir = notesDir().apply { mkdirs() }
+        val pairing = store.pairing
+        val json: JSONObject
+        val mediaUrl: (String) -> HttpURLConnection?
+        if (pairing != null) {
+            val auth = "${pairing.deviceId}.${pairing.secret}"
+            val connection = open(pairing.host, pairing.port, "/v1/app/whatsnew", auth)
+            try {
+                if (connection.responseCode != 200) return
+                json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+            } finally { connection.disconnect() }
+            mediaUrl = { name -> open(pairing.host, pairing.port, "/v1/app/whatsnew/" + Uri.encode(name), auth) }
+        } else {
+            val releases = JSONArray(fetch(RELEASES, "application/vnd.github+json"))
+            val release = (0 until releases.length()).map { releases.getJSONObject(it) }
+                .firstOrNull { it.optString("tag_name") == "android-${BuildConfig.VERSION_NAME}" } ?: return
+            val assets = release.optJSONArray("assets") ?: return
+            val named = (0 until assets.length()).map { assets.getJSONObject(it) }.associateBy { it.optString("name") }
+            val note = named["still-android-whatsnew.json"] ?: return
+            json = JSONObject(fetch(note.getString("browser_download_url"), "application/json"))
+            mediaUrl = { name -> named["whatsnew-$name"]?.let { public(it.getString("browser_download_url")) } }
+        }
+        // Only the notes for the version that runs here.
+        if (json.optString("versionName", json.optString("version")) != BuildConfig.VERSION_NAME) return
+        for (list in listOf("new", "changed")) {
+            val items = json.optJSONArray(list) ?: continue
+            for (i in 0 until items.length()) {
+                val name = items.getJSONObject(i).optJSONObject("media")?.optString("src").orEmpty()
+                if (!Regex("[A-Za-z0-9][A-Za-z0-9._-]*").matches(name)) continue
+                val connection = mediaUrl(name) ?: continue
+                try {
+                    if (connection.responseCode == 200) connection.inputStream.use { input -> File(dir, name).outputStream().use { input.copyTo(it) } }
+                } finally { connection.disconnect() }
+            }
+        }
+        File(dir, "whatsnew.json.part").apply { writeText(json.toString()) }.renameTo(notesFile())
+        // Older versions' notes go.
+        notesDir().parentFile?.listFiles()?.filter { it.name != BuildConfig.VERSION_NAME }?.forEach { it.deleteRecursively() }
+    }
+
+    private fun parseNotes(json: JSONObject): WhatsNewNotes {
+        fun items(key: String) = json.optJSONArray(key)?.let { list ->
+            (0 until list.length()).map { list.getJSONObject(it) }.map { o ->
+                val media = o.optJSONObject("media")?.let { m ->
+                    File(notesDir(), m.optString("src")).takeIf { m.optString("src").isNotBlank() && it.exists() }?.let {
+                        WhatsNewMedia(it, m.optString("alt"), m.optString("kind") == "video")
+                    }
+                }
+                WhatsNewItem(o.optString("title"), o.optString("line"), o.optString("was"), o.optString("now"), media)
+            }.filter { it.title.isNotBlank() }
+        }.orEmpty()
+        return WhatsNewNotes(json.optString("version", BuildConfig.VERSION_NAME), json.optString("summary"), items("new"), items("changed"), items("removed"))
     }
 
     // ------------------------------------------------------------ going back

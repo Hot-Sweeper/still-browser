@@ -1,0 +1,23 @@
+{
+  "version": "0.13",
+  "date": "2026-12-15",
+  "summary": "Your pages sit side by side with one open place after them, and Still now keeps itself up to date on its own.",
+  "new": [
+    { "title": "Pages side by side", "line": "Open pages line up from the left, with one open place after them for something new, up to five." },
+    { "title": "Update by itself", "line": "Updates download quietly and install when you are not using Still. You can turn it off under Settings, Updates." },
+    { "title": "Updates without a computer", "line": "Still can find updates on its own release page when no computer is paired." },
+    { "title": "Go back to the previous version", "line": "If an update does not suit you, Settings, Updates can take you back." },
+    { "title": "What's new", "line": "This sheet. It shows once after each update, and the version in Settings opens it again." },
+    { "title": "A tap you can feel", "line": "Buttons, switches and tabs answer with a light tap in your hand." }
+  ],
+  "changed": [
+    { "title": "Page buttons", "was": "At the top of the sheet", "now": "At the bottom, within thumb reach", "line": "Reload, star and share sit bottom right, closing the page bottom left." },
+    { "title": "Closing a page", "was": "It just disappeared", "now": "It folds into an open place", "line": "Undo brings it back where it was." },
+    { "title": "Opening the sheet", "was": "Only from the bar", "now": "Swipe up from the bottom edge", "line": "Works even when the bar is hidden." },
+    { "title": "Status bar", "was": "Caught up after you let go", "now": "Follows the page as you scroll" },
+    { "title": "Updates", "was": "Stopped when you left Still", "now": "Keep going in the background", "line": "A quiet notification shows how far it is." },
+    { "title": "Reading progress", "was": "On", "now": "Off unless you turn it on", "line": "Under Settings, Browsing." },
+    { "title": "YouTube", "line": "The feed's selector slides along with your swipe, and replies are no longer blue." }
+  ],
+  "removed": []
+}

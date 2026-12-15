@@ -3,11 +3,16 @@
 // offers it to paired phones over the tailnet ("Update ready" in the app).
 // Run after `./gradlew :app:assembleRelease`: npm run android:publish
 //
-// What's new comes from `--notes "..."`, or else from the commit named
-// "Android <version>: <what changed>". `--github` also puts the build on
+// The short note under "Update ready" comes from `--notes "..."`, else the
+// What's new summary, else the commit named "Android <version>: <what changed>". `--github` also puts the build on
 // Still's public GitHub releases (tag android-<version>), the source phones
 // use when no computer is paired. That upload is public, so it never runs
 // without the flag.
+//
+// What's new (the sheet a phone shows once after updating) comes from
+// android/whatsnew/<version>/whatsnew.json and the pictures beside it, written
+// for the person in everyday words (ecosystem DESIGN.md, What's new). It is
+// copied next to the build; without one the phone just says it updated.
 //
 // `--rollback [version]` prepares going back: it builds the release before
 // the published one (or the version named) from its own commit, in a
@@ -61,11 +66,24 @@ function publish() {
   function whatsNew() {
     const given = flag('--notes') ?? process.env.STILL_WHATS_NEW;
     if (given) return given.trim();
+    const summary = readJson(path.join(root, 'android', 'whatsnew', element.versionName, 'whatsnew.json'))?.summary;
+    if (summary) return summary.trim();
     const own = releases().find(release => release.versionName === element.versionName);
     return own ? own.note.charAt(0).toUpperCase() + own.note.slice(1) : '';
   }
   const manifest = { versionCode: element.versionCode, versionName: element.versionName, sha256: sha256(apk), whatsNew: whatsNew(), commit: git('rev-parse', 'HEAD'), published: new Date().toISOString() };
   place(apk, 'still', manifest);
+  // What's new travels with the build.
+  const notesFrom = path.join(root, 'android', 'whatsnew', element.versionName);
+  const notesTo = path.join(dir, 'whatsnew');
+  fs.rmSync(notesTo, { recursive: true, force: true });
+  const notes = readJson(path.join(notesFrom, 'whatsnew.json'));
+  if (notes) {
+    fs.cpSync(notesFrom, notesTo, { recursive: true });
+    fs.writeFileSync(path.join(notesTo, 'whatsnew.json'), JSON.stringify({ version: element.versionName, ...notes, versionName: element.versionName }, null, 2));
+  } else {
+    console.warn(`No What's new for ${element.versionName} (android/whatsnew/${element.versionName}/whatsnew.json); phones will only say they updated.`);
+  }
   // A newer release makes the old way back meaningless.
   for (const file of ['still-back.json', 'still-back.apk']) fs.rmSync(path.join(dir, file), { force: true });
   console.log(`Still for Android ${manifest.versionName} (${manifest.versionCode}) is ready for paired phones.`);
@@ -77,10 +95,18 @@ function publish() {
     fs.mkdirSync(named);
     fs.linkSync(path.join(dir, 'still.apk'), path.join(named, 'still-android.apk'));
     fs.writeFileSync(path.join(named, 'still-android.json'), JSON.stringify(manifest, null, 2));
+    const extra = [];
+    if (fs.existsSync(path.join(notesTo, 'whatsnew.json'))) {
+      for (const file of fs.readdirSync(notesTo)) {
+        const to = path.join(named, file === 'whatsnew.json' ? 'still-android-whatsnew.json' : `whatsnew-${file}`);
+        fs.copyFileSync(path.join(notesTo, file), to);
+        extra.push(to);
+      }
+    }
     const tag = `android-${manifest.versionName}`;
     execFileSync('gh', ['release', 'create', tag, '--repo', 'Hot-Sweeper/still-browser', '--title', `Still for Android ${manifest.versionName}`,
       '--notes', manifest.whatsNew || `Still for Android ${manifest.versionName}`, '--latest=false',
-      path.join(named, 'still-android.apk'), path.join(named, 'still-android.json')], { stdio: 'inherit' });
+      path.join(named, 'still-android.apk'), path.join(named, 'still-android.json'), ...extra], { stdio: 'inherit' });
     fs.rmSync(named, { recursive: true, force: true });
     console.log(`Published ${tag} for phones without a computer.`);
   }

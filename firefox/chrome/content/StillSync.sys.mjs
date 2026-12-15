@@ -685,6 +685,23 @@ class Hub {
       }
       return { status: 200, body: release };
     }
+    // What's new for the published build (whatsnew.json and its pictures, from publish).
+    if (request.method === "GET" && url.pathname === "/v1/app/whatsnew") {
+      try {
+        return { status: 200, body: JSON.parse(await IOUtils.readUTF8(PathUtils.join(this.#appDir(), "whatsnew", "whatsnew.json"))) };
+      } catch {
+        throw new HttpError(404, "No What's new for this build.");
+      }
+    }
+    if (request.method === "GET" && url.pathname.startsWith("/v1/app/whatsnew/")) {
+      const name = decodeURIComponent(url.pathname.slice("/v1/app/whatsnew/".length));
+      if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name) || name === "whatsnew.json") throw new HttpError(404, "Not here.");
+      const path = PathUtils.join(this.#appDir(), "whatsnew", name);
+      let size;
+      try { ({ size } = await IOUtils.stat(path)); } catch { throw new HttpError(404, "Not here."); }
+      const types = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", mp4: "video/mp4", webm: "video/webm" };
+      return { status: 200, file: { path, size, type: types[name.split(".").pop().toLowerCase()] || "application/octet-stream" } };
+    }
     if (request.method === "GET" && url.pathname === "/v1/app-back.apk") {
       const back = await this.#release("still-back");
       if (!back.available) throw new HttpError(404, "No way back prepared.");
@@ -707,8 +724,12 @@ class Hub {
 
   // The newest phone app this computer has (put there by `npm run
   // android:publish`), so paired phones update over the tailnet.
+  #appDir() {
+    return Services.prefs.getStringPref("still.sync.appDir", "") || PathUtils.join(PathUtils.parent(PathUtils.profileDir), "android");
+  }
+
   async #release(name = "still") {
-    const dir = Services.prefs.getStringPref("still.sync.appDir", "") || PathUtils.join(PathUtils.parent(PathUtils.profileDir), "android");
+    const dir = this.#appDir();
     try {
       const manifest = JSON.parse(await IOUtils.readUTF8(PathUtils.join(dir, `${name}.json`)));
       const path = PathUtils.join(dir, `${name}.apk`);

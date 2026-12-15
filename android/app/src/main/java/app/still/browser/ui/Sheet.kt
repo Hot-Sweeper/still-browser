@@ -612,8 +612,12 @@ private fun UpdateSettings(app: StillApp, group: Modifier) {
                 updater.checkFailed -> stringResource(R.string.update_check_failed)
                 else -> stringResource(R.string.update_check)
             }
+            // The version opens this version's What's new again.
+            LaunchedEffect(Unit) { updater.notes() }
             SettingsRow(Glyph.Check, stringResource(R.string.up_to_date, BuildConfig.VERSION_NAME), detail, shimmer = updater.checking,
-                onClick = { scope.launch { updater.checkNow() } }, trailing = {})
+                onClick = { scope.launch { updater.checkNow() } }) {
+                if (updater.hasNotes) PillButton(stringResource(R.string.whats_new), { scope.launch { updater.notes()?.let { updater.showing = it } } }, height = 34.dp)
+            }
         } else {
             // A download for going back shows in the fold, not here.
             val progress = updater.progress.takeIf { updater.chosen == null || updater.chosen == release }

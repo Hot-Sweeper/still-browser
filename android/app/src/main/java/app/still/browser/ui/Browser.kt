@@ -570,13 +570,17 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
             notifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         }
     }
-    // Just updated: say so once.
+    // Just updated: What's new, once (the toast only when the notes cannot be had).
     val updatedText = stringResource(R.string.updated_to, BuildConfig.VERSION_NAME)
     LaunchedEffect(Unit) {
         val prefs = context.getSharedPreferences("still", android.content.Context.MODE_PRIVATE)
         val last = prefs.getInt("lastVersion", 0)
-        if (last != 0 && last < BuildConfig.VERSION_CODE) { delay(1400); notice = Notice(updatedText) }
         prefs.edit().putInt("lastVersion", BuildConfig.VERSION_CODE).apply()
+        if (last != 0 && last < BuildConfig.VERSION_CODE) {
+            delay(1400)
+            val notes = app.updater.notes()
+            if (notes != null && app.updater.showing == null) app.updater.showing = notes else notice = Notice(updatedText)
+        }
     }
     LaunchedEffect(Unit) {
         while (isActive) {
@@ -1108,6 +1112,11 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                 app.store.changed()
                 if (name != null) notice = Notice(app.getString(R.string.paired_with, name))
             }
+        }
+
+        // What's new, over the page and any sheet.
+        app.updater.showing?.let { notes ->
+            key(notes) { WhatsNewSheet(notes) { if (app.updater.showing === notes) app.updater.showing = null } }
         }
 
         // Toast: Still's shared toast, a true pill above the bar with at most

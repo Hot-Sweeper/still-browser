@@ -60,6 +60,13 @@
     <string name="ok">OK</string>
     <string name="close">Schließen</string>
     <string name="unreachable">Computer nicht erreichbar. Ist Tailscale auf beiden an?</string>
+    <string name="whats_new">Was ist neu</string>
+    <string name="whats_new_title">Still %1$s</string>
+    <string name="whats_new_new">Neu</string>
+    <string name="whats_new_changed">Geändert</string>
+    <string name="whats_new_removed">Entfernt</string>
+    <string name="whats_new_continue">Weiter</string>
+    <string name="whats_new_was">vorher %1$s</string>
     <string name="update_ready">Update bereit</string>
     <string name="update_detail">Still %1$s, %2$s</string>
     <string name="update_button">Installieren</string>
