@@ -1,0 +1,42 @@
+{
+  "version": "0.14.1",
+  "date": "2026-12-15",
+  "summary": "Pictures in Still Search follow your fingers, and the bar opens a writing page, a timer or a stopwatch.",
+  "new": [
+    {
+      "title": "Pictures you can hold",
+      "line": "Open a picture in Still Search, then pinch to zoom, drag to look around, swipe to the next one, or pull it down to put it back.",
+      "de": {
+        "title": "Bilder zum Anfassen",
+        "line": "Öffne ein Bild in Still Search, dann zieh es mit zwei Fingern größer, schieb es herum, wisch zum nächsten oder zieh es nach unten, um es zurückzulegen."
+      }
+    },
+    {
+      "title": "Editor, timer and stopwatch",
+      "line": "Type editor, timer or stopwatch in the address bar and it opens right in this tab.",
+      "de": {
+        "title": "Editor, Timer und Stoppuhr",
+        "line": "Schreib editor, timer oder stopwatch in die Adressleiste, und es öffnet sich direkt in diesem Tab."
+      }
+    }
+  ],
+  "changed": [
+    {
+      "title": "Holding a picture",
+      "line": "Its menu now only offers Open, Copy and Save.",
+      "de": {
+        "title": "Bild halten",
+        "line": "Das Menü bietet jetzt nur noch Öffnen, Kopieren und Speichern."
+      }
+    },
+    {
+      "title": "What's new",
+      "line": "Calmer: the first new thing leads, and the rest fold away under their headings.",
+      "de": {
+        "title": "Was ist neu",
+        "line": "Ruhiger: Das erste Neue steht vorn, der Rest klappt unter seiner Überschrift zusammen."
+      }
+    }
+  ],
+  "removed": []
+}
