@@ -39,6 +39,7 @@ data class StillColors(
     val switchOn: Color,
     val danger: Color,
     val dangerPress: Color,
+    val changed: Color,
 )
 
 object StillTokens {
@@ -67,6 +68,7 @@ object StillTokens {
         switchOn = Color(0xFF34805C),
         danger = Color(0xFFC84646),
         dangerPress = Color(0xFFA93838),
+        changed = Color(0xFF9A5F0C),
     )
     val dark = StillColors(
         pill = Color(0xEB171918),
@@ -93,6 +95,7 @@ object StillTokens {
         switchOn = Color(0xFF84D6AA),
         danger = Color(0xFFC84646),
         dangerPress = Color(0xFFA93838),
+        changed = Color(0xFFE3A54A),
     )
     val oled = StillColors(
         pill = Color(0xF5000000),
@@ -119,6 +122,7 @@ object StillTokens {
         switchOn = Color(0xFF1FA35C),
         danger = Color(0xFFC84646),
         dangerPress = Color(0xFFA93838),
+        changed = Color(0xFFE8A33A),
     )
 
     val ease = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
