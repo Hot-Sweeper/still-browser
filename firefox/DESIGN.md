@@ -664,10 +664,11 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
 - Tapping the slot opens the sheet ready to type. While the keyboard is up
   and nothing new is typed, your bookmarks wait under the field (Bookmarks
   lit in the three glyphs, drawn as desktop's panel icons), so a page you
-  keep is one tap away; typing turns them into suggestions. Picking a
-  glyph puts the keyboard away and opens that list. Bookmarks, History and Settings are
-  pages side by side: swipe across the sheet to move between them, and the
-  pill rides along with the swipe; drag or throw the pill itself to pick.
+  keep is one tap away; typing turns them into suggestions. Bookmarks,
+  History and Settings are pages side by side: swipe across the sheet to
+  move between them, with the keyboard up as well, and the pill rides
+  along with the swipe; drag or throw the pill itself to pick. Reaching
+  Settings puts the keyboard away, since it is not for typing.
   The sheet's outline runs over the top and down the sides, never along
   the bottom of the screen. Pulling the sheet up from the bar
   opens it on Bookmarks with no keyboard: a swipe is for the lists, not for
@@ -708,10 +709,13 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   lands on the next page or springs back, on the same thresholds and
   springs. No slot lights up under the thumb on the way and nothing is
   picked on release. Going away, the far slots leave first.
-- The sheet's row for the page: Reload (Stop while loading), Bookmark and
-  Share together on the left; closing the slot sits apart at the far end
-  as a red bin (desktop's error colour on a 13% red circle). No back and
-  forward: the system's back gesture does that.
+- The sheet's row for the page sits at its bottom, under the thumb, and
+  above the keyboard when it is up: Reload (Stop while loading) in the
+  right corner, Bookmark and Share to its left (the shield after them for
+  web pages); closing the slot sits apart at the far left as a red bin
+  (desktop's error colour on a 13% red circle). Typing somewhere new folds
+  the row away for the suggestions. No back and forward: the system's back
+  gesture does that.
 - Swiping across the sheet's pages ticks as each page takes over.
 - Holding a slot in the bar picks it up (scale 1.035 over 240 ms, a
   click): it follows the finger along the row, pushing back softly past
@@ -890,7 +894,7 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   chosen engine, or open the address), then at most five pages ranked as
   desktop's suggestions are, with the typed words in bold, then "Find on
   this page".
-- Site protection: a shield button in the address sheet (after Share, only
+- Site protection: a shield button in the address sheet (left of Share, only
   for web pages) raises a card like the slot chooser, opaque so nothing
   shows through, with the slot bar tucked away: "Site protection" and the
   host, a round close at the top right, then Settings' rows straight on

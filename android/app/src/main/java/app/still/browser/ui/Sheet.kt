@@ -172,37 +172,17 @@ fun AddressSheet(
         if (keyboardWasUp && !keyboardUp) focusManager.clearFocus()
         keyboardWasUp = keyboardUp
     }
+    LaunchedEffect(pages) {
+        androidx.compose.runtime.snapshotFlow { pages.currentPage }.collect { page ->
+            if (page == 2) { focusManager.clearFocus(); keyboard?.hide() }
+        }
+    }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
         // Grab handle
         Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp), contentAlignment = Alignment.Center) {
             Box(Modifier.width(36.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(t.c.text.copy(alpha = 0.18f)))
         }
-        if (!slot.empty) {
-            // What you do with the page: reload, bookmark, share; closing the
-            // slot sits apart at the far end, a red bin. Back and forward are
-            // the system's back gesture and the page's own links.
-            Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (slot.loading) RoundButton(Glyph.Stop, stringResource(R.string.stop), { slot.session?.stop() })
-                else RoundButton(Glyph.Reload, stringResource(R.string.reload), { slot.session?.reload(); onClose() })
-                val mark = store.bookmarkFor(slot.url)
-                RoundButton(
-                    if (mark != null) Glyph.StarFilled else Glyph.Star,
-                    stringResource(if (mark != null) R.string.bookmarked else R.string.bookmark),
-                    {
-                        if (mark != null) store.removeBookmark(mark.guid)
-                        else { store.addBookmark(slot.url, slot.title); onBookmarked?.invoke(slot.url) }
-                    },
-                )
-                RoundButton(Glyph.Share, stringResource(R.string.share), {
-                    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, slot.url), null))
-                })
-                if (onProtection != null && slot.url.startsWith("http")) RoundButton(Glyph.Shield, stringResource(R.string.site_protection), onProtection)
-                Spacer(Modifier.weight(1f))
-                RoundButton(Glyph.Trash, stringResource(R.string.close_slot), { onCloseSlot(slot.index) }, tint = t.danger, fill = t.danger.copy(alpha = 0.13f))
-            }
-        }
-
         // The field: a 48 dp pill; its clear button sits concentric with the end.
         Row(
             Modifier
@@ -243,28 +223,22 @@ fun AddressSheet(
         if (typing) {
             Box(Modifier.weight(1f).fillMaxWidth()) { Suggestions(app, field.text, onOpen, { onGo(addressFor(app, it)) }, onFind.takeIf { !slot.empty }) }
         } else {
-            // While the keyboard is up and nothing new is typed, your
-            // bookmarks wait under the field, ready to tap; the other lists
-            // wait behind their names, and choosing one puts the keyboard away.
+            // Bookmarks and History swipe with the keyboard up as well, ready
+            // to tap; Settings is not for typing, so reaching it puts the
+            // keyboard away.
             Segmented(
                 listOf(stringResource(R.string.bookmarks), stringResource(R.string.history), stringResource(R.string.settings)),
-                if (keyboardUp) 0 else pages.targetPage,
+                pages.targetPage,
                 { i ->
-                    val wasTyping = keyboardUp
-                    focusManager.clearFocus(); keyboard?.hide()
-                    pageScope.launch {
-                        if (wasTyping) pages.scrollToPage(i)
-                        else pages.animateScrollToPage(i, animationSpec = tween(StillTokens.segmentSlideMs, easing = StillTokens.easeInOut))
-                    }
+                    pageScope.launch { pages.animateScrollToPage(i, animationSpec = tween(StillTokens.segmentSlideMs, easing = StillTokens.easeInOut)) }
                 },
                 Modifier.fillMaxWidth(),
                 glyphs = listOf(Glyph.Star, Glyph.History, Glyph.Settings),
-                follow = if (keyboardUp) null else pages.currentPage + pages.currentPageOffsetFraction,
+                follow = pages.currentPage + pages.currentPageOffsetFraction,
             )
             Spacer(Modifier.height(10.dp))
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                if (keyboardUp) BookmarkList(app, onOpen)
-                else androidx.compose.foundation.pager.HorizontalPager(
+                androidx.compose.foundation.pager.HorizontalPager(
                     pages,
                     Modifier.fillMaxSize(),
                     beyondViewportPageCount = 1,
@@ -275,6 +249,39 @@ fun AddressSheet(
                         1 -> HistoryList(app, onOpen)
                         else -> SettingsList(app, onPair)
                     }
+                }
+            }
+        }
+        // What you do with the page sits at the bottom, under your thumb:
+        // reload in the corner, then bookmark and share; closing the slot
+        // sits apart at the far left, a red bin. Back and forward are the
+        // system's back gesture and the page's own links. It stays above the
+        // keyboard; once you type somewhere new it steps aside for the
+        // suggestions.
+        if (!slot.empty) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = !typing,
+                enter = androidx.compose.animation.fadeIn(tween(StillTokens.peekEnterMs, easing = StillTokens.easeOutStrong)) + androidx.compose.animation.expandVertically(tween(StillTokens.peekEnterMs, easing = StillTokens.easeOutStrong), expandFrom = Alignment.Top),
+                exit = androidx.compose.animation.fadeOut(tween(StillTokens.pressOutMs)) + androidx.compose.animation.shrinkVertically(tween(StillTokens.pressOutMs), shrinkTowards = Alignment.Top),
+            ) {
+                Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RoundButton(Glyph.Trash, stringResource(R.string.close_slot), { onCloseSlot(slot.index) }, tint = t.danger, fill = t.danger.copy(alpha = 0.13f))
+                    Spacer(Modifier.weight(1f))
+                    if (onProtection != null && slot.url.startsWith("http")) RoundButton(Glyph.Shield, stringResource(R.string.site_protection), onProtection)
+                    RoundButton(Glyph.Share, stringResource(R.string.share), {
+                        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, slot.url), null))
+                    })
+                    val mark = store.bookmarkFor(slot.url)
+                    RoundButton(
+                        if (mark != null) Glyph.StarFilled else Glyph.Star,
+                        stringResource(if (mark != null) R.string.bookmarked else R.string.bookmark),
+                        {
+                            if (mark != null) store.removeBookmark(mark.guid)
+                            else { store.addBookmark(slot.url, slot.title); onBookmarked?.invoke(slot.url) }
+                        },
+                    )
+                    if (slot.loading) RoundButton(Glyph.Stop, stringResource(R.string.stop), { slot.session?.stop() })
+                    else RoundButton(Glyph.Reload, stringResource(R.string.reload), { slot.session?.reload(); onClose() })
                 }
             }
         }
