@@ -28,6 +28,7 @@ import androidx.compose.ui.zIndex
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -354,33 +355,82 @@ private fun SlotPill(
             )
         }
 
-    if (slot.empty) {
-        // An open place, not a slot: desktop's pill at 70% (so a little more
-        // of the page shows through than on a slot), a dashed outline, a plus.
-        val outline = if (t.dark) Color.White.copy(alpha = 0.38f) else t.c.text.copy(alpha = 0.3f)
-        Box(
-            modifier
-                .height(44.dp)
-                .clip(shape)
-                .background(t.c.pill.copy(alpha = t.c.pill.alpha * 0.7f))
-                .then(gestures),
-            contentAlignment = Alignment.Center,
-        ) {
-            Canvas(Modifier.matchParentSize()) {
-                val stroke = 1.dp.toPx()
-                drawRoundRect(
-                    color = outline,
-                    topLeft = Offset(stroke / 2, stroke / 2),
-                    size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke),
-                    cornerRadius = CornerRadius(size.height / 2 - stroke / 2),
-                    style = Stroke(stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))),
-                )
+    // Closing morphs the slot into its open place (and Undo morphs it back):
+    // the page's pill draws in and fades while the place's dashed outline
+    // draws itself around and its plus turns in from the close cross.
+    // The slot's last look is kept, so it can fade as itself once cleared.
+    val last = remember(slot) { arrayOfNulls<SlotLook>(1) }
+    if (!slot.empty && !slot.closing) last[0] = SlotLook(slot.host, slot.url, slot.label)
+    val gone = remember(slot) { Animatable(if (slot.empty) 1f else 0f) }
+    val goneTarget = if (slot.empty || slot.closing) 1f else 0f
+    LaunchedEffect(goneTarget) {
+        gone.animateTo(goneTarget, tween(if (goneTarget == 1f) StillTokens.barEntranceMs else StillTokens.sheetEnterMs, easing = StillTokens.easeOutStrong))
+    }
+    val g = gone.value
+    val look = if (!slot.empty) SlotLook(slot.host, slot.url, slot.label) else last[0]
+
+    Box(modifier.height(44.dp).then(gestures), contentAlignment = Alignment.Center) {
+        if (g > 0f) OpenPlace(g)
+        if (g < 1f && look != null) FilledSlot(slot, look, light, isCurrent, g, shape, onClose)
+    }
+}
+
+/** What a slot showed: kept so a closing slot fades as itself. */
+private data class SlotLook(val host: String, val url: String, val label: String)
+
+/**
+ * An open place, not a slot: desktop's pill at 70% (so a little more of the
+ * page shows through than on a slot), a dashed outline, a plus. [g] 0..1
+ * brings it in: the fill fades up, the outline draws itself around from the
+ * top and the plus turns in from a cross.
+ */
+@Composable
+private fun OpenPlace(g: Float) {
+    val t = LocalStill.current
+    val outline = if (t.dark) Color.White.copy(alpha = 0.38f) else t.c.text.copy(alpha = 0.3f)
+    val shape = RoundedCornerShape(24.dp)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .graphicsLayer { alpha = g.coerceIn(0f, 1f) }
+            .clip(shape)
+            .background(t.c.pill.copy(alpha = t.c.pill.alpha * 0.7f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.matchParentSize()) {
+            val stroke = 1.dp.toPx()
+            val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))
+            val ring = androidx.compose.ui.graphics.Path().apply {
+                addRoundRect(androidx.compose.ui.geometry.RoundRect(
+                    stroke / 2, stroke / 2, size.width - stroke / 2, size.height - stroke / 2,
+                    CornerRadius(size.height / 2 - stroke / 2),
+                ))
             }
+            if (g >= 0.999f) {
+                drawPath(ring, outline, style = Stroke(stroke, pathEffect = dash))
+            } else {
+                val measure = androidx.compose.ui.graphics.PathMeasure().apply { setPath(ring, false) }
+                val drawn = androidx.compose.ui.graphics.Path()
+                measure.getSegment(0f, measure.length * g.coerceIn(0f, 1f), drawn, true)
+                drawPath(drawn, outline, style = Stroke(stroke, pathEffect = dash))
+            }
+        }
+        Box(Modifier.graphicsLayer {
+            val s = 0.6f + 0.4f * g
+            scaleX = s
+            scaleY = s
+            rotationZ = 45f * (1f - g)
+        }) {
             PlusGlyph((if (t.dark) Color.White else t.c.text).copy(alpha = 0.8f))
         }
-        return
     }
+}
 
+/** A slot with its page: fill, light, icon and title, reading line and close. [g] 0..1 draws it away. */
+@Composable
+private fun BoxScope.FilledSlot(slot: Slot, look: SlotLook, light: Float, isCurrent: Boolean, g: Float, shape: RoundedCornerShape, onClose: () -> Unit) {
+    val t = LocalStill.current
     val closeLabel = stringResource(R.string.close_slot)
     // As on desktop, the light lies on top of the slot's own fill (it does
     // not replace it), so a lit slot is as solid as the others, only brighter.
@@ -388,12 +438,18 @@ private fun SlotPill(
     val edge = lerp(t.c.slotEdge, t.c.soulEdge, light)
     val titleColor = lerp(t.c.titleRest, t.c.titleLit, light)
     Box(
-        modifier
-            .height(44.dp)
+        Modifier
+            .matchParentSize()
+            .graphicsLayer {
+                // Closing: the slot draws in and fades as its place appears.
+                alpha = 1f - g
+                val s = 1f - 0.1f * g
+                scaleX = s
+                scaleY = s
+            }
             .clip(shape)
             .background(fill)
-            .border(1.dp, edge, shape)
-            .then(gestures),
+            .border(1.dp, edge, shape),
         contentAlignment = Alignment.CenterStart,
     ) {
         // Loading, then how far down the page you have read: a thin bar along
@@ -444,7 +500,7 @@ private fun SlotPill(
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.matchParentSize()) {
         val start = androidx.compose.ui.unit.lerp((maxWidth - 20.dp) / 2, 12.dp, k).coerceAtLeast(0.dp)
         Row(Modifier.fillMaxHeight().padding(start = start, end = if (isCurrent) androidx.compose.ui.unit.lerp(12.dp, 42.dp, k) else 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            SiteIcon(slot.host, slot.url, lerp(t.c.titleRest, t.c.titleLit, light))
+            SiteIcon(look.host, look.url, lerp(t.c.titleRest, t.c.titleLit, light))
             if (light > 0.15f) {
                 Spacer(Modifier.width(8.dp))
                 val style = Type.title.copy(
@@ -452,13 +508,13 @@ private fun SlotPill(
                     fontWeight = FontWeight((520 + 100 * light).toInt()),
                 )
                 Box(Modifier.weight(1f)) {
-                    if (slot.loading) ShimmerText(slot.label, style) else BasicText(slot.label, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false)
+                    if (slot.loading) ShimmerText(look.label, style) else BasicText(look.label, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false)
                 }
             }
         }
         // Close sits at the far end of the slot you are on, opposite the icon
         // (as desktop reveals it), concentric with the pill's round end.
-        if (isCurrent && k > 0.6f) {
+        if (isCurrent && k > 0.6f && !slot.empty && !slot.closing) {
             val closeAlpha = ((k - 0.6f) / 0.4f).coerceIn(0f, 1f)
             Box(
                 Modifier

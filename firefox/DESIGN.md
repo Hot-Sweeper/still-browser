@@ -657,7 +657,12 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   the ring spring. A load runs on to the end and fades (260 ms), then
   reading fades in on the same track. The slot you are
   on shows Close at its far end, opposite the icon (as desktop reveals it);
-  closing slides to the nearest page beside it and offers Undo in a toast. Find on
+  closing slides to the nearest page beside it and offers Undo in a toast.
+  In the bar the closed slot turns into its open place at once, while the
+  page slides away: the pill draws in (to 90%) and fades, the dashed
+  outline draws itself around from the start, and the plus grows in
+  turning from the close cross (45° to 0°), over 430 ms on the strong ease
+  out; Undo runs it back over 380 ms. Find on
   the page is the first suggestion while you type. Downloads show one line
   with a ring of progress, then Open. A video filling the screen hides the
   bar and the system bars and turns the phone sideways when the video is wide.

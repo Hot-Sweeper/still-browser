@@ -50,6 +50,8 @@ class Slot(index: Int) {
     var httpsBlocked: String? = null
     /** The site's tracking protection setting, to turn it off for this site (web/Protection.kt). */
     var tracking by mutableStateOf<GeckoSession.PermissionDelegate.ContentPermission?>(null)
+    /** Closed from the bar or the sheet and on its way out: the bar already shows its open place. */
+    var closing by mutableStateOf(false)
     val empty get() = session == null
 
     val host: String get() = runCatching { Uri.parse(url).host ?: "" }.getOrDefault("").removePrefix("www.")
@@ -141,6 +143,7 @@ class Slots(private val app: StillApp) {
 
     fun open(index: Int, url: String) {
         val slot = all[index]
+        slot.closing = false
         val session = slot.session ?: createSession(slot)
         slot.url = url
         session.loadUri(url)
@@ -165,6 +168,7 @@ class Slots(private val app: StillApp) {
 
     fun clear(index: Int) {
         val slot = all[index]
+        slot.closing = false
         slot.session?.close()
         slot.session = null
         slot.url = ""

@@ -401,13 +401,15 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         val url = slots.all[index].url
         val next = if (index != slots.current) null
             else (1..4).flatMap { listOf(index + it, index - it) }.firstOrNull { it in 0..4 && !slots.all[it].empty }
+        // The bar turns the slot into its open place at once, while the page slides away.
+        slots.all[index].closing = true
         if (next != null) {
             // The page slides away whole first; it is cleared once it is gone.
             slideTo(next)
             val sliding = stripJob
             scope.launch {
                 sliding?.join()
-                if (slots.current != index) slots.clear(index)
+                if (slots.current != index) slots.clear(index) else slots.all[index].closing = false
             }
         } else slots.clear(index)
         if (url.isNotBlank()) notice = Notice(app.getString(R.string.slot_closed), app.getString(R.string.undo)) {
