@@ -1152,9 +1152,23 @@ function showInLightbox(index, step = 0, offset = 0) {
     const start = step ? {
       opacity: offset ? 1 : 0, transform: pose(offset ? offset + step * (innerWidth + 12) : step * 54, 0, 1)
     } : tilePose(v);
-    if (start) v.animation = lightboxImage.animate([start, {
-      opacity: 1, transform: pose(0, 0, 1), clipPath: phoneViewer ? 'inset(0px)' : 'inset(0px round 12px)'
+    // The phone moves only transform and opacity, which the compositor
+    // draws at the screen's full rate whatever the page is doing; a
+    // clip-path would repaint on the main thread every frame. The tile
+    // crossfades instead of being cropped.
+    if (start && phoneViewer) {
+      v.animation = lightboxImage.animate(step ? [start, { opacity: 1, transform: pose(0, 0, 1) }]
+        : [{ transform: start.transform, opacity: 0 }, { opacity: 1, offset: .3 }, { transform: pose(0, 0, 1), opacity: 1 }],
+      { duration: step ? 280 : 420, easing: TRAVEL });
+    } else if (start) v.animation = lightboxImage.animate([start, {
+      opacity: 1, transform: pose(0, 0, 1), clipPath: 'inset(0px round 12px)'
     }], { duration: step ? 280 : 420, easing: TRAVEL });
+  }
+  if (phoneViewer) {
+    // Once it is open the results underneath are not drawn at all, so
+    // each frame of a gesture only has the picture to draw.
+    const settled = v.animation ? v.animation.finished : Promise.resolve();
+    settled.then(() => { if (preview === v && !v.closing && gesture?.mode !== 'pull') root.classList.add('viewing'); }, () => {});
   }
   loadOriginal(v, item, source);
 }
@@ -1180,8 +1194,21 @@ async function closeLightbox(fromHistory = false) {
   }
   clearViewerTouch();
   stopDrag();
+  root.classList.remove('viewing');
   fadeViewer(false);
-  if (motion) {
+  if (motion && phoneViewer) {
+    // Into its tile on the compositor: it flies to the tile's place while
+    // the tile fades back in under it, no crop to repaint.
+    const style = getComputedStyle(lightboxImage);
+    const end = tilePose(v);
+    v.animation?.cancel();
+    v.animation = lightboxImage.animate(end
+      ? [{ transform: style.transform, opacity: style.opacity }, { opacity: style.opacity, offset: .4 }, { transform: end.transform, opacity: 0 }]
+      : [{ opacity: style.opacity }, { opacity: 0 }], { duration: 330, easing: TRAVEL, fill: 'forwards' });
+    const tile = v.tile;
+    setTimeout(() => tile.classList.remove('preview-source'), end ? 120 : 0);
+    await v.animation.finished.catch(() => {});
+  } else if (motion) {
     const style = getComputedStyle(lightboxImage);
     const start = { transform: style.transform, opacity: style.opacity,
       clipPath: style.clipPath === 'none' ? 'inset(0px round 12px)' : style.clipPath };
@@ -1300,6 +1327,16 @@ function stopGlide() {
   viewFrame = 0;
 }
 
+// A picture still on its way somewhere (a glide, a spring back, a zoom)
+// is caught where it is on screen right now.
+function catchView() {
+  const v = preview;
+  if (!lightboxImage.getAnimations().some((animation) => animation.playState === 'running')) return;
+  const m = new DOMMatrixReadOnly(getComputedStyle(lightboxImage).transform);
+  lightboxImage.getAnimations().forEach((animation) => animation.cancel());
+  if (Math.abs(m.b) < 1e-6 && m.a > 0) paintView(m.e, m.f, m.a);
+}
+
 // After the fingers lift: keep the flick's speed (px/s), slow it as a
 // thrown page does, spring back inside the edges, and return the zoom to
 // its range around the last place the fingers were.
@@ -1307,18 +1344,21 @@ function settleView(vx, vy, focusX, focusY) {
   stopGlide();
   const v = preview;
   const target = Math.min(MAX_ZOOM, Math.max(1, v.scale));
-  if (!motion) { setViewpoint(v.x, v.y, target); return; }
+  if (!motion) { setViewpoint(v.x, v.y, target); lightbox.classList.remove('touching'); return; }
+  // The whole way is worked out now and handed to the compositor as one
+  // animation, sampled every 1/120 s: it then runs at the screen's full
+  // rate even when the page is busy (a picture decoding, results loading).
+  const spring = (pos, vel, to, omega, dt) => {
+    const a = -omega * omega * (pos - to) - 2 * omega * vel;
+    return [pos + (vel + a * dt) * dt, vel + a * dt];
+  };
+  let { x, y, scale } = v;
   let vs = 0;
-  let last = performance.now();
-  const spring = (pos, vel, to, omega, dt) => [pos + (vel + (-omega * omega * (pos - to) - 2 * omega * vel) * dt) * dt,
-    vel + (-omega * omega * (pos - to) - 2 * omega * vel) * dt];
-  const step = (now) => {
-    let left = Math.min(.05, (now - last) / 1000);
-    last = now;
-    let { x, y, scale } = v;
-    while (left > 0) {
-      const dt = Math.min(left, 1 / 240);
-      left -= dt;
+  const frames = [{ transform: pose(x, y, scale) }];
+  const inside = (pos, extent) => Math.abs(pos) <= extent + .3;
+  for (let frame = 0; frame < 240; frame++) {
+    for (let sub = 0; sub < 2; sub++) {
+      const dt = 1 / 240;
       const before = scale;
       [scale, vs] = spring(scale, vs, target, 24, dt);
       // Zooming back keeps the point under the fingers where it was.
@@ -1332,14 +1372,16 @@ function settleView(vx, vy, focusX, focusY) {
       [x, vx] = axis(x, vx, extentX(scale));
       [y, vy] = axis(y, vy, extentY(scale));
     }
-    paintView(x, y, scale);
-    const inside = (pos, extent) => Math.abs(pos) <= extent + .3;
-    const done = Math.abs(scale - target) < .0005 && Math.abs(vs) < .01 && Math.hypot(vx, vy) < 12
-      && inside(x, extentX(target)) && inside(y, extentY(target));
-    if (done) { viewFrame = 0; lightbox.classList.remove('touching'); setViewpoint(x, y, target); return; }
-    viewFrame = requestAnimationFrame(step);
-  };
-  viewFrame = requestAnimationFrame(step);
+    frames.push({ transform: pose(x, y, scale) });
+    if (Math.abs(scale - target) < .0005 && Math.abs(vs) < .01 && Math.hypot(vx, vy) < 12
+      && inside(x, extentX(target)) && inside(y, extentY(target))) break;
+  }
+  const endX = limit(x, extentX(target)), endY = limit(y, extentY(target));
+  frames[frames.length - 1] = { transform: pose(endX, endY, target) };
+  setViewpoint(endX, endY, target);
+  if (frames.length < 3) { lightbox.classList.remove('touching'); return; }
+  const animation = v.animation = lightboxImage.animate(frames, { duration: (frames.length - 1) * 1000 / 120, easing: 'linear' });
+  animation.finished.then(() => { if (preview === v && !gesture) lightbox.classList.remove('touching'); }, () => {});
 }
 
 // Speed of the fingers over the last 100 ms, in px/s.
@@ -1355,6 +1397,7 @@ function beginTouch(event, continuing = false) {
   const v = preview;
   const point = touchGeometry(event.touches);
   stopGlide();
+  catchView();
   if (gesture) {
     gesture.adjacent?.remove();
     shade.style.opacity = '';
@@ -1414,6 +1457,8 @@ function moveTouch(event) {
       return;
     }
     g.mode = g.scale > 1.001 ? 'pan' : Math.abs(dx) > Math.abs(dy) ? 'slide' : 'pull';
+    // Pulling down uncovers the results, so they are drawn again.
+    if (g.mode === 'pull') root.classList.remove('viewing');
     clearTimeout(tap?.timer);
     tap = null;
   }
@@ -1486,6 +1531,7 @@ function endTouch(event) {
     const opacity = shade.style.opacity;
     shade.style.opacity = '';
     if (opacity && motion) shade.animate([{ opacity }, { opacity: 1 }], { duration: 210, easing: EASE });
+    if (!side) setTimeout(() => { if (preview && !preview.closing && !gesture) root.classList.add('viewing'); }, 260);
     if (motion && g.adjacent) {
       const other = g.adjacent;
       other.animate([{ transform: other.style.transform }, { transform: pose(g.step * (innerWidth + 12), 0, 1) }],

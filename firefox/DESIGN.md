@@ -553,7 +553,13 @@ what it touches 1:1, the axis locks after 8 px of slop, commit at 28 % or a
   speed, slows like a thrown page and springs back inside its edges and
   zoom range (spring ω 21 to 24, critically damped). While fingers hold
   it, it is one moving layer, sharpened again once it settles. Pulled
-  down, it hangs from the finger 1:1 and shrinks around it. At fit, swipe sideways to browse or pull down to
+  down, it hangs from the finger 1:1 and shrinks around it. Everything after
+  the fingers lift (the glide, the spring back, opening and closing) runs
+  on the compositor as transform and opacity only, worked out in advance
+  and sampled every 1/120 s, so a busy page never slows it. Opening and
+  closing crossfade the picture with its tile instead of cropping it.
+  While a picture is open the results behind it are not drawn; a pull
+  uncovers them. At fit, swipe sideways to browse or pull down to
   return to the grid. A short pull springs back. Back closes the entire
   gallery in one step. The 48 px controls sit above the floating bar.
 - Right-click an image in the search grid or viewer for three actions:

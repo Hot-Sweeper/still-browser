@@ -72,6 +72,7 @@ async function main() {
     const fit=await state();
     console.log('fit',fit);
     assert.equal(fit.index,0);
+    assert.equal(await m.run("return getComputedStyle(document.querySelector('#page')).visibility"),'hidden','results are not drawn behind an open picture');
     assert.equal(fit.width,390);
     await shot('fit');
     const x=fit.width/2,y=fit.y+fit.h/2;
@@ -122,7 +123,9 @@ async function main() {
     assert.equal((await state()).index,0,'swipe back');
     await touch([1,x-80,y],[1,x+90,y],[1,x+90,y,true]);
     assert.equal((await state()).index,0,'resist at first image');
-    await touch([1,x,y],[1,x,y+22,false,130],[1,x,y+22,true]);
+    await touch([1,x,y],[1,x,y+22,false,130]);
+    assert.equal(await m.run("return getComputedStyle(document.querySelector('#page')).visibility"),'visible','a pull uncovers the results');
+    await touch([1,x,y+22,true]);
     assert.equal((await state()).index,0,'short pull springs back');
     await touch([1,x,y],[1,x,y+90],[1,x,y+190],[1,x,y+190,true]);
     const closed=await state();

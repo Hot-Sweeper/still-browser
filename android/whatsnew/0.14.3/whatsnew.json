@@ -1,0 +1,21 @@
+{
+  "version": "0.14.3",
+  "date": "2026-12-15",
+  "summary": "Pictures open, close and glide at the screen's full speed.",
+  "new": [],
+  "changed": [
+    {
+      "title": "Smoother pictures",
+      "was": "Opening, closing and gliding could stutter",
+      "now": "Smooth at the screen's full speed",
+      "line": "Opening and closing a picture, and the glide after you let go, now run at the screen's full rate even while the page is busy. The picture fades into its tile instead of being cut.",
+      "de": {
+        "title": "Flüssigere Bilder",
+        "was": "Öffnen, Schließen und Gleiten konnten ruckeln",
+        "now": "Flüssig in voller Bildschirmgeschwindigkeit",
+        "line": "Öffnen und Schließen eines Bilds und das Weitergleiten nach dem Loslassen laufen jetzt mit voller Bildrate, auch wenn die Seite beschäftigt ist. Das Bild blendet in seine Kachel über, statt beschnitten zu werden."
+      }
+    }
+  ],
+  "removed": []
+}
