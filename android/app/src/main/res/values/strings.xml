@@ -145,8 +145,8 @@
     <string name="gemma_e2b">E2B, quicker</string>
     <string name="gemma_e4b">E4B, better</string>
     <string name="gemma_first">Phone first</string>
-    <string name="gemma_first_on">Summaries stay on the phone; the computer only helps when the phone can\'t</string>
-    <string name="gemma_first_off">The computer answers first; the phone when it can\'t</string>
+    <string name="gemma_first_on">Summaries stay on this phone, the computer as backup</string>
+    <string name="gemma_first_off">Computer first, this phone as backup</string>
     <string name="browsing">Browsing</string>
     <string name="reading_progress">Show how far you have read</string>
     <string name="reading_progress_detail">Each slot fills as you scroll down its page</string>

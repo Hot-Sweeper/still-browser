@@ -989,11 +989,14 @@ internal fun SettingsRow(glyph: Glyph, title: String, detail: String?, shimmer: 
         Column(Modifier.weight(1f)) {
             BasicText(title, style = Type.body.copy(color = t.c.text, fontWeight = androidx.compose.ui.text.font.FontWeight(560)))
             if (detail != null) {
-                if (shimmer) ShimmerText(detail, Type.small.copy(color = t.c.muted))
-                else BasicText(detail, style = Type.small.copy(color = t.c.muted))
+                // Balanced lines: a two-line note splits evenly, never one word alone below.
+                val note = Type.small.copy(color = t.c.muted, lineBreak = androidx.compose.ui.text.style.LineBreak.Heading)
+                if (shimmer) ShimmerText(detail, note)
+                else BasicText(detail, style = note)
             }
         }
-        if (trailing != null) trailing()
-        else if (onClick != null) GlyphIcon(Glyph.Chevron, t.c.muted, 16.dp)
+        // Air between the words and the switch or chevron, so they never touch.
+        if (trailing != null) { Spacer(Modifier.width(12.dp)); trailing() }
+        else if (onClick != null) { Spacer(Modifier.width(12.dp)); GlyphIcon(Glyph.Chevron, t.c.muted, 16.dp) }
     }
 }

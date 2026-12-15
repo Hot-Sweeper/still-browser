@@ -144,8 +144,8 @@
     <string name="gemma_e2b">E2B, schneller</string>
     <string name="gemma_e4b">E4B, besser</string>
     <string name="gemma_first">Zuerst das Handy</string>
-    <string name="gemma_first_on">Zusammenfassungen bleiben auf dem Handy; der Computer hilft nur, wenn das Handy nicht kann</string>
-    <string name="gemma_first_off">Der Computer antwortet zuerst, das Handy, wenn er nicht kann</string>
+    <string name="gemma_first_on">Zusammenfassungen bleiben auf dem Handy, der Computer als Reserve</string>
+    <string name="gemma_first_off">Erst der Computer, das Handy als Reserve</string>
     <string name="browsing">Surfen</string>
     <string name="reading_progress">Zeigen, wie weit du gelesen hast</string>
     <string name="reading_progress_detail">Jeder Platz füllt sich, während du seine Seite herunterscrollst</string>
