@@ -778,6 +778,69 @@ html.previewing { overflow: hidden; }
   .lightbox-step.next { right: 8px; }
 }
 
+/* Android's slot strip floats over the bottom of GeckoView. Keep the
+   controls above it, including when the strip comes back mid-gesture. */
+html[data-phone] .lightbox {
+  --viewer-bottom: calc(86px + env(safe-area-inset-bottom, 0px));
+  --viewer-top: calc(10px + env(safe-area-inset-top, 0px));
+  --viewer-side: max(12px, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+}
+html[data-phone] .lightbox-shade { background: #000; }
+html[data-phone] .lightbox-frame { inset: 0 0 calc(var(--viewer-bottom) - 12px); }
+html[data-phone] :is(#lightbox-image, .lightbox-departing) { border-radius: 0; }
+html[data-phone] .lightbox figcaption {
+  inset: 0;
+  display: block;
+  background: linear-gradient(rgba(0,0,0,.85), transparent 100px),
+    linear-gradient(to top, rgba(0,0,0,.85) var(--viewer-bottom), transparent calc(var(--viewer-bottom) + 88px));
+}
+html[data-phone] .lightbox-info {
+  position: absolute;
+  display: grid;
+  top: var(--viewer-top);
+  left: var(--viewer-side);
+  right: calc(var(--viewer-side) + 160px);
+  height: 48px;
+  align-content: center;
+}
+html[data-phone] #lightbox-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 16px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+html[data-phone] .lightbox :is(button, a) { min-width: 48px; height: 48px; }
+html[data-phone] .lightbox-close { top: var(--viewer-top); right: var(--viewer-side); }
+html[data-phone] #lightbox-open {
+  position: absolute;
+  top: var(--viewer-top);
+  right: calc(var(--viewer-side) + 56px);
+  padding-inline: 12px;
+}
+html[data-phone] .lightbox-zoom {
+  position: absolute;
+  left: 50%;
+  translate: -50% 0;
+  bottom: var(--viewer-bottom);
+  padding: 0;
+}
+html[data-phone] .lightbox-step { top: auto; bottom: var(--viewer-bottom); translate: none; }
+html[data-phone] .lightbox-step.previous { left: var(--viewer-side); }
+html[data-phone] .lightbox-step.next { right: var(--viewer-side); }
+html[data-phone] .lightbox :is(figcaption, .lightbox-step, .lightbox-close) {
+  transition: opacity 190ms var(--ease), scale 220ms var(--ease), background-color 130ms var(--ease);
+}
+html[data-phone] .controls-away :is(figcaption, .lightbox-step, .lightbox-close) { opacity: 0; }
+html[data-phone] .controls-away :is(button, a, .lightbox-zoom) { pointer-events: none; }
+@media (max-width: 330px) {
+  html[data-phone] #lightbox-fit { width: 52px; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  html[data-phone] .lightbox { --viewer-bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+}
+
 /* Real site icons, same footprint as the letters they replace. */
 .site-icon { width: 16px; height: 16px; flex: 0 0 16px; border-radius: 50%; object-fit: contain; }
 

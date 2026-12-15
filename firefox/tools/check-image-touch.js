@@ -1,0 +1,124 @@
+// Exercise the Android search page in Gecko with widget-level touch input.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { launch } = require('./session');
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+const out = process.argv.slice(2).find(arg => !arg.startsWith('--'));
+
+// Mirror StillSearchPage in android/app/build.gradle.kts inside the test profile.
+function phoneExtension(profile) {
+  const dir = path.join(profile, 'phone-test');
+  const src = path.resolve(__dirname, '../../android/app/src');
+  fs.cpSync(path.resolve(__dirname, '../build'), dir, { recursive: true });
+  fs.cpSync(path.join(src, 'phone-search'), dir, { recursive: true });
+  fs.copyFileSync(path.join(src, 'main/assets/still-ext/ends.js'), path.join(dir, 'ends.js'));
+  const html = path.join(dir, 'newtab.html');
+  fs.writeFileSync(html, fs.readFileSync(html, 'utf8')
+    .replace('</head>', '<link rel="stylesheet" href="phone.css"></head>')
+    .replace('<script src="newtab.js">', '<script src="phone-engines.js"></script><script src="phone.js"></script><script src="ends.js"></script><script src="newtab.js">'));
+  return dir;
+}
+
+async function main() {
+  const session = await launch({ headless: true, args: ['--width','390','--height','844'],
+    prefs: { 'dom.w3c_touch_events.enabled': 1, 'ui.prefersReducedMotion': Number(process.argv.includes('--reduced')) } });
+  const m = session.marionette;
+  const shot = async name => {
+    if (!out) return;
+    fs.mkdirSync(out, { recursive: true });
+    fs.writeFileSync(path.join(out, 'phone-' + name + '.png'), Buffer.from(await m.screenshot(), 'base64'));
+  };
+  const state = () => m.run(`const r=document.querySelector('#lightbox-image').getBoundingClientRect();
+    const box=document.querySelector('#lightbox');
+    return {x:r.x,w:r.width,y:r.y,h:r.height,hidden:box.hidden,away:box.classList.contains('controls-away'),
+      index:history.state?.picture,grid:!!document.querySelector('[data-original-grid]'),width:innerWidth,height:innerHeight};`);
+  // Each point is [finger, x, y, lift, optional delay].
+  const touch = async (...points) => {
+    await m.chrome();
+    await m.runAsync(`const done=arguments[arguments.length-1], points=arguments[0];
+      const u=window.windowUtils, r=gBrowser.selectedBrowser.getBoundingClientRect();
+      function step() {
+        const [id,x,y,lift,delay]=points.shift();
+        u.sendNativeTouchPoint(id,lift?u.TOUCH_REMOVE:u.TOUCH_CONTACT,
+          Math.round((window.mozInnerScreenX+r.x+x)*devicePixelRatio),
+          Math.round((window.mozInnerScreenY+r.y+y)*devicePixelRatio),1,90,null);
+        setTimeout(points.length?step:()=>done(true),delay||35);
+      }
+      step();`, [points]);
+    await m.content();
+    await wait(480);
+  };
+  try {
+    await m.send('Addon:Install',{path:phoneExtension(session.profileDir),temporary:true});
+    await m.chrome();
+    await m.run(`const url=WebExtensionPolicy.getByID('still-prototype@tim.local').getURL('newtab.html');
+      gBrowser.selectedBrowser.style.setProperty('max-width','390px','important');
+      gBrowser.selectedBrowser.fixupAndLoadURIString(url+'?q=alpine+lake+mountains&c=images',{triggeringPrincipal:Services.scriptSecurityManager.getSystemPrincipal()});`);
+    await m.content();
+    let ready;
+    for (let i=0;i<120 && !ready;i++) {
+      await wait(200);
+      ready=await m.run("return !!document.documentElement.dataset.phone && [...document.querySelectorAll('.image-tile img')].slice(0,2).filter(i=>i.naturalWidth).length===2");
+    }
+    assert.ok(ready,await m.run('return location.href+" "+document.body.innerText.slice(0,200)'));
+    const open = async () => {
+      const [x,y]=await m.run(`const tile=document.querySelector('.image-tile');
+        tile.dataset.originalGrid=''; const r=tile.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]`);
+      await touch([1,x,y],[1,x,y,true]);;
+      await wait(900);
+    };
+    await open();
+    const fit=await state();
+    console.log('fit',fit);
+    assert.equal(fit.index,0);
+    assert.equal(fit.width,390);
+    await shot('fit');
+    const x=fit.width/2,y=fit.y+fit.h/2;
+    const tap=[[1,x,y],[1,x,y,true,65]];
+    await touch(...tap);
+    assert.ok((await state()).away,'single tap hides controls');
+    await touch(...tap,...tap);
+    const zoom=await state();
+    console.log('double tap',zoom);
+    assert.ok(zoom.w>fit.w*2);
+    await shot('zoom');
+    await touch([1,x,y],[1,x+80,y],[1,x+90,y,true]);
+    assert.ok((await state()).x>zoom.x+40,'pan');
+    await touch(...tap,...tap);
+    assert.ok(Math.abs((await state()).w-fit.w)<2);
+    await touch([1,x-40,y],[2,x+40,y],[1,x-100,y],[2,x+100,y],[2,x+100,y,true],[1,x-45,y],[1,x-45,y,true]);
+    const pinch=await state();
+    console.log('pinch',pinch);
+    assert.ok(pinch.w>fit.w*2 && pinch.x>zoom.x+25,'pinch to pan');
+    await touch(...tap,...tap);
+    await touch(...tap);
+    assert.ok(!(await state()).away);
+    await touch([1,x+90,y],[1,x+20,y],[1,x-85,y],[1,x-85,y,true]);
+    assert.equal((await state()).index,1,'swipe forward');
+    await wait(800);
+    await shot('next');
+    await touch([1,x-80,y],[1,x,y],[1,x+90,y],[1,x+90,y,true]);
+    assert.equal((await state()).index,0,'swipe back');
+    await touch([1,x-80,y],[1,x+90,y],[1,x+90,y,true]);
+    assert.equal((await state()).index,0,'resist at first image');
+    await touch([1,x,y],[1,x,y+22,false,130],[1,x,y+22,true]);
+    assert.equal((await state()).index,0,'short pull springs back');
+    await touch([1,x,y],[1,x,y+90],[1,x,y+190],[1,x,y+190,true]);
+    const closed=await state();
+    assert.ok(closed.hidden && closed.grid,'dismiss returns to existing grid');
+    await open();
+    const [nx,ny]=await m.run("const r=document.querySelector('#lightbox-next').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]");
+    await touch([1,nx,ny],[1,nx,ny,true]);
+    assert.equal((await state()).index,1,'tap next');
+    await m.run('history.back()');
+    await wait(500);
+    const back=await state();
+    assert.ok(back.hidden && back.grid,'Back keeps grid');
+    await open();
+    await touch([1,x,105],[1,x,105,true]);
+    assert.ok((await state()).hidden,'tap backdrop');
+    console.log('PASS image touch');
+  } finally { await session.stop(); }
+}
+main().catch(error=>{console.error(error);process.exitCode=1;});

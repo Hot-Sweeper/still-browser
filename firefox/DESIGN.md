@@ -544,6 +544,11 @@ what it touches 1:1, the axis locks after 8 px of slop, commit at 28 % or a
   or middle button pans. The percentage is relative to fit. Click it or
   press 0 to reset. Escape or a click outside returns to the grid. The
   arrows and close button are circles. Reduced motion skips the travel.
+- On the phone, tap the picture to hide or show the controls. Double-tap
+  to zoom at that point or fit again. Pinch around two fingers and lift
+  one to keep panning. At fit, swipe sideways to browse or pull down to
+  return to the grid. A short pull springs back. Back closes the entire
+  gallery in one step. The 48 px controls sit above the floating bar.
 - Right-click an image in the search grid or viewer for three actions:
   open the image in a new tab, copy its pixels or save it with the file
   picker. The menu shares the slot menu’s shape and uses Still’s icons.

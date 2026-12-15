@@ -998,9 +998,11 @@ const fitButton = document.querySelector('#lightbox-fit');
 const smaller = document.querySelector('#lightbox-out');
 const larger = document.querySelector('#lightbox-in');
 const page = document.querySelector('#page');
+const phoneViewer = root.hasAttribute('data-phone');
 const MAX_ZOOM = 12;
 const TRAVEL = 'cubic-bezier(.32, .72, 0, 1)';
 let preview = null;
+let returningToGrid = false;
 let drag = null;
 
 function limit(value, extent) {
@@ -1131,7 +1133,7 @@ async function loadOriginal(v, item, source) {
   if (full !== thumb) meta.textContent = [source, 'Preview only'].filter(Boolean).join(' · ');
 }
 
-function showInLightbox(index, step = 0) {
+function showInLightbox(index, step = 0, offset = 0) {
   const { item, tile, img } = gallery[index];
   const v = preview = { index, tile };
   tile.classList.add('preview-source');
@@ -1146,16 +1148,19 @@ function showInLightbox(index, step = 0) {
   document.querySelector('#lightbox-previous').disabled = neighbour(index, -1) < 0;
   document.querySelector('#lightbox-next').disabled = neighbour(index, 1) < 0;
   if (motion) {
-    const start = step ? { opacity: 0, transform: pose(step * 54, 0, 1) } : tilePose(v);
+    const start = step ? {
+      opacity: offset ? 1 : 0, transform: pose(offset ? offset + step * (innerWidth + 12) : step * 54, 0, 1)
+    } : tilePose(v);
     if (start) v.animation = lightboxImage.animate([start, {
-      opacity: 1, transform: pose(0, 0, 1), clipPath: 'inset(0px round 12px)'
+      opacity: 1, transform: pose(0, 0, 1), clipPath: phoneViewer ? 'inset(0px)' : 'inset(0px round 12px)'
     }], { duration: step ? 280 : 420, easing: TRAVEL });
   }
   loadOriginal(v, item, source);
 }
 
-function openLightbox(index) {
+function openLightbox(index, restoring = false) {
   if (preview) return;
+  if (phoneViewer && !restoring) history.pushState({ picture: index }, '');
   root.classList.add('previewing');
   page.inert = true;
   lightbox.hidden = false;
@@ -1164,10 +1169,15 @@ function openLightbox(index) {
   document.querySelector('#lightbox-close').focus({ preventScroll: true });
 }
 
-async function closeLightbox() {
+async function closeLightbox(fromHistory = false) {
   const v = preview;
   if (!v || v.closing) return;
   v.closing = true;
+  if (phoneViewer && !fromHistory && history.state?.picture != null) {
+    returningToGrid = true;
+    history.back();
+  }
+  clearViewerTouch();
   stopDrag();
   fadeViewer(false);
   if (motion) {
@@ -1180,6 +1190,8 @@ async function closeLightbox() {
     await v.animation.finished.catch(() => {});
   }
   lightbox.hidden = true;
+  lightbox.classList.remove('controls-away');
+  shade.style.opacity = '';
   lightbox.getAnimations({ subtree: true }).forEach(animation => animation.cancel());
   v.tile.classList.remove('preview-source');
   lightboxImage.removeAttribute('src');
@@ -1192,11 +1204,13 @@ async function closeLightbox() {
   });
 }
 
-function stepLightbox(step) {
+function stepLightbox(step, offset = 0) {
   const v = preview;
   if (!v || v.closing) return;
   const next = neighbour(v.index, step);
   if (next < 0) return;
+  if (phoneViewer) history.replaceState({ picture: next }, '');
+  clearViewerTouch();
   stopDrag();
   if (motion) {
     const old = lightboxImage.cloneNode();
@@ -1205,13 +1219,168 @@ function stepLightbox(step) {
     old.setAttribute('aria-hidden', 'true');
     const transform = getComputedStyle(lightboxImage).transform;
     frame.prepend(old);
-    old.animate([{ transform }, { transform: `translateX(${-step * 54}px) ${transform}`, opacity: 0 }],
-      { duration: 180, easing: EASE }).finished.finally(() => old.remove()).catch(() => {});
+    const end = offset ? pose(-step * (innerWidth + 12), 0, 1) : `translateX(${-step * 54}px) ${transform}`;
+    old.animate([{ transform }, { transform: end, opacity: offset ? 1 : 0 }],
+      { duration: offset ? 280 : 180, easing: offset ? TRAVEL : EASE }).finished.finally(() => old.remove()).catch(() => {});
   }
   v.animation?.cancel();
   v.tile.classList.remove('preview-source');
   gallery[next].tile.scrollIntoView({ block: 'nearest', behavior: 'instant' });
-  showInLightbox(next, step);
+  showInLightbox(next, step, offset);
+}
+
+// The phone packages this page unchanged. Keep one gesture owner until the
+// last finger lifts, including the handoff from pinch to one-finger pan.
+const shade = lightbox.querySelector('.lightbox-shade');
+let gesture = null;
+let tap = null;
+function clearViewerTouch() {
+  gesture?.adjacent?.remove();
+  gesture = null;
+  clearTimeout(tap?.timer);
+  tap = null;
+}
+
+function touchGeometry(points) {
+  const [a, b] = points;
+  if (!b) return { x: a.clientX, y: a.clientY, distance: 0 };
+  return {
+    x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2,
+    distance: Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY))
+  };
+}
+
+function beginTouch(event, continuing = false) {
+  const v = preview;
+  const point = touchGeometry(event.touches);
+  if (gesture) {
+    gesture.adjacent?.remove();
+    shade.style.opacity = '';
+    setViewpoint(v.x, v.y, v.scale);
+  }
+  clearTimeout(tap?.timer);
+  if (point.distance) clearViewerTouch();
+  gesture = {
+    ...point, time: event.timeStamp, last: point, lastAt: event.timeStamp,
+    mode: point.distance ? 'pinch' : continuing ? 'pan' : '',
+    scale: v.scale, startX: v.x, startY: v.y, velocity: 0, offset: 0
+  };
+}
+
+function slideWithFinger(g, dx) {
+  const step = dx < 0 ? 1 : -1;
+  if (g.step !== step) {
+    g.adjacent?.remove();
+    g.step = step;
+    const next = gallery[neighbour(preview.index, step)];
+    g.adjacent = null;
+    if (next) {
+      const image = next.img.cloneNode();
+      image.className = 'lightbox-departing';
+      image.loading = 'eager';
+      image.setAttribute('aria-hidden', 'true');
+      image.style.cssText = 'width:100%;height:100%;object-fit:contain';
+      frame.prepend(image);
+      g.adjacent = image;
+    }
+  }
+  g.offset = g.adjacent ? dx : limit(dx * .2, 60);
+  lightboxImage.style.transform = pose(g.offset, 0, 1);
+  if (g.adjacent) g.adjacent.style.transform = pose(dx + step * (innerWidth + 12), 0, 1);
+}
+
+function moveTouch(event) {
+  const g = gesture;
+  if (!g || !preview || preview.closing) return;
+  const p = touchGeometry(event.touches);
+  const dx = p.x - g.x, dy = p.y - g.y;
+  if (!g.mode) {
+    if (Math.hypot(dx, dy) < 8) return;
+    g.mode = g.scale > 1 ? 'pan' : Math.abs(dx) > Math.abs(dy) ? 'slide' : 'pull';
+    clearTimeout(tap?.timer);
+    tap = null;
+  }
+  preview.animation?.cancel();
+  const dt = event.timeStamp - g.lastAt;
+  if (dt > 0) g.velocity = (g.mode === 'slide' ? p.x - g.last.x : p.y - g.last.y) / dt;
+  g.last = p;
+  g.lastAt = event.timeStamp;
+  if (g.mode === 'pinch') {
+    const scale = Math.min(MAX_ZOOM, Math.max(1, g.scale * p.distance / g.distance));
+    const k = scale / g.scale;
+    setViewpoint(p.x - preview.cx - (g.x - preview.cx - g.startX) * k,
+      p.y - preview.cy - (g.y - preview.cy - g.startY) * k, scale);
+  } else if (g.mode === 'pan') {
+    setViewpoint(g.startX + dx, g.startY + dy, g.scale);
+  } else if (g.mode === 'slide') {
+    slideWithFinger(g, dx);
+  } else {
+    g.offset = dy > 0 ? dy : dy * .16;
+    const progress = Math.max(0, Math.min(1, dy / (innerHeight * .48)));
+    lightboxImage.style.transform = pose(dx * .35, g.offset, 1 - .25 * progress);
+    shade.style.opacity = String(1 - .8 * progress);
+  }
+}
+
+function tapPicture(g) {
+  if (tap && g.time - tap.time < 320 && Math.hypot(g.x - tap.x, g.y - tap.y) < 40) {
+    clearViewerTouch();
+    zoomTo(preview.scale > 1 ? 1 : 2.5, g.x, g.y);
+    return;
+  }
+  clearTimeout(tap?.timer);
+  tap = { ...g, timer: setTimeout(() => {
+    tap = null;
+    lightbox.classList.toggle('controls-away');
+  }, 300) };
+}
+
+function endTouch(event) {
+  const g = gesture;
+  if (!g || !preview || preview.closing) return;
+  const cancel = event.type === 'touchcancel';
+  // Suppress a delayed compatibility click on the grid after dismissal.
+  if (event.cancelable) event.preventDefault();
+  if (!cancel && event.touches.length) { beginTouch(event, true); return; }
+  gesture = null;
+  const speed = event.timeStamp - g.lastAt < 80 ? g.velocity : 0;
+  if (!cancel && !g.mode && event.timeStamp - g.time < 400) {
+    if (event.target === lightbox) closeLightbox();
+    else tapPicture(g);
+  } else if (g.mode === 'slide' || g.mode === 'pull') {
+    const side = g.mode === 'slide';
+    const flick = Math.abs(g.offset) > 30 && speed * Math.sign(g.offset) > .65;
+    const far = Math.abs(g.offset) > (side ? innerWidth * .25 : Math.min(150, innerHeight * .2));
+    if (!cancel && (far || flick)) {
+      if (!side && g.offset > 0) { closeLightbox(); return; }
+      if (side && g.adjacent) { g.adjacent.remove(); stepLightbox(g.step, g.offset); return; }
+    }
+    const opacity = shade.style.opacity;
+    shade.style.opacity = '';
+    if (opacity && motion) shade.animate([{ opacity }, { opacity: 1 }], { duration: 210, easing: EASE });
+    if (motion && g.adjacent) {
+      const other = g.adjacent;
+      other.animate([{ transform: other.style.transform }, { transform: pose(g.step * (innerWidth + 12), 0, 1) }],
+        { duration: 210, easing: EASE }).finished.finally(() => other.remove()).catch(() => {});
+    } else g.adjacent?.remove();
+    setViewpoint(0, 0, 1, true);
+  }
+}
+
+if (phoneViewer) {
+  // The host's page-end stretch and the result-kind switch must not also
+  // claim a finger that's already manipulating the picture.
+  window.addEventListener('touchstart', (event) => {
+    if (!preview || preview.closing || !lightbox.contains(event.target)) return;
+    event.stopPropagation();
+    if (!gesture && event.target.closest('button, a')) return;
+    beginTouch(event);
+  }, { capture: true, passive: true });
+  lightbox.addEventListener('touchmove', moveTouch, { passive: true });
+  lightbox.addEventListener('touchend', endTouch, { passive: false });
+  lightbox.addEventListener('touchcancel', endTouch);
+  lightbox.addEventListener('contextmenu', clearViewerTouch);
+  lightbox.addEventListener('focusin', () => lightbox.classList.remove('controls-away'));
 }
 
 function stopDrag() {
@@ -1222,6 +1391,7 @@ function stopDrag() {
 }
 
 lightbox.addEventListener('pointerdown', (event) => {
+  if (phoneViewer && event.pointerType === 'touch') return;
   if (preview.closing || drag || event.target.closest('button, a')) return;
   if (event.button !== 1 && (event.button !== 0 || event.target !== lightboxImage)) return;
   event.preventDefault();
@@ -1263,19 +1433,21 @@ lightbox.addEventListener('wheel', (event) => {
 smaller.addEventListener('click', () => zoomTo(preview.scale / 1.5));
 larger.addEventListener('click', () => zoomTo(preview.scale * 1.5));
 fitButton.addEventListener('click', () => zoomTo(1));
-document.querySelector('#lightbox-close').addEventListener('click', closeLightbox);
+document.querySelector('#lightbox-close').addEventListener('click', () => closeLightbox());
 document.querySelector('#lightbox-previous').addEventListener('click', () => stepLightbox(-1));
 document.querySelector('#lightbox-next').addEventListener('click', () => stepLightbox(1));
 // Image presses use pointer capture, so the resulting click also targets
 // the overlay. Only a press that began on the backdrop should dismiss it.
 let backdropPress = false;
-lightbox.addEventListener('pointerdown', (event) => { backdropPress = event.target === lightbox && event.button === 0; });
+lightbox.addEventListener('pointerdown', (event) => { backdropPress = event.target === lightbox && event.button === 0 && !(phoneViewer && event.pointerType === 'touch'); });
 lightbox.addEventListener('click', (event) => {
   if (event.target === lightbox && backdropPress) closeLightbox();
   backdropPress = false;
 });
 window.addEventListener('resize', () => {
   if (!preview || preview.closing) return;
+  clearViewerTouch();
+  shade.style.opacity = '';
   fitImage(preview.aspect);
   setViewpoint(preview.x, preview.y, preview.scale);
 });
@@ -1367,8 +1539,14 @@ document.addEventListener('keydown', (event) => {
   input.focus({ preventScroll: true });
 });
 
-window.addEventListener('popstate', () => {
-  closeLightbox();
+window.addEventListener('popstate', (event) => {
+  // One Back step for the whole gallery. Browsing pictures never rebuilds
+  // the results or throws away the user's scroll position.
+  if (returningToGrid) { returningToGrid = false; return; }
+  if (phoneViewer && preview) { closeLightbox(true); return; }
+  const picture = event.state?.picture;
+  if (phoneViewer && gallery[picture]?.tile.isConnected) { openLightbox(picture, true); return; }
+  closeLightbox(true);
   const state = new URLSearchParams(location.search);
   const query = state.get('q');
   if (query) search(query, { category: state.get('c') || 'general', push: false });
