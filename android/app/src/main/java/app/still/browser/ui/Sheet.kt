@@ -54,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
@@ -911,19 +912,23 @@ private fun SwitchRow(glyph: Glyph, title: String, detail: String?, on: Boolean,
     SettingsRow(glyph, title, detail, onClick = { onChange(!on) }) { StillSwitch(on) }
 }
 
-/** Desktop's switch: a pill track, green when on, the knob sliding on Still's curve. */
+/** Desktop's switch: a pill track, green when on, a white knob sliding on Still's curve. */
 @Composable
 private fun StillSwitch(on: Boolean) {
     val t = LocalStill.current
     val k by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, androidx.compose.animation.core.tween(StillTokens.segmentSlideMs, easing = StillTokens.easeInOut), label = "switch")
-    val track = androidx.compose.ui.graphics.lerp(t.c.text.copy(alpha = 0.16f), t.c.agent, k)
+    // Exactly desktop's settings switch: off is the text at 18%, on is the
+    // agent green (#34805c light, #84d6aa dark), and OLED's deeper #1fa35c.
+    val green = if (t.name == "oled") androidx.compose.ui.graphics.Color(0xFF1FA35C) else t.c.agent
+    val track = androidx.compose.ui.graphics.lerp(t.c.text.copy(alpha = 0.18f), green, k)
     Box(Modifier.width(44.dp).height(26.dp).clip(RoundedCornerShape(13.dp)).background(track).padding(3.dp)) {
         Box(
             Modifier
                 .graphicsLayer { translationX = 18.dp.toPx() * k }
+                .shadow(2.dp, androidx.compose.foundation.shape.CircleShape)
                 .size(20.dp)
                 .clip(androidx.compose.foundation.shape.CircleShape)
-                .background(if (t.dark) androidx.compose.ui.graphics.Color(0xFFF1F2F0) else androidx.compose.ui.graphics.Color.White)
+                .background(androidx.compose.ui.graphics.Color.White)
         )
     }
 }

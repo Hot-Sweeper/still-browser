@@ -825,3 +825,6 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   secure version", with Go back as the main button and a quiet underlined
   "Continue to HTTP site" under it (no fill, muted). It only works as a
   tap on the notice for that page.
+- Switches are desktop's: track the text at 18% when off, the agent green
+  when on (#34805c light, #84d6aa dark, OLED's deeper #1fa35c), and a white
+  knob with a soft shadow.
