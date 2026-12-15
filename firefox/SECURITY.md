@@ -268,8 +268,20 @@ What the phone adds:
   transfer exclude everything, so cookies and logins never leave the phone
   that way.
 - **Sealed secrets.** Saved passwords and pairing secrets are encrypted
-  with a key in the Android Keystore; cookies stay in Gecko's own store
-  inside the app's private storage.
+  with a key in the Android Keystore. Cookies (synced ones too) go straight
+  into Gecko's own cookie database, which Gecko must read directly, so it
+  cannot be wrapped in a Keystore key; it sits in the app's private
+  storage under Android's file-based encryption, whose keys come from the
+  phone's secure hardware and your lock screen. Between phone and desktop,
+  logins and cookies travel end-to-end encrypted.
+- **No storage permissions.** Still asks for none of the broad file or
+  photo permissions. Uploads go through Android's own picker, which hands
+  the page only the files you choose; downloads land in the system's
+  Downloads. Camera, microphone and location are asked per site, only when
+  a site wants them.
+- **The app sandbox is the outer wall.** Desktop Still wraps Firefox in
+  bubblewrap; on GrapheneOS the app sandbox already gives Still only its
+  own data, and its page processes sit in a tighter sandbox inside that.
 - **Plain HTTP only to the phone itself** (127.0.0.1, for Still Search),
   never to the network.
 - **Nothing exported that does not need to be.** Only the launcher entry
