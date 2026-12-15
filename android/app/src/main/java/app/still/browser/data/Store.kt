@@ -109,6 +109,8 @@ class Store(context: Context) {
     // Bright sites turn dark while Still is dark, as on the computer.
     var darkPages by mutableStateOf(true)
     var siteNotifications by mutableStateOf(true)
+    // Updates download quietly and install when Still is not in use.
+    var autoUpdate by mutableStateOf(true)
 
     /** Bumped by changes worth syncing soon (bookmarks, passwords). */
     var syncDirty by mutableIntStateOf(0)
@@ -273,6 +275,7 @@ class Store(context: Context) {
         put("readingProgressOn", readingProgress)
         put("darkPages", darkPages)
         put("siteNotifications", siteNotifications)
+        put("autoUpdate", autoUpdate)
         put("slots", JSONArray().apply {
             slots.forEach { s ->
                 put(if (s == null) JSONObject.NULL else JSONObject().put("url", s.url).put("title", s.title).put("sessionState", s.sessionState ?: JSONObject.NULL))
@@ -313,6 +316,7 @@ class Store(context: Context) {
             readingProgress = o.optBoolean("readingProgressOn", false)
             darkPages = o.optBoolean("darkPages", true)
             siteNotifications = o.optBoolean("siteNotifications", true)
+            autoUpdate = o.optBoolean("autoUpdate", true)
             o.optJSONArray("slots")?.let { a ->
                 for (i in 0 until minOf(5, a.length())) {
                     val s = a.optJSONObject(i) ?: continue

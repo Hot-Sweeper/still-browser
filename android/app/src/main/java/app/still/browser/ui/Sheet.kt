@@ -587,31 +587,77 @@ private fun SettingsList(app: StillApp, onPair: () -> Unit) {
                 SettingsRow(Glyph.Close, stringResource(R.string.unpair), null, onClick = { scope.launch { app.sync.unpair() } })
             }
         }
-        // This app, kept current from the computer.
+        // Updates, the last group in every Still app's settings (ecosystem DESIGN.md).
         Spacer(Modifier.height(20.dp))
         SectionTitle(stringResource(R.string.app_version))
-        val updater = app.updater
-        val release = updater.available
-        Column(group) {
-            if (release == null) {
-                SettingsRow(Glyph.Check, stringResource(R.string.up_to_date, BuildConfig.VERSION_NAME), null)
-            } else {
-                val progress = updater.progress
-                val detail = when {
-                    progress != null && progress >= 1f -> stringResource(R.string.update_installing)
-                    progress != null -> stringResource(R.string.update_downloading, (progress * 100).toInt())
-                    updater.problem == "allow" -> stringResource(R.string.update_allow)
-                    updater.ready == release && updater.problem == null -> stringResource(R.string.update_waiting, release.versionName)
-                    updater.problem != null -> stringResource(R.string.update_failed, if (updater.problem == "unreachable") stringResource(R.string.unreachable) else updater.problem!!)
-                    else -> stringResource(R.string.update_detail, release.versionName, android.text.format.Formatter.formatShortFileSize(LocalContext.current, release.size))
+        UpdateSettings(app, group)
+    }
+}
+
+/**
+ * The version row (a tap checks now), "Update ready" with what is new and
+ * Install, the "Update by itself" switch, and going back in a fold.
+ */
+@Composable
+private fun UpdateSettings(app: StillApp, group: Modifier) {
+    val t = LocalStill.current
+    val store = app.store
+    val scope = rememberCoroutineScope()
+    val updater = app.updater
+    val release = updater.available
+    Column(group) {
+        if (release == null) {
+            val detail = when {
+                updater.checking -> stringResource(R.string.update_checking)
+                updater.checkFailed -> stringResource(R.string.update_check_failed)
+                else -> stringResource(R.string.update_check)
+            }
+            SettingsRow(Glyph.Check, stringResource(R.string.up_to_date, BuildConfig.VERSION_NAME), detail, shimmer = updater.checking,
+                onClick = { scope.launch { updater.checkNow() } }, trailing = {})
+        } else {
+            val progress = updater.progress
+            val detail = when {
+                progress != null && progress >= 1f -> stringResource(R.string.update_installing)
+                progress != null -> stringResource(R.string.update_downloading, (progress * 100).toInt())
+                updater.problem == "allow" -> stringResource(R.string.update_allow)
+                updater.ready == release && updater.problem == null && store.autoUpdate -> stringResource(R.string.update_waiting, release.versionName)
+                updater.problem != null -> stringResource(R.string.update_failed, if (updater.problem == "unreachable") stringResource(R.string.unreachable) else updater.problem!!)
+                release.whatsNew.isNotBlank() -> release.whatsNew
+                else -> stringResource(R.string.update_detail, release.versionName, android.text.format.Formatter.formatShortFileSize(LocalContext.current, release.size))
+            }
+            SettingsRow(Glyph.Download, stringResource(R.string.update_ready_version, release.versionName), detail, shimmer = progress != null, detailLines = 3) {
+                PillButton(stringResource(R.string.update_button), { updater.install() }, height = 34.dp, enabled = progress == null)
+            }
+            if (progress != null) {
+                Box(Modifier.padding(start = 52.dp, end = 14.dp, bottom = 10.dp).fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(t.c.text.copy(alpha = 0.08f))) {
+                    Box(Modifier.fillMaxWidth(progress.coerceIn(0.02f, 1f)).height(3.dp).clip(RoundedCornerShape(2.dp)).background(t.c.text.copy(alpha = 0.55f)))
                 }
-                SettingsRow(Glyph.Download, stringResource(R.string.update_ready), detail, shimmer = progress != null) {
-                    PillButton(stringResource(R.string.update_button), { updater.install() }, height = 34.dp, enabled = progress == null)
-                }
-                if (progress != null) {
-                    Box(Modifier.padding(start = 52.dp, end = 14.dp, bottom = 10.dp).fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(t.c.text.copy(alpha = 0.08f))) {
-                        Box(Modifier.fillMaxWidth(progress.coerceIn(0.02f, 1f)).height(3.dp).clip(RoundedCornerShape(2.dp)).background(t.c.text.copy(alpha = 0.55f)))
-                    }
+            }
+        }
+        Hairline()
+        SwitchRow(Glyph.Sync, stringResource(R.string.update_auto), stringResource(R.string.update_auto_detail), store.autoUpdate) {
+            store.autoUpdate = it; store.changed()
+        }
+        val previous = updater.previous
+        if (previous != null) {
+            Hairline()
+            var open by remember { mutableStateOf(false) }
+            var saved by remember { mutableStateOf<String?>(null) }
+            val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, tween(StillTokens.peekEnterMs, easing = StillTokens.easeOutStrong), label = "fold")
+            SettingsRow(Glyph.History, stringResource(R.string.update_back), null, onClick = { open = !open }) {
+                GlyphIcon(Glyph.Down, t.c.muted, 16.dp, Modifier.graphicsLayer { rotationZ = turn })
+            }
+            androidx.compose.animation.AnimatedVisibility(open,
+                enter = androidx.compose.animation.fadeIn(tween(StillTokens.peekEnterMs, easing = StillTokens.easeOutStrong)) + androidx.compose.animation.expandVertically(tween(StillTokens.peekEnterMs, easing = StillTokens.easeOutStrong), expandFrom = Alignment.Top),
+                exit = androidx.compose.animation.fadeOut(tween(StillTokens.pressOutMs)) + androidx.compose.animation.shrinkVertically(tween(StillTokens.pressOutMs), shrinkTowards = Alignment.Top)) {
+                Column(Modifier.fillMaxWidth().padding(start = 52.dp, end = 14.dp, bottom = 14.dp)) {
+                    val note = stringResource(R.string.update_back_note, previous.second) +
+                        if (store.pairing != null) " " + stringResource(R.string.update_back_synced) else ""
+                    BasicText(note, style = Type.small.copy(color = t.c.muted))
+                    Spacer(Modifier.height(10.dp))
+                    val done = saved
+                    if (done != null) BasicText(stringResource(R.string.update_back_saved, done), style = Type.small.copy(color = t.c.text))
+                    else PillButton(stringResource(R.string.update_back_save), { scope.launch { saved = updater.saveBack() } }, height = 34.dp)
                 }
             }
         }
@@ -992,7 +1038,7 @@ internal fun Hairline() {
 }
 
 @Composable
-internal fun SettingsRow(glyph: Glyph, title: String, detail: String?, shimmer: Boolean = false, tap: Boolean = true, onClick: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null) {
+internal fun SettingsRow(glyph: Glyph, title: String, detail: String?, shimmer: Boolean = false, tap: Boolean = true, detailLines: Int = Int.MAX_VALUE, onClick: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null) {
     val t = LocalStill.current
     Row(
         Modifier
@@ -1010,7 +1056,7 @@ internal fun SettingsRow(glyph: Glyph, title: String, detail: String?, shimmer: 
                 // Balanced lines: a two-line note splits evenly, never one word alone below.
                 val note = Type.small.copy(color = t.c.muted, lineBreak = androidx.compose.ui.text.style.LineBreak.Heading)
                 if (shimmer) ShimmerText(detail, note)
-                else BasicText(detail, style = note)
+                else BasicText(detail, style = note, maxLines = detailLines, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
         }
         // Air between the words and the switch or chevron, so they never touch.

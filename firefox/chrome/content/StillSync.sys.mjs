@@ -702,7 +702,7 @@ class Hub {
       const manifest = JSON.parse(await IOUtils.readUTF8(PathUtils.join(dir, "still.json")));
       const path = PathUtils.join(dir, "still.apk");
       const { size } = await IOUtils.stat(path);
-      return { available: true, versionCode: manifest.versionCode, versionName: manifest.versionName, sha256: manifest.sha256, size, path };
+      return { available: true, versionCode: manifest.versionCode, versionName: manifest.versionName, sha256: manifest.sha256, whatsNew: manifest.whatsNew || "", size, path };
     } catch {
       return { available: false };
     }

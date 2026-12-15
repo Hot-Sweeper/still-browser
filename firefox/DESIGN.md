@@ -872,6 +872,20 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   it waits for the screen and asks then, never replacing a slot unasked. A
   rebuilt activity, one reopened from recent apps, or one rebuilt after an
   update does not open its link a second time.
+- Updates are the last group in Settings, as in every Still app
+  (`sync/Updater.kt`). The version row reads "Still 0.12.2, up to date";
+  a tap checks now and shimmers "Checking" for at least 600 ms. A newer
+  build turns it into "Update ready, 0.12.3" with What's new (three lines
+  at most, from the "Android 0.12.3: ..." commit via `npm run
+  android:publish`) and one Install pill. "Update by itself" (on by
+  default) downloads quietly on Wi-Fi and installs only when Still is not
+  on screen. Builds come from the paired computer, or with none from the
+  newest `android-*` GitHub release (`publish --github`, never run unasked),
+  asked with nothing but "Still/<version>". Every build must match its
+  sha256 and Still's signing key, the running build is kept, and "Go back
+  to the previous version" folds open under the row. Android only installs
+  an older build after Still is removed, so the fold says so and saves the
+  kept build to Downloads instead of pretending.
 - YouTube on the phone is the computer's YouTube made for one hand
   (`assets/still-ext/youtube-phone.js` and `.css`, on m.youtube.com):
   OLED black with #f1f1f1 and #aaa text and #292929 edges from the first
