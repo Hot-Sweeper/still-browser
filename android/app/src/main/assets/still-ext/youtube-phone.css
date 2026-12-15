@@ -113,8 +113,24 @@ html.still-yt-comments :is(#player-container-id, #header-bar) { z-index: 4 !impo
 /* Even rhythm: YouTube keeps a gap for replies under every comment, even
    one without any, so comments with replies sat closer than those without. */
 html.still-yt-comments ytm-comment-thread-renderer { padding: 10px 12px !important; }
-html.still-yt-comments ytm-comment-replies-renderer { margin-top: 2px !important; }
+html.still-yt-comments ytm-comment-replies-renderer { margin-top: -6px !important; }
 html.still-yt-comments ytm-comment-replies-renderer:not(:has(*)) { margin-top: 0 !important; }
+/* "Mehr Antworten ansehen" is a quiet link under the comment, lined up with
+   its text, blue like the description's links (as on the computer), not a
+   loose white button. */
+html.still-yt-comments ytm-comment-replies-renderer :is(ytm-continuation-item-renderer, ytm-button-renderer) { display: block !important; min-height: 0 !important; height: auto !important; margin: 0 !important; padding: 0 !important; }
+html.still-yt-comments ytm-comment-replies-renderer button {
+  height: 32px !important; min-height: 0 !important; margin: 0 0 0 -5px !important; padding: 0 10px !important;
+  border-radius: 999px !important; background: transparent !important;
+  color: #3ea6ff !important; font: 500 14px/20px Roboto, Arial, sans-serif !important;
+}
+html.still-yt-comments ytm-comment-replies-renderer button * { color: inherit !important; font: inherit !important; }
+html.still-yt-comments ytm-comment-replies-renderer button:active { background: rgba(62, 166, 255, .14) !important; }
+html.still-yt-comments ytm-comment-replies-renderer yt-touch-feedback-shape { display: none !important; }
+/* The comment's menu: the action icons' grey and weight, not a bright white stack. */
+html.still-yt-comments .YtmCommentRendererMenu { color: #aaa !important; opacity: .9; }
+html.still-yt-comments .YtmCommentRendererMenu :is(svg, path) { fill: #aaa !important; }
+html.still-yt-comments .YtmCommentRendererMenu :is(c3-icon, .yt-icon-shape, svg) { width: 20px !important; height: 20px !important; }
 /* Writing a comment: a true pill with a quiet fill, like the live chat's field. */
 html.still-yt-comments ytm-comment-simplebox-renderer { align-items: center !important; }
 html.still-yt-comments :is(.YtmCommentSimpleboxRendererInput, .YtmCommentSimpleboxRendererPlaceholder) {

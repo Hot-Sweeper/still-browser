@@ -841,7 +841,10 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   the box instead of over it, the pinned player and YouTube's bar staying
   above as they scroll underneath. "Kommentare 200" is the heading (20 px,
   bold), the field to write one a true pill at a 6% fill, the comments 10
-  px apart above and below whether or not they have replies. More load
+  px apart above and below whether or not they have replies. "Mehr
+  Antworten ansehen" is a quiet link (14 px, 500, #3ea6ff like the
+  description's links) lined up with the comment's text just under its
+  buttons, and the comment's menu has the buttons' #aaa at 20 px. More load
   only as the end of the list comes within two and a half screens.
   Built-in pages may send the app native messages only with
   `nativeMessagingFromContent`, which the extension asks for.
