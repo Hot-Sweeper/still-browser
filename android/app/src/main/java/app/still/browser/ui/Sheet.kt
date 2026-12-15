@@ -903,8 +903,10 @@ private fun ThemeSwatches(chosen: String, onPick: (String) -> Unit) {
                             .clickable { if (!on) { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick); onPick(id) } },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Canvas(Modifier.size(32.dp).graphicsLayer { scaleX = grow; scaleY = grow; alpha = 0.55f + 0.45f * lit }) {
-                            val r = size.width / 2f
+                        Canvas(Modifier.size(34.dp).graphicsLayer { scaleX = grow; scaleY = grow; alpha = 0.55f + 0.45f * lit }) {
+                            // Inset, so the ring stays inside the layer: a faded layer is drawn offscreen
+                            // and clipped to its square, which cut the ring down to its corners.
+                            val r = size.width / 2f - 2.dp.toPx()
                             val swatch = androidx.compose.ui.graphics.Path().apply { addOval(androidx.compose.ui.geometry.Rect(center, r)) }
                             clipPath(swatch) {
                                 drawRect(colors.first)
