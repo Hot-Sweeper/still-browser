@@ -546,7 +546,14 @@ what it touches 1:1, the axis locks after 8 px of slop, commit at 28 % or a
   arrows and close button are circles. Reduced motion skips the travel.
 - On the phone, tap the picture to hide or show the controls. Double-tap
   to zoom at that point or fit again. Pinch around two fingers and lift
-  one to keep panning. At fit, swipe sideways to browse or pull down to
+  one to keep panning. The point you touched stays under your fingers at
+  every touch frame, with nothing eased on top; zoomed in, it follows from
+  the first pixel. Past its edges, below fit or past the largest zoom it
+  gives like rubber instead of stopping. Let go and it keeps the flick's
+  speed, slows like a thrown page and springs back inside its edges and
+  zoom range (spring ω 21 to 24, critically damped). While fingers hold
+  it, it is one moving layer, sharpened again once it settles. Pulled
+  down, it hangs from the finger 1:1 and shrinks around it. At fit, swipe sideways to browse or pull down to
   return to the grid. A short pull springs back. Back closes the entire
   gallery in one step. The 48 px controls sit above the floating bar.
 - Right-click an image in the search grid or viewer for three actions:

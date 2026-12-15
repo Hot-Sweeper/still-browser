@@ -91,6 +91,26 @@ async function main() {
     const pinch=await state();
     console.log('pinch',pinch);
     assert.ok(pinch.w>fit.w*2 && pinch.x>zoom.x+25,'pinch to pan');
+    // The point between the fingers stays under them, held mid-pinch.
+    await touch(...tap,...tap);
+    const at=await state(), cy=at.y+at.h/2;
+    await touch([1,x-30,cy+40],[2,x+50,cy+40],[1,x-70,cy+40],[2,x+90,cy+40]);
+    const held=await state();
+    console.log('held',held);
+    assert.ok(Math.abs(held.w-at.w*2)<3,`pinch doubles (${held.w} vs ${at.w})`);
+    assert.ok(Math.abs(held.x+held.w/2-(x-10))<3 && Math.abs(held.y+held.h/2-(cy-40))<3,'the pinched point stays under the fingers');
+    await touch([1,x-40,cy+40],[2,x+120,cy+40]);
+    const moved=await state();
+    assert.ok(Math.abs(moved.x-held.x-30)<3,'both fingers moving carry it 1:1');
+    await touch([1,x-40,cy+40,true],[2,x+120,cy+40,true]);
+    // Pulled past its edge it gives, then springs back inside.
+    await touch([1,x,cy],[1,x+150,cy],[1,x+300,cy]);
+    const stretched=await state();
+    assert.ok(stretched.x>2 && stretched.x<150,`it stretches past the edge (${stretched.x})`);
+    await touch([1,x+300,cy,true]);
+    await wait(700);
+    const settled=await state();
+    assert.ok(settled.x<=0.5 && settled.x>-3,`and springs back to the edge (${settled.x})`);
     await touch(...tap,...tap);
     await touch(...tap);
     assert.ok(!(await state()).away);

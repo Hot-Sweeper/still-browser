@@ -1,0 +1,21 @@
+{
+  "version": "0.14.2",
+  "date": "2026-12-15",
+  "summary": "Pictures now stay right under your fingers.",
+  "new": [],
+  "changed": [
+    {
+      "title": "Pinching and moving pictures",
+      "was": "A little behind your fingers, and stopping hard at the edges",
+      "now": "Right under your fingers, every frame",
+      "line": "What you touch stays under your fingers while you pinch and move. Past the edge it gives like rubber, and when you flick it glides on and springs back.",
+      "de": {
+        "title": "Bilder zoomen und verschieben",
+        "was": "Etwas hinter deinen Fingern, und hart gestoppt an den Rändern",
+        "now": "Direkt unter deinen Fingern, in jedem Bild",
+        "line": "Was du berührst, bleibt beim Zoomen und Verschieben unter deinen Fingern. Über den Rand hinaus gibt es nach wie Gummi, und wenn du es anschubst, gleitet es weiter und federt zurück."
+      }
+    }
+  ],
+  "removed": []
+}

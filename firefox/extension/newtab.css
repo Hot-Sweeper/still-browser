@@ -788,6 +788,9 @@ html[data-phone] .lightbox {
 html[data-phone] .lightbox-shade { background: #000; }
 html[data-phone] .lightbox-frame { inset: 0 0 calc(var(--viewer-bottom) - 12px); }
 html[data-phone] :is(#lightbox-image, .lightbox-departing) { border-radius: 0; }
+/* While fingers hold the picture it stays one layer that only moves, so
+   every touch frame is drawn at once; it sharpens again when it settles. */
+html[data-phone] .lightbox.touching :is(#lightbox-image, .lightbox-departing) { will-change: transform; }
 html[data-phone] .lightbox figcaption {
   inset: 0;
   display: block;

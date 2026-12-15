@@ -1053,6 +1053,7 @@ function setViewpoint(x, y, scale, animate = false) {
 function zoomTo(value, x = preview.cx, y = preview.cy) {
   const v = preview;
   if (v.closing || drag) return;
+  stopGlide();
   const scale = Math.max(1, Math.min(MAX_ZOOM, value));
   if (scale === v.scale) return;
   const ratio = scale / v.scale;
@@ -1234,7 +1235,10 @@ function stepLightbox(step, offset = 0) {
 const shade = lightbox.querySelector('.lightbox-shade');
 let gesture = null;
 let tap = null;
+let viewFrame = 0;
 function clearViewerTouch() {
+  stopGlide();
+  lightbox.classList.remove('touching');
   gesture?.adjacent?.remove();
   gesture = null;
   clearTimeout(tap?.timer);
@@ -1250,20 +1254,121 @@ function touchGeometry(points) {
   };
 }
 
+// ---- The picture under your fingers. Whatever point you touched stays
+// under them while you pinch and pan, at every frame; past the picture's
+// edges (or below fit, or past the largest zoom) it gives like rubber
+// instead of stopping, so it never slides out from under a finger. On
+// release it keeps your flick's speed, glides out and springs back inside
+// its edges. Nothing is eased on top: each touch frame is drawn as it is.
+
+// Past [-extent, extent] a value gives less and less.
+function stretchPast(value, extent, reach) {
+  const past = Math.abs(value) - extent;
+  if (past <= 0) return value;
+  return Math.sign(value) * (extent + reach * (1 - 1 / (past * .55 / reach + 1)));
+}
+// The finger position that `stretchPast` draws at `shown` (to pick up a
+// picture that is still stretched).
+function unstretch(shown, extent, reach) {
+  const past = Math.abs(shown) - extent;
+  if (past <= 0) return shown;
+  const give = Math.min(past, reach * .98);
+  return Math.sign(shown) * (extent + reach / .55 * (1 / (1 - give / reach) - 1));
+}
+function reachX() { return innerWidth * .22; }
+function reachY() { return innerHeight * .18; }
+function extentX(scale) { return Math.max(0, preview.width * (scale - 1) / 2); }
+function extentY(scale) { return Math.max(0, preview.height * (scale - 1) / 2); }
+// Below fit it shrinks less and less; past the largest zoom it barely grows.
+function softScale(raw) {
+  if (raw < 1) return 1 - .45 * (1 - 1 / ((1 - raw) * 1.6 / .45 + 1));
+  if (raw > MAX_ZOOM) return MAX_ZOOM * (1 + .25 * (1 - 1 / ((raw / MAX_ZOOM - 1) * 1.6 / .25 + 1)));
+  return raw;
+}
+
+// Draw a viewpoint as it is: no limits, no labels (those wait for the end).
+function paintView(x, y, scale) {
+  const v = preview;
+  v.x = x;
+  v.y = y;
+  v.scale = scale;
+  lightboxImage.style.transform = pose(x, y, scale);
+}
+
+function stopGlide() {
+  cancelAnimationFrame(viewFrame);
+  viewFrame = 0;
+}
+
+// After the fingers lift: keep the flick's speed (px/s), slow it as a
+// thrown page does, spring back inside the edges, and return the zoom to
+// its range around the last place the fingers were.
+function settleView(vx, vy, focusX, focusY) {
+  stopGlide();
+  const v = preview;
+  const target = Math.min(MAX_ZOOM, Math.max(1, v.scale));
+  if (!motion) { setViewpoint(v.x, v.y, target); return; }
+  let vs = 0;
+  let last = performance.now();
+  const spring = (pos, vel, to, omega, dt) => [pos + (vel + (-omega * omega * (pos - to) - 2 * omega * vel) * dt) * dt,
+    vel + (-omega * omega * (pos - to) - 2 * omega * vel) * dt];
+  const step = (now) => {
+    let left = Math.min(.05, (now - last) / 1000);
+    last = now;
+    let { x, y, scale } = v;
+    while (left > 0) {
+      const dt = Math.min(left, 1 / 240);
+      left -= dt;
+      const before = scale;
+      [scale, vs] = spring(scale, vs, target, 24, dt);
+      // Zooming back keeps the point under the fingers where it was.
+      const k = scale / before;
+      x = focusX - v.cx - (focusX - v.cx - x) * k;
+      y = focusY - v.cy - (focusY - v.cy - y) * k;
+      const axis = (pos, vel, extent) => {
+        if (Math.abs(pos) <= extent) return [pos + vel * dt, vel * Math.exp(-dt * 3.2)];
+        return spring(pos, vel, Math.sign(pos) * extent, 21, dt);
+      };
+      [x, vx] = axis(x, vx, extentX(scale));
+      [y, vy] = axis(y, vy, extentY(scale));
+    }
+    paintView(x, y, scale);
+    const inside = (pos, extent) => Math.abs(pos) <= extent + .3;
+    const done = Math.abs(scale - target) < .0005 && Math.abs(vs) < .01 && Math.hypot(vx, vy) < 12
+      && inside(x, extentX(target)) && inside(y, extentY(target));
+    if (done) { viewFrame = 0; lightbox.classList.remove('touching'); setViewpoint(x, y, target); return; }
+    viewFrame = requestAnimationFrame(step);
+  };
+  viewFrame = requestAnimationFrame(step);
+}
+
+// Speed of the fingers over the last 100 ms, in px/s.
+function fingerSpeed(g, now) {
+  const recent = g.samples.filter((sample) => now - sample.t < 100);
+  if (recent.length < 2 || now - recent[recent.length - 1].t > 60) return [0, 0];
+  const a = recent[0], b = recent[recent.length - 1];
+  const dt = Math.max(8, b.t - a.t) / 1000;
+  return [(b.x - a.x) / dt, (b.y - a.y) / dt];
+}
+
 function beginTouch(event, continuing = false) {
   const v = preview;
   const point = touchGeometry(event.touches);
+  stopGlide();
   if (gesture) {
     gesture.adjacent?.remove();
     shade.style.opacity = '';
-    setViewpoint(v.x, v.y, v.scale);
   }
   clearTimeout(tap?.timer);
   if (point.distance) clearViewerTouch();
+  lightbox.classList.add('touching');
+  // A picture caught mid-glide or still stretched is picked up where it is.
+  const scale = v.scale;
   gesture = {
     ...point, time: event.timeStamp, last: point, lastAt: event.timeStamp,
     mode: point.distance ? 'pinch' : continuing ? 'pan' : '',
-    scale: v.scale, startX: v.x, startY: v.y, velocity: 0, offset: 0
+    scale, startX: unstretch(v.x, extentX(scale), reachX()), startY: unstretch(v.y, extentY(scale), reachY()),
+    velocity: 0, offset: 0, samples: [{ x: point.x, y: point.y, t: event.timeStamp }]
   };
 }
 
@@ -1289,14 +1394,26 @@ function slideWithFinger(g, dx) {
   if (g.adjacent) g.adjacent.style.transform = pose(dx + step * (innerWidth + 12), 0, 1);
 }
 
+function panTo(g, dx, dy) {
+  paintView(stretchPast(g.startX + dx, extentX(g.scale), reachX()),
+    stretchPast(g.startY + dy, extentY(g.scale), reachY()), g.scale);
+}
+
 function moveTouch(event) {
   const g = gesture;
   if (!g || !preview || preview.closing) return;
   const p = touchGeometry(event.touches);
   const dx = p.x - g.x, dy = p.y - g.y;
+  g.samples.push({ x: p.x, y: p.y, t: event.timeStamp });
+  if (g.samples.length > 12) g.samples.shift();
   if (!g.mode) {
-    if (Math.hypot(dx, dy) < 8) return;
-    g.mode = g.scale > 1 ? 'pan' : Math.abs(dx) > Math.abs(dy) ? 'slide' : 'pull';
+    // Zoomed in, the picture follows from the first pixel; the slop only
+    // decides whether this is still a tap.
+    if (Math.hypot(dx, dy) < 8) {
+      if (g.scale > 1.001) { preview.animation?.cancel(); panTo(g, dx, dy); }
+      return;
+    }
+    g.mode = g.scale > 1.001 ? 'pan' : Math.abs(dx) > Math.abs(dy) ? 'slide' : 'pull';
     clearTimeout(tap?.timer);
     tap = null;
   }
@@ -1306,18 +1423,23 @@ function moveTouch(event) {
   g.last = p;
   g.lastAt = event.timeStamp;
   if (g.mode === 'pinch') {
-    const scale = Math.min(MAX_ZOOM, Math.max(1, g.scale * p.distance / g.distance));
+    // The point first touched stays between the fingers at any zoom.
+    const scale = softScale(g.scale * p.distance / g.distance);
     const k = scale / g.scale;
-    setViewpoint(p.x - preview.cx - (g.x - preview.cx - g.startX) * k,
-      p.y - preview.cy - (g.y - preview.cy - g.startY) * k, scale);
+    const x = p.x - preview.cx - (g.x - preview.cx - g.startX) * k;
+    const y = p.y - preview.cy - (g.y - preview.cy - g.startY) * k;
+    paintView(stretchPast(x, extentX(scale), reachX()), stretchPast(y, extentY(scale), reachY()), scale);
   } else if (g.mode === 'pan') {
-    setViewpoint(g.startX + dx, g.startY + dy, g.scale);
+    panTo(g, dx, dy);
   } else if (g.mode === 'slide') {
     slideWithFinger(g, dx);
   } else {
-    g.offset = dy > 0 ? dy : dy * .16;
+    g.offset = dy > 0 ? dy : stretchPast(dy, 0, 40);
     const progress = Math.max(0, Math.min(1, dy / (innerHeight * .48)));
-    lightboxImage.style.transform = pose(dx * .35, g.offset, 1 - .25 * progress);
+    // It hangs from the finger: the point you hold stays under it as it shrinks.
+    const scale = 1 - .25 * progress;
+    lightboxImage.style.transform = pose(dx + (g.x - preview.cx) * (1 - scale),
+      g.offset + (g.y - preview.cy) * (1 - scale), scale);
     shade.style.opacity = String(1 - .8 * progress);
   }
 }
@@ -1343,6 +1465,12 @@ function endTouch(event) {
   if (event.cancelable) event.preventDefault();
   if (!cancel && event.touches.length) { beginTouch(event, true); return; }
   gesture = null;
+  if (g.mode === 'pan' || g.mode === 'pinch' || (!g.mode && g.scale > 1.001 && (preview.x !== g.startX || preview.y !== g.startY))) {
+    const [vx, vy] = cancel ? [0, 0] : fingerSpeed(g, event.timeStamp);
+    settleView(vx, vy, g.last.x, g.last.y);
+    if (g.mode) return;
+  }
+  if (g.mode !== 'pan' && g.mode !== 'pinch' && !viewFrame) lightbox.classList.remove('touching');
   const speed = event.timeStamp - g.lastAt < 80 ? g.velocity : 0;
   if (!cancel && !g.mode && event.timeStamp - g.time < 400) {
     if (event.target === lightbox) closeLightbox();
