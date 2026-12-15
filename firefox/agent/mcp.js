@@ -21,6 +21,7 @@ How to work:
 - Links and popups that open a new tab or window (for example "Sign in with Google") come back with the action that opened them: the new tab's id and its page, so you can go on there. Dialogs (alert, confirm, prompt) must be answered with handle_dialog.
 - If something covers an element (a cookie banner, a modal), the click fails and says what covers it, with its buttons; close it and click again.
 - signed_in_sites tells you where the user is signed in. log_in fills a page's sign-in form from Firefox's saved passwords without revealing them to you; prefer it to asking for passwords.
+- Still's own settings (theme, pages following the theme, sites shown in their own colours, search engine, the tool button) are read with settings and changed with change_settings, with the same effect as the Settings page. Use them when the user asks to change how Still looks or behaves.
 - Close the tabs you opened with close_tab as soon as you no longer need them, and when your task is done. Still also closes agent tabs nobody has used for 15 minutes, and the tabs of an agent that disconnects.
 - Be careful with irreversible actions (sending mail, buying, deleting, posting): confirm with the user first unless they clearly asked for it.`;
 
@@ -62,6 +63,11 @@ function main() {
       else if (event.type === 'download') lines.push(`- Download started: ${event.file} (see downloads)`);
     }
     return lines.length ? `\n\nEvents:\n${lines.join('\n')}` : '';
+  }
+
+  function describeSettings(settings) {
+    const show = (value) => Array.isArray(value) ? (value.length ? value.join(', ') : 'none') : String(value);
+    return settings.map((s) => `- ${s.id} (${s.kind}${s.values ? `: ${s.values.join(', ')}` : ''}) = ${show(s.value)}\n  ${s.label}`).join('\n');
   }
 
   function tabLine(tab) {
@@ -318,7 +324,12 @@ function main() {
     ['history', 'Search the user\'s browsing history.', { query: z.string(), limit: z.number().int().optional() }, read,
       (p) => run('history.search', p, (r) => text(r.results.map((h) => `- ${h.title || h.url}\n  ${h.url} (${h.visited})`).join('\n') || 'Nothing found.'))],
     ['bookmarks', 'Search the user\'s bookmarks (recent ones without a query).', { query: z.string().optional(), limit: z.number().int().optional() }, read,
-      (p) => run('bookmarks.search', p, (r) => text(r.results.map((b) => `- ${b.title}: ${b.url}`).join('\n') || 'Nothing found.'))]
+      (p) => run('bookmarks.search', p, (r) => text(r.results.map((b) => `- ${b.title}: ${b.url}`).join('\n') || 'Nothing found.'))],
+    ['settings', 'List Still\'s own settings with their current values: theme, whether pages follow the theme, sites shown in their own colours, search engine, the tool button and more. Change them with change_settings.', {}, read,
+      () => run('settings.list', {}, (r) => text(describeSettings(r.settings)))],
+    ['change_settings', 'Change Still settings, as in its Settings page, with the same effects (for example {"theme": "oled"} or {"original_sites": ["example.com"]}). Ids, kinds and allowed values come from settings. A list replaces the whole list, so read it first to add or remove one item. All changes are checked first; if one is wrong, nothing changes.',
+      { changes: z.record(z.string(), z.union([z.boolean(), z.string(), z.array(z.string())])).describe('Setting id to its new value') }, act,
+      (p) => run('settings.change', p, (r) => text(`Changed:\n${describeSettings(r.settings)}`))]
   ];
 
   for (const [name, description, shape, annotations, handler] of tools) {

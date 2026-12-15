@@ -91,7 +91,7 @@
   // Every mode the utility button can have. Its wheel (the modes scrolling
   // goes through, in their order) is a list in still.utility.modes; by
   // default the first five. Settings itself always stays on it.
-  const utilityModes = ["downloads", "agents", "history", "bookmarks", "settings", "chat", "permissions", "browser", "theme", "tabdock"];
+  const utilityModes = ["downloads", "agents", "history", "bookmarks", "settings", "chat", "permissions", "browser", "theme", "original", "tabdock"];
   const PREF_UTILITY_MODES = "still.utility.modes";
   const DEFAULT_UTILITY_MODES = "downloads,agents,history,bookmarks,settings";
   const utilityMeta = {
@@ -104,6 +104,7 @@
     permissions: { label: "Site permissions", icon: "shield-check" },
     browser: { label: "Browser setup", icon: "globe" },
     theme: { label: "Appearance", className: "theme-mode-icon", icon: "theme", parts: ["theme-circle", "theme-fill"] },
+    original: { label: "Original page", icon: "eye" },
     tabdock: { label: "Dock slide", className: "tab-dock-mode-icon", icon: "dock", parts: ["dock-pill"] }
   };
   // The wheel in its order: known modes once each, Settings always on it.
@@ -4321,7 +4322,7 @@
       Services.prefs.setBoolPref(PREF_DOCK_SLIDE, next);
       renderUtilityButton();
       showToast(`Dock slide ${next ? "on" : "off"}`);
-    }
+    } else if (mode === "original") toggleOriginal(gBrowser.selectedTab);
   }
 
   utilityButton.addEventListener("click", runUtility);
@@ -5019,6 +5020,7 @@
     permissions: "Camera, microphone and more for this site",
     browser: "Import sign-ins, history and bookmarks",
     theme: "Each press switches to the next theme",
+    original: "Shows this site in its own colours, or in your theme again",
     tabdock: "Each press turns sliding pages from the dock on or off"
   };
 
@@ -6477,7 +6479,7 @@
     const adBlocker = await adBlockAddon();
     const boolPref = (name, fallback) => Services.prefs.getBoolPref(name, fallback);
     const browsing = h("div", { class: "settings-rows" },
-      settingSwitch("Dark pages", "While Still is dark, bright sites turn dark too. Sites with their own dark look keep it; right-click a slot to keep one bright",
+      settingSwitch("Pages follow your theme", "In dark and OLED, bright sites turn dark too. Sites with their own dark look keep it. Original page on the tool button shows one as it is",
         boolPref("still.darkPages", true), (on) => { Services.prefs.setBoolPref("still.darkPages", on); tellDarkPages(); }),
       settingSwitch("Peek at links", "Shift+click a link to look at it without using a slot",
         peekEnabled(), (on) => Services.prefs.setBoolPref(PREF_PEEK, on)),
@@ -8000,18 +8002,7 @@
     item.addEventListener("command", () => { const tab = slotMenu.stillTab; slotMenu.stillTab = null; if (tab && !tab.closing) run(tab); });
     return item;
   };
-  // Dark pages: keep one site bright (or darken it again).
-  const PREF_DARK_OFF = "still.darkPages.off";
-  const darkHost = (tab) => { try { return tab.linkedBrowser.currentURI.host.replace(/^www\./, "").toLowerCase(); } catch { return ""; } };
-  const keptBright = () => Services.prefs.getStringPref(PREF_DARK_OFF, "").split(",").map((item) => item.trim()).filter(Boolean);
-  const darkItem = slotMenuItem("Keep this site bright", (tab) => {
-    const host = darkHost(tab);
-    if (!host) return;
-    const kept = keptBright();
-    const next = kept.includes(host) ? kept.filter((item) => item !== host) : [...kept, host];
-    Services.prefs.setStringPref(PREF_DARK_OFF, next.join(","));
-    tellDarkPages();
-  });
+  const darkItem = slotMenuItem("Show original page", (tab) => toggleOriginal(tab));
   slotMenu.append(
     darkItem,
     slotMenuItem("Site protection and permissions", (tab) => { gBrowser.selectedTab = tab; renderPermissions(); }),
@@ -8021,13 +8012,42 @@
   slotMenu.addEventListener("popupshowing", () => {
     const tab = slotMenu.stillTab;
     const host = tab ? darkHost(tab) : "";
-    const dark = Services.prefs.getBoolPref("still.darkPages", true) && window.matchMedia("(prefers-color-scheme: dark)").matches;
-    darkItem.hidden = !dark || !host || !/^https?$/.test(tab.linkedBrowser.currentURI.scheme);
-    darkItem.setAttribute("label", keptBright().includes(host) ? "Darken this site" : "Keep this site bright");
+    darkItem.hidden = !pagesThemed() || !host || !/^https?$/.test(tab.linkedBrowser.currentURI.scheme);
+    darkItem.setAttribute("label", keptBright().includes(host) ? "Follow your theme again" : "Show original page");
   });
+  // Original page: one site shown in its own colours while pages follow a
+  // dark theme (or in your theme again). From the tool button, the slot menu
+  // and agents (the original_sites setting).
+  function toggleOriginal(tab) {
+    const host = tab ? darkHost(tab) : "";
+    if (!host || !/^https?$/.test(tab.linkedBrowser.currentURI.scheme)) { showToast("Only websites take your theme"); return; }
+    if (!Services.prefs.getBoolPref("still.darkPages", true)) { showToast("Pages show as they are. Pages follow your theme is off in Settings"); return; }
+    if (!window.matchMedia("(prefers-color-scheme: dark)").matches) { showToast("Pages show as they are while Still is light"); return; }
+    const kept = keptBright();
+    const original = !kept.includes(host);
+    setOriginalSites(original ? [...kept, host] : kept.filter((item) => item !== host));
+    showToast(original ? `${host} shows its own colours` : `${host} follows your theme again`);
+  }
+
   // Every open page (and its frames) decides again (extension/dark-pages.js).
   // Website processes cannot read Still's prefs, so the setting, OLED and
   // the sites kept bright go to them as shared data first.
+  function darkHost(tab) {
+    try { return tab.linkedBrowser.currentURI.host.replace(/^www\./, "").toLowerCase(); } catch { return ""; }
+  }
+  function keptBright() {
+    return Services.prefs.getStringPref("still.darkPages.off", "").split(",").map((item) => item.trim()).filter(Boolean);
+  }
+  function setOriginalSites(list) {
+    const hosts = list.map((item) => String(item).trim().toLowerCase().replace(/^[a-z]+:\/\//, "").replace(/[/:].*$/, "").replace(/^www\./, ""))
+      .filter((host) => /^[a-z0-9.-]+$/.test(host));
+    Services.prefs.setStringPref("still.darkPages.off", [...new Set(hosts)].join(","));
+    tellDarkPages();
+  }
+  function pagesThemed() {
+    return Services.prefs.getBoolPref("still.darkPages", true) && window.matchMedia("(prefers-color-scheme: dark)").matches;
+  }
+
   function tellDarkPages() {
     try {
       Services.ppmm.sharedData.set("still:dark-pages", {
@@ -8360,6 +8380,80 @@
 
   // ------------------------------------------------------------- startup
 
+  // ------------------------------------------------------------- settings for agents
+
+  // What an agent may read and change for you ("switch to OLED", "show this
+  // site in its own colours"), with the same effects as Settings. Agent
+  // access, sign-ins and the phone are left out on purpose: an agent never
+  // widens what agents may do.
+  const agentToggle = (id, label, pref, fallback, after) => ({ id, label, kind: "switch",
+    get: () => Services.prefs.getBoolPref(pref, fallback),
+    set: (on) => { Services.prefs.setBoolPref(pref, on); after?.(on); } });
+  const agentSettings = [
+    { id: "theme", label: "Theme of Still (system follows the computer; oled is pure black)", kind: "choice", values: () => themes,
+      get: () => Services.prefs.getStringPref(PREF_THEME, "system"),
+      set: (theme) => { Services.prefs.setStringPref(PREF_THEME, theme); applyTheme(theme); } },
+    agentToggle("pages_follow_theme", "Pages follow your theme: in dark and OLED, bright sites turn dark too", "still.darkPages", true, () => tellDarkPages()),
+    { id: "original_sites", label: "Sites shown in their own colours instead of your theme (host names)", kind: "list",
+      get: keptBright, set: setOriginalSites },
+    { id: "search_engine", label: "Search engine", kind: "choice", values: () => (lazy.StillShared.searchEngines || []).map((engine) => engine.id),
+      get: () => lazy.StillShared.searchEngine?.().id || "still",
+      set: (id) => {
+        Services.prefs.setStringPref("still.search.engine", id);
+        lazy.StillShared.refreshSearchConfig?.().catch(console.error);
+        lazy.StillShared.setSearchEngine?.();
+      } },
+    agentToggle("peek_links", "Shift+click a link to look at it without using a slot", PREF_PEEK, true),
+    { id: "notifications_ask", label: "Sites can ask to send notifications", kind: "switch",
+      get: () => Services.prefs.getIntPref("permissions.default.desktop-notification", 0) !== 2,
+      set: (on) => Services.prefs.setIntPref("permissions.default.desktop-notification", on ? 0 : 2) },
+    agentToggle("battery_saver", "Save battery when unplugged", "still.power.saver", true),
+    agentToggle("sleep_slots", "Slots not opened for 30 minutes free their memory", "still.slots.sleep", false),
+    agentToggle("reading_progress", "Each slot fills as you scroll down its page", "still.slots.progress", true, (on) => {
+      if (!on) for (const each of slotTabs()) pills.get(each)?.style.removeProperty("--read");
+    }),
+    agentToggle("connect_ahead", "Pages opened from a link start loading sooner", "still.speed.preconnect", true),
+    agentToggle("remove_trackers", "Remove trackers from links", "privacy.query_stripping.enabled", true),
+    agentToggle("ask_not_to_sell", "Ask sites not to sell or share your data", "privacy.globalprivacycontrol.enabled", true),
+    agentToggle("dock_slide", "Pages slide in from the dock", PREF_DOCK_SLIDE, true, () => renderUtilityButton()),
+    { id: "tool_button_modes", label: "The tool button's wheel, in order (settings always stays on it)", kind: "list", values: () => utilityModes,
+      get: activeUtilityModes, set: setUtilityModes },
+    // Checked against the wheel as it will be when both change at once.
+    { id: "tool_button_mode", label: "What the tool button does now", kind: "choice",
+      values: (changes) => Array.isArray(changes?.tool_button_modes)
+        ? [...new Set([...changes.tool_button_modes, "settings"])].filter((mode) => utilityMeta[mode]) : activeUtilityModes(),
+      get: () => state.utilityMode,
+      set: (mode) => { state.utilityMode = mode; Services.prefs.setStringPref(PREF_UTILITY, mode); renderUtilityButton({ animate: true }); } }
+  ];
+  const describeSetting = (setting) => ({ id: setting.id, label: setting.label, kind: setting.kind, value: setting.get(),
+    ...(setting.values ? { values: setting.values() } : {}) });
+  function listSettings() {
+    return agentSettings.map(describeSetting);
+  }
+  // All changes are checked before any is made, so a bad one changes nothing.
+  function changeSettings(changes) {
+    if (!changes || typeof changes !== "object" || Array.isArray(changes)) throw new Error("Give the changes as { id: value }");
+    const plan = [];
+    for (const [id, value] of Object.entries(changes)) {
+      const setting = agentSettings.find((each) => each.id === id);
+      if (!setting) throw new Error(`There is no setting ${id}. Call settings to see them`);
+      const values = setting.values?.(changes) || null;
+      if (setting.kind === "switch" && typeof value !== "boolean") throw new Error(`${id} takes true or false`);
+      if (setting.kind === "choice" && !values.includes(value)) throw new Error(`${id} takes one of ${values.join(", ")}`);
+      if (setting.kind === "list") {
+        if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) throw new Error(`${id} takes a list of names`);
+        const unknown = values ? value.filter((item) => !values.includes(item)) : [];
+        if (unknown.length) throw new Error(`${id} does not know ${unknown.join(", ")}; it takes ${values.join(", ")}`);
+      }
+      plan.push([setting, value]);
+    }
+    // The wheel first, then what the button does on it.
+    plan.sort(([a], [b]) => (a.id === "tool_button_mode") - (b.id === "tool_button_mode"));
+    for (const [setting, value] of plan) setting.set(value);
+    if (!settingsPage.hidden) renderSettings().catch(console.error);
+    return plan.map(([setting]) => describeSetting(setting));
+  }
+
   window.StillChrome = {
     onPageMessage,
     onWheelGesture: handleWheelGesture,
@@ -8387,6 +8481,7 @@
     runImport,
     slotIndex,
     showSettings,
+    settings: { list: listSettings, change: changeSettings },
     showSitePanel: renderPermissions,
     landSlot,
     tiles: { drop: splitDrop, sync: syncTiles, zoneAt, showZones, hideZones, plan: planTiles, size: () => { if (!tileSize.plan) return null; const size = readTileSize(); return { ...size, col: size.cols[0] }; } },

@@ -2322,6 +2322,24 @@ const METHODS = {
     return { results: rows.map((row) => ({ url: row.getResultByName("url"), title: row.getResultByName("title"), visited: new Date(row.getResultByName("last_visit_date") / 1000).toISOString() })) };
   },
 
+  // Still's own settings, through the window so they take effect as in
+  // Settings (still-window.js: agentSettings).
+  async "settings.list"() {
+    const win = stillWindow();
+    if (!win?.StillChrome.settings) throw fail("Still has no window open", "no_window");
+    return { settings: JSON.parse(JSON.stringify(win.StillChrome.settings.list())) };
+  },
+
+  async "settings.change"({ changes }) {
+    const win = stillWindow();
+    if (!win?.StillChrome.settings) throw fail("Still has no window open", "no_window");
+    try {
+      return { settings: JSON.parse(JSON.stringify(win.StillChrome.settings.change(changes))) };
+    } catch (error) {
+      throw fail(error.message, "bad_request");
+    }
+  },
+
   async "bookmarks.search"({ query = "", limit = 30 }) {
     const results = query ? await lazy.PlacesUtils.bookmarks.search(query) : await lazy.PlacesUtils.bookmarks.getRecent(limit);
     return { results: results.filter((item) => item.url).slice(0, limit).map((item) => ({ title: item.title, url: item.url.href })) };

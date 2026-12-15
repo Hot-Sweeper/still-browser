@@ -176,6 +176,12 @@ starts itself) or, for a T3 Code chat, by the thread's scratch folder,
 where Still's MCP server starts. Like names, these keep out agents you
 did not mean, not programs of yours that set out to pretend.
 
+Agents can change Still's own settings (`settings`, `change_settings`):
+the theme, pages following it, search, the tool button and the like,
+checked all at once so a bad change changes nothing. Agent access, sign-ins
+and the phone are not on that list, so an agent never widens what agents
+may do.
+
 ## When a site breaks
 
 Right-click its slot and choose **Site protection and permissions**. The

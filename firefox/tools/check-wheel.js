@@ -52,7 +52,7 @@ async function main() {
 
     let s = await read();
     assert.deepEqual(s.wheel, ['downloads', 'agents', 'history', 'bookmarks', 'settings']);
-    assert.deepEqual(s.shelf, ['chat', 'permissions', 'browser', 'theme', 'tabdock']);
+    assert.deepEqual(s.shelf, ['chat', 'permissions', 'browser', 'theme', 'original', 'tabdock']);
     for (const look of ['oled', 'dark', 'light']) {
       await m.run('StillChrome.applyTheme(arguments[0]);', [look]);
       await wait(400);
