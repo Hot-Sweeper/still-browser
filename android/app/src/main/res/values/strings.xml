@@ -71,6 +71,7 @@
     <string name="update_failed">The update didn\'t install: %1$s</string>
     <string name="update_toast">An update for Still is ready in Settings</string>
     <string name="app_version">This app</string>
+    <string name="update_fetching">Downloading Still %1$s</string>
     <string name="update_channel">Updates</string>
     <string name="update_tap">Tap to install Still %1$s</string>
     <string name="update_waiting">Still %1$s is downloaded and installs when you leave the app</string>

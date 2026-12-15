@@ -599,7 +599,7 @@ private fun SettingsList(app: StillApp, onPair: () -> Unit) {
                     else -> stringResource(R.string.update_detail, release.versionName, android.text.format.Formatter.formatShortFileSize(LocalContext.current, release.size))
                 }
                 SettingsRow(Glyph.Download, stringResource(R.string.update_ready), detail, shimmer = progress != null) {
-                    PillButton(stringResource(R.string.update_button), { scope.launch { updater.install() } }, height = 34.dp, enabled = progress == null)
+                    PillButton(stringResource(R.string.update_button), { updater.install() }, height = 34.dp, enabled = progress == null)
                 }
                 if (progress != null) {
                     Box(Modifier.padding(start = 52.dp, end = 14.dp, bottom = 10.dp).fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(t.c.text.copy(alpha = 0.08f))) {

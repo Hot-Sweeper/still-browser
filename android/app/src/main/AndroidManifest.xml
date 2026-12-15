@@ -9,6 +9,9 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Only for the very first update's confirmation, when Still is closed. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- The Update button's download goes on when you leave Still (a foreground worker). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- Only when a site you allowed asks: a video call, a map, voice search. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
@@ -38,6 +41,11 @@
         <!-- Google Play's asset packs come with a library; Still never uses
              them, and their service would be open to every app. -->
         <service android:name="com.google.android.play.core.assetpacks.AssetPackExtractionService" tools:node="remove" />
+        <!-- WorkManager's foreground service, for the Update button's download. -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
         <receiver android:name="com.google.android.play.core.assetpacks.SessionStateBroadcastReceiver" tools:node="remove" />
         <!-- Measuring the on-phone summary models, from USB debugging only. -->
         <receiver

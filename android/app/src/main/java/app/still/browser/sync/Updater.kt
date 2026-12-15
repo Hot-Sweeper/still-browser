@@ -16,10 +16,15 @@ import android.provider.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import android.content.pm.ServiceInfo
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -53,7 +58,9 @@ data class Release(val versionCode: Int, val versionName: String, val size: Long
  *   the background check. Never while you browse, since installing restarts it.
  * - The first update needs one confirmation (Android asks whether Still may
  *   install apps); after that Still owns its updates and they install silently.
- * Settings still has an Update button for doing it right away.
+ * Settings still has an Update button for doing it right away. Its download
+ * keeps going when you leave the app (a foreground worker with a progress
+ * notification) and installs as soon as it is done.
  */
 class Updater(private val context: Context, private val store: Store) {
     var available by mutableStateOf<Release?>(null)
@@ -111,8 +118,11 @@ class Updater(private val context: Context, private val store: Store) {
         runCatching { commit(release) }.onFailure { problem = it.message }
     }
 
-    /** The Update button: download (with progress) and install right away. */
-    suspend fun install() {
+    /**
+     * The Update button: download (with progress) and install right away.
+     * The work runs in [UpdateNowWorker], so leaving Still does not stop it.
+     */
+    fun install() {
         if (available == null || progress != null) return
         problem = null
         // Android asks once whether Still may install apps.
@@ -122,8 +132,20 @@ class Updater(private val context: Context, private val store: Store) {
             return
         }
         progress = 0f
+        val request = OneTimeWorkRequestBuilder<UpdateNowWorker>()
+            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .build()
+        WorkManager.getInstance(context).enqueueUniqueWork("still-update-now", ExistingWorkPolicy.KEEP, request)
+    }
+
+    /** What the Update button starts, run by [UpdateNowWorker]: [onProgress] hears each percent. */
+    internal suspend fun installNow(onProgress: suspend (Float) -> Unit) {
+        if (available == null) check()
+        if (available == null) { progress = null; return }
+        progress = 0f
         try {
-            val release = download(showProgress = true)
+            val release = download(showProgress = true, onProgress = onProgress)
             progress = 1f
             withContext(Dispatchers.IO) { commit(release) }
         } catch (error: Exception) {
@@ -133,7 +155,7 @@ class Updater(private val context: Context, private val store: Store) {
     }
 
     /** Downloads and checks the available build once; later calls reuse the file. */
-    private suspend fun download(showProgress: Boolean): Release = lock.withLock {
+    private suspend fun download(showProgress: Boolean, onProgress: (suspend (Float) -> Unit)? = null): Release = lock.withLock {
         val release = available ?: throw IllegalStateException("no update")
         if (ready == release && fileFor(release).length() == release.size) return@withLock release
         val pairing = store.pairing ?: throw IllegalStateException("not paired")
@@ -157,7 +179,7 @@ class Updater(private val context: Context, private val store: Store) {
                             digest.update(buffer, 0, read)
                             done += read
                             val now = (done.toFloat() / total).coerceIn(0f, 1f)
-                            if (showProgress && now - shown >= 0.01f) { shown = now; withContext(Dispatchers.Main) { progress = now } }
+                            if (showProgress && now - shown >= 0.01f) { shown = now; withContext(Dispatchers.Main) { progress = now; onProgress?.invoke(now) } }
                         }
                     }
                 }
@@ -254,6 +276,47 @@ class UpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         withContext(Dispatchers.Main) { app.updater.updateQuietly() }
         return Result.success()
     }
+}
+
+/**
+ * The Update button's download and install, as a foreground worker: it goes
+ * on when you leave Still, with a quiet notification showing how far it is,
+ * and installs as soon as the build is checked.
+ */
+class UpdateNowWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    private fun info(done: Float?): ForegroundInfo {
+        val app = applicationContext
+        val manager = app.getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(NotificationChannel("updates", app.getString(R.string.update_channel), NotificationManager.IMPORTANCE_LOW))
+        val version = (app as? StillApp)?.updater?.available?.versionName.orEmpty()
+        val notification = android.app.Notification.Builder(app, "updates")
+            .setSmallIcon(R.drawable.ic_launcher_mono)
+            .setContentTitle(app.getString(R.string.update_fetching, version))
+            .setProgress(100, ((done ?: 0f) * 100).toInt(), done == null)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .build()
+        return if (Build.VERSION.SDK_INT >= 29) ForegroundInfo(NOTIFICATION, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        else ForegroundInfo(NOTIFICATION, notification)
+    }
+
+    override suspend fun getForegroundInfo(): ForegroundInfo = info(null)
+
+    override suspend fun doWork(): Result {
+        val app = applicationContext as? StillApp ?: return Result.success()
+        runCatching { setForeground(info(null)) }
+        val manager = applicationContext.getSystemService(NotificationManager::class.java)
+        var shown = -1
+        withContext(Dispatchers.Main) {
+            app.updater.installNow { done ->
+                val percent = (done * 100).toInt()
+                if (percent != shown) { shown = percent; runCatching { manager.notify(NOTIFICATION, info(done).notification) } }
+            }
+        }
+        return Result.success()
+    }
+
+    private companion object { const val NOTIFICATION = 2 }
 }
 
 /** Android's answer about an update: confirm it, or what went wrong. */
