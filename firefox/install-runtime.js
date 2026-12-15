@@ -17,6 +17,14 @@ const userRuntime = process.env.STILL_FIREFOX_RUNTIME || path.join(prototypeRoot
 // Still that is open (a running Still mixing old and new files breaks).
 const testRuntime = path.join(prototypeRoot, 'test');
 const chromeSource = path.join(__dirname, 'chrome');
+// The version this Still is: a release says so in release.json, a source
+// folder in package.json.
+function bundleVersion() {
+  for (const file of ['release.json', 'package.json']) {
+    try { const { version } = JSON.parse(fs.readFileSync(path.join(root, file), 'utf8')); if (version) return String(version); } catch {}
+  }
+  return '';
+}
 
 // A running Still keeps some files open (Still Search). Those are left in
 // place when unchanged; anything else that cannot be replaced is an error.
@@ -73,7 +81,8 @@ function layerVersion() {
   }
   for (const file of [__filename, chromeSource, path.join(__dirname, 'build'),
     path.join(root, 'src', 'assets', 'still-icon.png'), path.join(root, 'build', 'icon.ico'),
-    path.join(root, 'build', 'searxng-sidecar', 'still-build.json')]) add(file);
+    path.join(root, 'build', 'searxng-sidecar', 'still-build.json'), path.join(__dirname, 'whatsnew')]) add(file);
+  hash.update(bundleVersion());
   return hash.digest('hex');
 }
 
@@ -143,7 +152,13 @@ function install(runtime = userRuntime) {
   const target = path.join(runtime, 'still-chrome');
   // Never delete files under a running Still: files are overwritten in place,
   // and only files that no longer exist in the source are removed.
-  syncDirectory(path.join(chromeSource, 'content'), target, ['searxng', 'extension', 'still-icon.png', 'still.ico', 'mouse-navigation-helper.exe']);
+  syncDirectory(path.join(chromeSource, 'content'), target, ['searxng', 'extension', 'whatsnew', 'still-icon.png', 'still.ico', 'mouse-navigation-helper.exe']);
+  // What's new for this version (firefox/whatsnew/<version>/: whatsnew.json
+  // and its pictures), served as resource://still/whatsnew/ for the window
+  // to show once after an update.
+  const whatsNew = path.join(__dirname, 'whatsnew', bundleVersion());
+  if (fs.existsSync(path.join(whatsNew, 'whatsnew.json'))) syncDirectory(whatsNew, path.join(target, 'whatsnew'));
+  else fs.rmSync(path.join(target, 'whatsnew'), { recursive: true, force: true });
   // Firefox caches compiled chrome scripts per profile. This marker makes the
   // next start drop that cache once (still.cfg removes it), so updates apply.
   fs.writeFileSync(path.join(runtime, '.purgecaches'), '');

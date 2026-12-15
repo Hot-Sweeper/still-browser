@@ -33,6 +33,8 @@ On Linux, `still install` (or `node firefox/launcher.js install`) copies this bu
 
 To publish a release (maintainers): `npm run release:desktop -- --notes "First line|Second line"` builds and signs `build/releases/still-desktop-<platform>-<build>.tar.gz` with its manifest; `--publish` uploads both to the `desktop-v<version>` GitHub release. The signing key is `~/.config/still/release-key.pem` and never goes into the repository.
 
+Each version can carry a "What's new" in `firefox/whatsnew/<version>/whatsnew.json` (everyday words, pictures beside it). Still shows it once on the first start after an update, and again from Settings, Updates. When it exists, the release takes its notes from it and `--notes` is optional.
+
 FFmpeg is recommended for merging high-quality YouTube video/audio streams. Install it with your operating system's package manager and ensure `ffmpeg` is on `PATH`.
 
 ## Run from source

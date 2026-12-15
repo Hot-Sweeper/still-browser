@@ -1,6 +1,6 @@
 {
   "name": "still-browser",
-  "version": "0.1.4",
+  "version": "0.2.0",
   "description": "Still \u2014 a calm Chromium browser with five fixed browsing slots.",
   "main": "src/main.js",
   "author": "Tim <131392600+Hot-Sweeper@users.noreply.github.com>",
@@ -64,7 +64,8 @@
     "firefox:check-update-settings": "node firefox/tools/check-update-settings.js",
     "firefox:check-touch": "node firefox/tools/check-touch.js",
     "release:desktop": "node scripts/release-desktop.js",
-    "firefox:sync-icons": "node firefox/tools/sync-icons.js"
+    "firefox:sync-icons": "node firefox/tools/sync-icons.js",
+    "firefox:check-whatsnew": "node firefox/tools/check-whatsnew.js"
   },
   "devDependencies": {
     "electron": "43.4.0",

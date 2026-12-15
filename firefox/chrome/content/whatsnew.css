@@ -1,0 +1,7 @@
+/* The page is only the window and its scrim: the Still window shows through. */
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+}

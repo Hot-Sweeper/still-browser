@@ -6022,6 +6022,14 @@
     const action = h("button", { type: "button", class: "settings-pill primary", hidden: true });
     const versionRow = h("div", { class: "settings-row update-row", role: "button", tabindex: "0" },
       h("span", { class: "settings-copy" }, title, note), action);
+    // What this version brought, from its release (what's new section).
+    const whatsNewRow = settingAction("What's new", "What this version brought", () => readWhatsNew().then(showWhatsNew));
+    whatsNewRow.hidden = true;
+    readWhatsNew().then((notes) => {
+      if (!notes) return;
+      whatsNewRow.querySelector(".settings-copy strong").textContent = `What's new in ${notes.version}`;
+      whatsNewRow.hidden = false;
+    });
     const autoRow = settingSwitch("Update by itself", "Downloads quietly and installs when you close Still", true, (on) => {
       StillUpdates.setAuto(on).then(render, failed);
     });
@@ -6114,7 +6122,7 @@
     const unlisten = StillUpdates.listen((next) => { if (!versionRow.isConnected) { unlisten(); return; } if (!checking) render(next); });
     render(status);
     StillUpdates.peek().then((next) => render(next), failed);
-    return h("div", { class: "settings-update" }, h("div", { class: "settings-rows" }, versionRow, autoRow), fold, foldRows);
+    return h("div", { class: "settings-update" }, h("div", { class: "settings-rows" }, versionRow, whatsNewRow, autoRow), fold, foldRows);
   }
 
   function settingsGroup(title, ...children) {
@@ -8439,6 +8447,102 @@
     }
   }, { passive: false, capture: true });
 
+  // ------------------------------------------------------- what's new
+  // The first start after an update shows what changed, once, in the shared
+  // StillUI.whatsNew window (still-ecosystem DESIGN.md, What's new): a page
+  // of its own (whatsnew.html, with the shared library in ui/, synced by
+  // tools/sync-ui.js) over the window. The notes are the release's
+  // (firefox/whatsnew/<version>/, installed as resource://still/whatsnew/).
+  // Settings, Updates opens it again.
+  const WHATS_NEW_NOTES = "resource://still/whatsnew/whatsnew.json";
+  const PREF_WHATS_NEW_SEEN = "still.whatsnew.seen";
+  let whatsNewNotes;
+  let whatsNewFrame = null;
+
+  async function readWhatsNew() {
+    if (whatsNewNotes !== undefined) return whatsNewNotes;
+    try {
+      const response = await fetch(WHATS_NEW_NOTES);
+      const notes = response.ok ? await response.json() : null;
+      whatsNewNotes = notes?.version ? { app: "Still", ...notes, version: String(notes.version) } : null;
+    } catch {
+      whatsNewNotes = null;
+    }
+    return whatsNewNotes;
+  }
+
+  function resolvedTheme() {
+    const theme = document.documentElement.getAttribute("still-theme") || Services.prefs.getStringPref(PREF_THEME, "system");
+    if (theme !== "system") return theme;
+    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+
+  // The window's own rules let frames show chrome: pages only, so Still's
+  // files are also chrome://still/content/ (registered once, kept while
+  // Still runs).
+  let stillChromePackage = null;
+  function stillChromeUrl(name) {
+    if (!stillChromePackage) {
+      const files = Services.io.getProtocolHandler("resource").QueryInterface(Ci.nsIResProtocolHandler)
+        .resolveURI(Services.io.newURI("resource://still/"));
+      const startup = Cc["@mozilla.org/addons/addon-manager-startup;1"].getService(Ci.amIAddonManagerStartup);
+      stillChromePackage = startup.registerChrome(Services.io.newURI(`${files}still.manifest`), [["content", "still", "./"]]);
+    }
+    return `chrome://still/content/${name}`;
+  }
+
+  function showWhatsNew(notes) {
+    if (!notes || whatsNewFrame) return;
+    whatsNewFrame = h("iframe", { id: "still-whatsnew", src: stillChromeUrl("whatsnew.html"), "aria-label": "What's new" });
+    whatsNewFrame.stillNotes = notes;
+    layer.append(whatsNewFrame);
+  }
+
+  // The page (whatsnew-page.js) calls this once it has loaded; it draws the
+  // notes in Still's theme and says when it has closed (after fading out).
+  function whatsNewReady(page) {
+    const frame = whatsNewFrame;
+    if (!frame || frame.contentWindow !== page) return;
+    // It is modal: while it is open, focus that lands anywhere else in the
+    // window (a page finishing its start, say) goes back to Continue.
+    const continueButton = () => page.document.querySelector(".st-review-foot .st-primary");
+    const keepFocus = (event) => {
+      const target = event.target;
+      if (whatsNewFrame !== frame || target === frame || target === page || target === page.document || target?.ownerDocument === page.document) return;
+      setTimeout(() => { if (whatsNewFrame === frame) { frame.focus(); continueButton()?.focus({ preventScroll: true }); } });
+    };
+    window.addEventListener("focus", keepFocus, true);
+    frame.focus();
+    page.showWhatsNew(frame.stillNotes, resolvedTheme(), () => {
+      window.removeEventListener("focus", keepFocus, true);
+      setTimeout(() => {
+        frame.remove();
+        if (whatsNewFrame === frame) whatsNewFrame = null;
+        gBrowser.selectedBrowser?.focus();
+      }, 420);
+    });
+  }
+
+  // Once per version. A profile made in the last day starts quietly: a new
+  // install has nothing that changed to tell about.
+  async function whatsNewAfterUpdate() {
+    const notes = await readWhatsNew();
+    if (!notes) return;
+    const seen = Services.prefs.getStringPref(PREF_WHATS_NEW_SEEN, "");
+    if (seen === notes.version) return;
+    Services.prefs.setStringPref(PREF_WHATS_NEW_SEEN, notes.version);
+    let fresh = false;
+    if (!seen) {
+      try {
+        const { ProfileAge } = ChromeUtils.importESModule("resource://gre/modules/ProfileAge.sys.mjs");
+        fresh = Date.now() - await (await ProfileAge()).created < 24 * 60 * 60 * 1000;
+      } catch {}
+    }
+    if (fresh) return;
+    // After the splash and the first paint, never over a page still loading in.
+    setTimeout(() => showWhatsNew(notes), 1200);
+  }
+
   // ------------------------------------------------------------ touch
   // A touch screen has no pointer to reach the top edge with, so the finger
   // does it: pull down from the top edge and the bar comes with it, slide
@@ -9057,6 +9161,7 @@
     tiles: { drop: splitDrop, sync: syncTiles, zoneAt, showZones, hideZones, plan: planTiles, size: () => { if (!tileSize.plan) return null; const size = readTileSize(); return { ...size, col: size.cols[0] }; } },
     peek: { open: openPeek, close: closePeek, promote: promotePeek },
     touch: touchBar,
+    whatsNew: { show: () => readWhatsNew().then(showWhatsNew), afterUpdate: whatsNewAfterUpdate, ready: whatsNewReady },
     agent: { ask: askAgent, unask: unaskAgent, refused: agentRefused, update: updateAgent, finished: agentFinished, openTab: openAgentTab, showTab: showAgentTab, tabs: agentTabs, onScreen: agentOnScreen, ownerLeft: agentOwnerLeft, changed: agentChanged }
   };
 
@@ -9085,6 +9190,7 @@
     lazy.StillAgent.start().then(() => updateAgent(lazy.StillAgent.status())).catch(console.error);
     // Quiet updates (StillUpdates.sys.mjs); once per Still.
     try { ChromeUtils.importESModule("resource://still/StillUpdates.sys.mjs").StillUpdates.start(); } catch (error) { console.error(error); }
+    whatsNewAfterUpdate().catch(console.error);
     // Paired phones reach the sync hub only while it listens; it starts
     // listening by itself when a phone is paired.
     setTimeout(() => lazy.StillSync.start().catch(console.error), 3000);

@@ -1,0 +1,44 @@
+{
+  "version": "0.2.0",
+  "date": "2026-12-15",
+  "summary": "Still now keeps itself up to date, works with your fingers, and shows pages the way you like them.",
+  "new": [
+    {
+      "title": "Slide between slots with a finger",
+      "line": "On a touch screen, pull the bar down from the top edge and slide along it. Press and hold a slot for its menu.",
+      "media": {
+        "src": "touch.png",
+        "alt": "Two pages side by side while a finger slides along Still's bar",
+        "kind": "image"
+      }
+    },
+    {
+      "title": "Updates by itself",
+      "line": "Still downloads new versions quietly and installs them when you close it. The version before stays, so you can go back."
+    },
+    {
+      "title": "History, like on your phone",
+      "line": "Site icons, pages grouped by day, and a search field."
+    },
+    {
+      "title": "Original page",
+      "line": "One press on the tool button shows a site the way it normally looks."
+    },
+    {
+      "title": "The side chat changes settings",
+      "line": "Ask it to switch the theme or the tool button, and it does."
+    },
+    {
+      "title": "Two fingers on the touchpad",
+      "line": "Over the open bar, they slide between slots too."
+    }
+  ],
+  "changed": [
+    {
+      "title": "Pages follow your theme",
+      "was": "Dark pages",
+      "now": "Pages follow your theme",
+      "line": "A page that would come out hard to read now stays as it was."
+    }
+  ]
+}

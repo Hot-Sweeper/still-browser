@@ -1,0 +1,693 @@
+/* Still UI: the shared components of every Still app.
+   Load still-tokens.css first; every colour, curve and timing here is one
+   of its variables. Sources: still-browser/firefox/chrome/content/still-window.css
+   and still-music/app/app.css (rules ported as is, renamed to st-).
+   Sizes follow DESIGN.md (Sizes). See COMPONENTS.md for the list. */
+
+/* ------------------------------------------------------------ fonts */
+@font-face {
+  font-family: "Still Inter";
+  src: url("../fonts/InterVariable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: block;
+}
+/* The bundled Inter draws "-" as wide as a minus ("Lo - fi"); take the
+   plain hyphen from a system face, everything else stays Inter. */
+@font-face {
+  font-family: "Still Hyphen";
+  src: local("Noto Sans"), local("Roboto"), local("Segoe UI"), local("Helvetica Neue"), local("DejaVu Sans");
+  unicode-range: U+002D;
+}
+
+/* ------------------------------------------------- derived per theme */
+:root {
+  /* Sizes (DESIGN.md Sizes). --st-unzoom undoes an app zoom (Still Music
+     draws at 13/14) so the window controls measure Still's device px. */
+  --st-unzoom: 1;
+  --st-control: calc(43px * var(--st-unzoom));
+  --st-gap: 8px;
+  --st-edge-pad: 16px;
+  --st-font: "Still Hyphen", "Still Inter", Inter, system-ui, sans-serif;
+  /* Fills made from the text colour (still-window.css settings rows). */
+  --st-fill-hover: color-mix(in srgb, var(--still-text) 7%, transparent);
+  --st-fill-press: color-mix(in srgb, var(--still-text) 10%, transparent);
+  --st-tint: color-mix(in srgb, var(--still-text) 4%, transparent);
+  --st-hairline: color-mix(in srgb, var(--still-text) 7%, transparent);
+  --st-track: color-mix(in srgb, var(--still-text) 18%, transparent);
+  --st-ring: color-mix(in srgb, var(--still-accent) 70%, transparent);
+  --st-field-ring: color-mix(in srgb, var(--still-accent) 55%, transparent);
+  /* Menus and toasts: the pill made solid, its edge, its shadow. */
+  --st-surface: rgb(from var(--still-pill-strong) r g b / 1);
+  --st-switch-w: 34px;
+  --st-switch-h: 20px;
+}
+:root, [data-still-theme="light"] { --st-lift: calc(var(--still-light-hover-lift) * 100%); }
+[data-still-theme="dark"], [data-still-theme="oled"] { --st-lift: calc(var(--still-dark-hover-lift) * 100%); }
+
+/* --------------------------------------------------------------- base */
+:where(html) {
+  font-family: var(--st-font);
+  font-size: 13px;
+  line-height: 1.4;
+  font-feature-settings: "cv11", "ss01";
+  -webkit-font-smoothing: antialiased;
+  color: var(--still-text);
+  background: var(--still-canvas);
+}
+:where(body) { margin: 0; }
+.st-ui, .st-ui *, .st-ui *::before, .st-ui *::after { box-sizing: border-box; }
+:where(.st-ui) :where(button, input) { font: inherit; color: inherit; }
+:where(.st-ui) :where(button) { background: none; border: 0; padding: 0; cursor: pointer; }
+:where(.st-ui) [hidden] { display: none !important; }
+.st-ui ::selection { background: color-mix(in srgb, var(--still-text) 26%, transparent); color: var(--still-text); }
+.st-muted { color: var(--still-muted); }
+.st-h1 { font-size: 22px; font-weight: 650; letter-spacing: -.02em; line-height: 1.2; margin: 0; }
+.st-h2 { font-size: 15px; font-weight: 650; letter-spacing: -.01em; margin: 0; }
+/* Icons from icons/ (StillUI.icon(), sprite.svg): Still Music's phone style,
+   24 grid, round 1.8 strokes. 20 px by default; .st-ic and component rules size them. */
+.st-icon { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; vertical-align: middle; }
+.st-icon.st-24 { width: 24px; height: 24px; }
+.st-ic { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* --------------------------------------------------------------- focus
+   Still's keyboard ring: the accent at 70 %, 2 px, never a hard white line.
+   A focused text field gets a 1 px accent hairline at 55 % instead. */
+:where(.st-ui) :focus-visible { outline: 2px solid var(--st-ring); outline-offset: 2px; }
+.st-field {
+  height: 30px; padding: 0 12px;
+  border: 0; border-radius: 10px;
+  background: var(--st-tint);
+  color: var(--still-text);
+  outline: none;
+  transition: box-shadow var(--still-dur-hover) var(--still-ease-out), background-color var(--still-dur-hover) var(--still-ease-out);
+}
+.st-field::placeholder { color: var(--still-muted); }
+.st-field:hover { background: var(--st-fill-hover); }
+.st-field:focus, .st-field:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--st-field-ring); }
+
+/* ---------------------------------------------------------------- soul
+   Still's highlight for the current thing: a faint fill, a light edge. */
+.st-soul, [aria-current]:is(.st-row, .st-pill) {
+  background: var(--still-soul-fill);
+  box-shadow: inset 0 0 0 1px var(--still-soul-edge);
+}
+
+/* ---------------------------------------------------------------- pill */
+.st-pill {
+  height: 30px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 0 14px;
+  border-radius: 999px;
+  color: var(--still-text);
+  background: var(--still-pill);
+  box-shadow: inset 0 0 0 1px var(--still-slot-edge), var(--still-slot-shadow);
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    scale var(--still-dur-press-out) var(--still-ease-out-strong),
+    background-color var(--still-dur-hover) var(--still-ease-out),
+    box-shadow var(--still-dur-hover) var(--still-ease-out);
+}
+.st-pill:hover { background: color-mix(in srgb, var(--still-text) var(--st-lift), var(--still-pill-hover)); }
+.st-pill:active { scale: var(--still-press-scale); transition-duration: var(--still-dur-press-in); }
+.st-pill.st-primary { background: var(--still-text); color: var(--still-canvas); box-shadow: none; }
+.st-pill.st-primary:hover { background: color-mix(in srgb, var(--still-text) 88%, var(--still-canvas)); }
+.st-pill.st-danger:hover { background: var(--still-danger); color: #fff; box-shadow: none; }
+.st-pill.st-danger:active { background: var(--still-danger-press); }
+.st-pill .st-ic { width: 16px; height: 16px; margin-left: -3px; }
+
+/* ------------------------------------------------------ round icon button */
+.st-icon-btn {
+  width: 34px; height: 34px; flex: none;
+  display: inline-grid; place-items: center;
+  border-radius: 50%;
+  color: var(--still-muted);
+  transition:
+    scale var(--still-dur-press-out) var(--still-ease-out-strong),
+    background-color var(--still-dur-hover) var(--still-ease-out),
+    color var(--still-dur-hover) var(--still-ease-out);
+}
+.st-icon-btn:hover { color: var(--still-text); background: var(--st-fill-hover); }
+.st-icon-btn:active { scale: var(--still-press-scale); background: var(--st-fill-press); transition-duration: var(--still-dur-press-in); }
+.st-icon-btn[aria-pressed="true"] { color: var(--still-text); }
+.st-icon-btn.st-danger:is(:hover, :focus-visible) { color: #fff; background: var(--still-danger); }
+.st-icon-btn.st-danger:active { background: var(--still-danger-press); }
+.st-icon-btn.st-filled { background: var(--still-pill); box-shadow: inset 0 0 0 1px var(--still-slot-edge), var(--still-slot-shadow); color: var(--still-text); }
+
+/* ----------------------------------------------------------------- row
+   List rows, tiles and cards press to the row scale (.98). */
+.st-row {
+  width: 100%;
+  min-height: 44px;
+  display: flex; align-items: center; gap: 12px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  color: var(--still-text); text-align: start;
+  cursor: pointer;
+  transition:
+    scale var(--still-dur-press-out) var(--still-ease-out-strong),
+    background-color var(--still-dur-hover) var(--still-ease-out);
+}
+.st-row:hover { background: var(--st-fill-hover); }
+.st-row:active { scale: var(--still-row-press-scale); background: var(--st-fill-press); transition-duration: var(--still-dur-press-in); }
+.st-row.st-soul:hover, .st-row[aria-current]:hover { background: var(--still-soul-fill); }
+.st-row:focus-visible { outline-offset: -2px; }
+.st-row-copy { min-width: 0; flex: 1; display: grid; gap: 1px; }
+.st-row-copy > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-row-copy strong { font-weight: 550; }
+.st-row.st-soul .st-row-copy strong, .st-row[aria-current] .st-row-copy strong { font-weight: 650; }
+.st-row-copy small { color: var(--still-muted); font-size: 12.5px; }
+
+/* ----------------------------------------------------- window controls
+   Ported as is from still-window.css (window controls) by way of Still
+   Music: the utility button, then minimize, maximize, close, identical
+   43 px round pills with Still's pill tint and slot edge. The close turns
+   red; maximize shows two offset squares when the window is maximized. */
+.st-topband { -webkit-app-region: drag; app-region: drag; user-select: none; }
+.st-topband :is(a, button, label, input, select, textarea, [role="button"], .st-no-drag) { -webkit-app-region: no-drag; app-region: no-drag; }
+.st-window-controls { display: flex; flex: 0 0 auto; align-items: center; gap: calc(var(--st-gap) * var(--st-unzoom)); }
+.st-window-controls svg { overflow: visible; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.st-wc {
+  --st-glass: var(--still-pill);
+  width: var(--st-control); height: var(--st-control);
+  display: grid; place-items: center;
+  padding: 0;
+  border-radius: calc(var(--st-control) / 2);
+  cursor: pointer;
+  color: var(--still-text);
+  background-color: var(--st-glass);
+  border: 1px solid var(--still-line);
+  border-color: var(--still-slot-edge);
+  box-shadow: var(--still-slot-shadow);
+  scale: 1;
+  transition:
+    scale var(--still-dur-press-out) var(--still-ease-out-strong),
+    background-color var(--still-dur-hover) var(--still-ease-out),
+    border-color var(--still-dur-hover) var(--still-ease-out),
+    color var(--still-dur-hover) var(--still-ease-out),
+    box-shadow var(--still-dur-hover) var(--still-ease-out);
+}
+.st-wc:focus-visible { outline: 2px solid var(--st-ring); outline-offset: 1px; }
+.st-wc:is(:hover, :focus-visible) {
+  --st-glass: color-mix(in srgb, var(--still-text) var(--st-lift), var(--still-pill-hover));
+  border-color: color-mix(in srgb, var(--still-text) 22%, var(--still-line));
+}
+.st-wc:active {
+  scale: var(--still-press-scale);
+  --st-glass: color-mix(in srgb, var(--still-text) calc(var(--st-lift) + 7%), var(--still-pill-hover));
+  transition-duration: var(--still-dur-press-in);
+}
+.st-wc-close:is(:hover, :focus-visible) { --st-glass: var(--still-danger); color: #fff; border-color: var(--still-danger); }
+.st-wc-close:active { --st-glass: var(--still-danger-press); border-color: var(--still-danger-press); }
+.st-wc-utility[aria-expanded="true"] { --st-glass: var(--still-pill-strong); border-color: color-mix(in srgb, var(--still-text) 22%, var(--still-line)); }
+.st-wc-icon { width: calc(17px * var(--st-unzoom)); height: calc(17px * var(--st-unzoom)); }
+.st-wc-icon, .st-wc-icon * {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform var(--still-dur-press-out) var(--still-ease-out-strong), opacity 160ms var(--still-ease-out);
+}
+.st-wc-min:hover .st-wc-icon { transform: translateY(1.5px); }
+.st-wc-close:hover .st-wc-icon { transform: rotate(90deg); }
+.st-wc-max:hover:not(.st-restore) .st-wc-front { transform: scale(1.12); }
+.st-wc-max .st-wc-back { opacity: 0; transform: translate(-3px, 3px); }
+.st-wc-max.st-restore .st-wc-front { transform: translate(-1.3px, 1.3px) scale(.82); }
+.st-wc-max.st-restore .st-wc-back { opacity: 1; transform: none; }
+.st-wc-max.st-restore:hover .st-wc-front { transform: translate(-2px, 2px) scale(.82); }
+.st-wc-max.st-restore:hover .st-wc-back { transform: translate(.7px, -.7px); }
+.st-wc-utility .st-wc-stage { position: relative; width: calc(21px * var(--st-unzoom)); height: calc(21px * var(--st-unzoom)); display: grid; place-items: center; transition: transform var(--still-dur-press-out) var(--still-ease-out-strong); }
+.st-wc-utility .st-wc-stage svg { width: calc(20px * var(--st-unzoom)); height: calc(20px * var(--st-unzoom)); }
+.st-wc-utility:hover .st-wc-stage { transform: scale(1.08); }
+/* Never on phone layouts. */
+.st-phone .st-window-controls { display: none; }
+
+/* -------------------------------------------------------------- switch
+   Still's switch (still-window.css .agent-switch): a grey track, a white
+   knob on the overshoot curve, Still's green when on. The whole row it
+   sits in is the control: put aria-checked on the row (or the switch). */
+@property --st-k { syntax: '<number>'; inherits: true; initial-value: 0; }
+.st-switch {
+  --st-k: 0;
+  --st-grow: 0px;
+  position: relative; flex: none;
+  width: var(--st-switch-w); height: var(--st-switch-h);
+  border-radius: calc(var(--st-switch-h) / 2);
+  background: color-mix(in srgb, var(--still-switch-on) clamp(0%, calc(var(--st-k) * 100%), 100%), var(--st-track));
+  transition: --st-k 240ms var(--still-ease-overshoot);
+  touch-action: pan-y;
+}
+.st-switch-knob {
+  position: absolute; top: 2px; left: 2px;
+  width: calc(var(--st-switch-h) - 4px + var(--st-grow)); height: calc(var(--st-switch-h) - 4px);
+  border-radius: calc(var(--st-switch-h) / 2);
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .3);
+  translate: calc(var(--st-k) * (var(--st-switch-w) - var(--st-switch-h) - var(--st-grow))) 0;
+  transition: width 160ms var(--still-ease-out);
+}
+:is([aria-checked="true"] > .st-switch, .st-switch[aria-checked="true"]) { --st-k: 1; }
+/* Held: the knob widens toward the middle, ready to be dragged. */
+:is(:active > .st-switch, .st-switch:active, .st-switch.st-held) { --st-grow: 6px; }
+.st-switch.st-dragging { transition: none; }
+[aria-disabled="true"] > .st-switch { opacity: .45; }
+/* Phone: 44 x 26 (DESIGN.md Settings). */
+.st-phone { --st-switch-w: 44px; --st-switch-h: 26px; }
+@media (max-width: 760px) and (pointer: coarse) { :root { --st-switch-w: 44px; --st-switch-h: 26px; } }
+
+/* -------------------------------------------------------- theme picker
+   Four bare round swatches: System (split diagonally), Light, Dark, OLED.
+   The chosen one grows 1.36 with a tight 1.5 px ring; its name glides in
+   under it (still-ui.js places it). */
+.st-theme-picker { display: grid; gap: 8px; }
+.st-swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-left: -6px; }
+.st-swatch-pick { position: relative; width: 50px; height: 50px; display: grid; place-items: center; border-radius: 12px; cursor: pointer; }
+.st-swatch-pick:focus-visible { outline: 2px solid var(--st-ring); outline-offset: -2px; }
+.st-swatch {
+  width: 26px; height: 26px; border-radius: 50%;
+  background: linear-gradient(135deg, var(--a) 50%, var(--b) 50%);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--still-text) 30%, transparent);
+  opacity: .55;
+  transition:
+    opacity 220ms var(--still-ease-out),
+    scale 320ms var(--still-ease-overshoot),
+    box-shadow 220ms var(--still-ease-out);
+}
+.st-swatch-pick:hover .st-swatch { opacity: .8; }
+.st-swatch-pick[aria-checked="true"] .st-swatch { opacity: 1; scale: 1.36; box-shadow: 0 0 0 1.5px var(--still-text); }
+.st-theme-picker { position: relative; }
+.st-swatch-caption { position: relative; min-height: 20px; margin-left: -6px; font-size: 14px; font-weight: 600; }
+.st-swatch-caption > span { display: inline-flex; white-space: nowrap; transform: translateX(var(--st-caption-x, 0px)); transition: transform 300ms var(--still-ease-out-strong); }
+
+/* ------------------------------------------------------------ settings
+   One page: a column min(640px, 100%), groups 34 px apart under muted 13 px
+   headings, rows on a 4 % tint with 12 px corners and 7 % hairlines, a bold
+   14 px title over one 12.5 px muted line. The whole row is the switch. */
+.st-settings { width: min(640px, 100%); margin: 0 auto; }
+.st-settings-head { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-bottom: 24px; }
+.st-settings-head p { margin: 6px 0 0; color: var(--still-muted); font-size: 13px; }
+.st-settings-close {
+  flex: 0 0 34px; width: 34px; height: 34px;
+  display: grid; place-items: center;
+  border-radius: 50%;
+  color: var(--still-text);
+  background: color-mix(in srgb, var(--still-text) 6%, transparent);
+  box-shadow: inset 0 0 0 1px transparent;
+  transition:
+    background-color var(--still-dur-hover) var(--still-ease-out),
+    box-shadow var(--still-dur-hover) var(--still-ease-out),
+    scale var(--still-dur-press-out) var(--still-ease-out-strong);
+}
+[data-still-theme="oled"] .st-settings-close { background: var(--still-canvas); box-shadow: inset 0 0 0 1px var(--still-line); }
+.st-settings-close:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--still-text) var(--st-lift), var(--still-canvas)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--still-text) 14%, transparent); }
+.st-settings-close:active { scale: var(--still-press-scale); background: color-mix(in srgb, var(--still-text) calc(var(--st-lift) + 7%), var(--still-canvas)); transition-duration: var(--still-dur-press-in); }
+.st-settings-close svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; transition: rotate var(--still-dur-press-out) var(--still-ease-out-strong); }
+.st-settings-close:hover svg { rotate: 90deg; }
+.st-settings-body { display: grid; gap: 34px; padding-bottom: 40px; }
+.st-settings-group { display: grid; gap: 8px; }
+.st-settings-group > h3 { margin: 0; padding: 0 4px; color: var(--still-muted); font-size: 13px; font-weight: 650; }
+.st-settings-rows { display: grid; overflow: hidden; background: var(--st-tint); border-radius: 12px; }
+.st-settings-rows[hidden] { display: none; }
+.st-settings-rows > * + * { box-shadow: inset 0 1px 0 var(--st-hairline); }
+.st-settings-row {
+  width: 100%; min-height: 52px;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 14px;
+  padding: 9px 14px;
+  color: var(--still-text); text-align: start;
+  cursor: pointer;
+  transition: background-color 120ms var(--still-ease-out), scale var(--still-dur-press-out) var(--still-ease-out-strong);
+}
+.st-settings-row:is(:hover, :focus-visible) { background: var(--st-fill-hover); }
+.st-settings-row:focus-visible { outline-offset: -2px; }
+.st-settings-row:not(.st-info, :disabled, [aria-disabled="true"]):active { scale: var(--still-row-press-scale); transition-duration: 120ms, var(--still-dur-press-in); }
+.st-settings-row.st-info { cursor: default; grid-template-columns: minmax(0, 1fr); }
+.st-settings-row.st-info:hover { background: transparent; }
+.st-settings-row:disabled, .st-settings-row[aria-disabled="true"] { cursor: default; }
+.st-settings-copy { min-width: 0; display: grid; gap: 2px; }
+.st-settings-copy strong { font-size: 14px; font-weight: 600; }
+.st-settings-copy small { color: var(--still-muted); font-size: 12.5px; line-height: 1.4; }
+.st-chevron { width: 16px; height: 16px; color: var(--still-muted); fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.st-more {
+  justify-self: start; display: inline-flex; align-items: center; gap: 4px;
+  height: 30px; padding: 0 8px 0 10px; border-radius: 8px;
+  color: var(--still-muted); font-size: 13px; font-weight: 600;
+  transition: background-color var(--still-dur-hover) var(--still-ease-out), color var(--still-dur-hover) var(--still-ease-out);
+}
+.st-more:hover { color: var(--still-text); background: var(--st-fill-hover); }
+.st-more .st-chevron { transition: rotate 200ms var(--still-ease-out-strong); }
+.st-more[aria-expanded="true"] .st-chevron { rotate: 180deg; }
+
+/* --------------------------------------------------------------- toast
+   A true pill at the bottom centre with one optional action. */
+.st-toast {
+  position: fixed; z-index: 70;
+  inset-inline: 0; margin-inline: auto;
+  bottom: calc(var(--st-toast-bottom, 16px) + env(safe-area-inset-bottom, 0px));
+  width: max-content;
+  max-width: min(560px, calc(100% - 32px));
+  min-height: 42px;
+  display: flex; align-items: center; gap: 10px;
+  padding: 5px 18px;
+  color: var(--still-text);
+  background: var(--st-surface);
+  border: 1px solid var(--still-slot-active-edge);
+  border-radius: 999px;
+  box-shadow: var(--still-slot-shadow);
+  opacity: 0; visibility: hidden; pointer-events: none;
+  translate: 0 8px;
+  transition: opacity 160ms var(--still-ease-out), translate var(--still-dur-sheet-exit) var(--still-ease-out-strong), visibility 0s var(--still-dur-sheet-exit);
+}
+.st-toast.st-show { opacity: 1; visibility: visible; translate: 0; pointer-events: auto; transition-delay: 0s; }
+.st-toast > span { overflow-wrap: anywhere; }
+.st-toast b { font-weight: 650; }
+.st-toast:has(.st-toast-action) { padding-inline-end: 5px; }
+.st-toast-action {
+  flex: none; height: 30px; padding: 0 14px;
+  border-radius: 999px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--still-text) 9%, transparent);
+  transition: background-color var(--still-dur-hover) var(--still-ease-out), scale var(--still-dur-press-out) var(--still-ease-out-strong);
+}
+.st-toast-action:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--still-text) 14%, transparent); }
+.st-toast-action:active { background: color-mix(in srgb, var(--still-text) 20%, transparent); scale: var(--still-press-scale); transition-duration: var(--still-dur-press-in); }
+
+/* ---------------------------------------------------------------- menu
+   Still's menus (still-window.css slot menu): pill coloured and solid, the
+   slot edge, radius 14 with 10 px rows 4 px in, 190 ms entrance. */
+.st-menu {
+  position: fixed; z-index: 80;
+  min-width: 200px; max-width: 300px;
+  max-height: min(70vh, 480px); overflow-y: auto;
+  padding: 4px;
+  border-radius: 14px;
+  color: var(--still-text);
+  background: var(--st-surface);
+  box-shadow: inset 0 0 0 1px var(--still-slot-edge), var(--still-slot-shadow);
+  scrollbar-width: none;
+}
+.st-menu.st-show { animation: st-menu-in var(--still-dur-menu) var(--still-ease-out-strong) backwards; }
+@keyframes st-menu-in { from { opacity: 0; transform: translateY(-4px) scale(.97); } }
+.st-menu-item {
+  display: flex; align-items: center; gap: 10px;
+  width: 100%; min-height: 32px; padding: 7px 10px;
+  border-radius: 10px; text-align: start;
+  transition: background-color var(--still-dur-hover) var(--still-ease-out);
+}
+.st-menu-item > span { min-width: 0; flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.st-menu-item .st-ic { width: 17px; height: 17px; color: var(--still-muted); }
+.st-menu-item:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--still-text) 9%, transparent); outline: none; }
+.st-menu-item[aria-checked="true"] { font-weight: 600; }
+.st-menu-item[aria-checked="true"] .st-ic { color: var(--still-text); }
+.st-menu-item:disabled { opacity: .45; cursor: default; background: none; }
+/* Actions that cannot be taken back wear Still's danger red. */
+.st-menu-item.st-danger, .st-menu-item.st-danger .st-ic { color: var(--still-danger); }
+.st-menu-item.st-danger:is(:hover, :focus-visible), .st-menu-item.st-danger:is(:hover, :focus-visible) .st-ic { background: var(--still-danger); color: #fff; }
+.st-menu-item.st-danger:active { background: var(--still-danger-press); }
+.st-menu-sep { border: 0; height: 1px; background: var(--st-hairline); margin: 4px 6px; }
+.st-menu-head { font-size: 12px; font-weight: 600; color: var(--still-muted); padding: 6px 10px 4px; }
+
+/* ---------------------------------------------------------------- seam
+   The line between two panes or tiles (still-window.css .still-seam): a
+   12 px grip, a 3 px line hidden at rest, 16 % after the pointer rests
+   120 ms, 45 % at once while held. */
+.st-seam {
+  position: relative; z-index: 3; flex: none;
+  display: grid; place-items: center;
+  touch-action: none;
+  outline: none;
+}
+.st-seam.st-v { width: 12px; align-self: stretch; padding: 14px 0; cursor: col-resize; }
+.st-seam.st-h { height: 12px; justify-self: stretch; padding: 0 14px; cursor: row-resize; }
+.st-seam > span {
+  border-radius: 2px;
+  background-color: transparent;
+  transition: background-color var(--still-dur-hover) var(--still-ease-out) 120ms, scale var(--still-dur-press-out) var(--still-ease-out-strong);
+}
+.st-seam.st-v > span { width: 3px; height: 100%; }
+.st-seam.st-h > span { width: 100%; height: 3px; }
+.st-seam:hover > span { background-color: color-mix(in srgb, var(--still-text) 16%, transparent); }
+.st-seam:focus-visible > span { background-color: color-mix(in srgb, var(--still-text) 45%, transparent); transition-delay: 0ms; }
+.st-seam.st-dragging > span { background-color: color-mix(in srgb, var(--still-text) 45%, transparent); transition-delay: 0ms; scale: 1 .985; }
+.st-seam.st-h.st-dragging > span { scale: .985 1; }
+.st-resizing, .st-resizing * { user-select: none; }
+.st-phone .st-seam { display: none; }
+
+/* ------------------------------------------------------------ scrollbars
+   Slim pills without arrows, inset from rounded corners so they never read
+   as a seam. A stable gutter on both sides: nothing shifts sideways when a
+   pane starts or stops scrolling. Phones show none. */
+.st-scroll { overflow: auto; scrollbar-gutter: stable both-edges; overscroll-behavior: contain; }
+.st-scroll::-webkit-scrollbar { width: 12px; height: 12px; background: transparent; }
+.st-scroll::-webkit-scrollbar-button { display: none; }
+.st-scroll::-webkit-scrollbar-track { background: transparent; margin: 10px 0; }
+.st-scroll::-webkit-scrollbar-thumb { background: var(--st-track); border: 4px solid transparent; background-clip: padding-box; border-radius: 6px; min-height: 40px; }
+.st-scroll::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--still-text) 34%, transparent); }
+.st-scroll::-webkit-scrollbar-corner { background: transparent; }
+/* Firefox has no ::-webkit-scrollbar; scrollbar-width would switch the
+   rules above off in Chromium, so it only goes where they do not exist. */
+@supports not selector(::-webkit-scrollbar) {
+  .st-scroll { scrollbar-width: thin; scrollbar-color: var(--st-track) transparent; }
+}
+.st-phone .st-scroll { scrollbar-gutter: auto; scrollbar-width: none; }
+.st-phone .st-scroll::-webkit-scrollbar { width: 0; height: 0; }
+
+/* -------------------------------------------------------- search field */
+.st-search {
+  height: 46px; min-width: 0;
+  display: flex; align-items: center; gap: 10px;
+  padding: 0 16px;
+  border-radius: 23px;
+  color: var(--still-muted);
+  background: var(--still-pill);
+  box-shadow: inset 0 0 0 1px var(--still-slot-edge), var(--still-slot-shadow);
+  cursor: text;
+  transition: box-shadow var(--still-dur-hover) var(--still-ease-out), background-color var(--still-dur-hover) var(--still-ease-out);
+}
+.st-search:hover { background: color-mix(in srgb, var(--still-text) 5%, var(--still-pill-hover)); }
+/* Focused like Still's address slot while editing: a 1 px accent hairline, no ring. */
+.st-search:focus-within { box-shadow: inset 0 0 0 1px var(--st-field-ring), var(--still-slot-shadow); color: var(--still-text); }
+.st-search .st-ic { width: 20px; height: 20px; }
+.st-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--still-text); font-size: 15px; }
+.st-search input:focus-visible { outline: none; }
+.st-search input::placeholder { color: var(--still-muted); }
+.st-search input::-webkit-search-cancel-button { display: none; }
+.st-search.st-sm { height: 30px; padding: 0 12px; border-radius: 15px; gap: 8px; }
+.st-search.st-sm input { font-size: 13px; }
+.st-search.st-sm .st-ic { width: 16px; height: 16px; }
+
+/* ---------------------------------------------- phone: bottom sheet
+   Opens on the drawer curve in 380 ms, leaves in 210 ms; the finger drags
+   it 1:1 (still-ui.js sheet). Inside a container with contain: paint (the
+   gallery's phone frame) it stays in that frame. */
+.st-scrim {
+  position: fixed; inset: 0; z-index: 49;
+  background: #000; opacity: 0; pointer-events: none;
+  transition: opacity var(--still-dur-sheet-exit) var(--still-ease-out);
+}
+.st-scrim.st-show { opacity: .32; pointer-events: auto; transition-duration: var(--still-dur-sheet-enter); }
+.st-sheet {
+  position: fixed; z-index: 50;
+  left: 0; right: 0; bottom: 0;
+  max-height: calc(100% - 48px);
+  display: flex; flex-direction: column;
+  padding: 22px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  color: var(--still-text);
+  background: var(--st-surface);
+  border-radius: 22px 22px 0 0;
+  box-shadow: inset 0 1px 0 var(--still-slot-active-edge), var(--still-slot-shadow);
+  translate: 0 100%;
+  visibility: hidden;
+  transition: translate var(--still-dur-sheet-exit) var(--still-ease-drawer), visibility 0s var(--still-dur-sheet-exit);
+  touch-action: pan-y;
+}
+.st-sheet.st-open { translate: 0 0; visibility: visible; transition: translate var(--still-dur-sheet-enter) var(--still-ease-drawer), visibility 0s; }
+.st-sheet-grab {
+  position: absolute; top: 8px; left: 50%; translate: -50% 0;
+  width: 36px; height: 5px; border-radius: 3px;
+  background: color-mix(in srgb, var(--still-text) 26%, transparent);
+}
+.st-sheet-body { min-height: 0; overflow-y: auto; scrollbar-width: none; overscroll-behavior: contain; }
+.st-sheet-body::-webkit-scrollbar { width: 0; }
+
+/* ---------------------------------------------------- phone: tab bar
+   Up to three tabs at the bottom, safe area respected. */
+.st-tabbar {
+  display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
+  height: calc(58px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  background: var(--still-canvas);
+  border-top: 1px solid var(--st-hairline);
+}
+.st-tab {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  font-size: 11px; color: var(--still-muted);
+  text-decoration: none;
+  transition: color var(--still-dur-hover) var(--still-ease-out), scale var(--still-dur-press-out) var(--still-ease-out-strong);
+}
+.st-tab .st-ic { width: 22px; height: 22px; }
+.st-tab[aria-current] { color: var(--still-text); font-weight: 600; }
+.st-tab:active { scale: var(--still-press-scale); transition-duration: var(--still-dur-press-in); }
+.st-tab:focus-visible { outline-offset: -4px; border-radius: 12px; }
+
+/* ----------------------------------------------- phone: row swipes
+   Right plays next, left adds to the queue; the hint arms at 80 px. */
+.st-swiping { position: relative; z-index: 1; background: var(--still-canvas); }
+.st-swipe-hint {
+  position: absolute; top: 4px; bottom: 4px; left: 100%;
+  display: grid; place-items: center; overflow: hidden;
+  border-radius: 10px;
+  color: var(--still-muted); background: var(--st-tint);
+  transition: background-color 160ms var(--still-ease-out), color 160ms var(--still-ease-out);
+}
+.st-swipe-hint.st-right { left: auto; right: 100%; }
+.st-swipe-hint .st-ic { width: 22px; height: 22px; scale: calc(.6 + var(--k, 0) * .4); transition: scale var(--still-dur-press-out) var(--still-ease-overshoot); }
+.st-swipe-hint.st-armed { color: var(--still-canvas); background: var(--still-text); }
+.st-swipe-hint.st-armed .st-ic { scale: 1.08; }
+.st-swipe-row { touch-action: pan-y; }
+
+/* ------------------------------------------------------------- plugins
+   Plugins in Settings and the sheet that shows one before it is added
+   (still-ecosystem/plugins/SPEC.md). A plugin is its own group of settings
+   rows: the switch row first (name, one line), then what it may do in plain
+   lines (.st-perms), its own settings, then quiet actions with its
+   fingerprint. Plugins never draw their own UI. */
+.st-perms { display: grid; gap: 7px; margin: 0; padding: 12px 16px; list-style: none; }
+.st-perms li { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 10px; align-items: start; color: var(--still-muted); font-size: 12.5px; line-height: 1.4; }
+.st-perms .st-ic { width: 16px; height: 16px; margin-top: 1px; }
+.st-perms b { color: var(--still-text); font-weight: 600; overflow-wrap: anywhere; }
+/* A line an update adds, and the one about programs: plain text colour, never red. */
+.st-perms li:is(.st-new, .st-caution) { color: var(--still-text); }
+.st-perms li.st-gone { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--still-muted) 60%, transparent); }
+.st-perms button { color: var(--still-text); font-weight: 600; text-decoration: underline; text-decoration-color: var(--st-track); text-underline-offset: 2px; }
+.st-fingerprint { color: var(--still-muted); font-size: 12px; font-feature-settings: "tnum", "zero"; letter-spacing: .04em; white-space: nowrap; }
+.st-plugin-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px 12px 16px; }
+.st-plugin-actions .st-fingerprint { margin-right: auto; }
+/* Phones: the fingerprint gets its own line, the buttons sit together under it. */
+.st-phone .st-plugin-actions .st-fingerprint { flex-basis: 100%; margin-bottom: 2px; }
+@media (max-width: 760px) { .st-plugin-actions .st-fingerprint { flex-basis: 100%; margin-bottom: 2px; } }
+.st-pill.st-sm { height: 28px; padding: 0 12px; font-size: 12.5px; }
+.st-pill.st-sm .st-ic { width: 15px; height: 15px; }
+.st-pill:disabled { opacity: .45; pointer-events: none; }
+/* Where a .stillplugin file can be dropped: the soul shows it will be taken. */
+.st-drop { border-radius: 12px; transition: background-color var(--still-dur-hover) var(--still-ease-out), box-shadow var(--still-dur-hover) var(--still-ease-out); }
+.st-drop.st-drop-on { background: var(--still-soul-fill); box-shadow: inset 0 0 0 1px var(--still-soul-edge); }
+
+/* The review sheet: centred on the desktop, a bottom sheet on phones. */
+.st-review {
+  position: fixed; z-index: 50;
+  left: 50%; top: 50%;
+  width: min(440px, calc(100% - 32px)); max-height: calc(100% - 64px);
+  display: flex; flex-direction: column;
+  padding: 22px 20px 18px;
+  color: var(--still-text);
+  background: var(--st-surface);
+  border-radius: 22px;
+  box-shadow: inset 0 0 0 1px var(--still-slot-active-edge), var(--still-slot-shadow);
+  opacity: 0; visibility: hidden; translate: -50% calc(-50% + 12px); scale: .985;
+  transition: opacity var(--still-dur-sheet-exit) var(--still-ease-out), translate var(--still-dur-sheet-exit) var(--still-ease-drawer), scale var(--still-dur-sheet-exit) var(--still-ease-drawer), visibility 0s var(--still-dur-sheet-exit);
+}
+.st-review.st-open {
+  opacity: 1; visibility: visible; translate: -50% -50%; scale: 1;
+  transition: opacity var(--still-dur-sheet-enter) var(--still-ease-out), translate var(--still-dur-sheet-enter) var(--still-ease-drawer), scale var(--still-dur-sheet-enter) var(--still-ease-drawer), visibility 0s;
+}
+.st-review-body { min-height: 0; overflow-y: auto; scrollbar-width: none; overscroll-behavior: contain; }
+.st-review-body::-webkit-scrollbar { width: 0; }
+.st-review h2 { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
+.st-review-by { margin: 3px 0 0; color: var(--still-muted); font-size: 12.5px; }
+.st-review-what { margin: 12px 0 0; font-size: 13px; line-height: 1.45; }
+.st-review-label { margin: 18px 0 2px; color: var(--still-muted); font-size: 12.5px; font-weight: 650; }
+.st-review .st-perms { padding: 6px 0 0; gap: 8px; }
+.st-review .st-perms li { font-size: 13px; color: var(--still-text); }
+.st-review-note { margin: 14px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--st-tint); color: var(--still-muted); font-size: 12.5px; line-height: 1.45; }
+.st-review-note b { color: var(--still-text); font-weight: 600; }
+.st-review-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.st-review-foot .st-fingerprint { margin-right: auto; }
+.st-phone .st-review, .st-review.st-as-sheet {
+  left: 0; right: 0; top: auto; bottom: 0;
+  width: auto; max-height: calc(100% - 48px);
+  padding: 26px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  border-radius: 22px 22px 0 0;
+  box-shadow: inset 0 1px 0 var(--still-slot-active-edge), var(--still-slot-shadow);
+  opacity: 1; translate: 0 100%; scale: 1;
+  transition: translate var(--still-dur-sheet-exit) var(--still-ease-drawer), visibility 0s var(--still-dur-sheet-exit);
+}
+.st-phone .st-review.st-open, .st-review.st-as-sheet.st-open { translate: 0 0; transition: translate var(--still-dur-sheet-enter) var(--still-ease-drawer), visibility 0s; }
+.st-phone .st-review-foot .st-pill, .st-review.st-as-sheet .st-review-foot .st-pill { height: 40px; padding: 0 18px; }
+
+/* ------------------------------------------------------------ what's new
+   Shown once after an update lands, and from the Updates row. Centred on
+   the desktop (wider than the review sheet, for pictures), a bottom sheet
+   on phones. New in green, changed in amber with the old way struck
+   through, removed in red and struck through. Colour always comes with a
+   word and a glyph, never alone. */
+.st-whatsnew { --wn-new: var(--still-switch-on); --wn-changed: var(--still-changed); --wn-removed: var(--still-danger); }
+.st-review.st-whatsnew { width: min(520px, calc(100% - 32px)); padding: 26px 22px 18px; }
+.st-whatsnew .st-review-body, .st-whatsnew .st-sheet-body { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 22px; padding-bottom: 2px; }
+.st-whatsnew :is(.st-review-body, .st-sheet-body) { gap: 16px; overflow-wrap: anywhere; }
+.st-wn-byline, .st-wn-tag, .st-wn-group :is(summary,h3) {
+  display: flex; align-items: center; gap: 6px; margin: 0;
+  color: var(--still-text); font-size: 13px; font-weight: 650;
+}
+.st-wn-byline { justify-content: space-between; color: var(--still-muted); font-weight: 500; }
+.st-wn-feature { margin: 0; min-width: 0; }
+.st-wn-feature figcaption { display: grid; gap: 6px; }
+.st-whatsnew h2 { margin: 0; font-size: 26px; font-weight: 650; letter-spacing: -.035em; line-height: 1.12; text-wrap: balance; }
+.st-wn-head h2 { margin-top: 16px; }
+.st-wn-feature p { margin: 0; color: var(--still-muted); font-size: 14px; line-height: 1.5; text-wrap: pretty; }
+.st-wn-media, .st-whatsnew .st-wn-trial {
+  display: grid; place-items: center; width: 100%; min-width: 0; overflow: hidden;
+  border-radius: 14px; background: var(--st-tint); margin: 0 0 16px;
+}
+.st-wn-media > :is(img,video) { display: block; width: 100%; max-height: min(32vh, 300px); object-fit: contain; }
+.st-whatsnew .st-wn-trial { --st-switch-w: 102px; --st-switch-h: 60px; height: clamp(112px, 23vh, 176px); }
+.st-wn-trial .st-settings-copy { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+.st-wn-tag, .st-wn-group :is(summary,h3) { font-size: 12.5px; }
+.st-wn-tag .st-ic, .st-wn-group :is(summary,h3) > .st-ic:first-child { width: 16px; height: 16px; color: var(--wn-c); }
+.st-wn-group { border-top: 1px solid var(--still-slot-active-edge); padding-top: 12px; }
+.st-wn-group + .st-wn-group { margin-top: -6px; }
+.st-wn-group summary { cursor: pointer; min-height: 44px; margin: -10px 0; list-style: none; }
+.st-wn-group summary::-webkit-details-marker { display:none; }
+.st-wn-count { margin-left: auto; font-weight: 500; color: var(--still-muted); font-variant-numeric: tabular-nums; }
+.st-wn-group summary .st-ic:last-child { width: 16px; height: 16px; color: var(--still-muted); }
+.st-wn-group[open] summary .st-ic:last-child { rotate: 180deg; }
+.st-wn-group ul { display: grid; gap: 14px; margin: 10px 0 0; padding: 0 0 0 22px; list-style: none; }
+.st-wn-item { min-width: 0; }
+.st-whatsnew .st-review-foot .st-pill { width: 100%; min-height: 44px; }
+.st-whatsnew :focus-visible { outline-offset: -2px; }
+.st-wn-copy { display: grid; gap: 2px; padding-top: 1px; min-width: 0; }
+.st-wn-copy b { font-size: 13.5px; font-weight: 600; overflow-wrap: anywhere; }
+.st-wn-copy > span { color: var(--still-muted); font-size: 12.5px; line-height: 1.45; }
+.st-wn-was { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 12.5px; line-height: 1.45; }
+.st-wn-was s { color: var(--still-muted); text-decoration-color: color-mix(in srgb, var(--wn-removed) 70%, transparent); text-decoration-thickness: 1.5px; }
+.st-wn-was .st-ic { width: 13px; height: 13px; color: var(--still-muted); flex: none; }
+.st-wn-was span { color: var(--still-text); }
+.st-wn-new { --wn-c: var(--wn-new); }
+.st-wn-changed { --wn-c: var(--wn-changed); }
+.st-wn-removed { --wn-c: var(--wn-removed); }
+.st-wn-removed .st-wn-copy b { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--wn-removed) 70%, transparent); text-decoration-thickness: 1.5px; }
+.st-wn-group .st-wn-media { margin: 8px 0 0; border-radius: 12px; }
+/* Arrival: the parts rise into place one after another as it opens. */
+.st-whatsnew.st-open .st-wn-in { animation: st-wn-rise var(--still-dur-sheet-enter) var(--still-ease-drawer) backwards; animation-delay: calc(80ms + var(--i, 0) * 45ms); }
+@keyframes st-wn-rise { from { opacity: 0; translate: 0 10px; } }
+.st-sheet.st-whatsnew { padding-top: 30px; }
+
+/* ------------------------------------------------------ reduced motion
+   Keep every state change, drop the travel. */
+@media (prefers-reduced-motion: reduce) {
+  .st-pill:active, .st-icon-btn:active, .st-row:active, .st-wc:active, .st-settings-row:active, .st-settings-close:active, .st-toast-action:active, .st-tab:active { scale: 1; }
+  .st-wc-icon, .st-wc-icon *, .st-wc-utility .st-wc-stage, .st-settings-close svg { transition: opacity 150ms var(--still-ease-out); }
+  .st-wc-min:hover .st-wc-icon, .st-wc-close:hover .st-wc-icon, .st-wc-max:hover:not(.st-restore) .st-wc-front, .st-wc-utility:hover .st-wc-stage, .st-settings-close:hover svg { transform: none; rotate: none; }
+  .st-switch, .st-switch-knob { transition: none; }
+  .st-swatch { transition: opacity 150ms var(--still-ease-out), box-shadow 150ms var(--still-ease-out); }
+  .st-swatch-caption > span { transition: none; }
+  .st-toast { translate: 0; transition: opacity 150ms var(--still-ease-out), visibility 0s 150ms; }
+  .st-menu.st-show { animation: st-fade 150ms var(--still-ease-out) backwards; }
+  .st-sheet, .st-sheet.st-open { transition: opacity 150ms var(--still-ease-out), visibility 0s; translate: 0 0; opacity: 0; }
+  .st-sheet.st-open { opacity: 1; }
+  .st-sheet:not(.st-open) { transition: opacity 150ms var(--still-ease-out), visibility 0s 150ms; }
+  .st-seam > span, .st-swipe-hint .st-ic, .st-more .st-chevron { transition-property: background-color, color; }
+  .st-review, .st-review.st-open { translate: -50% -50%; scale: 1; transition: opacity 150ms var(--still-ease-out), visibility 0s 150ms; }
+  .st-review.st-open { transition-delay: 0s; }
+  :is(.st-phone .st-review, .st-review.st-as-sheet) { translate: 0 0; opacity: 0; transition: opacity 150ms var(--still-ease-out), visibility 0s 150ms; }
+  :is(.st-phone .st-review, .st-review.st-as-sheet).st-open { opacity: 1; transition-delay: 0s; }
+  .st-whatsnew.st-open .st-wn-in { animation: none; }
+}
+@keyframes st-fade { from { opacity: 0; } }
