@@ -5020,7 +5020,7 @@
     permissions: "Camera, microphone and more for this site",
     browser: "Import sign-ins, history and bookmarks",
     theme: "Each press switches to the next theme",
-    original: "Shows this site in its own colours, or in your theme again",
+    original: "Shows this site as it normally looks, or in your theme again",
     tabdock: "Each press turns sliding pages from the dock on or off"
   };
 
@@ -6479,7 +6479,7 @@
     const adBlocker = await adBlockAddon();
     const boolPref = (name, fallback) => Services.prefs.getBoolPref(name, fallback);
     const browsing = h("div", { class: "settings-rows" },
-      settingSwitch("Pages follow your theme", "In dark and OLED, bright sites turn dark too. Sites with their own dark look keep it. Original page on the tool button shows one as it is",
+      settingSwitch("Pages follow your theme", "In dark and OLED, bright sites turn dark too. Sites with their own dark look keep it. Original page on the tool button shows one as it normally looks",
         boolPref("still.darkPages", true), (on) => { Services.prefs.setBoolPref("still.darkPages", on); tellDarkPages(); }),
       settingSwitch("Peek at links", "Shift+click a link to look at it without using a slot",
         peekEnabled(), (on) => Services.prefs.setBoolPref(PREF_PEEK, on)),
@@ -8012,21 +8012,35 @@
   slotMenu.addEventListener("popupshowing", () => {
     const tab = slotMenu.stillTab;
     const host = tab ? darkHost(tab) : "";
-    darkItem.hidden = !pagesThemed() || !host || !/^https?$/.test(tab.linkedBrowser.currentURI.scheme);
+    darkItem.hidden = !window.matchMedia("(prefers-color-scheme: dark)").matches || !host || !/^https?$/.test(tab.linkedBrowser.currentURI.scheme);
     darkItem.setAttribute("label", keptBright().includes(host) ? "Follow your theme again" : "Show original page");
   });
-  // Original page: one site shown in its own colours while pages follow a
+  // Original page: one site shown as it normally looks while pages follow a
   // dark theme (or in your theme again). From the tool button, the slot menu
   // and agents (the original_sites setting).
   function toggleOriginal(tab) {
     const host = tab ? darkHost(tab) : "";
     if (!host || !/^https?$/.test(tab.linkedBrowser.currentURI.scheme)) { showToast("Only websites take your theme"); return; }
-    if (!Services.prefs.getBoolPref("still.darkPages", true)) { showToast("Pages show as they are. Pages follow your theme is off in Settings"); return; }
-    if (!window.matchMedia("(prefers-color-scheme: dark)").matches) { showToast("Pages show as they are while Still is light"); return; }
+    if (!window.matchMedia("(prefers-color-scheme: dark)").matches) { showToast("Pages already look as they normally would while Still is light"); return; }
     const kept = keptBright();
     const original = !kept.includes(host);
     setOriginalSites(original ? [...kept, host] : kept.filter((item) => item !== host));
-    showToast(original ? `${host} shows its own colours` : `${host} follows your theme again`);
+    showToast(original ? `${host} looks as it normally would` : `${host} follows your theme again`);
+  }
+
+  // An original site sees no dark preference either, so it looks as in any
+  // browser: its own light look, not its dark mode, and no darkening. Set per
+  // tab, on its top browsing context, as the tab goes from site to site.
+  function isOriginal(tab) {
+    const host = darkHost(tab);
+    try { if (!/^https?$/.test(tab.linkedBrowser.currentURI.scheme)) return false; } catch { return false; }
+    return Boolean(host) && keptBright().some((item) => host === item || host.endsWith(`.${item}`));
+  }
+  function applyOriginal(tab) {
+    const context = tab?.linkedBrowser?.browsingContext;
+    if (!context || tab.closing) return;
+    const want = isOriginal(tab) ? "light" : "none";
+    try { if (context.prefersColorSchemeOverride !== want) context.prefersColorSchemeOverride = want; } catch (error) { console.error(error); }
   }
 
   // Every open page (and its frames) decides again (extension/dark-pages.js).
@@ -8044,9 +8058,6 @@
     Services.prefs.setStringPref("still.darkPages.off", [...new Set(hosts)].join(","));
     tellDarkPages();
   }
-  function pagesThemed() {
-    return Services.prefs.getBoolPref("still.darkPages", true) && window.matchMedia("(prefers-color-scheme: dark)").matches;
-  }
 
   function tellDarkPages() {
     try {
@@ -8060,6 +8071,7 @@
     for (const tab of gBrowser.tabs) {
       const top = tab.linkedBrowser?.browsingContext;
       if (!top || tab.closing) continue;
+      applyOriginal(tab);
       for (const context of top.getAllBrowsingContextsInSubtree()) {
         try { context.currentWindowGlobal?.getActor("StillPage").sendAsyncMessage("Still:DarkChanged"); } catch {}
       }
@@ -8101,6 +8113,7 @@
       if (browser === gBrowser.selectedBrowser && isYouTubePage(location)) hideAgentView();
       if (state.overflow && browser === state.overflow.tab.linkedBrowser) state.overflow.update();
       const tab = gBrowser.getTabForBrowser(browser);
+      if (tab) applyOriginal(tab);
       if (tab?.stillDownload && location?.spec !== "about:blank") removeDownloadPage(tab);
       if (!(flags & Ci.nsIWebProgressListener.LOCATION_CHANGE_SAME_DOCUMENT)) pills.get(tab)?.style.removeProperty("--read");
       if (browser === gBrowser.selectedBrowser && !(flags & Ci.nsIWebProgressListener.LOCATION_CHANGE_SAME_DOCUMENT)) {
@@ -8383,7 +8396,7 @@
   // ------------------------------------------------------------- settings for agents
 
   // What an agent may read and change for you ("switch to OLED", "show this
-  // site in its own colours"), with the same effects as Settings. Agent
+  // site as it normally looks"), with the same effects as Settings. Agent
   // access, sign-ins and the phone are left out on purpose: an agent never
   // widens what agents may do.
   const agentToggle = (id, label, pref, fallback, after) => ({ id, label, kind: "switch",
@@ -8394,7 +8407,7 @@
       get: () => Services.prefs.getStringPref(PREF_THEME, "system"),
       set: (theme) => { Services.prefs.setStringPref(PREF_THEME, theme); applyTheme(theme); } },
     agentToggle("pages_follow_theme", "Pages follow your theme: in dark and OLED, bright sites turn dark too", "still.darkPages", true, () => tellDarkPages()),
-    { id: "original_sites", label: "Sites shown in their own colours instead of your theme (host names)", kind: "list",
+    { id: "original_sites", label: "Sites shown as they normally look (light, no darkening) instead of in your theme (host names)", kind: "list",
       get: keptBright, set: setOriginalSites },
     { id: "search_engine", label: "Search engine", kind: "choice", values: () => (lazy.StillShared.searchEngines || []).map((engine) => engine.id),
       get: () => lazy.StillShared.searchEngine?.().id || "still",

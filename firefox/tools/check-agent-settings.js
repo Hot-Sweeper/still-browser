@@ -1,7 +1,8 @@
 // Agents change Still's settings through the MCP tools settings and
 // change_settings, with the same effects as the Settings page; a wrong
 // change changes nothing. The tool button's Original page shows one site in
-// its own colours and themes it again on the next press.
+// as it normally looks (no darkening, no dark preference) and themes it
+// again on the next press.
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const path = require('node:path');
@@ -24,7 +25,11 @@ async function mcpClient(agentDir) {
 async function main() {
   const page = http.createServer((request, response) => {
     response.writeHead(200, { 'Content-Type': 'text/html' });
-    response.end('<!doctype html><title>Bright</title><body style="background:#fff">A bright page</body>');
+    // The title says which colour scheme the page is told you prefer.
+    response.end(`<!doctype html><title>?</title><body>A page<script>
+      const query = matchMedia("(prefers-color-scheme: dark)");
+      const show = () => { document.title = query.matches ? "dark" : "light"; };
+      show(); query.addEventListener("change", show);</script></body>`);
   });
   await new Promise((resolve) => page.listen(0, '127.0.0.1', resolve));
   const url = `http://localhost:${page.address().port}/`;
@@ -64,20 +69,32 @@ async function main() {
     assert.equal(unknown.error, true);
     assert.match(unknown.text, /There is no setting still\.agent\.enabled/);
 
-    // Original page on the tool button: own colours, then the theme again.
+    // Original page on the tool button: as normal, then the theme again.
     await m.run('gBrowser.selectedBrowser.fixupAndLoadURIString(arguments[0], { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });', [url]);
     await wait(1500);
     await m.run('StillChrome.settings.change({ tool_button_mode: "original" });');
+    const scheme = () => m.run('return gBrowser.selectedBrowser.contentTitle;');
+    assert.equal(await scheme(), 'dark', 'themed: the page is told you prefer dark');
     await m.run('document.querySelector(".utility-button").click();');
     await wait(300);
     assert.deepEqual(await m.run('return [Services.prefs.getStringPref("still.darkPages.off", ""), document.querySelector("#still-toast > span:not(.toast-bookmark)").textContent];'),
-      ['localhost', 'localhost shows its own colours']);
+      ['localhost', 'localhost looks as it normally would']);
+    assert.equal(await scheme(), 'light', 'original: the page sees no dark preference');
+    // Another site in the same tab follows the theme; back again, original.
+    const other = url.replace('localhost', '127.0.0.1');
+    await m.run('gBrowser.selectedBrowser.fixupAndLoadURIString(arguments[0], { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });', [other]);
+    await wait(1200);
+    assert.equal(await scheme(), 'dark', 'another site follows the theme');
+    await m.run('gBrowser.selectedBrowser.fixupAndLoadURIString(arguments[0], { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });', [url]);
+    await wait(1200);
+    assert.equal(await scheme(), 'light', 'the original site stays original');
     const listedSites = await call('settings');
     assert.match(listedSites.text, /- original_sites \(list\) = localhost/);
     await m.run('document.querySelector(".utility-button").click();');
     await wait(300);
     assert.deepEqual(await m.run('return [Services.prefs.getStringPref("still.darkPages.off", ""), document.querySelector("#still-toast > span:not(.toast-bookmark)").textContent];'),
       ['', 'localhost follows your theme again']);
+    assert.equal(await scheme(), 'dark', 'themed again');
 
     // Agents give sites as hosts or addresses; both land as hosts.
     assert.equal((await call('change_settings', { changes: { original_sites: ['https://www.Example.com/path', 'news.site'] } })).error, false);
@@ -88,7 +105,7 @@ async function main() {
     await wait(300);
     await m.run('document.querySelector(".utility-button").click();');
     await wait(300);
-    assert.equal(await m.run('return document.querySelector("#still-toast > span:not(.toast-bookmark)").textContent;'), 'Pages show as they are while Still is light');
+    assert.equal(await m.run('return document.querySelector("#still-toast > span:not(.toast-bookmark)").textContent;'), 'Pages already look as they normally would while Still is light');
     console.log('PASS agent settings');
   } finally {
     await client?.close().catch(() => {});
