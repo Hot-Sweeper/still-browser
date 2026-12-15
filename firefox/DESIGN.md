@@ -847,6 +847,13 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   page as it loads, settles (looked at again 1.4 s after loading ends) and
   scrolls, fading to new colours in 280 ms; with the sheet open or on an
   open place it is the theme's canvas. Its icons go dark on light edges.
+- Pages stretch past their ends, as Android's own lists do: pull down at
+  the top or up at the bottom and the page grows away from that edge with
+  the finger (at most 12% of its height, rubber-banded, so it slows as you
+  pull), then springs back on release (ω19, ζ1, no bounce). The page tells
+  Still at touch down whether it, or the scroll box under the finger,
+  stands at an end; sideways drags, two fingers and the bottom edge never
+  stretch.
 - Slot pills are desktop's solid tints, no blur: a slot is the pill colour
   (OLED black at 96%, dark #171918 at 92%, light #eaebe7 at 95%), and the
   light of the slot you are on lies on top of that fill (white at 7% in

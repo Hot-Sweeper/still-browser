@@ -128,6 +128,9 @@ private class Picture(val slot: Int, val image: ImageBitmap)
 private val stripSpring = StillSpring(22f, 1f)
 // At an edge the page stretches instead of sliding, and springs back.
 private val stretchSpring = StillSpring(17f, 1f)
+/** How far a page pulled past its end stretches at most (a share of its height). */
+private const val PULL_MAX = 0.12f
+private val pullSpring = StillSpring(19f, 1f)
 private const val STRETCH_MAX = 0.075f
 
 @Composable
@@ -165,6 +168,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     val stripX = remember { Animatable(0f) }        // 0 on the page you left, 1 on the next
     val stretch = remember { Animatable(0f) }       // + the right edge is pushed, - the left
     val veil = remember { Animatable(1f) }          // the pictures fade as the live page takes over
+    val pull = remember { Animatable(0f) }          // a page pulled past its end: + at its top, - at its bottom
     var picture by remember { mutableStateOf<Picture?>(null) }
     var geckoView by remember { mutableStateOf<GeckoView?>(null) }
     var scrollTick by remember { mutableIntStateOf(0) }
@@ -554,6 +558,44 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                 Modifier
                     .fillMaxSize()
                     .onSizeChanged { pageWidth = it.width.coerceAtLeast(1) }
+                    // A page pulled past its top or bottom stretches with the
+                    // finger and springs back, as Android's own lists do. The
+                    // page says where it stood as the finger came down
+                    // (assets/still-ext/ends.js); the touch itself stays the page's.
+                    .pointerInput(navBottom) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                            val slot = slots.currentSlot
+                            slot.ends = -1
+                            if (sheet != null || fullScreen || stripOn || slot.empty || down.position.y > size.height - 56.dp.toPx() - navBottom) return@awaitEachGesture
+                            scope.launch { pull.stop() }
+                            var dir = 0
+                            var from = 0f
+                            var total = Offset.Zero
+                            var pulling = false
+                            while (true) {
+                                val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                if (event.changes.count { it.pressed } > 1) break
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) break
+                                total += change.position - change.previousPosition
+                                if (dir == 0) {
+                                    if (total.getDistance() < viewConfiguration.touchSlop) continue
+                                    if (abs(total.y) < abs(total.x) * 1.2f) break
+                                    dir = if (total.y > 0) 1 else -1
+                                    from = total.y   // the stretch counts from here, even when the page's answer comes a frame later
+                                }
+                                val ends = slot.ends
+                                val atEnd = ends >= 0 && (ends and (if (dir > 0) 1 else 2)) != 0
+                                if (!atEnd || stripOn) continue
+                                pulling = true
+                                val d = ((total.y - from) * dir).coerceAtLeast(0f)
+                                val h = size.height.toFloat()
+                                scope.launch { pull.snapTo(dir * PULL_MAX * (1f - kotlin.math.exp(-d / (h * 0.5f)))) }
+                            }
+                            if (pull.value != 0f || pulling) scope.launch { pull.animateTo(0f, pullSpring.spec()) }
+                        }
+                    }
                     // The bottom edge, while the bar is gone (when it is there it takes its own touches).
                     .pointerInput(navBottom, homeBar) {
                         awaitEachGesture {
@@ -609,7 +651,14 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                     // The page always has the whole height: the bar floats over
                     // it when it is there, so nothing on the page is pushed up
                     // (a site's own bottom bar) or left a gap for it (a video).
-                    GeckoPage(session, onView = { geckoView = it })
+                    Box(Modifier.fillMaxSize().graphicsLayer {
+                        val p = pull.value
+                        scaleY = 1f + abs(p)
+                        // The end you pull stays put; the page stretches away from it.
+                        transformOrigin = TransformOrigin(0.5f, if (p >= 0f) 0f else 1f)
+                    }) {
+                        GeckoPage(session, onView = { geckoView = it })
+                    }
                 } else {
                     StartPage(
                         app,

@@ -39,6 +39,11 @@ class Slot(index: Int) {
     var tint by mutableStateOf<List<Int>?>(null)
     /** How far down a long page you have read (0 to 1), from the page itself. */
     var reading by mutableFloatStateOf(0f)
+    /**
+     * Where the page stood when the finger last came down (assets/still-ext/ends.js):
+     * bit 1 at its top, bit 2 at its bottom; -1 until the page has said.
+     */
+    var ends = -1
     /** The page keeps its own tab bar along the bottom (assets/still-ext/page.js). */
     var ownFooter by mutableStateOf(false)
     /** The page HTTPS-only just refused, for its notice's "Continue to HTTP site". */
@@ -320,6 +325,10 @@ class Slots(private val app: StillApp) {
                     val json = message as? org.json.JSONObject ?: return null
                     if (json.optString("type") == "read") {
                         slot.reading = json.optDouble("p", 0.0).toFloat().coerceIn(0f, 1f)
+                        return null
+                    }
+                    if (json.optString("type") == "ends") {
+                        slot.ends = (if (json.optBoolean("top")) 1 else 0) or (if (json.optBoolean("bottom")) 2 else 0)
                         return null
                     }
                     if (json.optString("type") == "footer") {

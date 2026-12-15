@@ -18,8 +18,8 @@ android {
         applicationId = "app.still.browser"
         minSdk = 31
         targetSdk = 35 // what Firefox for Android targets; GeckoView is tested against it
-        versionCode = 44
-        versionName = "0.9.3"
+        versionCode = 45
+        versionName = "0.9.4"
         // The computer this phone usually pairs with; the code screen fills it in.
         buildConfigField("String", "DEFAULT_HOST", "\"${project.findProperty("still.defaultHost") ?: ""}\"")
         // Phones are arm64; `-Pstill.abis=x86_64` builds one for the emulator.
@@ -100,7 +100,7 @@ abstract class StillSearchPage : DefaultTask() {
             if (file.name == "newtab.html") {
                 text = text
                     .replace("<link rel=\"stylesheet\" href=\"newtab.css\">", "<link rel=\"stylesheet\" href=\"newtab.css\">\n  <link rel=\"stylesheet\" href=\"phone.css\">")
-                    .replace("<script src=\"newtab.js\"></script>", "<script src=\"phone-engines.js\"></script>\n  <script src=\"phone.js\"></script>\n  <script src=\"newtab.js\"></script>")
+                    .replace("<script src=\"newtab.js\"></script>", "<script src=\"phone-engines.js\"></script>\n  <script src=\"phone.js\"></script>\n  <script src=\"../ends.js\"></script>\n  <script src=\"newtab.js\"></script>")
                 check("phone.js" in text && "phone.css" in text) { "newtab.html changed; update the phone's search page copy" }
             }
             dir.resolve(file.name).writeText(text)
