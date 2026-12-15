@@ -11,7 +11,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
-import app.still.browser.R
 
 /** The resolved theme: Still's tokens plus the few phone-only surfaces. */
 data class StillTheme(
@@ -37,7 +36,8 @@ fun theme(name: String, systemDark: Boolean): StillTheme = when (name) {
 }
 
 @OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
-private fun inter(weight: Int) = Font(R.font.inter, FontWeight(weight), variationSettings = FontVariation.Settings(FontVariation.weight(weight)))
+// One copy of Inter for the app and its built-in pages (error.css loads it too).
+private fun inter(weight: Int) = Font("still-pages/inter.ttf", app.still.browser.StillApp.instance.assets, FontWeight(weight), variationSettings = FontVariation.Settings(FontVariation.weight(weight)))
 
 val Inter = FontFamily(inter(400), inter(500), inter(600), inter(620), inter(650), inter(700))
 

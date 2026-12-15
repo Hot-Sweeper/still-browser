@@ -1,12 +1,24 @@
 "use strict";
 // What went wrong (k), where (u), in which theme (t) and language (l). An
 // error page shows under the failed page's address, so these are read from
-// the error document's own address (documentURI), not location.
-const q = new URLSearchParams((document.documentURI.split("?")[1] || location.search.slice(1)).split("#")[0]);
+// the error document's own address (documentURI), not location. If that
+// address turns out to be the failed page's (Gecko does that for some
+// errors), the page still looks like Still: the last theme it was given,
+// else OLED (or light when the phone is light), and the failed address.
+const own = (address) => /^resource:\/\/android\/assets\/still-pages\/error\.html/.test(address || "");
+const source = [document.documentURI, location.href].find(own) || "";
+const q = new URLSearchParams((source.split("?")[1] || "").split("#")[0]);
 const kind = q.get("k") || "other";
-const url = q.get("u") || "";
-const de = (q.get("l") || "").startsWith("de");
-document.documentElement.dataset.theme = q.get("t") || "dark";
+let url = q.get("u") || "";
+if (!url && /^https?:/.test(document.documentURI)) url = document.documentURI;
+const de = (q.get("l") || navigator.language || "").startsWith("de");
+let theme = q.get("t");
+try {
+  if (theme) localStorage.setItem("still-theme", theme);
+  else theme = localStorage.getItem("still-theme");
+} catch (e) {}
+if (!theme) theme = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "oled";
+document.documentElement.dataset.theme = theme;
 document.documentElement.lang = de ? "de" : "en";
 let host = url;
 try { host = new URL(url).host.replace(/^www\./, ""); } catch (e) {}
@@ -40,7 +52,7 @@ const [title, body] = words[kind] || words.other;
 document.title = title;
 document.getElementById("title").textContent = title;
 document.getElementById("body").textContent = body;
-document.getElementById("address").textContent = kind === "notfound" || kind === "noanswer" ? url : "";
+document.querySelector("#address span").textContent = kind === "notfound" || kind === "noanswer" || kind === "other" ? (host || url) : "";
 const unsafe = kind === "security" || kind === "blocked" || kind === "https";
 const button = document.getElementById("again");
 button.textContent = unsafe ? words.back : words.again;

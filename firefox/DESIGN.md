@@ -610,7 +610,7 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   own permission is asked only after Allow. A long press on a link offers
   Peek, a new slot, copy and share. Images can be saved. Peek is the same
   card with the same entrance, and dragging its bar down puts it away. The
-  slot chooser and error pages match desktop. Loading and reading progress
+  slot chooser matches desktop. Loading and reading progress
   are one thin line along the pill's foot, between its round ends: a fill
   across part of a small dark pill read as a colour glitch. The slot you are
   on shows Close at its far end, opposite the icon (as desktop reveals it);
@@ -821,10 +821,19 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   on" loads the page again) and Ad blocker (uBlock Origin; "Controls"
   raises its own panel in a card with a close button, where its power
   button pauses it for the site). Close bottom right.
+- Error pages wear the app's own theme (OLED #000, dark #111312, light
+  #f7f7f5, the app's text and muted greys) and Inter, the same file the app
+  uses. Everything is centred: Still's mark (the middle bar slips out, the
+  page that did not arrive) and the words a little above the middle, the
+  site as a small pill under them. The one thing to do is a full-width
+  52px pill at the bottom, just above where the slot bar shows, so a thumb
+  reaches it and the bar never covers it. If a page ever loses its details,
+  it still takes the last theme it was given (else OLED, or light when the
+  phone is light) and the failed address.
 - HTTPS-only notice: an error page kind of its own, "This site has no
-  secure version", with Go back as the main button and a quiet underlined
-  "Continue to HTTP site" under it (no fill, muted). It only works as a
-  tap on the notice for that page.
+  secure version", with Go back as the main button and a quiet "Continue
+  to HTTP site" under it (no fill, muted). It only works as a tap on the
+  notice for that page.
 - Switches are desktop's: track the text at 18% when off, the agent green
   when on (#34805c light, #84d6aa dark, OLED's deeper #1fa35c), and a white
   knob with a soft shadow.
