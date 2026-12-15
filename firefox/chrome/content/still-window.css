@@ -2648,23 +2648,47 @@
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   #still-chrome :is(.slot.agent-busy, .slot:has(.slot-part.agent-busy)) .slot-surface::before { animation: still-agent-shimmer 1.6s linear infinite; }
 }
-/* Empty slots are open places, not slots: a dashed outline and a plus, in
-   light on a dark tint of their own in every theme. The bar's scrim fades
-   out toward the bottom, so a white page can sit right behind them; the
-   tint keeps the label readable there (about 5:1 on pure white) while
-   staying quieter than a filled slot. Hover deepens it and turns the plus
-   a quarter. */
+/* Empty slots are open places, not slots: a dashed outline and a plus on a
+   tint of their own. The bar's scrim fades out toward the bottom, so a white
+   page can sit right behind them; the tint keeps the label readable there
+   while staying quieter than a filled slot. Dark themes: light on a dark
+   tint. Light theme: a paler, see-through take on the light slots, ink on
+   it. Hover deepens it and turns the plus a quarter. */
 #still-chrome .slot.empty {
+  --empty-ink: rgba(255, 255, 255, .7);
+  --empty-ink-hover: rgba(255, 255, 255, .95);
+  --empty-fill: rgba(14, 15, 14, .72);
+  --empty-fill-hover: rgba(22, 23, 22, .86);
+  --empty-edge: rgba(255, 255, 255, .24);
+  --empty-edge-hover: rgba(255, 255, 255, .42);
   gap: 6px;
-  color: rgba(255, 255, 255, .7);
-  background: rgba(14, 15, 14, .72);
-  border: 1px dashed rgba(255, 255, 255, .24);
+  color: var(--empty-ink);
+  background: var(--empty-fill);
+  border: 1px dashed var(--empty-edge);
   box-shadow: none;
 }
+:root[still-theme="light"] #still-chrome .slot.empty {
+  --empty-ink: rgba(24, 26, 25, .6);
+  --empty-ink-hover: rgba(24, 26, 25, .88);
+  --empty-fill: rgba(246, 246, 243, .8);
+  --empty-fill-hover: rgba(246, 246, 243, .92);
+  --empty-edge: rgba(24, 26, 25, .26);
+  --empty-edge-hover: rgba(24, 26, 25, .42);
+}
+@media (prefers-color-scheme: light) {
+  :root:not([still-theme="dark"], [still-theme="oled"]) #still-chrome .slot.empty {
+    --empty-ink: rgba(24, 26, 25, .6);
+    --empty-ink-hover: rgba(24, 26, 25, .88);
+    --empty-fill: rgba(246, 246, 243, .8);
+    --empty-fill-hover: rgba(246, 246, 243, .92);
+    --empty-edge: rgba(24, 26, 25, .26);
+    --empty-edge-hover: rgba(24, 26, 25, .42);
+  }
+}
 #still-chrome .slot.empty:is(:hover, :focus-visible) {
-  color: rgba(255, 255, 255, .95);
-  background: rgba(22, 23, 22, .86);
-  border-color: rgba(255, 255, 255, .42);
+  color: var(--empty-ink-hover);
+  background: var(--empty-fill-hover);
+  border-color: var(--empty-edge-hover);
 }
 #still-layer .slot-empty-plus {
   width: 15px;
