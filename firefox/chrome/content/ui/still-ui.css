@@ -636,7 +636,15 @@
   display: grid; place-items: center; width: 100%; min-width: 0; overflow: hidden;
   border-radius: 14px; background: var(--st-tint); margin: 0 0 16px;
 }
-.st-wn-media > :is(img,video) { display: block; width: 100%; max-height: min(32vh, 300px); object-fit: contain; }
+/* Let the picture set its own edges when height is the limiting dimension. */
+.st-wn-media { background: transparent; }
+.st-wn-media > :is(img,video) {
+  display: block; width: auto; height: auto; max-width: 100%; max-height: 300px;
+  min-width: 0; border-radius: inherit; object-fit: contain;
+}
+@media (max-height: 680px) {
+  .st-wn-media > :is(img,video) { max-height: 40vh; }
+}
 .st-whatsnew .st-wn-trial { --st-switch-w: 102px; --st-switch-h: 60px; height: clamp(112px, 23vh, 176px); }
 .st-wn-trial .st-settings-copy { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
 .st-wn-tag, .st-wn-group :is(summary,h3) { font-size: 12.5px; }
