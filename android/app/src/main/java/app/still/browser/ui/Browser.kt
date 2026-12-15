@@ -478,7 +478,8 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         hideJob?.cancel()
         hideJob = scope.launch {
             delay(ms)
-            if (sheet == null && !slots.currentSlot.empty && !fullScreen) showBar(false)
+            // The open place too: Still Search stands alone, like any page.
+            if (sheet == null && !fullScreen) showBar(false)
         }
     }
     LaunchedEffect(slots.current) {
@@ -698,7 +699,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
                             val zone = 56.dp.toPx() + navBottom
-                            if (down.position.y < size.height - zone || down.position.y > size.height - homeBar || sheet != null || fullScreen || stripOn || slots.currentSlot.empty) return@awaitEachGesture
+                            if (down.position.y < size.height - zone || down.position.y > size.height - homeBar || sheet != null || fullScreen || stripOn) return@awaitEachGesture
                             // A picture of the page now, as the bar takes one, so a slide starts from it.
                             if (freshPicture() == null) scope.launch { capture() }
                             // A plain tap is the page's (a site's own bottom bar keeps

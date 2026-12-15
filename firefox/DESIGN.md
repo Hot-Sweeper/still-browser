@@ -698,7 +698,8 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   while it is there. Reading down puts it away entirely, and it also goes
   by itself: 2.4 s after arriving on a page, 1.2 s after a thumb leaves
   the edge, 1.6 s after the bar was last touched (a touch on the bar keeps
-  it, and catches it on its way out). An open place keeps its bar.
+  it, and catches it on its way out). An open place (Still Search) does
+  the same, so it stands alone too; the bottom edge brings the bar back.
 - The bottom edge (56 dp above the system's gesture area) can call the
   bar even while it is gone, but a plain tap there is only the page's, so
   a site's own bottom bar or floating island keeps working. The system's
