@@ -621,8 +621,21 @@
   --wn-muted: color-mix(in srgb, var(--still-muted) 78%, var(--still-text));
   --wn-divider: color-mix(in srgb, var(--still-text) 10%, transparent);
 }
+/* Keep Dark on Still's normal pill and canvas without stacking white tints. */
+[data-still-theme="dark"] .st-whatsnew {
+  --st-surface: rgb(from var(--still-pill) r g b / 1);
+  --st-tint: var(--still-canvas);
+  --wn-muted: var(--still-muted);
+  --wn-divider: var(--still-slot-edge);
+}
+[data-still-theme="dark"] .st-wn-kicker { color: var(--still-muted); }
+[data-still-theme="dark"] .st-wn-marker { background: var(--still-pill-strong); }
+:root[data-still-theme="dark"] .st-scrim.st-show:has(+ .st-review.st-whatsnew) {
+  background: var(--still-canvas);
+  opacity: 1;
+}
 /* A bright page behind an OLED window should stay quiet. */
-:root:is([data-still-theme="dark"], [data-still-theme="oled"]) .st-scrim.st-show:has(+ .st-review.st-whatsnew) {
+:root[data-still-theme="oled"] .st-scrim.st-show:has(+ .st-review.st-whatsnew) {
   opacity: .9;
 }
 .st-review.st-whatsnew {
