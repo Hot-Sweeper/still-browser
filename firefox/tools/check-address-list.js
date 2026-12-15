@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { launch } = require('./session');
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const out = path.join(__dirname, '..', '.local', 'checks');
+const out = process.argv[2] || path.join(__dirname, '..', '.local', 'checks');
 
 async function main() {
   fs.mkdirSync(out, { recursive: true });

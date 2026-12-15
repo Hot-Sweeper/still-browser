@@ -105,7 +105,39 @@ async function main() {
       await m.run('document.querySelector(".utility-button").click();');
       await wait(200);
     }
-    console.log('PASS history');
+    // Reopen before Places resolves. Only the latest opening may append rows.
+    assert.equal(await m.runAsync(`const done = arguments[arguments.length - 1];
+      PlacesUtils.bookmarks.insertTree({ guid: PlacesUtils.bookmarks.unfiledGuid, children: [
+        { url: "https://github.com/mozilla", title: "Mozilla on GitHub" },
+        { url: "https://en.wikipedia.org/wiki/Lighthouse", title: "Lighthouse" }
+      ] }).then(() => done(true), e => done(String(e)));`), true);
+    for (const theme of ['oled', 'dark', 'light']) {
+      await m.run(`StillChrome.applyTheme(arguments[0]);
+        StillChrome.state.utilityMode = "bookmarks";
+        const button = document.querySelector(".utility-button");
+        button.click(); button.click(); button.click();`, [theme]);
+      await wait(500);
+      const bookmarks = await m.run(`const panel = document.querySelector('.utility-panel');
+        const row = panel.querySelector('[title="https://github.com/mozilla"]');
+        return [panel.querySelectorAll('.action').length, row?.querySelector('small')?.textContent,
+          row?.querySelector('img')?.src.startsWith('data:image/'),
+          panel.querySelector('[title="https://en.wikipedia.org/wiki/Lighthouse"] .history-letter')?.textContent];`);
+      assert.deepEqual(bookmarks, [1, 'github.com/mozilla', true, 'W']);
+
+      await m.run('document.querySelector(".utility-button").click();');
+    }
+    // Leave the built-in Mozilla icons and the missing-icon case in the capture.
+    assert.equal(await m.runAsync(`const done = arguments[arguments.length - 1];
+      PlacesUtils.bookmarks.fetch({ url: "https://github.com/mozilla" })
+        .then(item => PlacesUtils.bookmarks.remove(item.guid)).then(() => done(true), e => done(String(e)));`), true);
+    for (const theme of ['oled', 'dark', 'light']) {
+      await m.run('StillChrome.applyTheme(arguments[0]); document.querySelector(".utility-button").click();', [theme]);
+      await wait(500);
+      assert.equal(await m.run(`return !!document.querySelector('.utility-panel [title="https://github.com/mozilla"]');`), false);
+      fs.writeFileSync(path.join(out, `bookmarks-${theme}.png`), Buffer.from(await m.screenshot(), 'base64'));
+      await m.run('document.querySelector(".utility-button").click();');
+    }
+    console.log('PASS history and bookmarks');
   } finally {
     await session.stop();
   }

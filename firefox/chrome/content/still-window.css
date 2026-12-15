@@ -4422,6 +4422,16 @@
   font-size: 11px;
   font-weight: 650;
 }
+#still-layer .history-row:is(:hover, :focus-visible) .history-copy > small {
+  color: color-mix(in srgb, var(--still-muted) 64%, var(--still-text));
+}
+@media (prefers-color-scheme: light) {
+  #still-layer .history-copy > small,
+  #still-layer .history-letter,
+  #still-layer .utility-panel:is([data-mode="history"], [data-mode="bookmarks"]) .utility-panel-heading {
+    color: color-mix(in srgb, var(--still-muted) 64%, var(--still-text));
+  }
+}
 /* An icon that would sink into the theme: one colour takes the text's, a
    coloured one sits on a small plate of the opposite tone. */
 #still-layer .history-icon.recolour img { filter: brightness(0) invert(.92); }

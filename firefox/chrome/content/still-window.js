@@ -721,6 +721,13 @@
   const groupPills = new WeakMap();   // split -> its double pill
   let openPlace = null;               // the one open place after the pages
 
+  function slotIconKey(tab, title) {
+    if (tab.stillDownload) return "download";
+    const url = tabUrl(tab);
+    if (isHomeUrl(url)) return "home";
+    return tab.getAttribute("image") || `letter:${url}|${title.charAt(0)}`;
+  }
+
   function faviconFor(tab, className = "slot-favicon") {
     const url = tabUrl(tab);
     if (isHomeUrl(url)) return h("img", { class: `${className} brand-favicon`, src: ICON, alt: "" });
@@ -728,7 +735,14 @@
     const image = tab.getAttribute("image");
     const letter = () => h("span", { class: `${className} placeholder`, "aria-hidden": "true",
       text: slotTitle(tab).trim().charAt(0).toLocaleUpperCase() || "·" });
-    if (!image) return letter();
+    if (!image) {
+      const fallback = letter();
+      loadStoredIcon(url, fallback, (img) => {
+        img.className = className;
+        fallback.replaceWith(img);
+      });
+      return fallback;
+    }
     const img = h("img", { class: className, src: image, alt: "" });
     img.addEventListener("error", () => img.replaceWith(letter()), { once: true });
     return img;
@@ -843,7 +857,7 @@
     pill.title = `${title}\nDouble-click to search or enter an address`;
     pill.querySelector(".slot-close").setAttribute("aria-label", `Close slot ${index + 1}`);
     const iconHost = pill.querySelector(".slot-icon");
-    const iconKey = `${isHomeUrl(tabUrl(tab))}|${Boolean(tab.stillDownload)}|${tab.getAttribute("image") || ""}|${title.charAt(0)}`;
+    const iconKey = slotIconKey(tab, title);
     if (iconHost.dataset.key !== iconKey) {
       iconHost.dataset.key = iconKey;
       iconHost.replaceChildren(faviconFor(tab));
@@ -947,7 +961,7 @@
       part.title = `${title}\nDouble-click to split them apart`;
       part.querySelector(".slot-close").setAttribute("aria-label", `Close ${title}`);
       const iconHost = part.querySelector(".slot-icon");
-      const iconKey = `${isHomeUrl(tabUrl(tab))}|${Boolean(tab.stillDownload)}|${tab.getAttribute("image") || ""}|${title.charAt(0)}`;
+      const iconKey = slotIconKey(tab, title);
       if (iconHost.dataset.key !== iconKey) {
         iconHost.dataset.key = iconKey;
         iconHost.replaceChildren(faviconFor(tab));
@@ -2955,18 +2969,47 @@
     if (hide) scheduleChromeHide();
   }
 
+  // Places already returns the image bytes. Reuse them across redraws instead
+  // of asking page-icon: to read the same page again. Never fetch from a site.
+  const storedIcons = new Map();
+  function loadStoredIcon(url, target, show) {
+    if (!/^https?:/i.test(url)) return;
+    let entry = storedIcons.get(url);
+    if (!entry || performance.now() >= entry.expires) {
+      let uri;
+      try { uri = Services.io.newURI(url); } catch { return; }
+      const size = Math.max(32, Math.ceil(20 * window.devicePixelRatio));
+      entry = { expires: performance.now() + 30000 };
+      entry.source = PlacesUtils.favicons.getFaviconForPage(uri, size)
+        .then((icon) => icon?.dataURI?.spec).catch(() => null);
+      storedIcons.set(url, entry);
+      if (storedIcons.size > 256) storedIcons.delete(storedIcons.keys().next().value);
+    }
+    entry.source.then((src) => {
+      if (!src) {
+        if (storedIcons.get(url) === entry) storedIcons.delete(url);
+        return;
+      }
+      if (!target.isConnected) return;
+      const img = h("img", { alt: "" });
+      img.addEventListener("load", () => {
+        if (target.isConnected) show(img, entry);
+      }, { once: true });
+      img.src = src;
+    });
+  }
+
   // The site's letter, replaced by its real icon only when Firefox has one
   // stored (no network request; never Firefox's dark default globe).
   function siteIcon(url, size = 20) {
     let host = "";
     try { host = new URL(url).hostname.replace(/^www\./, ""); } catch {}
     const letter = h("span", { class: "address-icon letter", "aria-hidden": "true", text: (host[0] || "\u00b7").toUpperCase() });
-    if (!/^https?:/i.test(url)) return letter;
-    PlacesUtils.favicons.getFaviconForPage(Services.io.newURI(url), size * (window.devicePixelRatio || 1)).then((favicon) => {
-      if (!favicon || !letter.isConnected) return;
-      const img = h("img", { class: "address-icon", alt: "", width: size, height: size, src: `page-icon:${url}` });
-      img.addEventListener("load", () => letter.replaceWith(img), { once: true });
-    }, () => {});
+    loadStoredIcon(url, letter, (img) => {
+      img.className = "address-icon";
+      img.width = img.height = size;
+      letter.replaceWith(img);
+    });
     return letter;
   }
 
@@ -4028,12 +4071,25 @@
     return /^https?:/i.test(tabUrl(gBrowser.selectedTab));
   }
 
-  async function isBookmarked(url) {
-    if (!/^https?:/i.test(url)) return false;
-    let found = false;
-    await PlacesUtils.bookmarks.fetch({ url }, () => { found = true; });
-    return found;
+  let bookmarkStatus;
+  function isBookmarked(url) {
+    if (bookmarkStatus?.url === url) return bookmarkStatus.result;
+    const result = /^https?:/i.test(url) ? PlacesUtils.bookmarks.fetch({ url }).then(Boolean) : Promise.resolve(false);
+    bookmarkStatus = { url, result };
+    result.catch(() => { if (bookmarkStatus?.result === result) bookmarkStatus = null; });
+    return result;
   }
+
+  const placeEvents = ["bookmark-added", "bookmark-removed", "bookmark-url-changed", "history-cleared", "page-removed"];
+  function onPlacesChange(events) {
+    if (events.some((event) => event.type === "history-cleared" || event.type === "page-removed")) storedIcons.clear();
+    if (events.some((event) => event.type.startsWith("bookmark-"))) {
+      bookmarkStatus = null;
+      if (state.utilityMode === "bookmarks") renderUtilityButton();
+    }
+  }
+  PlacesUtils.observers.addListener(placeEvents, onPlacesChange);
+  window.addEventListener("unload", () => PlacesUtils.observers.removeListener(placeEvents, onPlacesChange));
 
   function renderUtilityButton({ animate = false, direction = 1 } = {}) {
     const meta = utilityMeta[state.utilityMode];
@@ -4044,8 +4100,11 @@
     utilityButton.classList.toggle("dock-slide-enabled", state.utilityMode === "tabdock" && slide);
     if (state.utilityMode === "bookmarks") {
       const url = tabUrl(gBrowser.selectedTab);
-      isBookmarked(url).then((marked) => {
-        if (tabUrl(gBrowser.selectedTab) === url) utilityButton.classList.toggle("bookmarked", marked);
+      const result = isBookmarked(url);
+      result.then((marked) => {
+        if (state.utilityMode === "bookmarks" && bookmarkStatus?.result === result && tabUrl(gBrowser.selectedTab) === url) {
+          utilityButton.classList.toggle("bookmarked", marked);
+        }
       }, () => {});
     } else {
       utilityButton.classList.remove("bookmarked");
@@ -4110,7 +4169,9 @@
   async function renderBookmarks() {
     openPanel("bookmarks");
     const url = tabUrl(gBrowser.selectedTab);
-    const marked = await isBookmarked(url);
+    const heading = utilityPanel.firstChild;
+    const [marked, recent] = await Promise.all([isBookmarked(url), PlacesUtils.bookmarks.getRecent(12)]);
+    if (!heading.isConnected) return;
     const action = listItem(marked ? "Remove bookmark" : "Bookmark this page", "", {
       action: true, active: marked,
       onClick: async () => {
@@ -4142,11 +4203,9 @@
       }
     });
     action.disabled = !currentBookmarkable();
-    const recent = await PlacesUtils.bookmarks.getRecent(12);
-    if (utilityPanel.dataset.mode !== "bookmarks" || utilityPanel.hidden) return;
     utilityPanel.append(action);
-    const rows = recent.filter((item) => item.url).map((item) =>
-      listItem(item.title || displayUrl(item.url.href), item.url.href, { onClick: () => openUrlFromPanel(item.url.href) }));
+    const rows = recent.filter((item) => item.url).map(({ title, url }) =>
+      pageRow(url.href, title, url.hostname.replace(/^www\./, "")));
     utilityPanel.append(...(rows.length ? rows : [emptyNote("No bookmarks yet.")]));
   }
 
@@ -4164,7 +4223,6 @@
   // History, as on the phone: each page with its site's icon, its title and
   // a short address, newest first under its day. Typing searches all of it.
   // Runs of the same page (a sign-in hopping through redirects) show once.
-  const iconLooks = new Map(); // host -> { light, mono } of its icon, or null
   function readIconLook(img) {
     try {
       const canvas = document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
@@ -4195,20 +4253,23 @@
     try { site = Services.eTLD.getBaseDomainFromHost(host) || host; } catch {}
     const box = h("span", { class: "history-icon", "aria-hidden": "true" },
       h("span", { class: "history-letter", text: (site.match(/[a-z0-9]/i)?.[0] || "\u00b7").toUpperCase() }));
-    if (!/^https?:/i.test(url)) return box;
-    PlacesUtils.favicons.getFaviconForPage(Services.io.newURI(url), 32).then((favicon) => {
-      if (!favicon || !box.isConnected) return;
-      const img = h("img", { alt: "", src: `page-icon:${url}` });
-      img.addEventListener("load", () => {
-        if (!iconLooks.has(host)) iconLooks.set(host, readIconLook(img));
-        const look = iconLooks.get(host);
-        const sinks = Boolean(look) && (systemDark.matches ? look.light < 0.24 : look.light > 0.86);
-        box.classList.toggle("recolour", sinks && look.mono);
-        box.classList.toggle("plate", sinks && !look.mono);
-        box.replaceChildren(img);
-      }, { once: true });
-    }, () => {});
+    loadStoredIcon(url, box, (img, entry) => {
+      if (!("look" in entry)) entry.look = readIconLook(img);
+      const look = entry.look;
+      const sinks = Boolean(look) && (systemDark.matches ? look.light < 0.24 : look.light > 0.86);
+      box.classList.toggle("recolour", sinks && look.mono);
+      box.classList.toggle("plate", sinks && !look.mono);
+      box.replaceChildren(img);
+    });
     return box;
+  }
+  function pageRow(url, title, host) {
+    const address = shortAddress(url);
+    const row = h("button", { type: "button", class: "history-row", title: url },
+      historyIcon(url, host),
+      h("span", { class: "history-copy" }, h("span", { text: title || address }), h("small", { text: address })));
+    row.addEventListener("click", () => openUrlFromPanel(url));
+    return row;
   }
   function shortAddress(url) {
     try {
@@ -4271,16 +4332,13 @@
         const label = dayLabel(page.date / 1000);
         if (label !== day) { day = label; nodes.push(h("div", { class: "history-day", role: "presentation", text: label })); }
         const title = page.title || shortAddress(page.url);
-        const row = h("button", { type: "button", class: "history-row", role: "listitem" },
-          historyIcon(page.url, page.host),
-          h("span", { class: "history-copy" }, h("span", { text: title }), h("small", { text: shortAddress(page.url) })));
-        row.title = page.url;
+        const row = pageRow(page.url, title, page.host);
+        row.setAttribute("role", "listitem");
         const device = devices.get(page.url);
         if (device) {
           row.append(h("span", { class: "history-device", title: `Opened on ${device.name}` }, icon("phone")));
           row.setAttribute("aria-label", `${title}, opened on ${device.name}`);
         }
-        row.addEventListener("click", () => openUrlFromPanel(page.url));
         nodes.push(row);
       }
       list.replaceChildren(...(nodes.length ? nodes : [emptyNote(query.trim() ? `Nothing in your history matches \u201c${query.trim()}\u201d.` : "No history yet.")]));

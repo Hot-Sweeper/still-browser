@@ -8,6 +8,9 @@ project, is `design/VISUAL-LANGUAGE.md`. This file is how desktop Still
 applies it, detail by detail.
 
 ## Surfaces and colour
+- Bookmarks and history share a row with the site icon, title and short address.
+  The full address stays in the tooltip. Slots, suggestions and these lists
+  can use a saved Firefox icon without contacting the site.
 - Slots and controls are solid tints (`--still-pill`, `--still-pill-hover`,
   `--still-pill-strong`). There are no blurs, because Firefox cannot blur
   another process's page.
