@@ -65,8 +65,16 @@
     return /^\/(?:@[^/]+|channel\/[^/]+|c\/[^/]+|user\/[^/]+)(?:\/|$)/i.test(location.pathname);
   }
 
+  // A channel's own search (/@name/search?query=…) is a Still search too.
+  const CHANNEL_SEARCH = /^\/(?:@[^/]+|channel\/[^/]+|c\/[^/]+|user\/[^/]+)\/search\/?$/i;
+
+  function isChannelSearch(url = location) {
+    return CHANNEL_SEARCH.test(url.pathname) && Boolean(new URLSearchParams(url.search).get('query'));
+  }
+
   function isSearch() {
-    return location.pathname === '/results' && Boolean(new URLSearchParams(location.search).get('search_query'));
+    return (location.pathname === '/results' && Boolean(new URLSearchParams(location.search).get('search_query')))
+      || isChannelSearch();
   }
 
   function isCustomRoute(value) {
@@ -75,6 +83,7 @@
       if (url.origin !== location.origin) return false;
       return url.pathname === '/'
         || (url.pathname === '/results' && Boolean(url.searchParams.get('search_query')))
+        || isChannelSearch(url)
         || /^\/(?:@[^/]+|channel\/[^/]+|c\/[^/]+|user\/[^/]+)(?:\/(?:videos|shorts|streams))?\/?$/i.test(url.pathname);
     } catch {
       return false;
@@ -158,7 +167,7 @@
 
   function customNavigate(value, { replace = false } = {}) {
     const url = new URL(value, location.origin);
-    if (!isCustomRoute(url.href) || (feedMode === 'normal' && url.pathname !== '/')) {
+    if (!isCustomRoute(url.href)) {
       location.href = url.href;
       return;
     }
@@ -177,7 +186,7 @@
     if (!anchor || anchor.target === '_blank' || !isCustomRoute(anchor.href)) return;
     // Channel actions belong to the native page underneath Still. Let YouTube
     // load that page so Subscribe never acts on the last channel visited.
-    if (anchor.pathname !== '/' && anchor.pathname !== '/results') return;
+    if (anchor.pathname !== '/' && anchor.pathname !== '/results' && !isChannelSearch(anchor)) return;
     if (anchor.pathname === '/' && isChannel()) return;
     anchor.closest('.still-shelf:popover-open')?.hidePopover();
     event.preventDefault();
@@ -1102,7 +1111,7 @@
   }
 
   function mountMyChannel() {
-    const show = (feedMode !== 'normal' && isCustomRoute(location.href)) || location.pathname === '/watch' || isHome();
+    const show = isCustomRoute(location.href) || location.pathname === '/watch' || isHome();
     let button = document.querySelector('#still-youtube-my-channel');
     if (!show || destroyed) { button?.remove(); clearAccountRequest(); return; }
     if (!button) {
@@ -1416,7 +1425,7 @@
   // Keep the Normal-mode shortcut off the native toolbar and account menus.
   function syncNativeModes() {
     const current = document.querySelector('#still-youtube-native-mode');
-    if (feedMode !== 'normal' || isHome()) {
+    if (feedMode !== 'normal' || isHome() || isCustomRoute(location.href)) {
       current?.remove();
       return;
     }
@@ -1897,16 +1906,14 @@
 
     form.addEventListener('submit', (event) => {
       const query = input.value.trim();
-      if (channel && query) {
-        input.value = query;
-        return; // Normal GET navigation to YouTube's channel results.
-      }
       event.preventDefault();
       if (!query) {
         input.focus({ preventScroll: true });
         return;
       }
-      customNavigate(`/results?search_query=${encodeURIComponent(query)}`);
+      customNavigate(channel
+        ? `${new URL(channel.baseUrl, location.origin).pathname}/search?query=${encodeURIComponent(query)}`
+        : `/results?search_query=${encodeURIComponent(query)}`);
     });
     form.append(lens, input, submit);
     return form;
@@ -2302,9 +2309,11 @@
   }
 
   function renderSearch() {
-    const query = cleanText(new URLSearchParams(location.search).get('search_query'), 300);
+    const inChannel = isChannelSearch();
+    const query = cleanText(new URLSearchParams(location.search).get(inChannel ? 'query' : 'search_query'), 300);
     const data = routeData();
-    const videos = initialVideos(data);
+    const channel = inChannel ? channelPageData() : null;
+    const videos = initialVideos(data, channel);
     const route = location.href;
     const signature = JSON.stringify({ route, ready: Boolean(data), videos: videos.map((video) => `${video.id}:${video.thumbnail}`) });
     if (signature === renderedSignature && document.querySelector('#still-youtube-search')) return;
@@ -2329,13 +2338,13 @@
     hero.className = 'still-search-hero';
     const heroContent = document.createElement('div');
     heroContent.className = 'still-search-hero-content';
-    heroContent.append(youtubeLogo(), youtubeSearch(query));
+    heroContent.append(youtubeLogo(), youtubeSearch(query, channel));
     hero.appendChild(heroContent);
 
     const heading = document.createElement('div');
     heading.className = 'still-search-heading';
     const title = document.createElement('h1');
-    title.textContent = `Results for “${query}”`;
+    title.textContent = channel?.title ? `Results for “${query}” on ${channel.title}` : `Results for “${query}”`;
     const count = document.createElement('span');
     count.textContent = data ? `${videos.length} videos` : 'Searching…';
     heading.append(title, count);
@@ -2428,11 +2437,11 @@
       if (subscriptionState === 'idle') loadSubscriptions();
       if (musicDiscoveryState === 'idle') loadMusicDiscovery();
     }
-    if (feedMode !== 'normal' && isSearch()) {
+    if (isSearch()) {
       renderSearch();
       return;
     }
-    if (feedMode !== 'normal' && isChannel() && isCustomRoute(location.href)) {
+    if (isChannel() && isCustomRoute(location.href)) {
       renderChannel();
       return;
     }
@@ -2818,6 +2827,12 @@
     }
   }
 
+  // youtube-early.js asks for this when Still's page is slow to appear.
+  function forceRender() {
+    renderedSignature = '';
+    renderHome();
+  }
+
   function scheduleRender(delay = 80) {
     clearTimeout(renderTimer);
     renderTimer = setTimeout(renderHome, delay);
@@ -2865,6 +2880,7 @@
   window.addEventListener('blur', clearControlZone);
   document.addEventListener('click', handleCustomLinkClick, true);
   window.addEventListener('popstate', handleHistoryChange);
+  window.addEventListener('still-youtube-render', forceRender);
   window.__stillYouTubeHome = {
     version: VERSION,
     update,
@@ -2884,6 +2900,7 @@
       document.removeEventListener('yt-navigate-finish', handleNativeNavigateFinish);
       document.removeEventListener('click', handleCustomLinkClick, true);
       window.removeEventListener('popstate', handleHistoryChange);
+      window.removeEventListener('still-youtube-render', forceRender);
       document.documentElement.classList.remove('still-youtube-custom-home', 'still-youtube-custom-search', 'still-youtube-custom-channel');
       document.querySelector('#still-youtube-home')?.remove();
       document.querySelector('#still-youtube-search')?.remove();

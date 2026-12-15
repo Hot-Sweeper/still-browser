@@ -18,3 +18,8 @@ html[data-still-youtube-surface="watch"] :is(ytd-masthead, #masthead-container, 
 html[dark] .ytSpecButtonShapeNextMono.ytSpecButtonShapeNextFilled { background:#f1f1f1 !important; color:#0f0f0f !important; }
 html[dark] .ytSpecButtonShapeNextMono.ytSpecButtonShapeNextFilled:hover { background:#d9d9d9 !important; }
 html[dark] .ytSpecButtonShapeNextMonoInverse.ytSpecButtonShapeNextFilled { background:#0f0f0f !important; color:#f1f1f1 !important; }
+/* Shown only if Still's YouTube page has not appeared after a few seconds. */
+#still-youtube-stalled { position:fixed; inset:auto 0 45% 0; margin:auto; width:max-content; z-index:2147483646; visibility:visible !important; color:#aaa; font:15px/1.4 system-ui, sans-serif; }
+#still-youtube-stalled button { margin-left:8px; padding:6px 14px; border:0; border-radius:999px; background:#272727; color:#f1f1f1; font:inherit; cursor:pointer; }
+#still-youtube-stalled button:hover { background:#3a3a3a; }
+html:is(.still-youtube-custom-home,.still-youtube-custom-search,.still-youtube-custom-channel) #still-youtube-stalled { display:none !important; }

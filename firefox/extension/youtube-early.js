@@ -17,35 +17,49 @@
   }
 })();
 
-// Route-aware first-paint guard. Native-only pages remain available, and a
-// bounded fallback prevents an injection failure from leaving a blank page.
+// Route-aware first-paint guard. Home, search (also a channel's own search)
+// and channel pages are always Still's, in every feed mode: YouTube's own UI
+// never shows through on them. If Still's page is slow to appear, nudge it to
+// render; if it still is not there, offer a reload, never the native page.
 (() => {
-  let fallback = 0;
-  let failedRoute = '';
-  let pendingRoute = '';
+  let nudge = 0;
+  let notice = 0;
+  const CUSTOM = '#still-youtube-home,#still-youtube-search,#still-youtube-channel';
+  const CHANNEL = /^\/(?:@[^/]+|channel\/[^/]+|c\/[^/]+|user\/[^/]+)(?:\/(?:videos|shorts|streams))?\/?$/i;
+  const CHANNEL_SEARCH = /^\/(?:@[^/]+|channel\/[^/]+|c\/[^/]+|user\/[^/]+)\/search\/?$/i;
+  function stalled() {
+    document.querySelector('#still-youtube-stalled')?.remove();
+    if (document.querySelector(CUSTOM) || !document.body) return;
+    const box = document.createElement('div');
+    box.id = 'still-youtube-stalled';
+    box.textContent = 'Still is loading YouTube… ';
+    const again = document.createElement('button');
+    again.type = 'button';
+    again.textContent = 'Reload';
+    again.onclick = () => location.reload();
+    box.appendChild(again);
+    document.body.appendChild(box);
+  }
   function routeSurface(event) {
     let url;
     const requested = event?.detail?.url || event?.detail?.endpoint?.commandMetadata?.webCommandMetadata?.url;
     try { url = new URL(requested || location.href, location.origin); } catch { return; }
     if (url.origin !== location.origin) return;
-    let mode = 'selective';
-    try { mode = localStorage.getItem('still-youtube-feed-mode') || mode; } catch {}
-    const custom = url.pathname === '/' || (mode !== 'normal' && (
-      (url.pathname === '/results' && url.searchParams.has('search_query'))
-      || /^\/(?:@[^/]+|channel\/[^/]+|c\/[^/]+|user\/[^/]+)(?:\/(?:videos|shorts|streams))?\/?$/i.test(url.pathname)));
+    const custom = url.pathname === '/'
+      || (url.pathname === '/results' && url.searchParams.has('search_query'))
+      || (CHANNEL_SEARCH.test(url.pathname) && url.searchParams.has('query'))
+      || CHANNEL.test(url.pathname);
     const root = document.documentElement;
     if (!root) return;
-    clearTimeout(fallback);
-    pendingRoute = url.href;
-    if (failedRoute === url.href && !document.querySelector('#still-youtube-home,#still-youtube-search,#still-youtube-channel')) { root.dataset.stillYoutubeSurface = 'native'; return; }
+    clearTimeout(nudge);
+    clearTimeout(notice);
+    document.querySelector('#still-youtube-stalled')?.remove();
     root.dataset.stillYoutubeSurface = custom ? 'custom' : url.pathname === '/watch' ? 'watch' : 'native';
-    if (custom) fallback = setTimeout(() => {
-      if (pendingRoute === url.href && !document.querySelector('#still-youtube-home,#still-youtube-search,#still-youtube-channel')) {
-        failedRoute = url.href;
-        root.dataset.stillYoutubeSurface = 'native';
-        root.classList.remove('still-youtube-custom-home','still-youtube-custom-search','still-youtube-custom-channel');
-      }
-    }, 3000);
+    if (!custom) return;
+    nudge = setTimeout(() => {
+      if (!document.querySelector(CUSTOM)) window.dispatchEvent(new Event('still-youtube-render'));
+    }, 2500);
+    notice = setTimeout(stalled, 8000);
   }
   routeSurface();
   for (const name of ['yt-navigate-start', 'yt-page-data-updated', 'yt-navigate-finish']) document.addEventListener(name, routeSurface);

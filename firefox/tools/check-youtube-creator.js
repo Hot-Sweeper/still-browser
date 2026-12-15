@@ -251,7 +251,9 @@ async function main() {
     const search = await m.send('WebDriver:FindElement', { using: 'css selector', value: '.still-channel-search input' });
     await m.send('WebDriver:ElementSendKeys', { id: Object.values(search.value)[0], text: 'my music\uE007' });
     await wait(350);
-    assert.equal(await m.run('return location.pathname + location.search'), `/channel/${first}/search?query=my+music`);
+    // A channel's search stays a Still page too.
+    assert.equal(await m.run('return location.pathname + location.search'), `/channel/${first}/search?query=my%20music`);
+    assert.equal(await m.run('return document.documentElement.dataset.stillYoutubeSurface + !!document.querySelector("#still-youtube-search .still-channel-search")'), 'customtrue');
     await navigate(`/channel/${first}/community`);
     assert.equal(await m.run('return !!document.querySelector("#still-youtube-channel")'), false);
     await navigate('/');
@@ -332,11 +334,10 @@ async function main() {
     assert.deepEqual(await searchState('fixture'), [1, true]);
     await click('.still-home-search button');
     await wait(500);
-    assert.equal(await m.run('return document.documentElement.dataset.stillYoutubeSurface'), 'native');
-    assert.equal(await m.run('return location.pathname'), '/results');
-    await click('#still-youtube-native-mode > button');
-    await click('#still-youtube-native-mode [data-mode=selective]');
+    // Search is Still's own page in every feed mode, Normal included.
     assert.equal(await m.run('return document.documentElement.dataset.stillYoutubeSurface'), 'custom');
+    assert.equal(await m.run('return location.pathname'), '/results');
+    assert.equal(await m.run('return !!document.querySelector("#still-youtube-search") && !document.querySelector("#still-youtube-native-mode")'), true);
     await m.run('localStorage.removeItem("still-youtube-feed-mode");localStorage.removeItem("still-youtube-muted-colors")');
     await navigate('/');
     await click('#still-youtube-my-channel');

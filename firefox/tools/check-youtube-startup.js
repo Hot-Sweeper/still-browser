@@ -43,17 +43,23 @@ async function main(){
     await m.run('document.dispatchEvent(new CustomEvent("yt-navigate-start",{detail:{url:"/"}}));history.pushState({},"","/");document.dispatchEvent(new Event("yt-navigate-finish"));');
     assert.equal(await m.run('return getComputedStyle(document.querySelector("#native-feed")).visibility;'),'hidden');await wait(100);
     assert.equal(await m.run('return !!document.querySelector("#still-youtube-home");'),true);
-    await m.send('WebDriver:Navigate',{url:base+'/setup?mode=normal'});await m.send('WebDriver:Navigate',{url:base+'/results?search_query=normal'});
-    assert.equal(await m.run('return document.documentElement.dataset.stillYoutubeSurface;'),'native');
-    assert.equal(await m.run('return getComputedStyle(document.querySelector("#native-feed")).visibility;'),'visible');
-    // Missing shell: reveal native UI after a bounded wait, never blank forever.
+    // Normal feed mode only changes Home's feed: search and channel search stay Still's.
+    await m.send('WebDriver:Navigate',{url:base+'/setup?mode=normal'});
+    for(const route of ['/results?search_query=normal','/@fixture/search?query=normal']){
+      await m.send('WebDriver:Navigate',{url:base+route});await wait(300);
+      assert.equal(await m.run('return document.documentElement.dataset.stillYoutubeSurface;'),'custom',route);
+      assert.equal(await m.run('return !!document.querySelector("#still-youtube-search");'),true,route);
+      assert.equal(await m.run('return getComputedStyle(document.querySelector("#native-feed")).visibility;'),'hidden',route);
+    }
+    // Missing shell: never YouTube's own UI. A Reload notice appears instead of a blank page.
     await m.send('Addon:Uninstall',{id:manifest.browser_specific_settings.gecko.id});
     manifest.content_scripts=manifest.content_scripts.map(entry=>({...entry,js:entry.js.filter(name=>name!=='youtube-home.js')}));
     fs.writeFileSync(file,JSON.stringify(manifest));await m.send('Addon:Install',{path:addon,temporary:true});
-    await m.send('WebDriver:Navigate',{url:base+'/setup?mode=selective'});await m.send('WebDriver:Navigate',{url:base+'/'});await wait(1800);
-    assert.equal(await m.run('return document.documentElement.dataset.stillYoutubeSurface;'),'native','Failed shell leaves a blank page');
-    assert.equal(await m.run('return getComputedStyle(document.querySelector("#native-feed")).visibility;'),'visible');
-    console.log('PASS: pre-page-script startup, no native-feed flash, early Still shell, SPA routes, native mode and bounded failure fallback');
+    await m.send('WebDriver:Navigate',{url:base+'/setup?mode=selective'});await m.send('WebDriver:Navigate',{url:base+'/'});await wait(8600);
+    assert.equal(await m.run('return document.documentElement.dataset.stillYoutubeSurface;'),'custom','Failed shell revealed native UI');
+    assert.equal(await m.run('return getComputedStyle(document.querySelector("#native-feed")).visibility;'),'hidden');
+    assert.equal(await m.run('return !!document.querySelector("#still-youtube-stalled button");'),true,'Failed shell left a blank page');
+    console.log('PASS: pre-page-script startup, no native-feed flash, early Still shell, SPA routes, search in every feed mode, channel search and reload notice instead of native UI');
   }finally{if(s)await s.stop();await new Promise(r=>server.close(r))}
 }
 main().catch(e=>{console.error(e);process.exitCode=1});
