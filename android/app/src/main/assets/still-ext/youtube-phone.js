@@ -321,6 +321,41 @@
   let home = null;
   let list = null;
   let pills = null;
+  let pill = null;
+  const modeButtons = () => [...pills.querySelectorAll("button[data-mode]")];
+  // The pill is a white layer holding dark copies of the words, cut to the
+  // pill's shape: halfway between two words, each letter is dark exactly
+  // where the pill covers it. syncInk lines the copies up with the words.
+  let inkWidth = 0;
+  function syncInk() {
+    if (!pill) return;
+    inkWidth = pills.scrollWidth;
+    pill.style.width = `${inkWidth}px`;
+    modeButtons().forEach((button, k) => {
+      const copy = pill.children[k];
+      if (!copy) return;
+      copy.classList.toggle("on", button.classList.contains("on"));
+      Object.assign(copy.style, { left: `${button.offsetLeft}px`, top: `${button.offsetTop}px`, width: `${button.offsetWidth}px`, height: `${button.offsetHeight}px` });
+    });
+  }
+  // Puts the pill at a place between the words: 1.4 is most of the way from
+  // the second to the third. glide: on Still's segment slide, else at once.
+  function placePill(at, glide) {
+    if (!pill) return;
+    const buttons = modeButtons();
+    if (!buttons.length) return;
+    const i = Math.max(0, Math.min(buttons.length - 1, Math.floor(at)));
+    const j = Math.min(buttons.length - 1, i + 1);
+    const f = Math.max(0, Math.min(1, at - i));
+    const a = buttons[i], b = buttons[j];
+    const x = a.offsetLeft + (b.offsetLeft - a.offsetLeft) * f;
+    const w = a.offsetWidth + (b.offsetWidth - a.offsetWidth) * f;
+    if (!w) return;
+    if (!inkWidth) syncInk();
+    const top = a.offsetTop, bottom = pills.clientHeight - top - a.offsetHeight;
+    pill.classList.toggle("glide", !!glide && !reduced());
+    pill.style.clipPath = `inset(${top}px ${inkWidth - x - w}px ${bottom}px ${x}px round 18px)`;
+  }
 
   function build() {
     const input = el("input", { type: "search", name: "search_query", placeholder: T.search, "aria-label": T.search, enterkeyhint: "search", autocomplete: "off" });
@@ -336,7 +371,10 @@
       location.assign(`/results?search_query=${encodeURIComponent(query)}`);
     });
     form.addEventListener("click", (event) => { if (event.target === form) input.focus(); });
-    pills = el("nav", { class: "still-yt-modes", "aria-label": T.feeds },
+    // The chosen feed's pill is one shape that slides between the words (like
+    // Still's segmented control) and rides along while you swipe the feed.
+    pill = el("span", { class: "still-yt-modes-pill", "aria-hidden": "true" }, ...MODES.map((key) => el("span", {}, T[key])));
+    pills = el("nav", { class: "still-yt-modes", "aria-label": T.feeds }, pill,
       ...MODES.map((key) => el("button", { type: "button", "data-mode": key, "aria-pressed": "false", onclick: () => switchTo(key, 0) }, T[key])));
     list = el("section", { class: "still-yt-feed", "aria-live": "polite" });
     home = el("div", { id: "still-yt-home" },
@@ -388,11 +426,12 @@
   function render() {
     if (!home) return;
     root.classList.toggle("still-yt-own", mode !== "normal");
-    for (const button of pills.children) {
+    for (const button of modeButtons()) {
       const on = button.dataset.mode === mode;
       button.classList.toggle("on", on);
       button.setAttribute("aria-pressed", String(on));
     }
+    syncInk();
     if (mode === "normal") { list.replaceChildren(); rendered = "normal"; return; }
     const feed = feeds.get(mode);
     const busy = loading.has(mode);
@@ -414,6 +453,7 @@
       try { localStorage.setItem("still-youtube-feed-mode", mode); } catch {}
     }
     render();
+    placePill(MODES.indexOf(mode), true);
     pills.querySelector(".on")?.scrollIntoView({ block: "nearest", inline: "center", behavior: reduced() ? "auto" : "smooth" });
     if (mode !== "normal") load(mode);
     if (direction) slideIn(direction);
@@ -425,8 +465,8 @@
   function slideIn(direction) {
     const node = target();
     if (!node || reduced()) return;
-    node.animate([{ transform: `translateX(${direction * 28}%)`, opacity: 0 }, { transform: "none", opacity: 1 }],
-      { duration: 300, easing: "cubic-bezier(.32,.72,0,1)" });
+    node.animate([{ transform: `translate3d(${direction * 28}%, 0, 0)`, opacity: 0 }, { transform: "translate3d(0, 0, 0)", opacity: 1 }],
+      { duration: 320, easing: "cubic-bezier(.32,.72,0,1)" });
   }
   function scrollsSideways(node) {
     for (; node && node !== document.body; node = node.parentElement) {
@@ -451,40 +491,70 @@
     if (!touch.axis) {
       if (Math.hypot(dx, dy) < 10) return;
       touch.axis = Math.abs(dx) > Math.abs(dy) * 1.3 ? "x" : "y";
-      if (touch.axis === "x") touch.node = target();
+      if (touch.axis === "x") {
+        touch.node = target();
+        // Its own layer for the swipe: moving it is the compositor's job, no repaint.
+        if (touch.node) touch.node.style.willChange = "transform, opacity";
+        touch.from = dx;
+      }
     }
     if (touch.axis !== "x" || !touch.node) return;
     event.preventDefault();
+    touch.dx = dx - touch.from;
+    touch.last = { x: point.clientX, t: event.timeStamp, prev: touch.last };
+    // One write per frame, however often the finger reports.
+    if (!touch.frame) touch.frame = requestAnimationFrame(() => paintSwipe(touch));
+  }, { passive: false, capture: true });
+  function paintSwipe(state) {
+    if (!state) return;
+    state.frame = 0;
+    if (!state.node) return;
+    const dx = state.dx || 0;
     const index = MODES.indexOf(mode);
     const edge = (dx > 0 && index === 0) || (dx < 0 && index === MODES.length - 1);
-    touch.dx = dx;
-    touch.node.style.transform = `translateX(${edge ? dx * 0.22 : dx}px)`;
-    touch.node.style.opacity = String(1 - Math.min(0.5, Math.abs(dx) / innerWidth));
-  }, { passive: false, capture: true });
+    state.node.style.transform = `translate3d(${edge ? dx * 0.22 : dx}px, 0, 0)`;
+    state.node.style.opacity = String(1 - Math.min(0.5, Math.abs(dx) / innerWidth));
+    // The pill rides along: a whole screen of swipe is one word over.
+    const along = edge ? 0 : Math.max(-1, Math.min(1, -dx / innerWidth));
+    placePill(index + along, false);
+  }
   const release = (event) => {
     if (!touch || touch.axis !== "x" || !touch.node) { touch = null; return; }
-    const { node, dx = 0, t } = touch;
+    const state = touch;
+    const { node, dx = 0 } = state;
     touch = null;
+    if (state.frame) cancelAnimationFrame(state.frame);
+    paintSwipe(state);
     const index = MODES.indexOf(mode);
     const step = dx < 0 ? 1 : -1;
-    const speed = Math.abs(dx) / Math.max(1, event.timeStamp - t);
+    // The finger's speed over its last moments, in px/ms (a flick commits).
+    let back = state.last;
+    while (back?.prev && state.last.t - back.prev.t < 90) back = back.prev;
+    const speed = back && state.last.t > back.t ? Math.abs(state.last.x - back.x) / (state.last.t - back.t) : 0;
     const next = MODES[index + step];
-    const commit = next && (Math.abs(dx) > innerWidth * 0.22 || speed > 0.35);
-    const settle = () => { node.style.transform = ""; node.style.opacity = ""; };
+    const commit = next && (Math.abs(dx) > innerWidth * 0.28 || speed > 0.45);
+    const settle = () => { node.style.transform = ""; node.style.opacity = ""; node.style.willChange = ""; };
     if (!commit || reduced()) {
       if (!commit && !reduced()) {
-        node.animate([{ transform: node.style.transform, opacity: node.style.opacity }, { transform: "none", opacity: 1 }], { duration: 300, easing: "cubic-bezier(.32,.72,0,1)" });
+        node.animate([{ transform: node.style.transform, opacity: node.style.opacity }, { transform: "translate3d(0, 0, 0)", opacity: 1 }], { duration: 300, easing: "cubic-bezier(.32,.72,0,1)" });
       }
       settle();
       if (commit) switchTo(next, 0);
+      else placePill(index, true);
       return;
     }
-    node.animate([{ transform: node.style.transform, opacity: node.style.opacity }, { transform: `translateX(${-step * 40}%)`, opacity: 0 }],
-      { duration: 110, easing: "cubic-bezier(.4,0,1,1)", fill: "forwards" }).finished.then((animation) => {
-      settle();
-      animation?.cancel?.();
-      node.getAnimations().forEach((a) => a.cancel());
-      switchTo(next, step);
+    // On its way: the pill glides to the new word at once, the page carries
+    // on with the finger's speed and the next feed slides in behind it.
+    placePill(index + step, true);
+    const rest = innerWidth * 0.5 - Math.abs(dx);
+    const ms = Math.round(Math.max(90, Math.min(200, rest / Math.max(speed, 1.2))));
+    node.animate([{ transform: node.style.transform, opacity: node.style.opacity }, { transform: `translate3d(${-step * 50}%, 0, 0)`, opacity: 0 }],
+      { duration: ms, easing: "cubic-bezier(.2,.6,.4,1)", fill: "forwards" }).finished.then((animation) => {
+      requestAnimationFrame(() => {
+        switchTo(next, step);
+        settle();
+        animation?.cancel?.();
+      });
     });
   };
   addEventListener("touchend", release, { capture: true });
@@ -500,11 +570,17 @@
     // At once, before there is a body: YouTube's own feed never shows before Still's.
     root.classList.toggle("still-yt-own", mode !== "normal");
     if (!document.body) return;
-    if (!home) build();
+    if (!home) {
+      build();
+      // Words change width when the font arrives or the screen turns: the pill follows.
+      const follow = new ResizeObserver(() => { syncInk(); if (!touch) placePill(MODES.indexOf(mode), false); });
+      for (const node of [pills, ...modeButtons()]) follow.observe(node);
+    }
     const browse = document.querySelector("ytm-browse");
     const host = browse?.parentElement || document.querySelector("#app, ytm-app") || document.body;
     if (home.parentElement !== host || (browse && home.nextElementSibling !== browse)) host.insertBefore(home, browse || host.firstChild);
     render();
+    requestAnimationFrame(() => placePill(MODES.indexOf(mode), false));
     if (mode !== "normal") load(mode);
     setTimeout(askFaces, 1500);
   }

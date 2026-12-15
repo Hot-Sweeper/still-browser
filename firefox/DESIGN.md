@@ -847,7 +847,11 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   #800000 glow, the wordmark, one round search field (the arrow appears
   with text) and the five feeds as pills, Normal, Selective, Music,
   Subscriptions and History, also switched by swiping the feed sideways
-  (the same feel as Still Search's kinds). Normal keeps YouTube's own feed
+  (the same feel as Still Search's kinds). The light pill is one shape: it
+  slides to a tapped feed (240 ms, the segment curve) and rides along under
+  the finger while you swipe, each word dark exactly where the pill covers
+  it. The feed follows the finger every frame; a flick or a pull past 28%
+  of the width changes feed, anything less springs back. Normal keeps YouTube's own feed
   under the header without its chips and Shorts shelves; the other four are
   Still's own list, one column of 16:9 pictures with 12 px corners, the
   channel's face, the title in two lines and the channel, views and age.
