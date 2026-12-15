@@ -44,7 +44,7 @@ async function launch({ profile, port = 2828 + Math.floor(Math.random() * 500), 
   ];
   // sandbox: run inside Still's outer sandbox, as the launcher does.
   const boxed = sandbox ? await require('../sandbox').prepare({ runtime, profile: profileDir, dataRoot: require('../install-runtime').dataRoot, extraBinds: extension ? [[extensionDir, extensionDir, 'ro']] : [] }) : null;
-  const child = spawn(boxed ? boxed.command : firefox[0], boxed ? [...boxed.args, '--', ...firefox] : firefox.slice(1), { stdio: process.env.STILL_TEST_LOG ? ['ignore', fs.openSync(process.env.STILL_TEST_LOG, 'a'), fs.openSync(process.env.STILL_TEST_LOG, 'a')] : 'ignore', windowsHide: false, env: { ...browserEnv(), MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1' } });
+  const child = spawn(boxed ? boxed.command : firefox[0], boxed ? [...boxed.args, '--', ...firefox] : firefox.slice(1), { stdio: ((base) => boxed ? boxed.stdio(base) : base)(process.env.STILL_TEST_LOG ? ['ignore', fs.openSync(process.env.STILL_TEST_LOG, 'a'), fs.openSync(process.env.STILL_TEST_LOG, 'a')] : 'ignore'), windowsHide: false, env: { ...browserEnv(), MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1' } });
   const marionette = useMarionette ? await new Marionette(port).connect(45000) : null;
   if (marionette) await marionette.session();
   if (marionette && extension && fs.existsSync(path.join(extensionDir, 'manifest.json'))) {

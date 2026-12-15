@@ -8,6 +8,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 const { launch } = require('./session');
 const { sandboxAvailable } = require('../sandbox');
 const { StillClient } = require('../agent/client');
@@ -96,6 +97,24 @@ async function main() {
     if (seen.t3) assert.equal(seen.t3.exitCode, 0, `t3 runs outside for the side chat: ${seen.t3.text}`);
     console.log(`files: home hidden, Downloads writable, ${seen.pictures ? 'Pictures read only, ' : ''}runtime read only`);
     console.log(`firefox: user namespaces ${seen.userns}, content sandbox level ${seen.level}, system policies [${seen.policies.join(', ')}]`);
+    // The outer seccomp filter covers Firefox's main process (which has no
+    // filter of its own) and every process it starts.
+    const mainPid = await m.runAsync('const done = arguments[arguments.length - 1]; ChromeUtils.requestProcInfo().then((info) => done(info.pid));');
+    const status = fs.readFileSync(`/proc/${mainPid}/status`, 'utf8');
+    assert.equal(/Seccomp:\s*(\d)/.exec(status)?.[1], '2', 'main process runs under the outer seccomp filter');
+    // The same filter, tried call by call in a throwaway sandbox.
+    const filterFile = path.join(os.tmpdir(), `still-seccomp-${process.pid}.bpf`);
+    fs.writeFileSync(filterFile, require('../sandbox').seccompFilter());
+    const filterFd = fs.openSync(filterFile, 'r');
+    const probe = spawnSync('bwrap', ['--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--seccomp', '3', '--', '/usr/bin/python3', '-I', '-c',
+      'import ctypes, os\nlibc = ctypes.CDLL(None, use_errno=True)\n'
+      + 'def call(nr, *a):\n    libc.syscall(ctypes.c_long(nr), *[ctypes.c_long(x) for x in a]); return ctypes.get_errno()\n'
+      + 'print(call(425, 1, 0), call(323, 0), call(321, 0, 0, 0), call(250, 0, 0), os.system("unshare -U true") == 0)'],
+    { stdio: ['ignore', 'pipe', 'pipe', filterFd], encoding: 'utf8', timeout: 15000 });
+    fs.closeSync(filterFd);
+    fs.rmSync(filterFile, { force: true });
+    assert.equal(probe.stdout.trim(), '38 1 1 1 True', `seccomp: io_uring, userfaultfd, bpf and keyctl refused, user namespaces kept (${probe.stderr})`);
+    console.log('seccomp: Firefox under the outer filter; io_uring, userfaultfd, bpf and keyring calls refused');
     console.log(`broker: bash and "tailscale up" refused, ${seen.allowed ? 'tailscale status answered' : 'tailscale not installed'}`);
 
     await m.content();

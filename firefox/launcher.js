@@ -44,7 +44,7 @@ async function main() {
   const child = spawn(boxed ? boxed.command : firefox[0], boxed ? [...boxed.args, '--', ...firefox] : firefox.slice(1), {
     cwd: runtime,
     env: browserEnv(),
-    stdio: 'inherit'
+    stdio: boxed ? boxed.stdio('inherit') : 'inherit'
   });
   let stopping = false;
   const stop = (signal) => {

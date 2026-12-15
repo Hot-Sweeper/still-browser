@@ -32,6 +32,15 @@ Other files reach Still through the system file picker (the document
 portal). X11 is not available, so Still cannot read other windows' input.
 It uses Wayland only.
 
+A system call filter (seccomp) covers everything inside, like the one
+Android puts on every app. It refuses kernel features that exploits use to
+break out of a compromised browser and that Firefox never needs: io_uring,
+userfaultfd, bpf, perf events, the kernel keyring, kernel modules and
+kexec, file handles by number, 32-bit calls, and typing into a terminal
+(TIOCSTI). This also covers Firefox's main process, which has no filter of
+its own. Firefox's stricter filters for page, media and network processes
+apply on top. `STILL_SECCOMP=0` leaves it out.
+
 D-Bus passes only through a filter: the portals, notifications, the file
 manager, the keyring (for passkeys), media keys and screen-saver inhibit.
 Everything else on the session bus is refused.
@@ -197,7 +206,18 @@ power in Firefox. Vanadium stays ahead on compiled exploit protections
 ## What only a custom Firefox build could add
 
 Vanadium is compiled with extra exploit mitigations: type-based control
-flow integrity, and hardware memory tagging on recent Pixels. Still uses the
-signed Firefox build from the system and cannot add these. Keeping that
-build current is the biggest protection Still controls, which is why the
-engine now updates itself.
+flow integrity, and hardware memory tagging on recent Pixels. GrapheneOS
+also gives it a hardened memory allocator. Still uses the signed Firefox
+build from the system and cannot add these:
+- Firefox release builds have no way to swap their memory allocator
+  (no replace-malloc), and its JavaScript heap is its own anyway.
+- The CachyOS build carries no CET marks, so the CPU's shadow stack
+  cannot be turned on for it, and Firefox's JIT is not ready for it.
+- Desktop x86 processors have no memory tagging.
+- Firefox's GPU process has no sandbox on Linux, so turning it on would
+  move graphics work without walling it in.
+
+Building Firefox ourselves could add compiler hardening, but every
+security update would then wait for a two hour build. Keeping the build
+current is the biggest protection Still controls, which is why the engine
+follows the system's Firefox.

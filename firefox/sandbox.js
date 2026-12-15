@@ -322,6 +322,63 @@ function bwrapArgs({ runtime, profile, dataRoot, bus, broker, docs, extraBinds =
   return args;
 }
 
+// ------------------------------------------------------------ system calls
+
+// A seccomp filter over everything in the sandbox, like the one Android puts
+// on every app: kernel features that exploits use to break out of a
+// compromised browser, and that Firefox never needs, are refused. Firefox's
+// own, stricter filters for page processes still apply on top.
+const SECCOMP = {
+  // x86_64 numbers. io_uring answers "not supported", so callers fall back.
+  enosys: { io_uring_setup: 425, io_uring_enter: 426, io_uring_register: 427 },
+  eperm: {
+    userfaultfd: 323, bpf: 321, perf_event_open: 298,
+    add_key: 248, request_key: 249, keyctl: 250,
+    kexec_load: 246, kexec_file_load: 320, init_module: 175, finit_module: 313, delete_module: 176,
+    reboot: 169, swapon: 167, swapoff: 168, acct: 163, quotactl: 179, quotactl_fd: 443,
+    syslog: 103, uselib: 134, lookup_dcookie: 212, open_by_handle_at: 304
+  },
+  // ioctl requests that type into a terminal (TIOCSTI) or reach the console.
+  ioctl: 16,
+  ioctlDenied: [0x5412, 0x541c]
+};
+
+function seccompFilter() {
+  if (process.platform !== 'linux' || process.arch !== 'x64') return null;
+  const LD_ABS = 0x20; const JEQ = 0x15; const JGE = 0x35; const RET = 0x06;
+  const ALLOW = 0x7fff0000;
+  const errno = (code) => 0x00050000 | code;
+  const program = [];
+  const op = (code, k, jt = 0, jf = 0) => program.push({ code, jt, jf, k });
+  // Jumps to the shared answers at the end are patched once their place is known.
+  const toEperm = []; const toEnosys = [];
+  op(LD_ABS, 4); // arch
+  op(JEQ, 0xc000003e, 1, 0);
+  op(RET, errno(1)); // 32-bit calls into a 64-bit process
+  op(LD_ABS, 0); // syscall number
+  toEperm.push(program.length); op(JGE, 0x40000000); // x32
+  for (const nr of Object.values(SECCOMP.enosys)) { toEnosys.push(program.length); op(JEQ, nr); }
+  for (const nr of Object.values(SECCOMP.eperm)) { toEperm.push(program.length); op(JEQ, nr); }
+  op(JEQ, SECCOMP.ioctl, 1, 0);
+  op(RET, ALLOW);
+  op(LD_ABS, 24); // ioctl request, low 32 bits of args[1]
+  for (const request of SECCOMP.ioctlDenied) { toEperm.push(program.length); op(JEQ, request); }
+  op(RET, ALLOW);
+  const eperm = program.length; op(RET, errno(1));
+  const enosys = program.length; op(RET, errno(38));
+  for (const index of toEperm) program[index].jt = eperm - index - 1;
+  for (const index of toEnosys) program[index].jt = enosys - index - 1;
+  const buffer = Buffer.alloc(program.length * 8);
+  program.forEach((item, index) => {
+    if (item.jt > 255 || item.jf > 255) throw new Error('seccomp jump too far');
+    buffer.writeUInt16LE(item.code, index * 8);
+    buffer.writeUInt8(item.jt, index * 8 + 2);
+    buffer.writeUInt8(item.jf, index * 8 + 3);
+    buffer.writeUInt32LE(item.k >>> 0, index * 8 + 4);
+  });
+  return buffer;
+}
+
 // Which side-chat programs exist on the computer (the sandbox cannot look).
 function hostCommands() {
   return ['still', 't3', 'codex', 'claude', 'gemini', 'opencode', 'qwen', 'tailscale', 'kbuildsycoca6', 'kbuildsycoca5']
@@ -358,10 +415,26 @@ async function prepare({ runtime, profile, dataRoot, extraBinds }) {
   const server = startBroker(broker);
   const docs = path.join(runtimeDir, 'doc', 'by-app', APP_ID);
   const args = bwrapArgs({ runtime, profile, dataRoot, bus, broker, docs: fs.existsSync(docs) ? docs : '', extraBinds });
+  // bubblewrap reads the filter from file descriptor 3 (see stdio below).
+  const filter = process.env.STILL_SECCOMP === '0' ? null : seccompFilter();
+  let filterFd = null;
+  if (filter) {
+    const file = path.join(run, 'seccomp.bpf');
+    fs.writeFileSync(file, filter, { mode: 0o600 });
+    filterFd = fs.openSync(file, 'r');
+    args.unshift('--seccomp', '3');
+  }
   return {
     command: which('bwrap'),
     args,
+    // Standard streams for spawn, with the filter as descriptor 3.
+    stdio(base = 'inherit') {
+      const streams = Array.isArray(base) ? base.slice(0, 3) : [base, base, base];
+      return filterFd === null ? streams : [...streams, filterFd];
+    },
     cleanup() {
+      try { if (filterFd !== null) fs.closeSync(filterFd); } catch {}
+      filterFd = null;
       try { server.close(); } catch {}
       try { proxy.kill(); } catch {}
       try { fs.rmSync(run, { recursive: true, force: true }); } catch {}
@@ -370,7 +443,7 @@ async function prepare({ runtime, profile, dataRoot, extraBinds }) {
   };
 }
 
-module.exports = { sandboxAvailable, prepare, allowedCommand, APP_ID };
+module.exports = { sandboxAvailable, prepare, allowedCommand, seccompFilter, APP_ID };
 
 if (require.main === module) {
   // `node firefox/sandbox.js check`: can this computer run Still sandboxed?
