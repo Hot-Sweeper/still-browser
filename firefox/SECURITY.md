@@ -260,10 +260,8 @@ What the phone adds:
   protection and the ad blocker for the page. Tracking protection can be
   turned off for one site (and back on); "Controls" opens uBlock Origin's
   own panel, where its power button pauses it for that site.
-- **Isolated page processes.** Each site's content process runs as an
-  Android isolated process (`isolated_app`, its own throwaway user id, no
-  access to Still's files or your data), started from an app zygote, with
-  Fission giving cross-site frames their own processes.
+- **A process per site.** Fission gives every site, and cross-site frames,
+  its own content process.
 - **No backups, no device transfer.** Cloud backup and device-to-device
   transfer exclude everything, so cookies and logins never leave the phone
   that way.
@@ -307,9 +305,17 @@ Compared with Vanadium, honestly:
   PartitionAlloc with MTE support. Turning on memory tagging for Still in
   GrapheneOS's app settings covers the system parts only.
 - **Process isolation is Gecko's, not Chromium's.** Both put sites in
-  isolated processes, but Chromium's site isolation and renderer sandbox
+  their own processes, but Chromium's site isolation and renderer sandbox
   on Android are older and more tested than GeckoView's Fission, which
   is newer on Android.
+- **Page processes are not in Android's isolated sandbox.** Vanadium runs
+  each renderer as an `isolated_app` with no access to the app's files.
+  GeckoView 162 can do the same (0.8.4 to 0.8.8 did), but its isolated
+  processes cannot reach the phone's media decoders: MP4 video (H.264 with
+  AAC sound, which is most video on the web, TikTok included) would not
+  play at all. Still turns it back on once a GeckoView release plays MP4
+  in isolated processes; the check is one test page with an MP4 and a
+  WebM video.
 - **Updates come one step later.** Vanadium ships with each Chromium
   security release; Still needs a new GeckoView build, then a rebuild and
   publish, which the engine check above keeps visible.

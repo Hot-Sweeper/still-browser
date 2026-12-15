@@ -101,11 +101,13 @@ object Protection {
             .setLnaBlockTrackers(true)
             // DNS stays with Android (its Private DNS setting), never DNS over HTTPS.
             .trustedRecursiveResolverMode(GeckoRuntimeSettings.TRR_MODE_DISABLED)
-            // Every site in its own process, and those processes in Android's
-            // isolated sandbox: no access to the app's files (cookies, logins).
+            // Every site in its own process. Not in Android's isolated sandbox
+            // yet: GeckoView 162's isolated page processes cannot reach the
+            // phone's decoders, so MP4 video (H.264 with AAC sound, most video
+            // on the web) would not play at all.
             .fissionEnabled(true)
-            .isolatedProcessEnabled(true)
-            .appZygoteProcessEnabled(true)
+            .isolatedProcessEnabled(false)
+            .appZygoteProcessEnabled(false)
     }
 
     // ------------------------------------------------------------ ad blocker

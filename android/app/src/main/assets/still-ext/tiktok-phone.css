@@ -1,0 +1,4 @@
+/* TikTok videos on the phone: Still's own player (tiktok-phone.js) takes the
+   whole page, so TikTok's page under it stays hidden from the first paint. */
+html[data-still-tiktok], html[data-still-tiktok] body { background: #000 !important; overflow: hidden !important; }
+html[data-still-tiktok] body { visibility: hidden !important; }

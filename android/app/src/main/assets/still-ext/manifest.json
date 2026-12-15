@@ -1,8 +1,8 @@
 {
   "manifest_version": 2,
   "name": "Still",
-  "version": "1.22",
-  "description": "Lets Still for Android keep site sign-ins in step with the computer, fill a slot as you read, run Still Search on the phone and give YouTube Still's look.",
+  "version": "1.28",
+  "description": "Lets Still for Android keep site sign-ins in step with the computer, fill a slot as you read, run Still Search on the phone, give YouTube Still's look and play the TikToks you're sent without TikTok's app.",
   "browser_specific_settings": {
     "gecko": {
       "id": "cookies@still.app"
@@ -47,6 +47,19 @@
       ],
       "css": [
         "youtube-phone.css"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "*://www.tiktok.com/*",
+        "*://m.tiktok.com/*"
+      ],
+      "js": [
+        "tiktok-phone.js"
+      ],
+      "css": [
+        "tiktok-phone.css"
       ],
       "run_at": "document_start"
     }

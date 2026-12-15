@@ -97,11 +97,22 @@ browser.webRequest.onBeforeSendHeaders.addListener((details) => {
   return { requestHeaders };
 }, { urls: ["https://duckduckgo.com/i.js*", "https://duckduckgo.com/v.js*", "https://duckduckgo.com/news.js*"] }, ["blocking", "requestHeaders"]);
 
+// TikTok videos (tiktok-phone.js): Still plays the video from the page's own
+// data, so TikTok's scripts never run on these pages. No app prompts, no
+// feed, no next video. "?still=page" keeps TikTok's own page.
+browser.webRequest.onHeadersReceived.addListener((details) => {
+  const url = new URL(details.url);
+  if (!/^\/(?:@[^/]*\/(?:video|photo)|v)\/\d{6,}/.test(url.pathname) || url.searchParams.get("still") === "page") return {};
+  const responseHeaders = details.responseHeaders || [];
+  responseHeaders.push({ name: "Content-Security-Policy", value: "script-src 'none'" });
+  return { responseHeaders };
+}, { urls: ["*://www.tiktok.com/*", "*://m.tiktok.com/*"], types: ["main_frame"] }, ["blocking", "responseHeaders"]);
+
 // Dark pages (dark-pages.js and Dark Reader, from desktop Still): the app
 // says its theme ({ mode: "dark" | "oled" | null, off }), kept here and
 // given to every page at its very start, so nothing flashes white.
 const DARK_LEAVE = [
-  "*://*.youtube.com/*", "*://youtube.com/*", "*://docs.google.com/*", "*://*.figma.com/*",
+  "*://*.youtube.com/*", "*://youtube.com/*", "*://*.tiktok.com/*", "*://docs.google.com/*", "*://*.figma.com/*",
   "*://127.0.0.1/*", "*://localhost/*"
 ];
 let darkScripts = null;
@@ -231,3 +242,4 @@ browser.runtime.onMessage.addListener((message, sender) => {
   if (message.youtube === "feed") return youtubeFeed(message.channels, !!message.cached);
   return undefined;
 });
+

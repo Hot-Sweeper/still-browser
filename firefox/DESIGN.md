@@ -842,3 +842,13 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   light of the slot you are on lies on top of that fill (white at 7% in
   OLED, 9% dark, 96% light), never in place of it. An open place is the
   pill colour at 70% with its dashed outline.
+- TikTok: a TikTok someone sends you (vm.tiktok.com, /@name/video/…,
+  picture posts too) opens in Still's own player instead of TikTok's phone
+  page, which only shows a still frame and "Watch on TikTok". OLED black
+  like YouTube: the video centred and whole, a 76px round play button in
+  the middle, and under it the creator (avatar, name, @handle), the caption
+  in two lines with More, the sound, and a seek line with times. One tap
+  plays it from the start with sound; at the end it stops on a replay
+  button. Nothing comes after it: no feed, no next video, no app prompts
+  (TikTok's own scripts don't run on these pages). If the video cannot
+  load, the page says so with "Load again" and "Show TikTok's page".
