@@ -96,6 +96,7 @@ async function main() {
     await key('');
     await wait(300);
     assert.equal((await panel()).hidden, true, 'Escape on an empty search closes');
+    assert.match((await panel()).focused, /utility-button/, 'Escape returns focus to the toolbar');
 
     for (const theme of ['dark', 'light']) {
       await m.run('StillChrome.applyTheme(arguments[0]);', [theme]);

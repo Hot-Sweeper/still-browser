@@ -11,6 +11,12 @@ applies it, detail by detail.
 - Bookmarks and history share a row with the site icon, title and short address.
   The full address stays in the tooltip. Slots, suggestions and these lists
   can use a saved Firefox icon without contacting the site.
+- Search stays above both lists. Bookmarks searches all saved titles and
+  addresses, highlights matches and shows the count. Down and Up move
+  between results, Enter opens a page and Escape clears the search before
+  closing the panel. Undo restores a removed bookmark to its folder.
+- Both lists start with 16 rows and add another group near the end. The
+  tab dock follows the latest pointer position once per frame.
 - Slots and controls are solid tints (`--still-pill`, `--still-pill-hover`,
   `--still-pill-strong`). There are no blurs, because Firefox cannot blur
   another process's page.

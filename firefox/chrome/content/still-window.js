@@ -22,6 +22,7 @@
 
   const lazy = {};
   ChromeUtils.defineESModuleGetters(lazy, {
+    PlacesTransactions: "resource://gre/modules/PlacesTransactions.sys.mjs",
     StillAgent: "resource://still/StillAgent.sys.mjs",
     Downloads: "resource://gre/modules/Downloads.sys.mjs",
     DownloadUtils: "resource://gre/modules/DownloadUtils.sys.mjs",
@@ -3970,12 +3971,15 @@
 
   function magnifyDock(center, pointerX = null) {
     const items = [...dockIcons.children];
+    // Read all positions before writing styles. Keyboard moves need no layout.
+    const centers = pointerX === null ? null : items.map((item) => {
+      const bounds = item.getBoundingClientRect();
+      return bounds.left + bounds.width / 2;
+    });
     let nearest = center;
     let nearestDistance = Infinity;
     items.forEach((item, index) => {
-      const bounds = item.getBoundingClientRect();
-      const mid = bounds.left + bounds.width / 2;
-      const distance = pointerX === null ? Math.abs(index - center) * 82 : Math.abs(pointerX - mid);
+      const distance = centers ? Math.abs(pointerX - centers[index]) : Math.abs(index - center) * 82;
       if (distance < nearestDistance) { nearestDistance = distance; nearest = index; }
       const influence = Math.exp(-0.5 * Math.pow(distance / 58, 2.15));
       const visual = item.firstElementChild;
@@ -4013,7 +4017,14 @@
     scheduleDockHide(4000);
   }
 
+  let dockFrame = 0;
+  let dockPointerX = 0;
+  function cancelDockFrame() {
+    if (dockFrame) window.cancelAnimationFrame(dockFrame);
+    dockFrame = 0;
+  }
   function hideDock(immediate = false) {
+    cancelDockFrame();
     clearTimeout(state.dock.timer);
     if (!state.dock.visible && dock.hidden) return;
     state.dock.visible = false;
@@ -4042,12 +4053,14 @@
 
   function releaseDock() {
     if (!state.dock.visible) return;
+    if (dockFrame) magnifyDock(state.dock.selected, dockPointerX);
     commitDock(state.dock.hover >= 0 ? state.dock.hover : state.dock.selected);
     hideDock();
   }
 
   function moveDock(direction) {
     if (!direction) return;
+    cancelDockFrame();
     if (!state.dock.visible) showDock();
     const step = Math.sign(direction);
     state.dock.hover = -1;
@@ -4061,7 +4074,11 @@
   dock.addEventListener("pointermove", (event) => {
     if (!state.dock.visible) return;
     clearTimeout(state.dock.timer);
-    magnifyDock(state.dock.selected, event.clientX);
+    dockPointerX = event.clientX;
+    if (!dockFrame) dockFrame = window.requestAnimationFrame(() => {
+      dockFrame = 0;
+      magnifyDock(state.dock.selected, dockPointerX);
+    });
   });
   dock.addEventListener("pointerleave", () => scheduleDockHide(900));
 
@@ -4166,11 +4183,12 @@
     scheduleChromeHide();
   }
 
-  async function renderBookmarks() {
+  async function renderBookmarks(initialQuery = "") {
     openPanel("bookmarks");
     const url = tabUrl(gBrowser.selectedTab);
     const heading = utilityPanel.firstChild;
-    const [marked, recent] = await Promise.all([isBookmarked(url), PlacesUtils.bookmarks.getRecent(12)]);
+    const view = pageList("bookmarks", initialQuery);
+    const [marked, savedPages] = await Promise.all([isBookmarked(url), PlacesUtils.bookmarks.search({})]);
     if (!heading.isConnected) return;
     const action = listItem(marked ? "Remove bookmark" : "Bookmark this page", "", {
       action: true, active: marked,
@@ -4179,8 +4197,22 @@
         action.disabled = true;
         try {
           if (marked) {
-            await PlacesUtils.bookmarks.remove(await bookmarkGuids(url));
-            if (state.toastBookmarkUrl === url) hideToast();
+            const removal = lazy.PlacesTransactions.Remove({ guids: await bookmarkGuids(url) });
+            await removal.transact();
+            showToast("Bookmark removed", {
+              label: "Undo",
+              run: async () => {
+                // A later edit in another window must never be undone here.
+                if (lazy.PlacesTransactions.topUndoEntry?.[0] !== removal) {
+                  showToast("Another bookmark changed. Could not undo removal.");
+                  return;
+                }
+                try {
+                  await lazy.PlacesTransactions.undo();
+                  refreshBookmarks();
+                } catch { showToast("Could not restore the bookmark."); }
+              }
+            });
           } else {
             const saved = await PlacesUtils.bookmarks.insert({
               parentGuid: PlacesUtils.bookmarks.unfiledGuid, url, title: slotTitle(gBrowser.selectedTab)
@@ -4203,21 +4235,34 @@
       }
     });
     action.disabled = !currentBookmarkable();
-    utilityPanel.append(action);
-    const rows = recent.filter((item) => item.url).map(({ title, url }) =>
-      pageRow(url.href, title, url.hostname.replace(/^www\./, "")));
-    utilityPanel.append(...(rows.length ? rows : [emptyNote("No bookmarks yet.")]));
+    const pages = savedPages.filter((item) => item.url && item.url.protocol !== "place:")
+      .sort((a, b) => b.dateAdded - a.dateAdded)
+      .map(({ title, url }) => ({
+        title, url: url.href, host: url.hostname.replace(/^www\./, ""),
+        keywords: `${title} ${url.href}`.toLocaleLowerCase()
+      }));
+    const count = h("span", { class: "bookmark-count", "aria-live": "polite" });
+    heading.append(count);
+    view.list.before(action);
+    view.connect((query) => {
+      const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
+      const hits = words.length ? pages.filter((page) => words.every((word) => page.keywords.includes(word))) : pages;
+      count.textContent = words.length ? `${hits.length} of ${pages.length}` : String(pages.length);
+      action.hidden = Boolean(words.length);
+      const pattern = words.length ? new RegExp(words.map((word) => RegExp.escape(word)).join("|"), "giu") : null;
+      view.show(hits, query, pattern);
+    });
   }
 
   function refreshBookmarks() {
     renderUtilityButton();
-    if (utilityPanel.dataset.mode === "bookmarks" && !utilityPanel.hidden) renderBookmarks().catch(console.error);
+    if (utilityPanel.dataset.mode === "bookmarks" && !utilityPanel.hidden) renderBookmarks(utilityPanel.querySelector(".history-search")?.value).catch(console.error);
   }
 
   async function bookmarkGuids(url) {
     const guids = [];
     await PlacesUtils.bookmarks.fetch({ url }, (bookmark) => guids.push(bookmark.guid));
-    return guids.map((guid) => ({ guid }));
+    return guids;
   }
 
   // History, as on the phone: each page with its site's icon, its title and
@@ -4311,67 +4356,127 @@
     }
     return pages;
   }
-  async function renderHistory() {
-    openPanel("history");
-    const search = h("input", { class: "history-search", type: "search", placeholder: "Search history", spellcheck: "false", "aria-label": "Search history" });
-    const list = h("div", { class: "history-list", role: "list" });
-    utilityPanel.append(h("div", { class: "history-top" }, icon("search", "history-search-glyph"), search), list);
-    let shown = "";
-    let token = 0;
-    const fill = async (query) => {
-      const mine = ++token;
-      const pages = await historyRows(query);
-      // Pages last opened on a paired phone carry a small phone.
-      let devices = new Map();
-      try { devices = await lazy.StillSync.visitDevices(pages.map((page) => ({ url: page.url, date: page.date }))); } catch (error) { console.error(error); }
-      if (mine !== token || utilityPanel.dataset.mode !== "history" || utilityPanel.hidden) return;
-      shown = query;
-      const nodes = [];
+  function highlightMatches(row, pattern) {
+    for (const node of row.querySelectorAll(".history-copy > *")) {
+      const text = node.textContent;
+      let start = 0;
+      const pieces = [];
+      for (const match of text.matchAll(pattern)) {
+        pieces.push(text.slice(start, match.index), h("mark", { text: match[0] }));
+        start = match.index + match[0].length;
+      }
+      if (pieces.length) node.replaceChildren(...pieces, text.slice(start));
+    }
+  }
+
+  // Keep the search in place. Only rows near the viewport need DOM, icon
+  // lookups or phone attribution. Keyboard navigation can advance a batch too.
+  function pageList(mode, initialQuery = "") {
+    const history = mode === "history";
+    const label = history ? "Search history" : "Search bookmarks";
+    const search = h("input", { class: "history-search", type: "search", placeholder: label, spellcheck: "false", "aria-label": label });
+    const clear = h("button", { class: "page-search-clear", type: "button", "aria-label": "Clear search" }, icon("close"));
+    const list = h("div", { class: "history-list" });
+    utilityPanel.append(h("div", { class: "history-top" }, icon("search", "history-search-glyph"), search, clear), list);
+    search.value = initialQuery;
+    clear.hidden = !initialQuery;
+    search.focus({ preventScroll: true });
+    let more = null;
+    function show(pages, query, pattern = null) {
+      list.replaceChildren();
+      list.scrollTop = 0;
+      let offset = 0;
       let day = "";
-      for (const page of pages) {
-        const label = dayLabel(page.date / 1000);
-        if (label !== day) { day = label; nodes.push(h("div", { class: "history-day", role: "presentation", text: label })); }
-        const title = page.title || shortAddress(page.url);
-        const row = pageRow(page.url, title, page.host);
-        row.setAttribute("role", "listitem");
-        const device = devices.get(page.url);
-        if (device) {
-          row.append(h("span", { class: "history-device", title: `Opened on ${device.name}` }, icon("phone")));
-          row.setAttribute("aria-label", `${title}, opened on ${device.name}`);
-        }
-        nodes.push(row);
-      }
-      list.replaceChildren(...(nodes.length ? nodes : [emptyNote(query.trim() ? `Nothing in your history matches \u201c${query.trim()}\u201d.` : "No history yet.")]));
-    };
-    let timer = 0;
-    search.addEventListener("input", () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => { if (search.value !== shown) fill(search.value).catch(console.error); }, 90);
+      more = () => {
+        const batch = pages.slice(offset, offset + 16);
+        offset += batch.length;
+        if (offset >= pages.length) more = null;
+        const nodes = [];
+        const rows = batch.map((page) => {
+          if (history) {
+            const label = dayLabel(page.date / 1000);
+            if (label !== day) { day = label; nodes.push(h("div", { class: "history-day", text: day })); }
+          }
+          const row = pageRow(page.url, page.title, page.host);
+          if (pattern) highlightMatches(row, pattern);
+          nodes.push(row);
+          return row;
+        });
+        list.append(...nodes);
+        if (!history || !batch.length) return;
+        lazy.StillSync.visitDevices(batch.map(({ url, date }) => ({ url, date }))).then((devices) => {
+          rows.forEach((row, i) => {
+            const page = batch[i];
+            const device = devices.get(page.url);
+            if (!device || !row.isConnected) return;
+            row.append(h("span", { class: "history-device", title: `Opened on ${device.name}` }, icon("phone")));
+            row.setAttribute("aria-label", `${page.title || shortAddress(page.url)}, opened on ${device.name}`);
+          });
+        }).catch(console.error);
+      };
+      more();
+      if (!pages.length) list.append(emptyNote(query.trim()
+        ? `Nothing in your ${mode} matches \u201c${query.trim()}\u201d.`
+        : history ? "No history yet." : "No bookmarks yet."));
+    }
+    list.addEventListener("scroll", () => {
+      if (more && list.scrollHeight - list.scrollTop - list.clientHeight < 132) more();
     });
-    // Arrows walk from the search into the list and back; Escape clears the
-    // search first, then closes as usual.
-    const keys = (event) => {
-      const rows = [...list.querySelectorAll(".history-row")];
-      const at = rows.indexOf(document.activeElement);
-      if (event.key === "Escape" && document.activeElement === search && search.value) {
-        event.preventDefault();
-        event.stopPropagation();
-        search.value = "";
-        fill("").catch(console.error);
-      } else if (event.key === "ArrowDown" && (at >= 0 || document.activeElement === search)) {
-        event.preventDefault();
-        rows[at + 1]?.focus();
-      } else if (event.key === "ArrowUp" && at >= 0) {
-        event.preventDefault();
-        (at === 0 ? search : rows[at - 1]).focus();
-      } else if (event.key.length === 1 && at >= 0 && !event.ctrlKey && !event.altKey && !event.metaKey) {
-        search.focus();
-      }
-    };
-    search.addEventListener("keydown", keys);
-    list.addEventListener("keydown", keys);
-    await fill("");
-    if (utilityPanel.dataset.mode === "history" && !utilityPanel.hidden) search.focus({ preventScroll: true });
+    function connect(fill) {
+      let timer = 0;
+      const update = () => {
+        clearTimeout(timer);
+        clear.hidden = !search.value;
+        const run = () => { if (list.isConnected) fill(search.value); };
+        if (history && search.value) timer = setTimeout(run, 90);
+        else run();
+      };
+      const reset = () => { search.value = ""; search.focus(); update(); };
+      clear.addEventListener("click", reset);
+      search.addEventListener("input", update);
+      const keys = (event) => {
+        if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+        const row = event.target.closest(".history-row");
+        if (event.key === "Escape" && search.value) {
+          event.preventDefault();
+          event.stopPropagation();
+          reset();
+        } else if (event.key === "Enter" && event.target === search && !history) {
+          event.preventDefault();
+          list.querySelector(".history-row")?.click();
+        } else if (event.key === "ArrowDown" || (event.key === "ArrowUp" && row)) {
+          event.preventDefault();
+          const rows = [...list.querySelectorAll(".history-row")];
+          const at = rows.indexOf(row);
+          if (event.key === "ArrowUp") (rows[at - 1] || search).focus();
+          else {
+            if (row && at === rows.length - 1 && more) {
+              more();
+              list.querySelectorAll(".history-row")[at + 1]?.focus();
+            } else rows[at + 1]?.focus();
+          }
+        } else if (event.key.length === 1 && event.key !== " " && row) {
+          search.focus();
+        }
+      };
+      search.addEventListener("keydown", keys);
+      list.addEventListener("keydown", keys);
+      fill(search.value);
+    }
+    return { list, search, connect, show };
+  }
+
+  function renderHistory() {
+    openPanel("history");
+    const view = pageList("history");
+    view.connect((query) => {
+      historyRows(query).then((pages) => {
+        if (view.list.isConnected && query === view.search.value) view.show(pages, query);
+      }).catch((error) => {
+        console.error(error);
+        if (query === view.search.value) view.list.replaceChildren(emptyNote("Could not load history."));
+      });
+    });
   }
 
   function downloadRow(download) {
@@ -4666,7 +4771,7 @@
     else if (mode === "settings") { if (settingsPage.hidden) showSettings({ keyboard: event?.detail === 0 }); else hideSettings(); }
     else if (mode === "agents") { if (agentPanel.hidden) showAgentPanel({ keyboard: event?.detail === 0 }); else hideAgentPanel(); }
     else if (mode === "bookmarks") renderBookmarks().catch(failed("bookmarks"));
-    else if (mode === "history") renderHistory().catch(failed("history"));
+    else if (mode === "history") renderHistory();
     else if (mode === "downloads") renderDownloads().catch(failed("downloads"));
     else if (mode === "permissions") renderPermissions();
     else if (mode === "browser") renderBrowserSetup();
@@ -8651,9 +8756,14 @@
     // Inside the peeked page the page helper decides (the page may use Esc).
     if (peek.browser && event.target !== peek.browser) { event.preventDefault(); closePeek(); return; }
     if (state.dock.visible) { hideDock(true); return; }
-    // A history search with words in it clears first (renderHistory).
-    if (!utilityPanel.hidden && event.target?.matches?.(".history-search") && event.target.value) return;
-    if (!utilityPanel.hidden) { hideUtilityPanel(); return; }
+    // Let the list clear its query before closing the panel.
+    if (!utilityPanel.hidden && event.target?.matches?.(".history-search, .history-row") && utilityPanel.querySelector(".history-search")?.value) return;
+    if (!utilityPanel.hidden) {
+      const restore = utilityPanel.contains(document.activeElement);
+      hideUtilityPanel();
+      if (restore) utilityButton.focus({ preventScroll: true });
+      return;
+    }
     if (document.documentElement.hasAttribute("still-edge")) cancelEdgeEffects();
   }, true);
   window.addEventListener("keyup", (event) => {

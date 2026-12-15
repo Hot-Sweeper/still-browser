@@ -4335,12 +4335,46 @@
 /* History, as on the phone: the site's icon, title and short address under
    each day, a search on top that stays while the list scrolls. Rows are the
    shared row (st-row): 44 px, press to .98. */
-.utility-panel[data-mode="history"] {
+.utility-panel:is([data-mode="history"], [data-mode="bookmarks"]):not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   width: min(390px, calc(100vw - 2 * var(--still-toolbar-edge)));
   max-height: min(600px, calc(100vh - 90px));
   padding-top: 0;
 }
-.utility-panel[data-mode="history"] .utility-panel-heading { padding-top: 14px; }
+.utility-panel:is([data-mode="history"], [data-mode="bookmarks"]) .utility-panel-heading {
+  display: flex;
+  justify-content: space-between;
+  padding-top: 14px;
+}
+#still-layer .history-list {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+#still-layer .utility-panel[data-mode="bookmarks"] .action { flex: none; }
+#still-layer .utility-panel[data-mode="bookmarks"] .action[hidden] { display: none; }
+#still-layer .history-copy mark {
+  color: var(--still-text);
+  background: color-mix(in srgb, var(--still-text) 16%, transparent);
+  border-radius: 3px;
+}
+#still-layer .page-search-clear {
+  position: absolute;
+  right: 10px;
+  width: 28px;
+  height: 28px;
+  padding: 7px;
+  border: none;
+  border-radius: 50%;
+  color: var(--still-text);
+  cursor: pointer;
+  background: transparent;
+  transition: background-color 130ms var(--still-ease-out);
+}
+#still-layer .page-search-clear:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--still-text) 10%, transparent); }
+#still-layer .page-search-clear svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 #still-layer .history-top {
   position: sticky;
   top: 0;
@@ -4362,7 +4396,7 @@
 #still-layer .history-search {
   width: 100%;
   height: 34px;
-  padding: 0 12px 0 35px;
+  padding: 0 35px;
   color: var(--still-text);
   background: color-mix(in srgb, var(--still-text) 6%, transparent);
   border: 0;
@@ -4427,6 +4461,7 @@
 }
 @media (prefers-color-scheme: light) {
   #still-layer .history-copy > small,
+  #still-layer .history-search::placeholder,
   #still-layer .history-letter,
   #still-layer .utility-panel:is([data-mode="history"], [data-mode="bookmarks"]) .utility-panel-heading {
     color: color-mix(in srgb, var(--still-muted) 64%, var(--still-text));
