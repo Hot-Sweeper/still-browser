@@ -67,7 +67,7 @@ enum class Glyph(val icon: StillGlyph) {
     Link(StillGlyph.Link), Copy(StillGlyph.Copy), Image(StillGlyph.Image), Eye(StillGlyph.Eye),
     NewSlot(StillGlyph.NewTab), File(StillGlyph.File), Up(StillGlyph.ChevronUp), Down(StillGlyph.ChevronDown),
     Palette(StillGlyph.Palette), Calendar(StillGlyph.Calendar), History(StillGlyph.History), Settings(StillGlyph.Settings),
-    Trash(StillGlyph.Trash), Shield(StillGlyph.Shield), Blocker(StillGlyph.Blocker),
+    Trash(StillGlyph.Trash), CloseTab(StillGlyph.CloseTab), Shield(StillGlyph.Shield), Blocker(StillGlyph.Blocker),
 }
 
 @Composable
@@ -78,9 +78,11 @@ fun GlyphIcon(glyph: Glyph, color: Color, size: Dp = 20.dp, modifier: Modifier =
  * A row, tile or card the finger presses: the whole thing scales to .98
  * (desktop's rowPressScale) and springs back, clipped to [shape].
  */
-fun Modifier.pressRow(shape: androidx.compose.ui.graphics.Shape, enabled: Boolean = true, fill: Color? = null, onClick: () -> Unit): Modifier = composed {
+fun Modifier.pressRow(shape: androidx.compose.ui.graphics.Shape, enabled: Boolean = true, fill: Color? = null, tap: Boolean = true, onClick: () -> Unit): Modifier = composed {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
+    // A light tap in the hand as the row goes down (a switch row ticks instead).
+    PressTap(pressed, enabled && tap)
     val scale by animateFloatAsState(if (pressed) StillTokens.rowPressScale else 1f, tween(if (pressed) StillTokens.pressInMs else StillTokens.pressOutMs, easing = StillTokens.easeOutStrong), label = "press")
     this
         .graphicsLayer { scaleX = scale; scaleY = scale }
@@ -91,10 +93,11 @@ fun Modifier.pressRow(shape: androidx.compose.ui.graphics.Shape, enabled: Boolea
 
 /** A round button that presses to 0.93 and springs back, like desktop's. */
 @Composable
-fun RoundButton(glyph: Glyph, description: String, onClick: () -> Unit, size: Dp = 44.dp, enabled: Boolean = true, tint: Color? = null, fill: Color? = null) {
+fun RoundButton(glyph: Glyph, description: String, onClick: () -> Unit, size: Dp = 44.dp, enabled: Boolean = true, tint: Color? = null, fill: Color? = null, iconSize: Dp = 20.dp) {
     val t = LocalStill.current
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
+    PressTap(pressed, enabled)
     val scale by animateFloatAsState(if (pressed) StillTokens.pressScale else 1f, tween(if (pressed) StillTokens.pressInMs else StillTokens.pressOutMs, easing = StillTokens.easeOutStrong), label = "press")
     Box(
         Modifier
@@ -106,7 +109,7 @@ fun RoundButton(glyph: Glyph, description: String, onClick: () -> Unit, size: Dp
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
-        GlyphIcon(glyph, (tint ?: t.c.text).copy(alpha = if (enabled) 1f else 0.35f))
+        GlyphIcon(glyph, (tint ?: t.c.text).copy(alpha = if (enabled) 1f else 0.35f), iconSize)
     }
 }
 
@@ -116,6 +119,7 @@ fun PillButton(text: String, onClick: () -> Unit, filled: Boolean = false, heigh
     val t = LocalStill.current
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
+    PressTap(pressed, enabled)
     val scale by animateFloatAsState(if (pressed) StillTokens.pressScale else 1f, tween(if (pressed) StillTokens.pressInMs else StillTokens.pressOutMs, easing = StillTokens.easeOutStrong), label = "press")
     Box(
         modifier
@@ -149,6 +153,7 @@ fun Segmented(
     follow: Float? = null,
 ) {
     val t = LocalStill.current
+    val segmentView = androidx.compose.ui.platform.LocalView.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     // The drag below outlives compositions: it must read today's choice.
@@ -241,7 +246,7 @@ fun Segmented(
                         .width(segment)
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(17.dp))
-                        .clickable(role = Role.RadioButton) { onSelect(i) }
+                        .clickable(role = Role.RadioButton) { if (i != chosen) Haptic.segment(segmentView); onSelect(i) }
                         .semantics { selected = i == chosen; role = Role.RadioButton; contentDescription = label },
                     contentAlignment = Alignment.Center,
                 ) {

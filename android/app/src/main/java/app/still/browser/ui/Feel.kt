@@ -48,3 +48,28 @@ fun rememberFeel(): Feel {
     val view = LocalView.current
     return remember(view) { Feel(view) }
 }
+
+/**
+ * The answer for each kind of control (still-ecosystem DESIGN.md, Haptics):
+ * every control you touch answers in the hand. Always the system's own
+ * haptic constants, never a raw vibration, so the system's touch feedback
+ * setting turns them off.
+ */
+object Haptic {
+    /** A button or row: a light tap as it is pressed. */
+    fun tap(view: View) { view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY) }
+    /** A switch: a tick on each flip. */
+    fun toggle(view: View) { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+    /** Segments, swatches, pickers: a tick on each change. */
+    fun segment(view: View) { view.performHapticFeedback(if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.SEGMENT_TICK else HapticFeedbackConstants.CLOCK_TICK) }
+    /** A confirmed action (closing, deleting): a confirm. */
+    fun confirm(view: View) { view.performHapticFeedback(HapticFeedbackConstants.CONFIRM) }
+}
+
+/** A light tap the moment [pressed] turns on (buttons and rows). */
+@Composable
+fun PressTap(pressed: Boolean, enabled: Boolean = true) {
+    val view = LocalView.current
+    androidx.compose.runtime.LaunchedEffect(pressed) { if (pressed && enabled) Haptic.tap(view) }
+}
+

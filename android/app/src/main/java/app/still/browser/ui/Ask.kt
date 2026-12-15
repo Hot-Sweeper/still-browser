@@ -228,6 +228,7 @@ private fun AskCard(prompts: Prompts, ask: Ask, modifier: Modifier) {
 @Composable
 private fun ColourCard(prompts: Prompts, ask: Ask.Colour) {
     val t = LocalStill.current
+    val swatchView = androidx.compose.ui.platform.LocalView.current
     val swatches = (listOf(ask.value) + ask.choices.ifEmpty {
         listOf("#000000", "#5f6368", "#ffffff", "#e53935", "#fb8c00", "#fdd835", "#43a047", "#00897b", "#1e88e5", "#3949ab", "#8e24aa", "#d81b60")
     }).map { it.lowercase() }.distinct()
@@ -243,7 +244,7 @@ private fun ColourCard(prompts: Prompts, ask: Ask.Colour) {
             Box(
                 Modifier.size(40.dp).clip(CircleShape).background(colour)
                     .border(if (value == hex) 3.dp else 1.dp, if (value == hex) t.c.text else t.c.line, CircleShape)
-                    .clickable { hex = value },
+                    .clickable { if (hex != value) Haptic.segment(swatchView); hex = value },
             )
         }
     }

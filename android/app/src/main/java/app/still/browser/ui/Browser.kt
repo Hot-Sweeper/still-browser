@@ -626,6 +626,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
             if (!fullScreen) Spacer(
                 Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(tintBrush)
                     .clickable(remember { MutableInteractionSource() }, null) {
+                        Haptic.tap(view)
                         current.session?.panZoomController?.scrollToTop()
                         showBar(true)
                     }
@@ -982,6 +983,18 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                     // back to its top first, then the sheet follows the finger.
                     .nestedScroll(sheetScroll)
                     .draggable(sheetDrag, Orientation.Vertical, onDragStopped = { v -> settleSheet(v) })
+                    // The sheet goes on below its bottom edge: pulled past the top
+                    // or landing on its spring it rises a little above the screen's
+                    // bottom, and what shows under it is more sheet, never a black
+                    // band. Its side lines run on down with it.
+                    .drawBehind {
+                        val below = size.height * 0.25f
+                        drawRect(t.c.pillStrong, Offset(0f, size.height - 1f), androidx.compose.ui.geometry.Size(size.width, below))
+                        val w = 1.dp.toPx()
+                        val h = w / 2f
+                        drawLine(t.c.line, Offset(h, size.height - 1f), Offset(h, size.height + below), w)
+                        drawLine(t.c.line, Offset(size.width - h, size.height - 1f), Offset(size.width - h, size.height + below), w)
+                    }
                     .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                     .background(t.c.pillStrong)
                     // The outline runs over the top and down the sides and off
@@ -1012,7 +1025,8 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                     onGo = { url -> slots.open(open.slot, url); sheet = null },
                     onOpen = { url -> slots.open(if (slot.empty) open.slot else slots.current, url); sheet = null },
                     onClose = { sheet = null },
-                    onCloseSlot = { index -> sheet = null; closeSlot(index) },
+                    // Closing a slot is a confirmed action: a confirm in the hand.
+                    onCloseSlot = { index -> Haptic.confirm(view); sheet = null; closeSlot(index) },
                     onPair = { sheet = null; onPairOpen(true) },
                     onFind = { words -> finding = words; closeSheet() },
                     onBookmarked = { url ->
@@ -1236,6 +1250,7 @@ private fun StartPage(
     standIn: Boolean = false,
 ) {
     val t = LocalStill.current
+    val boxView = LocalView.current
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -1448,7 +1463,7 @@ private fun StartPage(
                 .clip(RoundedCornerShape(height / 2))
                 .background(t.c.text.copy(alpha = 0.06f + 0.02f * k))
                 .border(1.dp, t.c.text.copy(alpha = 0.1f + 0.04f * k), RoundedCornerShape(height / 2))
-                .then(if (searching || standIn) Modifier else Modifier.clickable { onSearching(true) })
+                .then(if (searching || standIn) Modifier else Modifier.clickable { Haptic.tap(boxView); onSearching(true) })
                 .padding(start = 18.dp - 2.dp * k, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

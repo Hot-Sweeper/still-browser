@@ -139,6 +139,7 @@ fun SlotBar(
 ) {
     val haptics = LocalHapticFeedback.current
     val feel = rememberFeel()
+    val barView = androidx.compose.ui.platform.LocalView.current
     val scope = rememberCoroutineScope()
     val soul = remember { Animatable(current.toFloat()) }
     // The strip carries the light while pages slide; on its own (a jump the
@@ -273,8 +274,9 @@ fun SlotBar(
                         enabled = enabled && (held == null || isHeld),
                         onTap = {
                             when {
-                                slot.empty -> onOpenEmpty(slot.index)
-                                slot.index == current -> onOpenCurrent()
+                                // Opening the sheet or an open place: a light tap.
+                                slot.empty -> { Haptic.tap(barView); onOpenEmpty(slot.index) }
+                                slot.index == current -> { Haptic.tap(barView); onOpenCurrent() }
                                 else -> {
                                     onSelect(slot.index)
                                     haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)

@@ -715,10 +715,23 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
 - The sheet's row for the page sits at its bottom, under the thumb, and
   above the keyboard when it is up: Reload (Stop while loading) in the
   right corner, Bookmark and Share to its left (the shield after them for
-  web pages); closing the slot sits apart at the far left as a red bin
-  (desktop's error colour on a 13% red circle). Typing somewhere new folds
+  web pages); closing the slot sits apart at the far left as a page with a
+  cross (the shared close-tab icon, new-tab's frame; a bin read as
+  deleting everything) in desktop's error colour on a 13% red circle. All
+  are thumb-sized: 52 dp rounds with 24 dp glyphs, 12 dp apart. The sheet
+  goes on below its bottom edge, so a pull past the top or the spring's
+  landing never shows a black band under it. Typing somewhere new folds
   the row away for the suggestions. No back and forward: the system's back
   gesture does that.
+- Haptics on every control (still-ecosystem DESIGN.md, Haptics), through
+  `Haptic` in `ui/Feel.kt` and the system's constants, so the touch
+  feedback setting is respected: buttons, pills and rows tap lightly as
+  they go down; a switch ticks on each flip (its row does not also tap);
+  segments, theme swatches, the engine choice and colour swatches tick on
+  each change; tapping the current slot or an open place taps, another
+  slot ticks; the status bar and the start page's box tap; closing a slot
+  confirms; long presses, thresholds and drops keep their own.
+- Show how far you have read starts off on the phone (desktop keeps it on).
 - Swiping across the sheet's pages ticks as each page takes over.
 - Holding a slot in the bar picks it up (scale 1.035 over 240 ms, a
   click): it follows the finger along the row, pushing back softly past

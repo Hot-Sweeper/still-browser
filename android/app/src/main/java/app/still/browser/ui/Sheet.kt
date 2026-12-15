@@ -264,13 +264,19 @@ fun AddressSheet(
                 enter = androidx.compose.animation.fadeIn(tween(StillTokens.peekEnterMs, easing = StillTokens.easeOutStrong)) + androidx.compose.animation.expandVertically(tween(StillTokens.peekEnterMs, easing = StillTokens.easeOutStrong), expandFrom = Alignment.Top),
                 exit = androidx.compose.animation.fadeOut(tween(StillTokens.pressOutMs)) + androidx.compose.animation.shrinkVertically(tween(StillTokens.pressOutMs), shrinkTowards = Alignment.Top),
             ) {
-                Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RoundButton(Glyph.Trash, stringResource(R.string.close_slot), { onCloseSlot(slot.index) }, tint = t.danger, fill = t.danger.copy(alpha = 0.13f))
+                // Thumb-sized: 52 dp rounds with 24 dp glyphs, spread across
+                // the width so each is easy to hit without looking.
+                val big = 52.dp
+                val glyph = 24.dp
+                Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // Closing this slot: a page with a cross (this one page goes,
+                    // with Undo), not a bin that reads as deleting everything.
+                    RoundButton(Glyph.CloseTab, stringResource(R.string.close_slot), { onCloseSlot(slot.index) }, size = big, iconSize = glyph, tint = t.danger, fill = t.danger.copy(alpha = 0.13f))
                     Spacer(Modifier.weight(1f))
-                    if (onProtection != null && slot.url.startsWith("http")) RoundButton(Glyph.Shield, stringResource(R.string.site_protection), onProtection)
+                    if (onProtection != null && slot.url.startsWith("http")) RoundButton(Glyph.Shield, stringResource(R.string.site_protection), onProtection, size = big, iconSize = glyph)
                     RoundButton(Glyph.Share, stringResource(R.string.share), {
                         context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, slot.url), null))
-                    })
+                    }, size = big, iconSize = glyph)
                     val mark = store.bookmarkFor(slot.url)
                     RoundButton(
                         if (mark != null) Glyph.StarFilled else Glyph.Star,
@@ -279,9 +285,10 @@ fun AddressSheet(
                             if (mark != null) store.removeBookmark(mark.guid)
                             else { store.addBookmark(slot.url, slot.title); onBookmarked?.invoke(slot.url) }
                         },
+                        size = big, iconSize = glyph,
                     )
-                    if (slot.loading) RoundButton(Glyph.Stop, stringResource(R.string.stop), { slot.session?.stop() })
-                    else RoundButton(Glyph.Reload, stringResource(R.string.reload), { slot.session?.reload(); onClose() })
+                    if (slot.loading) RoundButton(Glyph.Stop, stringResource(R.string.stop), { slot.session?.stop() }, size = big, iconSize = glyph)
+                    else RoundButton(Glyph.Reload, stringResource(R.string.reload), { slot.session?.reload(); onClose() }, size = big, iconSize = glyph)
                 }
             }
         }
@@ -947,7 +954,9 @@ private fun ThemeSwatches(chosen: String, onPick: (String) -> Unit) {
 
 @Composable
 internal fun SwitchRow(glyph: Glyph, title: String, detail: String?, on: Boolean, onChange: (Boolean) -> Unit) {
-    SettingsRow(glyph, title, detail, onClick = { onChange(!on) }) { StillSwitch(on) }
+    // A switch answers with a tick on each flip (not the row's press tap).
+    val view = androidx.compose.ui.platform.LocalView.current
+    SettingsRow(glyph, title, detail, tap = false, onClick = { Haptic.toggle(view); onChange(!on) }) { StillSwitch(on) }
 }
 
 /** Desktop's switch: a pill track, green when on, a white knob sliding on Still's curve. */
@@ -983,13 +992,13 @@ internal fun Hairline() {
 }
 
 @Composable
-internal fun SettingsRow(glyph: Glyph, title: String, detail: String?, shimmer: Boolean = false, onClick: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null) {
+internal fun SettingsRow(glyph: Glyph, title: String, detail: String?, shimmer: Boolean = false, tap: Boolean = true, onClick: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null) {
     val t = LocalStill.current
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .then(if (onClick != null) Modifier.pressRow(androidx.compose.ui.graphics.RectangleShape, onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.pressRow(androidx.compose.ui.graphics.RectangleShape, tap = tap, onClick = onClick) else Modifier)
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
