@@ -1,0 +1,10 @@
+/* The same charcoal surface as Still's homepage. OLED keeps the black canvas. */
+:root[data-still-theme="dark"] { background-color: var(--still-slot-lifted); }
+:root { --tool-secondary: color-mix(in srgb, var(--still-muted) 72%, var(--still-text)); }
+body { color: var(--still-text); background-color: inherit; }
+@media (prefers-reduced-motion: no-preference) {
+  :root, .face, .modes, .modes button, .face input, #status, #whole {
+    transition: color var(--still-dur-hover) var(--still-ease-out),
+                background-color var(--still-dur-hover) var(--still-ease-out);
+  }
+}

@@ -124,7 +124,7 @@ val stillSearchPage = tasks.register<StillSearchPage>("stillSearchPage") {
     val desktop = rootProject.layout.projectDirectory.dir("../firefox/extension")
     page.from(listOf("newtab.html", "newtab.js", "newtab.css", "still-mark.svg").map { desktop.file(it) })
     val root = rootProject.layout.projectDirectory.dir("..")
-    tools.from(listOf("editor.html", "editor.css", "editor.js", "timer.html", "timer.css", "timer.js", "utility.js").map { root.file("src/$it") })
+    tools.from(listOf("editor.html", "editor.css", "editor.js", "timer.html", "timer.css", "timer.js", "utility.js", "utility.css").map { root.file("src/$it") })
     tools.from(listOf("ui/still-ui.css", "ui/still-tokens.css", "fonts/InterVariable.woff2").map { root.file("firefox/chrome/content/$it") })
     phone.from(layout.projectDirectory.dir("src/phone-search").asFileTree)
 }

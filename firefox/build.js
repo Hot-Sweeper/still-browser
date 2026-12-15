@@ -24,7 +24,7 @@ for (const name of ['youtube-filter.js', 'youtube-home.js', 'youtube-ui.js']) {
 }
 fs.copyFileSync(path.join(root, 'src', 'start.css'), path.join(output, 'start.css'));
 // The same offline tools run in the Windows shell and both Gecko builds.
-for (const name of ['editor.html', 'editor.css', 'editor.js', 'timer.html', 'timer.css', 'timer.js', 'utility.js']) {
+for (const name of ['editor.html', 'editor.css', 'editor.js', 'timer.html', 'timer.css', 'timer.js', 'utility.js', 'utility.css']) {
   const page = fs.readFileSync(path.join(root, 'src', name), 'utf8');
   fs.writeFileSync(path.join(output, name), page.replaceAll('../firefox/chrome/content/', ''));
 }

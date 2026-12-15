@@ -53,7 +53,10 @@ export class StillPageChild extends JSWindowActorChild {
       // Website processes do not see Still's own prefs; the window shares
       // them instead (still-window.js: tellDarkPages).
       const shared = Services.cpmm.sharedData.get("still:dark-pages") || { on: true, oled: false, off: [] };
-      if (shared.on && win.matchMedia("(prefers-color-scheme: dark)").matches) mode = shared.oled ? "oled" : "dark";
+      // Still's own pages always follow the browser. The dark pages
+      // preference only controls whether we recolour external sites.
+      const own = this.document?.nodePrincipal?.addonId === "still-prototype@tim.local";
+      if ((own || shared.on) && win.matchMedia("(prefers-color-scheme: dark)").matches) mode = shared.oled ? "oled" : "dark";
       const host = (this.document?.documentURIObject?.host || "").replace(/^www\./, "").toLowerCase();
       off = Boolean(host) && (shared.off || []).some((item) => host === item || host.endsWith(`.${item}`));
     } catch {}
