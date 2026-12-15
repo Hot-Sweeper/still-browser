@@ -139,11 +139,15 @@ html.still-yt-comments .still-yt-replies > ytm-comment-renderer .YtmCommentRende
 html.still-yt-comments .still-yt-replies > ytm-comment-renderer .YtmCommentRendererDetails > .YtmCommentRendererIcons:nth-child(3):active { background: rgba(62, 166, 255, .14); }
 html.still-yt-comments .still-yt-replies > ytm-comment-renderer .YtmCommentRendererDetails > .YtmCommentRendererIcons:nth-child(3) :is(.YtmCommentRendererCount, .YtmCommentRendererCount *) { color: inherit !important; }
 html.still-yt-comments .still-yt-replies > ytm-comment-renderer .YtmCommentRendererDetails > .YtmCommentRendererIcons:nth-child(3)::after {
-  content: ""; width: 6px; height: 6px; margin: -3px 0 0 7px;
-  border-right: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor;
-  transform: rotate(45deg); transition: transform 240ms cubic-bezier(.32, .72, 0, 1), margin 240ms cubic-bezier(.32, .72, 0, 1);
+  /* A chevron drawn in the middle of its own 12 px box, so it sits on the
+     count's centre line and turns about its middle. */
+  content: ""; flex: 0 0 12px; width: 12px; height: 12px; margin-left: 5px; align-self: center;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.6 6 7.4 9 4.6' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 12px 12px no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.6 6 7.4 9 4.6' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 12px 12px no-repeat;
+  transition: transform 240ms cubic-bezier(.32, .72, 0, 1);
 }
-html.still-yt-comments .still-yt-replies-open > ytm-comment-renderer .YtmCommentRendererDetails > .YtmCommentRendererIcons:nth-child(3)::after { transform: rotate(-135deg); margin-top: 4px; }
+html.still-yt-comments .still-yt-replies-open > ytm-comment-renderer .YtmCommentRendererDetails > .YtmCommentRendererIcons:nth-child(3)::after { transform: rotate(180deg); }
 @media (prefers-reduced-motion: reduce) {
   html.still-yt-comments .YtmCommentRendererIcons::after { transition: none !important; }
 }
