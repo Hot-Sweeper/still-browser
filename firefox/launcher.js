@@ -7,6 +7,7 @@ const path = require('node:path');
 const { install, runtime: installedRuntime, executableName, dataRoot } = require('./install-runtime');
 const { browserArgs, browserEnv, setAppIcon, savedLook } = require('./identity');
 const sandbox = require('./sandbox');
+const update = require('./update');
 
 const root = path.resolve(__dirname, '..');
 const prototypeRoot = path.join(path.parse(root).root, 'Still Firefox Prototype');
@@ -26,6 +27,16 @@ function stillIsRunning() {
 }
 
 async function main() {
+  // An installed Still takes a ready update before it starts (update.js),
+  // and then runs the new build's own launcher.
+  if (update.installed() && !stillIsRunning()) {
+    const root = update.apply();
+    if (root && root !== fs.realpathSync(path.resolve(__dirname, '..'))) {
+      const next = spawn(process.execPath, [path.join(root, 'firefox', 'launcher.js'), ...process.argv.slice(2)], { stdio: 'inherit' });
+      next.on('exit', (code) => { process.exitCode = code || 0; });
+      return;
+    }
+  }
   if (!fs.existsSync(path.join(__dirname, 'build', 'manifest.json'))) {
     throw new Error('Run npm run firefox:build before launching Still on Firefox.');
   }
@@ -67,6 +78,15 @@ async function main() {
     stop();
     boxed?.cleanup();
     process.exitCode = code || 0;
+    // Still has closed: a ready update takes over now (update.js), and
+    // Restart to update starts it again.
+    try {
+      const { root, restart } = update.afterQuit();
+      if (restart) {
+        const launcher = path.join(root || path.resolve(__dirname, '..'), 'firefox', 'launcher.js');
+        spawn(process.execPath, [launcher], { detached: true, stdio: 'ignore' }).unref();
+      }
+    } catch (error) { console.error(`Update: ${error.message}`); }
   });
 }
 
@@ -99,6 +119,14 @@ if (mode === 'mcp') {
     for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => child.kill(signal));
     child.on('exit', (code, signal) => { process.exitCode = code ?? (signal ? 1 : 0); });
   }
+} else if (mode === 'update') {
+  // `still update ...`: Settings' Updates group (update.js).
+  update.cli(rest).catch((error) => {
+    process.stdout.write(`${JSON.stringify({ error: error.message || String(error) })}\n`);
+    process.exitCode = 1;
+  });
+} else if (mode === 'install') {
+  try { update.install({ force: rest.includes('--force') }); } catch (error) { console.error(error.message); process.exitCode = 1; }
 } else if (mode === 'agent') {
   require('./agent/cli').main(rest).catch((error) => {
     console.error(error.message || error);

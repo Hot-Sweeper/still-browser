@@ -67,6 +67,10 @@ function allowedCommand(command, args) {
   const name = path.basename(String(command || ''));
   const same = (a, b) => a.length === b.length && a.every((item, i) => item === b[i]);
   if (name === 'still' && ['acp', 'mcp'].includes(args[0])) return which('still', agentBin);
+  // Settings' Updates group (update.js); never apply or install from inside.
+  if (name === 'still' && args[0] === 'update' && args.length <= 3
+      && (['status', 'check', 'download', 'restart', 'rollback'].includes(args[1]) && args.length === 2
+        || args[1] === 'auto' && ['on', 'off'].includes(args[2]))) return which('still', agentBin);
   if (name === 't3') return which('t3', agentBin);
   if (ACP_ARGS[name] && same(args, ACP_ARGS[name])) return which(name, agentBin);
   if (name === 'tailscale' && ['serve', 'status'].includes(args[0])) return which('tailscale');

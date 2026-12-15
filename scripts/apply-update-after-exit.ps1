@@ -6,7 +6,11 @@ param(
   [string]$StagedDirectory,
 
   [Parameter(Mandatory = $true)]
-  [int]$ExpectedProcessId
+  [int]$ExpectedProcessId,
+
+  # Set when Still applies an update because it was closed: the update goes
+  # in quietly and Still is not started again.
+  [switch]$NoRelaunch
 )
 
 $ErrorActionPreference = 'Stop'
@@ -100,8 +104,10 @@ try {
   $movedCurrent = $true
   Rename-DirectoryWithRetry $prepared $current
   New-Item -ItemType File -Path (Join-Path $staged '.still-update-applied') -Force | Out-Null
-  Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
-  Start-Process -FilePath (Join-Path $current 'Still.exe') -WorkingDirectory $current -WindowStyle Normal
+  if (-not $NoRelaunch) {
+    Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
+    Start-Process -FilePath (Join-Path $current 'Still.exe') -WorkingDirectory $current -WindowStyle Normal
+  }
   Write-UpdateLog "SUCCESS installed=$current backup=$backup"
 } catch {
   Write-UpdateLog "FAIL $($_.Exception.Message)"
@@ -115,7 +121,7 @@ try {
       if (Test-Path -LiteralPath (Join-Path $current 'Still.exe')) {
         $running = Get-CimInstance Win32_Process -Filter "Name = 'Still.exe'" -ErrorAction SilentlyContinue |
           Where-Object { $_.ExecutablePath -eq (Join-Path $current 'Still.exe') }
-        if (-not $running) {
+        if (-not $running -and -not $NoRelaunch) {
           Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
           Start-Process -FilePath (Join-Path $current 'Still.exe') -WorkingDirectory $current -WindowStyle Normal
           Write-UpdateLog 'RELAUNCHED available build after failure'

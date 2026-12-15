@@ -27,6 +27,12 @@ Download the newest build from [GitHub Releases](https://github.com/Hot-Sweeper/
 - Linux: use the portable `.AppImage`, or install the `.deb` on Debian, Ubuntu, or Linux Mint.
 - Windows: run the portable `.exe`.
 
+Still keeps itself current: **Settings, Updates** shows the version (press it to check), and **Update by itself** downloads new builds quietly and installs them when you close Still. The build before stays, so you can go back. A copy run from source says so there and stays with Git.
+
+On Linux, `still install` (or `node firefox/launcher.js install`) copies this build to `~/.local/share/still/app` and points the `still` command at it, which lets it update.
+
+To publish a release (maintainers): `npm run release:desktop -- --notes "First line|Second line"` builds and signs `build/releases/still-desktop-<platform>-<build>.tar.gz` with its manifest; `--publish` uploads both to the `desktop-v<version>` GitHub release. The signing key is `~/.config/still/release-key.pem` and never goes into the repository.
+
 FFmpeg is recommended for merging high-quality YouTube video/audio streams. Install it with your operating system's package manager and ensure `ffmpeg` is on `PATH`.
 
 ## Run from source

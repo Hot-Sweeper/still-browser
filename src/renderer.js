@@ -316,16 +316,16 @@ async function restartForUpdate() {
   updateAvailable = false;
   updateNoticeShown = false;
   updateNoticePath = '';
-  showToast('The staged update is no longer available.', 6000);
+  showToast('That update is no longer there', 6000);
 }
 
-function showUpdateReady(stagedPath = '') {
+function showUpdateReady(stagedPath = '', version = '') {
   if (updateNoticeShown && (!stagedPath || stagedPath === updateNoticePath)) return;
   updateAvailable = true;
   updateNoticeShown = true;
   updateNoticePath = stagedPath;
-  showToast('Still is ready to update. Restart whenever you’re done watching.', 30000, {
-    label: 'Restart & update',
+  showToast(version ? `Update ready, ${version}` : 'Update ready', 30000, {
+    label: 'Restart to update',
     run: restartForUpdate,
     dismissible: true
   });
@@ -684,6 +684,133 @@ function renderDownloadEntries() {
   }
 }
 
+// Updates, in the browser setup panel: the version row checks when pressed
+// and offers Restart to update once a build is ready; "Update by itself"
+// downloads quietly and installs when Still closes; the previous build can
+// come back. Same words as Still on Linux.
+let updateStatus = null;
+let updateChecking = false;
+
+function updateRow(className, title, note = '') {
+  const button = utilityListItem(title, '', { action: true });
+  button.classList.add(className);
+  if (note) {
+    const small = document.createElement('small');
+    small.textContent = note;
+    button.appendChild(small);
+  }
+  return button;
+}
+
+function updateWhen(ms) {
+  const date = new Date(ms);
+  return new Date().toDateString() === date.toDateString()
+    ? date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : date.toLocaleDateString([], { day: 'numeric', month: 'long' });
+}
+
+function renderUpdateSection(section, problem = '') {
+  if (!section.isConnected) return;
+  section.replaceChildren();
+  const s = updateStatus || {};
+  const version = s.current?.version || '';
+  const currentBuild = s.current?.build || 0;
+  const goingBack = s.ready && (s.ready.back || s.ready.build < currentBuild) ? s.ready : null;
+  const newer = !goingBack && s.ready ? s.ready : s.available;
+  let title = `Still ${version}, up to date`;
+  let note = problem || (s.problem ? `Could not check: ${s.problem}` : s.checkedAt ? `Checked ${updateWhen(s.checkedAt)}` : 'Not checked yet');
+  let restart = '';
+  if (!updateStatus) { title = 'Still'; note = problem || 'Checking'; }
+  else if (s.current.source) { title = `Still ${version}, from source`; note = 'Runs from your source folder. Git keeps it current'; }
+  else if (updateChecking) { title = `Still ${version}`; note = 'Checking'; }
+  else if (s.downloading != null && newer) { title = `Getting Still ${newer.version}`; note = `${Math.round(s.downloading * 100)}%`; }
+  else if (goingBack) { title = `Going back to Still ${goingBack.version || 'before this'}`; note = 'When you close Still'; restart = 'Restart now'; }
+  else if (newer) {
+    title = `Update ready, ${newer.version}`;
+    note = [...(newer.notes || []).slice(0, 3), s.auto ? 'Installs when you close Still' : ''].filter(Boolean).join('\n');
+    restart = 'Restart to update';
+  }
+  if (problem && updateStatus) note = problem;
+
+  const versionRow = updateRow('update-version', title, note);
+  versionRow.disabled = Boolean(s.current?.source);
+  versionRow.addEventListener('click', () => checkUpdatesNow(section));
+  section.appendChild(versionRow);
+  if (restart) {
+    const restartRow = updateRow('update-restart', restart);
+    restartRow.classList.add('active');
+    restartRow.addEventListener('click', async () => {
+      restartRow.disabled = true;
+      const result = await window.focusSlots.updates.restart();
+      if (!result?.restarting) {
+        updateStatus = result || updateStatus;
+        renderUpdateSection(section, result?.error || 'Could not restart for the update');
+      }
+    });
+    section.appendChild(restartRow);
+  }
+  if (!s.installed) return;
+
+  const autoRow = updateRow('update-auto', 'Update by itself', 'Downloads quietly and installs when you close Still');
+  autoRow.setAttribute('role', 'switch');
+  autoRow.setAttribute('aria-checked', String(s.auto !== false));
+  autoRow.addEventListener('click', async () => {
+    updateStatus = await window.focusSlots.updates.setAuto(s.auto === false);
+    renderUpdateSection(section, updateStatus?.error || '');
+  });
+  section.appendChild(autoRow);
+
+  if (s.previous && !goingBack) {
+    const back = updateRow('update-back', 'Go back to the previous version', s.previous.version ? `Still ${s.previous.version}, the one before this` : 'The one before this');
+    back.addEventListener('click', async () => {
+      updateStatus = await window.focusSlots.updates.rollback();
+      renderUpdateSection(section, updateStatus?.error || '');
+      if (!updateStatus?.error) {
+        showToast(updateStatus?.ready?.version ? `Still ${updateStatus.ready.version} comes back when you close Still` : 'The previous version comes back when you close Still');
+      }
+    });
+    section.appendChild(back);
+  }
+  // A download in progress shows how far it is.
+  if (s.downloading != null) {
+    setTimeout(async () => {
+      if (!section.isConnected) return;
+      updateStatus = await window.focusSlots.updates.status();
+      renderUpdateSection(section);
+    }, 800);
+  }
+}
+
+async function checkUpdatesNow(section) {
+  if (updateChecking || updateStatus?.current?.source) return;
+  updateChecking = true;
+  renderUpdateSection(section);
+  const started = Date.now();
+  let result = null;
+  try { result = await window.focusSlots.updates.check(); } catch {}
+  // "Checking" stays long enough to be read.
+  await new Promise((resolve) => setTimeout(resolve, Math.max(0, 600 - (Date.now() - started))));
+  updateChecking = false;
+  updateStatus = result || updateStatus;
+  renderUpdateSection(section, result ? result.error || '' : 'Could not reach the updater');
+}
+
+function updatesSection() {
+  const section = document.createElement('div');
+  section.className = 'update-section';
+  const heading = document.createElement('div');
+  heading.className = 'utility-panel-subheading';
+  heading.textContent = 'Updates';
+  const rows = document.createElement('div');
+  section.append(heading, rows);
+  queueMicrotask(async () => {
+    renderUpdateSection(rows);
+    try { updateStatus = await window.focusSlots.updates.status(); } catch {}
+    renderUpdateSection(rows, updateStatus ? '' : 'Could not reach the updater');
+  });
+  return section;
+}
+
 function renderUtilityPanel(mode, forceOpen = false) {
   if (!forceOpen && !elements.utilityPanel.hidden && elements.utilityPanel.dataset.mode === mode) {
     hideUtilityPanel();
@@ -697,8 +824,8 @@ function renderUtilityPanel(mode, forceOpen = false) {
   heading.textContent = utilityMetadata[mode].label;
   elements.utilityPanel.appendChild(heading);
 
-  if (updateAvailable) {
-    const updateAction = utilityListItem('Restart & update Still', '', { action: true });
+  if (updateAvailable && mode !== 'browser') {
+    const updateAction = utilityListItem('Restart to update Still', '', { action: true });
     updateAction.addEventListener('click', restartForUpdate);
     elements.utilityPanel.appendChild(updateAction);
   }
@@ -715,6 +842,7 @@ function renderUtilityPanel(mode, forceOpen = false) {
   }
 
   if (mode === 'browser') {
+    elements.utilityPanel.appendChild(updatesSection());
     const defaultAction = utilityListItem('Make Still the default browser', 'Choose Still for HTTP and HTTPS in Windows Settings', { action: true });
     defaultAction.addEventListener('click', async () => {
       const opened = await window.focusSlots.openDefaultBrowserSettings();
@@ -2417,7 +2545,7 @@ async function initialize() {
   importedHistory = bootstrap.history || [];
   downloads = bootstrap.downloads || [];
   if (!bootstrap.searchAvailable) showToast('Still Search is unavailable. Reinstall Still to restore private search.', 7000);
-  if (bootstrap.updateAvailable) showUpdateReady(bootstrap.updatePath);
+  if (bootstrap.updateAvailable) showUpdateReady(bootstrap.updatePath, bootstrap.updateVersion);
   if (bootstrap.updateFailed) showToast('The last update failed; Still restored the previous build. The details are in still-update-last.log.', 15000);
   loadRecentHistory();
   loadCustomBookmarks();

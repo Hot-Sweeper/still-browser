@@ -4477,3 +4477,12 @@
 @media (prefers-reduced-motion: reduce) {
   #still-agent-ask { transition: opacity 150ms linear, visibility 0s 150ms; translate: 0; }
 }
+
+/* Updates: the version row reads as one line; a new build lists what is new
+   (three lines at most) beside Restart to update. */
+#still-layer .update-row { cursor: pointer; }
+#still-layer .update-row[aria-disabled="true"] { cursor: default; }
+#still-layer .update-row[aria-disabled="true"]:active { scale: none; }
+.update-note { white-space: pre-line; }
+.settings-update { display: grid; gap: 8px; }
+.settings-update > .settings-more { margin-top: 2px; }

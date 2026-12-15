@@ -41,7 +41,7 @@
     "firefox:check-sync": "node firefox/build.js && node firefox/tools/check-sync.js",
     "firefox:check-ui": "node firefox/build.js && node firefox/tools/check-ui.js bar,slide,vertical,edit,panel,overflow,edge,newtab,dock && node firefox/tools/check-ui.js perf,rapid,glide",
     "build:mouse-helper": "dotnet publish native/mouse-navigation-helper/MouseNavigationHelper.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=true -p:DebugType=None -p:DebugSymbols=false -o build/mouse-helper",
-    "check": "node --check src/main.js && node --check src/renderer.js && node --check src/preload.js && node --check src/start.js && node --check src/start-preload.js && node --check src/editor.js && node --check src/learn.js && node --check src/import-opera-cookies.js && node --check src/import-opera-extensions.js && node --check src/import-opera-history.js && node --check src/download-manager.js && node --check src/youtube-downloader.js && node --check src/youtube-ui.js && node --check src/youtube-filter.js && node --check src/youtube-home.js && node --check src/migrate-opera.js && node --check src/repair-google-session.js && node --check src/default-browser.js && node --check src/searxng.js && node --check scripts/fetch-yt-dlp.js && node --check scripts/build-searxng.js && node --check scripts/package-app.js",
+    "check": "node --check src/main.js && node --check src/renderer.js && node --check src/preload.js && node --check src/start.js && node --check src/start-preload.js && node --check src/editor.js && node --check src/learn.js && node --check src/import-opera-cookies.js && node --check src/import-opera-extensions.js && node --check src/import-opera-history.js && node --check src/download-manager.js && node --check src/youtube-downloader.js && node --check src/youtube-ui.js && node --check src/youtube-filter.js && node --check src/youtube-home.js && node --check src/migrate-opera.js && node --check src/repair-google-session.js && node --check src/default-browser.js && node --check src/searxng.js && node --check scripts/fetch-yt-dlp.js && node --check scripts/build-searxng.js && node --check scripts/package-app.js && node --check src/updates.js && node --check scripts/release-desktop.js",
     "tokens": "node design/generate-tokens.js",
     "tokens:check": "node design/generate-tokens.js --check",
     "pack": "node scripts/package-app.js pack",
@@ -60,6 +60,9 @@
     "firefox:check-agent-settings": "node firefox/tools/check-agent-settings.js",
     "firefox:check-dark-pages": "node firefox/tools/check-dark-pages.js",
     "firefox:check-history": "node firefox/tools/check-history.js",
+    "firefox:check-updates": "node firefox/tools/check-updates.js",
+    "firefox:check-update-settings": "node firefox/tools/check-update-settings.js",
+    "release:desktop": "node scripts/release-desktop.js",
     "firefox:sync-icons": "node firefox/tools/sync-icons.js"
   },
   "devDependencies": {

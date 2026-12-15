@@ -6011,6 +6011,112 @@
   }
 
 
+  // Updates, the last group as in every Still app (StillUpdates.sys.mjs,
+  // firefox/update.js): the version row (a tap checks now; a new build
+  // shows what is new and Restart to update), Update by itself, and going
+  // back to the previous version in a fold.
+  function updatesGroup() {
+    const { StillUpdates } = ChromeUtils.importESModule("resource://still/StillUpdates.sys.mjs");
+    const title = h("strong");
+    const note = h("small", { class: "update-note" });
+    const action = h("button", { type: "button", class: "settings-pill primary", hidden: true });
+    const versionRow = h("div", { class: "settings-row update-row", role: "button", tabindex: "0" },
+      h("span", { class: "settings-copy" }, title, note), action);
+    const autoRow = settingSwitch("Update by itself", "Downloads quietly and installs when you close Still", true, (on) => {
+      StillUpdates.setAuto(on).then(render, failed);
+    });
+    const back = settingAction("Go back to the previous version", "", () => {
+      StillUpdates.rollback().then((status) => {
+        render(status);
+        showToast(status.ready ? `Still ${status.ready.version} comes back when you close Still` : "The previous version comes back when you close Still");
+      }, failed);
+    });
+    const foldRows = h("div", { class: "settings-rows", hidden: true }, back);
+    const fold = h("button", { type: "button", class: "settings-more", "aria-expanded": "false", hidden: true },
+      h("span", { text: "Previous version" }), icon("chevron-down", "settings-more-chevron"));
+    fold.addEventListener("click", () => { foldRows.hidden = !foldRows.hidden; fold.setAttribute("aria-expanded", String(!foldRows.hidden)); });
+    let status = StillUpdates.last;
+    let checking = false;
+    let poll = 0;
+
+    function failed(error) {
+      console.error(error);
+      render(status, `Could not reach the updater: ${error.message || error}`);
+    }
+    function when(ms) {
+      const date = new Date(ms);
+      const today = new Date().toDateString() === date.toDateString();
+      return today ? date.toLocaleTimeString(Services.locale.appLocaleAsBCP47, { hour: "2-digit", minute: "2-digit" })
+        : date.toLocaleDateString(Services.locale.appLocaleAsBCP47, { day: "numeric", month: "long" });
+    }
+    function render(next = status, problem = "") {
+      status = next;
+      if (!versionRow.isConnected && versionRow.dataset.drawn) { clearInterval(poll); return; }
+      versionRow.dataset.drawn = "1";
+      const s = status || {};
+      const version = s.current?.version || "";
+      const newer = s.ready && s.ready.build > (s.current?.build || 0) ? s.ready : s.available;
+      const goingBack = s.ready && s.ready.build < (s.current?.build || 0) ? s.ready : null;
+      action.hidden = true;
+      versionRow.setAttribute("aria-disabled", String(Boolean(s.current?.source)));
+      if (!status) { title.textContent = "Still"; note.textContent = problem || "Checking"; }
+      else if (s.current.source) { title.textContent = `Still ${version}, from source`; note.textContent = "Runs from your source folder. Git keeps it current"; }
+      else if (checking) { title.textContent = `Still ${version}`; note.textContent = "Checking"; }
+      else if (s.downloading != null && newer) { title.textContent = `Getting Still ${newer.version}`; note.textContent = `${Math.round(s.downloading * 100)}%`; }
+      else if (goingBack) {
+        title.textContent = `Going back to Still ${goingBack.version}`;
+        note.textContent = "When you close Still";
+        Object.assign(action, { hidden: false, textContent: "Restart now" });
+      } else if (newer) {
+        title.textContent = `Update ready, ${newer.version}`;
+        note.textContent = [...(newer.notes || []).slice(0, 3), s.auto ? "Installs when you close Still" : ""].filter(Boolean).join("\n");
+        Object.assign(action, { hidden: false, textContent: "Restart to update" });
+      } else {
+        title.textContent = `Still ${version}, up to date`;
+        note.textContent = problem || (s.problem ? `Could not check: ${s.problem}` : s.checkedAt ? `Checked ${when(s.checkedAt)}` : "Not checked yet");
+      }
+      if (problem && status) note.textContent = problem;
+      autoRow.hidden = !s.installed;
+      autoRow.setAttribute("aria-checked", String(s.auto !== false));
+      const previous = s.installed && s.previous && !goingBack;
+      fold.hidden = !previous;
+      if (!previous) foldRows.hidden = true;
+      if (previous) {
+        back.querySelector(".settings-copy small")?.remove();
+        back.querySelector(".settings-copy").append(h("small", { text: `Still ${s.previous.version}, the one before this` }));
+      }
+      // A download in progress shows how far it is.
+      clearInterval(poll);
+      if (s.downloading != null) poll = setInterval(() => StillUpdates.peek().then((next) => render(next), () => {}), 800);
+    }
+    async function checkNow() {
+      if (checking || status?.current?.source) return;
+      checking = true;
+      render();
+      const started = Date.now();
+      let next = status;
+      let problem = "";
+      try { next = await StillUpdates.check(); } catch (error) { problem = `Could not check: ${error.message || error}`; }
+      // "Checking" stays long enough to be read.
+      await new Promise((resolve) => setTimeout(resolve, Math.max(0, 600 - (Date.now() - started))));
+      checking = false;
+      render(next, problem);
+    }
+    versionRow.addEventListener("click", (event) => { if (!event.target.closest(".settings-pill")) checkNow(); });
+    versionRow.addEventListener("keydown", (event) => {
+      if ((event.key === "Enter" || event.key === " ") && event.target === versionRow) { event.preventDefault(); checkNow(); }
+    });
+    action.addEventListener("click", () => {
+      action.disabled = true;
+      title.textContent = "Restarting";
+      StillUpdates.restart().catch((error) => { action.disabled = false; failed(error); });
+    });
+    const unlisten = StillUpdates.listen((next) => { if (!versionRow.isConnected) { unlisten(); return; } if (!checking) render(next); });
+    render(status);
+    StillUpdates.peek().then((next) => render(next), failed);
+    return h("div", { class: "settings-update" }, h("div", { class: "settings-rows" }, versionRow, autoRow), fold, foldRows);
+  }
+
   function settingsGroup(title, ...children) {
     return h("section", { class: "settings-section" }, h("h3", { text: title }), ...children.filter(Boolean));
   }
@@ -6655,7 +6761,8 @@
       settingsGroup("Tool button", buttonWheel()),
       ((section) => { section.dataset.section = "agents"; return section; })(
         settingsGroup("Agents", h("div", { class: "settings-rows" }, agentsSwitch, consent.node, ...agentRows()))),
-      h("section", { class: "settings-section" }, moreButton, more));
+      h("section", { class: "settings-section" }, moreButton, more),
+      ((section) => { section.dataset.section = "updates"; return section; })(settingsGroup("Updates", updatesGroup())));
     if (settingsState.openImport) {
       settingsState.openImport = false;
       more.hidden = false;
@@ -8653,6 +8760,8 @@
     queueRender();
     watchDownloads().catch(console.error);
     lazy.StillAgent.start().then(() => updateAgent(lazy.StillAgent.status())).catch(console.error);
+    // Quiet updates (StillUpdates.sys.mjs); once per Still.
+    try { ChromeUtils.importESModule("resource://still/StillUpdates.sys.mjs").StillUpdates.start(); } catch (error) { console.error(error); }
     // Paired phones reach the sync hub only while it listens; it starts
     // listening by itself when a phone is paired.
     setTimeout(() => lazy.StillSync.start().catch(console.error), 3000);

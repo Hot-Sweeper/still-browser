@@ -3,6 +3,14 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('focusSlots', {
   bootstrap: () => ipcRenderer.invoke('app:bootstrap'),
   installUpdate: () => ipcRenderer.invoke('app:install-update'),
+  updates: {
+    status: () => ipcRenderer.invoke('updates:status'),
+    check: () => ipcRenderer.invoke('updates:check'),
+    download: () => ipcRenderer.invoke('updates:download'),
+    rollback: () => ipcRenderer.invoke('updates:rollback'),
+    restart: () => ipcRenderer.invoke('updates:restart'),
+    setAuto: (on) => ipcRenderer.invoke('updates:auto', Boolean(on))
+  },
   setTheme: (theme) => ipcRenderer.invoke('theme:set', theme),
   hardReload: (guestId) => ipcRenderer.invoke('slot:hard-reload', guestId),
   windowAction: (action) => ipcRenderer.send('window:action', action),
@@ -75,7 +83,7 @@ contextBridge.exposeInMainWorld('focusSlots', {
     return () => ipcRenderer.removeListener('app:open-url', handler);
   },
   onUpdateReady: (callback) => {
-    const handler = (_event, stagedPath) => callback(stagedPath);
+    const handler = (_event, stagedPath, version) => callback(stagedPath, version);
     ipcRenderer.on('app:update-ready', handler);
     return () => ipcRenderer.removeListener('app:update-ready', handler);
   }

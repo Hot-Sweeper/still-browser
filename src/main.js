@@ -1,5 +1,5 @@
 const { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, screen, session, shell } = require('electron');
-const { spawn } = require('node:child_process');
+const { execFile, spawn } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const { existsSync, readFileSync, readdirSync, promises: fsPromises } = require('node:fs');
 const path = require('node:path');
@@ -14,6 +14,7 @@ const { registerYouTubeDownloader } = require('./youtube-downloader');
 const { createDownloadManager } = require('./download-manager');
 const { openDefaultBrowserSettings, registerStillBrowser } = require('./default-browser');
 const { startLocalSearxng } = require('./searxng');
+const desktopUpdates = require('./updates');
 
 const mouseNavigationTestMode = process.env.FOCUS_SLOTS_MOUSE_TEST === '1';
 const browsingPartition = 'persist:focus';
@@ -1353,25 +1354,65 @@ function createWindow() {
   });
 }
 
-function stagedUpdateDirectory() {
+// Still's own updates on Windows. A release (scripts/release-desktop.js) is
+// checked, downloaded and verified by src/updates.js, then unpacked next to
+// win-unpacked as win-unpacked-update-<build>. apply-update-after-exit.ps1
+// swaps it in once Still has closed and keeps the build before as
+// win-unpacked-previous-<time>, which "Go back" stages again.
+const UPDATE_FIRST_CHECK = 3 * 60 * 1000;
+const UPDATE_CHECK_EVERY = 6 * 60 * 60 * 1000;
+let updateDownload = null;
+let updateHelperStarted = false;
+let updateChecks;
+
+function installRoot() {
   if (process.platform !== 'win32' || !app.isPackaged) return '';
   const current = path.dirname(process.execPath);
-  if (path.basename(current).toLowerCase() !== 'win-unpacked') return '';
-  const parent = path.dirname(current);
-  let names;
-  try { names = readdirSync(parent, { withFileTypes: true }); } catch { return ''; }
-  const candidates = names
-    .filter((entry) => entry.isDirectory() && /^win-unpacked-update[-\w]*$/i.test(entry.name))
-    .map((entry) => path.join(parent, entry.name))
+  return path.basename(current).toLowerCase() === 'win-unpacked' ? current : '';
+}
+
+function describeBuild(directory) {
+  const release = desktopUpdates.readJson(path.join(directory, 'release.json'), null);
+  return { version: release?.version || '', build: Number(release?.build) || 0, notes: release?.notes || [] };
+}
+
+function windowsUpdater() {
+  const root = installRoot();
+  const current = root ? describeBuild(root) : { version: app.getVersion(), build: 0, notes: [] };
+  if (!current.version) current.version = app.getVersion();
+  const dir = root ? path.join(path.dirname(root), 'still-updates') : path.join(userDataPath, 'updates');
+  return { root, current, updater: desktopUpdates.createUpdater({ dir, current }) };
+}
+
+function updateSiblings(pattern) {
+  const root = installRoot();
+  if (!root) return [];
+  const parent = path.dirname(root);
+  try {
+    return readdirSync(parent, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && pattern.test(entry.name))
+      .map((entry) => path.join(parent, entry.name));
+  } catch {
+    return [];
+  }
+}
+
+function stagedUpdateDirectory() {
+  return updateSiblings(/^win-unpacked-update[-\w]*$/i)
     .filter((directory) => existsSync(path.join(directory, 'Still.exe'))
       && existsSync(path.join(directory, 'resources', 'app.asar'))
       && !existsSync(path.join(directory, '.still-update-applied')))
-    .sort().reverse();
-  return candidates[0] || '';
+    .sort().reverse()[0] || '';
+}
+
+function previousBuildDirectory() {
+  return updateSiblings(/^win-unpacked-previous-[-\w]+$/i)
+    .filter((directory) => existsSync(path.join(directory, 'Still.exe')))
+    .sort().reverse()[0] || '';
 }
 
 function previousUpdateFailed() {
-  if (process.platform !== 'win32' || !app.isPackaged) return false;
+  if (!installRoot()) return false;
   try {
     const log = readFileSync(path.join(path.dirname(process.execPath), '..', 'still-update-last.log'), 'utf8');
     const lastStart = log.lastIndexOf(' START ');
@@ -1382,44 +1423,217 @@ function previousUpdateFailed() {
   }
 }
 
-function announceStagedUpdate() {
+function updateStatus() {
+  const { root, current, updater } = windowsUpdater();
+  const state = updater.state();
+  const available = state.available && state.available.build > current.build ? state.available : null;
   const staged = stagedUpdateDirectory();
-  if (!staged || staged === updateNoticePath || !mainWindow || mainWindow.isDestroyed()) return;
-  updateNoticePath = staged;
-  mainWindow.webContents.send('app:update-ready', staged);
+  const previous = previousBuildDirectory();
+  return {
+    current: { ...current, source: !root },
+    installed: Boolean(root),
+    auto: updater.settings().auto !== false,
+    available: available ? { version: available.version, build: available.build, notes: available.notes || [], size: available.size } : null,
+    ready: staged ? { ...describeBuild(staged), back: /-rollback-/i.test(path.basename(staged)) } : null,
+    previous: previous ? describeBuild(previous) : null,
+    downloading: updateDownload ? updateDownload.share : null,
+    restartWaiting: updateHelperStarted,
+    checkedAt: state.checkedAt || 0,
+    problem: state.problem || ''
+  };
 }
 
-ipcMain.handle('app:install-update', async (event) => {
-  if (!mainWindow || event.sender !== mainWindow.webContents) return false;
+function removeOtherStagedUpdates(keep) {
+  for (const directory of updateSiblings(/^win-unpacked-update[-.\w]*$/i)) {
+    if (directory !== keep) fsPromises.rm(directory, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+function extractArchive(archive, target) {
+  const tar = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+  return new Promise((resolve, reject) => {
+    execFile(tar, ['-xzf', archive, '-C', target], { windowsHide: true }, (error) => (error ? reject(error) : resolve()));
+  });
+}
+
+// Unpacks a verified archive beside win-unpacked; only a complete folder
+// carries the win-unpacked-update name the helper looks for.
+async function stageWindowsUpdate(archive, build) {
+  const target = path.join(path.dirname(installRoot()), `win-unpacked-update-${String(build).padStart(6, '0')}`);
+  if (stagedUpdateDirectory() === target) return target;
+  const part = `${target}.part`;
+  await fsPromises.rm(part, { recursive: true, force: true });
+  await fsPromises.mkdir(part, { recursive: true });
+  try {
+    await extractArchive(archive, part);
+    if (describeBuild(part).build !== build
+      || !existsSync(path.join(part, 'Still.exe'))
+      || !existsSync(path.join(part, 'resources', 'app.asar'))) throw new Error('The update is incomplete');
+    await fsPromises.rm(target, { recursive: true, force: true });
+    await fsPromises.rename(part, target);
+  } catch (error) {
+    await fsPromises.rm(part, { recursive: true, force: true }).catch(() => {});
+    throw error;
+  }
+  removeOtherStagedUpdates(target);
+  return target;
+}
+
+function downloadUpdate() {
+  if (updateDownload) return updateDownload.promise;
+  const { root, current, updater } = windowsUpdater();
+  if (!root) return Promise.reject(new Error('Still runs from source here; git keeps it current'));
+  const { available } = updater.state();
+  if (!available || available.build <= current.build) return Promise.reject(new Error('There is no update to download'));
+  const ready = stagedUpdateDirectory();
+  if (ready && describeBuild(ready).build === available.build) return Promise.resolve(updateStatus());
+  const job = { share: 0 };
+  updateDownload = job;
+  job.promise = (async () => {
+    try {
+      updater.save({ problem: '' });
+      const archive = await updater.download((share) => { job.share = share; });
+      await stageWindowsUpdate(archive, available.build);
+    } catch (error) {
+      updater.save({ problem: error.message || String(error) });
+      throw error;
+    } finally {
+      updateDownload = null;
+    }
+    announceStagedUpdate();
+    return updateStatus();
+  })();
+  return job.promise;
+}
+
+async function checkForUpdate() {
+  const { updater } = windowsUpdater();
+  const { skip } = updater.state();
+  const checked = await updater.check();
+  if (checked.available && skip && checked.available.build <= skip) updater.save({ available: null });
+  return updateStatus();
+}
+
+// "Go back": the newest kept build is staged like an update. The build in
+// use is not offered again by itself (a newer one is).
+async function rollbackUpdate() {
+  const { root, current, updater } = windowsUpdater();
+  const previous = previousBuildDirectory();
+  if (!root || !previous) throw new Error('There is no previous version to go back to');
+  const target = path.join(path.dirname(root), `win-unpacked-update-rollback-${Date.now()}`);
+  await fsPromises.rename(previous, target);
+  removeOtherStagedUpdates(target);
+  updater.save({ skip: current.build, available: null });
+  return updateStatus();
+}
+
+// Applies the staged build once this Still has exited. With relaunch the
+// new build starts afterwards (Restart to update); without, it goes in
+// quietly because Still was closed.
+function startUpdateHelper({ relaunch }) {
   const staged = stagedUpdateDirectory();
   const script = path.join(process.resourcesPath, 'apply-update-after-exit.ps1');
-  if (!staged || !existsSync(script)) return false;
+  if (updateHelperStarted || !staged || !existsSync(script)) return Promise.resolve(false);
   const childEnvironment = { ...process.env };
   delete childEnvironment.ELECTRON_RUN_AS_NODE;
-  try {
-    const helper = spawn('powershell.exe', [
-      '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-      '-File', script,
-      '-CurrentDirectory', path.dirname(process.execPath),
-      '-StagedDirectory', staged,
-      '-ExpectedProcessId', String(process.pid)
-    ], { detached: true, windowsHide: true, stdio: 'ignore', env: childEnvironment });
-    return await new Promise((resolve) => {
+  const args = [
+    '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+    '-File', script,
+    '-CurrentDirectory', path.dirname(process.execPath),
+    '-StagedDirectory', staged,
+    '-ExpectedProcessId', String(process.pid)
+  ];
+  if (!relaunch) args.push('-NoRelaunch');
+  return new Promise((resolve) => {
+    try {
+      const helper = spawn('powershell.exe', args, { detached: true, windowsHide: true, stdio: 'ignore', env: childEnvironment });
       helper.once('error', (error) => {
         console.error(`Could not launch update helper: ${error.message}`);
         resolve(false);
       });
       helper.once('spawn', () => {
+        updateHelperStarted = true;
         helper.unref();
         resolve(true);
-        setTimeout(() => app.quit(), 200);
       });
-    });
+    } catch (error) {
+      console.error(`Could not launch update helper: ${error.message}`);
+      resolve(false);
+    }
+  });
+}
+
+async function restartToUpdate() {
+  if (!stagedUpdateDirectory() && updateStatus().available) await downloadUpdate();
+  if (!await startUpdateHelper({ relaunch: true })) return false;
+  setTimeout(() => app.quit(), 200);
+  return true;
+}
+
+// Quietly, while Still runs: check, and download when "Update by itself" is
+// on. Installing waits for Still to close.
+async function quietUpdateCheck() {
+  try {
+    const status = await checkForUpdate();
+    if (status.installed && status.auto && status.available && !status.ready) await downloadUpdate();
   } catch (error) {
-    console.error(`Could not launch update helper: ${error.message}`);
-    return false;
+    console.error(`Update check: ${error.message}`);
   }
-});
+}
+
+function startUpdateChecks() {
+  // Leftovers of earlier swaps: applied folders and builds older than the
+  // one kept for going back.
+  for (const directory of updateSiblings(/^win-unpacked-update[-\w]*$/i)) {
+    if (existsSync(path.join(directory, '.still-update-applied'))) fsPromises.rm(directory, { recursive: true, force: true }).catch(() => {});
+  }
+  const keep = previousBuildDirectory();
+  for (const directory of updateSiblings(/^win-unpacked-previous-[-\w]+$/i)) {
+    if (keep && directory !== keep) fsPromises.rm(directory, { recursive: true, force: true }).catch(() => {});
+  }
+  if (!installRoot()) return;
+  const first = setTimeout(() => {
+    quietUpdateCheck();
+    updateChecks = setInterval(quietUpdateCheck, UPDATE_CHECK_EVERY);
+    updateChecks.unref();
+  }, UPDATE_FIRST_CHECK);
+  first.unref();
+}
+
+function announceStagedUpdate() {
+  const staged = stagedUpdateDirectory();
+  if (!staged || staged === updateNoticePath || !mainWindow || mainWindow.isDestroyed()) return;
+  updateNoticePath = staged;
+  // With "Update by itself" the update goes in when Still closes; only a
+  // manual one asks for a restart.
+  if (windowsUpdater().updater.settings().auto !== false) return;
+  mainWindow.webContents.send('app:update-ready', staged, describeBuild(staged).version);
+}
+
+const fromStillWindow = (event) => Boolean(mainWindow) && event.sender === mainWindow.webContents;
+
+ipcMain.handle('app:install-update', (event) => (fromStillWindow(event) ? restartToUpdate().catch(() => false) : false));
+
+for (const [channel, run] of Object.entries({
+  'updates:status': async () => updateStatus(),
+  'updates:check': checkForUpdate,
+  'updates:download': downloadUpdate,
+  'updates:rollback': rollbackUpdate,
+  'updates:restart': async () => ({ restarting: await restartToUpdate(), ...updateStatus() }),
+  'updates:auto': async (on) => {
+    windowsUpdater().updater.setSettings({ auto: Boolean(on) });
+    return updateStatus();
+  }
+})) {
+  ipcMain.handle(channel, async (event, ...args) => {
+    if (!fromStillWindow(event)) return null;
+    try {
+      return await run(...args);
+    } catch (error) {
+      return { error: error.message || String(error), ...updateStatus() };
+    }
+  });
+}
 
 function configureBrowsingSession() {
   const browsingSession = session.fromPartition(browsingPartition);
@@ -1481,8 +1695,9 @@ ipcMain.handle('app:bootstrap', (event) => {
     learnPageUrl,
     searchBaseUrl: localSearchBaseUrl,
     searchAvailable: Boolean(localSearch),
-    updateAvailable: Boolean(stagedUpdateDirectory()),
+    updateAvailable: Boolean(stagedUpdateDirectory()) && windowsUpdater().updater.settings().auto === false,
     updatePath: stagedUpdateDirectory(),
+    updateVersion: stagedUpdateDirectory() ? describeBuild(stagedUpdateDirectory()).version : '',
     updateFailed: previousUpdateFailed(),
     theme: nativeTheme.themeSource,
     downloads: downloadManager?.list() || []
@@ -1786,11 +2001,17 @@ app.whenReady().then(async () => {
   createWindow();
   updatePoll = setInterval(announceStagedUpdate, 15000);
   updatePoll.unref();
+  startUpdateChecks();
   startMouseNavigationHelper();
 });
 
 app.on('before-quit', () => {
   if (updatePoll) clearInterval(updatePoll);
+  if (updateChecks) clearInterval(updateChecks);
+  // Update by itself: a downloaded build goes in now that Still closes.
+  if (!updateHelperStarted && stagedUpdateDirectory() && windowsUpdater().updater.settings().auto !== false) {
+    startUpdateHelper({ relaunch: false });
+  }
   stopMouseNavigationHelper();
   localSearch?.stop();
 });
