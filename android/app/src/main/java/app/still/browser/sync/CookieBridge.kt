@@ -92,5 +92,8 @@ class CookieBridge(runtime: GeckoRuntime) {
 
     suspend fun all(): JSONArray = call("getAll").optJSONArray("result") ?: JSONArray()
 
+    /** Firefox's own HTTPS-only exception for the site of [url] (assets/still-ext/experiments/protection.js). */
+    suspend fun allowHttp(url: String): String = call("allowHttp") { put("url", url) }.optString("result")
+
     suspend fun apply(cookies: JSONArray): Int = call("apply") { put("cookies", cookies) }.optJSONObject("result")?.optInt("failed") ?: 0
 }

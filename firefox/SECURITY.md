@@ -221,3 +221,87 @@ Building Firefox ourselves could add compiler hardening, but every
 security update would then wait for a two hour build. Keeping the build
 current is the biggest protection Still controls, which is why the engine
 follows the system's Firefox.
+
+## Still for Android
+
+The phone app runs the same Gecko engine through GeckoView 162, so most of
+the desktop baseline carries over. It lives in
+`android/app/src/main/java/app/still/browser/web/Protection.kt`, which
+builds the engine's settings and writes the few prefs GeckoView has no
+setting for into a config file the engine reads at start.
+
+What matches desktop:
+- **Tracking protection: strict.** Enhanced Tracking Protection in its
+  strict set (trackers, cryptominers, fingerprinters, social trackers),
+  Total Cookie Protection (cookie behaviour 5, also in private pages),
+  bounce tracking protection, and the baseline and convenience allow
+  lists, so sign-ins and embeds that need them keep working.
+- **HTTPS only, with a way through.** A site without HTTPS shows Still's
+  own notice ("This site has no secure version") instead of loading over
+  plain HTTP. "Continue to HTTP site" makes a lasting exception for that
+  site only; it counts only as a tap on the notice shown for that very
+  page, so no page can make an exception for itself.
+- **Safe Browsing** for phishing and malware, with Still's own warning page.
+- **Query stripping and Global Privacy Control.**
+- **Local network access** blocked for public sites, for trackers and for
+  insecure pages, like desktop. Sites that really need your network ask.
+- **WebRTC** only shows the default route's address.
+- **PDF scripts off**, cross-site referrers trimmed to the origin, CRLite
+  revocation checks on.
+- **No phoning home:** region lookups, captive portal and connectivity
+  checks, telemetry, studies and data reporting are off.
+- **DNS stays with the system** (GrapheneOS's Private DNS if you set it);
+  Gecko's own DNS over HTTPS is off, as on desktop.
+- **uBlock Origin**, installed once from addons.mozilla.org (signed by
+  Mozilla) and updated daily from there. No other extension can install.
+
+What the phone adds:
+- **Site protection card.** The shield in the address sheet shows tracking
+  protection and the ad blocker for the page. Tracking protection can be
+  turned off for one site (and back on); "Controls" opens uBlock Origin's
+  own panel, where its power button pauses it for that site.
+- **Isolated page processes.** Each site's content process runs as an
+  Android isolated process (`isolated_app`, its own throwaway user id, no
+  access to Still's files or your data), started from an app zygote, with
+  Fission giving cross-site frames their own processes.
+- **No backups, no device transfer.** Cloud backup and device-to-device
+  transfer exclude everything, so cookies and logins never leave the phone
+  that way.
+- **Sealed secrets.** Saved passwords and pairing secrets are encrypted
+  with a key in the Android Keystore; cookies stay in Gecko's own store
+  inside the app's private storage.
+- **Plain HTTP only to the phone itself** (127.0.0.1, for Still Search),
+  never to the network.
+- **Nothing exported that does not need to be.** Only the launcher entry
+  and link handling are open to other apps; the rest is either private or
+  behind system-only permissions (two unused Play Core components that
+  came open were removed).
+- **Engine updates.** `npm run android:check-engine` compares the pinned
+  GeckoView with Mozilla's newest release (and its security builds); every
+  `npm run android:publish` runs it and warns when the phone is behind.
+
+Compared with Vanadium, honestly:
+- **Per-site JIT: not possible.** Desktop Still turns the JavaScript JIT
+  off per site through Firefox's enterprise policy hook. GeckoView has no
+  such hook, only a global switch that needs a restart, so the phone keeps
+  the JIT on everywhere. Vanadium can do this per site.
+- **No control flow integrity.** Vanadium is compiled with Clang CFI and
+  other hardening flags; GeckoView is Mozilla's release build and Still
+  does not rebuild it.
+- **Memory tagging and hardened_malloc reach Gecko only partly.** The phone
+  supports MTE and GrapheneOS's hardened_malloc is the system allocator,
+  but Gecko brings its own allocator (mozjemalloc) for its heap, so page
+  memory is neither tagged nor hardened. Vanadium's Chromium uses
+  PartitionAlloc with MTE support. Turning on memory tagging for Still in
+  GrapheneOS's app settings covers the system parts only.
+- **Process isolation is Gecko's, not Chromium's.** Both put sites in
+  isolated processes, but Chromium's site isolation and renderer sandbox
+  on Android are older and more tested than GeckoView's Fission, which
+  is newer on Android.
+- **Updates come one step later.** Vanadium ships with each Chromium
+  security release; Still needs a new GeckoView build, then a rebuild and
+  publish, which the engine check above keeps visible.
+
+Still is ahead on ad and tracker blocking (strict tracking protection plus
+uBlock Origin, which Vanadium does not have), and every normal site,
+Google sign-in included, keeps working.

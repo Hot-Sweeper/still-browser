@@ -1,0 +1,15 @@
+[
+  {
+    "namespace": "stillProtection",
+    "description": "Still's site protection settings GeckoView has no call for (web/Protection.kt).",
+    "functions": [
+      {
+        "name": "allowHttp",
+        "type": "function",
+        "async": true,
+        "description": "Lets one site load over plain HTTP despite HTTPS-only, as Firefox's own Continue to HTTP site does.",
+        "parameters": [{ "name": "url", "type": "string" }]
+      }
+    ]
+  }
+]

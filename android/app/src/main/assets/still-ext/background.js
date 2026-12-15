@@ -75,6 +75,9 @@ port.onMessage.addListener(async (message) => {
         try { record.deleted ? await removeOne(record) : await setOne(record); } catch { failed++; }
       }
       result = { failed };
+    } else if (message.type === "allowHttp") {
+      // "Continue to HTTP site" on Still's HTTPS-only notice (experiments/protection.js).
+      result = await browser.stillProtection.allowHttp(message.url);
     }
     port.postMessage({ id: message.id, ok: true, result });
   } catch (error) {

@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Still",
-  "version": "1.16",
+  "version": "1.17",
   "description": "Lets Still for Android keep site sign-ins in step with the computer, fill a slot as you read, run Still Search on the phone and give YouTube Still's look.",
   "browser_specific_settings": {
     "gecko": {
@@ -50,5 +50,21 @@
       ],
       "run_at": "document_start"
     }
-  ]
+  ],
+  "experiment_apis": {
+    "stillProtection": {
+      "schema": "experiments/protection.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "script": "experiments/protection.js",
+        "paths": [
+          [
+            "stillProtection"
+          ]
+        ]
+      }
+    }
+  }
 }

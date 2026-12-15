@@ -107,6 +107,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.still.browser.BuildConfig
 import app.still.browser.R
 import app.still.browser.StillApp
+import app.still.browser.web.Protection
 import app.still.browser.web.Slot
 import app.still.browser.web.Slots
 import kotlinx.coroutines.delay
@@ -173,6 +174,8 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     var pressed by remember { mutableStateOf<GeckoSession.ContentDelegate.ContextElement?>(null) }
     var peek by remember { mutableStateOf<String?>(null) }
     var noRoom by remember { mutableStateOf<String?>(null) }
+    // The page's site protection card, and the ad blocker's own panel.
+    var protecting by remember { mutableStateOf<Slot?>(null) }
     var finding by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<Notice?>(null) }
     // An open place's start page is searching (its box risen to the top).
@@ -879,6 +882,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                     },
                     focusReady = settled,
                     typeFirst = open.type,
+                    onProtection = { protecting = slot; sheet = null },
                 )
             }
         }
@@ -900,6 +904,16 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         peek?.let { url ->
             key(url) {
                 Peek(app, url, onOpen = { at -> slots.openSomewhere(at) }, onClose = { if (peek == url) peek = null })
+            }
+        }
+        protecting?.let { slot ->
+            key(slot.index) {
+                SiteProtection(app, slot, onClose = { if (protecting === slot) protecting = null })
+            }
+        }
+        Protection.adBlockerPanel?.let { panel ->
+            key(panel) {
+                AdBlockerPanel(panel, onClose = { if (Protection.adBlockerPanel === panel) Protection.adBlockerPanel = null })
             }
         }
         // All five slots are in use: pick the one to replace.

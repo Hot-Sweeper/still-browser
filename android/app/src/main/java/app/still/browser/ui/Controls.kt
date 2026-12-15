@@ -55,7 +55,7 @@ import androidx.compose.ui.unit.dp
 enum class Glyph {
     Back, Forward, Reload, Stop, Star, StarFilled, Share, Close, Phone, Desktop, Key, Check, Chevron, Search, Clear, Download,
     Mic, Camera, Location, Bell, Play, Network, Cookie, Storage, Link, Copy, Image, Eye, NewSlot, File, Up, Down, Palette, Calendar,
-    History, Settings, Trash,
+    History, Settings, Trash, Shield, Blocker,
 }
 
 // Outlines from a 24-unit path, stroked like the rest.
@@ -80,6 +80,9 @@ private val outlines = mapOf(
     // Desktop's panel icons (still-window.js utilityMeta), so both read the same.
     Glyph.History to "M4.5 5.8v4.4h4.4M5 10a7.5 7.5 0 1 1 .8 5.2M12 7.6V12l3.1 1.8",
     Glyph.Settings to "M12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8Z M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.4-2.3.9a7.5 7.5 0 0 0-2.6-1.5L14.1 2.6h-4.2L9.5 5a7.5 7.5 0 0 0-2.6 1.5l-2.3-.9-2 3.4 2 1.5a7.6 7.6 0 0 0 0 3l-2 1.5 2 3.4 2.3-.9A7.5 7.5 0 0 0 9.5 19l.4 2.4h4.2l.4-2.4a7.5 7.5 0 0 0 2.6-1.5l2.3.9 2-3.4Z",
+    // Site protection: a shield; the ad blocker: a ring with a stroke through it.
+    Glyph.Shield to "M12 3.2 5 5.9v5.6c0 4.3 2.9 7.7 7 9.3 4.1-1.6 7-5 7-9.3V5.9Z",
+    Glyph.Blocker to "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17Z M6 6l12 12",
     Glyph.Calendar to "M5.5 5h13A1.5 1.5 0 0 1 20 6.5v12a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5v-12A1.5 1.5 0 0 1 5.5 5Z M4 10h16 M8.5 3v4 M15.5 3v4",
 )
 private val parsed = HashMap<Glyph, Path>()

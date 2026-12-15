@@ -118,6 +118,8 @@ fun AddressSheet(
     onFind: ((String) -> Unit)? = null,
     /** A bookmark was just added for this url (the caller offers Undo). */
     onBookmarked: ((String) -> Unit)? = null,
+    /** The page's site protection: tracking protection and the ad blocker. */
+    onProtection: (() -> Unit)? = null,
     /** The sheet has settled, so the keyboard may come up without shaking it. */
     focusReady: Boolean = true,
     /** Opened by a tap, to go somewhere: the field takes the keyboard once settled. */
@@ -186,6 +188,7 @@ fun AddressSheet(
                 RoundButton(Glyph.Share, stringResource(R.string.share), {
                     context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, slot.url), null))
                 })
+                if (onProtection != null && slot.url.startsWith("http")) RoundButton(Glyph.Shield, stringResource(R.string.site_protection), onProtection)
                 Spacer(Modifier.weight(1f))
                 RoundButton(Glyph.Trash, stringResource(R.string.close_slot), { onCloseSlot(slot.index) }, tint = t.danger, fill = t.danger.copy(alpha = 0.13f))
             }

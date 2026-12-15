@@ -25,3 +25,5 @@ fs.renameSync(path.join(dir, 'still.apk.tmp'), path.join(dir, 'still.apk'));
 fs.writeFileSync(path.join(dir, 'still.json.tmp'), JSON.stringify(manifest, null, 2));
 fs.renameSync(path.join(dir, 'still.json.tmp'), path.join(dir, 'still.json'));
 console.log(`Still for Android ${manifest.versionName} (${manifest.versionCode}) is ready for paired phones.`);
+// A reminder, never a block: the engine's security fixes only reach phones when its version moves.
+require('./check-engine').check({ quiet: true }).catch(error => console.warn(`Could not check GeckoView: ${error.message}`));

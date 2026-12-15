@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.still.browser.StillApp
 import app.still.browser.data.SlotState
+import kotlinx.coroutines.launch
 import org.mozilla.geckoview.AllowOrDeny
 import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoSession
@@ -37,6 +38,10 @@ class Slot(index: Int) {
     var reading by mutableFloatStateOf(0f)
     /** The page keeps its own tab bar along the bottom (assets/still-ext/page.js). */
     var ownFooter by mutableStateOf(false)
+    /** The page HTTPS-only just refused, for its notice's "Continue to HTTP site". */
+    var httpsBlocked: String? = null
+    /** The site's tracking protection setting, to turn it off for this site (web/Protection.kt). */
+    var tracking by mutableStateOf<GeckoSession.PermissionDelegate.ContentPermission?>(null)
     val empty get() = session == null
 
     val host: String get() = runCatching { Uri.parse(url).host ?: "" }.getOrDefault("").removePrefix("www.")
@@ -100,6 +105,8 @@ class Slots(private val app: StillApp) {
     // painting), which keeps five pages from crowding the phone's memory.
     private fun wake() {
         all.forEach { slot -> runCatching { slot.session?.setActive(slot.index == current) } }
+        // Extensions (the ad blocker's panel) act on the page you look at.
+        all.forEach { slot -> slot.session?.let { runCatching { app.runtime.webExtensionController.setTabActive(it, slot.index == current) } } }
     }
 
     /** The page's process ended (crashed, or Android needed the memory): bring it back where it was. */
@@ -210,6 +217,7 @@ class Slots(private val app: StillApp) {
                     slot.url = url
                     persist(slot)
                 }
+                slot.tracking = perms.firstOrNull { it.permission == GeckoSession.PermissionDelegate.PERMISSION_TRACKING }
             }
 
             override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) { slot.canGoBack = canGoBack }
@@ -219,6 +227,22 @@ class Slots(private val app: StillApp) {
                 // The pairing code opens Still's own pairing, never a page.
                 if (request.uri.startsWith("still-pair:")) {
                     listener?.onPairLink(request.uri)
+                    return GeckoResult.deny()
+                }
+                // "Continue to HTTP site" on Still's HTTPS-only notice. Only a tap
+                // on the notice shown for that very page counts, so no page can
+                // make an exception for itself.
+                if (request.uri.startsWith(CONTINUE_HTTP)) {
+                    val target = android.net.Uri.decode(request.uri.removePrefix(CONTINUE_HTTP))
+                    val blocked = slot.httpsBlocked
+                    if (request.hasUserGesture && blocked != null && sameSite(blocked, target)) {
+                        slot.httpsBlocked = null
+                        continuing.launch {
+                            runCatching { app.cookies.allowHttp(target) }
+                                .onSuccess { insecure -> session.loadUri(insecure.ifBlank { target }) }
+                                .onFailure { CrashLog.note("https-only", it.toString()) }
+                        }
+                    }
                     return GeckoResult.deny()
                 }
                 // Mail, phone numbers, app links: their apps open them, and only
@@ -238,6 +262,7 @@ class Slots(private val app: StillApp) {
 
             // Still's own error page, in the theme and language you use.
             override fun onLoadError(session: GeckoSession, uri: String?, error: org.mozilla.geckoview.WebRequestError): GeckoResult<String>? {
+                if (error.code == org.mozilla.geckoview.WebRequestError.ERROR_HTTPS_ONLY) slot.httpsBlocked = uri
                 val kind = errorKind(error) ?: return null
                 return GeckoResult.fromValue(errorPage(kind, uri.orEmpty()))
             }
@@ -387,6 +412,8 @@ class Slots(private val app: StillApp) {
 
     private fun errorKind(error: org.mozilla.geckoview.WebRequestError): String? = when {
         error.code == org.mozilla.geckoview.WebRequestError.ERROR_UNKNOWN_PROTOCOL -> null
+        // HTTPS only: the site has no secure version; the notice offers to continue.
+        error.code == org.mozilla.geckoview.WebRequestError.ERROR_HTTPS_ONLY -> "https"
         error.code == org.mozilla.geckoview.WebRequestError.ERROR_OFFLINE -> "offline"
         error.code == org.mozilla.geckoview.WebRequestError.ERROR_UNKNOWN_HOST -> if (online()) "notfound" else "offline"
         error.code == org.mozilla.geckoview.WebRequestError.ERROR_CONTENT_CRASHED -> "crashed"
@@ -410,7 +437,16 @@ class Slots(private val app: StillApp) {
         return "resource://android/assets/still-pages/error.html?$query"
     }
 
+    private val continuing = kotlinx.coroutines.MainScope()
+
+    private fun sameSite(a: String, b: String): Boolean {
+        val one = android.net.Uri.parse(a)
+        val two = android.net.Uri.parse(b)
+        return one.host != null && one.host.equals(two.host, ignoreCase = true) && one.path.orEmpty() == two.path.orEmpty()
+    }
+
     private companion object {
+        const val CONTINUE_HTTP = "still-http:"
         val WEB_SCHEMES = setOf("http", "https", "about", "data", "blob", "file", "resource", "javascript", "moz-extension", "view-source", "still-pair")
     }
 }

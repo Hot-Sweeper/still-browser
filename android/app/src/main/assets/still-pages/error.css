@@ -25,6 +25,7 @@ p { margin: 0 0 10px; color: var(--muted); }
 .hint:empty { display: none; }
 button { margin-top: 22px; height: 48px; padding: 0 22px; border-radius: 24px; border: 0; font: inherit; font-weight: 600; background: var(--text); color: var(--canvas); }
 button:active { transform: scale(.96); }
+button.quiet { display: block; margin-top: 10px; padding: 0 4px; background: none; color: var(--muted); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
 @media (prefers-reduced-motion: reduce) {
   .bar, .b3, .words { animation: none; opacity: 1; transform: none; }
   .b3 { opacity: .5; transform: translateX(128px); fill-opacity: 0; stroke-width: 14px; }

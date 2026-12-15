@@ -157,4 +157,14 @@
     <string name="default_browser_on_detail">Links aus anderen Apps öffnen sich in einem freien Platz, oder Still fragt, welchen es ersetzen soll</string>
     <string name="site_notifications_setting">Seiten dürfen fragen, ob sie Mitteilungen senden</string>
     <string name="site_notifications_detail">Seiten, die du schon erlaubt hast, senden weiter</string>
+    <string name="site_protection">Schutz für diese Seite</string>
+    <string name="tracking_protection">Schutz vor Trackern</string>
+    <string name="tracking_protection_on">Tracker werden hier blockiert</string>
+    <string name="tracking_protection_off">Für diese Seite aus</string>
+    <string name="turn_off">Ausschalten</string>
+    <string name="turn_on">Einschalten</string>
+    <string name="ad_blocker">Werbeblocker</string>
+    <string name="ad_blocker_on">uBlock Origin. Sein Ein-Aus-Knopf pausiert ihn hier</string>
+    <string name="ad_blocker_coming">uBlock Origin wird installiert</string>
+    <string name="ad_blocker_controls">Steuerung</string>
 </resources>

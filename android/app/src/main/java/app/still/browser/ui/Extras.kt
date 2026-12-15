@@ -57,6 +57,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import app.still.browser.R
 import app.still.browser.StillApp
 import app.still.browser.web.Downloads
+import app.still.browser.web.Protection
 import app.still.browser.web.Slot
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -423,5 +424,124 @@ fun NoticeLine(notice: Notice, modifier: Modifier, onGone: () -> Unit) {
     Line(notice, notice.glyph, androidx.compose.ui.text.AnnotatedString(notice.text), modifier, onClose = null, button = notice.button) {
         notice.action?.invoke()
         onGone()
+    }
+}
+
+/**
+ * The page's site protection, as desktop's site panel: tracking protection
+ * on or off for this one site, and the ad blocker's own controls. Changing
+ * tracking protection loads the page again.
+ */
+@Composable
+fun SiteProtection(app: StillApp, slot: Slot, onClose: () -> Unit) {
+    val t = LocalStill.current
+    var closing by remember { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler { closing = true }
+    val permission = slot.tracking
+    val off = Protection.trackingOff(permission)
+    val blocker = Protection.adBlocker
+    Floating(closing, onDismiss = { closing = true }, onGone = onClose) { enter ->
+        Column(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(10.dp)
+                .rising(enter, closing)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(28.dp))
+                .background(t.c.pillStrong)
+                .border(1.dp, t.c.line, RoundedCornerShape(28.dp))
+                .clickable(remember { MutableInteractionSource() }, null) {}
+                .padding(8.dp),
+        ) {
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                BasicText(stringResource(R.string.site_protection), style = Type.label.copy(color = t.c.text))
+                Spacer(Modifier.height(4.dp))
+                BasicText(slot.host, style = Type.small.copy(color = t.c.muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            ProtectionRow(
+                Glyph.Shield,
+                stringResource(R.string.tracking_protection),
+                stringResource(if (off) R.string.tracking_protection_off else R.string.tracking_protection_on),
+                stringResource(if (off) R.string.turn_on else R.string.turn_off),
+                enabled = permission != null,
+            ) {
+                permission?.let {
+                    Protection.setTrackingOff(app.runtime, it, !off)
+                    slot.session?.reload()
+                }
+                closing = true
+            }
+            ProtectionRow(
+                Glyph.Blocker,
+                stringResource(R.string.ad_blocker),
+                stringResource(if (blocker != null) R.string.ad_blocker_on else R.string.ad_blocker_coming),
+                stringResource(R.string.ad_blocker_controls),
+                enabled = blocker != null,
+            ) {
+                Protection.openAdBlocker(slot.session)
+                closing = true
+            }
+            Row(Modifier.fillMaxWidth().padding(6.dp), horizontalArrangement = Arrangement.End) {
+                PillButton(stringResource(R.string.close), { closing = true }, height = 40.dp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProtectionRow(glyph: Glyph, title: String, detail: String, action: String, enabled: Boolean, onAction: () -> Unit) {
+    val t = LocalStill.current
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        GlyphIcon(glyph, t.c.muted, 22.dp)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            BasicText(title, style = Type.body.copy(color = t.c.text))
+            BasicText(detail, style = Type.small.copy(color = t.c.muted))
+        }
+        Spacer(Modifier.width(10.dp))
+        PillButton(action, onAction, height = 38.dp, enabled = enabled)
+    }
+}
+
+/** uBlock Origin's own panel for the page, in a card: its power button pauses it for the site. */
+@Composable
+fun AdBlockerPanel(session: GeckoSession, onClose: () -> Unit) {
+    val t = LocalStill.current
+    var closing by remember { mutableStateOf(false) }
+    DisposableEffect(session) {
+        session.contentDelegate = object : GeckoSession.ContentDelegate {
+            override fun onCloseRequest(session: GeckoSession) { closing = true }
+        }
+        onDispose { runCatching { session.close() } }
+    }
+    androidx.activity.compose.BackHandler { closing = true }
+    Floating(closing, onDismiss = { closing = true }, onGone = onClose) { enter ->
+        Column(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(10.dp)
+                .rising(enter, closing)
+                .fillMaxWidth()
+                .heightIn(max = 620.dp)
+                .clip(RoundedCornerShape(28.dp))
+                .background(t.c.pillStrong)
+                .border(1.dp, t.c.line, RoundedCornerShape(28.dp))
+                .clickable(remember { MutableInteractionSource() }, null) {},
+        ) {
+            Row(Modifier.fillMaxWidth().height(56.dp).padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                BasicText(stringResource(R.string.ad_blocker), style = Type.label.copy(color = t.c.text), modifier = Modifier.weight(1f))
+                RoundButton(Glyph.Close, stringResource(R.string.close), { closing = true }, size = 38.dp)
+            }
+            AndroidView(
+                factory = { context -> GeckoView(context).apply { setViewBackend(GeckoView.BACKEND_TEXTURE_VIEW); setSession(session); Protection.notATab(session) } },
+                onRelease = { view -> runCatching { view.releaseSession() } },
+                modifier = Modifier.fillMaxWidth().height(560.dp).clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)),
+            )
+        }
     }
 }

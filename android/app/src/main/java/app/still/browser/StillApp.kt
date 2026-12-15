@@ -35,7 +35,9 @@ class StillApp : Application() {
         if (getProcessName() != packageName) return
         CrashLog.install(this)
         store = Store(this)
-        runtime = GeckoRuntime.create(this, GeckoRuntimeSettings.Builder()
+        // Strict tracking protection, HTTPS only, isolated page processes and
+        // the rest of the computer's protection (web/Protection.kt).
+        runtime = GeckoRuntime.create(this, app.still.browser.web.Protection.settings(this)
             .consoleOutput(BuildConfig.DEBUG)
             .loginAutofillEnabled(true)
             .build())
@@ -43,6 +45,7 @@ class StillApp : Application() {
         downloads = app.still.browser.web.Downloads(this)
         siteNotifications = app.still.browser.web.SiteNotifications(this)
         runtime.webNotificationDelegate = siteNotifications
+        app.still.browser.web.Protection.startAdBlocker(this, runtime)
         cookies = CookieBridge(runtime)
         sync = SyncClient(store, cookies)
         favicons = app.still.browser.web.Favicons(this, sync)

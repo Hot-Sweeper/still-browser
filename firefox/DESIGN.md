@@ -813,3 +813,15 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   chosen engine, or open the address), then at most five pages ranked as
   desktop's suggestions are, with the typed words in bold, then "Find on
   this page".
+- Site protection: a shield button in the address sheet (after Share, only
+  for web pages) raises a card like the slot chooser: "Site protection" and
+  the host, then two rows in the sheet's row style, each with a glyph, a
+  title, one muted line and a pill on the right. Tracking protection
+  ("Trackers are blocked here" or "Off for this site"; "Turn off" / "Turn
+  on" loads the page again) and Ad blocker (uBlock Origin; "Controls"
+  raises its own panel in a card with a close button, where its power
+  button pauses it for the site). Close bottom right.
+- HTTPS-only notice: an error page kind of its own, "This site has no
+  secure version", with Go back as the main button and a quiet underlined
+  "Continue to HTTP site" under it (no fill, muted). It only works as a
+  tap on the notice for that page.
