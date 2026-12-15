@@ -5,15 +5,15 @@ function browserArgs() {
   return process.platform === 'linux' ? ['--class', 'still', '--name', 'still'] : [];
 }
 
-// GPU video decoding on NVIDIA goes through nvidia-vaapi-driver. Its direct
-// backend needs the NVIDIA device nodes, which Firefox's media decoder (RDD)
-// sandbox does not allow, so the sandbox is turned off only when that driver
-// is installed. This was a deliberate choice: video decodes on the GPU (4K
-// playback and live edges cost almost nothing) in exchange for a less
-// contained decoder process. Variables already set in the environment win.
+// Video decodes inside Firefox's media decoder sandbox (RDD), on the CPU.
+// Decoders are a common attack path, and on a desktop CPU this is smooth
+// (4K60 AV1 or VP9 takes about half of one core). STILL_GPU_VIDEO=1 decodes
+// on an NVIDIA GPU instead, through nvidia-vaapi-driver: its direct backend
+// needs NVIDIA device nodes and calls that the sandbox blocks, so that mode
+// turns the decoder's sandbox off (Still's outer sandbox still contains it).
+// Variables already set in the environment win.
 function nvidiaVideoEnv() {
-  // STILL_GPU_VIDEO=0 keeps Firefox's media sandbox (video on the CPU).
-  if (process.env.STILL_GPU_VIDEO === '0') return {};
+  if (process.env.STILL_GPU_VIDEO !== '1') return {};
   const fs = require('node:fs');
   const drivers = ['/usr/lib/dri', '/usr/lib64/dri', '/usr/lib/x86_64-linux-gnu/dri']
     .map((dir) => `${dir}/nvidia_drv_video.so`);

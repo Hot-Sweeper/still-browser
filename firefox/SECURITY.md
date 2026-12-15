@@ -54,15 +54,24 @@ What the outer sandbox does not stop:
   access. A Still taken over completely could ask them to do things, as you
   can.
 - The keyring is reachable, because passkeys need it, so its secrets are too.
-- On NVIDIA, the video decoder process runs without Firefox's own media
-  sandbox, so video decodes on the GPU (`identity.js`). The outer sandbox
-  now contains it. `STILL_GPU_VIDEO=0` brings Firefox's media sandbox back,
-  with video decoded on the CPU.
+- With `STILL_GPU_VIDEO=1`, video decodes on an NVIDIA GPU, and the
+  decoder process then runs without Firefox's own media sandbox. Only the
+  outer sandbox contains it (`identity.js`).
 
 **Process isolation and sandbox.** These are Firefox defaults, written down
 so nothing can weaken them by accident. Every site runs in its own process
 (Fission). Content processes run in Firefox's strictest Linux sandbox
 (seccomp and namespaces). Network access runs in its own socket process.
+
+**Video in the media sandbox.** Video and audio decoders are a common
+attack path (a libvpx flaw was exploited in the wild in 2023). They stay in
+Firefox's media decoder sandbox. On NVIDIA that means decoding on the CPU,
+because NVIDIA's decoder needs device access the sandbox blocks. Tested on
+an i9-13900K, 4K60 AV1 and VP9 took about half of one core and played as
+smoothly as on the GPU. Intel and AMD GPUs decode inside the sandbox.
+`STILL_GPU_VIDEO=1` trades the media sandbox for NVIDIA GPU decoding.
+Firefox 160's Vulkan decoder works in the sandbox on NVIDIA, but it was
+not ready in tests: it dropped AV1 frames, and H.264 kept a core busy.
 
 **JavaScript JIT only for sites you know.** Most browser attacks go through
 the JavaScript JIT compiler, which is why Vanadium turns it off. Still does
