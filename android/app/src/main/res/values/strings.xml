@@ -63,6 +63,7 @@
     <string name="unreachable">Can\'t reach the computer. Is Tailscale on, on both?</string>
     <string name="whats_new">What\'s new</string>
     <string name="whats_new_title">Still %1$s</string>
+    <string name="whats_new_new_more">Also new</string>
     <string name="whats_new_new">New</string>
     <string name="whats_new_changed">Changed</string>
     <string name="whats_new_removed">Removed</string>

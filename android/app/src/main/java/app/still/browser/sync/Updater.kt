@@ -62,7 +62,7 @@ data class Release(val versionCode: Int, val versionName: String, val size: Long
 
 /** What changed in a version, as `whatsnew.json` carries it (ecosystem DESIGN.md, What's new). */
 data class WhatsNewNotes(val version: String, val summary: String, val new: List<WhatsNewItem>, val changed: List<WhatsNewItem>, val removed: List<WhatsNewItem>)
-data class WhatsNewItem(val title: String, val line: String, val was: String = "", val now: String = "", val media: WhatsNewMedia? = null)
+data class WhatsNewItem(val title: String, val line: String, val was: String = "", val now: String = "", val media: WhatsNewMedia? = null, val demo: String = "")
 /** A picture or short silent loop, kept on the phone so it shows offline. */
 data class WhatsNewMedia(val file: File, val alt: String, val video: Boolean)
 
@@ -410,7 +410,9 @@ class Updater(private val context: Context, private val store: Store) {
                         WhatsNewMedia(it, m.optString("alt"), m.optString("kind") == "video")
                     }
                 }
-                WhatsNewItem(o.optString("title"), o.optString("line"), o.optString("was"), o.optString("now"), media)
+                val localized = o.optJSONObject(context.resources.configuration.locales[0].language)
+                fun word(key: String) = localized?.optString(key, o.optString(key)) ?: o.optString(key)
+                WhatsNewItem(word("title"), word("line"), word("was"), word("now"), media, o.optString("demo"))
             }.filter { it.title.isNotBlank() }
         }.orEmpty()
         return WhatsNewNotes(json.optString("version", BuildConfig.VERSION_NAME), json.optString("summary"), items("new"), items("changed"), items("removed"))

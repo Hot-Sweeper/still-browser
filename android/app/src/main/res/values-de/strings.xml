@@ -62,6 +62,7 @@
     <string name="unreachable">Computer nicht erreichbar. Ist Tailscale auf beiden an?</string>
     <string name="whats_new">Was ist neu</string>
     <string name="whats_new_title">Still %1$s</string>
+    <string name="whats_new_new_more">Außerdem neu</string>
     <string name="whats_new_new">Neu</string>
     <string name="whats_new_changed">Geändert</string>
     <string name="whats_new_removed">Entfernt</string>

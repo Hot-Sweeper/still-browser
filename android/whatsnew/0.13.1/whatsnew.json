@@ -3,10 +3,25 @@
   "date": "2026-12-15",
   "summary": "Switches you can grab and slide, and a flip you can feel.",
   "new": [
-    { "title": "Slide a switch", "line": "Hold the knob and slide it across. Letting go halfway lands it on the nearer side; a quick flick sends it all the way." }
+    {
+      "title": "Slide a switch",
+      "line": "Try the switch above. Drag slowly to feel the halfway point, or flick it across.",
+      "demo": "switch",
+      "de": {
+        "title": "Schalter zum Schieben",
+        "line": "Probier den Schalter oben aus. Schieb ihn langsam, bis du die Mitte spürst, oder wisch ihn mit Schwung zur Seite."
+      }
+    }
   ],
   "changed": [
-    { "title": "Switch feel", "was": "A faint tick, often none", "now": "A clear on and off you can feel", "line": "Tabs and colour swatches tick clearly too." }
+    {
+      "title": "Touch feedback",
+      "line": "Switches now feel different when you turn them on and off. Tabs and colours give a lighter tap.",
+      "de": {
+        "title": "Spürbare Rückmeldung",
+        "line": "Einschalten fühlt sich anders an als Ausschalten. Bei Tabs und Farben spürst du ein leichteres Tippen."
+      }
+    }
   ],
   "removed": []
 }
