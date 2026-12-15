@@ -1269,12 +1269,13 @@
       pendingDrag = null;
       if (event.button !== 0 || reorder || dropPreview || event.target.closest("button, input, form")
           || state.editingTab === pill.stillTab || (state.editingTab && pill.stillTabs?.includes(state.editingTab))) return;
-      pendingDrag = { pill, tab: pill.stillTab, startX: event.clientX, startY: event.clientY };
+      // A finger slides the pages along the bar instead (touch section).
+      pendingDrag = { pill, tab: pill.stillTab, startX: event.clientX, startY: event.clientY, touch: event.pointerType === "touch" };
     });
     pill.addEventListener("dragstart", (event) => {
       const p = pendingDrag;
       pendingDrag = null;
-      if (!p || p.pill !== pill || reorder || dropPreview || state.editingTab === p.tab || !canDragSlot()) {
+      if (!p || p.touch || p.pill !== pill || reorder || dropPreview || state.editingTab === p.tab || !canDragSlot()) {
         event.preventDefault();
         return;
       }
@@ -3335,8 +3336,7 @@
 
   // A split rides the strip as one page: while it slides its panels keep
   // their tiles (and its proportions), even once it is no longer selected.
-  function applyStripTiles() {
-    const splits = state.strip?.splits || [];
+  function applyStripTiles(splits = state.strip?.splits || []) {
     const panels = gBrowser.tabpanels;
     panels.toggleAttribute("still-strip-tiles", splits.length > 0);
     if (!splits.length) return;
@@ -8439,6 +8439,328 @@
     }
   }, { passive: false, capture: true });
 
+  // ------------------------------------------------------------ touch
+  // A touch screen has no pointer to reach the top edge with, so the finger
+  // does it: pull down from the top edge and the bar comes with it, slide
+  // along the bar and the pages follow under the finger (as on the phone),
+  // a tap on the page puts the bar away, a long press on a slot opens its
+  // menu. A touchpad slides the pages with two fingers over the bar.
+  // Shared rules (DESIGN.md, touch gestures): 1:1, the axis locks after the
+  // slop, commit at 28 % or a .75 widths/s flick, release hands the speed to
+  // the strip's spring, edges stretch .075·d/(d+.35).
+  const TOUCH = { slop: 8, pull: 96, commit: 0.28, flick: 0.75, hold: 500, newSlot: 0.3 };
+  const touchBar = { opened: false, pull: null, press: null, wheel: null, swallowClickUntil: 0 };
+  const edgeStretch = (d) => 0.075 * d / (d + 0.35);
+  const clampNumber = (value, low, high) => Math.max(low, Math.min(high, value));
+
+  // Speed of the last 90 ms of samples ([time ms, value]), per second. A
+  // finger that rested before lifting (`at`, the lift's time) has none.
+  function sampleSpeed(samples, at = null) {
+    const last = samples[samples.length - 1];
+    if (!last || (at !== null && at - last[0] > 60)) return 0;
+    const first = samples.find(([time]) => last[0] - time <= 90) || last;
+    const seconds = (last[0] - first[0]) / 1000;
+    return seconds > 0.008 ? (last[1] - first[1]) / seconds : 0;
+  }
+  function addSample(samples, time, value) {
+    samples.push([time, value]);
+    while (samples.length > 2 && time - samples[0][0] > 160) samples.shift();
+  }
+
+  function hideBarByTouch() {
+    touchBar.opened = false;
+    clearTimeout(state.hideTimer);
+    if (state.editingTab || state.draggedTab || !agentPanel.hidden || !settingsPage.hidden) return;
+    hideUtilityPanel();
+    if (chrome.contains(document.activeElement)) document.activeElement.blur();
+    chrome.classList.remove("open");
+  }
+
+  function openBarByTouch(x) {
+    showChrome(x / window.innerWidth);
+    touchBar.opened = true;
+  }
+
+  // ---- the strip under the finger
+  // While a finger (or two on a touchpad) holds it, the strip sits exactly
+  // where the finger puts it; letting go hands position and speed to
+  // moveStrip's spring, which lands on a slot.
+  function beginFollow() {
+    if (!animationsAllowed() || document.documentElement.hasAttribute("inDOMFullscreen") || state.draggedTab) return null;
+    const units = slotUnits();
+    if (!units.length) return null;
+    const now = stripNow();
+    finishSlide();
+    finishVertical(true);
+    cancelEdgeEffects({ keepStrip: true });
+    clearStretch();
+    const start = now ? clampNumber(now.x, 0, units.length - 1) : selectedSlotIndex();
+    const follow = { start, x: start, units, width: stripWidth(), panels: new Set(), samples: [], stretched: null, stretch: 0, offer: false };
+    renderFollow(follow, start);
+    return follow;
+  }
+
+  function releasePanel(panel) {
+    panel.style.removeProperty("transform");
+    panel.classList.remove("still-slide-out", "still-slide-in");
+  }
+
+  function clearFollowStretch(follow) {
+    if (!follow.stretched) return;
+    follow.stretched.style.removeProperty("scale");
+    follow.stretched.style.removeProperty("transform-origin");
+    follow.stretched = null;
+    follow.stretch = 0;
+  }
+
+  function renderFollow(follow, x) {
+    const last = follow.units.length - 1;
+    const at = clampNumber(x, 0, last);
+    const over = x - at;
+    follow.x = x;
+    const visible = new Map();
+    const splits = [];
+    follow.units.forEach((unit, index) => {
+      if (Math.abs(index - at) >= 0.999) return;
+      if (unit.splitview) splits.push(unit.splitview);
+      for (const tab of unit.tabs) {
+        const panel = panelOf(tab);
+        if (panel) visible.set(panel, index);
+      }
+    });
+    for (const panel of follow.panels) if (!visible.has(panel)) { releasePanel(panel); follow.panels.delete(panel); }
+    applyStripTiles(splits);
+    for (const [panel, index] of visible) {
+      panel.getAnimations().forEach((animation) => animation.cancel());
+      panel.classList.add(panel.classList.contains("deck-selected") ? "still-slide-in" : "still-slide-out");
+      panel.style.transform = `translate3d(${((index - at) * follow.width).toFixed(2)}px, 0, 0)`;
+      follow.panels.add(panel);
+    }
+    // Past the first or last slot the page stretches toward the finger.
+    const edge = over ? panelOf(unitTab(follow.units[over > 0 ? last : 0])) : null;
+    if (follow.stretched && follow.stretched !== edge) clearFollowStretch(follow);
+    if (edge) {
+      follow.stretch = edgeStretch(Math.abs(over));
+      follow.side = over > 0 ? "right" : "left";
+      edge.style.transformOrigin = over > 0 ? "100% 50%" : "0% 50%";
+      edge.style.scale = `${(1 + follow.stretch).toFixed(4)} 1`;
+      follow.stretched = edge;
+    }
+    // Far enough past the last slot, a "+" offers another one.
+    const offer = over > TOUCH.newSlot && slotTabs().length < slotCapacity() && !holdsDetached();
+    if (offer !== follow.offer) {
+      follow.offer = offer;
+      if (offer) document.documentElement.setAttribute("still-edge", "new-slot");
+      else document.documentElement.removeAttribute("still-edge");
+    }
+    document.documentElement.setAttribute("still-moving", "");
+  }
+
+  // speed: slots per second toward higher slots.
+  function endFollow(follow, speed) {
+    const last = follow.units.length - 1;
+    const at = clampNumber(follow.x, 0, last);
+    const stretched = follow.stretched === panelOf(gBrowser.selectedTab) ? follow.stretch : 0;
+    const side = follow.side;
+    clearFollowStretch(follow);
+    for (const panel of follow.panels) panel.style.removeProperty("transform");
+    if (follow.offer) {
+      document.documentElement.removeAttribute("still-edge");
+      for (const panel of follow.panels) releasePanel(panel);
+      document.documentElement.removeAttribute("still-moving");
+      applyStripTiles([]);
+      syncTiles();
+      confirmNewSlotEdge();
+      return;
+    }
+    const toward = Math.abs(speed) > 0.05 ? Math.sign(speed) : Math.sign(at - follow.start);
+    const low = Math.floor(at);
+    const high = Math.ceil(at);
+    let target = Math.round(at);
+    if (toward > 0) target = at - low >= TOUCH.commit || speed >= TOUCH.flick ? high : low;
+    else if (toward < 0) target = high - at >= TOUCH.commit || speed <= -TOUCH.flick ? low : high;
+    target = clampNumber(target, 0, last);
+    moveStrip(target, { from: at, kick: clampNumber(speed, -12, 12) || 0.0001 });
+    const moving = new Set(state.strip?.panels || []);
+    for (const panel of follow.panels) if (!moving.has(panel)) releasePanel(panel);
+    if (!state.strip) {
+      document.documentElement.removeAttribute("still-moving");
+      applyStripTiles([]);
+      syncTiles();
+    }
+    // A stretch past the end springs back from where the finger left it.
+    if (stretched && target === (side === "right" ? last : 0)) {
+      state.stretch = { panel: panelOf(gBrowser.selectedTab), side, hold: true, target: stretched, x0: stretched, v0: 0, animation: null };
+      stretchPanel(side, { target: 0 });
+    }
+    const tab = unitTab(follow.units[target]);
+    if (tab && !tab.closing && !follow.units[target].tabs.includes(gBrowser.selectedTab)) {
+      activate(tab, Math.sign(target - follow.start) || 1);
+    }
+  }
+
+  // ---- pull down from the top edge
+  reveal.addEventListener("pointerdown", (event) => {
+    if (event.pointerType !== "touch" || state.starting || touchBar.pull) return;
+    event.preventDefault();
+    touchBar.pull = { id: event.pointerId, x: event.clientX, y: event.clientY, amount: 0, started: false, samples: [] };
+    addSample(touchBar.pull.samples, event.timeStamp, event.clientY);
+    try { reveal.setPointerCapture(event.pointerId); } catch {}
+  });
+  reveal.addEventListener("pointermove", (event) => {
+    const pull = touchBar.pull;
+    if (!pull || event.pointerId !== pull.id) return;
+    addSample(pull.samples, event.timeStamp, event.clientY);
+    const down = event.clientY - pull.y;
+    if (!pull.started) {
+      if (down < TOUCH.slop) return;
+      pull.started = true;
+      clearTimeout(state.hideTimer);
+      if (chrome.classList.contains("open")) return;
+      chrome.setAttribute("still-pull", "");
+    }
+    if (!chrome.hasAttribute("still-pull")) return;
+    // 1:1 up to the bar's full height, then a little more under resistance.
+    const raw = (down - TOUCH.slop) / TOUCH.pull;
+    pull.amount = raw <= 1 ? Math.max(0, raw) : 1 + edgeStretch(raw - 1);
+    chrome.style.setProperty("--pull", pull.amount.toFixed(4));
+  });
+  function endPull(event) {
+    const pull = touchBar.pull;
+    if (!pull || event.pointerId !== pull.id) return;
+    touchBar.pull = null;
+    const pulling = chrome.hasAttribute("still-pull");
+    const speed = sampleSpeed(pull.samples, event.timeStamp) / TOUCH.pull; // bar heights per second
+    const open = event.type === "pointerup" && (!pull.started || !pulling || pull.amount >= TOUCH.commit || speed >= 3);
+    if (open) {
+      openBarByTouch(pull.x);
+      // Pulled out by hand: every place arrives together from where it is.
+      if (pulling) for (const item of chrome.querySelectorAll(".slot, .top-control")) item.style.setProperty("--enter-delay", "0ms");
+    }
+    chrome.removeAttribute("still-pull");
+    chrome.style.removeProperty("--pull");
+    if (!open && !chromeBusy()) chrome.classList.remove("open");
+  }
+  reveal.addEventListener("pointerup", endPull);
+  reveal.addEventListener("pointercancel", endPull);
+
+  // ---- the bar under a finger: slide along it, press and hold a slot
+  window.addEventListener("pointerdown", (event) => {
+    if (event.pointerType !== "touch") return;
+    // A tap or scroll on the page puts a bar opened by touch away.
+    if (event.target.localName === "browser" || event.target.closest?.("#tabbrowser-tabpanels")) {
+      if (touchBar.opened && chrome.classList.contains("open")) hideBarByTouch();
+      return;
+    }
+    if (!chrome.classList.contains("open") || touchBar.press || reorder) return;
+    const target = event.target;
+    if (!chrome.contains(target) || target.closest?.("input, textarea, form, .utility-panel, .slot.editing")) return;
+    let node = target;
+    while (node && node !== slotRow && !node.stillTab) node = node.parentNode;
+    const press = { id: event.pointerId, x: event.clientX, y: event.clientY, screenX: event.screenX, screenY: event.screenY,
+      tab: node?.stillTab || null, axis: null, follow: null, samples: [] };
+    touchBar.press = press;
+    touchBar.opened = true;
+    clearTimeout(state.hideTimer);
+    if (press.tab) {
+      press.holdTimer = setTimeout(() => {
+        if (touchBar.press !== press || press.axis) return;
+        press.axis = "held";
+        touchBar.swallowClickUntil = performance.now() + 700;
+        slotMenu.stillTab = press.tab;
+        slotMenu.openPopupAtScreen(press.screenX, press.screenY, true);
+      }, TOUCH.hold);
+    }
+  }, true);
+
+  window.addEventListener("pointermove", (event) => {
+    const press = touchBar.press;
+    if (!press || event.pointerId !== press.id) return;
+    const dx = event.clientX - press.x;
+    const dy = event.clientY - press.y;
+    if (!press.axis) {
+      if (Math.hypot(dx, dy) < TOUCH.slop) return;
+      clearTimeout(press.holdTimer);
+      press.axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
+      if (press.axis === "x") {
+        press.follow = beginFollow();
+        // Measured from where the slop ends, so the page starts moving
+        // without a jump.
+        press.originX = press.x + Math.sign(dx) * TOUCH.slop;
+        try { chrome.setPointerCapture(event.pointerId); } catch {}
+      }
+    }
+    if (press.axis === "x" && press.follow) {
+      // The pages move with the finger: sliding right brings the slot before.
+      const x = press.follow.start - (event.clientX - press.originX) / press.follow.width;
+      addSample(press.samples, event.timeStamp, x);
+      renderFollow(press.follow, x);
+    }
+  }, true);
+
+  function endPress(event) {
+    const press = touchBar.press;
+    if (!press || event.pointerId !== press.id) return;
+    touchBar.press = null;
+    clearTimeout(press.holdTimer);
+    if (press.axis === "x" && press.follow) {
+      touchBar.swallowClickUntil = performance.now() + 500;
+      endFollow(press.follow, event.type === "pointerup" ? sampleSpeed(press.samples, event.timeStamp) : 0);
+      return;
+    }
+    // Swiping up on the bar puts it away.
+    if (press.axis === "y" && event.type === "pointerup" && event.clientY - press.y < -24) {
+      touchBar.swallowClickUntil = performance.now() + 500;
+      hideBarByTouch();
+      return;
+    }
+    // A tap on a slot shows it; the bar then steps aside unless something
+    // in it is still in use (an address being typed, a panel).
+    if (!press.axis && press.tab && event.type === "pointerup") {
+      setTimeout(() => { if (touchBar.opened && !touchBar.press && !chromeBusyByTouch()) hideBarByTouch(); }, 900);
+    }
+  }
+  window.addEventListener("pointerup", endPress, true);
+  window.addEventListener("pointercancel", endPress, true);
+
+  // A finger leaves :hover behind wherever it last touched, so touch asks
+  // only whether something in the bar is in use.
+  function chromeBusyByTouch() {
+    return state.editingTab || state.draggedTab || !utilityPanel.hidden || !agentPanel.hidden || !settingsPage.hidden;
+  }
+
+  // The click a slide or a long press would leave behind does nothing.
+  window.addEventListener("click", (event) => {
+    if (performance.now() < touchBar.swallowClickUntil && chrome.contains(event.target)) {
+      touchBar.swallowClickUntil = 0;
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }, true);
+
+  // ---- two fingers on a touchpad over the open bar
+  window.addEventListener("wheel", (event) => {
+    if (event.ctrlKey || event.metaKey || event.altKey || event.deltaMode !== 0 || !chrome.classList.contains("open")) return;
+    if (!chrome.contains(event.target) || event.target.closest?.(".utility-panel, input, textarea")) return;
+    let follow = touchBar.wheel;
+    if (!follow && Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;
+    event.preventDefault();
+    if (!follow) {
+      follow = touchBar.wheel = beginFollow();
+      if (!follow) return;
+    }
+    const x = follow.x + event.deltaX / follow.width;
+    addSample(follow.samples, event.timeStamp, x);
+    renderFollow(follow, x);
+    clearTimeout(follow.idle);
+    // Fingers lifted: no more events for a moment.
+    follow.idle = setTimeout(() => {
+      if (touchBar.wheel !== follow) return;
+      touchBar.wheel = null;
+      endFollow(follow, sampleSpeed(follow.samples));
+    }, 120);
+  }, { passive: false, capture: true });
+
   function handleWheelGesture(kind, direction) {
     const now = performance.now();
     // Each step retargets the strip's spring, so a fast spin only needs a
@@ -8734,6 +9056,7 @@
     landSlot,
     tiles: { drop: splitDrop, sync: syncTiles, zoneAt, showZones, hideZones, plan: planTiles, size: () => { if (!tileSize.plan) return null; const size = readTileSize(); return { ...size, col: size.cols[0] }; } },
     peek: { open: openPeek, close: closePeek, promote: promotePeek },
+    touch: touchBar,
     agent: { ask: askAgent, unask: unaskAgent, refused: agentRefused, update: updateAgent, finished: agentFinished, openTab: openAgentTab, showTab: showAgentTab, tabs: agentTabs, onScreen: agentOnScreen, ownerLeft: agentOwnerLeft, changed: agentChanged }
   };
 

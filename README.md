@@ -71,7 +71,7 @@ npm start
 - `Ctrl++` / `Ctrl+-` — zoom only the active page
 - `Ctrl+0` — reset the active page to 100%
 
-Move the pointer to the physical top edge of the window to reveal the slot rail. Double-click an occupied slot to edit its address (a double slot splits apart instead; Enter on one of its halves still edits it), or click an empty slot to search immediately.
+Move the pointer to the physical top edge of the window to reveal the slot rail. On a touch screen, pull it down from the top edge instead, slide along it to move between slots (two fingers on a touchpad do the same over the open bar), tap the page to put it away, and press and hold a slot for its menu. Double-click an occupied slot to edit its address (a double slot splits apart instead; Enter on one of its halves still edits it), or click an empty slot to search immediately.
 
 ## Build packages
 

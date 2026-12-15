@@ -62,6 +62,7 @@
     "firefox:check-history": "node firefox/tools/check-history.js",
     "firefox:check-updates": "node firefox/tools/check-updates.js",
     "firefox:check-update-settings": "node firefox/tools/check-update-settings.js",
+    "firefox:check-touch": "node firefox/tools/check-touch.js",
     "release:desktop": "node scripts/release-desktop.js",
     "firefox:sync-icons": "node firefox/tools/sync-icons.js"
   },

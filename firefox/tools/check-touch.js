@@ -1,0 +1,209 @@
+// Touch screens and touchpads, with touches synthesized through the widget
+// (as a real touch screen delivers them): pulling the bar down from the top
+// edge follows the finger and opens it past 28 %; a short pull does not; a
+// tap on the page puts it away; sliding along the bar moves the pages 1:1
+// and lands on the next slot past 28 % or with a flick; a slow short slide
+// stays; past the first slot the page stretches and springs back; a long
+// press on a slot opens its menu; two fingers on a touchpad over the bar
+// slide the pages too. Screenshots go to the folder given (or a temp one).
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { launch } = require('./session');
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const out = process.argv[2] || path.join(require('node:os').tmpdir(), 'still-touch');
+
+function page(color, label) {
+  return 'data:text/html,' + encodeURIComponent(`<title>${label}</title><body style="margin:0;background:${color};color:white;font:700 64px sans-serif;display:grid;place-items:center;height:100vh"><div>${label}</div></body>`);
+}
+
+async function main() {
+  fs.mkdirSync(out, { recursive: true });
+  const session = await launch({ headless: true, args: ['--width', '1280', '--height', '800'] });
+  const m = session.marionette;
+  const capture = async (name) => {
+    const shot = await m.send('WebDriver:TakeScreenshot', { full: false, hash: false });
+    fs.writeFileSync(path.join(out, `${name}.png`), Buffer.from(shot.value || shot, 'base64'));
+  };
+  // points: [[x, y, holdMs?], ...]; the last point lifts the finger.
+  const touch = (points, gap = 16) => m.runAsync(`const done = arguments[arguments.length - 1];
+    const [points, gap] = arguments;
+    const u = window.windowUtils;
+    const at = (x, y) => [(window.mozInnerScreenX + x) * devicePixelRatio, (window.mozInnerScreenY + y) * devicePixelRatio];
+    let i = 0;
+    const step = () => {
+      const [x, y, hold = 0] = points[i];
+      const lift = i === points.length - 1;
+      u.sendNativeTouchPoint(3, lift ? u.TOUCH_REMOVE : u.TOUCH_CONTACT, ...at(x, y), 1, 90, null);
+      i++;
+      if (lift) return setTimeout(() => done(true), 50);
+      setTimeout(step, hold || gap);
+    };
+    step();`, [points, gap]);
+  const bar = () => m.run(`const c = document.getElementById("still-chrome");
+    return { open: c.classList.contains("open"), pulling: c.hasAttribute("still-pull"), pull: Number(c.style.getPropertyValue("--pull") || 0),
+      byTouch: StillChrome.touch.opened, slot: StillChrome.slotTabs().indexOf(gBrowser.selectedTab) };`);
+  const slotCenter = (index) => m.run(`const s = document.querySelectorAll("#still-chrome .slot")[arguments[0]].getBoundingClientRect();
+    return [Math.round(s.left + s.width / 2), Math.round(s.top + s.height / 2)];`, [index]);
+  const closeBar = async () => {
+    await m.run('document.getElementById("still-chrome").classList.remove("open"); StillChrome.touch.opened = false;');
+    await wait(400);
+  };
+  const pullOpen = async () => {
+    await touch([[640, 4], [640, 20], [640, 50], [640, 90], [640, 120], [640, 140]]);
+    await wait(500);
+  };
+
+  try {
+    await m.chrome();
+    await wait(2500);
+    await m.run(`const urls = arguments[0];
+      gBrowser.selectedBrowser.fixupAndLoadURIString(urls[0], { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
+      for (const url of urls.slice(1)) gBrowser.addTrustedTab(url);
+      gBrowser.selectedTab = gBrowser.tabs[0];`, [[page('#b4462c', 'ONE'), page('#2c6cb4', 'TWO'), page('#2c8f55', 'THREE')]]);
+    await wait(2000);
+    assert.equal(await m.run('return StillChrome.slotTabs().length;'), 3);
+
+    // ---- pull down from the top edge: the bar follows, then opens
+    await touch([[640, 4], [640, 20], [640, 50], [640, 80]]);
+    let seen = await bar();
+    assert.equal(seen.open, true, 'a pull past 28 % opens the bar');
+    assert.equal(seen.byTouch, true);
+    assert.equal(seen.pulling, false, 'letting go hands the bar back to its transitions');
+    await wait(400);
+    await capture('pulled-open');
+
+    // A tap on the page puts it away.
+    await touch([[640, 500], [640, 500]]);
+    await wait(500);
+    seen = await bar();
+    assert.equal(seen.open, false, 'a tap on the page puts a bar opened by touch away');
+
+    // A short pull springs back up.
+    await touch([[640, 4], [640, 14], [640, 22], [640, 26]], 60);
+    await wait(500);
+    assert.equal((await bar()).open, false, 'a short slow pull does not open the bar');
+
+    // Mid-pull the bar sits where the finger is (checked with a held finger).
+    const midPull = m.runAsync(`const done = arguments[arguments.length - 1];
+      const u = window.windowUtils;
+      const at = (x, y) => [(window.mozInnerScreenX + x) * devicePixelRatio, (window.mozInnerScreenY + y) * devicePixelRatio];
+      u.sendNativeTouchPoint(4, u.TOUCH_CONTACT, ...at(640, 4), 1, 90, null);
+      setTimeout(() => u.sendNativeTouchPoint(4, u.TOUCH_CONTACT, ...at(640, 30), 1, 90, null), 30);
+      setTimeout(() => u.sendNativeTouchPoint(4, u.TOUCH_CONTACT, ...at(640, 60), 1, 90, null), 60);
+      setTimeout(() => {
+        const c = document.getElementById("still-chrome");
+        const result = { pulling: c.hasAttribute("still-pull"), pull: Number(c.style.getPropertyValue("--pull")), opacity: getComputedStyle(c.querySelector(".slot")).opacity };
+        u.sendNativeTouchPoint(4, u.TOUCH_REMOVE, ...at(640, 60), 1, 90, null);
+        done(result);
+      }, 200);`);
+    const mid = await midPull;
+    assert.equal(mid.pulling, true, 'while the finger holds, the bar follows it');
+    assert.ok(mid.pull > 0.4 && mid.pull < 0.6, `about half pulled at 56 px (${mid.pull})`);
+    assert.ok(Number(mid.opacity) > 0.8, 'the places are visible while pulled');
+    await wait(500);
+    await closeBar();
+
+    // ---- slide along the bar: the pages follow and land on the next slot
+    await pullOpen();
+    let [x, y] = await slotCenter(1);
+    await touch([[x, y], [x - 20, y], [x - 120, y], [x - 260, y], [x - 420, y, 120], [x - 420, y]]);
+    await wait(900);
+    seen = await bar();
+    assert.equal(seen.slot, 1, 'a slide of a third of the width lands on the next slot');
+    assert.equal(await m.run('return [...gBrowser.tabpanels.children].filter((p) => p.style.transform).length;'), 0, 'no page keeps a hand-set position');
+
+    // A slow short slide stays where it was.
+    await touch([[x, y], [x - 20, y], [x - 60, y], [x - 120, y, 200], [x - 120, y]], 40);
+    await wait(900);
+    assert.equal((await bar()).slot, 1, 'a slow slide of a tenth stays');
+
+    // A flick goes on even when short.
+    await touch([[x, y], [x - 30, y], [x - 70, y], [x - 120, y]], 12);
+    await wait(900);
+    assert.equal((await bar()).slot, 2, 'a quick flick moves on');
+
+    // Sliding right brings the slot before.
+    await touch([[x, y], [x + 30, y], [x + 200, y], [x + 480, y, 120], [x + 480, y]]);
+    await wait(900);
+    assert.equal((await bar()).slot, 1, 'sliding right brings the slot before');
+
+    // Mid-slide the pages sit under the finger.
+    const held = await m.runAsync(`const done = arguments[arguments.length - 1];
+      const [x, y] = arguments;
+      const u = window.windowUtils;
+      const at = (x, y) => [(window.mozInnerScreenX + x) * devicePixelRatio, (window.mozInnerScreenY + y) * devicePixelRatio];
+      u.sendNativeTouchPoint(5, u.TOUCH_CONTACT, ...at(x, y), 1, 90, null);
+      setTimeout(() => u.sendNativeTouchPoint(5, u.TOUCH_CONTACT, ...at(x - 20, y), 1, 90, null), 20);
+      setTimeout(() => u.sendNativeTouchPoint(5, u.TOUCH_CONTACT, ...at(x - 200, y), 1, 90, null), 40);
+      setTimeout(() => {
+        const panel = gBrowser.tabpanels.querySelector(":scope > .deck-selected");
+        const result = { transform: panel.style.transform, width: gBrowser.tabpanels.getBoundingClientRect().width };
+        u.sendNativeTouchPoint(5, u.TOUCH_CONTACT, ...at(x, y), 1, 90, null);
+        setTimeout(() => { u.sendNativeTouchPoint(5, u.TOUCH_REMOVE, ...at(x, y), 1, 90, null); done(result); }, 200);
+      }, 200);`, [x, y]);
+    const shift = Number(/translate3d\((-?[\d.]+)px/.exec(held.transform)?.[1]);
+    // 200 px of finger, less the 8 px of slop before the axis locks.
+    assert.ok(Math.abs(shift + 192) < 2, `the page is 192 px left under the finger (${held.transform})`);
+    await wait(900);
+    assert.equal((await bar()).slot, 1, 'brought back by the finger, it stays');
+
+    // ---- past the first slot the page stretches, then springs back
+    await m.run('gBrowser.selectedTab = StillChrome.slotTabs()[0];');
+    await wait(600);
+    [x, y] = await slotCenter(0);
+    const stretch = await m.runAsync(`const done = arguments[arguments.length - 1];
+      const [x, y] = arguments;
+      const u = window.windowUtils;
+      const at = (x, y) => [(window.mozInnerScreenX + x) * devicePixelRatio, (window.mozInnerScreenY + y) * devicePixelRatio];
+      u.sendNativeTouchPoint(6, u.TOUCH_CONTACT, ...at(x, y), 1, 90, null);
+      setTimeout(() => u.sendNativeTouchPoint(6, u.TOUCH_CONTACT, ...at(x + 20, y), 1, 90, null), 20);
+      setTimeout(() => u.sendNativeTouchPoint(6, u.TOUCH_CONTACT, ...at(x + 400, y), 1, 90, null), 40);
+      setTimeout(() => {
+        const panel = gBrowser.tabpanels.querySelector(":scope > .deck-selected");
+        const during = panel.style.scale;
+        u.sendNativeTouchPoint(6, u.TOUCH_REMOVE, ...at(x + 400, y), 1, 90, null);
+        setTimeout(() => done({ during, after: panel.style.scale, animating: panel.getAnimations().length }), 900);
+      }, 200);`, [x, y]);
+    const scaleX = Number(stretch.during.split(' ')[0]);
+    assert.ok(scaleX > 1.02 && scaleX < 1.076, `the first page stretches toward the finger (${stretch.during})`);
+    assert.equal(stretch.after, '', 'and springs back');
+    assert.equal((await bar()).slot, 0);
+
+    // ---- a long press on a slot opens its menu
+    [x, y] = await slotCenter(1);
+    await touch([[x, y], [x, y, 700], [x, y]]);
+    await wait(300);
+    const menu = await m.run('const menu = document.querySelector("menupopup[still-slot-menu], #still-slot-menu") || [...document.querySelectorAll("menupopup")].find((p) => p.stillTab); return menu ? [menu.state, StillChrome.slotTabs().indexOf(menu.stillTab)] : null;');
+    assert.ok(menu && ['open', 'showing'].includes(menu[0]) && menu[1] === 1, `a long press opens the slot's menu (${menu})`);
+    await capture('long-press-menu');
+    await m.run('for (const p of document.querySelectorAll("menupopup")) if (p.state === "open") p.hidePopup();');
+    await wait(300);
+    assert.equal((await bar()).slot, 0, 'the long press did not also switch slots');
+
+    // ---- two fingers on a touchpad over the open bar
+    await m.run(`StillChrome.activate(StillChrome.slotTabs()[0]); document.getElementById("still-chrome").classList.add("open");`);
+    await wait(600);
+    [x, y] = await slotCenter(1);
+    await m.runAsync(`const done = arguments[arguments.length - 1];
+      const [x, y] = arguments;
+      let n = 0;
+      const step = () => {
+        window.windowUtils.sendWheelEvent(x, y, 40, 0, 0, WheelEvent.DOM_DELTA_PIXEL, 0, 0, 0, 0);
+        if (++n < 14) setTimeout(step, 12); else done(true);
+      };
+      step();`, [x, y]);
+    await wait(900);
+    assert.equal((await bar()).slot, 1, 'a two-finger slide over the bar moves to the next slot');
+
+    await capture('after-touchpad');
+    console.log(`PASS touch: pull the bar, tap it away, slide and flick between slots, edge stretch, long press menu, touchpad slide (${out})`);
+  } finally {
+    await session.stop();
+  }
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

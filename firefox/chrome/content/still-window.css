@@ -4486,3 +4486,35 @@
 .update-note { white-space: pre-line; }
 .settings-update { display: grid; gap: 8px; }
 .settings-update > .settings-more { margin-top: 2px; }
+
+/* ---------------------------------------------------------------- touch
+   A finger pulls the bar down from the top edge: while it holds, every
+   place sits where --pull (0 hidden, 1 open) puts it, with no transition,
+   so the bar moves exactly with the finger. Letting go hands the places
+   back to their own transitions, which carry on from there. */
+#still-reveal,
+#still-chrome :is(.slot-row, .top-controls) {
+  touch-action: none;
+}
+#still-chrome[still-pull] {
+  pointer-events: none;
+}
+#still-chrome[still-pull]:not(.open) :is(.slot, .top-control) {
+  transition: none;
+  opacity: min(1, calc(var(--pull, 0) * 2));
+  transform: translateY(calc((1 - var(--pull, 0)) * -64px)) scale(calc(.96 + min(1, var(--pull, 0)) * .04));
+}
+#still-chrome[still-pull]:not(.open)::before {
+  transition: none;
+  opacity: min(1, var(--pull, 0));
+  transform: translateY(calc((1 - var(--pull, 0)) * -26px));
+}
+/* Lines between tiles get a finger-wide grip on touch screens. */
+@media (any-pointer: coarse) {
+  .still-seam.col { width: 28px; }
+  .still-seam.row { height: 28px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #still-chrome[still-pull]:not(.open) :is(.slot, .top-control) { transform: none; }
+  #still-chrome[still-pull]:not(.open)::before { transform: none; }
+}

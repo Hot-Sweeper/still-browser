@@ -445,6 +445,33 @@ instead of waiting for YouTube to draw its own grid.
   97% and 6 px), keep inside the panel, close on Escape (focus returns to
   the button), Tab or a click outside.
 
+## Touch
+
+A touch screen has no pointer to reach the top edge with, so the finger
+does what the pointer does. The shared touch rules apply (the finger owns
+what it touches 1:1, the axis locks after 8 px of slop, commit at 28 % or a
+.75 widths/s flick, release hands the speed to the spring, edges stretch
+`.075·d/(d+.35)`). Checked by `tools/check-touch.js`.
+
+- Pull down from the top edge: the bar comes down with the finger
+  (`--pull`, 0 to 1 over 96 px, a little more under resistance). Past 28 %
+  or with a quick pull it opens; a short slow pull goes back up. A tap on
+  the edge opens it too.
+- A bar opened by touch stays until a tap or scroll on the page, a swipe up
+  on the bar, or 900 ms after a slot is tapped (unless an address is being
+  typed or a panel is open). A finger leaves `:hover` wherever it last
+  touched, so touch never asks whether the bar is hovered.
+- Slide along the bar: the pages move with the finger on the strip, as on
+  the phone's bar. Sliding left brings the next slot. Letting go hands the
+  position and speed to the strip's spring. Past the first or last slot the
+  page stretches toward the finger; far enough past the last, with room for
+  another, the "+" shows and letting go opens a new slot.
+- Press and hold a slot (500 ms) for its menu. A finger never picks a slot
+  up to rearrange it; that stays with the pointer and the keyboard.
+- Two fingers on a touchpad over the open bar slide the pages the same way,
+  settling 120 ms after the fingers lift.
+- On touch screens the lines between tiles have a 28 px grip.
+
 ## Peek
 - Shift+click a link opens it in a card over the current slot; it takes
   none of the five. The card is a solid `--still-pill-strong` surface with
