@@ -42,7 +42,7 @@ fun theme(name: String, systemDark: Boolean): StillTheme = when (name) {
 // One copy of Inter for the app and its built-in pages (error.css loads it too).
 private fun inter(weight: Int) = Font("still-pages/inter.ttf", app.still.browser.StillApp.instance.assets, FontWeight(weight), variationSettings = FontVariation.Settings(FontVariation.weight(weight)))
 
-val Inter = FontFamily(inter(400), inter(500), inter(600), inter(620), inter(650), inter(700))
+val Inter = FontFamily(inter(400), inter(450), inter(500), inter(580), inter(600), inter(620), inter(650), inter(700))
 
 object Type {
     val title = TextStyle(fontFamily = Inter, fontSize = 13.sp, fontWeight = FontWeight(560), letterSpacing = (-0.1).sp)
