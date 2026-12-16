@@ -251,12 +251,48 @@
 }
 
 :root[still] #notification-popup #webRTC-shareDevices-notification {
-  .popup-notification-body-container { padding: 20px 16px 14px; }
+  .popup-notification-body-container { padding: 18px 12px 10px; }
+  .popup-notification-body { position: relative; }
   .popup-notification-description {
-    margin: 0 6px;
+    margin: 0 8px;
     font: 520 15px/1.4 Inter, sans-serif;
     letter-spacing: -.01em;
     text-wrap: balance;
+  }
+  .still-device-mark { display: none; }
+  &[still-device] {
+    .still-device-mark {
+      display: grid;
+      place-items: center;
+      position: absolute;
+      inset-inline-start: 4px;
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      background: var(--still-prompt-button);
+    }
+    .still-device-mark svg {
+      width: 22px;
+      height: 22px;
+      fill: none;
+      stroke: currentColor;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      stroke-width: 1.8;
+    }
+    .popup-notification-description {
+      margin-inline-start: 58px;
+      min-height: 42px;
+      font: 470 13px/19px Inter, sans-serif;
+      color: color-mix(in srgb, var(--still-text) 73%, var(--still-prompt-bg));
+    }
+    .popup-notification-description-name {
+      display: block;
+      color: var(--still-text);
+      font: 650 16px/23px Inter, sans-serif;
+      letter-spacing: -.02em;
+      unicode-bidi: isolate;
+    }
   }
   .popup-notification-description-name { word-break: normal; overflow-wrap: anywhere; }
   popupnotificationcontent { margin-top: 14px; }
@@ -293,13 +329,53 @@
   .webRTC-selectDevice-selector-container > menulist { padding-inline-start: 40px; }
   menulist:enabled:hover { background-color: var(--still-prompt-button); }
   menulist:focus-visible { outline: 2px solid var(--still-accent); outline-offset: 2px; }
-  .popup-notification-checkbox {
-    margin: 12px 6px 0;
-    min-height: 24px;
-    color: color-mix(in srgb, var(--still-text) 76%, var(--still-prompt-bg));
-    --checkbox-border-color: currentColor;
+  .popup-notification-checkbox[still-switch] {
+    --switch-k: 0;
+    --grow: 0px;
+    align-self: stretch;
+    position: relative;
+    margin: 4px 0 0;
+    min-height: 42px;
+    padding: 4px 12px;
+    gap: 12px;
+    border-radius: 22px;
+    color: var(--still-text);
+    cursor: pointer;
+    &[checked] { --switch-k: 1; }
+    &[still-held] { --grow: 6px; }
+    &:hover:not([disabled]) { background: color-mix(in srgb, currentColor 5%, transparent); }
+    &[disabled] { opacity: .55; cursor: default; }
+    .checkbox-label { opacity: 1; font: 500 13px/18px Inter, sans-serif; }
+    .checkbox-check {
+      appearance: none;
+      order: 1;
+      flex: none;
+      width: 34px;
+      height: 20px;
+      margin: 0;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--still-switch-on) calc(var(--switch-k) * 100%), color-mix(in srgb, var(--still-text) 24%, transparent));
+    }
+    &::after {
+      content: "";
+      position: absolute;
+      inset-inline-end: 14px;
+      top: calc(50% - 8px);
+      width: calc(16px + var(--grow));
+      height: 16px;
+      border-radius: 999px;
+      background: #fff;
+      box-shadow: 0 1px 3px #0004;
+      translate: calc((var(--switch-k) - 1) * (14px - var(--grow))) 0;
+      pointer-events: none;
+    }
+    &:dir(rtl)::after { translate: calc(var(--switch-k) * (14px - var(--grow))) 0; }
+    &:focus-visible .checkbox-check { outline: 2px solid var(--still-accent); outline-offset: 3px; }
+    @media (prefers-reduced-motion: no-preference) {
+      &:not([still-held]) .checkbox-check { transition: background-color 180ms var(--still-ease-out); }
+      &:not([still-held])::after { transition: translate 240ms var(--still-ease-overshoot), width 160ms var(--still-ease-out); }
+    }
   }
-  .popup-notification-checkbox .checkbox-label { opacity: 1; }
   .panel-footer {
     display: flex;
     flex-wrap: wrap;

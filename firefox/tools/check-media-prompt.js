@@ -21,8 +21,8 @@ async function main() {
     await wait(2500);
     const get = `const panel = document.getElementById("notification-popup"), n=document.getElementById("webRTC-shareDevices-notification");`;
     assert.equal(await m.run(get+'return panel.state'), 'open');
-    for (const theme of ['oled','light','dark']) {
-      await m.run('StillChrome.applyTheme(arguments[0])',[theme]);
+    for (const theme of ['oled','light','dark','oled-on']) {
+      await m.run('StillChrome.applyTheme(arguments[0])',[theme.split('-')[0]]);
       await wait(600);
       const sizes = await m.run(get+`return [n.button,n.secondaryButton,n.checkbox,
         n.querySelector('#webRTC-selectMicrophone .webRTC-selectDevice-selector-container')]
@@ -30,6 +30,9 @@ async function main() {
       assert.deepEqual(sizes[0],sizes[1],theme + ' equal actions');
       assert.ok(sizes[0][1] >= 40 && sizes[2][1] >= 24 && sizes[3][1] >= 42,theme);
       assert.equal(await m.run(get+'return n.checkbox.checked'),false,'no remembered choice by default');
+      assert.equal(await m.run(get+'return n.hasAttribute("still-device")'),true,'site header');
+      if (theme.endsWith('-on')) await m.run(get+'n.checkbox.click()');
+      assert.equal(await m.run(get+'return n.checkbox.checked'),theme.endsWith('-on'));
       // Marionette omits native popup windows. Capture the Firefox controls
       // in the document with the same panel tokens, then restore them.
       const shot=await m.runAsync(get+`
@@ -50,7 +53,7 @@ async function main() {
           // Exercise the selector layout even with just one fake device.
           menu.selectedItem?.setAttribute("label","USB Live camera Analog Stereo");
         }
-        setTimeout(()=>{
+        setTimeout(()=>{ try {
           const canvas=document.createElementNS("http://www.w3.org/1999/xhtml","canvas");
           canvas.width=(host.clientWidth+64)*2;
           canvas.height=(host.clientHeight+64)*2;
@@ -60,12 +63,31 @@ async function main() {
           if (oldLabel) menu.selectedItem.setAttribute("label",oldLabel);
           menu.hidden=wasHidden;
           label.hidden=!wasHidden;
+          const track = n.checkbox.querySelector(".checkbox-check").getBoundingClientRect();
+          const mouse=(type,x)=>window.synthesizeMouseEvent(type,track.x+x,track.y+10,{
+            identifier:window.windowUtils.DEFAULT_MOUSE_POINTER_ID,button:0,
+            buttons:type==="mouseup"?0:1,clickCount:1,inputSource:MouseEvent.MOZ_SOURCE_MOUSE
+          },{isDOMEventSynthesized:true});
+          const states=[];
+          if (!n.checkbox.checked) {
+            for (const [from,to] of [[9,25],[25,32],[25,9],[-80,-80],[-80,-80]]) {
+              mouse("mousedown",from);
+              mouse("mousemove",to);
+              mouse("mouseup",to);
+              states.push(n.checkbox.checked);
+            }
+          }
           panel.insertBefore(n,sibling);
           host.remove();
-          done(canvas.toDataURL().split(",")[1]);
-        },350);`);
-      fs.writeFileSync(out+'/'+theme+'.png', Buffer.from(shot,'base64'));
+          done({image:canvas.toDataURL().split(",")[1],states});
+        } catch(e) {done({error:String(e)})} },350);`);
+      assert.ok(!shot.error,shot.error);
+      fs.writeFileSync(out+'/'+theme+'.png', Buffer.from(shot.image,'base64'));
+      if (!theme.endsWith('-on')) {
+        assert.deepEqual(shot.states,[true,true,false,true,false],theme + ' drag on, stay on, drag off, tap label twice');
+      }
     }
+    await m.run(get+'if(n.checkbox.checked)n.checkbox.click()');
     await m.run(get+'n.secondaryButton.click()');
     await wait(500);
     assert.equal(await m.run('return gBrowser.selectedBrowser.contentTitle'),'NotAllowedError');

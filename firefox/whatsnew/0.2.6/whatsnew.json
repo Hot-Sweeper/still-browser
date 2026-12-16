@@ -1,0 +1,12 @@
+{
+  "version": "0.2.6",
+  "date": "2026-12-16",
+  "summary": "See who wants access and choose what Still remembers.",
+  "new": [
+    {
+      "title": "Choose what Still remembers",
+      "line": "When a site asks to use your microphone or camera, tap the remember row or slide the switch. Your choice takes effect when you select Block or Allow."
+    }
+  ],
+  "changed": []
+}
