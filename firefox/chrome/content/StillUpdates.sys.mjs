@@ -48,8 +48,8 @@ async function run(...args) {
 // One update action at a time; the others wait for it.
 function serial(task) {
   const next = (busy || Promise.resolve()).catch(() => {}).then(task);
-  busy = next.finally(() => { if (busy === next) busy = null; });
-  return next;
+  busy = next;
+  return next.finally(() => { if (busy === next) busy = null; });
 }
 
 async function quietly() {
@@ -57,7 +57,12 @@ async function quietly() {
     const status = await serial(() => run("status"));
     if (!status.installed || !status.auto) return;
     const checked = await serial(() => run("check"));
-    if (checked.available && checked.ready?.build !== checked.available.build) await serial(() => run("download"));
+    if (checked.available && checked.ready?.build !== checked.available.build) {
+      // An already open Settings page starts reading progress straight away.
+      last = { ...checked, downloading: 0 };
+      announce();
+      await serial(() => run("download"));
+    }
   } catch (error) {
     console.warn("Still updates:", error.message || error);
   } finally {

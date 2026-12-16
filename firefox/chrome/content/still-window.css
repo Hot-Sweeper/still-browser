@@ -650,7 +650,7 @@
   outline-offset: 1px;
 }
 
-#still-layer button,
+#still-layer button:where(:not(.st-update-action)),
 #still-layer input {
   color: inherit;
   font: inherit;
@@ -4591,10 +4591,9 @@
 
 /* Updates: the version row reads as one line; a new build lists what is new
    (three lines at most) beside Restart to update. */
-#still-layer .update-row { cursor: pointer; }
-#still-layer .update-row[aria-disabled="true"] { cursor: default; }
-#still-layer .update-row[aria-disabled="true"]:active { scale: none; }
-.update-note { white-space: pre-line; }
+@media (prefers-color-scheme: light) {
+  #still-layer .update-row .st-update-note { color: var(--still-accent); }
+}
 .settings-update { display: grid; gap: 8px; }
 .settings-update > .settings-more { margin-top: 2px; }
 

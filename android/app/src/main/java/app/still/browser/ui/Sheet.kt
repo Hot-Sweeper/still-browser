@@ -725,38 +725,20 @@ private fun UpdateSettings(app: StillApp, group: Modifier) {
     val updater = app.updater
     val release = updater.available
     Column(group) {
-        if (release == null) {
-            val detail = when {
-                updater.checking -> stringResource(R.string.update_checking)
-                updater.checkFailed -> stringResource(R.string.update_check_failed)
-                else -> stringResource(R.string.update_check)
-            }
-            // The version opens this version's What's new again.
-            LaunchedEffect(Unit) { updater.notes() }
-            SettingsRow(Glyph.Check, stringResource(R.string.up_to_date, BuildConfig.VERSION_NAME), detail, shimmer = updater.checking,
-                onClick = { scope.launch { updater.checkNow() } }) {
-                if (updater.hasNotes) PillButton(stringResource(R.string.whats_new), { scope.launch { updater.notes()?.let { updater.showing = it } } }, height = 34.dp)
-            }
-        } else {
-            // A download for going back shows in the fold, not here.
-            val progress = updater.progress.takeIf { updater.chosen == null || updater.chosen == release }
-            val detail = when {
-                progress != null && progress >= 1f -> stringResource(R.string.update_installing)
-                progress != null -> stringResource(R.string.update_downloading, (progress * 100).toInt())
-                updater.problem == "allow" -> stringResource(R.string.update_allow)
-                updater.ready == release && updater.problem == null && store.autoUpdate -> stringResource(R.string.update_waiting, release.versionName)
-                updater.problem != null -> stringResource(R.string.update_failed, if (updater.problem == "unreachable") stringResource(R.string.unreachable) else updater.problem!!)
-                release.whatsNew.isNotBlank() -> release.whatsNew
-                else -> stringResource(R.string.update_detail, release.versionName, android.text.format.Formatter.formatShortFileSize(LocalContext.current, release.size))
-            }
-            SettingsRow(Glyph.Download, stringResource(R.string.update_ready_version, release.versionName), detail, shimmer = progress != null, detailLines = 3) {
-                PillButton(stringResource(R.string.update_button), { updater.install() }, height = 34.dp, enabled = progress == null)
-            }
-            if (progress != null) {
-                Box(Modifier.padding(start = 52.dp, end = 14.dp, bottom = 10.dp).fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(t.c.text.copy(alpha = 0.08f))) {
-                    Box(Modifier.fillMaxWidth(progress.coerceIn(0.02f, 1f)).height(3.dp).clip(RoundedCornerShape(2.dp)).background(t.c.text.copy(alpha = 0.55f)))
-                }
-            }
+        // A download for going back shows in the fold, not here.
+        val updating = updater.chosen == null || updater.chosen == release
+        UpdateRow(
+            BuildConfig.VERSION_NAME, release, updater.checking, updater.checkFailed,
+            updater.progress.takeIf { updating } ?: updater.quietProgress,
+            updater.problem.takeIf { updating }, updater.ready == release && store.autoUpdate,
+            check = { scope.launch { updater.checkNow() } }, install = { updater.install() },
+            quiet = updater.quietProgress != null && updater.progress == null,
+        )
+        LaunchedEffect(Unit) { updater.notes() }
+        if (updater.hasNotes) {
+            Hairline()
+            SettingsRow(Glyph.Star, stringResource(R.string.whats_new), null,
+                onClick = { scope.launch { updater.notes()?.let { updater.showing = it } } })
         }
         Hairline()
         SwitchRow(Glyph.Sync, stringResource(R.string.update_auto), stringResource(R.string.update_auto_detail), store.autoUpdate) {

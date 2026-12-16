@@ -1492,6 +1492,8 @@ function downloadUpdate() {
   job.promise = (async () => {
     try {
       updater.save({ problem: '' });
+      // Wake a panel that was already open when a quiet download began.
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('updates:started', updateStatus());
       const archive = await updater.download((share) => { job.share = share; });
       await stageWindowsUpdate(archive, available.build);
     } catch (error) {

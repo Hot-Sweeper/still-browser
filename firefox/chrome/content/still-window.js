@@ -6358,11 +6358,9 @@
   // back to the previous version in a fold.
   function updatesGroup() {
     const { StillUpdates } = ChromeUtils.importESModule("resource://still/StillUpdates.sys.mjs");
-    const title = h("strong");
-    const note = h("small", { class: "update-note" });
-    const action = h("button", { type: "button", class: "settings-pill primary", hidden: true });
-    const versionRow = h("div", { class: "settings-row update-row", role: "button", tabindex: "0" },
-      h("span", { class: "settings-copy" }, title, note), action);
+    const updates = ChromeUtils.importESModule("resource://still/StillUpdateRow.sys.mjs");
+    const versionRow = updates.versionRow(document);
+    versionRow.classList.add("update-row");
     // What this version brought, from its release (what's new section).
     const whatsNewRow = settingAction("What's new", "What this version brought", () => readWhatsNew().then(showWhatsNew));
     whatsNewRow.hidden = true;
@@ -6385,6 +6383,7 @@
       h("span", { text: "Previous version" }), icon("chevron-down", "settings-more-chevron"));
     fold.addEventListener("click", () => { foldRows.hidden = !foldRows.hidden; fold.setAttribute("aria-expanded", String(!foldRows.hidden)); });
     let status = StillUpdates.last;
+    let restarting = false;
     let checking = false;
     let poll = 0;
 
@@ -6403,28 +6402,8 @@
       if (!versionRow.isConnected && versionRow.dataset.drawn) { clearInterval(poll); return; }
       versionRow.dataset.drawn = "1";
       const s = status || {};
-      const version = s.current?.version || "";
-      const newer = s.ready && s.ready.build > (s.current?.build || 0) ? s.ready : s.available;
-      const goingBack = s.ready && s.ready.build < (s.current?.build || 0) ? s.ready : null;
-      action.hidden = true;
-      versionRow.setAttribute("aria-disabled", String(Boolean(s.current?.source)));
-      if (!status) { title.textContent = "Still"; note.textContent = problem || "Checking"; }
-      else if (s.current.source) { title.textContent = `Still ${version}, from source`; note.textContent = "Runs from your source folder. Git keeps it current"; }
-      else if (checking) { title.textContent = `Still ${version}`; note.textContent = "Checking"; }
-      else if (s.downloading != null && newer) { title.textContent = `Getting Still ${newer.version}`; note.textContent = `${Math.round(s.downloading * 100)}%`; }
-      else if (goingBack) {
-        title.textContent = `Going back to Still ${goingBack.version}`;
-        note.textContent = "When you close Still";
-        Object.assign(action, { hidden: false, textContent: "Restart now" });
-      } else if (newer) {
-        title.textContent = `Update ready, ${newer.version}`;
-        note.textContent = [...(newer.notes || []).slice(0, 3), s.auto ? "Installs when you close Still" : ""].filter(Boolean).join("\n");
-        Object.assign(action, { hidden: false, textContent: "Restart to update" });
-      } else {
-        title.textContent = `Still ${version}, up to date`;
-        note.textContent = problem || (s.problem ? `Could not check: ${s.problem}` : s.checkedAt ? `Checked ${when(s.checkedAt)}` : "Not checked yet");
-      }
-      if (problem && status) note.textContent = problem;
+      const goingBack = s.ready && s.ready.build < (s.current?.build || 0);
+      versionRow.setUpdate(updates.desktopUpdate(status, { checking, restarting, problem, check: checkNow, restart, when }));
       autoRow.hidden = !s.installed;
       autoRow.setAttribute("aria-checked", String(s.auto !== false));
       const previous = s.installed && s.previous && !goingBack;
@@ -6436,7 +6415,13 @@
       }
       // A download in progress shows how far it is.
       clearInterval(poll);
-      if (s.downloading != null) poll = setInterval(() => StillUpdates.peek().then((next) => render(next), () => {}), 800);
+      if (!problem && (s.downloading != null || restarting)) {
+        // peek announces the status to the listener below.
+        poll = setInterval(() => {
+          if (!versionRow.isConnected) clearInterval(poll);
+          else StillUpdates.peek().catch(() => {});
+        }, 800);
+      }
     }
     async function checkNow() {
       if (checking || status?.current?.source) return;
@@ -6451,18 +6436,19 @@
       checking = false;
       render(next, problem);
     }
-    versionRow.addEventListener("click", (event) => { if (!event.target.closest(".settings-pill")) checkNow(); });
-    versionRow.addEventListener("keydown", (event) => {
-      if ((event.key === "Enter" || event.key === " ") && event.target === versionRow) { event.preventDefault(); checkNow(); }
-    });
-    action.addEventListener("click", () => {
-      action.disabled = true;
-      title.textContent = "Restarting";
-      StillUpdates.restart().catch((error) => { action.disabled = false; failed(error); });
-    });
+    async function restart() {
+      if (restarting) return;
+      restarting = true;
+      render();
+      try { await StillUpdates.restart(); }
+      catch (error) {
+        restarting = false;
+        failed(error);
+      }
+    }
     const unlisten = StillUpdates.listen((next) => { if (!versionRow.isConnected) { unlisten(); return; } if (!checking) render(next); });
     render(status);
-    StillUpdates.peek().then((next) => render(next), failed);
+    StillUpdates.peek().catch(failed);
     return h("div", { class: "settings-update" }, h("div", { class: "settings-rows" }, versionRow, whatsNewRow, autoRow), fold, foldRows);
   }
 

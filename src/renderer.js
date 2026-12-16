@@ -711,44 +711,39 @@ function updateWhen(ms) {
 
 function renderUpdateSection(section, problem = '') {
   if (!section.isConnected) return;
-  section.replaceChildren();
+  clearTimeout(section.poll);
   const s = updateStatus || {};
-  const version = s.current?.version || '';
-  const currentBuild = s.current?.build || 0;
-  const goingBack = s.ready && (s.ready.back || s.ready.build < currentBuild) ? s.ready : null;
-  const newer = !goingBack && s.ready ? s.ready : s.available;
-  let title = `Still ${version}, up to date`;
-  let note = problem || (s.problem ? `Could not check: ${s.problem}` : s.checkedAt ? `Checked ${updateWhen(s.checkedAt)}` : 'Not checked yet');
-  let restart = '';
-  if (!updateStatus) { title = 'Still'; note = problem || 'Checking'; }
-  else if (s.current.source) { title = `Still ${version}, from source`; note = 'Runs from your source folder. Git keeps it current'; }
-  else if (updateChecking) { title = `Still ${version}`; note = 'Checking'; }
-  else if (s.downloading != null && newer) { title = `Getting Still ${newer.version}`; note = `${Math.round(s.downloading * 100)}%`; }
-  else if (goingBack) { title = `Going back to Still ${goingBack.version || 'before this'}`; note = 'When you close Still'; restart = 'Restart now'; }
-  else if (newer) {
-    title = `Update ready, ${newer.version}`;
-    note = [...(newer.notes || []).slice(0, 3), s.auto ? 'Installs when you close Still' : ''].filter(Boolean).join('\n');
-    restart = 'Restart to update';
-  }
-  if (problem && updateStatus) note = problem;
-
-  const versionRow = updateRow('update-version', title, note);
-  versionRow.disabled = Boolean(s.current?.source);
-  versionRow.addEventListener('click', () => checkUpdatesNow(section));
-  section.appendChild(versionRow);
-  if (restart) {
-    const restartRow = updateRow('update-restart', restart);
-    restartRow.classList.add('active');
-    restartRow.addEventListener('click', async () => {
-      restartRow.disabled = true;
-      const result = await window.focusSlots.updates.restart();
+  const goingBack = s.ready && (s.ready.back || s.ready.build < s.current.build);
+  const version = section.firstElementChild;
+  version.setUpdate(section.updates.desktopUpdate(updateStatus, {
+    checking: updateChecking, restarting: section.restarting, problem,
+    when: updateWhen, check: () => checkUpdatesNow(section),
+    restart: async () => {
+      if (section.restarting) return;
+      section.restarting = true;
+      renderUpdateSection(section);
+      const result = await window.focusSlots.updates.restart().catch(() => null);
       if (!result?.restarting) {
+        section.restarting = false;
         updateStatus = result || updateStatus;
         renderUpdateSection(section, result?.error || 'Could not restart for the update');
       }
-    });
-    section.appendChild(restartRow);
+    }
+  }));
+  if (!problem && (s.downloading != null || section.restarting)) {
+    section.poll = setTimeout(async () => {
+      if (!section.isConnected) return;
+      const next = await window.focusSlots.updates.status().catch(() => null);
+      if (next) updateStatus = next;
+      renderUpdateSection(section);
+    }, 800);
   }
+
+  // A progress tick only updates the version row. Keep switch focus intact.
+  const controls = JSON.stringify([s.installed, s.auto, s.previous, Boolean(goingBack)]);
+  if (section.controls === controls) return;
+  section.controls = controls;
+  while (version.nextElementSibling) version.nextElementSibling.remove();
   if (!s.installed) return;
 
   const autoRow = updateRow('update-auto', 'Update by itself', 'Downloads quietly and installs when you close Still');
@@ -770,14 +765,6 @@ function renderUpdateSection(section, problem = '') {
       }
     });
     section.appendChild(back);
-  }
-  // A download in progress shows how far it is.
-  if (s.downloading != null) {
-    setTimeout(async () => {
-      if (!section.isConnected) return;
-      updateStatus = await window.focusSlots.updates.status();
-      renderUpdateSection(section);
-    }, 800);
   }
 }
 
@@ -802,8 +789,11 @@ function updatesSection() {
   heading.className = 'utility-panel-subheading';
   heading.textContent = 'Updates';
   const rows = document.createElement('div');
+  section.dataset.stillTheme = theme === 'system' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : theme;
   section.append(heading, rows);
   queueMicrotask(async () => {
+    rows.updates = await import('../firefox/chrome/content/StillUpdateRow.sys.mjs');
+    rows.append(rows.updates.versionRow(document));
     renderUpdateSection(rows);
     try { updateStatus = await window.focusSlots.updates.status(); } catch {}
     renderUpdateSection(rows, updateStatus ? '' : 'Could not reach the updater');
@@ -2646,6 +2636,11 @@ window.focusSlots.onPermissionActivity((activity) => {
 });
 window.focusSlots.onOpenUrl((url) => {
   if (/^https?:\/\//i.test(url)) openExternalUrl(url);
+});
+window.focusSlots.updates.onDownload((status) => {
+  updateStatus = status;
+  const rows = elements.utilityPanel.querySelector('.update-section .st-update')?.parentElement;
+  if (rows && !elements.utilityPanel.hidden) renderUpdateSection(rows);
 });
 window.focusSlots.onUpdateReady(showUpdateReady);
 

@@ -72,7 +72,7 @@
     <string name="update_ready">Update ready</string>
     <string name="update_detail">Still %1$s, %2$s</string>
     <string name="update_button">Install</string>
-    <string name="update_downloading">Downloading, %1$d%%</string>
+    <string name="update_downloading">Downloading, %1$d %%</string>
     <string name="update_installing">Installing</string>
     <string name="up_to_date">Still %1$s, up to date</string>
     <string name="update_allow">Allow Still to install apps, then tap Install again.</string>
@@ -86,7 +86,10 @@
     <string name="update_ready_version">Update ready, %1$s</string>
     <string name="update_check">Tap to check now</string>
     <string name="update_checking">Checking</string>
-    <string name="update_check_failed">Couldn\'t check. Tap to try again</string>
+    <string name="update_check_failed">Couldn\'t check for updates</string>
+    <string name="update_retry">Try again</string>
+    <string name="update_download_failed">The download stopped</string>
+    <string name="update_install_failed">The update didn\'t install</string>
     <string name="update_auto">Update by itself</string>
     <string name="update_auto_detail">Downloads quietly and installs while you\'re not using Still</string>
     <string name="update_back">Go back to the previous version</string>

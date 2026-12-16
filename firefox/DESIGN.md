@@ -1001,11 +1001,14 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   rebuilt activity, one reopened from recent apps, or one rebuilt after an
   update does not open its link a second time.
 - Updates are the last group in Settings, as in every Still app
-  (`sync/Updater.kt`). The version row reads "Still 0.12.2, up to date";
-  a tap checks now and shimmers "Checking" for at least 600 ms. A newer
-  build turns it into "Update ready, 0.12.3" with What's new (three lines
-  at most, from the "Android 0.12.3: ..." commit via `npm run
-  android:publish`) and one Install pill. "Update by itself" (on by
+  (`sync/Updater.kt`). Tap "Still 0.14.4, up to date" to check. Keep
+  "Checking" visible for at least 600 ms. The shared `StillUpdateRow`
+  puts a muted icon beside "Update ready, 0.14.5", up to three lines of
+  notes and the live status. Only the words wrap. Centre Install at the
+  right, with a progress ring inside while downloading. After a failure
+  the pill says "Try again". Desktop uses the same layout with "Restart
+  to update". Sync both versions with `node firefox/tools/sync-ui.js`.
+  "Update by itself" (on by
   default) downloads quietly on Wi-Fi and installs only when Still is not
   on screen. Builds come from the paired computer, or with none from the
   newest `android-*` GitHub release (`publish --github`, never run unasked),

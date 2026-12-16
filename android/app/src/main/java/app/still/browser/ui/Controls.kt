@@ -114,21 +114,24 @@ fun RoundButton(glyph: Glyph, description: String, onClick: () -> Unit, size: Dp
     }
 }
 
-/** A pill button: filled for the one main action, quiet otherwise. */
-@Composable
-fun PillButton(text: String, onClick: () -> Unit, filled: Boolean = false, height: Dp = 40.dp, modifier: Modifier = Modifier, enabled: Boolean = true) {
-    val t = LocalStill.current
+internal fun Modifier.pillPress(enabled: Boolean, onClick: () -> Unit): Modifier = composed {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     PressTap(pressed, enabled)
     val scale by animateFloatAsState(if (pressed) StillTokens.pressScale else 1f, tween(if (pressed) StillTokens.pressInMs else StillTokens.pressOutMs, easing = StillTokens.easeOutStrong), label = "press")
+    this.scale(scale).clip(CircleShape)
+        .clickable(source, null, enabled = enabled, role = Role.Button, onClick = onClick)
+}
+
+/** A pill button: filled for the one main action, quiet otherwise. */
+@Composable
+fun PillButton(text: String, onClick: () -> Unit, filled: Boolean = false, height: Dp = 40.dp, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    val t = LocalStill.current
     Box(
         modifier
             .height(height)
-            .scale(scale)
-            .clip(RoundedCornerShape(height / 2))
+            .pillPress(enabled, onClick)
             .background(if (filled) t.c.text else t.c.text.copy(alpha = 0.08f))
-            .clickable(source, null, enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 18.dp),
         contentAlignment = Alignment.Center,
     ) {

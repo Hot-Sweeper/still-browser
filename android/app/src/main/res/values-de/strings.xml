@@ -85,7 +85,10 @@
     <string name="update_ready_version">Update bereit, %1$s</string>
     <string name="update_check">Tippe, um jetzt nachzusehen</string>
     <string name="update_checking">Wird geprüft</string>
-    <string name="update_check_failed">Konnte nicht nachsehen. Tippe, um es noch einmal zu versuchen</string>
+    <string name="update_check_failed">Updates konnten nicht geprüft werden</string>
+    <string name="update_retry">Nochmal</string>
+    <string name="update_download_failed">Der Download wurde unterbrochen</string>
+    <string name="update_install_failed">Das Update wurde nicht installiert</string>
     <string name="update_auto">Von selbst aktualisieren</string>
     <string name="update_auto_detail">Lädt leise und installiert, während du Still nicht nutzt</string>
     <string name="update_back">Zur vorherigen Version zurück</string>

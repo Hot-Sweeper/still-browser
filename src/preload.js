@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('focusSlots', {
   installUpdate: () => ipcRenderer.invoke('app:install-update'),
   updates: {
     status: () => ipcRenderer.invoke('updates:status'),
+    onDownload: (callback) => { ipcRenderer.on('updates:started', (_event, status) => callback(status)); },
     check: () => ipcRenderer.invoke('updates:check'),
     download: () => ipcRenderer.invoke('updates:download'),
     rollback: () => ipcRenderer.invoke('updates:rollback'),

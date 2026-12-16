@@ -99,6 +99,9 @@ class Updater(private val context: Context, private val store: Store) {
     /** 0..1 while downloading in front of you, then 1 while Android installs. */
     var progress by mutableStateOf<Float?>(null)
         private set
+    /** Shown in Settings if the person opens it during a background download. */
+    var quietProgress by mutableStateOf<Float?>(null)
+        private set
     var problem by mutableStateOf<String?>(null)
     /** A check you asked for is running (held at least 600 ms, so it reads). */
     var checking by mutableStateOf(false)
@@ -151,10 +154,13 @@ class Updater(private val context: Context, private val store: Store) {
         if (checking) return
         checking = true
         val started = SystemClock.uptimeMillis()
-        check()
-        val left = 600 - (SystemClock.uptimeMillis() - started)
-        if (left > 0) delay(left)
-        checking = false
+        try {
+            check()
+            val left = 600 - (SystemClock.uptimeMillis() - started)
+            if (left > 0) delay(left)
+        } finally {
+            checking = false
+        }
     }
 
     /** The paired computer's newest build (`/v1/app`), and its way back when one is prepared. */
@@ -217,7 +223,18 @@ class Updater(private val context: Context, private val store: Store) {
     suspend fun updateQuietly() {
         if (!check() || !store.autoUpdate) return
         val unmetered = context.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered == false
-        available?.let { release -> if (unmetered) runCatching { download(release, showProgress = false) } }
+        val release = available
+        if (unmetered && release != null) {
+            try {
+                download(release) { quietProgress = it }
+                if (chosen == null && problem == "download") problem = null
+            } catch (error: Exception) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                if (chosen == null && available == release) problem = "download"
+            } finally {
+                quietProgress = null
+            }
+        }
         // The background check waits for the hand-over, so Android does not stop it halfway.
         installIfIdle()?.join()
     }
@@ -264,7 +281,10 @@ class Updater(private val context: Context, private val store: Store) {
         chosen = target
         progress = 0f
         try {
-            val release = download(target, showProgress = true, onProgress = onProgress)
+            val release = download(target) {
+                progress = it
+                onProgress(it)
+            }
             progress = 1f
             withContext(Dispatchers.IO) { commit(release) }
         } catch (error: Exception) {
@@ -275,8 +295,9 @@ class Updater(private val context: Context, private val store: Store) {
     }
 
     /** Downloads and checks the available build once; later calls reuse the file. */
-    private suspend fun download(release: Release, showProgress: Boolean, onProgress: (suspend (Float) -> Unit)? = null): Release = lock.withLock {
+    private suspend fun download(release: Release, onProgress: suspend (Float) -> Unit): Release = lock.withLock {
         if (ready == release && fileFor(release).length() == release.size) return@withLock release
+        onProgress(0f)
         val file = fileFor(release)
         val partial = File(file.path + ".part")
         withContext(Dispatchers.IO) {
@@ -298,7 +319,10 @@ class Updater(private val context: Context, private val store: Store) {
                             digest.update(buffer, 0, read)
                             done += read
                             val now = (done.toFloat() / total).coerceIn(0f, 1f)
-                            if (showProgress && now - shown >= 0.01f) { shown = now; withContext(Dispatchers.Main) { progress = now; onProgress?.invoke(now) } }
+                            if (now - shown >= 0.01f) {
+                                shown = now
+                                withContext(Dispatchers.Main) { onProgress(now) }
+                            }
                         }
                     }
                 }

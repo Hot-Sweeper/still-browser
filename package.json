@@ -65,6 +65,7 @@
     "firefox:check-image-touch": "node firefox/build.js && node firefox/tools/check-image-touch.js",
     "firefox:check-page-lists": "node firefox/tools/check-page-lists.js",
     "firefox:check-history": "node firefox/tools/check-history.js",
+    "firefox:check-update-row": "node firefox/tools/check-update-row.mjs",
     "firefox:check-updates": "node firefox/tools/check-updates.js",
     "firefox:check-update-settings": "node firefox/tools/check-update-settings.js",
     "firefox:check-pad-glide": "node firefox/tools/check-pad-glide.js",
@@ -95,6 +96,9 @@
     "files": [
       "src/**/*",
       "firefox/chrome/content/ui/*.css",
+      "firefox/chrome/content/ui/still-update.mjs",
+      "firefox/chrome/content/StillIcons.sys.mjs",
+      "firefox/chrome/content/StillUpdateRow.sys.mjs",
       "firefox/chrome/content/fonts/InterVariable.woff2",
       "build/icon.png",
       "build/icon.ico",

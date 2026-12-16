@@ -113,7 +113,10 @@ async function main() {
     served.set(good.file, damaged);
     const refused = await still('download');
     assert.equal(refused.error, 'The download was damaged');
-    assert.equal((await still('status')).ready, null);
+    status = await still('status');
+    assert.equal(status.ready, null);
+    assert.equal(status.downloading, null);
+    assert.equal(status.problem, refused.error);
     served.delete(good.file);
 
     // Update by itself off: a ready build waits for Restart to update.

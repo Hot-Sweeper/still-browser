@@ -780,8 +780,13 @@ body.new-slot-edge-preview #new-slot-edge:hover {
 .update-section { margin-bottom: 6px; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
 .utility-panel-subheading { padding: 6px 10px 4px; color: var(--muted); font-size: 11px; font-weight: 650; }
 .update-section .utility-list-item.action { margin-bottom: 2px; border-bottom: 0; border-radius: 11px; }
-.update-version small { white-space: pre-line; }
-.update-version:disabled { opacity: 1; }
+@font-face {
+  font-family: "Still Inter";
+  src: url("../firefox/chrome/content/fonts/InterVariable.woff2") format("woff2");
+  font-weight: 100 900;
+}
+.update-section .st-update-note { text-wrap: balance; }
+.update-section .st-update { font-family: "Still Inter", Inter, sans-serif; border-radius: 12px; background: color-mix(in srgb, var(--still-text) 4%, var(--still-canvas)); }
 .update-auto { position: relative; padding-right: 54px; }
 .update-auto::before, .update-auto::after { content: ''; position: absolute; top: 50%; transition: background 160ms ease, transform 220ms cubic-bezier(.16, 1, .3, 1); }
 .update-auto::before { right: 10px; width: 32px; height: 18px; margin-top: -9px; border-radius: 9px; background: var(--line); }

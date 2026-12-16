@@ -173,6 +173,71 @@ const TOKENS = Object.freeze({
    which learned them from Still for Android: the finger owns what it
    touches (1:1), the axis locks after the touch slop, release hands the
    finger's speed to a critically damped spring, edges stretch. */
+// The same DOM in a page and in Firefox chrome. The host supplies its
+// document and the shared icon factory. Release text is always plain text.
+function createUpdateRow(doc, makeIcon, initial) {
+  const element = (tag, cls) => {
+    const node = doc.createElementNS('http://www.w3.org/1999/xhtml', tag);
+    node.className = cls;
+    return node;
+  };
+  const row = element('div', 'st-update');
+  const copy = element('span', 'st-update-copy');
+  const heading = element('strong', 'st-update-title');
+  const detail = element('small', 'st-update-note');
+  const action = element('button', 'st-update-action');
+  action.type = 'button';
+  copy.append(heading, detail);
+  row.append(makeIcon('check'), copy, action);
+  let glyph = 'check';
+  let check;
+  let run;
+  const checkNow = () => { if (check) check(); };
+  row.addEventListener('click', checkNow);
+  row.addEventListener('keydown', (event) => {
+    if (check && event.target === row && (event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault();
+      checkNow();
+    }
+  });
+  action.addEventListener('click', (event) => {
+    event.stopPropagation();
+    if (run) run();
+  });
+
+  // Keep the focused control and the ring in place between progress events.
+  row.setUpdate = ({ title, note = '', icon = 'check', onCheck, label, onAction, progress, checking = false }) => {
+    if (icon !== glyph) {
+      row.firstElementChild.replaceWith(makeIcon(icon));
+      glyph = icon;
+    }
+    check = !checking && !label && onCheck;
+    run = progress == null && onAction;
+    if (check || checking) {
+      row.setAttribute('role', 'button');
+      row.tabIndex = 0;
+      row.setAttribute('aria-disabled', String(checking));
+    } else {
+      row.removeAttribute('role');
+      row.removeAttribute('tabindex');
+      row.removeAttribute('aria-disabled');
+    }
+    row.setAttribute('aria-busy', String(checking || progress != null));
+    if (heading.textContent !== title) heading.textContent = title;
+    if (detail.textContent !== note) detail.textContent = note;
+    detail.hidden = !note;
+    action.hidden = !label;
+    action.disabled = !run;
+    if (action.textContent !== (label || '')) action.textContent = label || '';
+    if (progress != null) {
+      action.style.setProperty('--st-progress', Math.min(1, Math.max(0, progress)) + 'turn');
+    } else action.style.removeProperty('--st-progress');
+    action.toggleAttribute('data-progress', progress != null);
+  };
+  row.setUpdate(initial);
+  return row;
+}
+
 
 const ICON_STROKE = 1.8;
 const ICONS = Object.freeze({
@@ -201,6 +266,7 @@ const ICONS = Object.freeze({
   "volume-mute":{"d":"M4.5 9.5v5h3.2L12 18.5v-13L7.7 9.5Z M15.5 9.5l5 5 M20.5 9.5l-5 5"},
   "home":{"d":"M4 10.5 12 4l8 6.5V19a1.5 1.5 0 0 1-1.5 1.5H15v-5.5H9v5.5H5.5A1.5 1.5 0 0 1 4 19Z"},
   "library":{"d":"M5 4v16 M9.5 4v16 M14 4.6l5 15"},
+  "less-like-this":{"d":"M9 17V5.8l8-1.6v4 M9 17a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z M17 11v9 M13.5 16.5 17 20l3.5-3.5"},
   "note":{"d":"M9 17.5V6.2l10-2v11.3 M9 17.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z M19 15.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z"},
   "album":{"d":"M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17Z M12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"},
   "artist":{"d":"M12 12a3.6 3.6 0 1 0 0-7.2 3.6 3.6 0 0 0 0 7.2Z M5 20a7 7 0 0 1 14 0"},
@@ -383,9 +449,11 @@ const ICON = {
    A tick when something switches, a firmer tap when a threshold arms, a
    double tap to confirm. */
 let hapticsOn = true;
+let nativeHaptic = null;
 const BUZZ = { tick: 6, arm: 12, confirm: [8, 50, 14], toggleOn: 10, toggleOff: 7 };
 function haptic(kind = 'tick') {
   if (!hapticsOn) return;
+  if (nativeHaptic) { try { nativeHaptic(kind); } catch {} return; }
   try { navigator.vibrate?.(BUZZ[kind] ?? BUZZ.tick); } catch {}
 }
 
@@ -764,10 +832,14 @@ function themePicker({ names = THEME_NAMES, label = 'Theme' } = {}) {
    rows: elements, or specs { switch: {...} } | { action: {...} } | { info: {...} }.
    A group with `more: true` is folded under a "More" button. Esc closes
    while the page is in the document. */
+function updateRow(spec) {
+  return createUpdateRow(doc, (name) => h(icon(name)), spec);
+}
 function rowFrom(spec) {
   if (spec instanceof Element) return spec;
   if (spec.switch) return switchRow(spec.switch);
   if (spec.action) return actionRow(spec.action);
+  if (spec.update) return updateRow(spec.update);
   if (spec.info) return infoRow(spec.info);
   throw new Error('StillUI.settings: unknown row');
 }
@@ -959,7 +1031,10 @@ function rowSwipe(container, { rows = '.st-swipe-row', onRight, onLeft, arm = SH
       return true;
     },
     move: (g) => {
-      const x = rubber(g.dx, arm * 1.35);
+      // A one-way action must also disarm when the finger reverses.
+      const available = g.dx > 0 ? onRight : onLeft;
+      const x = available ? rubber(g.dx, arm * 1.35) : 0;
+      g.hint.hidden = !available;
       g.x = x;
       g.el.style.translate = `${x}px 0`;
       const right = x > 0;
@@ -982,7 +1057,7 @@ function rowSwipe(container, { rows = '.st-swipe-row', onRight, onLeft, arm = SH
         if (g.kind === 'next') onRight?.(row);
         else onLeft?.(row);
       }
-      spring(g.x || 0, 0, g.vx, DROP, (x) => {
+      spring(g.x || 0, 0, g.x ? g.vx : 0, DROP, (x) => {
         row.style.translate = `${x}px 0`;
         if (g.hint) g.hint.style.width = `${Math.abs(x)}px`;
       }, () => {
@@ -1282,7 +1357,10 @@ function segments({ label, items, value, onChange }) {
       b.tabIndex = i === index ? 0 : -1;
     });
     position(index);
-    if (changed && notify) onChange?.(items[index].value);
+    if (changed && notify) {
+      if (root.closest('.st-phone')) haptic('tick');
+      onChange?.(items[index].value);
+    }
   }
   const buttons = items.map((item, i) => {
     const b = h('<button type="button" role="radio"></button>');
@@ -1337,6 +1415,7 @@ const StillUI = Object.freeze({
   grabSwitch,
   actionRow,
   infoRow,
+  updateRow,
   themePicker,
   settings,
   seam,
@@ -1354,6 +1433,7 @@ const StillUI = Object.freeze({
   autoPhone,
   haptic,
   setHaptics: (on) => { hapticsOn = !!on; },
+  setHapticHandler: (fn) => { nativeHaptic = typeof fn === 'function' ? fn : null; },
   spring,
   stretch,
   rubber,
