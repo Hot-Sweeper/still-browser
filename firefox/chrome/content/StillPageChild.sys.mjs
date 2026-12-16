@@ -155,7 +155,43 @@ export class StillPageChild extends JSWindowActorChild {
     this.sendAsyncMessage("Still:Swipe", { phase: g.pad ? "pad" : "touch", x: g.x - g.origin });
   }
 
+  // Two fingers must travel together. A pinch, a third finger, or a
+  // second finger added after a pan leaves the whole gesture to the page.
+  historyTouch(event) {
+    const points = event.touches;
+    if (event.type === "touchstart" && points.length === 2) {
+      const first = this.finger;
+      if (first?.active) this.sendAsyncMessage("Still:Swipe", { phase: "cancel", x: 0 });
+      this.finger = null;
+      const target = event.composedTarget || event.target;
+      const blocked = !first || first.blocked || first.active || event.timeStamp - first.at > 220 ||
+        this.pageOwnsSwipe(target) || this.pageOwnsSwipe(first.target);
+      this.historyPair = { blocked, start: Array.from(points, t => ({ id: t.identifier, x: t.screenX, y: t.screenY })) };
+      return;
+    }
+    const pair = this.historyPair;
+    if (!pair) return;
+    if (event.type === "touchcancel" || event.defaultPrevented || points.length > 2) pair.blocked = true;
+    if (!pair.blocked && points.length === 2) {
+      const [a, b] = pair.start.map(p => {
+        const t = Array.from(points).find(touch => touch.identifier === p.id);
+        return t && { x: t.screenX - p.x, y: t.screenY - p.y };
+      });
+      if (!a || !b || Math.hypot(a.x - b.x, a.y - b.y) > 60) pair.blocked = true;
+      else {
+        const y = (a.y + b.y) / 2;
+        if (Math.abs(a.x + b.x) > Math.max(50, Math.abs(y) * 1.5)) pair.blocked = true;
+        pair.direction = Math.min(Math.abs(a.y), Math.abs(b.y)) >= 60 && a.y * b.y > 0 ? Math.sign(y) : 0;
+      }
+    }
+    if (!points.length) {
+      this.historyPair = null;
+      if (!pair.blocked && pair.direction) this.sendAsyncMessage("Still:HistorySwipe", { direction: pair.direction });
+    }
+  }
+
   pageTouch(event) {
+    if (event.touches.length > 1 || this.historyPair) { this.historyTouch(event); return; }
     const g = this.finger;
     if (event.touches.length !== 1 || event.type === "touchcancel") {
       if (g?.active && !g.blocked) {
@@ -248,6 +284,13 @@ export class StillPageChild extends JSWindowActorChild {
         this.pageTouch(event);
         break;
       case "wheel": {
+        // Ctrl explicitly requests browser navigation, including over a
+        // horizontal scroller or a frame. Send both axes before choosing.
+        if (event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey && event.deltaMode === 0) {
+          this.pad = null;
+          this.sendAsyncMessage("Still:Pad", { x: event.deltaX, y: event.deltaY });
+          break;
+        }
         this.pageWheel(event);
         if (!event.ctrlKey || event.metaKey || !event.deltaY) break;
         // Native Ctrl+wheel is disabled in still.cfg. Keep this passive so

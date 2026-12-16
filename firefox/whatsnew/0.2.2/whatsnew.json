@@ -1,0 +1,24 @@
+{
+  "version": "0.2.2",
+  "date": "2026-12-16",
+  "summary": "Switch tabs and move through history without reaching for the bar.",
+  "new": [
+    {
+      "demo": "tabs",
+      "tab": "Tabs",
+      "title": "Slide between tabs",
+      "line": "Hold Ctrl and swipe sideways with two fingers on your touchpad. This works even over a row of pictures. A short swipe springs back."
+    },
+    {
+      "tab": "History",
+      "title": "Go back and forward",
+      "line": "Hold Ctrl and scroll up on the touchpad to go back, or down to go forward. Each gesture moves one page."
+    },
+    {
+      "tab": "Touch",
+      "title": "Use two fingers for history",
+      "line": "On a touchscreen, swipe up with two fingers to go back or down to go forward. Swipe sideways with one finger to switch tabs."
+    }
+  ],
+  "changed": []
+}

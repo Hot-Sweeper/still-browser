@@ -199,15 +199,15 @@ async function main() {
 
     await capture('after-touchpad');
     await closeBar();
-    const pad = async (dx, dy = 0, count = 14, y = 430) => {
+    const pad = async (dx, dy = 0, count = 14, y = 430, ctrl = false) => {
       await m.runAsync(`const done = arguments[arguments.length - 1];
-        const [dx,dy,count,y] = arguments;
+        const [dx,dy,count,y,ctrl] = arguments;
         let n = 0;
         function send() {
-          window.windowUtils.sendWheelEvent(640, y, dx, dy, 0, WheelEvent.DOM_DELTA_PIXEL, 0, 0, 0, 0);
+          window.windowUtils.sendWheelEvent(640, y, dx, dy, 0, WheelEvent.DOM_DELTA_PIXEL, ctrl ? Ci.nsIDOMWindowUtils.MODIFIER_CONTROL : 0, 0, 0, 0);
           if (++n < count) setTimeout(send, 14); else done(true);
         }
-        send();`, [dx,dy,count,y]);
+        send();`, [dx,dy,count,y,ctrl]);
       await wait(850);
     };
     await pad(-40);
@@ -229,7 +229,45 @@ async function main() {
     assert.equal((await bar()).slot, 2, 'touchscreen over a carousel stays on the page');
     await pad(-45, 0, 14, 700);
     assert.equal((await bar()).slot, 2, 'horizontal scroller keeps the swipe');
-    console.log('PASS page swipes');
+    await pad(-14, 3, 12, 700, true);
+    assert.equal((await bar()).slot, 1, 'Ctrl explicitly switches tabs over a carousel');
+    await pad(14, -3, 12, 430, true);
+    assert.equal((await bar()).slot, 2, 'Ctrl with horizontal drift moves only one tab');
+    await pad(-12, 0, 12, 430, true);
+    assert.equal((await bar()).slot, 1, 'Ctrl with purely horizontal movement');
+    await m.run(`gBrowser.selectedBrowser.fixupAndLoadURIString(arguments[0], {triggeringPrincipal:Services.scriptSecurityManager.getSystemPrincipal()});`, [page('#6c5599', 'FOUR')]);
+    await wait(1200);
+    const title = () => m.run('return gBrowser.selectedBrowser.contentTitle');
+    assert.equal(await title(), 'FOUR');
+    await pad(1, -6, 6, 430, true);
+    assert.equal(await title(), 'FOUR', 'short vertical stroke cancels');
+    await pad(3, -18, 19, 430, true);
+    assert.equal(await title(), 'TWO', 'Ctrl up goes back once');
+    await pad(0, 18, 19, 430, true);
+    assert.equal(await title(), 'FOUR', 'Ctrl down goes forward once');
+    const fingers = async (direction, pinch = false) => {
+      await m.runAsync(`const done = arguments[arguments.length - 1], [direction,pinch] = arguments;
+        const u=window.windowUtils;
+        let n=0;
+        function send() {
+          for (let i=0;i<2;i++) {
+            const x=540+i*130+(pinch?(i?1:-1)*n*16:0), y=450+direction*n*18;
+            u.sendNativeTouchPoint(7+i,n===8?u.TOUCH_REMOVE:u.TOUCH_CONTACT,
+              (window.mozInnerScreenX+x)*devicePixelRatio,(window.mozInnerScreenY+y)*devicePixelRatio,1,90,null);
+          }
+          if (++n<=8) setTimeout(send,32); else done(true);
+        }
+        send();`,[direction,pinch]);
+      await wait(950);
+    };
+    await fingers(-1);
+    assert.equal(await title(), 'TWO', 'two fingers up go back');
+    await fingers(1);
+    assert.equal(await title(), 'FOUR', 'two fingers down go forward');
+    await fingers(-1,true);
+    assert.equal(await title(), 'FOUR', 'pinching remains zoom');
+    assert.equal((await bar()).slot,1,'history gestures stay in the same slot');
+    console.log('PASS page swipes, Ctrl touchpad, two-finger history and pinch');
     console.log(`PASS touch: pull the bar, tap it away, slide and flick between slots, edge stretch, long press menu, touchpad slide (${out})`);
   } finally {
     await session.stop();

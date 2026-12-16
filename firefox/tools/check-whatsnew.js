@@ -61,7 +61,9 @@ async function main() {
     assert.equal(state.kicker, "What's new");
     assert.equal(state.summary, notes.new[0].line);
     assert.equal(state.pictures.length, notes.new.filter((item) => item.media).length, 'every headline picture loads');
-    assert.deepEqual(state.groups, [notes.new.length > 1 && 'Also new', notes.changed?.length && 'Changed'].filter(Boolean));
+    // The interactive rail presents three headlines before the extra list.
+    const headlineCount = notes.new[0].demo === 'tabs' ? 3 : 1;
+    assert.deepEqual(state.groups, [notes.new.length > headlineCount && 'Also new', notes.changed?.length && 'Changed'].filter(Boolean));
     assert.deepEqual(state.struck, notes.changed.map((item) => item.was).filter(Boolean), 'the old way is struck through');
     const geometry = await m.run(`const doc = document.getElementById("still-whatsnew").contentDocument;
       const panel = doc.querySelector(".st-whatsnew"), button = panel.querySelector(".st-primary");

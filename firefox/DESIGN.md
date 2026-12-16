@@ -498,6 +498,14 @@ what it touches 1:1, the axis locks after 8 px of slop, commit at 28 % or a
   it springs back without creating a tab. Vertical scrolling, pinch zoom,
   horizontal scrollers, images in the viewer and embedded frames keep
   their own gestures. The open bar works over those pages too.
+- Hold Ctrl and swipe horizontally on the touchpad to switch tabs even
+  over a carousel or frame. The first clear direction locks the gesture.
+  A short movement returns to the current tab. Ctrl with a vertical
+  touchpad stroke goes Back on scroll up and Forward on scroll down,
+  once per stroke. A notched mouse wheel with Ctrl still switches tabs.
+- On a touchscreen, move two fingers together up for Back or down for
+  Forward. Spreading them, bringing them together or adding a second
+  finger mid-drag leaves navigation alone.
 - On touch screens the lines between tiles have a 28 px grip.
 
 ## Peek

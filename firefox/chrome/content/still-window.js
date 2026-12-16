@@ -8809,6 +8809,10 @@
       if (state.vertical?.browser === browser && tabUrl(state.vertical.tab) !== state.vertical.locationBefore) {
         window.requestAnimationFrame(() => window.requestAnimationFrame(() => runVertical(browser)));
       }
+    } else if (name === "Still:Pad" && browser === gBrowser.selectedBrowser) {
+      controlPad(data.x, data.y);
+    } else if (name === "Still:HistorySwipe" && browser === gBrowser.selectedBrowser) {
+      swipeHistory(data.direction);
     } else if (name === "Still:Swipe" && browser === gBrowser.selectedBrowser) {
       pageSwipe(browser, data);
     } else if (name === "Still:Wheel" && gBrowser.browsers.includes(browser)) {
@@ -8859,8 +8863,14 @@
   // handles. Mid-slide the pointer is often over the panel container rather
   // than a page, and those notches count too.
   window.addEventListener("wheel", (event) => {
-    if (!event.ctrlKey || event.metaKey || !event.deltaY || event.target.closest?.(".utility-button")) return;
+    if (!event.ctrlKey || event.metaKey || event.target.closest?.(".utility-button")) return;
     if (event.target.localName === "browser" && event.target.isRemoteBrowser) return;
+    if (!event.altKey && !event.shiftKey && event.deltaMode === 0) {
+      event.preventDefault();
+      controlPad(event.deltaX, event.deltaY);
+      return;
+    }
+    if (!event.deltaY) return;
     event.preventDefault();
     const now = event.timeStamp;
     if (now - (state.wheelAt || 0) > 220 || Math.sign(state.wheelSum || 0) !== Math.sign(event.deltaY)) state.wheelSum = 0;
@@ -9132,6 +9142,44 @@
 
   // One page gesture travels at most one slot. Unlike a deliberate pull
   // on the bar, coasting past the last page must never create a new tab.
+  function swipeHistory(direction) {
+    const browser = gBrowser.selectedBrowser;
+    if (state.starting || state.historyPending || state.draggedTab || chromeBusyByTouch() ||
+        document.documentElement.hasAttribute("inDOMFullscreen")) return;
+    if (direction < 0 ? browser.canGoBack : browser.canGoForward) {
+      BrowserCommands[direction < 0 ? "back" : "forward"]();
+    }
+  }
+
+  // Keep the stroke in the window. It can cross frames, the moving deck
+  // and the tab bar. Wait for the tail of the scroll before committing.
+  let controlStroke = null;
+  function cancelControlStroke() {
+    clearTimeout(controlStroke?.timer);
+    controlStroke = null;
+  }
+  function controlPad(dx, dy) {
+    if (!controlStroke) {
+      if (pageFollow) finishPageSwipe(true);
+      controlStroke = { x: 0, y: 0, axis: null, browser: gBrowser.selectedBrowser };
+    }
+    const stroke = controlStroke;
+    stroke.x += dx;
+    stroke.y += dy;
+    const ax = Math.abs(stroke.x), ay = Math.abs(stroke.y);
+    if (!stroke.axis && Math.max(ax, ay) >= 10) {
+      if (ax > ay * 1.25) stroke.axis = "x";
+      else if (ay > ax * 1.25) stroke.axis = "y";
+    }
+    if (stroke.axis === "x") pageSwipe(stroke.browser, { phase: "ctrl", x: stroke.x });
+    clearTimeout(stroke.timer);
+    stroke.timer = setTimeout(() => {
+      controlStroke = null;
+      if (stroke.browser !== gBrowser.selectedBrowser) return;
+      if (stroke.axis === "y" && Math.abs(stroke.y) >= 85) swipeHistory(Math.sign(stroke.y));
+    }, 140);
+  }
+
   let pageFollow = null;
   function finishPageSwipe(cancel = false) {
     const f = pageFollow;
@@ -9155,10 +9203,11 @@
 
   function pageSwipe(browser, { phase, x }) {
     if (phase === "cancel" || phase === "end") {
-      if (pageFollow && !pageFollow.pad) finishPageSwipe(phase === "cancel");
+      if (pageFollow && (phase === "cancel" || !pageFollow.pad)) finishPageSwipe(phase === "cancel");
       return;
     }
-    const pad = phase === "pad";
+    const pad = phase === "pad" || phase === "ctrl";
+    if (controlStroke && phase !== "ctrl") return;
     if (pageFollow && pageFollow.pad !== pad) finishPageSwipe(true);
     if (!pageFollow) {
       if (state.starting || touchBar.press || touchBar.wheel || chromeBusyByTouch() || slotUnits().length < 2) return;
@@ -9168,7 +9217,10 @@
       addSample(follow.samples, performance.now() - 16, follow.start);
     }
     const f = pageFollow;
-    const position = f.start + clampNumber(x / f.width, -1, 1);
+    // Physical touch tracks 1:1. Touchpad deltas are much smaller than
+    // the screen, especially on wide displays.
+    const travel = pad ? Math.min(f.width, phase === "ctrl" ? 420 : 720) : f.width;
+    const position = f.start + clampNumber(x / travel, -1, 1);
     addSample(f.samples, performance.now(), position);
     renderFollow(f, position);
     clearTimeout(f.idle);
@@ -9177,9 +9229,10 @@
     f.idle = setTimeout(() => finishPageSwipe(!pad), pad ? 140 : 4000);
   }
   for (const type of ["TabSelect", "TabClose", "TabMove", "TabOpen"]) {
-    gBrowser.tabContainer.addEventListener(type, () => finishPageSwipe(true));
+    gBrowser.tabContainer.addEventListener(type, cancelSwipes);
   }
-  for (const type of ["deactivate", "resize"]) window.addEventListener(type, () => finishPageSwipe(true));
+  function cancelSwipes() { cancelControlStroke(); finishPageSwipe(true); }
+  for (const type of ["deactivate", "resize"]) window.addEventListener(type, cancelSwipes);
 
   // ---- pull down from the top edge
   reveal.addEventListener("pointerdown", (event) => {

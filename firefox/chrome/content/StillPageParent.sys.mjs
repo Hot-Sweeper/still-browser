@@ -16,13 +16,16 @@ export class StillPageParent extends JSWindowActorParent {
     const valid = (name === "Still:PageReady")
       || (name === "Still:Key" && ["dock-show", "dock-release", "escape"].includes(data?.action))
       || (name === "Still:Progress" && typeof data?.value === "number" && data.value >= 0 && data.value <= 1)
+      || (name === "Still:HistorySwipe" && [1, -1].includes(data?.direction))
+      || (name === "Still:Pad" && Number.isFinite(data?.x) && Number.isFinite(data?.y)
+        && Math.abs(data.x) <= 10000 && Math.abs(data.y) <= 10000)
       || (name === "Still:Swipe" && ["pad", "touch", "end", "cancel"].includes(data?.phase)
         && Number.isFinite(data.x) && Math.abs(data.x) <= 100000)
       || (name === "Still:Wheel" && ["slots", "dock"].includes(data?.kind) && [1, -1].includes(data?.direction))
       || (name === "Still:PageColor" && /^rgba?\([\d.,\s]+\)$/.test(data?.color || ""));
     if (!valid) return;
     // Frames inside a page only send the gestures.
-    if (this.browsingContext?.parent && name !== "Still:Wheel" && name !== "Still:Key") return;
+    if (this.browsingContext?.parent && name !== "Still:Wheel" && name !== "Still:Pad" && name !== "Still:Key") return;
     lazy.StillShared.pageMessage(this.browsingContext.top?.embedderElement, name, data);
   }
 
