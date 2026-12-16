@@ -66,10 +66,10 @@
   .img-container > img.no-connection {
     content: url("resource://still/still-error-mark.svg") !important;
     /* Compensate for the extra space around the moving bar. */
-    width: 96px !important;
+    width: 92px !important;
     height: auto !important;
     margin: 0 0 30px !important;
-    margin-inline-start: -14px !important;
+    margin-inline-start: -10px !important;
   }
 
   #error-title,
