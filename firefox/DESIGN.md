@@ -912,7 +912,11 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   strengthen as it resists) and lets go with a tick and a small bounce
   (damping .42). Fine haptics use Android's composition primitives (low
   tick, tick, click) at a chosen strength, with plain ticks as fallback
-  (`ui/Feel.kt`). Under it your sites wait as their own icons, large, with
+  (`ui/Feel.kt`). One shared account of what the motor plays (`Pulse`)
+  keeps fast swipes felt: a weaker feel never cuts a stronger one short
+  (each new vibration cancels the one playing), notches are at least
+  34 ms apart, and a flick that finishes before its line was crossed by
+  hand still clicks. Under it your sites wait as their own icons, large, with
   their names (no cards; bookmarks first, then the most opened), and typing
   turns them into suggestions. A swipe down (or a list pulled past its
   top) brings the pill back down with the thumb, notches rising in

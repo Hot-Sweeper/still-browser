@@ -64,10 +64,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
@@ -152,7 +150,6 @@ fun SlotBar(
     /** Whether the row shows a slot: every page, then the one open place. */
     shows: (Slot) -> Boolean = { true },
 ) {
-    val haptics = LocalHapticFeedback.current
     val feel = rememberFeel()
     val barView = androidx.compose.ui.platform.LocalView.current
     val scope = rememberCoroutineScope()
@@ -313,7 +310,7 @@ fun SlotBar(
                                 slot.index == current -> { Haptic.tap(barView); onOpenCurrent() }
                                 else -> {
                                     onSelect(slot.index)
-                                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                    Haptic.segment(barView)
                                 }
                             }
                         },
@@ -354,7 +351,7 @@ fun SlotBar(
                 onMoveBy = { step -> val to = (place + step).coerceIn(0, lastPage); if (to != place && !slot.empty) { feel.tick(0.45f); onMove(place, to) } },
                 onClose = {
                     if (!enabled) return@SlotPill
-                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                    Haptic.confirm(barView)
                     onCloseSlot(slot.index)
                 },
             )

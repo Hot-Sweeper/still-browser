@@ -94,7 +94,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.input.pointer.positionChange
@@ -149,6 +148,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     val current = slots.currentSlot
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
+    val hapticView = LocalView.current
 
     // The bar is shown (0) or gone (1) while you read down a page, so the
     // page has the whole screen. It comes back when it is needed: arriving
@@ -284,7 +284,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         val v = velocityY / sheetPx
         val open = v < -0.7f || (v < 0.7f && rise.value < 0.7f)
         if (open) {
-            haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+            Haptic.threshold(hapticView)
             scope.launch {
                 rise.animateTo(0f, StillTokens.dropSpring.spec(), initialVelocity = v)
                 sheetByHand = false
@@ -386,7 +386,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         val go = target != null && (stripX.value > reach || (v > 0.75f && stripX.value > 0.04f))
         runStrip {
             if (go && target != null) {
-                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                Haptic.segment(hapticView)
                 if (newSlot) showBar(true)
                 land(target, v.coerceAtLeast(0f))
             } else {
@@ -1367,7 +1367,8 @@ private fun StartPage(
     }
 
     fun endSettle(velocity: Float) {
-        if (lift.value < lineDown || velocity > 900f) settle()
+        // A quick flick can settle before the line was crossed by hand: it still clicks.
+        if (lift.value < lineDown || velocity > 900f) { if (!drag.past) feel.click(0.6f); settle() }
         else scope.launch { lift.animateTo(1f, StillTokens.dropSpring.spec(), initialVelocity = -velocity / travel[0]) }
     }
 

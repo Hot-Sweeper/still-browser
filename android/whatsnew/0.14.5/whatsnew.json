@@ -1,0 +1,17 @@
+{
+  "version": "0.14.5",
+  "date": "2026-12-16",
+  "summary": "Fast swipes keep their feel in your hand.",
+  "new": [],
+  "changed": [
+    {
+      "title": "Haptics on fast swipes",
+      "line": "Swiping between pages, pulling up the sheet or lifting the search quickly now always gives its tick. Before, a quick swipe could lose it.",
+      "de": {
+        "title": "Haptik bei schnellen Wischern",
+        "line": "Schnell zwischen Seiten wischen, das Blatt hochziehen oder die Suche anheben gibt jetzt immer sein Ticken. Vorher konnte es bei schnellen Wischern fehlen."
+      }
+    }
+  ],
+  "removed": []
+}
