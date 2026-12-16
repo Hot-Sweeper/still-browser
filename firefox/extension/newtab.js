@@ -1735,7 +1735,7 @@ const startParams = new URLSearchParams(location.search);
 const initial = startParams.get('q');
 if (initial) {
   search(initial, { category: startParams.get('c') || 'general', push: false, animate: false });
-} else if (motion) {
+} else if (motion && !globalThis.stillPhone) {
   // A new slot opens with the mark settling and the box widening into place.
   // Purely visual: the box is focused and typing works from the first frame.
   brand.querySelector('img').animate([

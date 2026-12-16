@@ -1,7 +1,7 @@
 package app.still.browser.ui
 
 import androidx.compose.foundation.layout.size
-import androidx.compose.ui.unit.em
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.focus.FocusRequester
@@ -33,7 +33,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -1460,13 +1459,12 @@ private fun StartPage(
             }
     ) {
         val k = lift.value
-        // At rest: mark, 28 dp, box (and the pair button), centred above the bar.
-        val restHeight = 52.dp + 28.dp + 52.dp + if (paired) 0.dp else 54.dp
-        val restTop = ((maxHeight - 120.dp - restHeight) / 2).coerceAtLeast(16.dp) + 80.dp
+        // Keep the entire head centred above the slots while the field follows the thumb.
+        val head = 52.dp + (maxHeight * 0.028f).coerceIn(12.dp, 26.dp)
+        val restHeight = head + SearchHeight + if (paired) 0.dp else 54.dp
+        val restTop = ((maxHeight - 120.dp - restHeight) / 2).coerceAtLeast(16.dp) + head
         travel[0] = with(density) { (restTop - 10.dp).toPx() }.coerceAtLeast(1f)
         val top = androidx.compose.ui.unit.lerp(restTop, 10.dp, k) + with(density) { pull.value.toDp() }
-        val side = androidx.compose.ui.unit.lerp(24.dp, 14.dp, k)
-        val height = androidx.compose.ui.unit.lerp(52.dp, 48.dp, k)
         val rest = (1f - k * 1.7f).coerceIn(0f, 1f)
 
         // The empty space puts the search away when nothing is typed.
@@ -1474,47 +1472,30 @@ private fun StartPage(
             if (field.text.isBlank()) settle()
         })
 
-        // Still Search's own brand, the bare mark and the name; it
-        // rides up with the box and fades on the way.
-        Row(
-            Modifier.fillMaxWidth().offset(y = top - 80.dp).height(52.dp).graphicsLayer {
+        SearchBrand(
+            Modifier.align(Alignment.TopCenter).offset(y = top - head).graphicsLayer {
                 alpha = rest
                 scaleX = 1f - 0.18f * k; scaleY = scaleX
-            },
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            StillBars(52)
-            Spacer(Modifier.width(13.dp))
-            BasicText("Still", style = Type.body.copy(
-                color = t.c.text, fontSize = 42.sp, lineHeight = 46.sp,
-                fontWeight = androidx.compose.ui.text.font.FontWeight(620), letterSpacing = (-0.055).em,
-            ))
-        }
+            }
+        )
 
-        Row(
-            Modifier
-                .offset(y = top)
-                .padding(horizontal = side)
-                .fillMaxWidth()
-                .height(height)
-                .clip(RoundedCornerShape(height / 2))
-                .background(t.c.text.copy(alpha = 0.06f + 0.02f * k))
-                .border(1.dp, t.c.text.copy(alpha = 0.1f + 0.04f * k), RoundedCornerShape(height / 2))
-                .then(if (searching || standIn) Modifier else Modifier.clickable { Haptic.tap(boxView); onSearching(true) })
-                .padding(start = 18.dp - 2.dp * k, end = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        SearchPill(
+            Modifier.align(Alignment.TopCenter).offset(y = top)
+                .padding(horizontal = 16.dp).widthIn(max = SearchWidth).fillMaxWidth().height(SearchHeight)
+                .then(if (searching || standIn) Modifier else Modifier.clickable(remember { MutableInteractionSource() }, null) {
+                    Haptic.tap(boxView)
+                    onSearching(true)
+                }),
+            focused = searching,
         ) {
-            GlyphIcon(Glyph.Search, t.c.muted, 18.dp)
-            Spacer(Modifier.width(10.dp))
             Box(Modifier.weight(1f)) {
-                if (field.text.isEmpty()) BasicText(stringResource(R.string.search_hint), style = Type.body.copy(color = t.c.muted), maxLines = 1)
+                if (field.text.isEmpty()) SearchPlaceholder()
                 BasicTextField(
                     value = field,
                     onValueChange = { field = it },
                     enabled = searching && !standIn,
                     singleLine = true,
-                    textStyle = Type.body.copy(color = t.c.text),
+                    textStyle = SearchTyped.copy(color = t.c.text),
                     cursorBrush = SolidColor(t.c.text),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
                     keyboardActions = KeyboardActions(onGo = { if (field.text.isNotBlank()) onGo(addressFor(app, field.text)) }),
@@ -1529,7 +1510,7 @@ private fun StartPage(
         }
 
         if (!paired && rest > 0f) Box(
-            Modifier.fillMaxWidth().offset(y = top + height + 14.dp).graphicsLayer { alpha = rest },
+            Modifier.fillMaxWidth().offset(y = top + SearchHeight + 14.dp).graphicsLayer { alpha = rest },
             contentAlignment = Alignment.Center,
         ) { PillButton(stringResource(R.string.pair_computer), onPair, height = 40.dp) }
 
@@ -1537,7 +1518,7 @@ private fun StartPage(
         if (k > 0.01f || searching) Box(
             Modifier
                 .fillMaxSize()
-                .padding(top = top + height + 14.dp, start = 14.dp, end = 14.dp)
+                .padding(top = top + SearchHeight + 14.dp, start = 14.dp, end = 14.dp)
                 .imePadding()
                 .graphicsLayer { alpha = ((k - 0.35f) / 0.65f).coerceIn(0f, 1f); translationY = (1f - k) * 24.dp.toPx() },
         ) {

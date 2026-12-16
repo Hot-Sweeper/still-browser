@@ -99,7 +99,7 @@ abstract class StillSearchPage : DefaultTask() {
         tools.files.forEach { file ->
             val dest = when (file.name) {
                 "InterVariable.woff2" -> dir.resolve("fonts")
-                "still-ui.css", "still-tokens.css" -> dir.resolve("ui")
+                "still-ui.css", "still-tokens.css", "still-ui.global.js" -> dir.resolve("ui")
                 else -> dir
             }
             dest.mkdirs()
@@ -111,8 +111,8 @@ abstract class StillSearchPage : DefaultTask() {
             var text = file.readText()
             if (file.name == "newtab.html") {
                 text = text
-                    .replace("<link rel=\"stylesheet\" href=\"newtab.css\">", "<link rel=\"stylesheet\" href=\"newtab.css\">\n  <link rel=\"stylesheet\" href=\"phone.css\">")
-                    .replace("<script src=\"newtab.js\"></script>", "<script src=\"phone-engines.js\"></script>\n  <script src=\"phone.js\"></script>\n  <script src=\"../ends.js\"></script>\n  <script src=\"newtab.js\"></script>")
+                    .replace("<link rel=\"stylesheet\" href=\"newtab.css\">", "<link rel=\"stylesheet\" href=\"newtab.css\">\n  <link rel=\"stylesheet\" href=\"ui/still-tokens.css\">\n  <link rel=\"stylesheet\" href=\"ui/still-ui.css\">\n  <link rel=\"stylesheet\" href=\"phone.css\">")
+                    .replace("<script src=\"newtab.js\"></script>", "<script src=\"ui/still-ui.global.js\"></script>\n  <script src=\"phone-engines.js\"></script>\n  <script src=\"phone.js\"></script>\n  <script src=\"../ends.js\"></script>\n  <script src=\"newtab.js\"></script>")
                 check("phone.js" in text && "phone.css" in text) { "newtab.html changed; update the phone's search page copy" }
             }
             dir.resolve(file.name).writeText(text)
@@ -125,7 +125,7 @@ val stillSearchPage = tasks.register<StillSearchPage>("stillSearchPage") {
     page.from(listOf("newtab.html", "newtab.js", "newtab.css", "still-mark.svg").map { desktop.file(it) })
     val root = rootProject.layout.projectDirectory.dir("..")
     tools.from(listOf("editor.html", "editor.css", "editor.js", "timer.html", "timer.css", "timer.js", "utility.js", "utility.css").map { root.file("src/$it") })
-    tools.from(listOf("ui/still-ui.css", "ui/still-tokens.css", "fonts/InterVariable.woff2").map { root.file("firefox/chrome/content/$it") })
+    tools.from(listOf("ui/still-ui.css", "ui/still-tokens.css", "ui/still-ui.global.js", "fonts/InterVariable.woff2").map { root.file("firefox/chrome/content/$it") })
     phone.from(layout.projectDirectory.dir("src/phone-search").asFileTree)
 }
 

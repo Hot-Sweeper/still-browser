@@ -13,10 +13,11 @@ function phoneExtension(profile) {
   fs.cpSync(path.resolve(__dirname, '../build'), dir, { recursive: true });
   fs.cpSync(path.join(src, 'phone-search'), dir, { recursive: true });
   fs.copyFileSync(path.join(src, 'main/assets/still-ext/ends.js'), path.join(dir, 'ends.js'));
+  fs.copyFileSync(path.resolve(__dirname, '../chrome/content/ui/still-ui.global.js'), path.join(dir, 'ui/still-ui.global.js'));
   const html = path.join(dir, 'newtab.html');
   fs.writeFileSync(html, fs.readFileSync(html, 'utf8')
-    .replace('</head>', '<link rel="stylesheet" href="phone.css"></head>')
-    .replace('<script src="newtab.js">', '<script src="phone-engines.js"></script><script src="phone.js"></script><script src="ends.js"></script><script src="newtab.js">'));
+    .replace('</head>', '<link rel="stylesheet" href="ui/still-tokens.css"><link rel="stylesheet" href="ui/still-ui.css"><link rel="stylesheet" href="phone.css"></head>')
+    .replace('<script src="newtab.js">', '<script src="ui/still-ui.global.js"></script><script src="phone-engines.js"></script><script src="phone.js"></script><script src="ends.js"></script><script src="newtab.js">'));
   return dir;
 }
 
@@ -62,6 +63,14 @@ async function main() {
       ready=await m.run("return !!document.documentElement.dataset.phone && [...document.querySelectorAll('.image-tile img')].slice(0,2).filter(i=>i.naturalWidth).length===2");
     }
     assert.ok(ready,await m.run('return location.href+" "+document.body.innerText.slice(0,200)'));
+    const field = await m.run(`
+      const pill = document.querySelector('#search-form .st-search');
+      const icon = pill.querySelector('.st-ic');
+      const input = pill.querySelector('#search-input');
+      const rect = pill.getBoundingClientRect();
+      return [rect.height, icon.getBoundingClientRect().width, input.getBoundingClientRect().left - rect.left,
+        getComputedStyle(input, '::placeholder').fontSize, document.fonts.check('16px "Still Inter"')];`);
+    assert.deepEqual(field, [52, 20, 50, '16px', true], 'phone search uses the Still Home field');
     const open = async () => {
       const [x,y]=await m.run(`const tile=document.querySelector('.image-tile');
         tile.dataset.originalGrid=''; const r=tile.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]`);

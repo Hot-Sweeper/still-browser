@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -157,9 +156,6 @@ internal fun PageBar(
     val view = androidx.compose.ui.platform.LocalView.current
     val scope = rememberCoroutineScope()
     val page = !slot.empty
-    val shape = RoundedCornerShape(24.dp)
-    // The lit slot's own look: the light over the slot's fill, its brighter edge.
-    val fill = t.c.soulFill.compositeOver(t.c.slotFill)
     val pop = remember { Animatable(1f) }
     val spin = remember { Animatable(0f) }
     val starCentre = remember { floatArrayOf(0f, 0f) }
@@ -169,28 +165,18 @@ internal fun PageBar(
     val holdMove by androidx.compose.runtime.rememberUpdatedState(onHoldMove)
     val holdEnd by androidx.compose.runtime.rememberUpdatedState(onHoldEnd)
 
-    Row(
-        Modifier
-            .fillMaxSize()
-            .clip(shape)
-            .background(fill)
-            .border(1.dp, t.c.soulEdge.takeIf { it.alpha > 0f } ?: t.c.text.copy(alpha = 0.1f), shape)
-            .padding(start = 6.dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    SearchPill(
+        Modifier.fillMaxSize(),
+        focused = focused,
+        site = if (!page) null else ({
+            Box(
+                Modifier.size(36.dp).clip(CircleShape)
+                    .then(if (!focused) Modifier.clickable(remember { MutableInteractionSource() }, null) { Haptic.tap(view); onIconTap() } else Modifier)
+                    .semantics { contentDescription = pressDescription },
+                contentAlignment = Alignment.Center,
+            ) { SiteIcon(slot.host, slot.url, t.c.text) }
+        }),
     ) {
-        // The site's icon: a tap shows the same actions as the hold.
-        Box(
-            Modifier
-                .size(36.dp)
-                .clip(CircleShape)
-                .then(if (page && !focused) Modifier.clickable(remember { MutableInteractionSource() }, null) { Haptic.tap(view); onIconTap() } else Modifier)
-                .semantics { contentDescription = pressDescription },
-            contentAlignment = Alignment.Center,
-        ) {
-            if (page) SiteIcon(slot.host, slot.url, t.c.titleLit)
-            else GlyphIcon(Glyph.Search, t.c.muted, 18.dp)
-        }
-        Spacer(Modifier.width(6.dp))
         Box(Modifier.weight(1f).fillMaxSize(), contentAlignment = Alignment.CenterStart) {
             // While it widens the slot's title gives way to the address.
             val title = slot.label
@@ -201,17 +187,17 @@ internal fun PageBar(
                 maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false,
             )
             if (!focused) {
-                val shown = if (page) addressLine(shownUrl, t.c.titleLit, t.c.muted) else null
+                val shown = if (page) addressLine(shownUrl, t.c.text, t.c.muted) else null
                 Box(Modifier.fillMaxWidth().graphicsLayer {
                     val k = morph.open().coerceIn(0f, 1f)
                     alpha = if (page) ((k - 0.35f) / 0.65f).coerceIn(0f, 1f) else 1f
                     translationY = (1f - alpha) * 6.dp.toPx()
                 }) {
-                    if (shown != null) BasicText(shown, style = Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false)
-                    else BasicText(androidx.compose.ui.res.stringResource(app.still.browser.R.string.search_hint), style = Type.title.copy(color = t.c.muted, fontWeight = FontWeight(450)), maxLines = 1)
+                    if (shown != null) BasicText(shown, style = SearchTyped, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false)
+                    else SearchPlaceholder()
                 }
             } else if (field.text.isEmpty()) {
-                BasicText(androidx.compose.ui.res.stringResource(app.still.browser.R.string.search_hint), style = Type.title.copy(color = t.c.muted, fontWeight = FontWeight(450)), maxLines = 1)
+                SearchPlaceholder()
             }
             // The field is always there, so it can take the keyboard; it shows
             // only while you type.
@@ -219,7 +205,7 @@ internal fun PageBar(
                 value = field,
                 onValueChange = onField,
                 singleLine = true,
-                textStyle = Type.title.copy(color = t.c.text, fontWeight = FontWeight(500), fontSize = 14.sp),
+                textStyle = SearchTyped.copy(color = t.c.text),
                 cursorBrush = SolidColor(t.c.text),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
                 keyboardActions = KeyboardActions(onGo = { onGo() }),

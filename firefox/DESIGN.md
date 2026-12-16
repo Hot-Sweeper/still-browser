@@ -748,7 +748,8 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   quiet); star and reload fade in once it is wide. Pulling the sheet down
   shrinks the bar back into the slot the same way. One sheet: Bookmarks,
   History and Settings (the three glyphs) at the top, the lists, and the
-  bar at the bottom under the thumb, 48 dp, the lit slot's fill and edge.
+  bar at the bottom under the thumb. It uses the same 52 dp search pill
+  as the start page, with the site icon in the search icon's place.
   The sheet is not clipped, so the bar can be drawn above it while it
   rises; the lists clip themselves. Opening does not bring the keyboard:
   a tap on the bar does. Typing keeps the sheet's top where it is and
@@ -864,8 +865,13 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   the way down to rest, it counts as settled at once, even when the
   release never arrives (the list under the finger used to vanish as the
   box reached rest, which cut the drag off and left the keyboard up).
-- An open place shows Still Search's own brand (the bare mark in the text colour
-  and the name) over the pill. Tapping the pill, or the + of an open place,
+- An open place uses the shared Home and search component from Still Music
+  (still-ecosystem/ui/COMPONENTS.md). Centre the five bars and Still in
+  Inter 650 at 36 dp over the 52 dp pill. The field keeps its height,
+  16 dp gutters and 600 dp width limit while it moves. Use 16 sp Inter
+  and a muted 20 dp search icon on a flat 7% mix of text over canvas.
+  Press takes it to 10%. Focus lights the icon and the 1 dp accent edge.
+  Tapping the pill, or the + of an open place,
   lifts that same pill to the top on DROP_SPRING while the brand rides up
   and fades and the keyboard comes. A swipe up does it by hand: the pill
   follows the thumb all the way (resisting past the top), with a faint

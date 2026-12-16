@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -271,8 +272,10 @@ fun AddressSheet(
             // the slot was, growing to this width (BarMorph).
             Box(
                 Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
+                    .align(Alignment.CenterHorizontally)
+                    .padding(horizontal = 2.dp) // The sheet already has 14 dp gutters.
+                    .widthIn(max = SearchWidth).fillMaxWidth()
+                    .height(SearchHeight)
                     .onGloballyPositioned { c ->
                         spot[0] = c.positionInWindow().x
                         // The column only pads its sides, so its y is the sheet's.

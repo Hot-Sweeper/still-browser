@@ -3,11 +3,7 @@
 
 html[data-theme="light"] {
   color-scheme: light;
-  --background: #f2f2ee; /* still-canvas, design/tokens.json */
-  --text: #202220;
-  --muted: #858a86;
   --link: #24539c;
-  --field: rgba(255, 255, 253, .96);
   --hover: rgba(25, 28, 26, .055);
   --border: rgba(26, 29, 27, .10);
   --skeleton: rgba(25, 28, 26, .07);
@@ -19,11 +15,7 @@ html[data-theme="light"] {
 
 html[data-theme="dark"], html[data-theme="oled"] {
   color-scheme: dark;
-  --background: #050605; /* still-canvas */
-  --text: #eceeec;
-  --muted: #8c918d;
   --link: #a9c2ee;
-  --field: rgba(27, 30, 28, .97);
   --hover: rgba(255, 255, 255, .075);
   --border: rgba(255, 255, 255, .09);
   --skeleton: rgba(255, 255, 255, .055);
@@ -33,16 +25,35 @@ html[data-theme="dark"], html[data-theme="oled"] {
   --edge-light: inset 0 1px 0 rgba(255, 255, 255, .05);
 }
 
-/* OLED: true black, the field a step above it. */
+/* OLED skeletons need a little more contrast. */
 html[data-theme="oled"] {
-  --background: #000;
-  --field: rgba(20, 21, 20, .98);
   --skeleton: rgba(255, 255, 255, .07);
 }
 
 html[data-phone] {
   -webkit-tap-highlight-color: transparent;
-  --column: calc(100vw - 32px);
+  --background: var(--still-canvas);
+  --text: var(--still-text);
+  --muted: var(--still-muted);
+  --field: color-mix(in srgb, var(--still-text) 7%, var(--still-canvas));
+  --column: min(600px, calc(100vw - 32px));
+}
+
+html[data-phone] body { font-family: var(--st-font); }
+html[data-phone][data-view="results"] .st-search-brand { display: none; }
+html[data-phone] .bar form { max-width: 600px; }
+html[data-phone] .bar { justify-content: center; }
+/* Keep the field round even with the history list open. */
+html[data-phone] .suggestions {
+  top: calc(100% + 6px);
+  padding-top: 6px;
+  border: 0;
+  border-radius: 26px;
+  box-shadow: var(--still-slot-shadow);
+}
+html[data-phone] .suggestions::before { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  html[data-phone] :is(.suggestion, .suggestions) { animation: none; }
 }
 
 html[data-phone][data-view="results"] main {

@@ -189,6 +189,8 @@ const ICONS = Object.freeze({
   "lyrics":{"d":"M5 5h14a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 16h-7l-4.5 3.5V16H5a1.5 1.5 0 0 1-1.5-1.5v-8A1.5 1.5 0 0 1 5 5Z M8 9.2h8 M8 12.2h5"},
   "heart":{"d":"M12 19.6s-7.6-4.5-7.6-10.1A4.3 4.3 0 0 1 12 7.1a4.3 4.3 0 0 1 7.6 2.4c0 5.6-7.6 10.1-7.6 10.1Z"},
   "heart-filled":{"d":"M12 19.6s-7.6-4.5-7.6-10.1A4.3 4.3 0 0 1 12 7.1a4.3 4.3 0 0 1 7.6 2.4c0 5.6-7.6 10.1-7.6 10.1Z","fill":true},
+  "gem":{"d":"M7.3 4.8h9.4l3.8 4.9L12 19.4 3.5 9.7Z M3.5 9.7h17 M9.7 4.8 8.5 9.7 M14.3 4.8l1.2 4.9"},
+  "gem-filled":{"d":"M7.3 4.8h9.4l3.8 4.9L12 19.4 3.5 9.7Z","fill":true},
   "more":{"d":"M5.5 13.7a1.7 1.7 0 1 0 0-3.4 1.7 1.7 0 0 0 0 3.4Z M12 13.7a1.7 1.7 0 1 0 0-3.4 1.7 1.7 0 0 0 0 3.4Z M18.5 13.7a1.7 1.7 0 1 0 0-3.4 1.7 1.7 0 0 0 0 3.4Z","fill":true,"stroke":0},
   "radio":{"d":"M12 13.8a1.8 1.8 0 1 0 0-3.6 1.8 1.8 0 0 0 0 3.6Z M8.6 8.6a4.8 4.8 0 0 0 0 6.8 M15.4 8.6a4.8 4.8 0 0 1 0 6.8 M5.8 5.8a8.8 8.8 0 0 0 0 12.4 M18.2 5.8a8.8 8.8 0 0 1 0 12.4"},
   "mix":{"d":"M3.5 12c1.6-3.6 3.4-3.6 5 0s3.4 3.6 5 0 3.4-3.6 5 0 2.4 2.4 2 1.6"},
@@ -279,6 +281,8 @@ const ICONS = Object.freeze({
   "stop":{"d":"M9 7.5h6a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5H9A1.5 1.5 0 0 1 7.5 15V9A1.5 1.5 0 0 1 9 7.5Z","fill":true},
   "enter":{"d":"M19.5 5.5v7a2.5 2.5 0 0 1-2.5 2.5H5 M9 11l-4 4 4 4"},
   "security-key":{"d":"M9.5 3.5h5V9h-5Z M8.5 9h7a1.5 1.5 0 0 1 1.5 1.5V17a3.5 3.5 0 0 1-3.5 3.5h-3A3.5 3.5 0 0 1 7 17v-6.5A1.5 1.5 0 0 1 8.5 9Z M12 13.5v3"},
+  "songs":{"d":"M7 14.7a2.5 2.5 0 1 1 0 5a2.5 2.5 0 1 1 0 -5Z M17 12.7a2.5 2.5 0 1 1 0 5a2.5 2.5 0 1 1 0 -5Z M8.9 6.4H9.5V17.2H8.9Z M18.9 4.4H19.5V15.2H18.9Z M8.9 6.2L19.5 4.1V5.9L8.9 8Z","fill":true},
+  "missing":{"d":"M8.2 8.4a3.8 3.8 0 1 1 5.8 3.2c-1.3.8-2 1.6-2 3v.5 M12 19.6h.01","stroke":3},
 });
 const ICON_NAMES = Object.freeze(Object.keys(ICONS));
 
@@ -1260,6 +1264,63 @@ function autoPhone(query = '(max-width: 760px)') {
   return m;
 }
 
+/** Single-choice view switcher. Drag previews the position and commits once. */
+function segments({ label, items, value, onChange }) {
+  const root = h('<div class="st-segments" role="radiogroup"><span class="st-segment-selection" aria-hidden="true"></span></div>');
+  root.setAttribute('aria-label', label);
+  const marker = root.firstChild, count = items.length;
+  root.style.setProperty('--segments', count);
+  let active = 0, pending = 0;
+  function position(i) {
+    marker.style.transform = 'translateX(' + i * 100 + '%)';
+  }
+  function select(index, notify = false) {
+    const changed = index !== active;
+    active = index;
+    buttons.forEach((b, i) => {
+      b.setAttribute('aria-checked', String(i === index));
+      b.tabIndex = i === index ? 0 : -1;
+    });
+    position(index);
+    if (changed && notify) onChange?.(items[index].value);
+  }
+  const buttons = items.map((item, i) => {
+    const b = h('<button type="button" role="radio"></button>');
+    if (item.icon) b.innerHTML = icon(item.icon);
+    b.append(item.label);
+    if (item.title) b.title = item.title;
+    b.onclick = () => select(i, true);
+    b.onkeydown = e => {
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      const next = { ArrowLeft: (i+count-1)%count, ArrowRight: (i+1)%count, Home: 0, End: count-1 }[e.key];
+      if (next == null) return;
+      e.preventDefault();
+      select(next, true);
+      buttons[next].focus({ preventScroll: true });
+    };
+    root.append(b);
+    return b;
+  });
+  root.setValue = key => select(Math.max(0, items.findIndex(item => item.value === key)));
+  root.setValue(value);
+  drag(root, {
+    axis: 'x',
+    start() { pending = active; root.classList.add('st-tracking'); },
+    move(g) {
+      const first = buttons[0].getBoundingClientRect();
+      const at = Math.max(0, Math.min(count-1, (g.x0+g.dx-first.left)/first.width - .5));
+      pending = Math.round(at);
+      position(reduce.matches ? pending : at);
+    },
+    end(g) {
+      root.classList.remove('st-tracking');
+      select(g.cancelled ? active : pending, true);
+      if (root.contains(doc.activeElement)) buttons[active].focus({ preventScroll: true });
+    }
+  });
+  return root;
+}
+
 /** Reads a token from the live CSS (after an app overrides it) or TOKENS. */
 function cssVar(name, el = doc?.documentElement) {
   return el ? getComputedStyle(el).getPropertyValue(name.startsWith('--') ? name : `--${name}`).trim() : '';
@@ -1272,6 +1333,7 @@ const StillUI = Object.freeze({
   menu,
   contextMenu,
   switchRow,
+  segments,
   grabSwitch,
   actionRow,
   infoRow,

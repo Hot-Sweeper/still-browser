@@ -58,11 +58,24 @@
   // The theme from last time at once, then the app's current one.
   const theme = (name) => {
     if (!name) return;
-    root.dataset.theme = name;
+    root.dataset.theme = root.dataset.stillTheme = name;
     store.set("still-theme-name", name);
   };
-  theme(store.get("still-theme-name"));
+  theme(store.get("still-theme-name") || "oled");
   root.dataset.phone = "true";
+
+  // The same Home head as the native empty slot. Keep the form, input and
+  // history list in place so the desktop page still owns search and focus.
+  const heading = document.getElementById("brand");
+  heading.className = "st-search-brand";
+  heading.setAttribute("role", "heading");
+  heading.setAttribute("aria-level", "1");
+  heading.querySelector(".still-glyph").remove();
+  const pill = document.querySelector("#search-form .search-box");
+  pill.className = "st-search";
+  pill.querySelector("svg").outerHTML = StillUI.icon("search", { cls: "st-ic" });
+  // The desktop stylesheet may already have painted. Never tween from its fill at startup.
+  pill.getAnimations().forEach((animation) => animation.finish());
 
   // The app's settings: last time's answer at once, a fresh one for next time.
   let config = store.get("still-config") || null;

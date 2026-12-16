@@ -370,25 +370,26 @@
 .st-toast-action:active { background: color-mix(in srgb, var(--still-text) 20%, transparent); scale: var(--still-press-scale); transition-duration: var(--still-dur-press-in); }
 
 /* ---------------------------------------------------------------- menu
-   Still's menus (still-window.css slot menu): pill coloured and solid, the
-   slot edge, radius 14 with 10 px rows 4 px in, 190 ms entrance. */
+   Still's menus (the browser's icon select): a solid sheet a step lighter
+   than the canvas, no outline, lifted by its shadow; true pill rows 5 px
+   in, so the corners are concentric (18 + 5); 190 ms entrance. */
 .st-menu {
   position: fixed; z-index: 80;
-  min-width: 200px; max-width: 300px;
-  max-height: min(70vh, 480px); overflow-y: auto;
-  padding: 4px;
-  border-radius: 14px;
+  min-width: 200px; max-width: 320px;
+  max-height: calc(100vh - 32px); overflow-y: auto;
+  padding: 5px;
+  border-radius: 23px;
   color: var(--still-text);
-  background: var(--st-surface);
-  box-shadow: inset 0 0 0 1px var(--still-slot-edge), var(--still-slot-shadow);
+  background: color-mix(in srgb, var(--still-text) 7%, var(--still-canvas));
+  box-shadow: var(--still-slot-lifted-shadow);
   scrollbar-width: none;
 }
 .st-menu.st-show { animation: st-menu-in var(--still-dur-menu) var(--still-ease-out-strong) backwards; }
 @keyframes st-menu-in { from { opacity: 0; transform: translateY(-4px) scale(.97); } }
 .st-menu-item {
   display: flex; align-items: center; gap: 10px;
-  width: 100%; min-height: 32px; padding: 7px 10px;
-  border-radius: 10px; text-align: start;
+  width: 100%; min-height: 36px; padding: 7px 14px 7px 12px;
+  border-radius: 999px; text-align: start;
   transition: background-color var(--still-dur-hover) var(--still-ease-out);
 }
 .st-menu-item > span { min-width: 0; flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -401,8 +402,8 @@
 .st-menu-item.st-danger, .st-menu-item.st-danger .st-ic { color: var(--still-danger); }
 .st-menu-item.st-danger:is(:hover, :focus-visible), .st-menu-item.st-danger:is(:hover, :focus-visible) .st-ic { background: var(--still-danger); color: #fff; }
 .st-menu-item.st-danger:active { background: var(--still-danger-press); }
-.st-menu-sep { border: 0; height: 1px; background: var(--st-hairline); margin: 4px 6px; }
-.st-menu-head { font-size: 12px; font-weight: 600; color: var(--still-muted); padding: 6px 10px 4px; }
+.st-menu-sep { border: 0; height: 1px; background: var(--st-hairline); margin: 5px 14px; }
+.st-menu-head { font-size: 12px; font-weight: 600; color: var(--still-muted); padding: 7px 12px 4px; }
 
 /* ---------------------------------------------------------------- seam
    The line between two panes or tiles (still-window.css .still-seam): a
@@ -450,25 +451,59 @@
 .st-phone .st-scroll::-webkit-scrollbar { width: 0; height: 0; }
 
 /* -------------------------------------------------------- search field */
-.st-search {
-  height: 46px; min-width: 0;
-  display: flex; align-items: center; gap: 10px;
-  padding: 0 16px;
-  border-radius: 23px;
-  color: var(--still-muted);
-  background: var(--still-pill);
-  box-shadow: inset 0 0 0 1px var(--still-slot-edge), var(--still-slot-shadow);
-  cursor: text;
-  transition: box-shadow var(--still-dur-hover) var(--still-ease-out), background-color var(--still-dur-hover) var(--still-ease-out);
+/* Home on the phone. Keep the name and mark together above the field. */
+.st-search-brand {
+  display: flex; justify-content: center; align-items: center; gap: 12px;
+  height: 52px; margin: 0 0 clamp(12px, 2.8vh, 26px);
+  color: var(--still-text); font: 650 36px/42px "Still Inter", sans-serif;
+  letter-spacing: -.04em; font-feature-settings: normal; user-select: none;
 }
-.st-search:hover { background: color-mix(in srgb, var(--still-text) 5%, var(--still-pill-hover)); }
-/* Focused like Still's address slot while editing: a 1 px accent hairline, no ring. */
-.st-search:focus-within { box-shadow: inset 0 0 0 1px var(--st-field-ring), var(--still-slot-shadow); color: var(--still-text); }
-.st-search .st-ic { width: 20px; height: 20px; }
-.st-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--still-text); font-size: 15px; }
+.st-search-brand::before {
+  content: ""; height: calc(36px * 48 / 56); aspect-ratio: 30 / 22;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 22'%3E%3Cpath stroke='currentColor' stroke-width='4' stroke-linecap='round' d='M2 9v4 M8.5 5v12 M15 2v18 M21.5 5v12 M28 9v4'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.st-search {
+  box-sizing: border-box; width: 100%; max-width: 600px; min-width: 0; height: 52px;
+  display: flex; align-items: center; gap: 12px; margin-inline: auto;
+  padding: 0 8px 0 18px; border-radius: 999px;
+  color: var(--still-muted);
+  background: color-mix(in srgb, var(--still-text) 7%, var(--still-canvas));
+  cursor: text;
+  transition: background-color var(--still-dur-press-out) var(--still-ease-out-strong),
+    scale var(--still-dur-press-out) var(--still-ease-out-strong);
+}
+.st-search:active:not(:has(.st-search-action:active)) {
+  background: color-mix(in srgb, var(--still-text) 10%, var(--still-canvas));
+  scale: var(--still-row-press-scale); transition-duration: var(--still-dur-press-in);
+}
+.st-search:has(input:focus) { box-shadow: inset 0 0 0 1px var(--st-field-ring); color: var(--still-text); }
+.st-search > .st-ic { width: 20px; height: 20px; }
+.st-search input {
+  flex: 1; min-width: 0; height: 100%; border: 0; padding: 0; outline: 0; background: none;
+  color: var(--still-text); font: 580 16px/20px "Still Inter", sans-serif; font-feature-settings: normal;
+}
 .st-search input:focus-visible { outline: none; }
-.st-search input::placeholder { color: var(--still-muted); }
+.st-search input::placeholder { color: var(--still-muted); font-weight: 450; opacity: 1; }
 .st-search input::-webkit-search-cancel-button { display: none; }
+.st-search-action {
+  flex: none; display: inline-flex; align-items: center; gap: 6px;
+  height: 36px; border: 0; border-radius: 999px; padding: 0 15px 0 12px;
+  color: var(--still-text); background: color-mix(in srgb, var(--still-text) 9%, transparent);
+  font: 600 13px/16px "Still Inter", sans-serif; cursor: pointer;
+  transition: scale var(--still-dur-press-out) var(--still-ease-out-strong),
+    color var(--still-dur-press-out) var(--still-ease-out-strong),
+    background-color var(--still-dur-press-out) var(--still-ease-out-strong);
+}
+.st-search-action .st-ic { width: 14px; height: 14px; }
+.st-search-action:active {
+  color: var(--still-canvas); background: var(--still-text);
+  scale: var(--still-press-scale); transition-duration: var(--still-dur-press-in);
+}
+@media (prefers-reduced-motion: reduce) {
+  .st-search, .st-search-action { transition: none; }
+  .st-search:active:not(:has(.st-search-action:active)), .st-search-action:active { scale: none; }
+}
 .st-search.st-sm { height: 30px; padding: 0 12px; border-radius: 15px; gap: 8px; }
 .st-search.st-sm input { font-size: 13px; }
 .st-search.st-sm .st-ic { width: 16px; height: 16px; }
@@ -504,6 +539,8 @@
   width: 36px; height: 5px; border-radius: 3px;
   background: color-mix(in srgb, var(--still-text) 26%, transparent);
 }
+/* The grab says "a finger can pull this"; with a mouse (a desktop window) it says nothing. */
+@media (hover: hover) and (pointer: fine) { .st-sheet-grab { display: none; } }
 .st-sheet-body { min-height: 0; overflow-y: auto; scrollbar-width: none; overscroll-behavior: contain; }
 .st-sheet-body::-webkit-scrollbar { width: 0; }
 
@@ -742,3 +779,27 @@
   .st-whatsnew.st-open .st-wn-in { animation: none; }
 }
 @keyframes st-fade { from { opacity: 0; } }
+
+/* A compact set of mutually exclusive desktop views. */
+.st-segments {
+  display:flex;position:relative;isolation:isolate;width:100%;padding:3px;
+  background:var(--st-fill-hover);border-radius:999px;touch-action:pan-y;
+  user-select:none;container-type:inline-size
+}
+.st-segments button {
+  position:relative;flex:1 1 0;min-width:0;height:30px;display:flex;
+  align-items:center;justify-content:center;gap:6px;border-radius:inherit;
+  font-size:12px;font-weight:550;white-space:nowrap;outline-offset:-1px;
+  color:color-mix(in srgb,var(--still-muted) 66%,var(--still-text))
+}
+.st-segments .st-icon {width:15px;height:15px}
+.st-segments button:hover,.st-segments button[aria-checked=true] {color:var(--still-text)}
+.st-segments button[aria-checked=true] {font-weight:650}
+.st-segment-selection {
+  position:absolute;inset:3px auto 3px 3px;width:calc((100% - 6px)/var(--segments));
+  border-radius:inherit;background:var(--still-soul-fill);pointer-events:none
+}
+@media (prefers-reduced-motion:no-preference) {
+  .st-segments:not(.st-tracking) .st-segment-selection {transition:transform var(--still-dur-segment-slide) var(--still-ease)}
+  .st-segments button {transition:color var(--still-dur-hover) var(--still-ease-out)}
+}
