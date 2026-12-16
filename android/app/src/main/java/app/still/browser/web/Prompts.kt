@@ -18,7 +18,9 @@ sealed class Ask(val result: GeckoResult<PromptResponse>) {
     class Choice(val prompt: PromptDelegate.ChoicePrompt, result: GeckoResult<PromptResponse>) : Ask(result)
     class SaveLogin(val host: String, val request: PromptDelegate.AutocompleteRequest<Autocomplete.LoginSaveOption>, result: GeckoResult<PromptResponse>) : Ask(result)
     /** A site asking for a permission; [decide] answers it. [on] is the page it would be used on, for cookies across sites. */
-    class Permission(val asked: Asked, val host: String, val on: String?, val decide: (Boolean) -> Unit) : Ask(GeckoResult())
+    class Permission(val asked: Asked, val host: String, val on: String?, private val answer: (Boolean, Boolean) -> Unit) : Ask(GeckoResult()) {
+        fun decide(allow: Boolean, remember: Boolean = false) = answer(allow, allow && remember)
+    }
     class Colour(val value: String, val choices: List<String>, val prompt: PromptDelegate.ColorPrompt, result: GeckoResult<PromptResponse>) : Ask(result)
     class PickLogin(val host: String, val request: PromptDelegate.AutocompleteRequest<Autocomplete.LoginSelectOption>, result: GeckoResult<PromptResponse>) : Ask(result)
 }
@@ -34,10 +36,10 @@ class Prompts : PromptDelegate {
     }
 
     /** Answers a permission line. */
-    fun decide(allow: Boolean) {
-        val current = ask as? Ask.Permission ?: return
+    fun decide(current: Ask.Permission, allow: Boolean, remember: Boolean = false) {
+        if (ask !== current) return
         ask = null
-        current.decide(allow)
+        current.decide(allow, remember)
     }
 
     fun askPermission(permission: Ask.Permission) {

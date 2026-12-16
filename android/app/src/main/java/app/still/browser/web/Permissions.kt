@@ -16,8 +16,7 @@ enum class Asked { Location, Notifications, Camera, Microphone, CameraAndMicroph
 
 /**
  * Sites asking for your location, camera, microphone, notifications and the
- * like: one line at the top, as on desktop ("Asking: one line"). Allow is
- * remembered for the site; Not now only counts this time. Android's own
+ * like. Media access is remembered only on request. Android's own
  * permission is asked right after, only when the site was allowed.
  */
 class SitePermissions(private val app: StillApp, private val prompts: Prompts) : PermissionDelegate {
@@ -42,7 +41,7 @@ class SitePermissions(private val app: StillApp, private val prompts: Prompts) :
         val result = GeckoResult<Int>()
         val site = hostOf(perm.uri)
         val other = if (asked == Asked.StorageAccess) hostOf(perm.thirdPartyOrigin) else null
-        prompts.askPermission(Ask.Permission(asked, if (other.isNullOrEmpty()) site else other, if (other.isNullOrEmpty()) null else site) { allow ->
+        prompts.askPermission(Ask.Permission(asked, if (other.isNullOrEmpty()) site else other, if (other.isNullOrEmpty()) null else site) { allow, _ ->
             if (allow) {
                 result.complete(ContentPermission.VALUE_ALLOW)
                 // A site that may notify needs Android's leave to post too.
@@ -78,16 +77,22 @@ class SitePermissions(private val app: StillApp, private val prompts: Prompts) :
         }
         val site = hostOf(uri)
         val key = "media:$site:${asked.name}"
-        fun grant() {
+        fun grant(remember: Boolean = false) {
             val needed = listOfNotNull(camera?.let { Manifest.permission.CAMERA }, mic?.let { Manifest.permission.RECORD_AUDIO }).toTypedArray()
-            Host.requestAndroid(needed) { granted -> if (granted) callback.grant(camera, mic) else callback.reject() }
+            Host.requestAndroid(needed) { granted ->
+                if (granted) {
+                    if (remember) prefs.edit().putBoolean(key, true).apply()
+                    callback.grant(camera, mic)
+                } else callback.reject()
+            }
         }
         if (prefs.getBoolean(key, false)) return grant()
-        prompts.askPermission(Ask.Permission(asked, site, null) { allow ->
-            if (allow) {
-                prefs.edit().putBoolean(key, true).apply()
-                grant()
-            } else callback.reject()
+        val displayHost = android.net.Uri.parse(uri).run {
+            val name = host ?: return callback.reject()
+            if (port == -1) name else "$name:$port"
+        }
+        prompts.askPermission(Ask.Permission(asked, displayHost, null) { allow, remember ->
+            if (allow) grant(remember) else callback.reject()
         })
     }
 

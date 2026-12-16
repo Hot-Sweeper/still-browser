@@ -829,6 +829,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
             }
         }
 
+        val barGone = compact.value > 0.995f && compact.targetValue == 1f
         // The lines at the top: find, a site asking, a file arriving, a notice.
         if (!fullScreen) Column(
             Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(horizontal = 10.dp, vertical = 8.dp),
@@ -837,7 +838,10 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
             finding?.let { words ->
                 key(slots.current) { FindBar(current.session, words, Modifier) { finding = null } }
             }
-            AskLine(slots.prompts)
+            // Leave room for the visible slot bar when a permission card
+            // scrolls in landscape. The card already handles system insets.
+            val clearance = if (barGone) 0.dp else with(density) { (barHeight - navBottom).coerceAtLeast(0).toDp() }
+            AskLine(slots.prompts, mediaClearance = clearance)
             DownloadLine(app.downloads, Modifier)
         }
 
@@ -849,7 +853,6 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         // Read by the bar itself, so a slide redraws the bar and not the whole screen.
         val follow: () -> Float? = { if (stripOn) stripTo?.let { stripFrom + (it - stripFrom) * stripX.value } ?: stripFrom.toFloat() else null }
         // Gone, it is not there at all, so the page's own bottom takes every touch.
-        val barGone = compact.value > 0.995f && compact.targetValue == 1f
         if (!fullScreen && !barGone) Box(
             Modifier
                 .align(Alignment.BottomCenter)

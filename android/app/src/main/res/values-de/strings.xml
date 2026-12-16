@@ -101,6 +101,7 @@
     <string name="updated_to">Still ist jetzt %1$s</string>
     <string name="ask_location"><b>%1$s</b> möchte deinen Standort wissen</string>
     <string name="ask_notifications"><b>%1$s</b> möchte dir Mitteilungen senden</string>
+    <string name="remember_media">Zugriff für diese Website merken</string>
     <string name="ask_camera"><b>%1$s</b> möchte deine Kamera verwenden</string>
     <string name="ask_microphone"><b>%1$s</b> möchte dein Mikrofon verwenden</string>
     <string name="ask_camera_microphone"><b>%1$s</b> möchte Kamera und Mikrofon verwenden</string>

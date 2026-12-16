@@ -5,6 +5,18 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.runtime.key
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -50,7 +62,7 @@ import org.mozilla.geckoview.GeckoSession.PromptDelegate
  * most Not now and one filled button. Everything else is a card.
  */
 @Composable
-fun AskLine(prompts: Prompts, modifier: Modifier = Modifier) {
+fun AskLine(prompts: Prompts, modifier: Modifier = Modifier, mediaClearance: androidx.compose.ui.unit.Dp = 0.dp) {
     when (val ask = prompts.ask) {
         null -> Unit
         is Ask.SaveLogin -> {
@@ -71,12 +83,89 @@ fun AskLine(prompts: Prompts, modifier: Modifier = Modifier) {
                 Asked.LocalNetwork -> Glyph.Network to R.string.ask_local_network
                 Asked.StorageAccess -> Glyph.Cookie to R.string.ask_storage_access
             }
+            if (ask.asked == Asked.Camera || ask.asked == Asked.Microphone || ask.asked == Asked.CameraAndMicrophone) {
+                key(ask) {
+                    MediaPermission(prompts, ask, glyph, stringResource(words, "").trim(), modifier.padding(bottom = mediaClearance))
+                }
+                return
+            }
             val template = stringResource(words, "\uE000", "\uE001")
-            Line(ask, glyph, bolded(template, ask.host, ask.on.orEmpty()), modifier, onClose = { prompts.decide(false) }, stringResource(R.string.allow)) {
-                prompts.decide(true)
+            Line(ask, glyph, bolded(template, ask.host, ask.on.orEmpty()), modifier, onClose = { prompts.decide(ask, false) }, stringResource(R.string.allow)) {
+                prompts.decide(ask, true)
             }
         }
         else -> AskCard(prompts, ask, modifier)
+    }
+}
+
+/** Let long origins wrap without competing with the two actions for width. */
+@Composable
+private fun MediaPermission(prompts: Prompts, ask: Ask.Permission, glyph: Glyph, message: String, modifier: Modifier) {
+    val t = LocalStill.current
+    val view = LocalView.current
+    var persist by remember { mutableStateOf(false) }
+    val flip = { next: Boolean -> Haptic.toggle(view, next); persist = next }
+    val shape = RoundedCornerShape(36.dp)
+    val no = stringResource(R.string.not_now)
+    val yes = stringResource(R.string.allow)
+    val measure = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val enter = remember { androidx.compose.animation.core.Animatable(0f) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        enter.animateTo(1f, androidx.compose.animation.core.tween(320, easing = StillTokens.easeOutStrong))
+    }
+    Box(modifier.fillMaxWidth().displayCutoutPadding().navigationBarsPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
+        Column(
+            Modifier.widthIn(max = 440.dp).fillMaxWidth()
+                .graphicsLayer { alpha = enter.value; translationY = -14.dp.toPx() * (1f - enter.value) }
+                .clip(shape).background(t.c.pillStrong).border(1.dp, t.c.line, shape)
+                .verticalScroll(rememberScrollState()).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.size(44.dp).background(t.c.text.copy(alpha = 0.08f), CircleShape), contentAlignment = Alignment.Center) {
+                    GlyphIcon(glyph, t.c.text, 22.dp)
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    BasicText(ask.host, style = Type.sheetTitle.copy(color = t.c.text))
+                    BasicText(message, style = Type.body.copy(color = t.c.text.copy(alpha = 0.76f)))
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
+                    .toggleable(persist, role = Role.Switch, onValueChange = flip)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                BasicText(stringResource(R.string.remember_media), style = Type.body.copy(color = t.c.text), modifier = Modifier.weight(1f))
+                StillSwitch(persist, flip)
+            }
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                // Measure translated labels at the actual system font scale.
+                val sizes = listOf(no, yes).map { measure.measure(it, style = Type.label).size }
+                val needed = with(density) { sizes.maxOf { it.width }.toDp() } + 38.dp
+                val sideBySide = needed * 2 + 8.dp <= maxWidth
+                val labelWidth = with(density) { (maxWidth - 36.dp).roundToPx().coerceAtLeast(1) }
+                val labelHeight = if (sideBySide) sizes.maxOf { it.height } else listOf(no, yes).maxOf {
+                    measure.measure(it, style = Type.label, constraints = Constraints(maxWidth = labelWidth)).size.height
+                }
+                val height = maxOf(48.dp, with(density) { labelHeight.toDp() } + 16.dp)
+                val decline = { prompts.decide(ask, false) }
+                val accept = { prompts.decide(ask, true, persist) }
+                if (sideBySide) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PillButton(no, decline, height = height, modifier = Modifier.weight(1f))
+                        PillButton(yes, accept, filled = true, height = height, modifier = Modifier.weight(1f))
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PillButton(no, decline, height = height, modifier = Modifier.fillMaxWidth())
+                        PillButton(yes, accept, filled = true, height = height, modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            }
+        }
     }
 }
 

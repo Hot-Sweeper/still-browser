@@ -102,6 +102,7 @@
     <string name="updated_to">Still is now %1$s</string>
     <string name="ask_location"><b>%1$s</b> wants to know your location</string>
     <string name="ask_notifications"><b>%1$s</b> wants to send you notifications</string>
+    <string name="remember_media">Remember access for this site</string>
     <string name="ask_camera"><b>%1$s</b> wants to use your camera</string>
     <string name="ask_microphone"><b>%1$s</b> wants to use your microphone</string>
     <string name="ask_camera_microphone"><b>%1$s</b> wants to use your camera and microphone</string>
