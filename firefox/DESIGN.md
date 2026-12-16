@@ -681,7 +681,9 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   github.com" and goes.
 - Prompts with their own fields (saving a password, add-ons) keep a card.
   Device permissions put the microphone or camera inside a 42 px row.
-  The native remember choice remains visible when offered. Block and
+  For a single site, lead with its full name above the request. The native
+  remember choice is a Settings switch. Tap the row, press Space or drag
+  the knob. Only the decision buttons grant or deny access. Block and
   Allow share the width with 40 px pills, 12 px inside a 32 px corner.
   Firefox owns the device list, previews, warnings and decisions.
 - Short confirmations appear at the top centre with the origin and question

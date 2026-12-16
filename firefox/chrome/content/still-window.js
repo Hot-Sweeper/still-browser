@@ -9561,6 +9561,66 @@
     holder.replaceChildren(iconNode(document, name));
   }
 
+  // Keep the actual checkbox as Firefox's only source of permission state.
+  function mediaPrompt(element) {
+    const end = element.getAttribute("endlabel") || "";
+    const origin = element.getAttribute("name");
+    const plain = origin && !element.hasAttribute("secondname") &&
+      element.getAttribute("label")?.trim() === "Allow" && /^ to use your (microphone|camera|camera and microphone|microphone and camera)\?$/.test(end);
+    if (plain) {
+      element.setAttribute("label", "");
+      element.setAttribute("endlabel", " wants" + end.replace(/\?$/, ""));
+      element.setAttribute("still-device", "true");
+    } else if (!end.startsWith(" wants to use your ")) {
+      element.removeAttribute("still-device");
+    }
+    const description = element.querySelector(".popup-notification-description");
+    if (description && !element.querySelector(".still-device-mark")) {
+      description.before(h("span", { class: "still-device-mark", "aria-hidden": "true" }, icon("shield")));
+    }
+    const box = element.checkbox;
+    if (!box || box.hasAttribute("still-switch")) return;
+    box.setAttribute("still-switch", "");
+    let drag, suppressClick = false;
+    box.addEventListener("pointerdown", e => {
+      if (!e.isPrimary || e.button !== 0 || box.disabled) return;
+      suppressClick = false;
+      const rect = box.querySelector(".checkbox-check").getBoundingClientRect();
+      if (e.clientX < rect.left - 4 || e.clientX > rect.right + 4) return;
+      box.setPointerCapture(e.pointerId);
+      drag = { id: e.pointerId, x: e.clientX, start: Number(box.checked), time: e.timeStamp };
+      box.setAttribute("still-held", "");
+    });
+    box.addEventListener("pointermove", e => {
+      if (drag?.id !== e.pointerId) return;
+      const dx = e.clientX - drag.x;
+      if (!drag.moved && Math.abs(dx) < 6) return;
+      drag.moved = true;
+      box.style.setProperty("--switch-k", clampNumber(drag.start + dx / 14, 0, 1));
+    });
+    const finish = e => {
+      if (drag?.id !== e.pointerId) return;
+      const stroke = drag;
+      drag = null;
+      box.removeAttribute("still-held");
+      box.style.removeProperty("--switch-k");
+      if (e.type !== "pointerup" || !stroke.moved) return;
+      const dx = e.clientX - stroke.x;
+      const fast = Math.abs(dx) > .3 * (e.timeStamp - stroke.time);
+      const next = fast ? dx > 0 : stroke.start + dx / 14 > .5;
+      if (next !== box.checked && !box.disabled) box.click();
+      suppressClick = true;
+    };
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) box.addEventListener(type, finish);
+    // Consume only the pointer click following this drag. Space still works.
+    box.addEventListener("click", e => {
+      if (!suppressClick || !e.detail) return;
+      suppressClick = false;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }, true);
+  }
+
   function shortenPrompt(element) {
     const simple = !element.querySelector("popupnotificationcontent:not([hidden]), popupnotificationheader");
     element.toggleAttribute("still-line", simple);
@@ -9571,6 +9631,7 @@
       button.removeAttribute("accesskey");
       if ("accessKey" in button) button.accessKey = "";
     }
+    if (element.id === "webRTC-shareDevices-notification") mediaPrompt(element);
     if (!simple) return;
     const start = element.getAttribute("label") || "";
     const end = element.getAttribute("endlabel") || "";
