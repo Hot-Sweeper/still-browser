@@ -48,10 +48,6 @@ main {
 body { font-family: var(--st-font); }
 form { position: relative; }
 
-/* Draw the shared mark inline under Electron's local-only image policy. */
-.st-search-brand::before { content: none; }
-.st-search-brand svg { height: calc(36px * 48 / 56); width: auto; }
-
 .suggestions {
   position: absolute;
   z-index: 5;

@@ -2,7 +2,6 @@ package app.still.browser.ui
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -26,9 +25,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -56,14 +52,7 @@ internal fun SearchBrand(modifier: Modifier) {
     val ink = LocalStill.current.c.text
     val density = LocalDensity.current
     Row(modifier.height(52.dp), verticalAlignment = Alignment.CenterVertically) {
-        val height = 36.dp * (48f / 56f)
-        Canvas(Modifier.size(height * (30f / 22f), height)) {
-            val u = size.height / 22f
-            repeat(5) { i ->
-                val h = when (i) { 0, 4 -> 8f; 1, 3 -> 16f; else -> 22f } * u
-                drawRoundRect(ink, Offset(i * 6.5f * u, (size.height - h) / 2), Size(4f * u, h), CornerRadius(2f * u))
-            }
-        }
+        StillBars(31)
         Spacer(Modifier.width(12.dp))
         BasicText(
             stringResource(R.string.app_name), Modifier.semantics { heading() }, maxLines = 1,

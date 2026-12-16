@@ -1746,7 +1746,7 @@ if (initial) {
 } else if (motion && !globalThis.stillPhone) {
   // A new slot opens with the mark settling and the box widening into place.
   // Purely visual: the box is focused and typing works from the first frame.
-  brand.animate([
+  brand.querySelector('.st-search-mark').animate([
     { transform: 'scale(.82) rotate(-6deg)', opacity: 0 },
     { transform: 'none', opacity: 1 }
   ], { duration: 520, easing: 'cubic-bezier(.22, 1.25, .36, 1)', fill: 'backwards' });

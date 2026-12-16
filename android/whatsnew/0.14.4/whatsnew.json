@@ -1,0 +1,17 @@
+{
+  "version": "0.14.4",
+  "date": "2026-12-16",
+  "summary": "The search field keeps its shape from a new tab to your results.",
+  "new": [],
+  "changed": [
+    {
+      "title": "One search field",
+      "line": "Tap below Still’s five horizontal bars to search or enter an address. Suggestions open underneath, so the field stays round as you type.",
+      "de": {
+        "title": "Ein Suchfeld",
+        "line": "Tippe unter den fünf waagerechten Balken von Still, um zu suchen oder eine Adresse einzugeben. Vorschläge erscheinen darunter. Das Feld bleibt beim Tippen rund."
+      }
+    }
+  ],
+  "removed": []
+}
