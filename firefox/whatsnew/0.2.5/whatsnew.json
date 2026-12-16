@@ -1,0 +1,12 @@
+{
+  "version": "0.2.5",
+  "date": "2026-12-16",
+  "summary": "Clearer microphone and camera requests.",
+  "new": [
+    {
+      "title": "Check which device a site wants to use",
+      "line": "The device now has its own row. If you have more than one, choose the one you want before you allow access."
+    }
+  ],
+  "changed": []
+}

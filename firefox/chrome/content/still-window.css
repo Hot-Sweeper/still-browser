@@ -241,6 +241,83 @@
 :root[still] #notification-popup .popup-notification-body-container { padding-bottom: 10px; }
 :root[still] #notification-popup .panel-footer > moz-button { min-height: 32px; }
 
+/* Device permissions keep Firefox's live selector, previews, warnings and
+   decision controls. The 12px inset and 40px actions share a corner centre. */
+:root[still] #notification-popup:has(> #webRTC-shareDevices-notification:not([hidden])) {
+  --panel-border-radius: 32px;
+  --popup-notification-body-width: 336px;
+  --button-border-radius: 999px;
+  --button-min-height: 40px;
+}
+
+:root[still] #notification-popup #webRTC-shareDevices-notification {
+  .popup-notification-body-container { padding: 20px 16px 14px; }
+  .popup-notification-description {
+    margin: 0 6px;
+    font: 520 15px/1.4 Inter, sans-serif;
+    letter-spacing: -.01em;
+    text-wrap: balance;
+  }
+  .popup-notification-description-name { word-break: normal; overflow-wrap: anywhere; }
+  popupnotificationcontent { margin-top: 14px; }
+  .webRTC-selectDevice-selector-container {
+    position: relative;
+    min-height: 42px;
+    border-radius: 999px;
+    background: var(--still-prompt-button);
+  }
+  .webRTC-selectDevice-icon {
+    position: absolute;
+    inset-inline-start: 14px;
+    pointer-events: none;
+    z-index: 1;
+    color: var(--still-text);
+    margin: 0;
+  }
+  .webRTC-selectDevice-label {
+    margin: 0;
+    padding: 8px 14px;
+    padding-inline-start: 40px;
+    overflow-wrap: anywhere;
+  }
+  menulist {
+    margin: 0;
+    min-height: 42px;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+    background-color: transparent;
+    color: var(--still-text);
+    font: 550 13px Inter, sans-serif;
+    padding-inline: 14px;
+  }
+  .webRTC-selectDevice-selector-container > menulist { padding-inline-start: 40px; }
+  menulist:enabled:hover { background-color: var(--still-prompt-button); }
+  menulist:focus-visible { outline: 2px solid var(--still-accent); outline-offset: 2px; }
+  .popup-notification-checkbox {
+    margin: 12px 6px 0;
+    min-height: 24px;
+    color: color-mix(in srgb, var(--still-text) 76%, var(--still-prompt-bg));
+    --checkbox-border-color: currentColor;
+  }
+  .popup-notification-checkbox .checkbox-label { opacity: 1; }
+  .panel-footer {
+    display: flex;
+    flex-wrap: wrap;
+    padding: 0 12px 12px;
+    gap: 8px;
+  }
+  .panel-footer > moz-button {
+    margin: 0;
+    flex: 1 1 0;
+    min-width: max-content;
+    min-height: 40px;
+  }
+  .panel-footer > moz-button::part(button) { width: 100%; }
+  @media (prefers-reduced-motion: no-preference) {
+    menulist { transition: background-color 150ms var(--still-ease); }
+  }
+}
+
 /* One line: "site wants to …", Not now, Allow. A pill like the slots. */
 :root[still] #notification-popup:has(popupnotification[still-line]) {
   --panel-border-radius: 23px;

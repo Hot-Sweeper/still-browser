@@ -680,6 +680,10 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   Done: the key turns into a green check, the line shrinks to "Signed in to
   github.com" and goes.
 - Prompts with their own fields (saving a password, add-ons) keep a card.
+  Device permissions put the microphone or camera inside a 42 px row.
+  The native remember choice remains visible when offered. Block and
+  Allow share the width with 40 px pills, 12 px inside a 32 px corner.
+  Firefox owns the device list, previews, warnings and decisions.
 - Short confirmations appear at the top centre with the origin and question
   beside the native actions. On narrow windows the buttons wrap underneath.
   The 32 px controls sit 10 px from the edge. The 26 px outer radius puts
