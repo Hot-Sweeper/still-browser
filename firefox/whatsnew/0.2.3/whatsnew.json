@@ -1,0 +1,12 @@
+{
+  "version": "0.2.3",
+  "date": "2026-12-16",
+  "summary": "Smoother tab switching on your touchpad.",
+  "new": [
+    {
+      "title": "Swipe between tabs without a pause",
+      "line": "Swipe sideways with two fingers. The next tab keeps moving as you lift your fingers. Hold Ctrl to switch tabs over a page that scrolls sideways."
+    }
+  ],
+  "changed": []
+}

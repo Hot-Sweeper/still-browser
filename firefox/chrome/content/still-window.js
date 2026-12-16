@@ -3705,7 +3705,10 @@
     }
     cancelEdgeEffects({ keepStrip: true });
     clearStretch();
-    moveStrip(cellIndex(nextTab), { from: cellIndex(previousTab) });
+    // A gesture may already have launched exactly this spring. Restarting
+    // it on deck selection costs a frame and can discard release velocity.
+    const target = cellIndex(nextTab);
+    if (state.strip?.target !== target) moveStrip(target, { from: cellIndex(previousTab) });
     // The new slot may have been sliding as a non-selected panel; it is now
     // the selected one, so it no longer needs the visibility override.
     nextPanel.classList.replace("still-slide-out", "still-slide-in");
@@ -8809,6 +8812,9 @@
       if (state.vertical?.browser === browser && tabUrl(state.vertical.tab) !== state.vertical.locationBefore) {
         window.requestAnimationFrame(() => window.requestAnimationFrame(() => runVertical(browser)));
       }
+    } else if ((name === "Still:Pad" || (name === "Still:Swipe" && data.phase === "pad")) && padCoasting()) {
+      // Firefox may keep delivering momentum to the tab we just left.
+      return;
     } else if (name === "Still:Pad" && browser === gBrowser.selectedBrowser) {
       controlPad(data.x, data.y);
     } else if (name === "Still:HistorySwipe" && browser === gBrowser.selectedBrowser) {
@@ -9072,10 +9078,12 @@
     for (const panel of follow.panels) if (!visible.has(panel)) { releasePanel(panel); follow.panels.delete(panel); }
     applyStripTiles(splits);
     for (const [panel, index] of visible) {
-      panel.getAnimations().forEach((animation) => animation.cancel());
-      panel.classList.add(panel.classList.contains("deck-selected") ? "still-slide-in" : "still-slide-out");
+      if (!follow.panels.has(panel)) {
+        panel.getAnimations().forEach((animation) => animation.cancel());
+        panel.classList.add(panel.classList.contains("deck-selected") ? "still-slide-in" : "still-slide-out");
+        follow.panels.add(panel);
+      }
       panel.style.transform = `translate3d(${((index - at) * follow.width).toFixed(2)}px, 0, 0)`;
-      follow.panels.add(panel);
     }
     // Past the first or last slot the page stretches toward the finger.
     const edge = over ? panelOf(unitTab(follow.units[over > 0 ? last : 0])) : null;
@@ -9121,7 +9129,9 @@
     if (toward > 0) target = at - low >= TOUCH.commit || speed >= TOUCH.flick ? high : low;
     else if (toward < 0) target = high - at >= TOUCH.commit || speed <= -TOUCH.flick ? low : high;
     target = clampNumber(target, 0, last);
-    moveStrip(target, { from: at, kick: clampNumber(speed, -12, 12) || 0.0001 });
+    // Preserve the measured velocity without flinging past the landing.
+    const maxKick = Math.min(12, Math.abs(target - at) * STRIP_SPRING.omega);
+    moveStrip(target, { from: at, kick: clampNumber(speed, -maxKick, maxKick) || 0.0001 });
     const moving = new Set(state.strip?.panels || []);
     for (const panel of follow.panels) if (!moving.has(panel)) releasePanel(panel);
     if (!state.strip) {
@@ -9140,8 +9150,42 @@
     }
   }
 
-  // One page gesture travels at most one slot. Unlike a deliberate pull
-  // on the bar, coasting past the last page must never create a new tab.
+  // Separate motion from gesture grouping. At 28% the spring takes over
+  // immediately. The long quiet period only filters the remaining deltas.
+  let coastUntil = 0;
+  function padCoasting() {
+    const now = performance.now();
+    if (now >= coastUntil) return false;
+    coastUntil = now + 140;
+    return true;
+  }
+
+  function settlePad(follow) {
+    clearTimeout(follow.idle);
+    const origin = follow.slot;
+    const distance = follow.x - origin;
+    const step = Math.sign(distance);
+    const next = origin + step;
+    // A sustained fast flick can hand off sooner. Require several input
+    // events so a single stray delta cannot start an early switch.
+    const fast = follow.samples.length >= 4 && Math.abs(distance) >= 0.16 &&
+      step * sampleSpeed(follow.samples) >= 2 * TOUCH.flick;
+    const ready = (fast || Math.abs(distance) >= TOUCH.commit) && next >= 0 && next < follow.units.length;
+    const release = () => {
+      if (follow.page ? pageFollow !== follow : touchBar.wheel !== follow) return;
+      coastUntil = performance.now() + 140;
+      if (follow.page) {
+        cancelControlStroke();
+        finishPageSwipe();
+      } else {
+        touchBar.wheel = null;
+        endFollow(follow, sampleSpeed(follow.samples));
+      }
+    };
+    if (ready) release();
+    else follow.idle = setTimeout(release, Math.abs(distance) < 0.055 ? 80 : 34);
+  }
+
   function swipeHistory(direction) {
     const browser = gBrowser.selectedBrowser;
     if (state.starting || state.historyPending || state.draggedTab || chromeBusyByTouch() ||
@@ -9152,13 +9196,14 @@
   }
 
   // Keep the stroke in the window. It can cross frames, the moving deck
-  // and the tab bar. Wait for the tail of the scroll before committing.
+  // and the tab bar. Only vertical history waits for the scroll to end.
   let controlStroke = null;
   function cancelControlStroke() {
     clearTimeout(controlStroke?.timer);
     controlStroke = null;
   }
   function controlPad(dx, dy) {
+    if (padCoasting()) return;
     if (!controlStroke) {
       if (pageFollow) finishPageSwipe(true);
       controlStroke = { x: 0, y: 0, axis: null, browser: gBrowser.selectedBrowser };
@@ -9171,7 +9216,11 @@
       if (ax > ay * 1.25) stroke.axis = "x";
       else if (ay > ax * 1.25) stroke.axis = "y";
     }
-    if (stroke.axis === "x") pageSwipe(stroke.browser, { phase: "ctrl", x: stroke.x });
+    if (stroke.axis === "x") {
+      clearTimeout(stroke.timer);
+      pageSwipe(stroke.browser, { phase: "ctrl", x: stroke.x });
+      if (pageFollow || controlStroke !== stroke) return;
+    }
     clearTimeout(stroke.timer);
     stroke.timer = setTimeout(() => {
       controlStroke = null;
@@ -9197,7 +9246,9 @@
     const distance = f.x - f.start;
     const speed = sampleSpeed(f.samples, f.pad ? null : performance.now());
     // A small diagonal wobble or the last pixels of inertia aren't a flick.
-    const flick = Math.abs(distance) >= .055 && distance * speed > 0;
+    // Ctrl has a shorter travel. Keep its minimum flick near the same
+    // 40 touchpad pixels as a regular horizontal swipe.
+    const flick = Math.abs(distance) >= f.minFlick && distance * speed > 0;
     endFollow(f, flick ? speed : 0);
   }
 
@@ -9213,20 +9264,20 @@
       if (state.starting || touchBar.press || touchBar.wheel || chromeBusyByTouch() || slotUnits().length < 2) return;
       const follow = beginFollow();
       if (!follow) return;
-      pageFollow = Object.assign(follow, { page: true, browser, pad, start: selectedSlotIndex() });
+      pageFollow = Object.assign(follow, { page: true, browser, pad, slot: selectedSlotIndex(), minFlick: phase === "ctrl" ? 40 / 420 : .055 });
       addSample(follow.samples, performance.now() - 16, follow.start);
     }
     const f = pageFollow;
     // Physical touch tracks 1:1. Touchpad deltas are much smaller than
     // the screen, especially on wide displays.
     const travel = pad ? Math.min(f.width, phase === "ctrl" ? 420 : 720) : f.width;
-    const position = f.start + clampNumber(x / travel, -1, 1);
+    const position = clampNumber(f.start + x / travel, f.slot - 1, f.slot + 1);
     addSample(f.samples, performance.now(), position);
     renderFollow(f, position);
+    if (pad) { settlePad(f); return; }
     clearTimeout(f.idle);
-    // A touchpad has no lift event. For touch, only a missing end event
-    // (for example navigation during the drag) needs a safety timeout.
-    f.idle = setTimeout(() => finishPageSwipe(!pad), pad ? 140 : 4000);
+    // A finger can stay still. Only cancel a lost touchend.
+    f.idle = setTimeout(() => finishPageSwipe(true), 4000);
   }
   for (const type of ["TabSelect", "TabClose", "TabMove", "TabOpen"]) {
     gBrowser.tabContainer.addEventListener(type, cancelSwipes);
@@ -9377,23 +9428,20 @@
   window.addEventListener("wheel", (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey || event.deltaMode !== 0 || !chrome.classList.contains("open")) return;
     if (!chrome.contains(event.target) || event.target.closest?.(".utility-panel, input, textarea")) return;
+    if (padCoasting()) { event.preventDefault(); return; }
     let follow = touchBar.wheel;
     if (!follow && Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;
     event.preventDefault();
     if (!follow) {
       follow = touchBar.wheel = beginFollow();
       if (!follow) return;
+      follow.slot = selectedSlotIndex();
+      addSample(follow.samples, event.timeStamp - 16, follow.start);
     }
     const x = follow.x + event.deltaX / follow.width;
     addSample(follow.samples, event.timeStamp, x);
     renderFollow(follow, x);
-    clearTimeout(follow.idle);
-    // Fingers lifted: no more events for a moment.
-    follow.idle = setTimeout(() => {
-      if (touchBar.wheel !== follow) return;
-      touchBar.wheel = null;
-      endFollow(follow, sampleSpeed(follow.samples));
-    }, 120);
+    settlePad(follow);
   }, { passive: false, capture: true });
 
   function handleWheelGesture(kind, direction) {
