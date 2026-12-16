@@ -225,7 +225,34 @@ export class StillPageChild extends JSWindowActorChild {
     this.updateSwipe(g, event);
   }
 
+  // Fluent fills the card asynchronously and may translate it again. Change
+  // only localized prose, leaving nested hostnames, links and controls intact.
+  brandErrorPage() {
+    const doc = this.document;
+    if (!/^about:(neterror|certerror)(?:[?#]|$)/.test(doc.documentURI)) return;
+    const roots = new Set([doc]);
+    const brand = () => {
+      for (const root of roots) {
+        for (const card of root.querySelectorAll("net-error-card")) {
+          if (card.shadowRoot) roots.add(card.shadowRoot);
+        }
+        for (const el of root.querySelectorAll("[data-l10n-id]")) {
+          for (const node of el.childNodes) {
+            if (node.nodeType === 3 && /\bFirefox\b/.test(node.data)) {
+              node.data = node.data.replace(/\b(?:Mozilla )?Firefox\b/g, "Still");
+            }
+          }
+        }
+        observer.observe(root, { subtree: true, childList: true, characterData: true });
+      }
+    };
+    const observer = new this.contentWindow.MutationObserver(brand);
+    brand();
+    doc.l10n?.ready.then(brand);
+  }
+
   handleEvent(event) {
+    if (event.type === "DOMContentLoaded" && event.target === this.document) this.brandErrorPage();
     // In a frame inside the page only the gestures count; colour, progress,
     // readiness and link hovers belong to the page itself.
     if (this.browsingContext?.parent && !["wheel", "keydown", "keyup", "still-dark-request"].includes(event.type)) return;
