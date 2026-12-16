@@ -8561,7 +8561,7 @@
       finishSlide();
       return;
     }
-    if (strip) return;
+    if (strip || pageFollow || touchBar.wheel || touchBar.press?.follow) return;
     for (const panel of gBrowser.tabpanels.querySelectorAll(":scope > :is(.still-slide-in, .still-slide-out)")) {
       panel.getAnimations().forEach((animation) => animation.cancel());
       panel.classList.remove("still-slide-in", "still-slide-out");
@@ -8770,6 +8770,8 @@
       if (state.vertical?.browser === browser && tabUrl(state.vertical.tab) !== state.vertical.locationBefore) {
         window.requestAnimationFrame(() => window.requestAnimationFrame(() => runVertical(browser)));
       }
+    } else if (name === "Still:Swipe" && browser === gBrowser.selectedBrowser) {
+      pageSwipe(browser, data);
     } else if (name === "Still:Wheel" && gBrowser.browsers.includes(browser)) {
       // Any slot of this window: during a slide Firefox keeps delivering the
       // spin to the page it started on, which is no longer the selected one.
@@ -8975,7 +8977,7 @@
   // where the finger puts it; letting go hands position and speed to
   // moveStrip's spring, which lands on a slot.
   function beginFollow() {
-    if (!animationsAllowed() || document.documentElement.hasAttribute("inDOMFullscreen") || state.draggedTab) return null;
+    if (document.documentElement.hasAttribute("inDOMFullscreen") || state.draggedTab) return null;
     const units = slotUnits();
     if (!units.length) return null;
     const now = stripNow();
@@ -9007,6 +9009,7 @@
     const at = clampNumber(x, 0, last);
     const over = x - at;
     follow.x = x;
+    if (!animationsAllowed()) return;
     const visible = new Map();
     const splits = [];
     follow.units.forEach((unit, index) => {
@@ -9036,7 +9039,7 @@
       follow.stretched = edge;
     }
     // Far enough past the last slot, a "+" offers another one.
-    const offer = over > TOUCH.newSlot && slotTabs().length < slotCapacity() && !holdsDetached();
+    const offer = !follow.page && over > TOUCH.newSlot && slotTabs().length < slotCapacity() && !holdsDetached();
     if (offer !== follow.offer) {
       follow.offer = offer;
       if (offer) document.documentElement.setAttribute("still-edge", "new-slot");
@@ -9087,6 +9090,57 @@
       activate(tab, Math.sign(target - follow.start) || 1);
     }
   }
+
+  // One page gesture travels at most one slot. Unlike a deliberate pull
+  // on the bar, coasting past the last page must never create a new tab.
+  let pageFollow = null;
+  function finishPageSwipe(cancel = false) {
+    const f = pageFollow;
+    if (!f) return;
+    pageFollow = null;
+    clearTimeout(f.idle);
+    if (cancel || f.browser !== gBrowser.selectedBrowser) {
+      clearFollowStretch(f);
+      for (const panel of f.panels) releasePanel(panel);
+      document.documentElement.removeAttribute("still-moving");
+      applyStripTiles([]);
+      syncTiles();
+      return;
+    }
+    const distance = f.x - f.start;
+    const speed = sampleSpeed(f.samples, f.pad ? null : performance.now());
+    // A small diagonal wobble or the last pixels of inertia aren't a flick.
+    const flick = Math.abs(distance) >= .055 && distance * speed > 0;
+    endFollow(f, flick ? speed : 0);
+  }
+
+  function pageSwipe(browser, { phase, x }) {
+    if (phase === "cancel" || phase === "end") {
+      if (pageFollow && !pageFollow.pad) finishPageSwipe(phase === "cancel");
+      return;
+    }
+    const pad = phase === "pad";
+    if (pageFollow && pageFollow.pad !== pad) finishPageSwipe(true);
+    if (!pageFollow) {
+      if (state.starting || touchBar.press || touchBar.wheel || chromeBusyByTouch() || slotUnits().length < 2) return;
+      const follow = beginFollow();
+      if (!follow) return;
+      pageFollow = Object.assign(follow, { page: true, browser, pad, start: selectedSlotIndex() });
+      addSample(follow.samples, performance.now() - 16, follow.start);
+    }
+    const f = pageFollow;
+    const position = f.start + clampNumber(x / f.width, -1, 1);
+    addSample(f.samples, performance.now(), position);
+    renderFollow(f, position);
+    clearTimeout(f.idle);
+    // A touchpad has no lift event. For touch, only a missing end event
+    // (for example navigation during the drag) needs a safety timeout.
+    f.idle = setTimeout(() => finishPageSwipe(!pad), pad ? 140 : 4000);
+  }
+  for (const type of ["TabSelect", "TabClose", "TabMove", "TabOpen"]) {
+    gBrowser.tabContainer.addEventListener(type, () => finishPageSwipe(true));
+  }
+  for (const type of ["deactivate", "resize"]) window.addEventListener(type, () => finishPageSwipe(true));
 
   // ---- pull down from the top edge
   reveal.addEventListener("pointerdown", (event) => {

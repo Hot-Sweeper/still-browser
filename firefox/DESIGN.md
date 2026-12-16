@@ -492,6 +492,12 @@ what it touches 1:1, the axis locks after 8 px of slop, commit at 28 % or a
   up to rearrange it; that stays with the pointer and the keyboard.
 - Two fingers on a touchpad over the open bar slide the pages the same way,
   settling 120 ms after the fingers lift.
+- With the bar hidden, swipe sideways on the page with one finger on a
+  touchscreen or two on a touchpad. Swipe left for the next slot, right
+  for the previous one. A stroke can move one slot at most. At the ends
+  it springs back without creating a tab. Vertical scrolling, pinch zoom,
+  horizontal scrollers, images in the viewer and embedded frames keep
+  their own gestures. The open bar works over those pages too.
 - On touch screens the lines between tiles have a 28 px grip.
 
 ## Peek

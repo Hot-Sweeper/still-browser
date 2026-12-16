@@ -1,13 +1,13 @@
 {
   "version": "0.2.0",
-  "date": "2026-12-15",
+  "date": "2026-12-16",
   "summary": "Slide between tabs, find a page by day and let Still update when you close it.",
   "new": [
     {
       "demo": "tabs",
       "tab": "Tabs",
       "title": "Slide between tabs",
-      "line": "Drag across the bar above to try it. On a touchscreen, pull down from the top edge, then slide to the tab you want."
+      "line": "Swipe sideways on the page with two fingers on a touchpad or one on a touchscreen. If the page scrolls sideways, swipe across the tab bar instead."
     },
     {
       "tab": "History",
@@ -30,10 +30,6 @@
     {
       "title": "Change a setting from chat",
       "line": "Ask the side chat to switch themes or change what the tool button does."
-    },
-    {
-      "title": "Switch tabs on a touchpad",
-      "line": "With the bar open, slide two fingers across it."
     }
   ],
   "changed": [

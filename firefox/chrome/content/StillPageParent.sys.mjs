@@ -16,6 +16,8 @@ export class StillPageParent extends JSWindowActorParent {
     const valid = (name === "Still:PageReady")
       || (name === "Still:Key" && ["dock-show", "dock-release", "escape"].includes(data?.action))
       || (name === "Still:Progress" && typeof data?.value === "number" && data.value >= 0 && data.value <= 1)
+      || (name === "Still:Swipe" && ["pad", "touch", "end", "cancel"].includes(data?.phase)
+        && Number.isFinite(data.x) && Math.abs(data.x) <= 100000)
       || (name === "Still:Wheel" && ["slots", "dock"].includes(data?.kind) && [1, -1].includes(data?.direction))
       || (name === "Still:PageColor" && /^rgba?\([\d.,\s]+\)$/.test(data?.color || ""));
     if (!valid) return;

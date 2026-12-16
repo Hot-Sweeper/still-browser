@@ -14,7 +14,8 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const out = process.argv[2] || path.join(require('node:os').tmpdir(), 'still-touch');
 
 function page(color, label) {
-  return 'data:text/html,' + encodeURIComponent(`<title>${label}</title><body style="margin:0;background:${color};color:white;font:700 64px sans-serif;display:grid;place-items:center;height:100vh"><div>${label}</div></body>`);
+  const row = label === 'THREE' ? '<div style="position:fixed;bottom:0;left:0;width:100vw;overflow-x:auto"><div style="width:300vw;height:200px">Carousel</div></div>' : '';
+  return 'data:text/html,' + encodeURIComponent(`<title>${label}</title><body style="margin:0;background:${color};color:white;font:700 64px sans-serif;display:grid;place-items:center;height:100vh"><div>${label}</div>${row}</body>`);
 }
 
 async function main() {
@@ -197,6 +198,38 @@ async function main() {
     assert.equal((await bar()).slot, 1, 'a two-finger slide over the bar moves to the next slot');
 
     await capture('after-touchpad');
+    await closeBar();
+    const pad = async (dx, dy = 0, count = 14, y = 430) => {
+      await m.runAsync(`const done = arguments[arguments.length - 1];
+        const [dx,dy,count,y] = arguments;
+        let n = 0;
+        function send() {
+          window.windowUtils.sendWheelEvent(640, y, dx, dy, 0, WheelEvent.DOM_DELTA_PIXEL, 0, 0, 0, 0);
+          if (++n < count) setTimeout(send, 14); else done(true);
+        }
+        send();`, [dx,dy,count,y]);
+      await wait(850);
+    };
+    await pad(-40);
+    assert.equal((await bar()).slot, 0, 'touchpad over a page, bar closed');
+    await touch([[960,430],[920,433],[830,435],[700,440],[490,440],[400,440]], 35);
+    await wait(850);
+    assert.equal((await bar()).slot, 1, 'swipe left on the page');
+    await touch([[650,430],[640,430],[570,430,200],[570,430]], 45);
+    await wait(650);
+    assert.equal((await bar()).slot, 1, 'a slow short swipe stays');
+    await pad(4, 38);
+    assert.equal((await bar()).slot, 1, 'vertical scrolling keeps the tab');
+    await pad(96, 0, 22);
+    assert.equal((await bar()).slot, 2, 'a long stroke moves just once');
+    await pad(60);
+    assert.equal(await m.run('return StillChrome.slotTabs().length'), 3, 'no extra tab from inertia');
+    await touch([[300,700],[350,700],[540,700],[760,700],[815,700]], 35);
+    await wait(800);
+    assert.equal((await bar()).slot, 2, 'touchscreen over a carousel stays on the page');
+    await pad(-45, 0, 14, 700);
+    assert.equal((await bar()).slot, 2, 'horizontal scroller keeps the swipe');
+    console.log('PASS page swipes');
     console.log(`PASS touch: pull the bar, tap it away, slide and flick between slots, edge stretch, long press menu, touchpad slide (${out})`);
   } finally {
     await session.stop();

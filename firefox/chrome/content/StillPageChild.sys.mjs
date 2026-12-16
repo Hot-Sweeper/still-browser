@@ -122,6 +122,70 @@ export class StillPageChild extends JSWindowActorChild {
     return null;
   }
 
+  // Check once when a stroke first turns horizontal. Keep the whole stroke
+  // with its original owner, even at the end of a carousel or a code block.
+  pageOwnsSwipe(target) {
+    const win = this.contentWindow;
+    if (this.document.fullscreenElement || win.visualViewport?.scale > 1) return true;
+    for (let node = target; node?.nodeType === 1; node = node.parentElement || node.getRootNode().host) {
+      if (node.isContentEditable || node.matches("input, textarea, select, video, audio, canvas, [role=slider], [role=scrollbar], [draggable=true], [aria-roledescription=carousel], #lightbox")) return true;
+      const style = win.getComputedStyle(node);
+      if (style.touchAction === "none" || style.touchAction.startsWith("pan-y") || style.overscrollBehaviorX !== "auto") return true;
+      if (node.scrollWidth > node.clientWidth + 2 && (node === this.document.scrollingElement || /auto|scroll/.test(style.overflowX))) return true;
+    }
+    return false;
+  }
+
+  updateSwipe(g, event) {
+    if (g.blocked) return;
+    if (event.defaultPrevented) {
+      if (g.active) this.sendAsyncMessage("Still:Swipe", { phase: "cancel", x: 0 });
+      g.blocked = true;
+      return;
+    }
+    if (!g.active) {
+      if (Math.hypot(g.x, g.y) < 12) return;
+      if (Math.abs(g.x) < Math.abs(g.y) * 1.6 || this.pageOwnsSwipe(g.target)) {
+        g.blocked = true;
+        return;
+      }
+      g.active = true;
+      g.origin = Math.sign(g.x) * 12;
+    }
+    this.sendAsyncMessage("Still:Swipe", { phase: g.pad ? "pad" : "touch", x: g.x - g.origin });
+  }
+
+  pageTouch(event) {
+    const g = this.finger;
+    if (event.touches.length !== 1 || event.type === "touchcancel") {
+      if (g?.active && !g.blocked) {
+        this.sendAsyncMessage("Still:Swipe", { phase: event.type === "touchend" ? "end" : "cancel", x: 0 });
+      }
+      this.finger = null;
+    } else if (event.type === "touchstart") {
+      const t = event.touches[0];
+      this.finger = { startX: t.screenX, startY: t.screenY, target: event.composedTarget || event.target,
+        blocked: event.defaultPrevented, at: event.timeStamp };
+    } else if (g && event.type === "touchmove") {
+      if (!g.active && event.timeStamp - g.at > 450) g.blocked = true;
+      g.x = g.startX - event.touches[0].screenX;
+      g.y = event.touches[0].screenY - g.startY;
+      this.updateSwipe(g, event);
+    }
+  }
+
+  pageWheel(event) {
+    if (this.browsingContext.parent || event.deltaMode !== 0 || event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return;
+    if (!this.pad || event.timeStamp - this.pad.at > 140) {
+      this.pad = { pad: true, x: 0, y: 0, target: event.composedTarget || event.target };
+    }
+    const g = this.pad;
+    g.at = event.timeStamp;
+    g.x += event.deltaX;
+    g.y += event.deltaY;
+    this.updateSwipe(g, event);
+  }
+
   handleEvent(event) {
     // In a frame inside the page only the gestures count; colour, progress,
     // readiness and link hovers belong to the page itself.
@@ -177,7 +241,14 @@ export class StillPageChild extends JSWindowActorChild {
       case "pointerdown":
         this.preconnect(event, true);
         break;
+      case "touchstart":
+      case "touchmove":
+      case "touchend":
+      case "touchcancel":
+        this.pageTouch(event);
+        break;
       case "wheel": {
+        this.pageWheel(event);
         if (!event.ctrlKey || event.metaKey || !event.deltaY) break;
         // Native Ctrl+wheel is disabled in still.cfg. Keep this passive so
         // normal wheel scrolling stays on the compositor.
