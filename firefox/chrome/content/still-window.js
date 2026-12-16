@@ -8603,7 +8603,7 @@
       finishSlide();
       return;
     }
-    if (strip || pageFollow || touchBar.wheel || touchBar.press?.follow) return;
+    if (strip || pageFollow || touchBar.press?.follow) return;
     for (const panel of gBrowser.tabpanels.querySelectorAll(":scope > :is(.still-slide-in, .still-slide-out)")) {
       panel.getAnimations().forEach((animation) => animation.cancel());
       panel.classList.remove("still-slide-in", "still-slide-out");
@@ -8812,11 +8812,15 @@
       if (state.vertical?.browser === browser && tabUrl(state.vertical.tab) !== state.vertical.locationBefore) {
         window.requestAnimationFrame(() => window.requestAnimationFrame(() => runVertical(browser)));
       }
-    } else if ((name === "Still:Pad" || (name === "Still:Swipe" && data.phase === "pad")) && padCoasting()) {
-      // Firefox may keep delivering momentum to the tab we just left.
-      return;
-    } else if (name === "Still:Pad" && browser === gBrowser.selectedBrowser) {
-      controlPad(data.x, data.y);
+    } else if (name === "Still:Pad" || (name === "Still:Swipe" && data.phase === "pad")) {
+      if (browser !== gBrowser.selectedBrowser) {
+        // Firefox can keep the wheel transaction on the outgoing page.
+        // Count its tail as momentum, never as a new navigation request.
+        if (padStroke?.direction && performance.now() - padStroke.at < 140) padStroke.at = performance.now();
+        return;
+      }
+      if (name === "Still:Pad") controlPad(data.x, data.y);
+      else padStep(data.x);
     } else if (name === "Still:HistorySwipe" && browser === gBrowser.selectedBrowser) {
       swipeHistory(data.direction);
     } else if (name === "Still:Swipe" && browser === gBrowser.selectedBrowser) {
@@ -8832,12 +8836,23 @@
       const pill = tab && pills.get(tab);
       if (pill) pill.style.setProperty("--read", String(data.value));
     } else if (name === "Still:Key" && browser === gBrowser.selectedBrowser) {
-      if (data?.action === "dock-show") showDock();
+      if (data.action === "previous" || data.action === "next") stepOpenSlot(data.action === "next" ? 1 : -1);
+      else if (data.action === "dock-show") showDock();
       else if (data?.action === "dock-release") releaseDock();
     }
   }
 
   window.addEventListener("keydown", (event) => {
+    // The page actor handles remote content so editors retain word jumps.
+    if (event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey && !event.isComposing &&
+        (event.key === "ArrowLeft" || event.key === "ArrowRight") &&
+        !event.target.isContentEditable && !event.target.closest?.("browser, input, textarea, select, [role=textbox], [role=slider]") &&
+        !chromeBusyByTouch()) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) stepOpenSlot(event.key === "ArrowLeft" ? -1 : 1);
+      return;
+    }
     if (!event.metaKey && !event.shiftKey
         && ((event.key === "Alt" && event.ctrlKey) || (event.key === "Control" && event.altKey))) {
       showDock();
@@ -8995,7 +9010,7 @@
   // slop, commit at 28 % or a .75 widths/s flick, release hands the speed to
   // the strip's spring, edges stretch .075·d/(d+.35).
   const TOUCH = { slop: 8, pull: 96, commit: 0.28, flick: 0.75, hold: 500, newSlot: 0.3 };
-  const touchBar = { opened: false, pull: null, press: null, wheel: null, swallowClickUntil: 0 };
+  const touchBar = { opened: false, pull: null, press: null, swallowClickUntil: 0 };
   const edgeStretch = (d) => 0.075 * d / (d + 0.35);
   const clampNumber = (value, low, high) => Math.max(low, Math.min(high, value));
 
@@ -9150,40 +9165,34 @@
     }
   }
 
-  // Separate motion from gesture grouping. At 28% the spring takes over
-  // immediately. The long quiet period only filters the remaining deltas.
-  let coastUntil = 0;
-  function padCoasting() {
-    const now = performance.now();
-    if (now >= coastUntil) return false;
-    coastUntil = now + 140;
-    return true;
+  // Keys and trackpads move to an existing neighbour only. Use the same
+  // compositor animation from start to finish, including when reversing.
+  function stepOpenSlot(direction) {
+    if (state.starting || touchBar.press || pageFollow || chromeBusyByTouch() ||
+        document.documentElement.hasAttribute("inDOMFullscreen")) return;
+    const next = slotUnits()[selectedSlotIndex() + direction];
+    if (next) activate(unitTab(next), direction);
   }
 
-  function settlePad(follow) {
-    clearTimeout(follow.idle);
-    const origin = follow.slot;
-    const distance = follow.x - origin;
-    const step = Math.sign(distance);
-    const next = origin + step;
-    // A sustained fast flick can hand off sooner. Require several input
-    // events so a single stray delta cannot start an early switch.
-    const fast = follow.samples.length >= 4 && Math.abs(distance) >= 0.16 &&
-      step * sampleSpeed(follow.samples) >= 2 * TOUCH.flick;
-    const ready = (fast || Math.abs(distance) >= TOUCH.commit) && next >= 0 && next < follow.units.length;
-    const release = () => {
-      if (follow.page ? pageFollow !== follow : touchBar.wheel !== follow) return;
-      coastUntil = performance.now() + 140;
-      if (follow.page) {
-        cancelControlStroke();
-        finishPageSwipe();
-      } else {
-        touchBar.wheel = null;
-        endFollow(follow, sampleSpeed(follow.samples));
-      }
-    };
-    if (ready) release();
-    else follow.idle = setTimeout(release, Math.abs(distance) < 0.055 ? 80 : 34);
+  // Touchpads have no reliable lift event. Accumulate small packets without
+  // moving the page, then launch one slide. Same-direction inertia cannot
+  // advance again, but a deliberate reversal can turn the slide around.
+  let padStroke = null;
+  function padStep(dx) {
+    if (!dx) return;
+    const now = performance.now();
+    if (!padStroke || now - padStroke.at >= 140) padStroke = { x: 0, direction: 0 };
+    const stroke = padStroke;
+    stroke.at = now;
+    if (Math.sign(dx) === stroke.direction) {
+      stroke.x = 0;
+      return;
+    }
+    stroke.x += dx;
+    if (Math.abs(stroke.x) < 48) return;
+    stroke.direction = Math.sign(stroke.x);
+    stroke.x = 0;
+    stepOpenSlot(stroke.direction);
   }
 
   function swipeHistory(direction) {
@@ -9203,7 +9212,6 @@
     controlStroke = null;
   }
   function controlPad(dx, dy) {
-    if (padCoasting()) return;
     if (!controlStroke) {
       if (pageFollow) finishPageSwipe(true);
       controlStroke = { x: 0, y: 0, axis: null, browser: gBrowser.selectedBrowser };
@@ -9218,8 +9226,9 @@
     }
     if (stroke.axis === "x") {
       clearTimeout(stroke.timer);
-      pageSwipe(stroke.browser, { phase: "ctrl", x: stroke.x });
-      if (pageFollow || controlStroke !== stroke) return;
+      padStep(stroke.x);
+      stroke.x = 0;
+      if (controlStroke !== stroke) return;
     }
     clearTimeout(stroke.timer);
     stroke.timer = setTimeout(() => {
@@ -9244,37 +9253,29 @@
       return;
     }
     const distance = f.x - f.start;
-    const speed = sampleSpeed(f.samples, f.pad ? null : performance.now());
+    const speed = sampleSpeed(f.samples, performance.now());
     // A small diagonal wobble or the last pixels of inertia aren't a flick.
-    // Ctrl has a shorter travel. Keep its minimum flick near the same
-    // 40 touchpad pixels as a regular horizontal swipe.
-    const flick = Math.abs(distance) >= f.minFlick && distance * speed > 0;
+    const flick = Math.abs(distance) >= .055 && distance * speed > 0;
     endFollow(f, flick ? speed : 0);
   }
 
   function pageSwipe(browser, { phase, x }) {
     if (phase === "cancel" || phase === "end") {
-      if (pageFollow && (phase === "cancel" || !pageFollow.pad)) finishPageSwipe(phase === "cancel");
+      if (pageFollow) finishPageSwipe(phase === "cancel");
       return;
     }
-    const pad = phase === "pad" || phase === "ctrl";
-    if (controlStroke && phase !== "ctrl") return;
-    if (pageFollow && pageFollow.pad !== pad) finishPageSwipe(true);
+    if (controlStroke) return;
     if (!pageFollow) {
-      if (state.starting || touchBar.press || touchBar.wheel || chromeBusyByTouch() || slotUnits().length < 2) return;
+      if (state.starting || touchBar.press || chromeBusyByTouch() || slotUnits().length < 2) return;
       const follow = beginFollow();
       if (!follow) return;
-      pageFollow = Object.assign(follow, { page: true, browser, pad, slot: selectedSlotIndex(), minFlick: phase === "ctrl" ? 40 / 420 : .055 });
+      pageFollow = Object.assign(follow, { page: true, browser, slot: selectedSlotIndex() });
       addSample(follow.samples, performance.now() - 16, follow.start);
     }
     const f = pageFollow;
-    // Physical touch tracks 1:1. Touchpad deltas are much smaller than
-    // the screen, especially on wide displays.
-    const travel = pad ? Math.min(f.width, phase === "ctrl" ? 420 : 720) : f.width;
-    const position = clampNumber(f.start + x / travel, f.slot - 1, f.slot + 1);
+    const position = clampNumber(f.start + x / f.width, f.slot - 1, f.slot + 1);
     addSample(f.samples, performance.now(), position);
     renderFollow(f, position);
-    if (pad) { settlePad(f); return; }
     clearTimeout(f.idle);
     // A finger can stay still. Only cancel a lost touchend.
     f.idle = setTimeout(() => finishPageSwipe(true), 4000);
@@ -9428,20 +9429,9 @@
   window.addEventListener("wheel", (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey || event.deltaMode !== 0 || !chrome.classList.contains("open")) return;
     if (!chrome.contains(event.target) || event.target.closest?.(".utility-panel, input, textarea")) return;
-    if (padCoasting()) { event.preventDefault(); return; }
-    let follow = touchBar.wheel;
-    if (!follow && Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;
+    if (Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;
     event.preventDefault();
-    if (!follow) {
-      follow = touchBar.wheel = beginFollow();
-      if (!follow) return;
-      follow.slot = selectedSlotIndex();
-      addSample(follow.samples, event.timeStamp - 16, follow.start);
-    }
-    const x = follow.x + event.deltaX / follow.width;
-    addSample(follow.samples, event.timeStamp, x);
-    renderFollow(follow, x);
-    settlePad(follow);
+    padStep(event.deltaX);
   }, { passive: false, capture: true });
 
   function handleWheelGesture(kind, direction) {

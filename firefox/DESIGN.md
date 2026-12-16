@@ -490,11 +490,13 @@ what it touches 1:1, the axis locks after 8 px of slop, commit at 28 % or a
   another, the "+" shows and letting go opens a new slot.
 - Press and hold a slot (500 ms) for its menu. A finger never picks a slot
   up to rearrange it; that stays with the pointer and the keyboard.
-- Two fingers on a touchpad over the open bar slide the pages the same way.
-  On the bar and on pages, the spring takes over at 28% of the way to
-  the next slot, carrying the speed of the swipe. A fast flick can hand
-  off at 16%. Smaller movements get 34 ms of quiet before settling,
-  or 80 ms for tiny nudges. A separate 140 ms guard absorbs momentum.
+- Ctrl+Left and Ctrl+Right move between open slots and stop at either end.
+  Text fields keep word navigation. Ctrl+Shift+Left and Ctrl+Shift+Right
+  still rearrange a focused slot.
+- A horizontal touchpad stroke over a page or the open bar starts one
+  continuous slide after 48 pixels of movement. A small nudge leaves the
+  page still. Momentum in the same direction cannot advance a second
+  slot. Swiping back can reverse a slide while it is moving.
 - With the bar hidden, swipe sideways on the page with one finger on a
   touchscreen or two on a touchpad. Swipe left for the next slot, right
   for the previous one. A stroke can move one slot at most. At the ends

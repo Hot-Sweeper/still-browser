@@ -14,7 +14,7 @@ export class StillPageParent extends JSWindowActorParent {
     }
     if (name === "Still:Preconnect") { this.preconnect(data?.url, Boolean(data?.urgent)); return; }
     const valid = (name === "Still:PageReady")
-      || (name === "Still:Key" && ["dock-show", "dock-release", "escape"].includes(data?.action))
+      || (name === "Still:Key" && ["dock-show", "dock-release", "escape", "previous", "next"].includes(data?.action))
       || (name === "Still:Progress" && typeof data?.value === "number" && data.value >= 0 && data.value <= 1)
       || (name === "Still:HistorySwipe" && [1, -1].includes(data?.direction))
       || (name === "Still:Pad" && Number.isFinite(data?.x) && Number.isFinite(data?.y)

@@ -153,6 +153,9 @@ export class StillPageChild extends JSWindowActorChild {
       g.origin = Math.sign(g.x) * 12;
     }
     this.sendAsyncMessage("Still:Swipe", { phase: g.pad ? "pad" : "touch", x: g.x - g.origin });
+    // Touch is an absolute drag. Pad deltas accumulate in the window,
+    // where a single stroke can cross the boundary between two pages.
+    if (g.pad) g.origin = g.x;
   }
 
   // Two fingers must travel together. A pinch, a third finger, or a
@@ -252,6 +255,15 @@ export class StillPageChild extends JSWindowActorChild {
         this.answerDark();
         break;
       case "keydown":
+        if (event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey &&
+            (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+          const field = event.composedTarget || event.target;
+          if (event.isComposing || field?.isContentEditable ||
+              field?.closest?.("input, textarea, select, [role=textbox], [role=slider], [role=spinbutton]")) break;
+          event.preventDefault();
+          if (!event.repeat) this.sendAsyncMessage("Still:Key", { action: event.key === "ArrowLeft" ? "previous" : "next" });
+          break;
+        }
         if (event.key === "Escape" && !event.repeat) {
           // Checked after the page's own handlers: a page that uses Esc
           // (closing its own dialog) keeps it.

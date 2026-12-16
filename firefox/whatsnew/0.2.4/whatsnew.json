@@ -1,0 +1,12 @@
+{
+  "version": "0.2.4",
+  "date": "2026-12-16",
+  "summary": "Switch tabs with Ctrl and the arrow keys.",
+  "new": [
+    {
+      "title": "Move between open tabs",
+      "line": "Press Ctrl and the left or right arrow to switch tabs. In a text field, the same keys still move by word. On a touchpad, swipe sideways for one continuous slide."
+    }
+  ],
+  "changed": []
+}
