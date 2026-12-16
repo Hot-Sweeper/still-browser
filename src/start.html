@@ -6,20 +6,18 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self';">
   <title>Still</title>
   <link rel="icon" href="assets/still-icon.png">
+  <link rel="stylesheet" href="../firefox/chrome/content/ui/still-tokens.css">
+  <link rel="stylesheet" href="../firefox/chrome/content/ui/still-ui.css">
   <link rel="stylesheet" href="start.css">
 </head>
 <body>
   <main>
-    <div class="brand" aria-label="Still">
-      <img src="assets/still-icon.png" alt="">
-      <span>Still</span>
-    </div>
+    <h1 class="st-search-brand" id="brand"><svg aria-hidden="true" xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 22'><path stroke='currentColor' stroke-width='4' stroke-linecap='round' d='M2 9v4 M8.5 5v12 M15 2v18 M21.5 5v12 M28 9v4'/></svg><span>Still</span></h1>
     <form id="search-form" autocomplete="off">
-      <label class="search-box">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <circle cx="10.8" cy="10.8" r="6.8"></circle>
-          <path d="m16 16 4.2 4.2"></path>
-        </svg>
+    <label class="st-search">
+        <svg class="st-ic" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M10.5 16.5a6 6 0 1 0 0-12 6 6 0 0 0 0 12Z M15 15l4.5 4.5"/>
+          </svg>
         <input id="search-input" autofocus autocomplete="off" spellcheck="false" aria-label="Search or enter an address" placeholder="Search or enter an address">
       </label>
       <div class="suggestions" id="suggestions" hidden></div>

@@ -1,3 +1,11 @@
+
+// On Android the native shell supplies the chosen mode, including OLED.
+if (!globalThis.stillPhone) {
+  const scheme = matchMedia('(prefers-color-scheme: dark)');
+  const paint = () => { document.documentElement.dataset.stillTheme = scheme.matches ? 'dark' : 'light'; };
+  paint();
+  scheme.addEventListener('change', paint);
+}
 const form = document.querySelector('#search-form');
 const input = document.querySelector('#search-input');
 const panel = document.querySelector('#suggestions');

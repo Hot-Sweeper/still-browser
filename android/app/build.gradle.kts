@@ -111,7 +111,7 @@ abstract class StillSearchPage : DefaultTask() {
             var text = file.readText()
             if (file.name == "newtab.html") {
                 text = text
-                    .replace("<link rel=\"stylesheet\" href=\"newtab.css\">", "<link rel=\"stylesheet\" href=\"newtab.css\">\n  <link rel=\"stylesheet\" href=\"ui/still-tokens.css\">\n  <link rel=\"stylesheet\" href=\"ui/still-ui.css\">\n  <link rel=\"stylesheet\" href=\"phone.css\">")
+                    .replace("<link rel=\"stylesheet\" href=\"newtab.css\">", "<link rel=\"stylesheet\" href=\"newtab.css\">\n  <link rel=\"stylesheet\" href=\"phone.css\">")
                     .replace("<script src=\"newtab.js\"></script>", "<script src=\"ui/still-ui.global.js\"></script>\n  <script src=\"phone-engines.js\"></script>\n  <script src=\"phone.js\"></script>\n  <script src=\"../ends.js\"></script>\n  <script src=\"newtab.js\"></script>")
                 check("phone.js" in text && "phone.css" in text) { "newtab.html changed; update the phone's search page copy" }
             }

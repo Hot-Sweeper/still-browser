@@ -8,6 +8,14 @@
 const SEARCH_BASE = 'http://127.0.0.1:48230/';
 const CATEGORIES = ['general', 'images', 'videos', 'news'];
 const root = document.documentElement;
+// On Android the native shell supplies the chosen mode, including OLED.
+if (!globalThis.stillPhone) {
+  const scheme = matchMedia('(prefers-color-scheme: dark)');
+  const paint = () => { document.documentElement.dataset.stillTheme = scheme.matches ? 'dark' : 'light'; };
+  paint();
+  scheme.addEventListener('change', paint);
+}
+
 const bar = document.querySelector('#bar');
 const form = document.querySelector('#search-form');
 const input = document.querySelector('#search-input');
@@ -1738,7 +1746,7 @@ if (initial) {
 } else if (motion && !globalThis.stillPhone) {
   // A new slot opens with the mark settling and the box widening into place.
   // Purely visual: the box is focused and typing works from the first frame.
-  brand.querySelector('img').animate([
+  brand.animate([
     { transform: 'scale(.82) rotate(-6deg)', opacity: 0 },
     { transform: 'none', opacity: 1 }
   ], { duration: 520, easing: 'cubic-bezier(.22, 1.25, .36, 1)', fill: 'backwards' });
@@ -1746,7 +1754,7 @@ if (initial) {
     { transform: 'translateX(-10px)', opacity: 0 },
     { transform: 'none', opacity: 1 }
   ], { duration: 420, delay: 70, easing: EASE, fill: 'backwards' });
-  form.querySelector('.search-box').animate([
+  form.querySelector('.st-search').animate([
     { transform: 'scaleX(.94)', opacity: 0 },
     { transform: 'none', opacity: 1 }
   ], { duration: 460, delay: 40, easing: EASE, fill: 'backwards' });

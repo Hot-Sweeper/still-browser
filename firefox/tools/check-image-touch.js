@@ -16,7 +16,7 @@ function phoneExtension(profile) {
   fs.copyFileSync(path.resolve(__dirname, '../chrome/content/ui/still-ui.global.js'), path.join(dir, 'ui/still-ui.global.js'));
   const html = path.join(dir, 'newtab.html');
   fs.writeFileSync(html, fs.readFileSync(html, 'utf8')
-    .replace('</head>', '<link rel="stylesheet" href="ui/still-tokens.css"><link rel="stylesheet" href="ui/still-ui.css"><link rel="stylesheet" href="phone.css"></head>')
+    .replace('</head>', '<link rel="stylesheet" href="phone.css"></head>')
     .replace('<script src="newtab.js">', '<script src="ui/still-ui.global.js"></script><script src="phone-engines.js"></script><script src="phone.js"></script><script src="ends.js"></script><script src="newtab.js">'));
   return dir;
 }

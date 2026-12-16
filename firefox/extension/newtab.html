@@ -5,23 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Still</title>
   <link rel="icon" href="still-mark.svg">
+  <link rel="stylesheet" href="ui/still-tokens.css">
+  <link rel="stylesheet" href="ui/still-ui.css">
   <link rel="stylesheet" href="newtab.css">
 </head>
 <body>
   <main id="page">
-    <div class="brand" id="brand" aria-label="Still">
-      <span class="still-glyph" aria-hidden="true"></span>
-      <span>Still</span>
-    </div>
+    <h1 class="st-search-brand" id="brand"><span>Still</span></h1>
     <div class="bar" id="bar">
       <a class="home-mark" id="home-mark" href="newtab.html" title="Still" aria-label="Back to the Still start page">
         <span class="still-glyph" aria-hidden="true"></span>
       </a>
       <form id="search-form" autocomplete="off" role="search">
-        <label class="search-box">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="10.8" cy="10.8" r="6.8"></circle>
-            <path d="m16 16 4.2 4.2"></path>
+        <label class="st-search">
+          <svg class="st-ic" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M10.5 16.5a6 6 0 1 0 0-12 6 6 0 0 0 0 12Z M15 15l4.5 4.5"/>
           </svg>
           <input id="search-input" autofocus autocomplete="off" spellcheck="false" aria-label="Search or enter an address"
             aria-controls="suggestions" aria-autocomplete="list" placeholder="Search or enter an address">

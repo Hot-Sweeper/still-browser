@@ -523,14 +523,11 @@ what it touches 1:1, the axis locks after 8 px of slop, commit at 28 % or a
 - What is blocked and why: `firefox/SECURITY.md`.
 
 ## Still Search
-- The search box is a pill at every height (58 px at home, 50 px over
-  results), the same on the computer and the phone. Typing grows the pill
-  into its suggestions as one surface: the pill's lower corners square off
-  (26 px top corners, 24 px over results) while the list unrolls from under
-  it in 260 ms, its own corners rounding the bottom, a hairline between the
-  field and the first row. Rows are 20 px round, concentric with the
-  surface's 6 px inset. Clearing or leaving the field rolls it back into
-  the pill.
+- Home and results use Still Music’s shared search field on desktop and
+  Android. The 52 px pill stays round as suggestions open 6 px below it.
+  The list has a 26 px radius around 40 px pill rows inset by 6 px.
+  Home centres the shared 36 px wordmark above the field. The results
+  toolbar uses the small home link in its place.
 - Switching kinds of results never searches again: page-one answers are
   kept per search and kind for ten minutes and come straight back without
   placeholder shapes. After an All search, Images are found quietly, so the
