@@ -4296,6 +4296,8 @@
    so any camera reads it, with radii concentric from the card (20) through
    its 8 px inset to the code's tile (12). */
 
+#still-layer .phone-rows .logo-form { padding: 10px 14px 14px; }
+#still-layer .phone-rows .logo-form .settings-field[type="password"] { flex: 0 1 155px; }
 #still-layer .phone-rows .device-row { grid-template-columns: 22px minmax(0, 1fr) auto; cursor: default; }
 #still-layer .phone-rows .device-row:hover { background: transparent; }
 #still-layer .settings-device-icon { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; color: var(--still-muted); }

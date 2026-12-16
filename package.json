@@ -1,6 +1,6 @@
 {
   "name": "still-browser",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Still \u2014 a calm Chromium browser with five fixed browsing slots.",
   "main": "src/main.js",
   "author": "Tim <131392600+Hot-Sweeper@users.noreply.github.com>",
@@ -38,6 +38,7 @@
     "firefox:check-error-page": "node firefox/build.js && node firefox/tools/check-error-page.js",
     "firefox:check-session": "node firefox/build.js && node firefox/tools/check-session-reliability.js",
     "firefox:check-double-slot": "node firefox/build.js && node firefox/tools/check-double-slot.js",
+    "firefox:check-desktop-sync": "node firefox/build.js && node firefox/tools/check-desktop-sync.js",
     "firefox:check-sync": "node firefox/build.js && node firefox/tools/check-sync.js",
     "firefox:check-ui": "node firefox/build.js && node firefox/tools/check-ui.js bar,slide,vertical,edit,panel,overflow,edge,newtab,dock && node firefox/tools/check-ui.js perf,rapid,glide",
     "build:mouse-helper": "dotnet publish native/mouse-navigation-helper/MouseNavigationHelper.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=true -p:DebugType=None -p:DebugSymbols=false -o build/mouse-helper",

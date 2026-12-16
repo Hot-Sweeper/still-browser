@@ -1,0 +1,24 @@
+{
+  "version": "0.2.1",
+  "date": "2026-12-16",
+  "summary": "Keep your laptop, home computer and phone in sync.",
+  "new": [
+    {
+      "title": "Bring your bookmarks, passwords and history along",
+      "line": "In Settings, open Sync on both computers. Choose Pair a device at home and Join a computer on your laptop. Both need Tailscale.",
+      "media": { "src": "sync.png", "kind": "image", "alt": "Sync settings with the computer address and pairing code fields" }
+    },
+    {
+      "title": "Catch up after working offline",
+      "line": "Still checks again when both computers are online. Choose Sync now to check right away."
+    }
+  ],
+  "changed": [
+    {
+      "title": "One place for your devices",
+      "was": "Phone",
+      "now": "Sync",
+      "line": "A phone already paired at home stays paired. Tabs and active website sessions stay on the laptop."
+    }
+  ]
+}

@@ -4409,7 +4409,7 @@
             const page = batch[i];
             const device = devices.get(page.url);
             if (!device || !row.isConnected) return;
-            row.append(h("span", { class: "history-device", title: `Opened on ${device.name}` }, icon("phone")));
+            row.append(h("span", { class: "history-device", title: `Opened on ${device.name}` }, icon(device.model === "Still Desktop" ? "computer" : "phone")));
             row.setAttribute("aria-label", `${page.title || shortAddress(page.url)}, opened on ${device.name}`);
           });
         }).catch(console.error);
@@ -6697,33 +6697,71 @@
 
   function phoneSection() {
     const rows = h("div", { class: "settings-rows phone-rows" });
-    const pairRow = settingAction("Pair a phone",
-      "Still for Android scans a code here, then keeps bookmarks, passwords, sign-ins and history in step over your tailnet. Tabs stay on each device.",
+    const pairRow = settingAction("Pair a device",
+      "Show a code for a phone or another computer. Share bookmarks, saved passwords and history over Tailscale. Phones also share site sign-ins.",
       () => (phoneState.code || !card.hidden ? closePairing() : openPairing()));
     pairRow.classList.add("pair-toggle", "mode");
     pairRow.prepend(h("span", { class: "settings-mode-icon" }, icon("plus")));
     pairRow.setAttribute("aria-expanded", "false");
     pairRow.setAttribute("aria-controls", "still-pair-card");
+    const join = settingAction("Join a computer", "Use the code from your home computer. Tabs and active sessions stay here.", () => {
+      if (rows.querySelector(".logo-form")) return;
+      closePairing();
+      const form = addForm([
+        { label: "Computer address", placeholder: "Computer address" },
+        { label: "Pairing code", placeholder: "Pairing code", type: "password" }
+      ], ([host, code]) => {
+        if (!host || !code) return { index: host ? 1 : 0 };
+        save.disabled = true;
+        save.textContent = "Connecting";
+        lazy.StillSync.joinHome(host, code).then(render, (error) => {
+          save.disabled = false;
+          save.textContent = "Join";
+          showToast(error.status === 410 ? "Show a new code and try again." :
+            error.message?.includes("Update Still") ? error.message : "Check the address, pairing code and Tailscale connection.");
+        });
+      }, () => form.remove());
+      const save = form.querySelector(".strong");
+      save.textContent = "Join";
+      form.querySelector("input[type=password]").autocomplete = "off";
+      rows.append(form);
+    });
     const card = h("div", { id: "still-pair-card", class: "pair-card", hidden: true });
 
     async function render() {
       if (!rows.isConnected && rows.childElementCount) return;
       let status = { devices: [] };
       try { status = await lazy.StillSync.status(); } catch (error) { console.error(error); }
+      if (status.home) {
+        const home = status.home;
+        const note = home.syncing ? "Syncing" : home.problem || (home.lastSeen ? syncedWhen(home) : "Waiting for first sync");
+        const sync = h("button", { type: "button", class: "settings-mini strong", text: "Sync now" });
+        const leave = h("button", { type: "button", class: "settings-mini", text: "Disconnect" });
+        sync.disabled = leave.disabled = home.syncing;
+        sync.addEventListener("click", () => lazy.StillSync.syncHome());
+        leave.addEventListener("click", async () => {
+          leave.disabled = true;
+          if (!await lazy.StillSync.leaveHome()) showToast("Disconnected here. Remove this device on the home computer too.");
+        });
+        rows.replaceChildren(h("div", { class: "settings-row info device-row" }, icon("computer", "settings-device-icon"),
+          h("span", { class: "settings-copy" }, h("strong", { text: home.name }), h("small", { text: note })),
+          h("span", { class: "logo-form-actions" }, sync, leave)));
+        return;
+      }
       const deviceRows = status.devices.map((device) => {
         const remove = h("button", { type: "button", class: "settings-mini", text: "Remove", "aria-label": `Remove ${device.name}` });
         remove.addEventListener("click", () => {
           remove.disabled = true;
           lazy.StillSync.revoke(device.id).then(() => showToast(`${device.name} no longer syncs with Still here.`),
-            () => { remove.disabled = false; showToast("Could not remove the phone."); });
+            () => { remove.disabled = false; showToast("Could not remove the device."); });
         });
         return h("div", { class: "settings-row info device-row" },
-          icon("phone", "settings-device-icon"),
+          icon(device.model === "Still Desktop" ? "computer" : "phone", "settings-device-icon"),
           h("span", { class: "settings-copy" }, h("strong", { text: device.name }), h("small", { text: [device.model !== device.name ? device.model : "", syncedText(device)].filter(Boolean).join(" · ") })),
           h("span", { class: "settings-value-wrap" }, remove));
       });
-      pairRow.querySelector("strong").textContent = status.devices.length ? "Pair another phone" : "Pair a phone";
-      rows.replaceChildren(...deviceRows, pairRow, card);
+      pairRow.querySelector("strong").textContent = status.devices.length ? "Pair another device" : "Pair a device";
+      rows.replaceChildren(...deviceRows, pairRow, card, ...(status.devices.length ? [] : [join]));
     }
 
     function countdown(left) {
@@ -6733,6 +6771,7 @@
 
     async function openPairing() {
       clearTimeout(phoneState.closeTimer);
+      rows.querySelector(".logo-form")?.remove();
       pairRow.setAttribute("aria-expanded", "true");
       card.hidden = false;
       card.classList.remove("paired", "expired");
@@ -6760,9 +6799,9 @@
       const again = h("button", { type: "button", class: "settings-mini", text: "New code", hidden: true });
       again.addEventListener("click", () => { lazy.StillSync.endPairing(phoneState.code).catch(() => {}); openPairing(); });
       card.replaceChildren(qr, h("div", { class: "pair-copy" },
-        h("strong", { text: "Scan with Still on your phone" }),
-        h("small", { text: `Open Still on the phone and choose Pair with computer. Both need Tailscale; ${pairing.host} is reachable only on your tailnet.` }),
-        h("span", { class: "pair-typed" }, h("small", { text: "Or type" }), h("strong", { class: "pair-short", text: pairing.short, "aria-label": `Code ${pairing.short.split("").join(" ")}` })),
+        h("strong", { text: "Scan on a phone or join from a computer" }),
+        h("small", { text: `On another computer, open Sync and choose Join a computer. Use ${pairing.host}:${pairing.port} and the code below.` }),
+        h("span", { class: "pair-typed" }, h("small", { text: "Code" }), h("strong", { class: "pair-short", text: pairing.short, "aria-label": `Code ${pairing.short.split("").join(" ")}` })),
         h("span", { class: "pair-foot" }, time, again)));
       if (animationsAllowed()) qr.animate([{ opacity: 0, scale: 0.96 }, { opacity: 1, scale: 1 }], { duration: 320, easing: "cubic-bezier(.23, 1, .32, 1)" });
       clearInterval(phoneState.timer);
@@ -7103,7 +7142,7 @@
       settingsGroup("Side chat", chatBox),
       settingsGroup("Theme", themePicker),
       settingsGroup("Browsing", browsing),
-      settingsGroup("Phone", phoneSection()),
+      settingsGroup("Sync", phoneSection()),
       settingsGroup("Tool button", buttonWheel()),
       ((section) => { section.dataset.section = "agents"; return section; })(
         settingsGroup("Agents", h("div", { class: "settings-rows" }, agentsSwitch, consent.node, ...agentRows()))),

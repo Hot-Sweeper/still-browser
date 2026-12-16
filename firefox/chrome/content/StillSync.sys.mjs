@@ -18,6 +18,8 @@
 // reply is simply sent again. History is an append-only feed with a cursor,
 // plus a list of removed pages.
 
+import { setTimeout, clearTimeout } from "resource://gre/modules/Timer.sys.mjs";
+const COMPUTER = "Still Desktop";
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
@@ -499,6 +501,10 @@ class Hub {
     if (!columns.some((row) => row.getResultByName("name") === "app")) await this.db.execute("ALTER TABLE devices ADD COLUMN app TEXT");
     lazy.Sqlite.shutdown.addBlocker("Still sync: closing its database", () => this.db.close());
     this.identity = await this.#loadIdentity();
+    if (await IOUtils.exists(this.homeFile)) {
+      this.home = await IOUtils.readJSON(this.homeFile);
+      this.homeTimer = setTimeout(() => this.syncHome(), 15000);
+    }
     this.onHistoryRemoved = (events) => this.#recordRemovals(events).catch(console.error);
     PlacesObservers.addListener(["page-removed", "history-cleared"], this.onHistoryRemoved);
     Services.obs.addObserver(this, "quit-application-granted");
@@ -507,6 +513,8 @@ class Hub {
 
   observe(subject, topic) {
     if (topic === "quit-application-granted") {
+      this.quitting = true;
+      clearTimeout(this.homeTimer);
       try { this.server?.close(); } catch {}
       this.server = null;
     }
@@ -578,12 +586,177 @@ class Hub {
     const login = status.User?.[self.UserID]?.LoginName;
     const host = String(self.DNSName || "").replace(/\.$/, "");
     if (!login || !host) throw new HttpError(503, "Tailscale on the computer is not signed in.");
-    return (this.tailnetInfo = { at: Date.now(), login, host });
+    const peers = Object.values(status.Peer || {}).filter((peer) => peer.UserID === self.UserID)
+      .map((peer) => String(peer.DNSName || "").replace(/\.$/, "").toLowerCase());
+    return (this.tailnetInfo = { at: Date.now(), login, host, peers });
   }
 
   get name() {
     const fallback = (() => { try { return Services.dns.myHostName; } catch { return "Computer"; } })();
     return Services.prefs.getStringPref(PREF_NAME, "") || fallback;
+  }
+
+  // A second computer joins the same home as the phone. One home per
+  // profile, no chains of hubs, no browser sessions in the desktop feed.
+  get homeFile() { return PathUtils.join(this.dir, "home.json"); }
+
+  homeRequest(url, options) { return fetch(url, options); }
+
+  async postHome(peer, path, body) {
+    const headers = { "Content-Type": "application/json" };
+    if (peer.token) {
+      const token = Cc["@mozilla.org/security/sdr;1"].getService(Ci.nsISecretDecoderRing).decryptString(peer.token);
+      headers.Authorization = `Bearer ${peer.id}.${token}`;
+    }
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 60000);
+    try {
+      const response = await this.homeRequest(`https://${peer.host}:${peer.port}/v1/${path}`, {
+        method: "POST", credentials: "omit", redirect: "error", cache: "no-store",
+        headers, body: JSON.stringify(body), signal: controller.signal
+      });
+      if (!response.ok) throw new HttpError(response.status, "Home could not complete the request");
+      return await response.json();
+    } finally { clearTimeout(timeout); }
+  }
+
+  async joinHome(address, code) {
+    await this.start();
+    for (const [key, p] of this.pairings) if (p.expires <= Date.now()) this.pairings.delete(key);
+    if ((await this.#devices()).length || this.joining || this.home || this.pairings.size) throw new Error("Already paired");
+    const { host: own, peers } = await this.#tailnet();
+    const [host, rawPort] = address.trim().toLowerCase().split(":");
+    const port = Number(rawPort || 7443);
+    if (!/^[a-z0-9-]+\.[a-z0-9-]+\.ts\.net(:\d+)?$/.test(address.trim().toLowerCase()) ||
+        host === own || !peers?.includes(host) || !Number.isInteger(port) || port < 1 || port > 65535) {
+      throw new Error("Choose another computer on your own tailnet");
+    }
+    if (!/^[A-Z2-9]{4}-?[A-Z2-9]{4}$/i.test(code)) throw new Error("Check the pairing code");
+    if (this.joining || this.home) throw new Error("Already paired");
+    this.joining = true;
+    try {
+      const answer = await this.postHome({ host, port }, "pair", {
+        code, name: this.name, model: COMPUTER, publicKey: this.identity.publicKey
+      });
+      if (!answer.computer || answer.protocol !== PROTOCOL || fromB64url(answer.desktop.publicKey).length !== 32) {
+        throw new Error("Update Still on the home computer first");
+      }
+      const peer = { host, port, name: answer.desktop.name, id: answer.device, publicKey: answer.desktop.publicKey,
+        token: Cc["@mozilla.org/security/sdr;1"].getService(Ci.nsISecretDecoderRing).encryptString(answer.secret) };
+      await this.#beginHistory(peer.id);
+      await IOUtils.writeJSON(this.homeFile, peer, { mode: "create", permissions: 0o600 });
+      this.home = peer;
+    } finally { this.joining = false; }
+    await this.syncHome();
+  }
+
+  async leaveHome() {
+    await this.start();
+    const peer = this.home;
+    if (!peer || this.syncing) return;
+    clearTimeout(this.homeTimer);
+    this.home = null;
+    await IOUtils.remove(this.homeFile, { ignoreAbsent: true });
+    this.keys.delete(peer.id);
+    for (const table of ["agreed", "cursors"]) await this.db.execute(`DELETE FROM ${table} WHERE device = :id`, { id: peer.id });
+    this.homeProblem = "";
+    this.#notify({ type: "home" });
+    try { await this.postHome(peer, "unpair", {}); } catch { return false; }
+    return true;
+  }
+
+  async syncHome() {
+    await this.start();
+    const peer = this.home;
+    if (!peer || this.syncing) return;
+    clearTimeout(this.homeTimer);
+    this.syncing = true;
+    this.#notify({ type: "home" });
+    let more = false;
+    try {
+      more = await this.#exchange(peer);
+      peer.lastSeen = Date.now();
+      await IOUtils.writeJSON(this.homeFile, peer, { tmpPath: this.homeFile + ".tmp", permissions: 0o600 });
+      this.homeProblem = "";
+    } catch (error) {
+      this.homeProblem = error.status === 401 ? "Pair again to reconnect" :
+        error.status === 409 ? "Some changes need another sync" : "Could not sync. Check that Still and Tailscale are running on both computers.";
+    } finally {
+      this.syncing = false;
+      this.#notify({ type: "home" });
+      if (this.home && !this.quitting && !this.homeProblem?.startsWith("Pair again")) {
+        this.homeTimer = setTimeout(() => this.syncHome(), more ? 1500 : 120000);
+      }
+    }
+  }
+
+  async #exchange(peer) {
+    const body = { protocol: PROTOCOL };
+    const snapshots = [];
+    for (const collection of [bookmarks, logins]) {
+      const name = collection.name;
+      const local = await collection.read();
+      const agreed = await this.#agreed(peer.id, name);
+      const hashes = new Map();
+      const changes = [];
+      for (const [guid, record] of local) {
+        const hash = await sha256(canonical(collection.shape(record)));
+        hashes.set(guid, hash);
+        if (hash !== agreed.get(guid)) {
+          const { native, ...plain } = record;
+          changes.push(plain);
+        }
+      }
+      for (const guid of agreed.keys()) if (!local.has(guid)) changes.push({ guid, deleted: true });
+      body[name] = collection.sealed ? { sealed: await this.#seal(peer, name, { changes }) } : { changes };
+      snapshots.push({ collection, hashes, agreed });
+    }
+    const history = await this.#syncHistory(peer, {});
+    body.history = history.answer;
+    const answer = await this.postHome(peer, "sync", body);
+    if (answer.protocol !== PROTOCOL || !answer.syncId || answer.cookies) throw new Error("Unexpected sync response");
+    const updates = [];
+    for (const { collection, hashes, agreed } of snapshots) {
+      const name = collection.name;
+      const part = answer[name];
+      const { changes } = collection.sealed ? await this.#open(peer, name, part.sealed) : part;
+      if (answer.failures?.[name]) throw new HttpError(409, "Remote conflict");
+      if (!changes.length) { updates.push([name, hashes, agreed]); continue; }
+      const current = await collection.read();
+      // Never overwrite an edit made while the network request was in flight.
+      for (const { guid } of changes) {
+        const value = current.get(guid);
+        if ((value && await sha256(canonical(collection.shape(value)))) !== hashes.get(guid)) throw new HttpError(409, "Edited locally");
+      }
+      if ((await collection.apply(changes, current)).length) throw new HttpError(409, "Local conflict");
+      const fresh = await collection.read();
+      for (const { guid } of changes) {
+        if (fresh.has(guid)) hashes.set(guid, await sha256(canonical(collection.shape(fresh.get(guid)))));
+        else hashes.delete(guid);
+      }
+      updates.push([name, hashes, agreed]);
+    }
+    await this.#receiveHistory(peer, answer.history);
+    await this.postHome(peer, "ack", { syncId: answer.syncId });
+    await this.db.executeTransaction(async () => {
+      for (const [collection, hashes, agreed] of updates) {
+        for (const key of agreed.keys()) if (!hashes.has(key)) {
+          await this.db.executeCached("DELETE FROM agreed WHERE device = :id AND collection = :collection AND key = :key", { id: peer.id, collection, key });
+        }
+        for (const [key, hash] of hashes) if (hash !== agreed.get(key)) {
+          await this.db.executeCached("INSERT OR REPLACE INTO agreed VALUES (:id,:collection,:key,:hash)", { id: peer.id, collection, key, hash });
+        }
+      }
+      for (const [name, value] of Object.entries(history.cursors)) {
+        await this.db.executeCached("INSERT OR REPLACE INTO cursors VALUES (:id,:name,:value)", { id: peer.id, name, value });
+      }
+    });
+    return body.history.more || answer.history.more;
+  }
+
+  async #beginHistory(id) {
+    // Deletions from before pairing must never erase the other profile.
+    await this.db.execute("INSERT OR REPLACE INTO cursors SELECT :id, 'historyRemoved', COALESCE(MAX(id),0) FROM history_removed", { id });
   }
 
   // ---- settings API
@@ -601,6 +774,7 @@ class Hub {
     const devices = await this.#devices();
     return {
       serving: this.serving,
+      home: this.home ? { name: this.home.name, lastSeen: this.home.lastSeen, syncing: Boolean(this.syncing), problem: this.homeProblem || "" } : null,
       devices: devices.map(({ id, name, model, created, lastSeen, app }) => ({ id, name, model, created, lastSeen, app }))
     };
   }
@@ -609,6 +783,7 @@ class Hub {
   // agent may live up to ten, since someone has to read it and type it.
   async beginPairing({ lifetime = PAIR_MS } = {}) {
     await this.start();
+    if (this.home || this.joining) throw new Error("Pair on the home computer");
     const { host } = await this.#tailnet();
     await this.#listen();
     for (const [code, entry] of this.pairings) if (entry.expires < Date.now()) this.pairings.delete(code);
@@ -647,6 +822,7 @@ class Hub {
     const out = new Map();
     if (!entries.length) return out;
     const devices = new Map((await this.#devices()).map((d) => [d.id, d]));
+    if (this.home) devices.set(this.home.id, { name: this.home.name, model: COMPUTER });
     for (const { url, date } of entries) {
       const rows = await this.db.executeCached("SELECT device FROM visit_device WHERE url = :url AND visit_date = :date", { url, date });
       const device = rows.length ? rows[0].getResultByName("device") : null;
@@ -842,8 +1018,9 @@ class Hub {
     await this.db.execute(
       "INSERT INTO devices (id, name, model, public_key, secret_hash, created, last_seen) VALUES (:id, :name, :model, :publicKey, :hash, :created, :created)",
       { ...device, hash: await sha256(secret) });
+    if (device.model === COMPUTER) await this.#beginHistory(id);
     this.#notify({ type: "paired", device: { id, name: device.name, model: device.model } });
-    return { device: id, secret, protocol: PROTOCOL, desktop: { name: this.name, publicKey: this.identity.publicKey } };
+    return { device: id, secret, computer: device.model === COMPUTER, protocol: PROTOCOL, desktop: { name: this.name, publicKey: this.identity.publicKey } };
   }
 
   async #authenticate(header, app = null) {
@@ -905,6 +1082,7 @@ class Hub {
     const updates = [];
     const failures = {};
     for (const collection of COLLECTIONS) {
+      if (device.model === COMPUTER && collection === cookies) continue;
       const part = body[collection.name] || {};
       const incoming = collection.sealed
         ? (part.sealed ? (await this.#open(device, collection.name, part.sealed)).changes : [])
@@ -913,6 +1091,28 @@ class Hub {
       const local = await collection.read();
       const agreed = await this.#agreed(device.id, collection.name);
       const hashOf = async (record) => (record ? sha256(canonical(collection.shape(record))) : null);
+
+      // The same login saved independently has a different Firefox GUID.
+      // Keep native IDs intact. Only translate IDs on this device's wire.
+      const aliases = new Map();
+      if (device.model === COMPUTER && collection === logins) {
+        const ids = await this.#agreed(device.id, "login-ids");
+        for (const [theirs, ours] of ids) aliases.set(ours, theirs);
+        const identity = (r) => JSON.stringify([r.origin, r.httpRealm || null, r.formActionOrigin || null, r.username]);
+        const known = new Map([...local.values()].map((record) => [identity(record), record.guid]));
+        for (const record of incoming) {
+          const theirs = record.guid;
+          if (!ids.has(theirs) && !record.deleted && !local.has(theirs)) {
+            const ours = known.get(identity(record));
+            if (ours && !aliases.has(ours)) {
+              ids.set(theirs, ours);
+              aliases.set(ours, theirs);
+              updates.push(["login-ids", theirs, ours]);
+            }
+          }
+          if (ids.has(theirs)) record.guid = ids.get(theirs);
+        }
+      }
 
       // Their changes, unless this side changed the same record and wins.
       const accepted = [];
@@ -948,6 +1148,7 @@ class Hub {
         }
         updates.push([collection.name, key, hash]);
       }
+      for (const record of outgoing) if (aliases.has(record.guid)) record.guid = aliases.get(record.guid);
       answer[collection.name] = collection.sealed ? { sealed: await this.#seal(device, collection.name, { changes: outgoing }) } : { changes: outgoing };
     }
 
@@ -985,10 +1186,13 @@ class Hub {
       if (event.type === "history-cleared") await this.db.execute("INSERT INTO history_removed (url, at) VALUES ('*', :at)", { at });
       else if (event.isRemovedFromStore) await this.db.execute("INSERT INTO history_removed (url, at) VALUES (:url, :at)", { url: event.url, at });
     }
-    if (events.some((e) => e.type === "history-cleared")) await this.db.execute("DELETE FROM visit_device");
+    if (events.some((e) => e.type === "history-cleared")) {
+      await this.db.execute("DELETE FROM visit_device");
+      await this.db.execute("DELETE FROM cursors WHERE name IN ('visitId','history')");
+    }
   }
 
-  async #syncHistory(device, part) {
+  async #receiveHistory(device, part) {
     const P = lazy.PlacesUtils;
     // Theirs: visits and removed pages.
     const visits = (Array.isArray(part.changes) ? part.changes : [])
@@ -996,12 +1200,18 @@ class Hub {
       .slice(0, 5000);
     if (visits.length) {
       const pages = new Map();
+      const dates = visits.map((v) => Number(v.at) * 1000);
+      const seen = new Set((await this.db.execute("SELECT url, visit_date FROM visit_device WHERE visit_date BETWEEN :first AND :last",
+        { first: Math.min(...dates), last: Math.max(...dates) })).map((r) => r.getResultByName("url") + "\n" + r.getResultByName("visit_date")));
       for (const visit of visits) {
+        const key = visit.url + "\n" + Number(visit.at) * 1000;
+        if (seen.has(key)) continue;
+        seen.add(key);
         const page = pages.get(visit.url) || { url: visit.url, title: visit.title || undefined, visits: [] };
         page.visits.push({ date: new Date(Number(visit.at)), transition: P.history.TRANSITIONS.LINK });
         pages.set(visit.url, page);
       }
-      await P.history.insertMany([...pages.values()]);
+      if (pages.size) await P.history.insertMany([...pages.values()]);
       await this.db.executeTransaction(async () => {
         for (const visit of visits) {
           await this.db.executeCached("INSERT OR REPLACE INTO visit_device (url, visit_date, device) VALUES (:url, :date, :device)",
@@ -1010,22 +1220,33 @@ class Hub {
       });
     }
     const removed = (Array.isArray(part.removed) ? part.removed : []).filter((u) => typeof u === "string");
-    if (removed.includes("*")) await P.history.clear();
+    // Clearing all history on one computer is a local action. Do not send
+    // it on to another computer, or echo it back on the next exchange.
+    if (removed.includes("*") && device.model !== COMPUTER && device !== this.home) await P.history.clear();
     else if (removed.length) await P.history.remove(removed.filter((u) => /^https?:/.test(u))).catch(() => {});
 
+  }
+
+  async #syncHistory(device, part) {
+    await this.#receiveHistory(device, part);
+    const P = lazy.PlacesUtils;
     // Ours: visits since the cursor (at most 90 days back), from here or
     // from other phones, each with the device it happened on.
-    const cursor = await this.#cursor(device.id, "history");
-    const since = Math.max(cursor, (Date.now() - HISTORY_DAYS * 86400000) * 1000);
+    // Visit dates can predate the last exchange when another computer
+    // comes back online. Page by insertion order, not the visit timestamp.
+    const cursor = await this.#cursor(device.id, "visitId");
+    const previousDate = cursor ? 0 : await this.#cursor(device.id, "history");
+    const since = Math.max(previousDate, (Date.now() - HISTORY_DAYS * 86400000) * 1000);
     const db = await P.promiseDBConnection();
     const rows = await db.executeCached(
-      `SELECT p.url AS url, p.title AS title, v.visit_date AS visit_date FROM moz_historyvisits v JOIN moz_places p ON p.id = v.place_id
-        WHERE v.visit_date > :since AND p.hidden = 0 AND substr(p.url, 1, 4) = 'http'
-        ORDER BY v.visit_date LIMIT ${HISTORY_BATCH}`, { since });
+      `SELECT v.id AS visit_id, p.url AS url, p.title AS title, v.visit_date AS visit_date FROM moz_historyvisits v JOIN moz_places p ON p.id = v.place_id
+        WHERE v.id > :cursor AND v.visit_date > :since AND p.hidden = 0 AND substr(p.url, 1, 4) = 'http'
+        ORDER BY v.id LIMIT ${HISTORY_BATCH}`, { cursor, since });
     const origins = new Map();
     if (rows.length) {
-      const first = rows[0].getResultByName("visit_date");
-      const last = rows[rows.length - 1].getResultByName("visit_date");
+      const dates = rows.map((row) => row.getResultByName("visit_date"));
+      const first = Math.min(...dates);
+      const last = Math.max(...dates);
       const known = await this.db.execute("SELECT url, visit_date, device FROM visit_device WHERE visit_date BETWEEN :first AND :last", { first, last });
       for (const row of known) origins.set(`${row.getResultByName("url")}\n${row.getResultByName("visit_date")}`, row.getResultByName("device"));
     }
@@ -1041,20 +1262,21 @@ class Hub {
         url,
         title: row.getResultByName("title") || "",
         at: Math.floor(date / 1000),
-        device: other ? { kind: "phone", name: other.name } : from ? { kind: "phone", name: "Phone" } : { kind: "desktop", name: this.name }
+        device: other ? { kind: other.model === COMPUTER ? "desktop" : "phone", name: other.name } : from ? { kind: "phone", name: "Phone" } : { kind: "desktop", name: this.name }
       });
     }
     const removedCursor = await this.#cursor(device.id, "historyRemoved");
     const removedRows = await this.db.execute("SELECT id, url FROM history_removed WHERE id > :removedCursor ORDER BY id LIMIT 5000", { removedCursor });
     const answer = {
       changes,
-      removed: removedRows.map((row) => row.getResultByName("url")),
+      removed: removedRows.map((row) => row.getResultByName("url"))
+        .filter((url) => url !== "*" || (device.model !== COMPUTER && device !== this.home)),
       more: rows.length === HISTORY_BATCH
     };
     return {
       answer,
       cursors: {
-        history: rows.length ? rows[rows.length - 1].getResultByName("visit_date") : cursor,
+        visitId: rows.length ? rows[rows.length - 1].getResultByName("visit_id") : cursor,
         historyRemoved: removedRows.length ? removedRows[removedRows.length - 1].getResultByName("id") : removedCursor
       }
     };

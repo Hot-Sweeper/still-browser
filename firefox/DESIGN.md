@@ -705,10 +705,17 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   Slot closed, an update) are the shared toast: a true pill at the bottom
   centre above the bar (just above the keyboard when it is up) and over
   sheets, 3200 ms, 6000 ms with Undo. Headings weigh 650.
-- Settings > Phone lists paired phones (phone glyph, name, model, "Synced 3
-  minutes ago" in words, Remove) and "Pair a phone" with a plus in the icon
-  column, so every row shares one column. Its chevron turns a quarter when
-  open.
+- Settings > Sync lists paired devices with a phone or computer glyph,
+  a name, when they last connected and Remove. Pair a device shows the
+  home computer's address and a short code. On a second computer, Join a
+  computer takes both values and offers Sync now and Disconnect.
+- Computers share bookmarks, saved web logins and up to 90 days of visits.
+  The laptop checks every two minutes while Still is open. Both computers
+  must run Still on the same Tailscale account. A laptop keeps its own
+  sessions, tabs and passkeys. Deleting a page travels between computers.
+  Clearing all history on a computer stays local to that computer as far
+  as other computers are concerned. The phone keeps its existing rules.
+  Run `npm run firefox:check-desktop-sync` to test with two temporary profiles.
 - The pairing card opens inside the group (240 ms, `--still-ease`): a 20 px
   card, the code on a white 12 px tile 8 px in (concentric), dark round dots
   with rounded-ring corner marks, readable in every theme. The code fades
