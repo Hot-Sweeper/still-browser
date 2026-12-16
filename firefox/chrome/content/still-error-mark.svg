@@ -1,4 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="230 190 690 640">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="105 190 851 640">
+  <!-- The moving stroke spans x=127..934. Leave 22 units clear on each side. -->
   <!-- Still's mark for pages that did not arrive: its five slots, with the
        long middle one slipping out of line and left as an outline. Shown on
        Firefox's error pages by still-errors.css. -->
