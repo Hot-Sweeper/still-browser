@@ -225,6 +225,35 @@ export class StillPageChild extends JSWindowActorChild {
     this.updateSwipe(g, event);
   }
 
+  // Keep the host in Firefox's own strong element. Only shorten the
+  // generic English certificate warning, never clock or portal instructions.
+  certificateCopy(root) {
+    const intro = root.querySelector('#error-intro[data-l10n-id="fp-certerror-intro"]');
+    const host = intro?.querySelector("strong");
+    if (!host) return;
+    const set = (node, text) => {
+      if (node?.nodeType === 3 && node.data !== text) node.data = text;
+    };
+    set(root.querySelector('#error-title[data-l10n-id="fp-certerror-body-title"]')?.firstChild, "Connection blocked");
+    set(host.previousSibling, "Still couldn’t verify ");
+    set(host.nextSibling, ". Someone could be impersonating this site. Don’t enter passwords or payment details.");
+    const sts = root.querySelector("#badStsCertExplanation :is(b, strong)");
+    if (sts) {
+      set(sts.previousSibling, "");
+      set(sts.nextSibling, " requires a secure connection (HSTS). You can’t add an exception.");
+    }
+    const labels = {
+      "fp-certerror-return-to-previous-page-recommended-button-2": "Go back",
+      "fp-certerror-advanced-button": "Show details",
+      "fp-certerror-hide-advanced-button": "Hide details",
+      "fp-certerror-advanced-title": "Certificate details",
+    };
+    for (const el of root.querySelectorAll("moz-button[data-l10n-id], h2[data-l10n-id]")) {
+      const label = labels[el.dataset.l10nId];
+      if (label) set(el.firstChild, label);
+    }
+  }
+
   // Fluent fills the card asynchronously and may translate it again. Change
   // only localized prose, leaving nested hostnames, links and controls intact.
   brandErrorPage() {
@@ -242,6 +271,9 @@ export class StillPageChild extends JSWindowActorChild {
               node.data = node.data.replace(/\b(?:Mozilla )?Firefox\b/g, "Still");
             }
           }
+        }
+        if (doc.documentURI.startsWith("about:certerror") && /^en(-|$)/i.test(doc.documentElement.lang)) {
+          this.certificateCopy(root);
         }
         observer.observe(root, { subtree: true, childList: true, characterData: true });
       }
