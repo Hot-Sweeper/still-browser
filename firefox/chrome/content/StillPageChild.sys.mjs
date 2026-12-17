@@ -246,6 +246,8 @@ export class StillPageChild extends JSWindowActorChild {
       "fp-certerror-return-to-previous-page-recommended-button-2": "Go back",
       "fp-certerror-advanced-button": "Show details",
       "fp-certerror-hide-advanced-button": "Hide details",
+      // Firefox alone decides whether to render and enable this control.
+      "fp-certerror-override-exception-button-2": "Connect anyway (risky)",
       "fp-certerror-advanced-title": "Certificate details",
     };
     for (const el of root.querySelectorAll("moz-button[data-l10n-id], h2[data-l10n-id]")) {
