@@ -86,6 +86,8 @@ class Slots(private val app: StillApp) {
         fun onContextMenu(slot: Slot, element: GeckoSession.ContentDelegate.ContextElement) {}
         /** Something should open in a new slot, but all five are in use. */
         fun onNoRoom(url: String) {}
+        /** What you opened was already open in slot [index], so Still went there instead. */
+        fun onAlreadyOpen(index: Int) {}
     }
 
     /** Sites asking for a permission share the one question line. */
@@ -160,8 +162,29 @@ class Slots(private val app: StillApp) {
         persist(slot)
     }
 
+    /**
+     * The slot other than [except] that already shows [url], if any. The same
+     * page counts whatever its #part, a closing slash, www. or http and https.
+     */
+    fun showing(url: String, except: Int = -1): Int? {
+        val want = pageKey(url) ?: return null
+        return all.firstOrNull { it.index != except && !it.empty && !it.closing && pageKey(it.url) == want }?.index
+    }
+
+    /**
+     * Goes to [url] from slot [index] (the address bar, Still Search): when
+     * another slot already has that page, Still switches to it instead of
+     * opening it twice. Returns the slot you end up on.
+     */
+    fun go(index: Int, url: String): Int {
+        showing(url, except = index)?.let { there -> select(there); listener?.onAlreadyOpen(there); return there }
+        open(index, url)
+        return index
+    }
+
     /** Opens [url] in a free slot, or asks which slot to use when all five are in use. */
     fun openSomewhere(url: String) {
+        showing(url)?.let { there -> select(there); listener?.onAlreadyOpen(there); return }
         val free = firstEmpty()
         when {
             free != null -> { open(free, url); listener?.onNewSlot(free) }
@@ -502,4 +525,16 @@ class Slots(private val app: StillApp) {
         const val CONTINUE_HTTP = "still-http:"
         val WEB_SCHEMES = setOf("http", "https", "about", "data", "blob", "file", "resource", "javascript", "moz-extension", "view-source", "still-pair")
     }
+}
+
+/** A page's address reduced to what makes it that page, for "already open". */
+internal fun pageKey(url: String): String? {
+    val uri = runCatching { android.net.Uri.parse(url.trim()) }.getOrNull() ?: return null
+    val scheme = uri.scheme?.lowercase() ?: return null
+    if (scheme != "http" && scheme != "https") return null
+    val host = uri.host?.lowercase()?.removePrefix("www.") ?: return null
+    val port = if (uri.port == -1 || uri.port == 80 || uri.port == 443) "" else ":${uri.port}"
+    val path = uri.encodedPath.orEmpty().trimEnd('/')
+    val query = uri.encodedQuery?.let { "?$it" }.orEmpty()
+    return host + port + path + query
 }

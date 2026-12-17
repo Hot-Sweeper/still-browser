@@ -453,6 +453,8 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                 pressed = element
             }
             override fun onNoRoom(url: String) { noRoom = url }
+            // Already open: the row shows the light gliding to that slot.
+            override fun onAlreadyOpen(index: Int) { Haptic.segment(hapticView); showBar(true) }
         }
         slots.waitingForRoom?.let { noRoom = it; slots.waitingForRoom = null }
         onDispose { slots.listener = null }
@@ -778,7 +780,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                         app,
                         searching = startSearch,
                         onSearching = { startSearch = it },
-                        onGo = { url -> startSearch = false; slots.open(current.index, url) },
+                        onGo = { url -> startSearch = false; slots.go(current.index, url) },
                         onPair = { onPairOpen(true) },
                     )
                 }
@@ -1057,8 +1059,8 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                 val pillFrom = remember(open) { if (compact.value < 0.05f && enter.value > 0.95f) reach.pill(open.slot) else null }
                 AddressSheet(
                     app, slot, open.tab,
-                    onGo = { url -> slots.open(open.slot, url); sheet = null },
-                    onOpen = { url -> slots.open(if (slot.empty) open.slot else slots.current, url); sheet = null },
+                    onGo = { url -> slots.go(open.slot, url); sheet = null },
+                    onOpen = { url -> slots.go(if (slot.empty) open.slot else slots.current, url); sheet = null },
                     onClose = { closeSheet() },
                     // Closing a slot is a confirmed action: a confirm in the hand.
                     onCloseSlot = { index -> Haptic.confirm(view); sheet = null; closeSlot(index) },

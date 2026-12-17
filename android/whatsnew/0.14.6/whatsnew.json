@@ -1,0 +1,17 @@
+{
+  "version": "0.14.6",
+  "date": "2026-12-17",
+  "summary": "A page that is already open is never opened twice.",
+  "new": [
+    {
+      "title": "Already open",
+      "line": "Open a page that already has a slot, from the address bar, Still Search, a link or another app, and Still takes you to that slot instead of opening it again.",
+      "de": {
+        "title": "Schon offen",
+        "line": "Öffnest du eine Seite, die schon einen Platz hat, über die Adressleiste, die Still-Suche, einen Link oder eine andere App, bringt Still dich zu diesem Platz, statt sie noch einmal zu öffnen."
+      }
+    }
+  ],
+  "changed": [],
+  "removed": []
+}

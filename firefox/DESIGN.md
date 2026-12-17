@@ -888,6 +888,11 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   full width), until all five hold pages. A closed page narrows away and
   the rest close up. Pages saved with gaps close up on start. Each slot
   keeps 3 dp of air either side, gone with it (the bar's edge is 5 dp). Holding no longer opens the sheet; a tap does.
+- A page is never open twice. Going to an address another slot already
+  shows (address bar, Still Search, a link that opens a new window,
+  another app) switches to that slot: the light glides there, the bar
+  shows, a segment tick. The same page ignores its #part, a closing
+  slash, www. and http or https (`Slots.showing`).
 - The + of an open place you are not on starts its slide and, 120 ms in,
   the search starts to lift: one motion, not a slide and then a lift. The
   strip's picture of the open place lifts in step with the real one, so
