@@ -4,7 +4,6 @@
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   AddonManager: "resource://gre/modules/AddonManager.sys.mjs",
-  clearInterval: "resource://gre/modules/Timer.sys.mjs",
   setInterval: "resource://gre/modules/Timer.sys.mjs",
   setTimeout: "resource://gre/modules/Timer.sys.mjs",
   BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
@@ -253,7 +252,7 @@ Services.obs.addObserver(() => {
 // so Still opens like an app (no terminal). Same settings as the Electron build.
 const SEARCH_PORT = 48230;
 let search = null;
-let searchStarted = false;
+let checkSearch = null;
 
 const SEARCH_SETTINGS = (secret) => `# Managed locally by Still Browser.
 use_default_settings:
@@ -331,6 +330,11 @@ function installSearchRedirect() {
     const uri = channel.URI;
     if (uri.host !== "127.0.0.1" || uri.port !== SEARCH_PORT) return;
     const info = channel.loadInfo;
+    // A results request, including Try again, can beat the next timer tick.
+    // Only the built-in start page can request an early health check.
+    if (uri.filePath === "/search" && info?.loadingPrincipal?.addonId === "still-prototype@tim.local") {
+      checkSearch?.(true);
+    }
     if (info?.externalContentPolicyType !== Ci.nsIContentPolicy.TYPE_DOCUMENT) return;
     if (/[?&]format=json\b/.test(uri.spec)) return;
     if (searchEngine().id === "searxng") return; // plain SearXNG was chosen
@@ -528,35 +532,45 @@ async function warmSearch(win, base) {
   }
 }
 
-// Keeps Still Search available: starts it, and brings it back if it stops
-// (crash, or a reused copy from elsewhere going away). Gives up after a few
-// quick failures so a broken install does not spin.
+// A healthy service reused from another window or process has no local
+// process handle. Keep checking it even after a long browser session.
 function superviseSearch(win) {
-  if (searchStarted) return;
-  searchStarted = true;
+  if (checkSearch) return;
+  let checking = false;
+  let nextProbe = 0;
   let failures = 0;
-  const check = async () => {
+  checkSearch = async (requested = false) => {
     const current = lazy.BrowserWindowTracker.getTopWindow() || (win.closed ? null : win);
-    if (search || !current) return;
-    const started = Date.now();
-    await runSearch(current);
-    if (search) return;
-    failures = Date.now() - started < 10000 ? failures + 1 : 0;
+    if (!current || search || checking || Date.now() < nextProbe) return;
+    if (failures >= 3 && !requested) return;
+    checking = true;
+    try {
+      const state = await runSearch(current, (uptime) => {
+        failures = uptime < 10000 ? failures + 1 : 0;
+        nextProbe = failures ? Date.now() + 5000 : 0;
+      });
+      if (state === "current") failures = 0;
+      else if (!state) failures++;
+    } catch (error) {
+      failures++;
+      console.error("Still Search check failed", error);
+    } finally {
+      // Coalesce the start page's 300ms retries, including a failed launch.
+      nextProbe = Date.now() + (failures ? 5000 : 1000);
+      checking = false;
+    }
   };
-  check();
-  const timer = lazy.setInterval(() => {
-    if (failures >= 3) { lazy.clearInterval(timer); return; }
-    check();
-  }, 15000);
+  checkSearch();
+  lazy.setInterval(() => checkSearch(), 15000);
 }
 
-async function runSearch(win) {
+async function runSearch(win, recordExit) {
   const exe = stillFile("searxng", Services.appinfo.OS === "WINNT" ? "searxng-sidecar.exe" : "searxng-sidecar");
   if (!exe.exists()) return;
   if (search) return;
   const existing = await searchState(win);
-  if (existing === "current") return;
-  if (existing === "stale") {
+  if (existing === "current") return existing;
+  if (existing === "stale" && Services.appinfo.OS === "WINNT") {
     stopStaleSearch(exe.path);
     await new Promise((resolve) => win.setTimeout(resolve, 400));
   }
@@ -588,15 +602,22 @@ async function runSearch(win) {
       },
       stderr: "stdout"
     });
+    const running = search;
+    const started = Date.now();
+    const exited = () => {
+      if (search !== running) return;
+      search = null;
+      recordExit(Date.now() - started);
+    };
+    running.wait().then(exited, exited);
     bindToBrowser(search.pid);
     warmSearch(win, base);
     // Keep reading so the service never blocks on a full output pipe; the
     // loop ends when the service exits.
-    const running = search;
     (async () => {
       try { while (await running.stdout.readString()) { /* discard */ } } catch {}
-      if (search === running) search = null;
     })();
+    return "started";
   } catch (error) {
     console.error("Still Search did not start", error);
     search = null;
