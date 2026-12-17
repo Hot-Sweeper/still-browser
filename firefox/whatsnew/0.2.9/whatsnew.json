@@ -1,0 +1,12 @@
+{
+  "version": "0.2.9",
+  "date": "2026-12-17",
+  "summary": "Still Search can recover while you browse.",
+  "new": [
+    {
+      "title": "Restart search without closing your tabs",
+      "line": "If local search stops responding, choose Try again. Still checks the service and starts it again if it stopped."
+    }
+  ],
+  "changed": []
+}

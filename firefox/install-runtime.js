@@ -141,7 +141,18 @@ function install(runtime = userRuntime) {
   }
   const version = layerVersion();
   const versionFile = path.join(runtime, '.still-layer-version');
-  if (!engineInstalled && fs.existsSync(versionFile) && fs.readFileSync(versionFile, 'utf8') === version) return runtime;
+  // A matching layer stamp alone cannot detect an interrupted engine copy.
+  const searchSource = path.join(root, 'build', 'searxng-sidecar');
+  const searchTarget = path.join(runtime, 'still-chrome', 'searxng');
+  const executable = windows ? 'searxng-sidecar.exe' : 'searxng-sidecar';
+  const stamp = dir => {
+    try { return fs.readFileSync(path.join(dir, 'still-build.json'), 'utf8'); } catch { return ''; }
+  };
+  const repairSearch = fs.existsSync(path.join(searchSource, executable)) && (
+    !fs.existsSync(path.join(searchTarget, executable)) ||
+    !fs.existsSync(path.join(searchTarget, '_internal', 'base_library.zip')) ||
+    stamp(searchSource) !== stamp(searchTarget));
+  if (!repairSearch && !engineInstalled && fs.existsSync(versionFile) && fs.readFileSync(versionFile, 'utf8') === version) return runtime;
   fs.rmSync(path.join(runtime, 'autoconfig-ok.txt'), { force: true });
   fs.mkdirSync(path.join(runtime, 'defaults', 'pref'), { recursive: true });
   fs.copyFileSync(path.join(chromeSource, 'still-autoconfig.js'), path.join(runtime, 'defaults', 'pref', 'still-autoconfig.js'));
@@ -162,10 +173,7 @@ function install(runtime = userRuntime) {
   // Firefox caches compiled chrome scripts per profile. This marker makes the
   // next start drop that cache once (still.cfg removes it), so updates apply.
   fs.writeFileSync(path.join(runtime, '.purgecaches'), '');
-  const searchSource = path.join(root, 'build', 'searxng-sidecar');
-  const searchTarget = path.join(target, 'searxng');
-  const stamp = (dir) => { try { return fs.readFileSync(path.join(dir, 'still-build.json'), 'utf8'); } catch { return ''; } };
-  if (fs.existsSync(path.join(searchSource, windows ? 'searxng-sidecar.exe' : 'searxng-sidecar')) && stamp(searchSource) !== stamp(searchTarget)) {
+  if (repairSearch) {
     fs.rmSync(searchTarget, { recursive: true, force: true });
     copyDirectory(searchSource, searchTarget, (name) => name.endsWith('.tar.gz'));
   }
