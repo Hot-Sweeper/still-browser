@@ -1,4 +1,4 @@
-// A deliberately untrusted loopback server. Never add a certificate exception.
+// A deliberately untrusted loopback server. Exceptions stay in the disposable test profile.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -16,14 +16,15 @@ async function main() {
   try {
     execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
       '-subj', '/CN=other.test', '-keyout', key, '-out', cert], { stdio: 'ignore' });
-    server = https.createServer({ key: fs.readFileSync(key), cert: fs.readFileSync(cert) });
+    server = https.createServer({ key: fs.readFileSync(key), cert: fs.readFileSync(cert) },
+      (_, res) => res.end('Local test reached'));
     await new Promise((resolve, reject) => {
       server.once('error', reject);
       server.listen(0, '127.0.0.1', resolve);
     });
     session = await launch({
       headless: true, args: ['--width', '1040', '--height', '760'],
-      prefs: { 'network.dns.localDomains': 'still-warning.dev', 'still.theme': 'oled' },
+      prefs: { 'network.dns.localDomains': 'still-warning.dev,still-warning.test', 'still.theme': 'oled' },
     });
     const m = session.marionette;
     await m.chrome();
@@ -53,6 +54,7 @@ async function main() {
     await wait(800);
     await shot('details');
     const details = await read('c.querySelector(".advanced-container").innerText');
+    assert.equal(await read('c.querySelector("#exception-button")'), null);
     assert.match(details, /Certificate details/);
     assert.match(details, /View the site.s certificate/i);
     assert.match(details, /MOZILLA_PKIX_ERROR_SELF_SIGNED_CERT/);
@@ -67,7 +69,26 @@ async function main() {
     await m.run(card + 'c.querySelector("#advanced-button").click()');
     await wait(500);
     assert.equal(await read('c.querySelector("#advanced-button").textContent'), 'Show details');
-    console.log('Certificate warning, HSTS, details and narrow layout passed.');
+    // Same certificate, ordinary host. Exercise the native delay and reload.
+    await m.chrome();
+    await m.run(`gBrowser.selectedBrowser.fixupAndLoadURIString(arguments[0], {
+      triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal()
+    })`, ['https://still-warning.test:' + server.address().port]);
+    await wait(2400);
+    await m.content();
+    await m.run(card + 'c.querySelector("#advanced-button").click()');
+    await wait(250);
+    const button = 'c.querySelector("#exception-button")';
+    assert.equal(await read(button + '.disabled'), true);
+    assert.equal(await read(button + '.textContent'), 'Connect anyway (risky)');
+    await m.run(card + button + '.scrollIntoView({block:"center"})');
+    await wait(2400);
+    assert.equal(await read(button + '.disabled'), false);
+    await shot('connect');
+    await m.run(card + button + '.click()');
+    await wait(1800);
+    assert.match(await m.run('return document.body.innerText'), /Local test reached/);
+    console.log('HSTS block, details, narrow layout, exception delay and connection passed.');
   } finally {
     fs.rmSync(temp, { recursive: true });
     server?.close();

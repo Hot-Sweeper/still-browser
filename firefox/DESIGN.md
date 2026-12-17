@@ -652,7 +652,9 @@ what it touches 1:1, the axis locks after 8 px of slop, commit at 28 % or a
   checks stay intact. The standard certificate warning centers the site
   name and a short explanation above two 44px pill buttons. Go back is
   primary. Show details opens a separate, left aligned panel with the
-  original diagnostics. Still shortens the generic English copy only.
+  original diagnostics. Where Firefox allows an exception, Connect anyway
+  (risky) follows the diagnostics and keeps the native safety delay.
+  Still shortens the generic English copy only.
 - Still's mark replaces the fox, 78px, above the words: four of its five
   bars arrive from the left (620 ms, 60 ms apart); the long middle one
   comes in with them, holds, then slips 128 units right and empties into a

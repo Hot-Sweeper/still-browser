@@ -238,6 +238,12 @@
       overflow-wrap: anywhere;
       font-size: 14px !important;
     }
+    #exception-button {
+      width: 100% !important;
+      margin-top: 16px !important;
+      --button-background-color: var(--still-bg) !important;
+    }
+    #exception-button[disabled] { opacity: .55; }
     .advanced-container h2 {
       margin: 0 0 18px !important;
       font-size: 18px !important;

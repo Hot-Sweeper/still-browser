@@ -1,6 +1,6 @@
 {
   "name": "still-browser",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "description": "Still \u2014 a calm Chromium browser with five fixed browsing slots.",
   "main": "src/main.js",
   "author": "Tim <131392600+Hot-Sweeper@users.noreply.github.com>",

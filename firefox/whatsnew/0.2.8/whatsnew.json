@@ -1,0 +1,12 @@
+{
+  "version": "0.2.8",
+  "date": "2026-12-17",
+  "summary": "Clearer choices on certificate warnings.",
+  "new": [
+    {
+      "title": "Check your options in Show details",
+      "line": "When a site allows a certificate exception, you’ll see Connect anyway (risky) below the error code. If you’re unsure why the warning appeared, choose Go back."
+    }
+  ],
+  "changed": []
+}
