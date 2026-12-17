@@ -1,0 +1,12 @@
+{
+  "version": "0.2.11",
+  "date": "2026-12-17",
+  "summary": "Choose your Google account when signing in to ChatGPT.",
+  "new": [
+    {
+      "title": "Pick the account you want",
+      "line": "When you select Continue with Google on ChatGPT, Still asks Google to show the account picker. Choose Use another account if yours is missing."
+    }
+  ],
+  "changed": []
+}

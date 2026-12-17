@@ -3,6 +3,7 @@
 // No system-wide hooks: Ctrl+wheel over pages comes from StillPageChild.
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
+  accountChooserURL: "resource://still/StillGoogleChooser.sys.mjs",
   AddonManager: "resource://gre/modules/AddonManager.sys.mjs",
   setInterval: "resource://gre/modules/Timer.sys.mjs",
   setTimeout: "resource://gre/modules/Timer.sys.mjs",
@@ -321,13 +322,19 @@ function stillSearchUrl(uri) {
   return `${startPage}?${out}`;
 }
 
-function installSearchRedirect() {
+function installNavigationRedirects() {
   if (redirectInstalled) return;
   redirectInstalled = true;
   Services.obs.addObserver((subject) => {
     let channel;
     try { channel = subject.QueryInterface(Ci.nsIHttpChannel); } catch { return; }
     const uri = channel.URI;
+    if (uri.host === "accounts.google.com" && channel.requestMethod === "GET" &&
+        channel.loadInfo?.externalContentPolicyType === Ci.nsIContentPolicy.TYPE_DOCUMENT) {
+      const target = lazy.accountChooserURL(uri.spec);
+      if (target) channel.redirectTo(Services.io.newURI(target));
+      return;
+    }
     if (uri.host !== "127.0.0.1" || uri.port !== SEARCH_PORT) return;
     const info = channel.loadInfo;
     // A results request, including Try again, can beat the next timer tick.
@@ -957,7 +964,7 @@ export const StillShared = {
       win.addEventListener("unload", () => windowHandlers.delete(doc), { once: true });
     }
     superviseSearch(win);
-    installSearchRedirect();
+    installNavigationRedirects();
     setSearchEngine();
     watchPower().catch(console.error);
     applyWindowIcon(win);
