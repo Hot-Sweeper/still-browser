@@ -10,7 +10,7 @@ export class StillPageParent extends JSWindowActorParent {
       // Only Still's own extension page may ask; checked here in the parent.
       if (this.manager?.documentPrincipal?.addonId !== "still-prototype@tim.local") return {};
       const urls = Array.isArray(data?.urls) ? data.urls.filter((url) => /^https?:\/\//i.test(url)).slice(0, 80) : [];
-      return lazy.StillShared.faviconsFor(urls);
+      return lazy.StillShared.faviconsFor(urls, data.local === true);
     }
     if (name === "Still:Preconnect") { this.preconnect(data?.url, Boolean(data?.urgent)); return; }
     const valid = (name === "Still:PageReady")

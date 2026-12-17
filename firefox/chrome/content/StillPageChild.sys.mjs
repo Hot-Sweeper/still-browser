@@ -30,10 +30,14 @@ export class StillPageChild extends JSWindowActorChild {
   async answerFavicons(event) {
     const principal = this.document?.nodePrincipal;
     if (principal?.addonId !== "still-prototype@tim.local") return;
-    let urls = [];
-    try { urls = JSON.parse(String(event.detail || "[]")).filter((url) => typeof url === "string").slice(0, 80); } catch { return; }
+    let request;
+    try { request = JSON.parse(String(event.detail)); } catch { return; }
+    const local = Array.isArray(request?.local);
+    const list = local ? request.local : request;
+    if (!Array.isArray(list)) return;
+    const urls = list.filter(url => typeof url === "string").slice(0, 80);
     let icons = {};
-    try { icons = await this.sendQuery("Still:Favicons", { urls }); } catch { return; }
+    try { icons = await this.sendQuery("Still:Favicons", { urls, local }); } catch { return; }
     const win = this.contentWindow;
     if (!win) return;
     win.dispatchEvent(new win.CustomEvent("still-favicons", { detail: Cu.cloneInto(JSON.stringify(icons || {}), win) }));

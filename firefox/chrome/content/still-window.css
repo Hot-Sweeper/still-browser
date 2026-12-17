@@ -1906,6 +1906,8 @@
 #still-chrome .slot.editing .slot-close { display: none; }
 #still-chrome .slot.editing.open .slot-surface { visibility: hidden; }
 
+#still-chrome .slot-icon:has(+ .slot-inline > .history-icon) { display: none; }
+#still-layer .slot-inline > .history-icon { flex-basis: var(--slot-control, 24px); margin-inline-end: 8px; }
 .slot-inline { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; }
 
 #still-layer .slot-inline input {

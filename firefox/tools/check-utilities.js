@@ -20,12 +20,12 @@ function resolvers(file, names, context) {
 const base = 'moz-extension://still-test/';
 const win = 'file:///Still/src/';
 const searchBaseUrl = 'http://127.0.0.1:48230/';
-const desktop = resolvers('firefox/chrome/content/still-window.js', ['utilityUrl', 'normalizeInput', 'displayUrl'], {
+const desktop = resolvers('firefox/chrome/content/still-window.js', ['utilityUrl', 'asAddress', 'normalizeInput', 'displayUrl'], {
   EXTENSION_ID: 'still', WebExtensionPolicy: { getByID: () => ({ getURL: page => base + page }) },
   isHomeUrl: () => false, SEARCH_BASE: searchBaseUrl, BROWSER_NEW_TAB_URL: base + 'newtab.html',
   lazy: { StillShared: { searchUrlFor: text => searchBaseUrl + 'search?q=' + encodeURIComponent(text) } }
 });
-const start = resolvers('firefox/extension/newtab.js', ['utilityPage'], { document: { documentElement: { dataset: {} } } });
+const start = resolvers('firefox/extension/newtab.js', ['utilityPage', 'asAddress'], { document: { documentElement: { dataset: {} } } });
 const electron = ['src/renderer.js', 'src/start.js'].map(file => resolvers(file,
   ['normalizeInput', file.endsWith('start.js') ? 'defaultSearchUrl' : 'displayUrl'],
   { editorPageUrl: win + 'editor.html', searchBaseUrl }));
@@ -47,3 +47,12 @@ for (const [command, page] of Object.entries(commands)) {
   assert.equal(start.utilityPage(command + ' for work'), '');
 }
 console.log('Utility commands, normal searches, addresses and packaged resources passed.');
+
+for (const value of ['agentfähig.de', 'xn--agentfhig-02a.de', '例子.测试', 'example.org?q=1', 'example.net#top', '192.168.1.1:8080', '[::1]:8000']) {
+  assert.equal(desktop.normalizeInput(value), 'https://' + value);
+  assert.equal(start.asAddress(value), 'https://' + value);
+}
+for (const value of ['agentfähig', 'agentfähig.de info', 'name@example.com', 'version 3.14', 'a..de', '3.14']) {
+  assert.equal(start.asAddress(value), '');
+  assert.ok(desktop.normalizeInput(value).startsWith(searchBaseUrl));
+}

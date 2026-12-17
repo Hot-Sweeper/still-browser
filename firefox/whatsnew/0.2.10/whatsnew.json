@@ -1,0 +1,12 @@
+{
+  "version": "0.2.10",
+  "date": "2026-12-17",
+  "summary": "Go straight to the site you typed.",
+  "new": [
+    {
+      "title": "Open addresses with accents and umlauts",
+      "line": "Type a web address in the search box or press Ctrl+L. Still opens the site directly and shows its saved icon as you move through suggestions."
+    }
+  ],
+  "changed": []
+}
