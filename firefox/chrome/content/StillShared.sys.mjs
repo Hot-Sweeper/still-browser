@@ -383,19 +383,53 @@ async function proxiedIcon(win, secret, host) {
   return `data:${type.split(";")[0]};base64,${win.btoa(binary)}`;
 }
 
-async function placesIcon(url) {
-  for (const candidate of [url, `${new URL(url).origin}/`]) {
+async function placesIcon(url, fallback = true) {
+  const parsed = URL.parse(url);
+  if (!parsed || !["http:", "https:"].includes(parsed.protocol)) return "";
+  const root = parsed.origin + "/";
+  for (const candidate of new Set([parsed.href, root])) {
     try {
       const favicon = await lazy.PlacesUtils.favicons.getFaviconForPage(Services.io.newURI(candidate), 32);
       const data = favicon?.dataURI?.spec;
       if (data?.startsWith("data:")) return data;
     } catch {}
   }
+  if (!fallback) return "";
+  // Many suggestions can belong to one site. Share the fallback lookup
+  // while a list renders, without caching misses after the next visit.
+  if (!originLookups.has(parsed.origin)) {
+    originLookups.set(parsed.origin, originIcon(parsed).finally(() => originLookups.delete(parsed.origin)));
+  }
+  return originLookups.get(parsed.origin);
+}
+
+const originLookups = new Map();
+async function originIcon(parsed) {
+  // A suggested homepage may never have been visited. Reuse an icon
+  // attached to another page on this exact origin, without contacting it.
+  const db = await lazy.PlacesUtils.promiseDBConnection();
+  const rows = await db.executeCached(
+    "SELECT url FROM moz_places WHERE origin_id = (SELECT id FROM moz_origins WHERE prefix = :prefix AND host = :host) " +
+    "AND visit_count > 0 ORDER BY frecency DESC LIMIT 3",
+    { prefix: parsed.protocol + "//", host: parsed.host });
+  for (const row of rows) {
+    const other = row.getResultByName("url");
+    if (other === parsed.href || other === parsed.origin + "/") continue;
+    const icon = await placesIcon(other, false);
+    if (icon) return icon;
+  }
   return "";
 }
 
-async function faviconsFor(win, urls) {
+async function faviconsFor(win, urls, local) {
   const result = {};
+  if (local) {
+    await Promise.all(urls.map(async url => {
+      const icon = await placesIcon(url).catch(() => "");
+      if (icon) result[url] = icon;
+    }));
+    return result;
+  }
   const secret = await searchSecret();
   if (secret && genericIcon === null) {
     genericIcon = await proxiedIcon(win, secret, "still.invalid").catch(() => "");
@@ -405,7 +439,7 @@ async function faviconsFor(win, urls) {
     try { host = new URL(url).host; } catch { return; }
     if (!iconCache.has(host)) {
       iconCache.set(host, (async () => {
-        const stored = await placesIcon(url);
+        const stored = await placesIcon(url, false);
         if (stored) return stored;
         if (!secret) return "";
         const fetched = await proxiedIcon(win, secret, host).catch(() => "");
@@ -881,7 +915,8 @@ export const StillShared = {
   searchEngine,
   searchUrlFor,
   setSearchEngine,
-  faviconsFor: (urls) => faviconsFor(lazy.BrowserWindowTracker.getTopWindow(), urls),
+  placesIcon,
+  faviconsFor: (urls, local) => faviconsFor(lazy.BrowserWindowTracker.getTopWindow(), urls, local),
   startWindowMove,
   cursorInWindow,
   applyWindowIcon,

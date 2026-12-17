@@ -79,8 +79,16 @@ function utilityPage(query) {
 function asAddress(value) {
   const text = value.trim();
   if (/^(https?|about|file|moz-extension):/i.test(text)) return text;
-  if (/^(localhost|127\.0\.0\.1)(:\d+)?(\/.*)?$/i.test(text)) return `http://${text}`;
-  if (/^[\w-]+(\.[\w-]+)*\.[a-z]{2,}(:\d+)?(\/\S*)?$/i.test(text) && !/\s/.test(text)) return `https://${text}`;
+  if (!text || /\s/.test(text)) return '';
+  // Let URL perform IDNA conversion before checking the host, including
+  // international suffixes. Never interpret email or credentials as a host.
+  const authority = text.split(/[/?#]/, 1)[0];
+  if (!authority || /[@\\%]/.test(authority)) return '';
+  let host;
+  try { host = new URL('https://' + text).hostname; } catch { return ''; }
+  if (host === 'localhost' || host === '127.0.0.1') return 'http://' + text;
+  if (/^(?:[\w-]+\.)+(?:[a-z]{2,}|xn--[a-z0-9-]+)\.?$/i.test(host) ||
+      /^(?:\d+\.){3}\d+(?::\d+)?$/.test(authority) || host.startsWith('[')) return 'https://' + text;
   return '';
 }
 
@@ -121,7 +129,9 @@ function applyIcons(scope = document) {
 function requestIcons(scope = document) {
   const urls = [...new Set([...scope.querySelectorAll('.letter[data-icon-for]')].map((node) => node.dataset.iconFor))]
     .filter((url) => !iconsKnown.has(url));
-  if (urls.length) window.dispatchEvent(new CustomEvent('still-favicons-request', { bubbles: true, detail: JSON.stringify(urls.slice(0, 80)) }));
+  // Typed addresses and history suggestions use only on-device icons.
+  const request = scope === panel && !globalThis.stillPhone ? { local: urls } : urls.slice(0, 80);
+  if (urls.length) window.dispatchEvent(new CustomEvent('still-favicons-request', { bubbles: true, detail: JSON.stringify(request) }));
   applyIcons(scope);
 }
 
@@ -132,6 +142,7 @@ window.addEventListener('still-favicons', (event) => {
     }
   } catch {}
   applyIcons();
+  paintFieldIcon();
 });
 
 const relative = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
@@ -221,7 +232,19 @@ function shortUrl(url) {
   }
 }
 
+const magnifier = form.querySelector('.st-search > svg');
+function paintFieldIcon() {
+  const url = !panel.hidden && suggestions[selected]?.url;
+  const src = url && iconsKnown.get(url);
+  const previous = form.querySelector('.st-search > img');
+  if (previous && previous.src === src) return;
+  previous?.remove();
+  magnifier.style.display = src ? 'none' : '';
+  if (src) magnifier.after(el('img', { class: 'site-icon', src, alt: '' }));
+}
+
 function paintSelection() {
+  paintFieldIcon();
   [...panel.children].forEach((node, index) => {
     node.classList.toggle('selected', index === selected);
     node.setAttribute('aria-selected', String(index === selected));
@@ -230,6 +253,7 @@ function paintSelection() {
 
 function hideSuggestions() {
   panel.hidden = true;
+  paintFieldIcon();
   form.classList.remove('open');
   suggestions = [];
   selected = -1;
@@ -240,13 +264,14 @@ async function renderSuggestions() {
   const token = ++suggestToken;
   if (!query || utilityPage(query) || query === current.query) { hideSuggestions(); return; }
   const address = asAddress(query);
+  const direct = address && /^https?:\/\//i.test(address) && !globalThis.stillPhone;
   const matches = address ? [] : await historyMatches(query);
   if (token !== suggestToken) return;
   suggestionsFor = query;
   // Only real matches open the list; Enter already searches or opens an
   // address, so a lone "search for what you typed" row adds nothing.
-  if (!matches.length) { hideSuggestions(); return; }
-  suggestions = [
+  if (!matches.length && !direct) { hideSuggestions(); return; }
+  suggestions = direct ? [{ kind: 'page', url: address, title: 'Go to ' + query, label: '' }] : [
     ...matches.map((match) => ({ kind: 'page', ...match })),
     { kind: 'search', title: query, label: 'Search' }
   ];
@@ -257,7 +282,7 @@ async function renderSuggestions() {
     const row = el('button', { type: 'button', role: 'option', class: `suggestion ${item.kind}` },
       glyph,
       el('span', { class: 'title', text: item.title }),
-      el('span', { class: 'detail', text: item.kind === 'page' ? shortUrl(item.url) : item.label }));
+      direct ? null : el('span', { class: 'detail', text: item.kind === 'page' ? shortUrl(item.url) : item.label }));
     row.title = item.kind === 'page' ? `${item.title}\n${item.url}` : `Search for ${item.title}`;
     row.addEventListener('mousedown', (event) => event.preventDefault());
     row.addEventListener('mouseenter', () => { selected = index; paintSelection(); });

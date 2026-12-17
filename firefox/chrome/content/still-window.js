@@ -290,6 +290,22 @@
     return tab.label || "Untitled";
   }
 
+  function asAddress(value) {
+    const text = value.trim();
+    if (/^(https?|about|file|moz-extension):/i.test(text)) return text;
+    if (!text || /\s/.test(text)) return "";
+    // Let URL perform IDNA conversion before checking the host, including
+    // international suffixes. Never interpret email or credentials as a host.
+    const authority = text.split(/[/?#]/, 1)[0];
+    if (!authority || /[@\\%]/.test(authority)) return "";
+    let host;
+    try { host = new URL("https://" + text).hostname; } catch { return ""; }
+    if (host === "localhost" || host === "127.0.0.1") return "http://" + text;
+    if (/^(?:[\w-]+\.)+(?:[a-z]{2,}|xn--[a-z0-9-]+)\.?$/i.test(host) ||
+        /^(?:\d+\.){3}\d+(?::\d+)?$/.test(authority) || host.startsWith("[")) return "https://" + text;
+    return "";
+  }
+
   function normalizeInput(value) {
     const input = value.trim();
     if (!input) return BROWSER_NEW_TAB_URL;
@@ -297,9 +313,8 @@
     const utility = utilityUrl(input);
     if (utility) return utility;
     if ((lower === "learn" || lower === "still learn") && managerUrl()) return managerUrl();
-    if (/^(https?|about|file|moz-extension):/i.test(input)) return input;
-    if (/^(localhost|127\.0\.0\.1)(:\d+)?(\/.*)?$/i.test(input)) return `http://${input}`;
-    if (/^[\w.-]+\.[a-z]{2,}(:\d+)?(\/.*)?$/i.test(input)) return `https://${input}`;
+    const address = asAddress(input);
+    if (address) return address;
     // Another engine chosen in Settings gets the query directly.
     const engineUrl = (() => { try { return lazy.StillShared.searchUrlFor(input); } catch { return ""; } })();
     if (engineUrl) return engineUrl;
@@ -2777,8 +2792,7 @@
     const link = links?.find((item) => item.url);
     if (!link) return;
     const raw = link.url.trim();
-    const address = /^[a-z][a-z0-9+.-]*:\S+$/i.test(raw) || /^(localhost|127\.0\.0\.1)(:\d+)?(\/\S*)?$/i.test(raw)
-      || /^[\w.-]+\.[a-z]{2,}(:\d+)?(\/\S*)?$/i.test(raw);
+    const address = /^[a-z][a-z0-9+.-]*:\S+$/i.test(raw) || asAddress(raw);
     let tab = plan.tab;
     if (plan.mode === "new" || !tab) tab = openNewSlot({ url: "about:blank" });
     if (!tab) return;
@@ -2977,12 +2991,8 @@
     if (!/^https?:/i.test(url)) return;
     let entry = storedIcons.get(url);
     if (!entry || performance.now() >= entry.expires) {
-      let uri;
-      try { uri = Services.io.newURI(url); } catch { return; }
-      const size = Math.max(32, Math.ceil(20 * window.devicePixelRatio));
       entry = { expires: performance.now() + 30000 };
-      entry.source = PlacesUtils.favicons.getFaviconForPage(uri, size)
-        .then((icon) => icon?.dataURI?.spec).catch(() => null);
+      entry.source = lazy.StillShared.placesIcon(url).catch(() => null);
       storedIcons.set(url, entry);
       if (storedIcons.size > 256) storedIcons.delete(storedIcons.keys().next().value);
     }
@@ -3002,16 +3012,8 @@
 
   // The site's letter, replaced by its real icon only when Firefox has one
   // stored (no network request; never Firefox's dark default globe).
-  function siteIcon(url, size = 20) {
-    let host = "";
-    try { host = new URL(url).hostname.replace(/^www\./, ""); } catch {}
-    const letter = h("span", { class: "address-icon letter", "aria-hidden": "true", text: (host[0] || "\u00b7").toUpperCase() });
-    loadStoredIcon(url, letter, (img) => {
-      img.className = "address-icon";
-      img.width = img.height = size;
-      letter.replaceWith(img);
-    });
-    return letter;
+  function siteIcon(url) {
+    return historyIcon(url, URL.parse(url)?.hostname || "");
   }
 
   async function historyCandidates(query) {
@@ -3033,7 +3035,8 @@
   function suggestionLabel(url) {
     try {
       const parsed = new URL(url);
-      return `${parsed.hostname.replace(/^www\./, "")}${parsed.pathname === "/" ? "" : parsed.pathname}`;
+      const host = Services.io.newURI(url).displayHost.replace(/^www\./, "");
+      return `${host}${parsed.pathname === "/" ? "" : parsed.pathname}`;
     } catch { return url; }
   }
 
@@ -3111,7 +3114,10 @@
       const opening = visible && sheet.hidden;
       sheet.hidden = !visible;
       pill.classList.toggle("open", visible);
-      if (!visible) return;
+      if (!visible) {
+        form.querySelector(".history-icon")?.remove();
+        return;
+      }
       sheet.stillSlotClip = placeSheet(sheet, pill);
       // The box stays as tall as the first five hits and the search row;
       // the rest of your history scrolls up inside it.
@@ -3134,6 +3140,16 @@
       if (selected === 0) list.scrollTop = 0;
       else rows()[selected]?.scrollIntoView({ block: "nearest" });
       const active = selected >= 0 ? suggestions[selected] : null;
+      const preview = active && active.kind !== "search" && /^https?:/i.test(active.url) ? active.url : "";
+      const previous = form.querySelector(".history-icon");
+      if (previous?.dataset.url !== preview) {
+        previous?.remove();
+        if (preview) {
+          const glyph = siteIcon(preview);
+          glyph.dataset.url = preview;
+          form.prepend(glyph);
+        }
+      }
       if (active?.url && active.kind !== "search") speculativeConnectUrl(active.url, tab);
     };
 
@@ -3165,25 +3181,27 @@
       if (token !== state.suggestionToken || state.editingTab !== tab) return;
       const lower = query.toLocaleLowerCase();
       const learn = (lower === "learn" || lower === "still learn") && managerUrl();
-      const direct = !learn && !/\s/.test(query) && /^(https?:|localhost|[\w-]+(\.[\w-]+)*\.[a-z]{2,}(:\d+)?(\/\S*)?$)/i.test(query);
+      const direct = !learn && asAddress(query);
       const utility = utilityUrl(query);
       const searchItem = utility
         ? { kind: "action", url: utility, title: lower === "editor" ? "Open blank editor" : lower === "timer" ? "Open timer" : "Open stopwatch", label: "In this tab" }
         : learn
         ? { kind: "action", url: managerUrl(), title: "Open Still Learn", label: "Your selected YouTube channels only" }
         : direct
-          ? { kind: "action", url: normalizeInput(query), title: `Go to ${query}`, label: normalizeInput(query) }
+          ? { kind: "action", url: direct, title: `Go to ${query}`, label: direct }
           : { kind: "search", url: normalizeInput(query), title: query, label: "Search" };
       // The first five hits and the search row stay where they always were;
       // more of your history follows below, scrolled to.
-      const pages = ranked.map((item) => ({ kind: "page", ...item }));
+      const destination = direct && URL.parse(direct)?.href;
+      const pages = ranked.filter(item => !destination || URL.parse(item.url)?.href !== destination)
+        .map((item) => ({ kind: "page", ...item }));
       const searchAt = utility ? 0 : Math.min(5, pages.length);
       suggestions = [...pages.slice(0, searchAt), searchItem, ...pages.slice(searchAt)];
       suggestionsFor = query;
       // A strong history hit (typed the start of a site you use) goes first.
-      selected = ranked[0]?.score >= 900 ? 0 : searchAt;
+      selected = !direct && ranked[0]?.score >= 900 ? 0 : searchAt;
       const nodes = suggestions.map((item, index) => {
-        const glyph = item.kind === "page" ? siteIcon(item.url)
+        const glyph = item.kind === "page" || (item.kind === "action" && /^https?:/i.test(item.url)) ? siteIcon(item.url)
           : h("span", { class: "address-icon glyph", "aria-hidden": "true" },
             icon(item.kind === "search" ? "search" : "arrow-right"));
         const row = h("button", { type: "button", role: "option", class: `address-row ${item.kind}` },

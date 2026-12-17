@@ -158,6 +158,8 @@ html[data-view="results"] .home-mark { display: block; }
 
 @keyframes still-row-in { from { opacity: 0; transform: translateY(-2px); } }
 
+.st-search > .site-icon { width: 20px; height: 20px; flex-basis: 20px; }
+
 .suggestion .letter,
 .suggestion .glyph,
 .suggestion .site-icon {
