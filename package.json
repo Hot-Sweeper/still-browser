@@ -1,6 +1,6 @@
 {
   "name": "still-browser",
-  "version": "0.2.10",
+  "version": "0.2.11",
   "description": "Still \u2014 a calm Chromium browser with five fixed browsing slots.",
   "main": "src/main.js",
   "author": "Tim <131392600+Hot-Sweeper@users.noreply.github.com>",
@@ -26,6 +26,7 @@
     "firefox:check-youtube-startup": "node firefox/build.js && node firefox/tools/check-youtube-startup.js",
     "firefox:check-youtube-chat": "node firefox/build.js && node firefox/tools/check-youtube-chat.js",
     "firefox:check-address": "node firefox/build.js && node firefox/tools/check-address.js",
+    "firefox:check-google-chooser": "node firefox/tools/check-google-chooser.mjs",
     "firefox:check-search-recovery": "node firefox/build.js && node firefox/tools/check-search-recovery.js",
     "firefox:check-security": "node firefox/build.js && node firefox/tools/check-security.js",
     "firefox:check-sandbox": "node firefox/build.js && node firefox/tools/check-sandbox.js",
