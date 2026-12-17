@@ -1,6 +1,6 @@
 {
   "name": "still-browser",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "description": "Still \u2014 a calm Chromium browser with five fixed browsing slots.",
   "main": "src/main.js",
   "author": "Tim <131392600+Hot-Sweeper@users.noreply.github.com>",
@@ -35,6 +35,7 @@
     "firefox:check-peek": "node firefox/build.js && node firefox/tools/check-peek.js",
     "firefox:check-tiles": "node firefox/build.js && node firefox/tools/check-tiles.js",
     "firefox:check-drag": "node firefox/build.js && node firefox/tools/check-drag.js",
+    "firefox:check-cert-error": "node firefox/build.js && node firefox/tools/check-cert-error.js",
     "firefox:check-error-page": "node firefox/build.js && node firefox/tools/check-error-page.js",
     "firefox:check-session": "node firefox/build.js && node firefox/tools/check-session-reliability.js",
     "firefox:check-double-slot": "node firefox/build.js && node firefox/tools/check-double-slot.js",

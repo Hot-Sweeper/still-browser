@@ -2,7 +2,7 @@
    Still's own look, the palette of the start page (extension/newtab.css).
    Registered app-wide as a user sheet by still.cfg; user sheets also reach
    into the error card's shadow tree, so the card's parts are styled here
-   directly. Firefox's own wording and buttons stay; only the look changes.
+   directly. StillPageChild shortens the generic certificate warning.
    The OLED theme turns the canvas black (still-window.js: OLED_SHEET). */
 
 @-moz-document url-prefix("about:neterror"), url-prefix("about:certerror") {
@@ -65,9 +65,11 @@
   .img-container > img,
   .img-container > img.no-connection {
     content: url("resource://still/still-error-mark.svg") !important;
-    width: 78px !important;
+    /* Compensate for the extra space around the moving bar. */
+    width: 92px !important;
     height: auto !important;
     margin: 0 0 30px !important;
+    margin-inline-start: -10px !important;
   }
 
   #error-title,
@@ -188,6 +190,70 @@
     border-radius: 14px !important;
   }
   .advanced-container { padding: 18px 20px !important; }
+
+  /* The summary stays put when the technical disclosure opens. */
+  .felt-privacy-container:has(#error-intro[data-l10n-id="fp-certerror-intro"]) {
+    align-items: center !important;
+    text-align: center !important;
+    width: 100% !important;
+    .img-container > img {
+      width: 76px !important;
+      margin: 0 0 22px !important;
+    }
+    .container { width: 100% !important; min-width: 0 !important; }
+    #error-title { text-wrap: balance; margin-bottom: 12px !important; }
+    #error-intro, #badStsCertExplanation {
+      max-width: 46ch;
+      margin: 0 auto !important;
+      text-wrap: balance;
+      overflow-wrap: anywhere;
+      color: color-mix(in srgb, var(--still-text) 76%, var(--still-bg)) !important;
+    }
+    #badStsCertExplanation {
+      margin-top: 12px !important;
+      font-size: 13px !important;
+    }
+    strong, b { unicode-bidi: isolate; }
+    .container > moz-button-group {
+      display: flex !important;
+      justify-content: center !important;
+      flex-wrap: wrap !important;
+      gap: 10px !important;
+      margin: 24px auto 0 !important;
+    }
+    moz-button {
+      border-radius: 999px !important;
+      --still-shadow: none !important;
+      --button-border-radius: 999px !important;
+      --button-min-height: 44px !important;
+      margin: 0 !important;
+    }
+    :is(#advanced-button, #returnButton) { min-width: 132px !important; }
+    .advanced-container {
+      text-align: start !important;
+      margin: 24px 0 40px !important;
+      padding: clamp(18px, 4vw, 26px) !important;
+      border-radius: 26px !important;
+      line-height: 1.55 !important;
+      overflow-wrap: anywhere;
+      font-size: 14px !important;
+    }
+    .advanced-container h2 {
+      margin: 0 0 18px !important;
+      font-size: 18px !important;
+      font-weight: 650 !important;
+      letter-spacing: -.015em !important;
+    }
+    .advanced-container h3 { margin: 18px 0 4px !important; font-size: 14px !important; }
+    .advanced-container p { margin: 0 0 12px !important; }
+    .advanced-container p:last-child { margin-bottom: 0 !important; }
+    .advanced-container a {
+      color: var(--still-text) !important;
+      text-decoration-color: var(--still-muted);
+      text-underline-offset: 4px;
+    }
+    .advanced-container a:hover { text-decoration-color: currentColor; }
+  }
 
   /* The words settle in after the mark. */
   @media (prefers-reduced-motion: no-preference) {

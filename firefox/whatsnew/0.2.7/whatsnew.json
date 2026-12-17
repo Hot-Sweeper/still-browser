@@ -1,0 +1,12 @@
+{
+  "version": "0.2.7",
+  "date": "2026-12-17",
+  "summary": "Clearer certificate warnings.",
+  "new": [
+    {
+      "title": "See why Still blocked a connection",
+      "line": "Check the site name and choose Go back to leave safely. Choose Show details to inspect the certificate and error code."
+    }
+  ],
+  "changed": []
+}

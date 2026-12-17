@@ -225,7 +225,66 @@ export class StillPageChild extends JSWindowActorChild {
     this.updateSwipe(g, event);
   }
 
+  // Keep the host in Firefox's own strong element. Only shorten the
+  // generic English certificate warning, never clock or portal instructions.
+  certificateCopy(root) {
+    const intro = root.querySelector('#error-intro[data-l10n-id="fp-certerror-intro"]');
+    const host = intro?.querySelector("strong");
+    if (!host) return;
+    const set = (node, text) => {
+      if (node?.nodeType === 3 && node.data !== text) node.data = text;
+    };
+    set(root.querySelector('#error-title[data-l10n-id="fp-certerror-body-title"]')?.firstChild, "Connection blocked");
+    set(host.previousSibling, "Still couldn’t verify ");
+    set(host.nextSibling, ". Someone could be impersonating this site. Don’t enter passwords or payment details.");
+    const sts = root.querySelector("#badStsCertExplanation :is(b, strong)");
+    if (sts) {
+      set(sts.previousSibling, "");
+      set(sts.nextSibling, " requires a secure connection (HSTS). You can’t add an exception.");
+    }
+    const labels = {
+      "fp-certerror-return-to-previous-page-recommended-button-2": "Go back",
+      "fp-certerror-advanced-button": "Show details",
+      "fp-certerror-hide-advanced-button": "Hide details",
+      "fp-certerror-advanced-title": "Certificate details",
+    };
+    for (const el of root.querySelectorAll("moz-button[data-l10n-id], h2[data-l10n-id]")) {
+      const label = labels[el.dataset.l10nId];
+      if (label) set(el.firstChild, label);
+    }
+  }
+
+  // Fluent fills the card asynchronously and may translate it again. Change
+  // only localized prose, leaving nested hostnames, links and controls intact.
+  brandErrorPage() {
+    const doc = this.document;
+    if (!/^about:(neterror|certerror)(?:[?#]|$)/.test(doc.documentURI)) return;
+    const roots = new Set([doc]);
+    const brand = () => {
+      for (const root of roots) {
+        for (const card of root.querySelectorAll("net-error-card")) {
+          if (card.shadowRoot) roots.add(card.shadowRoot);
+        }
+        for (const el of root.querySelectorAll("[data-l10n-id]")) {
+          for (const node of el.childNodes) {
+            if (node.nodeType === 3 && /\bFirefox\b/.test(node.data)) {
+              node.data = node.data.replace(/\b(?:Mozilla )?Firefox\b/g, "Still");
+            }
+          }
+        }
+        if (doc.documentURI.startsWith("about:certerror") && /^en(-|$)/i.test(doc.documentElement.lang)) {
+          this.certificateCopy(root);
+        }
+        observer.observe(root, { subtree: true, childList: true, characterData: true });
+      }
+    };
+    const observer = new this.contentWindow.MutationObserver(brand);
+    brand();
+    doc.l10n?.ready.then(brand);
+  }
+
   handleEvent(event) {
+    if (event.type === "DOMContentLoaded" && event.target === this.document) this.brandErrorPage();
     // In a frame inside the page only the gestures count; colour, progress,
     // readiness and link hovers belong to the page itself.
     if (this.browsingContext?.parent && !["wheel", "keydown", "keyup", "still-dark-request"].includes(event.type)) return;

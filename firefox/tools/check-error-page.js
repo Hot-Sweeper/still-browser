@@ -7,7 +7,7 @@ const http = require('node:http');
 const path = require('node:path');
 const { launch } = require('./session');
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const out = path.join(__dirname, '..', '.local', 'checks');
+const out = process.argv[2] || path.join(__dirname, '..', '.local', 'checks');
 
 async function main() {
   fs.mkdirSync(out, { recursive: true });
@@ -23,7 +23,7 @@ async function main() {
   };
   const look = () => inPage(`const card = document.querySelector("net-error-card")?.shadowRoot;
     const img = card?.querySelector(".img-container > img"); const title = card?.querySelector("#error-title");
-    return { uri: document.documentURI.split("?")[0], bg: getComputedStyle(document.body).backgroundColor,
+    return { copy: card?.textContent, host: card?.querySelector("strong")?.textContent, uri: document.documentURI.split("?")[0], bg: getComputedStyle(document.body).backgroundColor,
       mark: img ? getComputedStyle(img).content : null, title: title ? getComputedStyle(title).color : null, words: title?.textContent };`);
   try {
     await m.chrome();
@@ -56,6 +56,10 @@ async function main() {
     assert.equal(now.uri, 'about:neterror');
     assert.match(now.mark, /still-error-mark\.svg/);
     assert.equal(now.bg, 'rgb(17, 19, 18)');
+    assert.match(now.copy, /Still can[’']t connect to the server/);
+    assert.match(now.copy, /Still is permitted to access the web/);
+    assert.doesNotMatch(now.copy, /Firefox/);
+    assert.equal(now.host, new URL(gone).host);
     await shot('error-page-refused');
   } finally {
     await session.stop();
