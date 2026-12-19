@@ -564,8 +564,12 @@ what it touches 1:1, the axis locks after 8 px of slop, commit at 28 % or a
   to zoom at that point or fit again. Pinch around two fingers and lift
   one to keep panning. The point you touched stays under your fingers at
   every touch frame, with nothing eased on top; zoomed in, it follows from
-  the first pixel. Past its edges, below fit or past the largest zoom it
-  gives like rubber instead of stopping. Let go and it keeps the flick's
+  the first pixel. Past its edges or past the largest zoom it gives like
+  rubber instead of stopping. Pinching inward below fit shrinks directly
+  under your fingers, uncovers the results and fades the shade; letting go
+  closes back to the grid (from fit, or once clearly shrunk when zooming
+  all the way out from zoomed in), while a tiny pinch or a small overshoot
+  from zoomed in springs back to fit. Let go and it keeps the flick's
   speed, slows like a thrown page and springs back inside its edges and
   zoom range (spring ω 21 to 24, critically damped). While fingers hold
   it, it is one moving layer, sharpened again once it settles. Pulled
@@ -574,10 +578,11 @@ what it touches 1:1, the axis locks after 8 px of slop, commit at 28 % or a
   on the compositor as transform and opacity only, worked out in advance
   and sampled every 1/120 s, so a busy page never slows it. Opening and
   closing crossfade the picture with its tile instead of cropping it.
-  While a picture is open the results behind it are not drawn; a pull
-  uncovers them. At fit, swipe sideways to browse or pull down to
-  return to the grid. A short pull springs back. Back closes the entire
-  gallery in one step. The 48 px controls sit above the floating bar.
+  While a picture is open the results behind it are not drawn; a pull or
+  pinch below fit uncovers them. At fit, swipe sideways to browse, pull
+  down or pinch inward to return to the grid. A short pull springs back.
+  Back closes the entire gallery in one step. The 48 px controls sit above
+  the floating bar.
 - Right-click an image in the search grid or viewer for three actions:
   open the image in a new tab, copy its pixels or save it with the file
   picker. The menu shares the slot menu’s shape and uses Still’s icons.

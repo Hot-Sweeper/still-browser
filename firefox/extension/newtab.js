@@ -1190,9 +1190,11 @@ function showInLightbox(index, step = 0, offset = 0) {
     // clip-path would repaint on the main thread every frame. The tile
     // crossfades instead of being cropped.
     if (start && phoneViewer) {
+      v.opening = !step;
       v.animation = lightboxImage.animate(step ? [start, { opacity: 1, transform: pose(0, 0, 1) }]
         : [{ transform: start.transform, opacity: 0 }, { opacity: 1, offset: .3 }, { transform: pose(0, 0, 1), opacity: 1 }],
       { duration: step ? 280 : 420, easing: TRAVEL });
+      if (v.opening) v.animation.finished.finally(() => { v.opening = false; }).catch(() => {});
     } else if (start) v.animation = lightboxImage.animate([start, {
       opacity: 1, transform: pose(0, 0, 1), clipPath: 'inset(0px round 12px)'
     }], { duration: step ? 280 : 420, easing: TRAVEL });
@@ -1339,11 +1341,29 @@ function reachX() { return innerWidth * .22; }
 function reachY() { return innerHeight * .18; }
 function extentX(scale) { return Math.max(0, preview.width * (scale - 1) / 2); }
 function extentY(scale) { return Math.max(0, preview.height * (scale - 1) / 2); }
-// Below fit it shrinks less and less; past the largest zoom it barely grows.
+// Below fit it follows the fingers to half size before giving softly, so
+// pinching out to close feels direct; past the largest zoom it barely grows.
 function softScale(raw) {
-  if (raw < 1) return 1 - .45 * (1 - 1 / ((1 - raw) * 1.6 / .45 + 1));
+  if (raw < .5) return .5 - .25 * (1 - 1 / ((.5 - raw) / .25 + 1));
   if (raw > MAX_ZOOM) return MAX_ZOOM * (1 + .25 * (1 - 1 / ((raw / MAX_ZOOM - 1) * 1.6 / .25 + 1)));
   return raw;
+}
+
+// Pinching below fit uncovers the grid underneath and fades the shade, like a pull.
+function pinchShade(scale) {
+  if (scale < .995) {
+    root.classList.remove('viewing');
+    const progress = Math.max(0, Math.min(1, (1 - scale) / .35));
+    shade.style.opacity = String(1 - .8 * progress);
+  } else {
+    shade.style.opacity = '';
+  }
+}
+
+function restoreShade() {
+  const opacity = shade.style.opacity;
+  shade.style.opacity = '';
+  if (opacity && motion) shade.animate([{ opacity }, { opacity: 1 }], { duration: 210, easing: EASE });
 }
 
 // Draw a viewpoint as it is: no limits, no labels (those wait for the end).
@@ -1367,6 +1387,7 @@ function catchView() {
   if (!lightboxImage.getAnimations().some((animation) => animation.playState === 'running')) return;
   const m = new DOMMatrixReadOnly(getComputedStyle(lightboxImage).transform);
   lightboxImage.getAnimations().forEach((animation) => animation.cancel());
+  if (v.opening) { v.opening = false; return; }
   if (Math.abs(m.b) < 1e-6 && m.a > 0) paintView(m.e, m.f, m.a);
 }
 
@@ -1377,7 +1398,13 @@ function settleView(vx, vy, focusX, focusY) {
   stopGlide();
   const v = preview;
   const target = Math.min(MAX_ZOOM, Math.max(1, v.scale));
-  if (!motion) { setViewpoint(v.x, v.y, target); lightbox.classList.remove('touching'); return; }
+  restoreShade();
+  const finish = () => {
+    if (preview !== v || gesture) return;
+    lightbox.classList.remove('touching');
+    if (phoneViewer && !v.closing) root.classList.add('viewing');
+  };
+  if (!motion) { setViewpoint(v.x, v.y, target); finish(); return; }
   // The whole way is worked out now and handed to the compositor as one
   // animation, sampled every 1/120 s: it then runs at the screen's full
   // rate even when the page is busy (a picture decoding, results loading).
@@ -1412,9 +1439,9 @@ function settleView(vx, vy, focusX, focusY) {
   const endX = limit(x, extentX(target)), endY = limit(y, extentY(target));
   frames[frames.length - 1] = { transform: pose(endX, endY, target) };
   setViewpoint(endX, endY, target);
-  if (frames.length < 3) { lightbox.classList.remove('touching'); return; }
+  if (frames.length < 3) { finish(); return; }
   const animation = v.animation = lightboxImage.animate(frames, { duration: (frames.length - 1) * 1000 / 120, easing: 'linear' });
-  animation.finished.then(() => { if (preview === v && !gesture) lightbox.classList.remove('touching'); }, () => {});
+  animation.finished.then(finish, () => {});
 }
 
 // Speed of the fingers over the last 100 ms, in px/s.
@@ -1426,24 +1453,51 @@ function fingerSpeed(g, now) {
   return [(b.x - a.x) / dt, (b.y - a.y) / dt];
 }
 
+// Rate of change of scale over the last 120 ms, in scale units per second.
+function pinchSpeed(g, now) {
+  const recent = g.scaleSamples.filter((sample) => now - sample.t < 120);
+  if (recent.length < 2 || now - recent[recent.length - 1].t > 120) return 0;
+  const a = recent[0], b = recent[recent.length - 1];
+  const dt = Math.max(8, b.t - a.t) / 1000;
+  return (b.s - a.s) / dt;
+}
+
+// Pinching inward past fit closes the picture: easily from fit (or on a
+// quick inward flick), and once clearly shrunk when coming down from zoomed
+// in so returning to 100% never closes by accident.
+function shouldPinchClose(g, now) {
+  if (!g.pinched || preview.scale >= 1) return false;
+  if (g.pinchStart <= 1.05) {
+    return preview.scale <= .85 || (preview.scale <= .95 && pinchSpeed(g, now) <= -.55);
+  }
+  return preview.scale <= .72;
+}
+
 function beginTouch(event, continuing = false) {
   const v = preview;
+  const prev = gesture;
   const point = touchGeometry(event.touches);
   stopGlide();
   catchView();
-  if (gesture) {
-    gesture.adjacent?.remove();
-    shade.style.opacity = '';
-  }
+  if (prev) prev.adjacent?.remove();
   clearTimeout(tap?.timer);
   if (point.distance) clearViewerTouch();
   lightbox.classList.add('touching');
   // A picture caught mid-glide or still stretched is picked up where it is.
   const scale = v.scale;
+  const pinched = !!(point.distance || (continuing && prev?.pinched));
+  const pinchStart = point.distance
+    ? (prev?.mode === 'pinch' ? prev.pinchStart : scale)
+    : (continuing && prev?.pinched ? prev.pinchStart : scale);
+  const scaleSamples = point.distance
+    ? [{ s: scale, t: event.timeStamp }]
+    : (continuing && prev?.pinched ? prev.scaleSamples : []);
+  pinchShade(pinched ? scale : 1);
   gesture = {
     ...point, time: event.timeStamp, last: point, lastAt: event.timeStamp,
     mode: point.distance ? 'pinch' : continuing ? 'pan' : '',
-    scale, startX: unstretch(v.x, extentX(scale), reachX()), startY: unstretch(v.y, extentY(scale), reachY()),
+    scale, pinched, pinchStart, scaleSamples,
+    startX: unstretch(v.x, extentX(scale), reachX()), startY: unstretch(v.y, extentY(scale), reachY()),
     velocity: 0, offset: 0, samples: [{ x: point.x, y: point.y, t: event.timeStamp }]
   };
 }
@@ -1507,6 +1561,9 @@ function moveTouch(event) {
     const x = p.x - preview.cx - (g.x - preview.cx - g.startX) * k;
     const y = p.y - preview.cy - (g.y - preview.cy - g.startY) * k;
     paintView(stretchPast(x, extentX(scale), reachX()), stretchPast(y, extentY(scale), reachY()), scale);
+    pinchShade(scale);
+    g.scaleSamples.push({ s: scale, t: event.timeStamp });
+    if (g.scaleSamples.length > 12) g.scaleSamples.shift();
   } else if (g.mode === 'pan') {
     panTo(g, dx, dy);
   } else if (g.mode === 'slide') {
@@ -1543,10 +1600,12 @@ function endTouch(event) {
   if (event.cancelable) event.preventDefault();
   if (!cancel && event.touches.length) { beginTouch(event, true); return; }
   gesture = null;
-  if (g.mode === 'pan' || g.mode === 'pinch' || (!g.mode && g.scale > 1.001 && (preview.x !== g.startX || preview.y !== g.startY))) {
+  if (!cancel && shouldPinchClose(g, event.timeStamp)) { closeLightbox(); return; }
+  if (g.mode === 'pan' || g.mode === 'pinch' || preview.scale < .999
+    || (!g.mode && g.scale > 1.001 && (preview.x !== g.startX || preview.y !== g.startY))) {
     const [vx, vy] = cancel ? [0, 0] : fingerSpeed(g, event.timeStamp);
     settleView(vx, vy, g.last.x, g.last.y);
-    if (g.mode) return;
+    if (g.mode || preview.scale < .999) return;
   }
   if (g.mode !== 'pan' && g.mode !== 'pinch' && !viewFrame) lightbox.classList.remove('touching');
   const speed = event.timeStamp - g.lastAt < 80 ? g.velocity : 0;
@@ -1561,9 +1620,7 @@ function endTouch(event) {
       if (!side && g.offset > 0) { closeLightbox(); return; }
       if (side && g.adjacent) { g.adjacent.remove(); stepLightbox(g.step, g.offset); return; }
     }
-    const opacity = shade.style.opacity;
-    shade.style.opacity = '';
-    if (opacity && motion) shade.animate([{ opacity }, { opacity: 1 }], { duration: 210, easing: EASE });
+    restoreShade();
     if (!side) setTimeout(() => { if (preview && !preview.closing && !gesture) root.classList.add('viewing'); }, 260);
     if (motion && g.adjacent) {
       const other = g.adjacent;
@@ -1580,7 +1637,7 @@ if (phoneViewer) {
   window.addEventListener('touchstart', (event) => {
     if (!preview || preview.closing || !lightbox.contains(event.target)) return;
     event.stopPropagation();
-    if (!gesture && event.target.closest('button, a')) return;
+    if (!gesture && event.touches.length === 1 && event.target.closest('button, a')) return;
     beginTouch(event);
   }, { capture: true, passive: true });
   lightbox.addEventListener('touchmove', moveTouch, { passive: true });

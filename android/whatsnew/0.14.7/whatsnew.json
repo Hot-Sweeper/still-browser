@@ -1,0 +1,21 @@
+{
+  "version": "0.14.7",
+  "date": "2026-12-19",
+  "summary": "Pinch a full-screen picture inward to close it back to the results.",
+  "new": [],
+  "changed": [
+    {
+      "title": "Pinch to close pictures",
+      "was": "Pinching inward below fit bounced back to full screen",
+      "now": "Pinching inward shrinks the picture and returns to the grid",
+      "line": "Pinch two fingers together on a full-screen picture in Still Search to shrink it back into the results, without reaching for the close button. Zooming back to 100% from zoomed in still settles at fit unless you keep pinching smaller.",
+      "de": {
+        "title": "Bilder per Zuziehen schließen",
+        "was": "Verkleinern unter die Bildschirmgröße sprang wieder zurück",
+        "now": "Zuziehen verkleinert das Bild und führt zurück zu den Ergebnissen",
+        "line": "Ziehe zwei Finger auf einem Vollbild in der Still-Suche zusammen, um es direkt in die Ergebnisse zurückzuführen, ohne oben rechts auf Schließen zu tippen. Beim Herauszoomen aus einer Vergrößerung rastet das Bild weiter bei 100% ein, wenn du nicht weiter zuziehst."
+      }
+    }
+  ],
+  "removed": []
+}

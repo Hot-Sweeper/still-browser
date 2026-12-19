@@ -150,6 +150,48 @@ async function main() {
     await open();
     await touch([1,x,105],[1,x,105,true]);
     assert.ok((await state()).hidden,'tap backdrop');
+    // Pinch inward from fit: uncovers the grid, fades the shade, and closes even with staggered finger lift.
+    await open();
+    const fitPinch = await state(), pcy = fitPinch.y + fitPinch.h / 2;
+    await touch([1,x-100,pcy],[2,x+100,pcy],[1,x-75,pcy],[2,x+75,pcy]);
+    const shrunk = await state();
+    assert.ok(Math.abs(shrunk.w - fitPinch.w * 0.75) < 4, `pinch below fit tracks 1:1 (${shrunk.w} vs ${fitPinch.w})`);
+    assert.equal(await m.run("return getComputedStyle(document.querySelector('#page')).visibility"), 'visible', 'pinch below fit uncovers results');
+    assert.ok(parseFloat(await m.run("return getComputedStyle(document.querySelector('.lightbox-shade')).opacity")) < 0.7, 'pinch below fit fades shade');
+    await touch([2,x+75,pcy,true,45],[1,x-75,pcy,true]);
+    const pinchClosed = await state();
+    assert.ok(pinchClosed.hidden && pinchClosed.grid, 'pinch inward from fit closes back to grid');
+    // Tiny slow pinch inward from fit springs back to fit instead of closing.
+    await open();
+    await touch([1,x-100,pcy],[2,x+100,pcy],[1,x-94,pcy],[2,x+94,pcy,false,160],[2,x+94,pcy,true,40],[1,x-94,pcy,true]);
+    await wait(500);
+    const tinyPinch = await state();
+    assert.ok(!tinyPinch.hidden && Math.abs(tinyPinch.w - fitPinch.w) < 2, `tiny pinch stays at fit (${tinyPinch.w})`);
+    assert.equal(await m.run("return getComputedStyle(document.querySelector('#page')).visibility"), 'hidden', 'settled pinch hides results again');
+    // Quick inward pinch flick from fit closes reliably.
+    await touch([1,x-100,pcy,false,20],[2,x+100,pcy,false,20],[1,x-90,pcy,false,20],[2,x+90,pcy,false,20],[2,x+90,pcy,true,30],[1,x-90,pcy,true]);
+    const flickClosed = await state();
+    assert.ok(flickClosed.hidden && flickClosed.grid, 'quick inward pinch flick closes');
+    // Pinching inward below fit then spreading back out keeps the picture open and zoomed.
+    await open();
+    await touch([1,x-100,pcy],[2,x+100,pcy],[1,x-75,pcy],[2,x+75,pcy],[1,x-140,pcy],[2,x+140,pcy],[2,x+140,pcy,true,35],[1,x-140,pcy,true]);
+    const reversed = await state();
+    assert.ok(!reversed.hidden && reversed.w > fitPinch.w * 1.25, `reversed pinch stays open zoomed (${reversed.w})`);
+    // Zoomed in (2.5x): overshooting slightly below fit springs back to 100% without closing.
+    await touch(...tap,...tap);
+    assert.ok(Math.abs((await state()).w - fitPinch.w) < 2, 'reset to fit');
+    await touch(...tap,...tap);
+    assert.ok((await state()).w > fitPinch.w * 2, 'zoomed in to 2.5x');
+    await touch([1,x-150,pcy],[2,x+150,pcy],[1,x-52,pcy],[2,x+52,pcy],[2,x+52,pcy,true,35],[1,x-52,pcy,true]);
+    await wait(500);
+    const overshoot = await state();
+    assert.ok(!overshoot.hidden && Math.abs(overshoot.w - fitPinch.w) < 2, `overshoot from zoomed in returns to fit (${overshoot.w})`);
+    // Zoomed in (2.5x): pinching all the way down past 0.72x closes in one continuous gesture.
+    await touch(...tap,...tap);
+    assert.ok((await state()).w > fitPinch.w * 2, 'zoomed in again');
+    await touch([1,x-150,pcy],[2,x+150,pcy],[1,x-36,pcy],[2,x+36,pcy],[2,x+36,pcy,true,35],[1,x-36,pcy,true]);
+    const deepClosed = await state();
+    assert.ok(deepClosed.hidden && deepClosed.grid, 'continuous pinch out from zoomed in closes');
     console.log('PASS image touch');
   } finally { await session.stop(); }
 }
