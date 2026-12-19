@@ -595,6 +595,10 @@ what it touches 1:1, the axis locks after 8 px of slop, commit at 28 % or a
   newtab.js): the topic's name, the query's words where the text has them
   as names (capitalised, not starting a sentence), dates and figures with
   their units, each marked once, in the summary's bold.
+- AI summaries always receive today's date, each result's publication date
+  when known, and pre-calculated elapsed years for full past dates in the
+  snippets, so small models calculate current ages and durations accurately
+  instead of copying stale numbers from older snippets.
 
 ## Reading progress
 - A slot fills from the left (6% of the text colour) as you scroll down its

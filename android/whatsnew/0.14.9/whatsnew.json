@@ -1,0 +1,21 @@
+{
+  "version": "0.14.9",
+  "date": "2026-12-19",
+  "summary": "Still Search summaries now know today's date and calculate current ages accurately.",
+  "new": [],
+  "changed": [
+    {
+      "title": "Up-to-date answers",
+      "was": "Summaries could copy outdated ages from older search snippets",
+      "now": "Summaries use today's date and exact elapsed years",
+      "line": "Still Search now gives the summary model today's date, each result's publication date and pre-calculated elapsed years for dates in the results, so current ages and durations stay accurate.",
+      "de": {
+        "title": "Aktuelle Antworten",
+        "was": "Zusammenfassungen konnten veraltete Altersangaben aus älteren Treffern übernehmen",
+        "now": "Zusammenfassungen nutzen das heutige Datum und exakt berechnete Jahre",
+        "line": "Die Still-Suche gibt dem Modell jetzt das heutige Datum, das Veröffentlichungsdatum der Treffer und exakt berechnete vergangene Jahre mit, damit Alter und Zeiträume stimmen."
+      }
+    }
+  ],
+  "removed": []
+}

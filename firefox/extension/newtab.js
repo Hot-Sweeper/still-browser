@@ -796,14 +796,92 @@ const localConfig = fetch('local-config.json', { cache: 'no-store' })
   .catch(() => ({}));
 const aiConfig = localConfig.then((config) => (/^https?:\/\//.test(config.aiEndpoint || '') ? config : {}));
 
-function summaryPrompt(query, sources) {
-  const list = sources.map((item, index) => `[${index + 1}] ${item.title}\n${item.url}\n${item.content}`).join('\n\n');
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December'
+];
+const MONTHS = Object.freeze({
+  jan: 1, january: 1, januar: 1,
+  feb: 2, february: 2, februar: 2,
+  mar: 3, march: 3, maerz: 3, 'märz': 3, mrz: 3,
+  apr: 4, april: 4,
+  may: 5, mai: 5,
+  jun: 6, june: 6, juni: 6,
+  jul: 7, july: 7, juli: 7,
+  aug: 8, august: 8,
+  sep: 9, sept: 9, september: 9,
+  oct: 10, october: 10, okt: 10, oktober: 10,
+  nov: 11, november: 11,
+  dec: 12, december: 12, dez: 12, dezember: 12
+});
+const MONTH_PATTERN = 'jan(?:uary|uar)?|feb(?:ruary|ruar)?|mar(?:ch)?|m(?:ä|ae)rz|mrz|apr(?:il)?|may|mai|jun(?:e|i)?|jul(?:y|i)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|okt(?:ober)?|nov(?:ember)?|dec(?:ember)?|dez(?:ember)?';
+
+function isoDate(value) {
+  if (!value) return '';
+  if (typeof value === 'string') {
+    const m = /^(\d{4}-\d{2}-\d{2})/.exec(value.trim());
+    if (m) return m[1];
+  }
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function fullYearsSince(year, month, day, now) {
+  if (year < 1800 || year > now.getFullYear() || month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const check = new Date(year, month - 1, day);
+  if (check.getFullYear() !== year || check.getMonth() !== month - 1 || check.getDate() !== day) return null;
+  let years = now.getFullYear() - year;
+  const m = now.getMonth() + 1;
+  const d = now.getDate();
+  if (m < month || (m === month && d < day)) years -= 1;
+  return years >= 1 ? years : null;
+}
+
+// Pre-compute exact elapsed years for full past dates in snippets so small
+// models never copy stale ages from older articles or miscalculate them.
+function calendarNotes(sources, now) {
+  const seen = new Map();
+  const add = (year, month, day) => {
+    const years = fullYearsSince(year, month, day, now);
+    if (years == null) return;
+    const key = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    if (!seen.has(key)) seen.set(key, `${MONTH_NAMES[month - 1]} ${day}, ${year} (${key}): ${years} full ${years === 1 ? 'year' : 'years'} ago`);
+  };
+  const mdy = new RegExp(`\\b(${MONTH_PATTERN})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(\\d{4})\\b`, 'gi');
+  const dmy = new RegExp(`\\b(\\d{1,2})\\.?\\s+(${MONTH_PATTERN})\\.?\\s+(\\d{4})\\b`, 'gi');
+  const iso = /\b(\d{4})-(\d{2})-(\d{2})\b/g;
+  const dot = /\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b/g;
+  for (const item of sources) {
+    const text = `${item.title || ''} ${item.content || ''}`;
+    for (const m of text.matchAll(mdy)) add(Number(m[3]), MONTHS[m[1].toLowerCase()], Number(m[2]));
+    for (const m of text.matchAll(dmy)) add(Number(m[3]), MONTHS[m[2].toLowerCase()], Number(m[1]));
+    for (const m of text.matchAll(iso)) add(Number(m[1]), Number(m[2]), Number(m[3]));
+    for (const m of text.matchAll(dot)) add(Number(m[3]), Number(m[2]), Number(m[1]));
+    if (seen.size >= 6) break;
+  }
+  return [...seen.values()].slice(0, 6);
+}
+
+function summaryPrompt(query, sources, now = new Date()) {
+  const todayIso = isoDate(now);
+  const todayLabel = `${MONTH_NAMES[now.getMonth()]} ${now.getDate()}, ${now.getFullYear()}`;
+  const notes = calendarNotes(sources, now);
+  const list = sources.map((item, index) => {
+    const published = isoDate(item.publishedDate);
+    const head = published ? `[${index + 1}] ${item.title} (Published: ${published})` : `[${index + 1}] ${item.title}`;
+    return `${head}\n${item.url}\n${item.content}`;
+  }).join('\n\n');
+  const noteBlock = notes.length
+    ? `\n\nExact elapsed time as of ${todayLabel} (use these when calculating ages or durations):\n${notes.map((line) => `- ${line}`).join('\n')}`
+    : '';
   return [
-    { role: 'system', content: 'You answer web searches inside a browser. Use only the numbered search results. '
+    { role: 'system', content: `You answer web searches inside a browser. Today is ${todayLabel} (${todayIso}). Use only the numbered search results. `
+      + 'Always calculate current ages, durations and recency from today\'s date (and the elapsed-time notes when provided); never copy an outdated age or "years ago" from an older result. '
       + 'Answer in the language of the query, in 2 to 4 short sentences of plain text: no headings, no lists unless the query asks for steps. '
       + 'Wrap the exact fact the query asks for in **double asterisks** (for example **330 meters**, a date, a name or a price), once or twice per answer; make nothing else bold. '
       + 'Put citations like [1] or [2][3] right after the sentence they support. If the results do not answer the query, say so in one sentence.' },
-    { role: 'user', content: `Query: ${query}\n\nSearch results:\n\n${list}` }
+    { role: 'user', content: `Today: ${todayLabel} (${todayIso})\nQuery: ${query}${noteBlock}\n\nSearch results:\n\n${list}` }
   ];
 }
 
@@ -955,7 +1033,12 @@ async function renderSummary(data, query) {
   if (!config.aiEndpoint || current.query !== query || current.category !== 'general') return;
   if (engineSummary(data)) return;
   const sources = (data.results || []).filter((item) => safeHttp(item.url) && clean(item.content))
-    .slice(0, SUMMARY_SOURCES).map((item) => ({ title: clean(item.title) || hostOf(item.url), url: item.url, content: clean(item.content).slice(0, 500) }));
+    .slice(0, SUMMARY_SOURCES).map((item) => ({
+      title: clean(item.title) || hostOf(item.url),
+      url: item.url,
+      content: clean(item.content).slice(0, 500),
+      publishedDate: item.publishedDate || ''
+    }));
   if (sources.length < 2) return;
   const controller = new AbortController();
   summaryController = controller;
