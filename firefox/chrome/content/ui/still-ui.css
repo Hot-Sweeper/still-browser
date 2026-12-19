@@ -518,7 +518,7 @@
   transition: background-color var(--still-dur-press-out) var(--still-ease-out-strong),
     scale var(--still-dur-press-out) var(--still-ease-out-strong);
 }
-.st-search:active:not(:has(.st-search-action:active)) {
+.st-search:active:not(:has(:is(.st-search-action, .st-search-clear):active)) {
   background: color-mix(in srgb, var(--still-text) 10%, var(--still-canvas));
   scale: var(--still-row-press-scale); transition-duration: var(--still-dur-press-in);
 }
@@ -545,13 +545,32 @@
   color: var(--still-canvas); background: var(--still-text);
   scale: var(--still-press-scale); transition-duration: var(--still-dur-press-in);
 }
+.st-search-clear {
+  flex: none; width: 36px; height: 36px;
+  display: inline-grid; place-items: center;
+  padding: 0; border: 0; border-radius: 50%;
+  color: var(--still-muted); background: transparent; cursor: pointer;
+  transition: scale var(--still-dur-press-out) var(--still-ease-out-strong),
+    color var(--still-dur-hover) var(--still-ease-out),
+    background-color var(--still-dur-hover) var(--still-ease-out);
+}
+.st-search-clear[hidden] { display: none; }
+.st-search-clear .st-ic { width: 20px; height: 20px; }
+.st-search-clear:hover { color: var(--still-text); background: var(--st-fill-hover); }
+.st-search-clear:active {
+  color: var(--still-text); background: var(--st-fill-press);
+  scale: var(--still-press-scale); transition-duration: var(--still-dur-press-in);
+}
+.st-search-clear:focus-visible { outline: 2px solid var(--st-ring); outline-offset: -2px; }
 @media (prefers-reduced-motion: reduce) {
-  .st-search, .st-search-action { transition: none; }
-  .st-search:active:not(:has(.st-search-action:active)), .st-search-action:active { scale: none; }
+  .st-search, .st-search-action, .st-search-clear { transition: none; }
+  .st-search:active:not(:has(:is(.st-search-action, .st-search-clear):active)), .st-search-action:active, .st-search-clear:active { scale: none; }
 }
 .st-search.st-sm { height: 30px; padding: 0 12px; border-radius: 15px; gap: 8px; }
 .st-search.st-sm input { font-size: 13px; }
 .st-search.st-sm .st-ic { width: 16px; height: 16px; }
+.st-search.st-sm .st-search-clear { width: 24px; height: 24px; margin-right: -6px; }
+.st-search.st-sm .st-search-clear .st-ic { width: 14px; height: 14px; }
 
 /* ---------------------------------------------- phone: bottom sheet
    Opens on the drawer curve in 380 ms, leaves in 210 ms; the finger drags

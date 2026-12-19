@@ -26,13 +26,18 @@
         <span class="still-glyph" aria-hidden="true"></span>
       </a>
       <form id="search-form" autocomplete="off" role="search">
-        <label class="st-search">
+        <div class="st-search">
           <svg class="st-ic" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M10.5 16.5a6 6 0 1 0 0-12 6 6 0 0 0 0 12Z M15 15l4.5 4.5"/>
           </svg>
           <input id="search-input" autofocus autocomplete="off" spellcheck="false" aria-label="Search or enter an address"
             aria-controls="suggestions" aria-autocomplete="list" placeholder="Search or enter an address">
-        </label>
+          <button type="button" id="search-clear" class="st-search-clear" aria-label="Clear search" title="Clear search" hidden>
+            <svg class="st-ic" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6.5 6.5 17.5 17.5 M17.5 6.5 6.5 17.5"/>
+            </svg>
+          </button>
+        </div>
         <div class="suggestions" id="suggestions" role="listbox" hidden></div>
       </form>
     </div>

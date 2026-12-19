@@ -545,8 +545,10 @@ what it touches 1:1, the axis locks after 8 px of slop, commit at 28 % or a
 - Home and results use Still Music’s shared search field on desktop and
   Android. The 52 px pill stays round as suggestions open 6 px below it.
   The list has a 26 px radius around 40 px pill rows inset by 6 px.
-  Home centres the shared 36 px wordmark above the field. The results
-  toolbar uses the small home link in its place.
+  Whenever the field holds text, a concentric 36 px round clear button sits
+  in its right 8 px inset; pressing it clears the query and keeps focus in
+  the field. Home centres the shared 36 px wordmark above the field. The
+  results toolbar uses the small home link in its place.
 - Switching kinds of results never searches again: page-one answers are
   kept per search and kind for ten minutes and come straight back without
   placeholder shapes. After an All search, Images are found quietly, so the

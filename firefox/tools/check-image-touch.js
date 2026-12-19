@@ -67,10 +67,23 @@ async function main() {
       const pill = document.querySelector('#search-form .st-search');
       const icon = pill.querySelector('.st-ic');
       const input = pill.querySelector('#search-input');
+      const clear = pill.querySelector('#search-clear');
       const rect = pill.getBoundingClientRect();
+      const cr = clear.getBoundingClientRect();
       return [rect.height, icon.getBoundingClientRect().width, input.getBoundingClientRect().left - rect.left,
-        getComputedStyle(input, '::placeholder').fontSize, document.fonts.check('16px "Still Inter"')];`);
-    assert.deepEqual(field, [52, 20, 50, '16px', true], 'phone search uses the Still Home field');
+        getComputedStyle(input, '::placeholder').fontSize, document.fonts.check('16px "Still Inter"'),
+        clear.hidden, Math.round(cr.width), Math.round(cr.height), Math.round(rect.right - cr.right)];`);
+    assert.deepEqual(field, [52, 20, 50, '16px', true, false, 36, 36, 8], 'phone search uses the Still Home field with concentric clear button');
+    // Tapping the clear X clears the query, hides itself, and focuses the input for immediate typing.
+    const [clearX, clearY] = await m.run(`const r = document.querySelector('#search-clear').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2];`);
+    await touch([1, clearX, clearY], [1, clearX, clearY, true]);
+    const cleared = await m.run(`const i = document.querySelector('#search-input');
+      return [i.value, document.querySelector('#search-clear').hidden, document.activeElement === i];`);
+    assert.deepEqual(cleared, ['', true, true], 'tapping clear empties search and keeps input focused');
+    const restored = await m.run(`const i = document.querySelector('#search-input');
+      i.value = 'alpine lake mountains'; i.dispatchEvent(new Event('input', { bubbles: true })); i.blur();
+      return document.querySelector('#search-clear').hidden;`);
+    assert.equal(restored, false, 'typing brings clear button back');
     const open = async () => {
       const [x,y]=await m.run(`const tile=document.querySelector('.image-tile');
         tile.dataset.originalGrid=''; const r=tile.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]`);

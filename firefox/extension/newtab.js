@@ -18,7 +18,9 @@ if (!globalThis.stillPhone) {
 
 const bar = document.querySelector('#bar');
 const form = document.querySelector('#search-form');
+const searchField = form.querySelector('.st-search');
 const input = document.querySelector('#search-input');
+const clearButton = document.querySelector('#search-clear');
 const panel = document.querySelector('#suggestions');
 const tabs = document.querySelector('#tabs');
 const layout = document.querySelector('#layout');
@@ -717,6 +719,7 @@ async function search(query, { category = 'general', push = true, animate = true
   }
   hideSuggestions();
   input.value = query;
+  paintClear();
   // The search is made: the box lets go, so no cursor keeps blinking in it.
   // Typing anywhere on the page still goes straight back to it.
   if (document.activeElement === input) input.blur();
@@ -1015,6 +1018,7 @@ function goHome({ push = true } = {}) {
   current = { query: '', category: 'general', page: 1 };
   document.title = 'Still';
   input.value = '';
+  paintClear();
   results.replaceChildren();
   infobox.hidden = true;
   if (push) history.pushState({}, '', location.pathname);
@@ -1747,7 +1751,22 @@ document.querySelector('#home-mark').addEventListener('click', (event) => {
   goHome();
 });
 
-input.addEventListener('input', renderSuggestions);
+function paintClear() {
+  clearButton.hidden = !input.value;
+}
+
+searchField.addEventListener('click', (event) => {
+  if (!event.target.closest('button')) input.focus({ preventScroll: true });
+});
+clearButton.addEventListener('mousedown', (event) => event.preventDefault());
+clearButton.addEventListener('click', () => {
+  input.value = '';
+  paintClear();
+  hideSuggestions();
+  input.focus({ preventScroll: true });
+});
+
+input.addEventListener('input', () => { paintClear(); renderSuggestions(); });
 input.addEventListener('focus', () => { if (input.value.trim() && input.value.trim() !== current.query) renderSuggestions(); });
 input.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== input) hideSuggestions(); }, 100));
 input.addEventListener('keydown', (event) => {
@@ -1766,7 +1785,7 @@ input.addEventListener('keydown', (event) => {
     paintSelection();
   } else if (event.key === 'Escape') {
     if (!panel.hidden) { event.preventDefault(); hideSuggestions(); }
-    else if (root.dataset.view === 'results') { event.preventDefault(); input.value = current.query; input.select(); }
+    else if (root.dataset.view === 'results') { event.preventDefault(); input.value = current.query; paintClear(); input.select(); }
   }
 });
 
@@ -1841,5 +1860,6 @@ if (initial) {
     { transform: 'none', opacity: 1 }
   ], { duration: 460, delay: 40, easing: EASE, fill: 'backwards' });
 }
+paintClear();
 requestAnimationFrame(() => { if (!initial) input.focus({ preventScroll: true }); });
-window.addEventListener('pageshow', () => { if (!current.query) input.focus({ preventScroll: true }); });
+window.addEventListener('pageshow', () => { paintClear(); if (!current.query) input.focus({ preventScroll: true }); });

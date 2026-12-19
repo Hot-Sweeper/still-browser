@@ -1,0 +1,21 @@
+{
+  "version": "0.14.8",
+  "date": "2026-12-19",
+  "summary": "Clear your Still Search query with one tap on the X inside the search bar.",
+  "new": [],
+  "changed": [
+    {
+      "title": "Clear search in one tap",
+      "was": "Clearing a Still Search query meant backspacing or selecting all text",
+      "now": "A round X button clears the query and keeps the keyboard ready",
+      "line": "Whenever the Still Search field holds text, a round X button sits at its right end. Tap it once to clear the query and start typing right away.",
+      "de": {
+        "title": "Suche mit einem Tipp leeren",
+        "was": "Zum Leeren der Still-Suche musste der Text markiert oder einzeln gelöscht werden",
+        "now": "Ein rundes X leert die Suchanfrage und lässt die Tastatur bereit",
+        "line": "Sobald Text im Still-Suchfeld steht, erscheint rechts ein rundes X. Ein Tipp leert die Anfrage und du kannst sofort weiterschreiben."
+      }
+    }
+  ],
+  "removed": []
+}
