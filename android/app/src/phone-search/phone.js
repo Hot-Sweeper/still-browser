@@ -201,6 +201,8 @@
     if (answer?.icons) window.dispatchEvent(new CustomEvent("still-favicons", { detail: JSON.stringify(answer.icons) }));
   });
 
+  const isZoomed = () => (window.visualViewport?.scale || 1) > 1.02;
+
   // Swiping the results sideways goes to the next kind of results (All,
   // Images), as tapping its name does. The results follow the finger 1:1 on
   // transform only (no full-page opacity layer during drag), the underline
@@ -212,7 +214,7 @@
     if (!layout || !tabs || !indicator) return;
     const motion = !matchMedia("(prefers-reduced-motion: reduce)").matches;
     const EASE = "cubic-bezier(.16, 1, .3, 1)";
-    const SLOP = 10;
+    const SLOP = 14;
     let touch = null;
     let frame = 0;
     // The animation that slid the last kind in; a new swipe takes over from it.
@@ -254,9 +256,23 @@
       }
     };
 
-    document.addEventListener("touchstart", (event) => {
+    const cancelSwipe = () => {
+      const active = touch;
       touch = null;
-      if (root.dataset.view !== "results" || event.touches.length !== 1 || tabs.hidden) return;
+      if (frame) { cancelAnimationFrame(frame); frame = 0; }
+      if (!active || active.mode !== "side") return;
+      layout.style.transform = "";
+      indicator.style.transition = "";
+      if (active.geometry) {
+        const [left, width] = active.geometry[active.from];
+        place(left, width);
+      }
+      lift(false);
+    };
+
+    document.addEventListener("touchstart", (event) => {
+      cancelSwipe();
+      if (root.dataset.view !== "results" || event.touches.length !== 1 || tabs.hidden || isZoomed()) return;
       if (!document.querySelector("#lightbox")?.hidden || sideways(event.target)) return;
       const all = kinds();
       const from = all.findIndex((tab) => tab.getAttribute("aria-selected") === "true");
@@ -266,7 +282,8 @@
     }, { passive: true });
 
     document.addEventListener("touchmove", (event) => {
-      if (!touch || event.touches.length !== 1) return;
+      if (!touch) return;
+      if (event.touches.length !== 1 || isZoomed()) { cancelSwipe(); return; }
       const t = event.touches[0];
       const dx = t.clientX - touch.x;
       const dy = t.clientY - touch.y;
@@ -420,9 +437,21 @@
       pill.style.setProperty("--pull-lit", String(Math.min(1, pull.shown / THRESHOLD)));
     };
 
-    document.addEventListener("touchstart", (event) => {
+    const cancelPull = () => {
+      const active = pull;
       pull = null;
-      if (root.dataset.view !== "results" || event.touches.length !== 1 || scrollY > 1) return;
+      if (frame) { cancelAnimationFrame(frame); frame = 0; }
+      if (!active || active.mode !== "pull") return;
+      root.removeAttribute("data-pulling");
+      root.removeAttribute("data-pull-armed");
+      pill.style.removeProperty("--pull-lit");
+      page.style.transform = "";
+      page.style.willChange = "";
+    };
+
+    document.addEventListener("touchstart", (event) => {
+      cancelPull();
+      if (root.dataset.view !== "results" || event.touches.length !== 1 || scrollY > 1 || isZoomed()) return;
       if (!document.querySelector("#lightbox")?.hidden || document.activeElement === input) return;
       if (event.target.closest?.("#suggestions, input, textarea, select, [contenteditable]")) return;
       const t = event.touches[0];
@@ -431,7 +460,7 @@
 
     document.addEventListener("touchmove", (event) => {
       if (!pull) return;
-      if (event.touches.length !== 1) { pull.mode = "other"; return; }
+      if (event.touches.length !== 1 || isZoomed()) { cancelPull(); return; }
       const t = event.touches[0];
       const dx = t.clientX - pull.x;
       const dy = t.clientY - pull.y;
@@ -506,6 +535,7 @@
   let lastY = scrollY;
   let travel = 0;
   const followScroll = () => {
+    if (isZoomed()) return;
     const y = Math.max(0, scrollY);
     const dy = y - lastY;
     lastY = y;

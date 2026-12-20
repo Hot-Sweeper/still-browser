@@ -1,0 +1,20 @@
+{
+  "en": {
+    "summary": "Free pinch-to-zoom and 2D panning directly on the Still Search Images feed.",
+    "items": [
+      {
+        "title": "Pinch-zoom on the image feed",
+        "body": "Pinch directly on the Images feed to zoom in and pan freely in any direction without tab swiping, pull-to-search or over-scroll stretching getting in the way."
+      }
+    ]
+  },
+  "de": {
+    "summary": "Freies Zoomen und Schwenken direkt im Bilder-Feed von Still Search.",
+    "items": [
+      {
+        "title": "Zoom im Bilder-Feed",
+        "body": "Ziehe im Bilder-Feed direkt mit zwei Fingern auf, um frei hineinzuzoomen und in alle Richtungen zu schwenken, ohne dass Tab-Wischen oder Ziehen zum Suchen dazwischenfunken."
+      }
+    ]
+  }
+}

@@ -23,7 +23,7 @@ function phoneExtension(profile) {
 
 async function main() {
   const session = await launch({ headless: true, args: ['--width','390','--height','844'],
-    prefs: { 'dom.w3c_touch_events.enabled': 1, 'ui.prefersReducedMotion': Number(process.argv.includes('--reduced')) } });
+    prefs: { 'dom.w3c_touch_events.enabled': 1, 'apz.allow_zooming': true, 'dom.meta-viewport.enabled': true, 'ui.prefersReducedMotion': Number(process.argv.includes('--reduced')) } });
   const m = session.marionette;
   const shot = async name => {
     if (!out) return;
@@ -106,6 +106,26 @@ async function main() {
       i.blur();
       return ok;`);
     assert.equal(pulled, true, 'releasing armed pull focuses search and selects query');
+    // Free pinch-to-zoom directly on the Images feed (including staggered 2-finger pinch)
+    // and 2D panning without triggering a tab switch while zoomed in.
+    await touch([1, 155, 360], [2, 235, 360], [1, 110, 360], [2, 280, 360], [1, 70, 360], [2, 320, 360], [1, 70, 360, true], [2, 320, 360, true]);
+    const zoomedFeed = await m.run("return { scale: visualViewport.scale, transform: document.querySelector('#layout').style.transform };");
+    assert.ok(zoomedFeed.scale > 1.5, `pinch on Images feed zooms (${zoomedFeed.scale})`);
+    assert.equal(zoomedFeed.transform, '', 'layout transform stays clean after feed pinch');
+    // Swiping sideways while zoomed in pans the feed instead of switching to All.
+    await touch([1, 60, 360], [1, 200, 360], [1, 320, 360], [1, 320, 360, true]);
+    assert.equal(await m.run("return document.documentElement.dataset.category"), 'images', 'panning sideways while zoomed keeps Images tab');
+    // Pinch back to 1x, then verify a staggered pinch does not leave #layout stuck shifted.
+    await touch([1, 50, 360], [2, 340, 360], [1, 165, 360], [2, 225, 360], [1, 165, 360, true], [2, 225, 360, true]);
+    await wait(250);
+    assert.ok((await m.run("return visualViewport.scale")) < 1.05, 'pinching back in returns feed to 1x');
+    await touch([1, 160, 360], [1, 140, 360], [2, 235, 360], [1, 90, 360], [2, 285, 360], [1, 90, 360, true], [2, 285, 360, true]);
+    const staggered = await m.run("return { scale: visualViewport.scale, transform: document.querySelector('#layout').style.transform };");
+    assert.equal(staggered.transform, '', 'staggered 2-finger pinch clears any partial swipe transform');
+    if (staggered.scale > 1.05) {
+      await touch([1, 50, 360], [2, 340, 360], [1, 170, 360], [2, 220, 360], [1, 170, 360, true], [2, 220, 360, true]);
+      await wait(250);
+    }
     const open = async () => {
       const [x,y]=await m.run(`const tile=document.querySelector('.image-tile');
         tile.dataset.originalGrid=''; const r=tile.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]`);

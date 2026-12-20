@@ -11,6 +11,10 @@
   };
   document.addEventListener("touchstart", (event) => {
     if (event.touches.length !== 1) return;
+    if ((window.visualViewport?.scale || 1) > 1.02) {
+      browser.runtime.sendNativeMessage("still", { type: "ends", top: false, bottom: false }).catch(() => {});
+      return;
+    }
     // Still Search results own the pull down at the top (pull-to-search).
     let top = !(document.documentElement.dataset.phone && document.documentElement.dataset.view === "results");
     let bottom = true;

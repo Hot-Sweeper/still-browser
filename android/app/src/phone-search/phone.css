@@ -102,9 +102,9 @@ html[data-phone] .result.video h3 { display: -webkit-box; -webkit-line-clamp: 2;
 html[data-phone] .result.news.has-thumb { grid-template-columns: minmax(0, 1fr) 92px; gap: 12px; }
 html[data-phone] .result .thumb { width: 92px; height: 68px; }
 
-/* Results swipe sideways between All and Images (phone.js); the page keeps
-   its own up-and-down scrolling, and tiles isolate layout/style during swipes. */
-html[data-phone][data-view="results"] #layout { touch-action: pan-y pinch-zoom; }
+/* Keep full 2D pan + pinch-zoom on results so the image feed zooms and pans
+   freely; horizontal tab swipes take over only at 1x on a 1-finger drag. */
+html[data-phone][data-view="results"] #layout { touch-action: pan-x pan-y pinch-zoom; }
 html[data-phone] :is(.result, .image-tile) { contain: layout style; }
 
 /* Pull down at the top of results to focus search (phone.js): brighten the
