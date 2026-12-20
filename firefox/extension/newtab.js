@@ -846,6 +846,12 @@ async function search(query, { category = 'general', push = true, animate = true
 
 const SUMMARY_SOURCES = 8;
 const FOLLOW_GLYPH = [['path', { d: 'M5 7.5h9.5a4.5 4.5 0 0 1 0 9H9M8.5 4 5 7.5 8.5 11' }]];
+const COPY_GLYPH = [
+  ['rect', { x: 9, y: 9, width: 11, height: 11, rx: 2 }],
+  ['path', { d: 'M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3' }]
+];
+const CHECK_GLYPH = [['path', { d: 'M5 12.5 9.5 17 19 7.5' }]];
+const ARROW_GLYPH = [['path', { d: 'M5 12h14M13.5 6.5 19 12l-5.5 5.5' }]];
 const summaryCache = new Map();        // query -> { messages, turns }
 let summaryController = null;
 const localConfig = fetch('local-config.json', { cache: 'no-store' })
@@ -920,15 +926,93 @@ function calendarNotes(sources, now) {
   return [...seen.values()].slice(0, 6);
 }
 
+function directAnswerQuery(query) {
+  const q = String(query || '').trim();
+  if (!q) return false;
+  if (/^[\d\s()+\-*/^%.,×÷=]+$/.test(q) && /[+\-*/^%×÷]/.test(q) && /\d/.test(q)) return true;
+  return /\b(translate|translation|übersetz\w*|how do you say|wie sagt man)\b/i.test(q)
+    || /\b(in|to|into|auf)\s+[a-zäöüß]{3,}\s*$/i.test(q);
+}
+
+function stripCardMarkup(value) {
+  return String(value || '')
+    .replace(/\[\d{1,2}\]/g, '')
+    .trim()
+    .replace(/^\*\*([\s\S]*)\*\*$/, '$1')
+    .replace(/^`([^`]*)`$/, '$1')
+    .trim();
+}
+
+// Structured cards the summary model can opt into with a leading @math or
+// @translate directive. Tolerates streaming partials, code fences, and
+// alternate field names so small on-device models render cleanly too.
+function parseSummaryCard(raw, { streaming = false } = {}) {
+  const cleaned = String(raw || '').replace(/^\s*```[a-z]*\s*\n?/i, '').replace(/\n?```\s*$/i, '').trimStart();
+  if (!cleaned) return null;
+  const nl = cleaned.indexOf('\n');
+  if (nl < 0) {
+    const lower = cleaned.toLowerCase();
+    if (streaming && ('@math'.startsWith(lower) || '@translate'.startsWith(lower))) return { pending: true };
+    return null;
+  }
+  const head = cleaned.slice(0, nl).trim().toLowerCase();
+  if (head !== '@math' && head !== '@translate') return null;
+  const kind = head.slice(1);
+  const fields = Object.create(null);
+  const keys = kind === 'math'
+    ? new Set(['expr', 'expression', 'result', 'answer', 'steps', 'note'])
+    : new Set(['from', 'to', 'source', 'result', 'translation', 'pron', 'pronunciation', 'alt', 'alternatives', 'note']);
+  let lastKey = '';
+  for (const line of cleaned.slice(nl + 1).split('\n')) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed === '```') continue;
+    const match = /^([a-z]+)\s*:\s*(.*)$/i.exec(trimmed);
+    if (match && keys.has(match[1].toLowerCase())) {
+      lastKey = match[1].toLowerCase();
+      if (lastKey === 'expression') lastKey = 'expr';
+      else if (lastKey === 'answer' || lastKey === 'translation') lastKey = 'result';
+      else if (lastKey === 'pronunciation') lastKey = 'pron';
+      else if (lastKey === 'alternatives') lastKey = 'alt';
+      fields[lastKey] = match[2].trim();
+    } else if (lastKey) {
+      fields[lastKey] = fields[lastKey] ? `${fields[lastKey]}\n${trimmed}` : trimmed;
+    }
+  }
+  if (kind === 'math') {
+    const expr = stripCardMarkup(fields.expr || '').replace(/\s*=\s*$/, '');
+    const result = stripCardMarkup(fields.result || '');
+    const steps = stripCardMarkup(fields.steps || fields.note || '');
+    if (!result && !streaming) return null;
+    return { kind: 'math', expr, result, steps };
+  }
+  const from = stripCardMarkup(fields.from || '');
+  const to = stripCardMarkup(fields.to || '');
+  const source = stripCardMarkup(fields.source || '');
+  const result = stripCardMarkup(fields.result || '');
+  const pron = stripCardMarkup(fields.pron || '');
+  const altRaw = stripCardMarkup(fields.alt || '');
+  const alt = altRaw
+    ? altRaw.split(altRaw.includes('|') ? '|' : ';')
+      .map((item) => stripCardMarkup(item))
+      .filter((item) => item && item.toLowerCase() !== result.toLowerCase())
+      .slice(0, 5)
+    : [];
+  const note = (fields.note || '').trim();
+  if (!result && !streaming) return null;
+  return { kind: 'translate', from, to, source, result, pron, alt, note };
+}
+
 function summaryPrompt(query, sources, now = new Date()) {
   const todayIso = isoDate(now);
   const todayLabel = `${MONTH_NAMES[now.getMonth()]} ${now.getDate()}, ${now.getFullYear()}`;
   const notes = calendarNotes(sources, now);
-  const list = sources.map((item, index) => {
-    const published = isoDate(item.publishedDate);
-    const head = published ? `[${index + 1}] ${item.title} (Published: ${published})` : `[${index + 1}] ${item.title}`;
-    return `${head}\n${item.url}\n${item.content}`;
-  }).join('\n\n');
+  const list = sources.length
+    ? sources.map((item, index) => {
+      const published = isoDate(item.publishedDate);
+      const head = published ? `[${index + 1}] ${item.title} (Published: ${published})` : `[${index + 1}] ${item.title}`;
+      return `${head}\n${item.url}\n${item.content}`;
+    }).join('\n\n')
+    : '(no web results)';
   const noteBlock = notes.length
     ? `\n\nExact elapsed time as of ${todayLabel} (use these when calculating ages or durations):\n${notes.map((line) => `- ${line}`).join('\n')}`
     : '';
@@ -937,7 +1021,12 @@ function summaryPrompt(query, sources, now = new Date()) {
       + 'Always calculate current ages, durations and recency from today\'s date (and the elapsed-time notes when provided); never copy an outdated age or "years ago" from an older result. '
       + 'Answer in the language of the query, in 2 to 4 short sentences of plain text: no headings, no lists unless the query asks for steps. '
       + 'Wrap the exact fact the query asks for in **double asterisks** (for example **330 meters**, a date, a name or a price), once or twice per answer; make nothing else bold. '
-      + 'Put citations like [1] or [2][3] right after the sentence they support. If the results do not answer the query, say so in one sentence.' },
+      + 'Put citations like [1] or [2][3] right after the sentence they support. If the results do not answer the query, say so in one sentence. '
+      + 'When the query is a math calculation, equation or unit conversion, instead of prose reply with this exact card:\n'
+      + '@math\nexpr: <expression>\nresult: <answer>\nsteps: <optional one-line working, omit for simple arithmetic>\n'
+      + 'When the query asks to translate a word or phrase between languages, instead of prose reply with this exact card:\n'
+      + '@translate\nfrom: <source language>\nto: <target language>\nsource: <source text>\nresult: <main translation>\npron: <optional pronunciation, omit if obvious>\nalt: <optional alternatives separated by |>\nnote: <optional short usage note>\n'
+      + 'For @math and @translate cards you may rely on your own knowledge and omit unused optional lines. For all other queries, write normal prose from the search results.' },
     { role: 'user', content: `Today: ${todayLabel} (${todayIso})\nQuery: ${query}${noteBlock}\n\nSearch results:\n\n${list}` }
   ];
 }
@@ -1030,8 +1119,88 @@ async function streamChat(endpoint, messages, signal, onText) {
   return text;
 }
 
+async function copyCardText(value, button, swapGlyph = true) {
+  if (!value) return;
+  let copied = false;
+  try {
+    await navigator.clipboard.writeText(value);
+    copied = true;
+  } catch {
+    try {
+      const box = el('textarea', { readonly: '', style: 'position:fixed;opacity:0;pointer-events:none' });
+      box.value = value;
+      document.body.append(box);
+      box.select();
+      copied = document.execCommand('copy');
+      box.remove();
+    } catch {}
+  }
+  if (!copied || !button) return;
+  clearTimeout(button._copiedTimer);
+  button.dataset.copied = 'true';
+  if (swapGlyph) button.replaceChildren(svgIcon(CHECK_GLYPH));
+  button._copiedTimer = setTimeout(() => {
+    delete button.dataset.copied;
+    if (swapGlyph) button.replaceChildren(svgIcon(COPY_GLYPH));
+  }, 1400);
+}
+
+function summaryWaitDots() {
+  return el('span', { class: 'summary-wait', 'aria-hidden': 'true' }, el('i'), el('i'), el('i'));
+}
+
+function renderSummaryBody(text, sources, { streaming = false } = {}) {
+  const card = parseSummaryCard(text, { streaming });
+  if (card?.pending) return [summaryWaitDots()];
+  if (card?.kind === 'math') {
+    const copy = card.result
+      ? el('button', { type: 'button', class: 'summary-copy', 'aria-label': 'Copy result', title: 'Copy result' }, svgIcon(COPY_GLYPH))
+      : null;
+    copy?.addEventListener('click', () => copyCardText(card.result, copy, true));
+    const head = (card.expr || copy)
+      ? el('div', { class: 'summary-card-head' },
+        card.expr ? el('div', { class: 'summary-math-expr', text: `${card.expr} =` }) : el('span'),
+        copy)
+      : null;
+    return [el('div', { class: 'summary-card summary-math' },
+      head,
+      el('div', { class: 'summary-math-result' }, card.result ? document.createTextNode(card.result) : summaryWaitDots()),
+      card.steps ? el('div', { class: 'summary-math-steps', text: card.steps }) : null
+    )];
+  }
+  if (card?.kind === 'translate') {
+    const copy = card.result
+      ? el('button', { type: 'button', class: 'summary-copy', 'aria-label': 'Copy translation', title: 'Copy translation' }, svgIcon(COPY_GLYPH))
+      : null;
+    copy?.addEventListener('click', () => copyCardText(card.result, copy, true));
+    const lang = (card.from || card.to)
+      ? el('div', { class: 'summary-lang' },
+        card.from ? el('span', { text: card.from }) : null,
+        (card.from && card.to) ? svgIcon(ARROW_GLYPH) : null,
+        card.to ? el('span', { text: card.to }) : null)
+      : el('span');
+    const alts = card.alt.length
+      ? el('div', { class: 'summary-tr-alts' }, ...card.alt.map((item) => {
+        const chip = el('button', { type: 'button', class: 'summary-alt', text: item, title: `Copy ${item}` });
+        chip.addEventListener('click', () => copyCardText(item, chip, false));
+        return chip;
+      }))
+      : null;
+    return [el('div', { class: 'summary-card summary-translate' },
+      el('div', { class: 'summary-card-head' }, lang, copy),
+      card.source ? el('div', { class: 'summary-tr-source', text: card.source }) : null,
+      el('div', { class: 'summary-tr-result' }, card.result ? document.createTextNode(card.result) : summaryWaitDots()),
+      card.pron ? el('div', { class: 'summary-tr-pron', text: card.pron }) : null,
+      alts,
+      card.note ? el('div', { class: 'summary-tr-note' }, ...citedText(card.note, sources)) : null
+    )];
+  }
+  const fallback = streaming ? text : text.replace(/^\s*```[a-z]*\s*\n?/i, '').replace(/^@(?:math|translate)\s*\n?/i, '').replace(/\n?```\s*$/i, '');
+  return citedText(fallback, sources);
+}
+
 function summaryTurn(question) {
-  const body = el('p', { class: 'summary-text' }, el('span', { class: 'summary-wait', 'aria-hidden': 'true' }, el('i'), el('i'), el('i')));
+  const body = el('div', { class: 'summary-text' }, summaryWaitDots());
   return { node: el('div', { class: 'summary-turn' }, question ? el('p', { class: 'summary-question', text: question }) : null, body), body };
 }
 
@@ -1056,10 +1225,10 @@ async function runTurn(state, turn, endpoint) {
     try {
       const text = await streamChat(endpoint, state.messages, state.signal, (partial) => {
         streamed = true;
-        turn.body.replaceChildren(...citedText(partial, sources));
+        turn.body.replaceChildren(...renderSummaryBody(partial, sources, { streaming: true }));
       });
       if (!text.trim()) throw new Error('empty');
-      turn.body.replaceChildren(...citedText(text, sources));
+      turn.body.replaceChildren(...renderSummaryBody(text, sources, { streaming: false }));
       requestIcons(turn.body);
       state.messages.push({ role: 'assistant', content: text });
       state.turns.push({ question: turn.question || '', text });
@@ -1096,7 +1265,7 @@ async function renderSummary(data, query) {
       content: clean(item.content).slice(0, 500),
       publishedDate: item.publishedDate || ''
     }));
-  if (sources.length < 2) return;
+  if (sources.length < 2 && !directAnswerQuery(query)) return;
   const controller = new AbortController();
   summaryController = controller;
   const cached = summaryCache.get(query);
@@ -1124,7 +1293,7 @@ async function renderSummary(data, query) {
   if (state.turns.length) {
     for (const past of state.turns) {
       const turn = summaryTurn(past.question);
-      turn.body.replaceChildren(...citedText(past.text, sources));
+      turn.body.replaceChildren(...renderSummaryBody(past.text, sources, { streaming: false }));
       turns.append(turn.node);
     }
     requestIcons(turns);

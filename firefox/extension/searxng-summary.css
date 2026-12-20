@@ -64,3 +64,22 @@
 .still-form { margin-top: 10px; }
 .still-ask { width: 100%; height: 34px; box-sizing: border-box; padding: 0 12px; border: 0; border-radius: 9px; background: color-mix(in srgb, currentColor 8%, transparent); color: inherit; font: inherit; }
 @media (prefers-reduced-motion: reduce) { .still-wait i { animation: none; } }
+.still-card { display: grid; gap: 6px; }
+.still-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 24px; }
+.still-copy { flex: 0 0 auto; width: 28px; height: 28px; margin: -4px -6px -4px auto; padding: 0; display: grid; place-items: center; border: 0; border-radius: 8px; background: none; color: inherit; opacity: .65; cursor: pointer; }
+.still-copy:hover, .still-copy[data-copied] { opacity: 1; background: color-mix(in srgb, currentColor 8%, transparent); }
+.still-glyph svg { display: block; width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.still-math-expr { opacity: .65; font-size: .9rem; font-variant-numeric: tabular-nums; }
+.still-math-result { font-size: 2rem; font-weight: 640; line-height: 1.15; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.still-math-steps { opacity: .7; font-size: .88rem; font-variant-numeric: tabular-nums; }
+.still-lang { display: inline-flex; align-items: center; gap: 6px; opacity: .65; font-size: .8rem; font-weight: 560; }
+.still-lang .still-glyph svg { width: 13px; height: 13px; }
+.still-tr-source { opacity: .65; font-size: .9rem; }
+.still-tr-result { font-size: 1.65rem; font-weight: 620; line-height: 1.2; letter-spacing: -.015em; }
+.still-tr-pron { opacity: .65; font-size: .88rem; }
+.still-tr-alts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.still-alt { padding: 4px 10px; border: 0; border-radius: 999px; background: color-mix(in srgb, currentColor 9%, transparent); color: inherit; font: inherit; font-size: .85rem; cursor: pointer; }
+.still-alt:hover, .still-alt[data-copied] { background: color-mix(in srgb, currentColor 15%, transparent); }
+.still-tr-note { opacity: .7; font-size: .88rem; }
+.still-summary:has(.still-follow:not([hidden])) .still-turn:last-child .still-text:has(.still-card)::after { display: none; }
+.still-summary:has(.still-follow:not([hidden])) .still-turn:last-child .still-card { padding-bottom: 26px; }

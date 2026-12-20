@@ -909,3 +909,89 @@ html[data-category="images"] .results-layout { margin-left: 0; }
   cursor: pointer;
 }
 .summary-retry:hover { background: color-mix(in srgb, var(--text) 12%, transparent); }
+
+/* Dedicated LLM cards (@math, @translate) inside the summary surface. */
+.summary-card { display: grid; gap: 6px; white-space: normal; }
+.summary-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 24px; }
+.summary-copy {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  margin: -4px -6px -4px auto;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+.summary-copy:hover, .summary-copy:focus-visible { color: var(--text); background: var(--hover); outline: none; }
+.summary-copy[data-copied] { color: var(--text); }
+.summary-copy .glyph svg { display: block; width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+.summary-math-expr {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  word-break: break-word;
+}
+.summary-math-result {
+  color: var(--text);
+  font-size: 32px;
+  font-weight: 640;
+  line-height: 1.15;
+  letter-spacing: -.02em;
+  font-variant-numeric: tabular-nums;
+  word-break: break-word;
+}
+.summary-math-steps {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.summary-lang {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 560;
+  letter-spacing: .01em;
+}
+.summary-lang .glyph svg { display: block; width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.summary-tr-source { color: var(--muted); font-size: 14px; line-height: 1.4; }
+.summary-tr-result {
+  color: var(--text);
+  font-size: 26px;
+  font-weight: 620;
+  line-height: 1.2;
+  letter-spacing: -.015em;
+  word-break: break-word;
+}
+.summary-tr-pron { color: var(--muted); font-size: 13.5px; line-height: 1.4; margin-top: -2px; }
+.summary-tr-alts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.summary-alt {
+  padding: 4px 10px;
+  color: color-mix(in srgb, var(--text) 86%, var(--muted));
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.25;
+  background: var(--hover);
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+.summary-alt:hover, .summary-alt:focus-visible { color: var(--text); background: color-mix(in srgb, var(--text) 12%, transparent); outline: none; }
+.summary-alt[data-copied] { color: var(--text); background: color-mix(in srgb, var(--text) 15%, transparent); }
+.summary-tr-note { margin-top: 2px; color: var(--muted); font-size: 13.5px; line-height: 1.5; text-wrap: pretty; }
+.summary-tr-note strong { color: var(--text); font-weight: 620; }
+.summary:has(.summary-follow:not([hidden])) .summary-turn:last-child .summary-text:has(.summary-card)::after { display: none; }
+.summary:has(.summary-follow:not([hidden])) .summary-turn:last-child .summary-card { padding-bottom: 26px; }

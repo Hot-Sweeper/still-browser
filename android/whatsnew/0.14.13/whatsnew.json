@@ -1,0 +1,20 @@
+{
+  "en": {
+    "summary": "Dedicated Math and Translation cards in Still Search summaries.",
+    "items": [
+      {
+        "title": "Math and translation cards",
+        "body": "When you search a calculation, conversion or translation, Still Search can now render a clean dedicated Math or Translation card with one-tap copy instead of plain prose."
+      }
+    ]
+  },
+  "de": {
+    "summary": "Eigene Mathe- und Übersetzungskarten in den Still-Search-Zusammenfassungen.",
+    "items": [
+      {
+        "title": "Mathe- und Übersetzungskarten",
+        "body": "Bei Rechnungen, Umrechnungen oder Übersetzungen kann Still Search jetzt eine eigene ruhige Mathe- oder Übersetzungskarte mit Kopiertaste statt Fließtext zeigen."
+      }
+    ]
+  }
+}

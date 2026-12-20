@@ -606,6 +606,13 @@ what it touches 1:1, the axis locks after 8 px of slop, commit at 28 % or a
   when known, and pre-calculated elapsed years for full past dates in the
   snippets, so small models calculate current ages and durations accurately
   instead of copying stale numbers from older snippets.
+- For calculations, equations, unit conversions and translations, the summary
+  model can opt into a dedicated card inside the summary surface using a
+  leading `@math` (`expr`, `result`, optional `steps`) or `@translate` (`from`,
+  `to`, `source`, `result`, optional `pron`, `alt`, `note`) directive. Streaming
+  holds off on rendering the leading tag so raw markup never flashes, renders
+  the card with `tabular-nums` / language header and a one-tap copy button,
+  and falls back to normal prose for all other queries or incomplete cards.
 
 ## Reading progress
 - A slot fills from the left (6% of the text colour) as you scroll down its

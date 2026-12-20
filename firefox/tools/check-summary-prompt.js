@@ -12,11 +12,11 @@ assert.ok(start > 0 && end > start, 'summaryPrompt block found in newtab.js');
 
 const helpers = {};
 vm.runInNewContext(
-  `${source.slice(start, end)}\nObject.assign(exports, { isoDate, fullYearsSince, calendarNotes, summaryPrompt });`,
+  `${source.slice(start, end)}\nObject.assign(exports, { isoDate, fullYearsSince, calendarNotes, directAnswerQuery, stripCardMarkup, parseSummaryCard, summaryPrompt });`,
   { exports: helpers }
 );
 
-const { isoDate, fullYearsSince, calendarNotes, summaryPrompt } = helpers;
+const { isoDate, fullYearsSince, calendarNotes, directAnswerQuery, parseSummaryCard, summaryPrompt } = helpers;
 
 // Exact Rihanna case from phone screenshot: born Feb 20, 1988, stale 2024 article says 36.
 const dec2026 = new Date(2026, 11, 19);
@@ -71,9 +71,81 @@ const [, noDateUser] = summaryPrompt('how tall is the eiffel tower', [
 assert.match(noDateUser.content, /Today: December 19, 2026 \(2026-12-19\)/);
 assert.doesNotMatch(noDateUser.content, /Exact elapsed time/);
 
-// SearXNG summary content script has the same date context.
+// SearXNG summary content script has the same date context and card directives.
 const searx = fs.readFileSync(path.join(__dirname, '..', 'extension', 'searxng-summary.js'), 'utf8');
 assert.match(searx, /Today is \$\{todayLabel\} \(\$\{todayIso\}\)/);
 assert.match(searx, /Exact elapsed time as of/);
+assert.match(searx, /@math/);
+assert.match(searx, /@translate/);
+
+// Prompt teaches @math and @translate cards while keeping prose default for normal queries.
+assert.match(system.content, /@math\nexpr:/);
+assert.match(system.content, /@translate\nfrom:/);
+
+const plain = (value) => (value == null ? value : JSON.parse(JSON.stringify(value)));
+
+// Streaming partials hide the directive prefix until a full card header arrives.
+assert.deepEqual(plain(parseSummaryCard('@', { streaming: true })), { pending: true });
+assert.deepEqual(plain(parseSummaryCard('@ma', { streaming: true })), { pending: true });
+assert.deepEqual(plain(parseSummaryCard('@translat', { streaming: true })), { pending: true });
+assert.equal(parseSummaryCard('@', { streaming: false }), null);
+assert.equal(parseSummaryCard('The Eiffel Tower is **330 meters** tall.[1]', { streaming: true }), null);
+
+// Math card: simple arithmetic, trailing "=", bold stripping, code fences, and steps.
+assert.deepEqual(plain(parseSummaryCard('@math\nexpr: 5 + 5 =\nresult: **10**')), {
+  kind: 'math',
+  expr: '5 + 5',
+  result: '10',
+  steps: ''
+});
+assert.deepEqual(plain(parseSummaryCard('```\n@math\nexpression: 18% of 240\nanswer: 43.2\nsteps: 0.18 × 240 = 43.2\n```')), {
+  kind: 'math',
+  expr: '18% of 240',
+  result: '43.2',
+  steps: '0.18 × 240 = 43.2'
+});
+// Mid-stream math card renders expression before result arrives.
+assert.deepEqual(plain(parseSummaryCard('@math\nexpr: 5 + 5', { streaming: true })), {
+  kind: 'math',
+  expr: '5 + 5',
+  result: '',
+  steps: ''
+});
+// Finished math card without result falls back cleanly to prose.
+assert.equal(parseSummaryCard('@math\nexpr: 5 + 5', { streaming: false }), null);
+
+// Translation card: languages, source, result, pronunciation, deduped alts, note.
+assert.deepEqual(plain(parseSummaryCard(
+  '@translate\nfrom: English\nto: German\nsource: rain\nresult: **Regen**[1]\nalt: Regen | der Regen | regnen (verb)\nnote: As a verb ("to rain"), use **regnen**.[2]'
+)), {
+  kind: 'translate',
+  from: 'English',
+  to: 'German',
+  source: 'rain',
+  result: 'Regen',
+  pron: '',
+  alt: ['der Regen', 'regnen (verb)'],
+  note: 'As a verb ("to rain"), use **regnen**.[2]'
+});
+assert.deepEqual(plain(parseSummaryCard(
+  '@translate\nfrom: English\nto: Japanese\nsource: hello\nresult: こんにちは\npronunciation: konnichiwa'
+)), {
+  kind: 'translate',
+  from: 'English',
+  to: 'Japanese',
+  source: 'hello',
+  result: 'こんにちは',
+  pron: 'konnichiwa',
+  alt: [],
+  note: ''
+});
+
+// Direct-answer query check allows math/translation even if web search has < 2 results.
+assert.equal(directAnswerQuery('5+5'), true);
+assert.equal(directAnswerQuery('48291 * 73'), true);
+assert.equal(directAnswerQuery('rain in german'), true);
+assert.equal(directAnswerQuery('translate hello to spanish'), true);
+assert.equal(directAnswerQuery('rihana age'), false);
+assert.equal(directAnswerQuery('how tall is the eiffel tower'), false);
 
 console.log('PASS summary prompt');
