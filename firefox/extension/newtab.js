@@ -6,6 +6,7 @@
 // reload, and session restore work. Every SearXNG page Firefox would show is
 // redirected here by the window layer, so Still Search is the only search UI.
 const SEARCH_BASE = 'http://127.0.0.1:48230/';
+const DEFAULT_CATEGORIES = ['general', 'images'];
 const CATEGORIES = ['general', 'images', 'videos', 'news'];
 const root = document.documentElement;
 // On Android the native shell supplies the chosen mode, including OLED.
@@ -325,12 +326,41 @@ function setView(view, { animate = true } = {}) {
   }
 }
 
+// Keep built DOM panes per category for the active query so switching
+// between All and Images never rebuilds the list or re-decodes images.
+let paneQuery = '';
+const renderedPanes = new Map();
+
+function savePane() {
+  if (!current.query || !results.childElementCount || results.querySelector('.skeleton, .notice')) return;
+  const frag = document.createDocumentFragment();
+  frag.append(...results.childNodes);
+  const boxFrag = document.createDocumentFragment();
+  boxFrag.append(...infobox.childNodes);
+  renderedPanes.set(current.category, {
+    results: frag,
+    infobox: boxFrag,
+    hasInfobox: !infobox.hidden && boxFrag.childNodes.length > 0,
+    gallery: current.category === 'images' ? [...gallery] : [],
+    masonry: current.category === 'images' ? { ...masonry } : null,
+    page: current.page,
+    scrollY: window.scrollY,
+    busySummary: !!frag.querySelector('.summary[aria-busy="true"]')
+  });
+}
+
+function visibleCategories() {
+  return [...tabs.querySelectorAll('[role="tab"]:not([hidden])')].map((tab) => tab.dataset.category);
+}
+
 // The underline glides to the chosen kind of results.
 function paintTabs(animate = true) {
   const indicator = tabs.querySelector('.tab-indicator');
   let active = null;
   for (const tab of tabs.querySelectorAll('[role="tab"]')) {
-    const on = tab.dataset.category === current.category;
+    const kind = tab.dataset.category;
+    if (!DEFAULT_CATEGORIES.includes(kind)) tab.hidden = kind !== current.category;
+    const on = kind === current.category;
     tab.setAttribute('aria-selected', String(on));
     tab.tabIndex = on ? 0 : -1;
     if (on) active = tab;
@@ -724,6 +754,9 @@ async function search(query, { category = 'general', push = true, animate = true
   // Typing anywhere on the page still goes straight back to it.
   if (document.activeElement === input) input.blur();
   summaryController?.abort();
+  const sameQuery = current.query === query;
+  if (sameQuery && current.category !== category) savePane();
+  if (paneQuery !== query) { renderedPanes.clear(); paneQuery = query; }
   current = { query, category, page: 1 };
   gallery = [];
   document.title = `${query} · Still Search`;
@@ -732,19 +765,43 @@ async function search(query, { category = 'general', push = true, animate = true
   searchController?.abort();
   const controller = new AbortController();
   searchController = controller;
+  const saved = sameQuery ? renderedPanes.get(category) : null;
   // Respond at once: the bar moves and result shapes appear immediately.
   // Results already found for this search (switching back from Images, say)
   // come straight back, with no shapes and no new search.
   const known = knownResults(query, category);
-  if (!known) results.replaceChildren(...skeleton(category));
-  infobox.hidden = true;
-  layout.classList.remove('has-infobox');
+  if (!saved && !known) results.replaceChildren(...skeleton(category));
+  if (!saved) {
+    infobox.hidden = true;
+    layout.classList.remove('has-infobox');
+  }
   const wasResults = root.dataset.view === 'results';
-  // Images use the whole width: the bar and the kinds glide to their new place.
-  if (wasResults && root.dataset.category !== category) glide([bar, tabs], () => { root.dataset.category = category; });
+  // Images use the whole width on desktop: the bar and the kinds glide to their new place.
+  if (wasResults && !phoneViewer && root.dataset.category !== category) glide([bar, tabs], () => { root.dataset.category = category; });
   else root.dataset.category = category;
   setView('results', { animate });
   paintTabs(wasResults);
+  if (saved) {
+    renderedPanes.delete(category);
+    results.replaceChildren(saved.results);
+    infobox.replaceChildren(saved.infobox);
+    infobox.hidden = !saved.hasInfobox;
+    layout.classList.toggle('has-infobox', saved.hasInfobox);
+    if (category === 'images') {
+      gallery = saved.gallery;
+      Object.assign(masonry, saved.masonry);
+      layoutMasonry();
+      const more = results.querySelector(':scope > .more');
+      if (more) nearBottom.observe(more);
+    }
+    current.page = saved.page;
+    window.scrollTo({ top: saved.scrollY });
+    if (category === 'general' && saved.busySummary) {
+      results.querySelector('.summary')?.remove();
+      if (known) renderSummary(known, query);
+    }
+    return;
+  }
   window.scrollTo({ top: 0 });
   try {
     const data = known || await cachedResults(query, category, controller.signal);
@@ -771,7 +828,7 @@ async function search(query, { category = 'general', push = true, animate = true
     requestIcons(results);
     // Images are the next thing most often wanted: found quietly, so the
     // switch shows them at once.
-    if (category === 'general') setTimeout(() => { if (current.query === query) cachedResults(query, 'images').catch(() => {}); }, 900);
+    if (category === 'general') setTimeout(() => { if (current.query === query) cachedResults(query, 'images').catch(() => {}); }, 350);
   } catch {
     if (controller.signal.aborted || current.query !== query) return;
     results.replaceChildren(notice('Still Search is not responding',
@@ -1098,6 +1155,8 @@ async function renderSummary(data, query) {
 function goHome({ push = true } = {}) {
   searchController?.abort();
   summaryController?.abort();
+  renderedPanes.clear();
+  paneQuery = '';
   current = { query: '', category: 'general', page: 1 };
   document.title = 'Still';
   input.value = '';
@@ -1120,6 +1179,7 @@ const larger = document.querySelector('#lightbox-in');
 const page = document.querySelector('#page');
 const phoneViewer = root.hasAttribute('data-phone');
 const MAX_ZOOM = 12;
+const TILE_RADIUS = 14;
 const TRAVEL = 'cubic-bezier(.32, .72, 0, 1)';
 let preview = null;
 let returningToGrid = false;
@@ -1152,11 +1212,16 @@ function setViewpoint(x, y, scale, animate = false) {
   v.y = limit(y, Math.max(0, v.height * (scale - 1) / 2));
   v.scale = scale;
   const from = animate && motion ? getComputedStyle(lightboxImage).transform : null;
+  const fromRadius = animate && motion && phoneViewer && lightboxImage.style.borderRadius
+    ? getComputedStyle(lightboxImage).borderRadius : null;
   v.animation?.cancel();
   const transform = pose(v.x, v.y, scale);
   lightboxImage.style.transform = transform;
+  if (phoneViewer) lightboxImage.style.borderRadius = '';
   if (from && from !== 'none') {
-    v.animation = lightboxImage.animate([{ transform: from }, { transform }], { duration: 210, easing: EASE });
+    const start = fromRadius ? { transform: from, borderRadius: fromRadius } : { transform: from };
+    const end = fromRadius ? { transform, borderRadius: '0px' } : { transform };
+    v.animation = lightboxImage.animate([start, end], { duration: 210, easing: EASE });
   }
   lightbox.classList.toggle('zoomed', scale > 1);
   const label = `${Math.round(scale * 100)}%`;
@@ -1189,8 +1254,10 @@ function tilePose(v) {
   const dx = Math.max(0, (v.width - r.width / scale) / 2);
   const dy = Math.max(0, (v.height - r.height / scale) / 2);
   return {
+    scale,
+    radius: TILE_RADIUS / scale,
     transform: pose(r.left + r.width / 2 - v.cx, r.top + r.height / 2 - v.cy, scale),
-    clipPath: `inset(${dy}px ${dx}px round ${14 / scale}px)`
+    clipPath: `inset(${dy}px ${dx}px round ${TILE_RADIUS / scale}px)`
   };
 }
 
@@ -1279,7 +1346,9 @@ function showInLightbox(index, step = 0, offset = 0) {
     if (start && phoneViewer) {
       v.opening = !step;
       v.animation = lightboxImage.animate(step ? [start, { opacity: 1, transform: pose(0, 0, 1) }]
-        : [{ transform: start.transform, opacity: 0 }, { opacity: 1, offset: .3 }, { transform: pose(0, 0, 1), opacity: 1 }],
+        : [{ transform: start.transform, borderRadius: `${start.radius.toFixed(2)}px`, opacity: 0 },
+          { opacity: 1, offset: .3 },
+          { transform: pose(0, 0, 1), borderRadius: '0px', opacity: 1 }],
       { duration: step ? 280 : 420, easing: TRAVEL });
       if (v.opening) v.animation.finished.finally(() => { v.opening = false; }).catch(() => {});
     } else if (start) v.animation = lightboxImage.animate([start, {
@@ -1325,7 +1394,9 @@ async function closeLightbox(fromHistory = false) {
     const end = tilePose(v);
     v.animation?.cancel();
     v.animation = lightboxImage.animate(end
-      ? [{ transform: style.transform, opacity: style.opacity }, { opacity: style.opacity, offset: .4 }, { transform: end.transform, opacity: 0 }]
+      ? [{ transform: style.transform, opacity: style.opacity, borderRadius: style.borderRadius },
+        { opacity: style.opacity, offset: .4 },
+        { transform: end.transform, opacity: 0, borderRadius: `${end.radius.toFixed(2)}px` }]
       : [{ opacity: style.opacity }, { opacity: 0 }], { duration: 330, easing: TRAVEL, fill: 'forwards' });
     const tile = v.tile;
     setTimeout(() => tile.classList.remove('preview-source'), end ? 120 : 0);
@@ -1342,6 +1413,7 @@ async function closeLightbox(fromHistory = false) {
   lightbox.hidden = true;
   lightbox.classList.remove('controls-away');
   shade.style.opacity = '';
+  lightboxImage.style.borderRadius = '';
   lightbox.getAnimations({ subtree: true }).forEach(animation => animation.cancel());
   v.tile.classList.remove('preview-source');
   lightboxImage.removeAttribute('src');
@@ -1436,14 +1508,31 @@ function softScale(raw) {
   return raw;
 }
 
+// Blend corners smoothly from 0 px at full screen to the grid tile's 14 px
+// as the picture shrinks, compensated for scale so the visual radius matches.
+function cornerRadius(progress, scale) {
+  const p = Math.max(0, Math.min(1, progress));
+  if (p <= .001) return 0;
+  const eased = 1 - (1 - p) * (1 - p);
+  return TILE_RADIUS * eased / Math.max(.2, scale);
+}
+
+function setCorners(progress, scale) {
+  if (!phoneViewer) return;
+  const r = cornerRadius(progress, scale);
+  lightboxImage.style.borderRadius = r > .1 ? `${r.toFixed(2)}px` : '';
+}
+
 // Pinching below fit uncovers the grid underneath and fades the shade, like a pull.
 function pinchShade(scale) {
   if (scale < .995) {
     root.classList.remove('viewing');
     const progress = Math.max(0, Math.min(1, (1 - scale) / .35));
     shade.style.opacity = String(1 - .8 * progress);
+    setCorners(progress, scale);
   } else {
     shade.style.opacity = '';
+    setCorners(0, 1);
   }
 }
 
@@ -1501,7 +1590,11 @@ function settleView(vx, vy, focusX, focusY) {
   };
   let { x, y, scale } = v;
   let vs = 0;
-  const frames = [{ transform: pose(x, y, scale) }];
+  const rounded = phoneViewer && scale < .995;
+  const keyframe = (px, py, s) => (rounded
+    ? { transform: pose(px, py, s), borderRadius: `${cornerRadius((1 - s) / .35, s).toFixed(2)}px` }
+    : { transform: pose(px, py, s) });
+  const frames = [keyframe(x, y, scale)];
   const inside = (pos, extent) => Math.abs(pos) <= extent + .3;
   for (let frame = 0; frame < 240; frame++) {
     for (let sub = 0; sub < 2; sub++) {
@@ -1519,12 +1612,12 @@ function settleView(vx, vy, focusX, focusY) {
       [x, vx] = axis(x, vx, extentX(scale));
       [y, vy] = axis(y, vy, extentY(scale));
     }
-    frames.push({ transform: pose(x, y, scale) });
+    frames.push(keyframe(x, y, scale));
     if (Math.abs(scale - target) < .0005 && Math.abs(vs) < .01 && Math.hypot(vx, vy) < 12
       && inside(x, extentX(target)) && inside(y, extentY(target))) break;
   }
   const endX = limit(x, extentX(target)), endY = limit(y, extentY(target));
-  frames[frames.length - 1] = { transform: pose(endX, endY, target) };
+  frames[frames.length - 1] = keyframe(endX, endY, target);
   setViewpoint(endX, endY, target);
   if (frames.length < 3) { finish(); return; }
   const animation = v.animation = lightboxImage.animate(frames, { duration: (frames.length - 1) * 1000 / 120, easing: 'linear' });
@@ -1663,6 +1756,7 @@ function moveTouch(event) {
     lightboxImage.style.transform = pose(dx + (g.x - preview.cx) * (1 - scale),
       g.offset + (g.y - preview.cy) * (1 - scale), scale);
     shade.style.opacity = String(1 - .8 * progress);
+    setCorners(progress, scale);
   }
 }
 
@@ -1799,6 +1893,7 @@ window.addEventListener('resize', () => {
   if (!preview || preview.closing) return;
   clearViewerTouch();
   shade.style.opacity = '';
+  lightboxImage.style.borderRadius = '';
   fitImage(preview.aspect);
   setViewpoint(preview.x, preview.y, preview.scale);
 });
@@ -1823,8 +1918,9 @@ tabs.addEventListener('click', (event) => {
 tabs.addEventListener('keydown', (event) => {
   if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
   event.preventDefault();
-  const index = CATEGORIES.indexOf(current.category) + (event.key === 'ArrowRight' ? 1 : -1);
-  const next = CATEGORIES[(index + CATEGORIES.length) % CATEGORIES.length];
+  const list = visibleCategories();
+  const index = list.indexOf(current.category) + (event.key === 'ArrowRight' ? 1 : -1);
+  const next = list[(index + list.length) % list.length];
   search(current.query, { category: next, animate: false });
   tabs.querySelector(`[data-category="${next}"]`)?.focus();
 });

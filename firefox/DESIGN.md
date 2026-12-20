@@ -547,14 +547,19 @@ what it touches 1:1, the axis locks after 8 px of slop, commit at 28 % or a
   The list has a 26 px radius around 40 px pill rows inset by 6 px.
   Whenever the field holds text, a concentric 36 px round clear button sits
   in its right 8 px inset; pressing it clears the query and keeps focus in
-  the field. Home centres the shared 36 px wordmark above the field. The
-  results toolbar uses the small home link in its place.
+  the field. On phones, pulling down at the top of results follows the
+  finger on Still Music's rubber band, brightens the pill and ticks at
+  44 px, and focuses and selects the query on release (or on a quick flick).
+  Home centres the shared 36 px wordmark above the field. The results
+  toolbar uses the small home link in its place.
 - Switching kinds of results never searches again: page-one answers are
-  kept per search and kind for ten minutes and come straight back without
-  placeholder shapes. After an All search, Images are found quietly, so the
-  first switch to Images is instant too. Images use the whole width; the
-  box and the kinds glide there (520 ms, a hair of overshoot) instead of
-  jumping.
+  kept per search and kind for ten minutes, and built result panes are
+  kept in memory for the current search so switching between All and Images
+  never rebuilds the DOM or re-decodes images. Only All and Images show by
+  default on desktop and phone. After an All search, Images are found
+  quietly, so the first switch to Images is instant too. On desktop, Images
+  use the whole width; the box and the kinds glide there (520 ms, a hair of
+  overshoot) instead of jumping.
 - In Still Search a picture grows out of its own tile (420 ms) and folds
   back into the current tile (330 ms). The grid stays in place. The frame
   fits the full picture, including small originals. Wheel zoom follows the
@@ -575,7 +580,9 @@ what it touches 1:1, the axis locks after 8 px of slop, commit at 28 % or a
   speed, slows like a thrown page and springs back inside its edges and
   zoom range (spring ω 21 to 24, critically damped). While fingers hold
   it, it is one moving layer, sharpened again once it settles. Pulled
-  up or down, it hangs from the finger 1:1 and shrinks around it. Everything after
+  up or down, it hangs from the finger 1:1 and shrinks around it, blending
+  its corners from square to the tile's 14 px radius (compensated for
+  scale) as it shrinks or opens. Everything after
   the fingers lift (the glide, the spring back, opening and closing) runs
   on the compositor as transform and opacity only, worked out in advance
   and sampled every 1/120 s, so a busy page never slows it. Opening and

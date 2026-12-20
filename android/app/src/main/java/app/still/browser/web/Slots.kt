@@ -88,6 +88,8 @@ class Slots(private val app: StillApp) {
         fun onNoRoom(url: String) {}
         /** What you opened was already open in slot [index], so Still went there instead. */
         fun onAlreadyOpen(index: Int) {}
+        /** A Still Search gesture crossed or backed off a haptic threshold. */
+        fun onHaptic(kind: String) {}
     }
 
     /** Sites asking for a permission share the one question line. */
@@ -397,6 +399,10 @@ class Slots(private val app: StillApp) {
                     }
                     if (json.optString("type") == "footer") {
                         slot.ownFooter = json.optBoolean("on")
+                        return null
+                    }
+                    if (json.optString("type") == "haptic") {
+                        listener?.onHaptic(json.optString("kind"))
                         return null
                     }
                     // Still Search's page in this slot.

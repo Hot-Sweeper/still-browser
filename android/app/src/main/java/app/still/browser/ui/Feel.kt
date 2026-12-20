@@ -125,6 +125,11 @@ object Haptic {
         Pulse.claim(Pulse.CLICK, Pulse.DEFAULT_MS)
         view.performHapticFeedback(if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE else HapticFeedbackConstants.CONTEXT_CLICK)
     }
+    /** A gesture pulled back below its threshold before release. */
+    fun disarm(view: View) {
+        Pulse.claim(Pulse.TICK, Pulse.DEFAULT_MS)
+        view.performHapticFeedback(if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.GESTURE_THRESHOLD_DEACTIVATE else HapticFeedbackConstants.VIRTUAL_KEY)
+    }
 }
 
 /** A light tap the moment [pressed] turns on (buttons and rows). */

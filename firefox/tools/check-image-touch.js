@@ -84,6 +84,28 @@ async function main() {
       i.value = 'alpine lake mountains'; i.dispatchEvent(new Event('input', { bubbles: true })); i.blur();
       return document.querySelector('#search-clear').hidden;`);
     assert.equal(restored, false, 'typing brings clear button back');
+    // Only All and Images tabs show by default; swiping between them preserves the built DOM pane.
+    const visibleTabs = await m.run(`return [...document.querySelectorAll('#tabs [role="tab"]:not([hidden])')].map(b => b.dataset.category);`);
+    assert.deepEqual(visibleTabs, ['general', 'images'], 'only All and Images show by default');
+    await m.run(`document.querySelector('.image-tile').dataset.keptPane = '1';`);
+    await touch([1, 40, 260], [1, 180, 260], [1, 310, 260], [1, 310, 260, true]);
+    await wait(250);
+    assert.equal(await m.run("return document.documentElement.dataset.category"), 'general', 'swipe right switches from Images to All');
+    await touch([1, 340, 260], [1, 200, 260], [1, 70, 260], [1, 70, 260, true]);
+    await wait(250);
+    assert.equal(await m.run("return document.documentElement.dataset.category"), 'images', 'swipe left switches back to Images');
+    assert.equal(await m.run("return !!document.querySelector('[data-kept-pane]')"), true, 'returning to Images reuses the kept DOM pane');
+    // Pull down at the top of results to focus search (short pull stays unfocused, past threshold focuses + selects).
+    await touch([1, 195, 220], [1, 195, 260, false, 120], [1, 195, 260, true]);
+    assert.equal(await m.run("return document.activeElement?.id === 'search-input'"), false, 'short pull down does not focus search');
+    await touch([1, 195, 200], [1, 195, 260], [1, 195, 320, false, 80]);
+    assert.equal(await m.run("return document.documentElement.hasAttribute('data-pull-armed')"), true, 'pull past threshold arms search');
+    await touch([1, 195, 320, true]);
+    const pulled = await m.run(`const i = document.querySelector('#search-input');
+      const ok = document.activeElement === i && i.selectionStart === 0 && i.selectionEnd === i.value.length;
+      i.blur();
+      return ok;`);
+    assert.equal(pulled, true, 'releasing armed pull focuses search and selects query');
     const open = async () => {
       const [x,y]=await m.run(`const tile=document.querySelector('.image-tile');
         tile.dataset.originalGrid=''; const r=tile.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]`);
@@ -147,8 +169,10 @@ async function main() {
     assert.equal((await state()).index,0,'resist at first image');
     await touch([1,x,y],[1,x,y+22,false,130]);
     assert.equal(await m.run("return getComputedStyle(document.querySelector('#page')).visibility"),'visible','a pull uncovers the results');
+    assert.ok(parseFloat(await m.run("return getComputedStyle(document.querySelector('#lightbox-image')).borderRadius")) > 1, 'pulling blends rounded corners in');
     await touch([1,x,y+22,true]);
     assert.equal((await state()).index,0,'short pull springs back');
+    assert.equal(parseFloat(await m.run("return getComputedStyle(document.querySelector('#lightbox-image')).borderRadius")), 0, 'settled picture returns to square full-screen corners');
     await touch([1,x,y],[1,x,y+90],[1,x,y+190],[1,x,y+190,true]);
     const closed=await state();
     assert.ok(closed.hidden && closed.grid,'dismiss returns to existing grid');
@@ -179,6 +203,7 @@ async function main() {
     assert.ok(Math.abs(shrunk.w - fitPinch.w * 0.75) < 4, `pinch below fit tracks 1:1 (${shrunk.w} vs ${fitPinch.w})`);
     assert.equal(await m.run("return getComputedStyle(document.querySelector('#page')).visibility"), 'visible', 'pinch below fit uncovers results');
     assert.ok(parseFloat(await m.run("return getComputedStyle(document.querySelector('.lightbox-shade')).opacity")) < 0.7, 'pinch below fit fades shade');
+    assert.ok(parseFloat(await m.run("return getComputedStyle(document.querySelector('#lightbox-image')).borderRadius")) > 8, 'pinch below fit rounds corners toward tile');
     await touch([2,x+75,pcy,true,45],[1,x-75,pcy,true]);
     const pinchClosed = await state();
     assert.ok(pinchClosed.hidden && pinchClosed.grid, 'pinch inward from fit closes back to grid');

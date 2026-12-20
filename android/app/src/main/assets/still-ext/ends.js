@@ -11,7 +11,8 @@
   };
   document.addEventListener("touchstart", (event) => {
     if (event.touches.length !== 1) return;
-    let top = true;
+    // Still Search results own the pull down at the top (pull-to-search).
+    let top = !(document.documentElement.dataset.phone && document.documentElement.dataset.view === "results");
     let bottom = true;
     for (let node = event.target; node && node.nodeType === 1; node = node.parentElement) {
       if (node === document.body || node === document.documentElement || !scrolls(node)) continue;

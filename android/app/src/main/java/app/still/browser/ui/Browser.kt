@@ -455,6 +455,13 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
             override fun onNoRoom(url: String) { noRoom = url }
             // Already open: the row shows the light gliding to that slot.
             override fun onAlreadyOpen(index: Int) { Haptic.segment(hapticView); showBar(true) }
+            override fun onHaptic(kind: String) {
+                when (kind) {
+                    "arm" -> Haptic.threshold(hapticView)
+                    "disarm" -> Haptic.disarm(hapticView)
+                    "segment" -> Haptic.segment(hapticView)
+                }
+            }
         }
         slots.waitingForRoom?.let { noRoom = it; slots.waitingForRoom = null }
         onDispose { slots.listener = null }

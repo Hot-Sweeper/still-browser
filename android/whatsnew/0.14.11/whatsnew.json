@@ -1,0 +1,42 @@
+{
+  "version": "0.14.11",
+  "date": "2026-12-20",
+  "summary": "Pull down to search, smoother All and Images swiping, and blended rounded picture corners.",
+  "new": [
+    {
+      "title": "Pull down to search",
+      "line": "At the top of Still Search results, pull down with your thumb to focus the search bar and select your query without reaching for the top of the screen.",
+      "de": {
+        "title": "Nach unten ziehen zum Suchen",
+        "line": "Ziehe oben auf der Still-Suchseite nach unten, um das Suchfeld direkt zu fokussieren und die Anfrage auszuwählen, ohne nach oben greifen zu müssen."
+      }
+    }
+  ],
+  "changed": [
+    {
+      "title": "Cleaner, smoother All and Images tabs",
+      "was": "Four result tabs and rebuilding the page on every swipe could stutter",
+      "now": "All and Images by default with instant kept panes on swipe",
+      "line": "Still Search now shows All and Images by default and keeps both panes built in memory for the current search, so swiping between them stays smooth without rebuilding results or re-decoding pictures.",
+      "de": {
+        "title": "Flüssiger Wechsel zwischen Alle und Bilder",
+        "was": "Vier Tabs und Neuaufbau bei jedem Wischen konnten ruckeln",
+        "now": "Standardmäßig Alle und Bilder mit sofortigem Wechsel ohne Neuaufbau",
+        "line": "Die Still-Suche zeigt standardmäßig nur Alle und Bilder und hält beide Ansichten für die aktuelle Suche im Speicher, damit das Wischen flüssig bleibt."
+      }
+    },
+    {
+      "title": "Blended picture corners",
+      "was": "Full-screen pictures kept sharp corners while shrinking back into the grid",
+      "now": "Corners round smoothly into the grid tiles as you pull or pinch",
+      "line": "When pulling or pinching a full-screen picture smaller in Still Search, its corners now blend smoothly from square to the rounded 14 px corners of the tiles underneath.",
+      "de": {
+        "title": "Abgerundete Bildecken beim Verkleinern",
+        "was": "Vollbilder blieben beim Wegwischen oder Zuziehen scharfkantig",
+        "now": "Die Ecken runden sich beim Verkleinern weich zu den Kacheln ab",
+        "line": "Beim Wegwischen oder Zuziehen eines Vollbilds in der Still-Suche blenden die Ecken jetzt flüssig auf die abgerundeten Ecken der Kacheln darunter über."
+      }
+    }
+  ],
+  "removed": []
+}
