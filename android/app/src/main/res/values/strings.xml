@@ -77,7 +77,7 @@
     <string name="up_to_date">Still %1$s, up to date</string>
     <string name="update_allow">Allow Still to install apps, then tap Install again.</string>
     <string name="update_failed">The update didn\'t install: %1$s</string>
-    <string name="update_toast">An update for Still is ready in Settings</string>
+    <string name="update_toast">An update for Still is ready</string>
     <string name="app_version">Updates</string>
     <string name="update_fetching">Downloading Still %1$s</string>
     <string name="update_channel">Updates</string>

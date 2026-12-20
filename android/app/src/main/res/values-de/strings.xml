@@ -76,7 +76,7 @@
     <string name="up_to_date">Still %1$s, aktuell</string>
     <string name="update_allow">Erlaube Still, Apps zu installieren, und tippe dann noch einmal auf Installieren.</string>
     <string name="update_failed">Das Update wurde nicht installiert: %1$s</string>
-    <string name="update_toast">Ein Update für Still ist in den Einstellungen bereit</string>
+    <string name="update_toast">Ein Update für Still ist bereit</string>
     <string name="app_version">Updates</string>
     <string name="update_fetching">Still %1$s wird geladen</string>
     <string name="update_channel">Updates</string>

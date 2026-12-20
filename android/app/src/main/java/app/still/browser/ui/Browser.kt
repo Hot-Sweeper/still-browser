@@ -123,7 +123,7 @@ import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoView
 
 /** [type]: opened to go somewhere (a tap on the slot), so the field takes the keyboard. Pulled up by hand it opens on the lists. */
-private data class SheetFor(val slot: Int, val tab: Int, val type: Boolean = true)
+private data class SheetFor(val slot: Int, val tab: Int, val type: Boolean = true, val updatesJump: Int = 0)
 
 /** A full-size picture of one slot's page, taken just now. */
 private class Picture(val slot: Int, val image: ImageBitmap)
@@ -144,6 +144,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     val slots = app.slots
     val scope = rememberCoroutineScope()
     var sheet by remember { mutableStateOf<SheetFor?>(null) }
+    var updatesJumpSeq by remember { mutableIntStateOf(0) }
     var barHeight by remember { mutableIntStateOf(0) }
     val current = slots.currentSlot
     val density = LocalDensity.current
@@ -255,6 +256,15 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     }
 
     fun openSheet(slot: Int, tab: Int = 0) { sheetByHand = false; sheet = SheetFor(slot, tab) }
+    fun openUpdates() {
+        pressed = null; peek = null; protecting = null; noRoom = null; finding = null; startSearch = false
+        sheetByHand = false
+        val wasOpen = sheet != null
+        sheet = SheetFor(slots.current, 2, type = false, updatesJump = ++updatesJumpSeq)
+        if (wasOpen && rise.value > 0f) {
+            scope.launch { rise.animateTo(0f, tween(StillTokens.sheetEnterMs, easing = StillTokens.easeDrawer)) }
+        }
+    }
     fun closeSheet(velocity: Float = 0f) = scope.launch {
         rise.animateTo(1f, if (velocity > 0f) StillTokens.dropSpring.spec() else tween(220, easing = StillTokens.easeOut), initialVelocity = velocity)
         sheet = null
@@ -562,9 +572,10 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
             app.sync.sync()
         }
     }
-    // A newer app on the computer: say so once.
+    // A newer app on the computer: say so once, and tapping it goes straight to Updates in Settings.
     val updateReady = app.updater.available?.versionCode
     val updateText = stringResource(R.string.update_toast)
+    val openText = stringResource(R.string.open)
     val context = androidx.compose.ui.platform.LocalContext.current
     // The very first update needs one tap on Android's confirmation; if Still
     // is closed then, a notification asks for it, so ask once if it may.
@@ -572,7 +583,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(updateReady) {
         if (updateReady == null) return@LaunchedEffect
-        notice = Notice(updateText)
+        notice = Notice(updateText, openText, action = { openUpdates() }, onTap = { openUpdates() })
         val prefs = context.getSharedPreferences("still", android.content.Context.MODE_PRIVATE)
         if (android.os.Build.VERSION.SDK_INT >= 33 && !prefs.getBoolean("askedNotifications", false) &&
             context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -1085,6 +1096,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                         slots.select(target)
                         sheet = sheet?.copy(slot = target)
                     },
+                    updatesJump = open.updatesJump,
                     onProtection = { protecting = slot; sheet = null; showBar(false) },
                 )
             }

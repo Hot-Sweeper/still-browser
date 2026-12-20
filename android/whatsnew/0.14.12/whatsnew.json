@@ -1,0 +1,36 @@
+{
+  "en": {
+    "summary": "Tappable update toast, sharper horizontal-to-vertical sheet swipes, and smooth slide from Settings when focusing the address bar.",
+    "items": [
+      {
+        "title": "Tap to open updates",
+        "body": "The update-ready toast now has an Open button and can be tapped anywhere to open Settings scrolled straight to Updates."
+      },
+      {
+        "title": "Cleaner sheet gesture switching",
+        "body": "Swiping sideways between Bookmarks, History and Settings and then immediately scrolling vertically no longer gets caught by the horizontal pager."
+      },
+      {
+        "title": "Smooth Settings to Bookmarks slide",
+        "body": "Tapping the address bar while on Settings now slides smoothly across to Bookmarks instead of snapping instantly."
+      }
+    ]
+  },
+  "de": {
+    "summary": "Antippbarer Update-Hinweis, sauberer Wechsel von horizontalem zu vertikalem Wischen im Panel und sanftes Gleiten von Einstellungen beim Tippen auf die Adressleiste.",
+    "items": [
+      {
+        "title": "Tippen öffnet Updates",
+        "body": "Der Hinweis für ein bereites Update hat jetzt eine Öffnen-Taste und lässt sich überall antippen, um die Einstellungen direkt bei Updates zu öffnen."
+      },
+      {
+        "title": "Sauberer Gestenwechsel im Panel",
+        "body": "Wenn du zwischen Lesezeichen, Verlauf und Einstellungen wischst und direkt vertikal scrollst, fängt das Seitenwischen die Geste nicht mehr ab."
+      },
+      {
+        "title": "Sanftes Gleiten zu Lesezeichen",
+        "body": "Ein Tipp auf die Adressleiste in den Einstellungen gleitet jetzt sanft zu den Lesezeichen statt sofort umzuspringen."
+      }
+    ]
+  }
+}

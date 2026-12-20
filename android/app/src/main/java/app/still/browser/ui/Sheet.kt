@@ -10,6 +10,9 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.draw.clipToBounds
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.roundToInt
 import kotlin.math.sign
 import androidx.compose.foundation.verticalScroll
 import android.content.Intent
@@ -22,7 +25,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -97,6 +99,8 @@ import app.still.browser.web.Slot
 import app.still.browser.web.LocalSearch
 import app.still.browser.web.StillSearch
 import app.still.browser.web.OnDeviceModel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** What the address field turns into a page: an address, or a search. */
@@ -144,6 +148,8 @@ fun AddressSheet(
     neighbour: (dir: Int) -> Slot? = { null },
     /** Switch the active slot while keeping the sheet open. */
     onSelectSlot: (Int) -> Unit = {},
+    /** Non-zero counter asking the sheet to land on Settings scrolled to Updates. */
+    updatesJump: Int = 0,
 ) {
     val t = LocalStill.current
     val context = LocalContext.current
@@ -165,19 +171,38 @@ fun AddressSheet(
     // them, or pick one above; the pill rides along with the swipe.
     val pages = androidx.compose.foundation.pager.rememberPagerState(initialPage = startTab.coerceIn(0, 2)) { 3 }
     val pageScope = rememberCoroutineScope()
-    // A swipe across the pages ticks as each one takes over, like the pill
-    // does when dragged (which ticks itself, so its moves do not tick here).
     val pageHaptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val pageDragged by pages.interactionSource.collectIsDraggedAsState()
-    var bySwipe by remember { mutableStateOf(false) }
-    LaunchedEffect(pageDragged, pages.isScrollInProgress) {
-        if (pageDragged) bySwipe = true else if (!pages.isScrollInProgress) bySwipe = false
+    var pageAnimJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var settledTarget by remember { mutableIntStateOf(startTab.coerceIn(0, 2)) }
+    var pagerDragging by remember { mutableStateOf(false) }
+    var tickedPage by remember { mutableIntStateOf(startTab.coerceIn(0, 2)) }
+    val bookmarksScroll = androidx.compose.foundation.lazy.rememberLazyListState()
+    val historyScroll = androidx.compose.foundation.lazy.rememberLazyListState()
+    val settingsScroll = androidx.compose.foundation.rememberScrollState()
+    val activeListScrolling by androidx.compose.runtime.rememberUpdatedState {
+        when (pages.currentPage) {
+            0 -> bookmarksScroll.isScrollInProgress
+            1 -> historyScroll.isScrollInProgress
+            else -> settingsScroll.isScrollInProgress
+        }
     }
+    fun slideToPage(target: Int, spec: androidx.compose.animation.core.AnimationSpec<Float> = tween(StillTokens.segmentSlideMs, easing = StillTokens.easeInOut)) {
+        val clamped = target.coerceIn(0, 2)
+        settledTarget = clamped
+        tickedPage = clamped
+        pageAnimJob?.cancel()
+        pageAnimJob = pageScope.launch { pages.animateScrollToPage(clamped, animationSpec = spec) }
+    }
+    // A swipe across the pages ticks once as each new page takes over.
     LaunchedEffect(pages) {
-        var last = pages.currentPage
         androidx.compose.runtime.snapshotFlow { pages.currentPage }.collect { now ->
-            if (now != last && bySwipe) pageHaptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
-            last = now
+            if (pagerDragging && now != tickedPage) {
+                pageHaptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
+                tickedPage = now
+            } else if (!pagerDragging && !pages.isScrollInProgress) {
+                settledTarget = now
+                tickedPage = now
+            }
         }
     }
     val focus = remember { FocusRequester() }
@@ -227,9 +252,20 @@ fun AddressSheet(
     androidx.activity.compose.BackHandler(enabled = holdOpen) { hideHold() }
     // Settings is not for typing: reaching it puts the keyboard away.
     LaunchedEffect(pages) {
+        var last = pages.currentPage
         androidx.compose.runtime.snapshotFlow { pages.currentPage }.collect { now ->
-            if (now == 2) { focusManager.clearFocus(); keyboard?.hide() }
+            if (now == 2 && (last != 2 || settledTarget == 2)) {
+                focusManager.clearFocus()
+                keyboard?.hide()
+            }
+            last = now
         }
+    }
+    LaunchedEffect(updatesJump) {
+        if (updatesJump == 0) return@LaunchedEffect
+        focusManager.clearFocus()
+        keyboard?.hide()
+        if (pages.currentPage != 2 || settledTarget != 2) slideToPage(2)
     }
 
     // ---- The star's flight into Bookmarks.
@@ -282,26 +318,121 @@ fun AddressSheet(
             } else {
                 Segmented(
                     listOf(stringResource(R.string.bookmarks), stringResource(R.string.history), stringResource(R.string.settings)),
-                    pages.targetPage,
-                    { i ->
-                        pageScope.launch { pages.animateScrollToPage(i, animationSpec = tween(StillTokens.segmentSlideMs, easing = StillTokens.easeInOut)) }
-                    },
+                    settledTarget,
+                    { i -> slideToPage(i) },
                     Modifier.fillMaxWidth().onGloballyPositioned { tabsAt[0] = it.boundsInWindow() },
                     glyphs = listOf(Glyph.Star, Glyph.History, Glyph.Settings),
                     follow = pages.currentPage + pages.currentPageOffsetFraction,
                 )
                 Spacer(Modifier.height(10.dp))
-                Box(Modifier.weight(1f).fillMaxWidth()) {
+                // Directional-lock horizontal pager gesture: never hijacks a fast
+                // horizontal-to-vertical swipe while the pager is settling, and lets
+                // a clear horizontal flick break out of a coasting vertical list.
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .pointerInput(Unit) {
+                            val tracker = VelocityTracker()
+                            val flickPx = with(density) { 320.dp.toPx() }
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                val vertCoasting = activeListScrolling()
+                                val decisionPass = if (vertCoasting) PointerEventPass.Initial else PointerEventPass.Main
+                                val slop = viewConfiguration.touchSlop * 0.85f
+                                tracker.resetTracking()
+                                tracker.addPosition(down.uptimeMillis, down.position)
+                                var total = androidx.compose.ui.geometry.Offset.Zero
+                                var horizontal = false
+                                var deltas: Channel<Float>? = null
+                                var dragJob: kotlinx.coroutines.Job? = null
+                                var anchor = pages.currentPage
+                                try {
+                                    while (true) {
+                                        val pass = if (horizontal) PointerEventPass.Initial else decisionPass
+                                        val event = awaitPointerEvent(pass)
+                                        if (event.changes.count { it.pressed } > 1) break
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!change.pressed) {
+                                            if (horizontal) change.consume()
+                                            break
+                                        }
+                                        val delta = change.positionChange()
+                                        if (delta == androidx.compose.ui.geometry.Offset.Zero) continue
+                                        total += delta
+                                        tracker.addPosition(change.uptimeMillis, change.position)
+                                        if (!horizontal) {
+                                            if (change.isConsumed) break
+                                            if (total.getDistance() < slop) continue
+                                            if (abs(total.x) <= abs(total.y) * 1.35f) break
+                                            val posNow = pages.currentPage + pages.currentPageOffsetFraction
+                                            val canMove = (total.x < 0f && posNow < 2f - 0.001f) || (total.x > 0f && posNow > 0.001f)
+                                            if (!canMove) break
+                                            horizontal = true
+                                            val wasAnimating = pageAnimJob?.isActive == true
+                                            anchor = if (wasAnimating) settledTarget else pages.currentPage
+                                            tickedPage = pages.currentPage
+                                            pageAnimJob?.cancel()
+                                            val ch = Channel<Float>(Channel.UNLIMITED)
+                                            deltas = ch
+                                            pagerDragging = true
+                                            dragJob = pageScope.launch {
+                                                try {
+                                                    pages.scroll(androidx.compose.foundation.MutatePriority.UserInput) {
+                                                        for (d in ch) scrollBy(d)
+                                                    }
+                                                } finally {
+                                                    pagerDragging = false
+                                                }
+                                            }
+                                            pageAnimJob = dragJob
+                                        }
+                                        change.consume()
+                                        deltas?.trySend(-delta.x)
+                                    }
+                                } finally {
+                                    deltas?.close()
+                                }
+                                if (!horizontal) return@awaitEachGesture
+                                val vx = tracker.calculateVelocity().x
+                                val pos = (pages.currentPage + pages.currentPageOffsetFraction).coerceIn(0f, 2f)
+                                val target = when {
+                                    vx < -flickPx -> {
+                                        val nextFromPos = floor(pos).toInt() + 1
+                                        if (total.x < 0f) maxOf(anchor + 1, nextFromPos) else nextFromPos
+                                    }
+                                    vx > flickPx -> {
+                                        val prevFromPos = ceil(pos).toInt() - 1
+                                        if (total.x > 0f) minOf(anchor - 1, prevFromPos) else prevFromPos
+                                    }
+                                    pos - anchor > 0.24f -> maxOf(anchor + 1, pos.roundToInt())
+                                    pos - anchor < -0.24f -> minOf(anchor - 1, pos.roundToInt())
+                                    else -> pos.roundToInt()
+                                }.coerceIn(0, 2)
+                                settledTarget = target
+                                if (target != tickedPage) {
+                                    pageHaptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
+                                    tickedPage = target
+                                }
+                                val activeDrag = dragJob
+                                pageAnimJob = pageScope.launch {
+                                    activeDrag?.join()
+                                    pages.animateScrollToPage(target, animationSpec = StillTokens.dropSpring.spec())
+                                }
+                            }
+                        }
+                ) {
                     androidx.compose.foundation.pager.HorizontalPager(
                         pages,
                         Modifier.fillMaxSize(),
-                        beyondViewportPageCount = 1,
+                        beyondViewportPageCount = 2,
                         pageSpacing = 14.dp,
+                        userScrollEnabled = false,
                     ) { tab ->
                         when (tab) {
-                            0 -> BookmarkList(app, onOpen)
-                            1 -> HistoryList(app, onOpen)
-                            else -> SettingsList(app, onPair)
+                            0 -> BookmarkList(app, onOpen, bookmarksScroll)
+                            1 -> HistoryList(app, onOpen, historyScroll)
+                            else -> SettingsList(app, onPair, settingsScroll, updatesJump)
                         }
                     }
                 }
@@ -432,8 +563,8 @@ fun AddressSheet(
                                 hideHold()
                                 // Typing over the address: it is marked, ready to replace.
                                 if (field.text == shownUrl) field = field.copy(selection = TextRange(0, field.text.length))
-                                // Settings is not for typing; the lists that are come along.
-                                if (pages.currentPage == 2) pageScope.launch { pages.scrollToPage(0) }
+                                // Settings is not for typing; the lists that are slide along.
+                                if (pages.currentPage == 2 || settledTarget == 2) slideToPage(0)
                             } else field = TextFieldValue(shownUrl, TextRange(0, shownUrl.length))
                         },
                         onGo = { if (field.text.isNotBlank()) onGo(addressFor(app, field.text)) },
@@ -746,19 +877,19 @@ private fun FindRow(query: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun BookmarkList(app: StillApp, onOpen: (String) -> Unit) {
+private fun BookmarkList(app: StillApp, onOpen: (String) -> Unit, listState: androidx.compose.foundation.lazy.LazyListState) {
     val marks = app.store.bookmarks.values.filter { it.kind == "bookmark" && it.url != null }.sortedByDescending { it.added }
     if (marks.isEmpty()) return Empty(stringResource(R.string.no_bookmarks))
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 8.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 8.dp)) {
         items(marks, key = { it.guid }) { Row42(it.title.ifBlank { it.url!! }, it.url!!) { onOpen(it.url) } }
     }
 }
 
 @Composable
-private fun HistoryList(app: StillApp, onOpen: (String) -> Unit) {
+private fun HistoryList(app: StillApp, onOpen: (String) -> Unit, listState: androidx.compose.foundation.lazy.LazyListState) {
     val visits: List<Visit> = app.store.history.asReversed().distinctBy { it.url }.take(300)
     if (visits.isEmpty()) return Empty(stringResource(R.string.no_history))
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 8.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 8.dp)) {
         items(visits, key = { it.url + it.at }) { Row42(it.title.ifBlank { it.url }, it.url, it.device, it.deviceKind) { onOpen(it.url) } }
     }
 }
@@ -791,11 +922,20 @@ private fun DefaultBrowserRow() {
 }
 
 @Composable
-private fun SettingsList(app: StillApp, onPair: () -> Unit) {
+private fun SettingsList(app: StillApp, onPair: () -> Unit, scroll: androidx.compose.foundation.ScrollState, updatesJump: Int = 0) {
     val t = LocalStill.current
     val store = app.store
     val scope = rememberCoroutineScope()
-    Column(Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(bottom = 12.dp)) {
+    LaunchedEffect(updatesJump) {
+        if (updatesJump == 0) return@LaunchedEffect
+        if (scroll.maxValue > 0) {
+            scroll.animateScrollTo(scroll.maxValue)
+        } else {
+            androidx.compose.runtime.snapshotFlow { scroll.maxValue }.first { it > 0 }
+            scroll.scrollTo(scroll.maxValue)
+        }
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 12.dp)) {
         SectionTitle(stringResource(R.string.theme))
         ThemeSwatches(store.theme) { store.theme = it; store.changed() }
         val group = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(t.c.text.copy(alpha = 0.05f))

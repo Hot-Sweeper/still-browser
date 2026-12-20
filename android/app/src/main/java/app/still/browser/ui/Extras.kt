@@ -416,8 +416,8 @@ fun DownloadLine(downloads: Downloads, modifier: Modifier) {
     ) { downloads.open(item); downloads.shown = null }
 }
 
-/** A short confirmation (Bookmarked, Slot closed), with at most one action (Undo). */
-data class Notice(val text: String, val button: String? = null, val action: (() -> Unit)? = null)
+/** A short confirmation (Bookmarked, Slot closed), with at most one action (Undo) or a tap on the pill. */
+data class Notice(val text: String, val button: String? = null, val action: (() -> Unit)? = null, val onTap: (() -> Unit)? = null)
 
 /**
  * Still's toast (.st-toast): a true pill at the bottom centre on the slot
@@ -427,19 +427,25 @@ data class Notice(val text: String, val button: String? = null, val action: (() 
 @Composable
 fun Toast(notice: Notice, modifier: Modifier, onGone: () -> Unit) {
     val t = LocalStill.current
+    val hasAction = notice.button != null || notice.onTap != null
     LaunchedEffect(notice) {
-        delay((if (notice.button != null) StillTokens.toastWithActionMs else StillTokens.toastMs).toLong())
+        delay((if (hasAction) StillTokens.toastWithActionMs else StillTokens.toastMs).toLong())
         onGone()
     }
     val enter = remember { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(Unit) { enter.animateTo(1f, tween(StillTokens.peekEnterMs, easing = StillTokens.easeOutStrong)) }
     val pill = RoundedCornerShape(percent = 50)
+    val fill = t.c.pillStrong.copy(alpha = 1f)
+    val surface = if (notice.onTap != null) {
+        Modifier.pressRow(pill, fill = fill) { notice.onTap.invoke(); onGone() }
+    } else {
+        Modifier.clip(pill).background(fill)
+    }
     Row(
         modifier
             .graphicsLayer { alpha = enter.value; translationY = 8.dp.toPx() * (1f - enter.value) }
             .heightIn(min = 44.dp)
-            .clip(pill)
-            .background(t.c.pillStrong.copy(alpha = 1f))
+            .then(surface)
             .border(1.dp, t.c.slotActiveEdge, pill)
             .padding(start = 18.dp, end = if (notice.button != null) 5.dp else 18.dp, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
