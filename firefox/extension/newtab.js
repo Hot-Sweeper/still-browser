@@ -1631,7 +1631,7 @@ function moveTouch(event) {
       return;
     }
     g.mode = g.scale > 1.001 ? 'pan' : Math.abs(dx) > Math.abs(dy) ? 'slide' : 'pull';
-    // Pulling down uncovers the results, so they are drawn again.
+    // Pulling up or down uncovers the results, so they are drawn again.
     if (g.mode === 'pull') root.classList.remove('viewing');
     clearTimeout(tap?.timer);
     tap = null;
@@ -1656,8 +1656,8 @@ function moveTouch(event) {
   } else if (g.mode === 'slide') {
     slideWithFinger(g, dx);
   } else {
-    g.offset = dy > 0 ? dy : stretchPast(dy, 0, 40);
-    const progress = Math.max(0, Math.min(1, dy / (innerHeight * .48)));
+    g.offset = dy;
+    const progress = Math.max(0, Math.min(1, Math.abs(dy) / (innerHeight * .48)));
     // It hangs from the finger: the point you hold stays under it as it shrinks.
     const scale = 1 - .25 * progress;
     lightboxImage.style.transform = pose(dx + (g.x - preview.cx) * (1 - scale),
@@ -1704,7 +1704,7 @@ function endTouch(event) {
     const flick = Math.abs(g.offset) > 30 && speed * Math.sign(g.offset) > .65;
     const far = Math.abs(g.offset) > (side ? innerWidth * .25 : Math.min(150, innerHeight * .2));
     if (!cancel && (far || flick)) {
-      if (!side && g.offset > 0) { closeLightbox(); return; }
+      if (!side) { closeLightbox(); return; }
       if (side && g.adjacent) { g.adjacent.remove(); stepLightbox(g.step, g.offset); return; }
     }
     restoreShade();

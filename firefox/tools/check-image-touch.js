@@ -153,6 +153,14 @@ async function main() {
     const closed=await state();
     assert.ok(closed.hidden && closed.grid,'dismiss returns to existing grid');
     await open();
+    await touch([1,x,y],[1,x,y-22,false,130]);
+    assert.equal(await m.run("return getComputedStyle(document.querySelector('#page')).visibility"),'visible','pulling up uncovers the results');
+    await touch([1,x,y-22,true]);
+    assert.equal((await state()).index,0,'short pull up springs back');
+    await touch([1,x,y],[1,x,y-90],[1,x,y-190],[1,x,y-190,true]);
+    const closedUp=await state();
+    assert.ok(closedUp.hidden && closedUp.grid,'swipe up dismisses back to existing grid');
+    await open();
     const [nx,ny]=await m.run("const r=document.querySelector('#lightbox-next').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]");
     await touch([1,nx,ny],[1,nx,ny,true]);
     assert.equal((await state()).index,1,'tap next');

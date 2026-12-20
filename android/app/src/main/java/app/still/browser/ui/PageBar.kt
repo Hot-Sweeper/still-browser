@@ -275,6 +275,38 @@ internal fun PageBar(
     }
 }
 
+/** Read-only twin of [PageBar] drawn beside it while swiping to a neighbouring slot. */
+@Composable
+internal fun PageBarPreview(slot: Slot, shownUrl: String, starred: Boolean) {
+    val t = LocalStill.current
+    val page = !slot.empty
+    SearchPill(
+        Modifier.fillMaxSize(),
+        focused = false,
+        site = if (!page) null else ({
+            Box(Modifier.size(36.dp).clip(CircleShape), contentAlignment = Alignment.Center) {
+                SiteIcon(slot.host, slot.url, t.c.text)
+            }
+        }),
+    ) {
+        Box(Modifier.weight(1f).fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+            if (page) {
+                BasicText(addressLine(shownUrl, t.c.text, t.c.muted), style = SearchTyped, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false)
+            } else {
+                SearchPlaceholder()
+            }
+        }
+        if (page) Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                GlyphIcon(if (starred) Glyph.StarFilled else Glyph.Star, t.c.titleLit, 20.dp)
+            }
+            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                GlyphIcon(if (slot.loading) Glyph.Stop else Glyph.Reload, t.c.titleLit, 20.dp)
+            }
+        }
+    }
+}
+
 /** The address as the bar shows it: the host strong, the rest quiet. */
 private fun addressLine(url: String, strong: Color, quiet: Color) = buildAnnotatedString {
     val plain = url.removePrefix("https://").removePrefix("http://").removePrefix("www.")

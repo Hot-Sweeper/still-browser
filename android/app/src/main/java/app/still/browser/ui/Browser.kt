@@ -1000,7 +1000,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
             }
         }
         // Opened by a tap it rises by itself; pulled up, it is already under your finger.
-        LaunchedEffect(open) { if (open != null && !sheetByHand) { rise.snapTo(1f); rise.animateTo(0f, tween(StillTokens.sheetEnterMs, easing = StillTokens.easeDrawer)) } }
+        LaunchedEffect(open != null) { if (open != null && !sheetByHand) { rise.snapTo(1f); rise.animateTo(0f, tween(StillTokens.sheetEnterMs, easing = StillTokens.easeDrawer)) } }
         if (open != null) {
             Box(
                 Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f * (1f - rise.value)))
@@ -1056,7 +1056,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
             ) {
                 val slot = slots.all[open.slot]
                 // The slot it was opened from, if the bar was there to tap or pull.
-                val pillFrom = remember(open) { if (compact.value < 0.05f && enter.value > 0.95f) reach.pill(open.slot) else null }
+                val pillFrom = remember(open.slot) { if (compact.value < 0.05f && enter.value > 0.95f) reach.pill(open.slot) else null }
                 AddressSheet(
                     app, slot, open.tab,
                     onGo = { url -> slots.go(open.slot, url); sheet = null },
@@ -1073,6 +1073,11 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                         restTop = { rootBottom[0] - sheetPx },
                         lift = { rise.value * sheetPx },
                     ),
+                    neighbour = { dir -> neighbour(dir)?.let { slots.all[it] } },
+                    onSelectSlot = { target ->
+                        slots.select(target)
+                        sheet = sheet?.copy(slot = target)
+                    },
                     onProtection = { protecting = slot; sheet = null; showBar(false) },
                 )
             }

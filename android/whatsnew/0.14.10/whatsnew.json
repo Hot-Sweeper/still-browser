@@ -1,0 +1,30 @@
+{
+  "version": "0.14.10",
+  "date": "2026-12-20",
+  "summary": "Swipe the address pill in the open sheet to switch tabs, and swipe up or down to close full-screen pictures.",
+  "new": [
+    {
+      "title": "Swipe the address pill to switch tabs",
+      "line": "While Bookmarks, History or Settings are open, swipe the address pill at the bottom left or right to switch to the next or previous tab without closing the sheet.",
+      "de": {
+        "title": "Adressleiste im offenen Menü wischen",
+        "line": "Während Lesezeichen, Verlauf oder Einstellungen offen sind, kannst du die Adressleiste unten nach links oder rechts wischen, um zum nächsten oder vorigen Tab zu wechseln."
+      }
+    }
+  ],
+  "changed": [
+    {
+      "title": "Swipe up or down to close pictures",
+      "was": "Only pulling down or pinching inward closed a full-screen picture",
+      "now": "Swiping up also shrinks and returns the picture to the results",
+      "line": "In Still Search, swiping a full-screen picture up now moves it 1:1 with your finger, reveals the results and closes back to the grid just like swiping down.",
+      "de": {
+        "title": "Bilder nach oben oder unten schließen",
+        "was": "Nur Nach-unten-Ziehen oder Zuziehen schloss ein Vollbild",
+        "now": "Auch Nach-oben-Wischen verkleinert das Bild zurück in den Feed",
+        "line": "In der Still-Suche folgt ein Vollbild jetzt auch beim Wischen nach oben deinem Finger und kehrt genau wie beim Wischen nach unten in die Ergebnisse zurück."
+      }
+    }
+  ],
+  "removed": []
+}

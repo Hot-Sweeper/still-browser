@@ -2,10 +2,15 @@
 
 package app.still.browser.ui
 
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.draw.clipToBounds
+import kotlin.math.abs
+import kotlin.math.sign
 import androidx.compose.foundation.verticalScroll
 import android.content.Intent
 import android.text.format.DateUtils
@@ -135,6 +140,10 @@ fun AddressSheet(
     onNotice: (Notice) -> Unit = {},
     /** Where the bar widens from while the sheet rises. */
     morph: BarMorph = BarMorph.None,
+    /** The neighbouring shown slot (+1 next, -1 previous), for swiping the bottom bar. */
+    neighbour: (dir: Int) -> Slot? = { null },
+    /** Switch the active slot while keeping the sheet open. */
+    onSelectSlot: (Int) -> Unit = {},
 ) {
     val t = LocalStill.current
     val context = LocalContext.current
@@ -145,9 +154,13 @@ fun AddressSheet(
     store.version // redraw on changes
     val page = !slot.empty
     // A Still Search page shows what was searched, not its inner address.
-    val shownUrl = if (slot.empty) "" else StillSearch.utilityName(app, slot.url) ?: StillSearch.queryOf(slot.url) ?: slot.url
+    fun urlFor(s: Slot) = if (s.empty) "" else StillSearch.utilityName(app, s.url) ?: StillSearch.queryOf(s.url) ?: s.url
+    val shownUrl = urlFor(slot)
     var field by remember { mutableStateOf(TextFieldValue(shownUrl, TextRange(0, shownUrl.length))) }
     var focused by remember { mutableStateOf(false) }
+    LaunchedEffect(slot.index, shownUrl) {
+        if (!focused) field = TextFieldValue(shownUrl, TextRange(0, shownUrl.length))
+    }
     // Bookmarks, History and Settings are pages side by side: swipe between
     // them, or pick one above; the pill rides along with the swipe.
     val pages = androidx.compose.foundation.pager.rememberPagerState(initialPage = startTab.coerceIn(0, 2)) { 3 }
@@ -230,8 +243,34 @@ fun AddressSheet(
     // ---- Where the bar's place is: its left in the window, its top in the sheet.
     val spot = remember { floatArrayOf(0f, 0f) }
     var spotTop by remember { mutableStateOf(0f) }
+    // ---- Swiping the bottom address pill sideways switches slots while the sheet stays open.
+    val barSlideX = remember { androidx.compose.animation.core.Animatable(0f) }
+    var barWidth by remember { mutableIntStateOf(0) }
+    var barSlideTarget by remember { mutableStateOf<Slot?>(null) }
+    var barSlideDir by remember { mutableIntStateOf(0) }
+    var barSliding by remember { mutableStateOf(false) }
+    var barSlideJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var barPendingCommit by remember { mutableStateOf<Int?>(null) }
+    val barGapPx = with(density) { 16.dp.toPx() }
+    val latestNeighbour by androidx.compose.runtime.rememberUpdatedState(neighbour)
+    val latestSelectSlot by androidx.compose.runtime.rememberUpdatedState(onSelectSlot)
+    val latestFocused by androidx.compose.runtime.rememberUpdatedState(focused)
+    val latestHoldOpen by androidx.compose.runtime.rememberUpdatedState(holdOpen)
+    val barSlideActive = barSliding || abs(barSlideX.value) > 0.5f
 
-    Box(Modifier.fillMaxSize().onGloballyPositioned { rootCoords = it }) {
+    fun settleBarSlide() {
+        val pending = barPendingCommit
+        barSlideJob?.cancel()
+        barSlideJob = null
+        barPendingCommit = null
+        if (pending != null) latestSelectSlot(pending)
+        barSlideTarget = null
+        barSlideDir = 0
+        barSliding = false
+        pageScope.launch { barSlideX.snapTo(0f) }
+    }
+
+    Box(Modifier.fillMaxSize().then(if (barSlideActive) Modifier.clipToBounds() else Modifier).onGloballyPositioned { rootCoords = it }) {
         Column(Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
             // Grab handle
             Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp), contentAlignment = Alignment.Center) {
@@ -269,21 +308,116 @@ fun AddressSheet(
             }
             Spacer(Modifier.height(10.dp))
             // The bar's place. While the sheet rises the bar is drawn where
-            // the slot was, growing to this width (BarMorph).
+            // the slot was, growing to this width (BarMorph). Swiping it
+            // sideways slides to the next or previous slot in place.
             Box(
                 Modifier
                     .align(Alignment.CenterHorizontally)
                     .padding(horizontal = 2.dp) // The sheet already has 14 dp gutters.
                     .widthIn(max = SearchWidth).fillMaxWidth()
                     .height(SearchHeight)
+                    .onSizeChanged { barWidth = it.width }
                     .onGloballyPositioned { c ->
                         spot[0] = c.positionInWindow().x
                         // The column only pads its sides, so its y is the sheet's.
                         spot[1] = c.positionInParent().y
                         spotTop = spot[1]
                     }
+                    .pointerInput(Unit) {
+                        val tracker = VelocityTracker()
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            if (latestFocused || latestHoldOpen || morph.open() < 0.95f || barWidth <= 0) return@awaitEachGesture
+                            tracker.resetTracking()
+                            tracker.addPosition(down.uptimeMillis, down.position)
+                            var horizontal = false
+                            var total = androidx.compose.ui.geometry.Offset.Zero
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                if (event.changes.count { it.pressed } > 1) break
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    if (horizontal) change.consume()
+                                    break
+                                }
+                                if (!horizontal && (latestFocused || latestHoldOpen)) break
+                                total += change.positionChange()
+                                tracker.addPosition(change.uptimeMillis, change.position)
+                                if (!horizontal) {
+                                    if (total.getDistance() < viewConfiguration.touchSlop) continue
+                                    if (abs(total.y) > abs(total.x) * 1.15f) break
+                                    horizontal = true
+                                    settleBarSlide()
+                                    barSliding = true
+                                }
+                                change.consume()
+                                val w = barWidth.toFloat()
+                                val dir = if (total.x < 0f) 1 else -1
+                                val target = latestNeighbour(dir)
+                                barSlideDir = dir
+                                barSlideTarget = target
+                                val shown = if (target != null) {
+                                    total.x.coerceIn(-(w + barGapPx), w + barGapPx)
+                                } else {
+                                    val d = abs(total.x) / w
+                                    sign(total.x) * w * 0.14f * d / (d + 0.35f)
+                                }
+                                pageScope.launch { barSlideX.snapTo(shown) }
+                            }
+                            if (!horizontal) return@awaitEachGesture
+                            val w = barWidth.toFloat()
+                            val step = w + barGapPx
+                            val dir = if (total.x < 0f) 1 else -1
+                            val target = latestNeighbour(dir)
+                            val vx = tracker.calculateVelocity().x
+                            val progress = (-total.x * dir / w).coerceIn(0f, 1f)
+                            val speed = -vx * dir / w
+                            val reach = if (target?.empty == true) 0.34f else 0.28f
+                            val go = target != null && (progress > reach || (speed > 0.75f && progress > 0.04f))
+                            val animated = android.animation.ValueAnimator.areAnimatorsEnabled()
+                            barSlideJob?.cancel()
+                            barSlideJob = pageScope.launch {
+                                if (go && target != null) {
+                                    Haptic.segment(view)
+                                    hideHold()
+                                    if (animated) {
+                                        barPendingCommit = target.index
+                                        val vSlide = if (dir > 0) vx.coerceAtMost(0f) else vx.coerceAtLeast(0f)
+                                        barSlideX.animateTo(-dir * step, StillTokens.stripSpring.spec(), initialVelocity = vSlide)
+                                        barPendingCommit = null
+                                    }
+                                    latestSelectSlot(target.index)
+                                    barSlideX.snapTo(0f)
+                                } else if (animated) {
+                                    barSlideX.animateTo(0f, StillTokens.dropSpring.spec(), initialVelocity = vx.coerceIn(-w * 2f, w * 2f))
+                                } else {
+                                    barSlideX.snapTo(0f)
+                                }
+                                barSlideTarget = null
+                                barSlideDir = 0
+                                barSliding = false
+                            }
+                        }
+                    }
             ) {
-                Box(Modifier.fillMaxSize().widenFrom(morph) { androidx.compose.ui.geometry.Offset(spot[0], spot[1]) }) {
+                val incoming = barSlideTarget
+                if (incoming != null && barSlideDir != 0 && barWidth > 0 && barSlideActive) {
+                    val incomingUrl = urlFor(incoming)
+                    val incomingStarred = !incoming.empty && store.bookmarkFor(incoming.url) != null
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { translationX = barSlideX.value + barSlideDir * (barWidth + barGapPx) }
+                    ) {
+                        PageBarPreview(incoming, incomingUrl, incomingStarred)
+                    }
+                }
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .widenFrom(morph) { androidx.compose.ui.geometry.Offset(spot[0], spot[1]) }
+                        .graphicsLayer { if (barSlideActive) translationX = barSlideX.value }
+                ) {
                     PageBar(
                         slot = slot,
                         shownUrl = shownUrl,
