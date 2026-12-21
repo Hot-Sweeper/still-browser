@@ -44,6 +44,7 @@ class MarketWords private constructor(private val m: Map<String, String>) {
     val offline get() = this["offline"]
     val stale get() = this["stale"]
     val unavailable get() = this["unavailable"]
+    val unpublished get() = this["unpublished"]
     val unread get() = this["unread"]
     val address get() = this["address"]
     val downloadFailed get() = this["downloadFailed"]
@@ -55,6 +56,7 @@ class MarketWords private constructor(private val m: Map<String, String>) {
             "offline" to "Offline. Packs show here when you are back online.",
             "stale" to "Offline. This is the list from your last visit.",
             "unavailable" to "The packs list is not reachable right now.",
+            "unpublished" to "No packs are published yet.",
             "unread" to "The packs list could not be read.",
             "address" to "The marketplace address must be https, without a query",
             "downloadFailed" to "It could not be downloaded. Try again when you are online",
@@ -79,6 +81,7 @@ class MarketWords private constructor(private val m: Map<String, String>) {
             "offline" to "Offline. Die Packs erscheinen hier, sobald du wieder online bist.",
             "stale" to "Offline. Das ist die Liste von deinem letzten Besuch.",
             "unavailable" to "Die Liste der Packs ist gerade nicht erreichbar.",
+            "unpublished" to "Es sind noch keine Packs veröffentlicht.",
             "unread" to "Die Liste der Packs ließ sich nicht lesen.",
             "address" to "Die Adresse des Marktplatzes muss https sein, ohne Abfrage",
             "downloadFailed" to "Es ließ sich nicht laden. Versuch es noch mal, wenn du online bist",
@@ -346,7 +349,7 @@ class MarketClient(
 
     private fun fromCache(why: String?): MarketList {
         val p = cache?.body?.let { Market.parseIndex(it, words) }
-        if (p == null || !p.ok) return MarketList(false, why == "offline", emptyList(), emptyList(), when (why) { "offline" -> words.offline; "unread" -> words.unread; else -> words.unavailable })
+        if (p == null || !p.ok) return MarketList(false, why == "offline", emptyList(), emptyList(), when (why) { "offline" -> words.offline; "unread" -> words.unread; "unpublished" -> words.unpublished; else -> words.unavailable })
         return MarketList(true, why == "offline", p.packs, p.dropped, if (why == null) null else if (why == "offline") words.stale else words.unavailable, cache!!.at)
     }
 
@@ -356,7 +359,8 @@ class MarketClient(
         val res = try { http.get(index, if (etag != null) mapOf("If-None-Match" to etag) else emptyMap(), Market.INDEX_BYTES) }
             catch (_: Exception) { keep(checked = now()); return fromCache("offline") }
         if (res.status == 304 && cache?.body != null) { keep(at = now(), checked = now()); return fromCache(null) }
-        if (!res.ok) { keep(checked = now()); return fromCache("unavailable") }
+        // 404: no index.json is published (yet). Without a list from before that is a quiet empty market, not a fault.
+        if (!res.ok) { keep(checked = now()); return fromCache(if (res.status == 404) "unpublished" else "unavailable") }
         val text = res.body?.let { String(it, Charsets.UTF_8) }
         val parsed = text?.let { Market.parseIndex(it, words) }
         if (parsed == null || !parsed.ok) { keep(checked = now()); return fromCache("unread") }

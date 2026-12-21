@@ -8,6 +8,7 @@
 import { createUpdateRow } from './still-update.mjs';
 import { TOKENS } from './still-tokens.js';
 import { icon, iconInner, playPause, setPlayPause, ICONS, ICON_NAMES } from './icons/still-icons.js';
+import * as StillModules from './still-modules.js';
 import * as StillPacks from './still-packs.js';
 
 const doc = typeof document !== 'undefined' ? document : null;
@@ -1191,7 +1192,6 @@ const PACK_WORDS = {
   notAdded: (reason) => `Not added. ${reason}`,
   leftOut: (n) => `${n} ${n === 1 ? 'value' : 'values'} left out`,
   moved: (name, i, n) => `${name} moved to place ${i} of ${n}`,
-  modulesLater: 'Its modules wait for a later Still. Its values apply now.',
   // Browse packs (the marketplace).
   browse: 'Browse packs',
   browseLine: 'Packs others made, each checked before it is added',
@@ -1213,7 +1213,14 @@ const PACK_WORDS = {
   slotIn: (thing, app) => `${thing} in ${app}`,
   reachesNothing: 'Reaches nothing on the internet',
   reaches: (hosts) => `Reaches ${hosts}`,
-  codeStaysOff: 'Its code stays off: it runs only in a later Still, after you turn Modules on. Its values apply now.',
+  codeStaysOff: 'Its code stays off until you turn Modules on under it. Its values apply now.',
+  // Turning Modules on: the review sheet (PACK-FORMAT.md, Packs with modules).
+  turnOn: 'Turn on',
+  wasm: 'Runs compiled code (WebAssembly)',
+  sealed: (hosts) => `It runs sealed off: it sees only what that part shows and can use only what that part offers${hosts ? ', and reaches only the hosts above' : ''}.`,
+  perDevice: 'Asked on each device. Turning it on here turns it on only here.',
+  isNew: (line) => `New: ${line}`,
+  modulesOn: (name) => `${name}: modules on`,
   from: 'From the Still packs marketplace. The file matched the sha256 the marketplace lists.',
   cancel: 'Cancel',
   part: { look: 'Look', layouts: 'Layouts', settings: 'Settings', images: 'Images', sounds: 'Sounds', modules: 'Modules' },
@@ -1247,7 +1254,6 @@ const PACK_WORDS_DE = {
   notAdded: (reason) => `Nicht hinzugefügt. ${reason}`,
   leftOut: (n) => `${n} ${n === 1 ? 'Wert' : 'Werte'} ausgelassen`,
   moved: (name, i, n) => `${name} ist jetzt an Stelle ${i} von ${n}`,
-  modulesLater: 'Seine Module warten auf ein späteres Still. Seine Werte gelten jetzt.',
   browse: 'Packs entdecken',
   browseLine: 'Packs von anderen, jedes geprüft, bevor es hinzukommt',
   looking: 'Suche nach Packs',
@@ -1268,7 +1274,13 @@ const PACK_WORDS_DE = {
   slotIn: (thing, app) => `${thing} in ${app}`,
   reachesNothing: 'Erreicht nichts im Internet',
   reaches: (hosts) => `Erreicht ${hosts}`,
-  codeStaysOff: 'Sein Code bleibt aus: Er läuft erst in einem späteren Still, nachdem du Module einschaltest. Seine Werte gelten jetzt.',
+  codeStaysOff: 'Sein Code bleibt aus, bis du darunter Module einschaltest. Seine Werte gelten jetzt.',
+  turnOn: 'Einschalten',
+  wasm: 'Führt kompilierten Code aus (WebAssembly)',
+  sealed: (hosts) => `Es läuft abgeschottet: Es sieht nur, was dieser Teil zeigt, und nutzt nur, was dieser Teil anbietet${hosts ? ', und erreicht nur die Hosts oben' : ''}.`,
+  perDevice: 'Wird auf jedem Gerät gefragt. Hier eingeschaltet gilt es nur hier.',
+  isNew: (line) => `Neu: ${line}`,
+  modulesOn: (name) => `${name}: Module an`,
   from: 'Vom Still Packs Marktplatz. Die Datei passt zur sha256, die der Marktplatz nennt.',
   cancel: 'Abbrechen',
   color: { done: 'Fertig', code: 'Farbcode', standard: 'Die des Packs' },
@@ -1297,7 +1309,45 @@ function packsRow(packs, { onOpen, labels = {} } = {}) {
   const off = packs.on(() => { if (!row.isConnected && row.dataset.seen) return off(); row.dataset.seen = '1'; row.querySelector('small').textContent = packs.describe(); });
   return row;
 }
-function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost, index, fetch: fetchFn, market, marketStore } = {}) {
+/** "Replaces the tabs in Still Music". */
+function slotLine(L, slotId) {
+  const [app, ...rest] = slotId.split('.');
+  const part = rest.join('.');
+  return L.replaces(L.slotIn(L.slot[part] || part || slotId, StillPacks.appTitle(app)));
+}
+/* moduleReview(packs, id, { labels, host }): the review sheet before a pack's
+   modules run on this device (PACK-FORMAT.md, Packs with modules): who made
+   it, what it replaces, what it may reach, its fingerprint. On an update
+   only what is new is marked. Turn on approves it for this fingerprint. */
+function moduleReview(packs, id, { labels = {}, host, onDone } = {}) {
+  const L = packWordsFor(packs, labels);
+  const info = packs.review(id);
+  if (!info) return null;
+  let chose = false;
+  return reviewSheet({
+    host: host || doc.body, label: info.name, onClose: () => { if (!chose) onDone?.(false); },
+    build(b, foot, close) {
+      const fresh = (line, isNew) => [isNew && !info.new.first ? L.isNew(line) : line, isNew && !info.new.first];
+      const lines = info.modules.map((m) => [icon('file', { cls: 'st-ic' }), ...fresh(slotLine(L, m.slot), info.new.slots.includes(m.slot))]);
+      lines.push(info.hosts.length ? [icon('globe', { cls: 'st-ic' }), ...fresh(L.reaches(info.hosts.join(', ')), info.new.hosts.length > 0)] : [icon('globe', { cls: 'st-ic' }), L.reachesNothing, false]);
+      if (info.modules.some((m) => m.wasm)) lines.push([icon('alert', { cls: 'st-ic' }), L.wasm, true]);
+      b.innerHTML = `<h2>${esc(info.name)}</h2><p class="st-review-by">${esc(L.by(info.author, info.version))}</p>${info.description ? `<p class="st-review-what">${esc(info.description)}</p>` : ''}
+        <p class="st-review-label">${esc(L.code)}</p><ul class="st-perms">${lines.map(([ic, t, mark]) => `<li${mark ? ' class="st-new"' : ''}>${ic}<span>${esc(t)}</span></li>`).join('')}</ul>
+        <p class="st-review-note">${esc(L.sealed(info.hosts.length > 0))}</p><p class="st-review-note">${esc(L.perDevice)}</p>`;
+      foot.innerHTML = `<span class="st-fingerprint">${esc(StillPacks.shortPrint(info.fingerprint))}</span><button class="st-pill" type="button" data-act="cancel">${esc(L.cancel)}</button><button class="st-pill st-primary" type="button" data-act="on">${esc(L.turnOn)}</button>`;
+      foot.addEventListener('click', (ev) => {
+        const act = ev.target.closest('[data-act]')?.dataset.act;
+        if (!act) return;
+        chose = true;
+        close();
+        const ok = act === 'on' && packs.approve(id);
+        if (ok) { haptic('confirm'); toast(L.modulesOn(info.name), { bold: info.name }); }
+        onDone?.(!!ok);
+      });
+    },
+  });
+}
+function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost, index, fetch: fetchFn, market, marketStore, follow: showFollow = true } = {}) {
   const L = packWordsFor(packs, labels);
   const page = settings({ title: L.title, note: L.note, closeLabel: closeLabel || L.close, onClose, groups: [] });
   page.classList.add('st-packs');
@@ -1375,16 +1425,13 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
     if (info.modules.length || e.modules) codeSheet(info, go, done, info.installed ? L.update : L.get);
     else await go();
   }
+  const replacesLine = (slotId) => slotLine(L, slotId);
   function codeSheet(info, onAdd, onCancel, action) {
     let chose = false;
     reviewSheet({
       host: host(), label: info.name, onClose: () => { if (!chose) onCancel(); },
       build(b, foot, close) {
-        const lines = info.modules.map((m) => {
-          const [app, ...rest] = m.slot.split('.');
-          const part = rest.join('.');
-          return [icon('file', { cls: 'st-ic' }), L.replaces(L.slotIn(L.slot[part] || part || m.slot, StillPacks.appTitle(app)))];
-        });
+        const lines = info.modules.map((m) => [icon('file', { cls: 'st-ic' }), replacesLine(m.slot)]);
         const hosts = [...new Set(info.modules.flatMap((m) => m.hosts))];
         lines.push([icon('globe', { cls: 'st-ic' }), hosts.length ? L.reaches(hosts.join(', ')) : L.reachesNothing]);
         b.innerHTML = `<h2>${esc(info.name)}</h2><p class="st-review-by">${esc(L.by(info.author, info.version))}</p>${info.description ? `<p class="st-review-what">${esc(info.description)}</p>` : ''}
@@ -1525,8 +1572,9 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
       bodyEl.append(fold, box);
     }
     // Parts only when there is a choice: one part off is the pack off.
+    // Modules always show theirs: they start off and ask first.
     let parts = null;
-    if (p.parts.length > 1) {
+    if (p.parts.length > 1 || p.parts.some((x) => x.part === 'modules')) {
       parts = chipsLike(p);
       bodyEl.append(parts);
     }
@@ -1562,8 +1610,14 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
     const row = h(`<div class="st-settings-row st-choice">${copy(L.parts)}<div class="st-chips" role="group" aria-label="${esc(L.parts)}"></div></div>`);
     const box = row.querySelector('.st-chips');
     for (const part of p.parts) {
-      const b = h(`<button class="st-chip" type="button" aria-pressed="${part.on}" data-part="${part.part}"${part.later ? ` disabled title="${esc(L.modulesLater)}"` : ''}>${esc(L.part[part.part] || part.title)}</button>`);
-      b.addEventListener('click', () => { const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', String(on)); haptic('tick'); packs.setPart(p.id, part.part, on); });
+      const b = h(`<button class="st-chip" type="button" aria-pressed="${part.on}" data-part="${part.part}">${esc(L.part[part.part] || part.title)}</button>`);
+      b.addEventListener('click', () => {
+        const on = b.getAttribute('aria-pressed') !== 'true';
+        b.setAttribute('aria-pressed', String(on));
+        haptic('tick');
+        // Modules ask first, on this device, for this fingerprint.
+        if (packs.setPart(p.id, part.part, on)?.review) { b.setAttribute('aria-pressed', 'false'); moduleReview(packs, p.id, { labels, host: host() }); }
+      });
       box.append(b);
     }
     return row;
@@ -1579,13 +1633,14 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
     const list = packs.list();
     const used = list.filter((p) => p.usedHere || p.id === StillPacks.STILL_ID);
     const unused = list.filter((p) => !p.usedHere && p.id !== StillPacks.STILL_ID);
-    const follow = h('<section class="st-settings-group"><div class="st-settings-rows"></div></section>');
-    follow.firstChild.append(switchRow({ title: L.follow, note: L.followLine, checked: packs.follow, onChange: (on) => { packs.follow = on; } }));
+    // follow: false leaves the switch out (Still Manager edits the shared list itself).
+    const follow = showFollow ? h('<section class="st-settings-group"><div class="st-settings-rows"></div></section>') : null;
+    follow?.firstChild.append(switchRow({ title: L.follow, note: L.followLine, checked: packs.follow, onChange: (on) => { packs.follow = on; } }));
     const main = h(`<section class="st-settings-group"><h3>${esc(L.list)}</h3><div class="st-pack-list"></div></section>`);
     const listEl = main.querySelector('.st-pack-list');
     for (const p of used) listEl.append(group(p));
     reorderable(listEl);
-    body.append(follow, main);
+    body.append(...(follow ? [follow] : []), main);
     if (unused.length) {
       const sec = h(`<section class="st-settings-group"><button class="st-more" type="button" aria-expanded="false"><span>${esc(`${L.unused} (${unused.length})`)}</span>${ICON.down}</button><div class="st-pack-list" hidden></div></section>`);
       const box = sec.querySelector('.st-pack-list');
@@ -1763,11 +1818,18 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
    computer's one sync service through the app's host:
      host.call(name, args) -> Promise<status>
    with the service's calls (status, connect.start, connect.ask { url },
-   connect.confirm, connect.cancel, disconnect { id }, held.answer { remove },
+   connect.confirm, connect.cancel, disconnect { id, undo },
+   disconnect.undo { id }, disconnect.flush, held.answer { remove },
    home.set { on }, sync.now) plus install. Before the service runs it
    answers { running: false, installed, runtime }.
+   Disconnect goes to the service at once with its Undo window (the service
+   keeps it on disk and does it when the window ends), so closing the page
+   cannot lose it; Undo takes it back. When the page hides or closes, or
+   Settings close, every window ends at once (disconnect.flush). A call
+   that fails is tried again with a growing wait, with a quiet line until
+   it went through.
    devicesGroup(host, opts) is the settings group { title, rows };
-   devices(host, opts) the element alone (refresh(), stop()). opts: lang,
+   devices(host, opts) the element alone (refresh(), flush(), stop()). opts: lang,
    labels (any line), sheetHost, home: false where the app already shows
    its own Home row (Still Music). */
 const SYNC_WORDS = {
@@ -1792,6 +1854,7 @@ const SYNC_WORDS = {
     close: 'Close',
     disconnect: 'Disconnect',
     disconnected: (name) => `${name} disconnected`,
+    disconnecting: (name) => `Disconnecting ${name}, not done yet`,
     undo: 'Undo',
     lastSynced: (when) => `Last synced ${when}`,
     notYet: 'Not synced yet',
@@ -1843,6 +1906,7 @@ const SYNC_WORDS = {
     close: 'Schließen',
     disconnect: 'Trennen',
     disconnected: (name) => `${name} getrennt`,
+    disconnecting: (name) => `${name} wird getrennt, noch nicht fertig`,
     undo: 'Rückgängig',
     lastSynced: (when) => `Zuletzt abgeglichen ${when}`,
     notYet: 'Noch nicht abgeglichen',
@@ -1898,15 +1962,22 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
   const L = syncWords(lang, labels);
   const el = h('<div class="st-devices"></div>');
   let status = null, timer = 0, stopped = false, sheet = null, asked = null, installFailed = false;
-  const pending = new Map(); // device id -> timer: Disconnect waits out its Undo first
+  const hidden = new Map(); // device id -> name: Disconnect pressed here, not in the service's answer yet
+  const unsent = new Map(); // device id -> { name, until, tries, timer }: the call failed, tried again
+  let inWindow = 0; // Disconnects sent from this page whose Undo window may still be open
+  const take = (st) => {
+    status = st;
+    // Once the service has it (pending or done) it leaves its devices by itself.
+    if (running()) for (const id of [...hidden.keys()]) if (!unsent.has(id) && !status.devices.some((d) => d.id === id)) hidden.delete(id);
+  };
   const ask = async (name, args) => {
-    try { status = await host.call(name, args || {}); } catch { status = status || { running: false, installed: false, runtime: true }; }
+    try { take(await host.call(name, args || {})); } catch { status = status || { running: false, installed: false, runtime: true }; }
     render();
     sheet?.render();
     return status;
   };
   const running = () => status && status.running !== false;
-  const shown = () => (running() ? status.devices.filter((d) => !pending.has(d.id)) : []);
+  const shown = () => (running() ? status.devices.filter((d) => !hidden.has(d.id)) : []);
 
   function render() {
     if (stopped) return;
@@ -1934,6 +2005,11 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
       row.querySelector('button').addEventListener('click', () => disconnect(d));
       rows.push(row);
     }
+    // A Disconnect past its Undo that is not done yet: one quiet line until it is.
+    const late = new Map();
+    for (const x of running() ? status.disconnecting || [] : []) if (x.failed || x.until <= now()) late.set(x.id, x.name);
+    for (const [id, u] of unsent) if (u.until <= now()) late.set(id, u.name);
+    for (const [id, name] of late) { const r = infoRow({ title: L.disconnecting(name) }); r.dataset.disconnecting = id; r.classList.add('st-muted'); rows.push(r); }
     for (const p of running() ? status.locked || [] : []) rows.push(infoRow({ title: p.name || p.id, note: L.locked(p.name || p.id) }));
     const needs = status && status.running === false && status.runtime === false;
     const connect = actionRow({ title: L.connect, note: needs ? L.needs.runtime : L.connectLine, run: openConnect });
@@ -1947,19 +2023,50 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
     if (key) el.querySelector(key)?.focus?.({ preventScroll: true });
   }
 
-  /** Disconnect waits out its Undo, then goes: the other devices hear it at their next sync. */
+  /** Disconnect goes to the service now with its Undo window; the service does it when the window ends. */
   function disconnect(d) {
     haptic('arm');
-    pending.set(d.id, setTimeout(() => commit(d.id), D.toastWithAction));
+    hidden.set(d.id, d.name);
     render();
-    toast(L.disconnected(d.name), { bold: d.name, action: L.undo, onAction: () => { clearTimeout(pending.get(d.id)); pending.delete(d.id); render(); } });
+    send(d.id, d.name, now() + D.toastWithAction);
+    toast(L.disconnected(d.name), { bold: d.name, action: L.undo, onAction: () => undo(d.id) });
   }
-  function commit(id) {
-    if (!pending.has(id)) return;
-    clearTimeout(pending.get(id));
-    pending.delete(id);
-    ask('disconnect', { id });
+  async function send(id, name, until) {
+    const u = unsent.get(id);
+    clearTimeout(u?.timer);
+    try {
+      take(await host.call('disconnect', { id, undo: Math.max(0, until - now()) }));
+      unsent.delete(id);
+      inWindow++;
+    } catch {
+      // Not taken (the service restarting): kept here, tried again with a growing wait.
+      if (stopped || !hidden.has(id)) return;
+      const tries = (u?.tries || 0) + 1;
+      unsent.set(id, { name, until, tries, timer: setTimeout(() => send(id, name, until), Math.min(30000, 1000 * 2 ** (tries - 1))) });
+    }
+    render();
   }
+  function undo(id) {
+    const u = unsent.get(id);
+    hidden.delete(id);
+    if (u) { clearTimeout(u.timer); unsent.delete(id); render(); return; }
+    ask('disconnect.undo', { id });
+  }
+  /** The page hides or closes, or Settings close: no Undo can come, every Disconnect goes now. */
+  function flush() {
+    for (const [id, u] of unsent) { clearTimeout(u.timer); unsent.delete(id); host.call('disconnect', { id, undo: 0 }).catch(() => {}); inWindow++; }
+    if (!inWindow) return;
+    inWindow = 0;
+    host.call('disconnect.flush', {}).catch(() => {});
+  }
+  const onHide = () => { if (doc?.visibilityState === 'hidden') flush(); };
+  const win = typeof window !== 'undefined' ? window : null;
+  win?.addEventListener('pagehide', flush);
+  win?.addEventListener('beforeunload', flush);
+  doc?.addEventListener('visibilitychange', onHide);
+  // Settings closing hides the group (or takes it off the page): that ends the windows too.
+  const shrink = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { if (!el.getClientRects().length) flush(); }) : null;
+  shrink?.observe(el);
 
   function openConnect() {
     if (status && status.running === false && status.runtime === false) return;
@@ -2036,13 +2143,19 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
     timer = setTimeout(async () => { if (sheet || (el.isConnected && el.getClientRects().length)) await ask('status'); poll(); }, sheet ? 700 : every);
   }
   function stop() {
+    if (stopped) return;
+    flush();
     stopped = true;
     clearTimeout(timer);
-    for (const id of [...pending.keys()]) commit(id);
+    shrink?.disconnect();
+    win?.removeEventListener('pagehide', flush);
+    win?.removeEventListener('beforeunload', flush);
+    doc?.removeEventListener('visibilitychange', onHide);
   }
   render();
   ask('status').then(poll);
   el.refresh = () => ask('status');
+  el.flush = flush;
   el.stop = stop;
   el.words = L;
   return el;
@@ -2068,6 +2181,301 @@ function qtSyncHost(api) {
 function devicesGroup(host, opts = {}) {
   const el = devices(host, opts);
   return { title: el.words.title, rows: [el], devices: el };
+}
+
+/* ------------------------------------------------------------------ slots
+   StillUI.slot(el, id, { packs, state, actions, fallback }) puts a part an
+   app lists in contracts/slots.json into el: the app's own part (fallback),
+   or the module of the top pack that fills the slot, once this device has
+   approved that pack (plans/PACK-FORMAT.md, Modules; still-modules.js).
+
+   A module runs in <iframe sandbox="allow-scripts"> on the kit's
+   slot-frame.html: an opaque origin of its own, so no cookies, no storage
+   and no way into this page, under a content policy that allows only its
+   own script and its declared hosts. It sees the slot's state, the resolved
+   look and reduced motion, and may call only the slot's actions, over a
+   MessageChannel where every message is checked (shape, size, rate). The
+   app's own part stays in place, hidden, until the module says ready; if it
+   does not within 2 s, throws, sends a bad message or tries to leave its
+   frame, the frame goes, the part shows again and the Packs page says why.
+   Never a broken screen.
+
+   A content policy cannot stop a frame from navigating itself, so a module
+   runs only where the host has declared its guard: StillUI.slotGuard({
+   navigation: true, permissions: true }) after it stopped slot frames from
+   navigating and denied them every permission (slot-guard.cjs in Electron,
+   slot_guard_qt.py or slot_guard_qt.h in Qt, the extension in the Still
+   browser). The guard reports what it stopped with StillUI.slotBlocked, and
+   the module stops. Without a guard (a plain web page) every slot shows the
+   app's own part, with a quiet note. */
+// Where slot-frame.html is: beside this file (the classic build reads its own <script src>).
+const KIT_BASE = import.meta.url;
+let slotHost = null; // the declared host guard, or null
+const liveSlots = new Set();
+/** The host declares its guard (or takes it back with false); true when it counts.
+    slotGuard() alone answers the declared guard, or null. */
+function slotGuard(info) {
+  if (info === undefined) return slotHost;
+  const ok = !!info && info.navigation === true && info.permissions === true;
+  slotHost = ok ? Object.freeze({ navigation: true, permissions: true, requests: info.requests === true, host: String(info.host || 'host').slice(0, 40) }) : null;
+  for (const s of liveSlots) s.hostChanged();
+  return ok;
+}
+/** The host guard stopped something a module's frame tried: { token, what }.
+    The frame with that token stops; an unknown token stops every module. */
+function slotBlocked(report = {}) {
+  const token = typeof report.token === 'string' ? report.token : '';
+  const what = String(report.what || 'blocked').slice(0, 200);
+  const running = [...liveSlots].filter((s) => s.token());
+  const hit = running.filter((s) => token && s.token() === token);
+  for (const s of hit.length ? hit : running) s.blocked(what);
+  return hit.length || running.length;
+}
+// What a guard or the frame reported, as the reason the module stopped.
+const blockedWhy = (what) => (what === 'leave' || what === 'refresh' ? ['whyLeft']
+  : what === 'frame' ? ['whyFrame']
+  : what.startsWith('permission:') ? ['whyAsked', what.slice(11)]
+  : /^(inline|eval|wasm-eval|trusted-types-sink)$/.test(what) ? ['whyCode'] : ['whyBlocked', what]);
+// A frame's window posting to the app's window directly: the runtime never
+// does, so it is a module going around the channel. Nobody else sees it.
+const frameWindows = new WeakMap(); // contentWindow -> slot controller, kept after the frame goes
+// Where the app's keyboard focus was last, outside any module's frame: a
+// frame that takes focus without a press gives it back to there.
+let appFocus = null;
+const isSlotFrame = (t) => t instanceof HTMLIFrameElement && t.classList.contains('st-slot-frame');
+if (doc) doc.addEventListener('focusin', (e) => { const t = e.target; if (t instanceof Element && t !== doc.body && t !== doc.documentElement && !isSlotFrame(t)) appFocus = t; }, true);
+// Messages still on their way when the frame is gone arrive with no source
+// and the opaque origin: those are swallowed too.
+let slotsSeen = false;
+if (doc) addEventListener('message', (e) => {
+  const s = e.source && frameWindows.get(e.source);
+  if (!s && !(slotsSeen && e.source === null && e.origin === 'null')) return;
+  e.stopImmediatePropagation();
+  s?.blocked('post');
+}, true);
+// Custom properties a module's frame gets, read live where the slot sits.
+const KIT_VARS = ['--st-font', '--st-r', '--st-density', '--st-type', '--st-fill-hover', '--st-fill-press', '--st-tint', '--st-hairline', '--st-track', '--st-ring', '--st-field-ring', '--st-surface', '--st-lift', '--st-gap', '--st-control', '--st-edge-pad'];
+let lookNames = null;
+function slotLook(el) {
+  if (!lookNames) {
+    const still = StillPacks.validatePack(StillPacks.STILL_PACK, new Map(), { builtin: true }).pack;
+    const vars = StillPacks.lookVars(StillPacks.resolveStack([{ pack: still, on: true }], { app: 'still' }).look);
+    lookNames = [...new Set([...Object.values(vars).flatMap((b) => Object.keys(b)), ...KIT_VARS])];
+  }
+  const cs = getComputedStyle(el);
+  const out = {};
+  for (const n of lookNames) { const v = cs.getPropertyValue(n).trim(); if (v) out[n] = v; }
+  const theme = el.closest('[data-still-theme]')?.dataset.stillTheme || doc.documentElement.dataset.stillTheme || 'oled';
+  return { vars: out, theme };
+}
+function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reducedMotion, onChange, unguarded } = {}) {
+  const M = StillModules;
+  el.classList.add('st-slot');
+  el.dataset.slot = id;
+  el.dataset.mode ||= 'default';
+  const own = el.querySelector(':scope > .st-slot-default') || h('<div class="st-slot-default"></div>');
+  if (own.parentNode !== el) {
+    if (fallback instanceof Element) own.append(fallback);
+    else if (typeof fallback === 'function') fallback(own);
+    el.append(own);
+  }
+  const frameUrl = frame || new URL('slot-frame.html', KIT_BASE || doc.baseURI).href;
+  let current = null; // { key, iframe, port, timer, packId, slot, ready, token, touchAt, steals }
+  let lastState = state, gone = false, settle;
+  const settled = new Promise((r) => { settle = r; });
+  const motion = () => (reducedMotion != null ? !!reducedMotion : reduce.matches);
+  const show = (mode) => {
+    el.dataset.mode = mode;
+    own.inert = mode === 'module';
+    settle?.(mode);
+    onChange?.(mode);
+  };
+
+  function stop(why, { quiet = false } = {}) {
+    const c = current;
+    if (!c) return;
+    current = null;
+    clearTimeout(c.timer);
+    try { c.port?.close(); } catch {}
+    const hadFocus = doc.activeElement === c.iframe || (why?.[0] === 'whyFocus' && (doc.activeElement === doc.body || !doc.activeElement));
+    c.iframe.remove();
+    if (hadFocus) focusBack()?.focus({ preventScroll: true });
+    show('default');
+    if (!quiet) packs?.moduleStopped?.(c.packId, id, why);
+  }
+  async function mount(pick) {
+    const key = `${pick.id}:${pick.fingerprint}`;
+    // No host guard, no module: a frame could navigate away with what it shows.
+    if (!slotHost && !unguarded?.(pick.id)) { show('default'); packs.moduleStopped(pick.id, id, ['whyHost']); return; }
+    const files = packs.moduleFiles(pick.id, id);
+    if (!files) { show('default'); return; }
+    const fail = M.sourceProblem(pick.module.web, new TextEncoder().encode(files.source));
+    if (fail) { show('default'); packs.moduleStopped(pick.id, id, ['whyLoad']); return; }
+    const why = M.checkState(pick.slot, lastState);
+    if (why) { console.error(`StillUI.slot ${id}: ${why}`); show('default'); return; }
+    const hash = await M.policyHash(files.source);
+    if (gone || current) return;
+    const f = doc.createElement('iframe');
+    // Only scripts: no same origin, no forms, no popups, no top navigation, no downloads.
+    f.setAttribute('sandbox', M.FRAME_SANDBOX);
+    f.setAttribute('allow', M.FRAME_ALLOW);
+    f.setAttribute('referrerpolicy', 'no-referrer');
+    f.setAttribute('credentialless', '');
+    f.className = 'st-slot-frame';
+    f.title = `${pick.name}: ${M.slotName(id)}`;
+    f.style.height = `${Math.max(pick.slot.area.minHeight, 0)}px`;
+    // The token names this frame in the host guard's reports; the hosts let
+    // the guard check requests itself. Both ride in the first address, which
+    // the guard reads before any module code runs.
+    const token = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
+    const c = { key, iframe: f, port: null, timer: 0, packId: pick.id, slot: pick.slot, ready: false, loads: 0, token, touchAt: -1e9, focusOk: 0, steals: 0, win: null };
+    current = c;
+    const allowed = M.rateGate();
+    c.timer = setTimeout(() => { if (current === c && !c.ready) stop(['whyTimeout']); }, M.MODULE_LIMITS.ready);
+    f.addEventListener('error', () => { if (current === c) stop(['whyLoad']); });
+    f.addEventListener('load', () => {
+      if (current !== c) return;
+      // A second load is the frame going somewhere else: it never comes back.
+      if (++c.loads > 1) { stop(['whyLeft']); return; }
+      const ch = new MessageChannel();
+      c.port = ch.port1;
+      c.win = f.contentWindow;
+      slotsSeen = true;
+      frameWindows.set(c.win, { blocked: (what) => { if (current === c) stop(['whyMessage', 'posted around the channel']); void what; } });
+      ch.port1.onmessage = (e) => {
+        if (current !== c) return;
+        if (!allowed()) { stop(['whyRate']); return; }
+        // Text of 64 KB at most, checked before it is parsed.
+        const r = M.checkFromModule(e.data, c.slot);
+        if (!r.ok) { stop(r.why); return; }
+        const m = r.msg;
+        if (m.type === 'ready') { if (!c.ready) { c.ready = true; clearTimeout(c.timer); show('module'); } }
+        else if (m.type === 'height') f.style.height = `${Math.max(m.px, c.slot.area.minHeight)}px`;
+        else if (m.type === 'act') { try { actions[m.name]?.(m.args); } catch (err) { console.error(err); } }
+        else if (m.type === 'touch') c.touchAt = performance.now();
+        // Only a real Escape gets here; it goes on to the app as Escape alone.
+        else if (m.type === 'key') el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        else if (m.type === 'error') stop(['whyThrew', m.message]);
+        else if (m.type === 'blocked') stop(blockedWhy(m.message));
+      };
+      const firstLook = slotLook(el);
+      lastLook = JSON.stringify(firstLook);
+      f.style.colorScheme = firstLook.theme === 'light' ? 'light' : 'dark';
+      f.contentWindow.postMessage({ still: 'slot', v: M.MODULE_API }, '*', [ch.port2]);
+      ch.port1.postMessage({
+        v: M.MODULE_API, type: 'init', lang: packs.lang || 'en',
+        slot: { id, version: c.slot.version, area: c.slot.area },
+        policy: M.modulePolicy({ hash, hosts: pick.module.hosts, wasm: pick.module.wasm.length > 0 }),
+        source: files.source, css: files.css, assets: files.assets, wasm: files.wasm,
+        state: lastState, look: firstLook, motion: { reduced: motion() },
+      });
+    });
+    // Keyboard focus comes in only after a real press inside the frame, a Tab
+    // from the app, or handle.focus(). Taken any other way it goes back where
+    // it was; the third time the module stops.
+    c.focusArrived = () => {
+      const t = performance.now();
+      if (current !== c || t < c.focusOk || t - tabAt < 600) return;
+      setTimeout(() => {
+        if (current !== c || Math.abs(c.touchAt - t) < 800) return;
+        if (doc.activeElement === f || doc.activeElement === doc.body || !doc.activeElement) {
+          const back = focusBack();
+          if (back) back.focus({ preventScroll: true });
+          if (doc.activeElement === f) f.blur();
+        }
+        if (++c.steals >= 3) stop(['whyFocus']);
+      }, 100);
+    };
+    f.addEventListener('focus', c.focusArrived);
+    const hosts = pick.module.hosts.join(',');
+    f.name = `still-slot-${token}`;
+    f.src = `${frameUrl}#still=${token}${hosts ? `&hosts=${encodeURIComponent(hosts)}` : ''}`;
+    el.append(f);
+  }
+  // When the app last saw a real Tab (focus may then move into the frame).
+  let tabAt = -1e9;
+  const focusBack = () => { const a = doc.activeElement; if (!appFocus && a && a !== doc.body && !isSlotFrame(a)) appFocus = a; return appFocus?.isConnected ? appFocus : null; };
+  focusBack();
+  const onTab = (e) => { if (e.key === 'Tab' && e.isTrusted) tabAt = performance.now(); };
+  // Focus moving into a frame in another process shows here only as the
+  // window's blur, with the frame as the active element.
+  const onBlur = (e) => { if (e.target === window) setTimeout(() => { if (current && doc.activeElement === current.iframe) current.focusArrived?.(); }, 0); };
+  doc.addEventListener('keydown', onTab, true);
+  addEventListener('blur', onBlur, true);
+  // What should fill the slot now; a change of pack or fingerprint remounts.
+  function refresh() {
+    if (gone) return;
+    const pick = packs?.slotModule?.(id) || null;
+    const key = pick ? `${pick.id}:${pick.fingerprint}` : null;
+    if (current && current.key === key) return;
+    if (current) stop(null, { quiet: true });
+    if (pick) mount(pick); else show('default');
+  }
+  // Look, theme and reduced motion follow the app, once a frame.
+  let lookTimer = 0, lastLook = '';
+  const sendLook = () => {
+    lookTimer = 0;
+    if (!current?.port) return;
+    const l = slotLook(el);
+    const s = JSON.stringify(l);
+    if (s !== lastLook) { lastLook = s; current.iframe.style.colorScheme = l.theme === 'light' ? 'light' : 'dark'; current.port.postMessage({ v: M.MODULE_API, type: 'look', look: l }); }
+  };
+  const lookSoon = () => { if (!lookTimer) lookTimer = requestAnimationFrame(sendLook); };
+  const mo = new MutationObserver(lookSoon);
+  mo.observe(doc.documentElement, { attributes: true, attributeFilter: ['data-still-theme', 'class', 'style'] });
+  const onMotion = () => current?.port?.postMessage({ v: M.MODULE_API, type: 'motion', reduced: motion() });
+  reduce.addEventListener?.('change', onMotion);
+  // A slot whose element left the page lets go of the engine by itself.
+  let seen = false;
+  const off = packs?.on?.((d) => {
+    if (el.isConnected) seen = true;
+    else if (seen) { handle.destroy(); return; }
+    if (d.changed.includes('modules') || d.changed.includes('list')) refresh();
+    if (d.changed.includes('look')) lookSoon();
+  });
+  // What the host guard talks to.
+  const controller = {
+    token: () => current?.token || '',
+    blocked: (what) => { if (current) stop(blockedWhy(what)); },
+    hostChanged: () => { packs?.moduleHostReady?.(); if (!slotHost && current && !unguarded?.(current.packId)) stop(null, { quiet: true }); refresh(); },
+  };
+  liveSlots.add(controller);
+  refresh();
+  const handle = {
+    el,
+    /** 'module' or 'default'. */
+    get mode() { return el.dataset.mode; },
+    /** Settles with the first mode shown: 'module' once ready, or 'default'. */
+    ready: settled,
+    /** New state for the slot: checked against its schema, then handed over. */
+    update(next) {
+      const slotDef = packs?.slots?.get(id);
+      const why = slotDef && M.checkState(slotDef, next);
+      if (why) { console.error(`StillUI.slot ${id}: ${why}`); return false; }
+      lastState = next;
+      current?.port?.postMessage({ v: M.MODULE_API, type: 'state', state: next });
+      return true;
+    },
+    /** Keyboard focus into the slot: the module's first control, or the app's part. */
+    focus() {
+      if (current?.ready) { current.focusOk = performance.now() + 600; current.iframe.focus(); current.port.postMessage({ v: M.MODULE_API, type: 'focus', from: 'start' }); }
+      else (own.querySelector('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])') || own).focus?.();
+    },
+    /** The app's motion setting, when it has its own. */
+    setReducedMotion(on) { reducedMotion = on; onMotion(); },
+    refresh,
+    destroy() {
+      gone = true;
+      off?.();
+      mo.disconnect();
+      reduce.removeEventListener?.('change', onMotion);
+      doc.removeEventListener('keydown', onTab, true);
+      removeEventListener('blur', onBlur, true);
+      liveSlots.delete(controller);
+      stop(null, { quiet: true });
+    },
+  };
+  return handle;
 }
 
 /** Reads a token from the live CSS (after an app overrides it) or TOKENS. */
@@ -2121,6 +2529,16 @@ export const StillUI = Object.freeze({
   packs: Object.freeze({ ...StillPacks, create: createPacksUI }),
   packsRow,
   packsPage,
+  /** A part a pack's module may replace (contracts/slots.json): the module in its sealed frame, or the app's own part. */
+  slot,
+  /** The host declares its guard: slotGuard({ navigation: true, permissions: true, host }). Modules run only after it. */
+  slotGuard,
+  /** The host guard stopped something a frame tried: slotBlocked({ token, what }). */
+  slotBlocked,
+  /** The review sheet before a pack's modules run on this device. */
+  moduleReview,
+  /** still-modules.js: the slot contract, module checks, the frame's policy and message schemas. */
+  modules: StillModules,
   /** Devices: Home, Connect and the connected devices (plans/HOME-SYNC.md). */
   devices,
   devicesGroup,

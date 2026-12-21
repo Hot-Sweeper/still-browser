@@ -18,7 +18,7 @@
       "title": { "en": "Corners", "de": "Ecken" },
       "line": { "en": "How round pills and cards are", "de": "Wie rund Pillen und Karten sind" } },
     { "key": "tabs", "type": "choice", "default": "bottom", "for": { "apps": ["still-music"], "forms": ["phone"] },
-      "choices": [{ "value": "bottom", "title": "Bottom" }, { "value": "top", "title": "Top" }],
+      "choices": [{ "value": "bottom", "title": { "en": "Bottom", "de": "Unten" } }, { "value": "top", "title": { "en": "Top", "de": "Oben" } }],
       "title": { "en": "Tabs", "de": "Tabs" },
       "line": { "en": "Where the tabs sit", "de": "Wo die Tabs sitzen" } },
     { "key": "mark", "type": "switch", "default": true, "more": true,

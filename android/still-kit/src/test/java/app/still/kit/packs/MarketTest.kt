@@ -178,8 +178,22 @@ class MarketTest {
         s.down = true
         val stale = MarketClient(INDEX, s, store).browse()
         assertEquals(listOf(true, true, MarketWords.EN["stale"], 2), listOf(stale.ok, stale.offline, stale.line, stale.packs.size))
+        // No index published yet (404): an empty market, said quietly.
         val g = MarketClient(INDEX, Server(status = 404)).browse()
-        assertEquals(listOf(false, false, MarketWords.EN["unavailable"]), listOf(g.ok, g.offline, g.line))
+        assertEquals(listOf(false, false, MarketWords.EN["unpublished"], 0), listOf(g.ok, g.offline, g.line, g.packs.size))
+        assertEquals(MarketWords.DE["unpublished"], MarketClient(INDEX, Server(status = 404), words = MarketWords.of("de")).browse().line)
+        // A server error: not reachable, quiet too.
+        val b = MarketClient(INDEX, Server(status = 503)).browse()
+        assertEquals(listOf(false, false, MarketWords.EN["unavailable"]), listOf(b.ok, b.offline, b.line))
+        // A list from before stays on any error, 404 included, with the not reachable line.
+        for (status in listOf(404, 503)) {
+            val kept = MemoryMarketStore()
+            val up = Server()
+            MarketClient(INDEX, up, kept).browse()
+            up.status = status
+            val k = MarketClient(INDEX, up, kept).browse()
+            assertEquals(listOf(true, false, MarketWords.EN["unavailable"], 2), listOf(k.ok, k.offline, k.line, k.packs.size))
+        }
         val down = MarketClient(INDEX, s).download(entry("org.test.dawn"))
         assertEquals(listOf(false, true, MarketWords.EN["downloadFailed"]), listOf(down.ok, down.offline, down.reason))
     }

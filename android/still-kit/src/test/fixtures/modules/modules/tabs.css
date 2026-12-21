@@ -1,0 +1,30 @@
+/* Strip: only the look's own variables, so every pack's colours and
+   motion carry over. */
+.strip {
+  position: relative;
+  display: flex;
+  gap: calc(20px * var(--st-density, 1));
+  padding: 10px var(--st-edge-pad, 16px) 12px;
+}
+.strip button {
+  font: inherit;
+  font-size: calc(14px * var(--st-type, 1));
+  color: var(--still-muted);
+  background: none;
+  border: 0;
+  padding: 4px 0;
+  cursor: pointer;
+  transition: color var(--still-dur-hover) var(--still-ease-out);
+}
+.strip button[aria-current="page"] { color: var(--still-text); font-weight: 600; }
+.strip button:focus-visible { outline: 2px solid var(--st-ring); outline-offset: 3px; border-radius: calc(6px * var(--st-r, 1)); }
+.strip-mark {
+  position: absolute;
+  left: 0;
+  bottom: 8px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--still-accent);
+  transition: transform var(--still-dur-slide) var(--still-ease-out), width var(--still-dur-slide) var(--still-ease-out);
+}
+.strip-still .strip-mark { transition: none; }

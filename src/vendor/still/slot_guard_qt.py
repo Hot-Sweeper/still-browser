@@ -1,0 +1,180 @@
+"""Qt WebEngine (PySide6): the host guard pack modules need.
+
+plans/PACK-FORMAT.md, Safety. A pack's module runs in slot-frame.html inside
+<iframe sandbox="allow-scripts"> (StillUI.slot). A content policy cannot stop
+that frame from navigating itself (location.href, a meta refresh), which
+could carry what the slot shows to another address, so StillUI.slot runs no
+module until the host declares this guard. The guard:
+
+  - refuses every navigation of a child frame, except a slot frame's first
+    load of slot-frame.html (acceptNavigationRequest),
+  - denies every permission a frame other than the app's own page asks for
+    (notifications, camera, microphone, clipboard, fonts, ...),
+  - blocks requests from sandboxed frames to anything but the hosts the
+    modules declared (QWebEngineUrlRequestInterceptor),
+  - tells the page what it stopped (StillUI.slotBlocked), so the module stops,
+  - declares itself to the page after each load (StillUI.slotGuard),
+  - keeps media from starting without a gesture (PlaybackRequiresUserGesture).
+
+Use SlotGuardPage in place of QWebEnginePage:
+
+    from vendor.still.slot_guard_qt import SlotGuardPage
+    page = SlotGuardPage(profile, view)
+    page.app_permission_requested.connect(my_handler)  # not permissionRequested
+    view.setPage(page)
+
+Qt keeps file:// and qrc: pages off the network unless
+LocalContentCanAccessRemoteUrls is on; an app whose modules declare hosts
+turns it on (with LocalContentCanAccessFileUrls, which Qt then needs set
+again), and this interceptor is what keeps each frame to the declared hosts.
+Requests from a sandboxed frame arrive with an empty or "null" initiator;
+Qt does not say which frame, so the hosts are those of every slot frame the
+page loaded, and each module's own content policy narrows them further.
+
+Child frames of the app's own (other iframes) are refused too unless
+allow_subframe(url) says yes; a slot frame could navigate to such an address,
+so keep that list to local pages. Still Player (C++): slot_guard_qt.h.
+"""
+from __future__ import annotations
+
+import json
+import re
+from urllib.parse import parse_qs
+
+from PySide6.QtCore import QUrl, Signal
+from PySide6.QtWebEngineCore import (
+    QWebEnginePage,
+    QWebEngineSettings,
+    QWebEngineUrlRequestInfo,
+    QWebEngineUrlRequestInterceptor,
+)
+
+FRAME = re.compile(r"/slot-frame\.html$")
+TOKEN = re.compile(r"^[0-9a-f]{8,64}$")
+HOST = re.compile(r"^[a-z0-9.-]{1,253}$")
+
+
+def frame_info(url: QUrl) -> tuple[str, list[str]]:
+    """The token and hosts a slot frame's first address carries (#still=<token>&hosts=a,b)."""
+    q = parse_qs(url.fragment(QUrl.ComponentFormattingOption.FullyDecoded))
+    token = (q.get("still") or [""])[0]
+    hosts = [h.strip().lower() for h in (q.get("hosts") or [""])[0].split(",")]
+    return (token if TOKEN.match(token) else ""), [h for h in hosts if HOST.match(h)]
+
+
+def is_opaque(origin: QUrl) -> bool:
+    """A sandboxed frame's origin: empty, or "null"."""
+    return (not origin.isValid()) or origin.isEmpty() or origin.toString() in ("", "null")
+
+
+class SlotRequestInterceptor(QWebEngineUrlRequestInterceptor):
+    """Requests from sandboxed frames go only to the hosts the modules declared.
+
+    Qt does not say which frame asked, so the hosts are those of every slot
+    frame this page loaded; each module's own content policy narrows that to
+    its own hosts. blocked(token, what) is emitted for every request refused.
+    """
+
+    blocked = Signal(str, str)
+
+    def __init__(self, parent=None, app_interceptor: QWebEngineUrlRequestInterceptor | None = None):
+        super().__init__(parent)
+        self.hosts: set[str] = set()
+        self.app_interceptor = app_interceptor
+
+    def allow(self, hosts):
+        self.hosts.update(hosts)
+
+    def interceptRequest(self, info: QWebEngineUrlRequestInfo):  # noqa: N802 (Qt's name)
+        if self.app_interceptor is not None:
+            self.app_interceptor.interceptRequest(info)
+        if info.resourceType() == QWebEngineUrlRequestInfo.ResourceType.ResourceTypeMainFrame:
+            return
+        if not is_opaque(info.initiator()):
+            return
+        url = info.requestUrl()
+        scheme = url.scheme()
+        if scheme in ("data", "blob"):
+            return
+        if scheme in ("https", "wss") and url.port() == -1 and url.host().lower() in self.hosts:
+            return
+        info.block(True)
+        self.blocked.emit("", url.host() or scheme)
+
+
+class SlotGuardPage(QWebEnginePage):
+    """A QWebEnginePage that guards the slot frames in it (see the module's text)."""
+
+    # Permission requests from the app's own page, for the app to answer.
+    app_permission_requested = Signal(object)
+    # What the guard stopped: (token, what), also sent to StillUI.slotBlocked.
+    slot_blocked = Signal(str, str)
+
+    def __init__(self, profile=None, parent=None, allow_subframe=None, app_interceptor=None):
+        if profile is not None:
+            super().__init__(profile, parent)
+        else:
+            super().__init__(parent)
+        self._tokens: set[str] = set()
+        self._allow_subframe = allow_subframe
+        self.slot_interceptor = SlotRequestInterceptor(self, app_interceptor)
+        self.slot_interceptor.blocked.connect(self.report_blocked)
+        self.setUrlRequestInterceptor(self.slot_interceptor)
+        self.settings().setAttribute(QWebEngineSettings.WebAttribute.PlaybackRequiresUserGesture, True)
+        if hasattr(self, "permissionRequested"):  # Qt 6.8 and later
+            self.permissionRequested.connect(self._on_permission)
+        else:
+            self.featurePermissionRequested.connect(self._on_feature)
+        self.loadFinished.connect(self._declare)
+
+    # --- navigation -------------------------------------------------------
+    def acceptNavigationRequest(self, url: QUrl, nav_type, is_main_frame: bool) -> bool:  # noqa: N802
+        if is_main_frame:
+            return self.accept_main_frame_navigation(url, nav_type)
+        if url.isLocalFile() and FRAME.search(url.path()):
+            token, hosts = frame_info(url)
+            if token and token not in self._tokens:
+                self._tokens.add(token)
+                self.slot_interceptor.allow(hosts)
+                return True
+        if self._allow_subframe is not None and self._allow_subframe(url):
+            return True
+        self.report_blocked("", "leave")
+        return False
+
+    def accept_main_frame_navigation(self, url: QUrl, nav_type) -> bool:
+        """The app's own page; override to restrict it."""
+        return True
+
+    # --- permissions ------------------------------------------------------
+    def _own_origin(self, origin: QUrl) -> bool:
+        page = self.url()
+        if is_opaque(origin) or FRAME.search(origin.path()):
+            return False
+        return origin.scheme() == page.scheme() and origin.host() == page.host()
+
+    def _on_permission(self, permission):
+        if self._own_origin(permission.origin()):
+            self.app_permission_requested.emit(permission)
+            return
+        permission.deny()
+        self.report_blocked("", f"permission:{permission.permissionType().name}")
+
+    def _on_feature(self, origin: QUrl, feature):  # Qt before 6.8
+        if self._own_origin(origin):
+            self.app_permission_requested.emit((origin, feature))
+            return
+        self.setFeaturePermission(origin, feature, QWebEnginePage.PermissionPolicy.PermissionDeniedByUser)
+        self.report_blocked("", f"permission:{getattr(feature, 'name', feature)}")
+
+    # --- talking to the page ----------------------------------------------
+    def report_blocked(self, token: str, what: str):
+        self.slot_blocked.emit(token, what)
+        js = "window.StillUI && window.StillUI.slotBlocked && window.StillUI.slotBlocked(%s)" % json.dumps({"token": token, "what": what})
+        self.runJavaScript(js)
+
+    def _declare(self, ok: bool):
+        self.runJavaScript(
+            "window.StillUI && window.StillUI.slotGuard && "
+            "window.StillUI.slotGuard({ navigation: true, permissions: true, requests: true, host: 'qt' })"
+        )

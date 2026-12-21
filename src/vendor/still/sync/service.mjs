@@ -546,7 +546,7 @@ async function openSocket(file, answer, log) {
 /* ------------------------------------------------------------------ install */
 
 /** What the service needs to run on its own, relative to the kit copy's root. */
-export const SERVICE_FILES = ['still-sync.js', 'still-packs.js', 'still-tokens.js', 'packs/builtin.js', 'sync/crypto.mjs', 'sync/peer.mjs', 'sync/folder.mjs', 'sync/service.mjs', 'sync/client.mjs'];
+export const SERVICE_FILES = ['still-sync.js', 'still-packs.js', 'still-modules.js', 'still-tokens.js', 'packs/builtin.js', 'sync/crypto.mjs', 'sync/peer.mjs', 'sync/folder.mjs', 'sync/service.mjs', 'sync/client.mjs'];
 const MANIFEST = 'manifest.json';
 
 const unitQuote = (s) => `"${String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/%/g, '%%')}"`;

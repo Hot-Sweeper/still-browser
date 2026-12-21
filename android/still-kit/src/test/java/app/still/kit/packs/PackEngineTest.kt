@@ -51,6 +51,29 @@ class PackEngineTest {
         assertEquals("#9fd3c7", packs.resolved.look.colors["dark"]!!["still-accent"]!!.value)
     }
 
+    @Test fun aPacksWordsFollowTheAppsLanguageThenEnglishThenTheFirst() {
+        fun tabs(lang: String): OptionRow {
+            val packs = Fx.engine(form = "phone", lang = lang)
+            val r = packs.addFolder(Fx.folder("full"))
+            return packs.options(r.id!!).first { it.key == "tabs" }
+        }
+        val de = tabs("de")
+        assertEquals(listOf("Tabs", "Wo die Tabs sitzen", listOf("Unten", "Oben")), listOf(de.title, de.line, de.choices!!.map { it.title }))
+        assertEquals(listOf("Bottom", "Top"), tabs("en").choices!!.map { it.title })
+        assertEquals(listOf("Bottom", "Top"), tabs("fr").choices!!.map { it.title })
+        val packs = Fx.engine(lang = "fr")
+        val r = packs.addManifest(Fx.pack("options" to listOf(mapOf("key" to "side", "type" to "choice", "default" to "a", "title" to mapOf("de" to "Seite", "nl" to "Kant"),
+            "choices" to listOf(mapOf("value" to "a", "title" to mapOf("de" to "Links")), mapOf("value" to "b", "title" to "B"))))))
+        val o = packs.options(r.id!!)[0]
+        assertEquals(listOf("Seite", listOf("Links", "B")), listOf(o.title, o.choices!!.map { it.title }))
+        // A language map must name languages and give each a word.
+        for (title in listOf(emptyMap<String, Any?>(), mapOf("de" to ""), mapOf("deutsch" to "Unten"), mapOf("de" to 3.0))) {
+            val bad = Fx.engine().addManifest(Fx.pack("options" to listOf(mapOf("key" to "side", "type" to "choice", "default" to "a", "title" to "Side",
+                "choices" to listOf(mapOf("value" to "a", "title" to title), mapOf("value" to "b", "title" to "B"))))))
+            assertEquals(listOf("option \"side\""), bad.left.map { it.where })
+        }
+    }
+
     @Test fun speaksGermanWhenTheAppDoes() {
         val de = Fx.engine(lang = "de")
         assertEquals("Das ist keine .stillpack-Datei (kein Zip-Verzeichnis gefunden)", de.add(byteArrayOf(1, 2, 3)).reason)

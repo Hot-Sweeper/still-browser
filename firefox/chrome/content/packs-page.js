@@ -9,7 +9,9 @@ const contract = {
   settings: ["pages_follow_theme", "reading_progress", "peek_links"].map(key => ({ key, type: "switch", default: true })),
   images: ["logo"]
 };
-const options = { app: "still", appName: "Still", form: "desktop", contract, autoApply: false };
+// Pack modules stay off in the browser, and a chrome page has no
+// localStorage for the kit's default approvals store.
+const options = { app: "still", appName: "Still", form: "desktop", contract, autoApply: false, approvals: P.memoryStore() };
 const original = P.lookVars(P.createPacks(options).look());
 const labels = {
   note: "Oben hat Vorrang. Was fehlt, kommt aus dem nächsten Pack.",

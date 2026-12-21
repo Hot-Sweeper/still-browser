@@ -6,11 +6,13 @@
 //   const host = syncHost({ kit: '/path/to/ui/vendor/still' });
 //   await host.call('status');  // { running: false, installed, runtime } when it is not running yet
 //   await host.call('install'); // installs and starts it (the first Connect), then its status
+//   await host.repair();        // at the app's start: a unit whose node is gone is written again
+//   await host.flush();         // at the app's quit: Disconnects waiting out their Undo are done now
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { places } from './service.mjs';
+import { places, repair as repairUnit, runCommand } from './service.mjs';
 
 /** One call over the socket. Rejects with code 'not-running' when nobody listens. */
 export function call(name, args = {}, { socket = places().socket, timeout = 4000 } = {}) {
@@ -34,12 +36,12 @@ export function call(name, args = {}, { socket = places().socket, timeout = 4000
   });
 }
 
-/** node on this computer's PATH, or null. */
+/** node on this computer's PATH, as its real file (a version manager's link may move), or null. */
 export function findNode(env = process.env) {
   for (const dir of String(env.PATH || '').split(path.delimiter)) {
     if (!dir) continue;
     const f = path.join(dir, 'node');
-    try { fs.accessSync(f, fs.constants.X_OK); return f; } catch {}
+    try { fs.accessSync(f, fs.constants.X_OK); return fs.realpathSync(f); } catch {}
   }
   return null;
 }
@@ -51,9 +53,10 @@ export function findNode(env = process.env) {
  * node with ELECTRON_RUN_AS_NODE). call(name, args) answers what the page
  * asks; 'install' sets the service up and starts it.
  */
-export function syncHost({ kit, runtime = findNode(), electron = false, socket = places().socket, env = process.env, unit = places(env).unit } = {}) {
+export function syncHost({ kit, runtime = findNode(), electron = false, socket = places().socket, env = process.env, unit = places(env).unit, run = runCommand } = {}) {
   if (!runtime && electron) runtime = process.execPath;
   const usesElectron = !!runtime && electron && runtime === process.execPath && !!process.versions.electron;
+  const queued = new Map(); // device id -> a Disconnect the service did not take yet (it was restarting)
   async function install() {
     if (!runtime) return { running: false, installed: false, runtime: false };
     const args = [path.join(kit, 'sync', 'service.mjs'), 'install', '--runtime', runtime, ...(usesElectron ? ['--electron'] : [])];
@@ -73,10 +76,27 @@ export function syncHost({ kit, runtime = findNode(), electron = false, socket =
   return {
     async call(name, args = {}) {
       if (name === 'install') return install();
-      try { return await call(name, args, { socket }); } catch (e) {
+      try {
+        const r = await call(name, args, { socket });
+        if (name === 'disconnect' || name === 'disconnect.undo') queued.delete(String(args?.id || ''));
+        return r;
+      } catch (e) {
+        if (name === 'disconnect' && args?.id) queued.set(String(args.id), { ...args, undo: 0 });
         if (e.code !== 'not-running') throw e;
         return { running: false, installed: fs.existsSync(unit), runtime: !!runtime };
       }
+    },
+    /** At the app's start: writes the unit again when the node it names is gone, quietly. */
+    async repair() {
+      if (!runtime) return { repaired: false };
+      try { return await repairUnit({ places: { ...places(env), unit }, runtime, electron: usesElectron, run }); } catch { return { repaired: false }; }
+    },
+    /** At the app's quit: Disconnects the service did not take yet go now, and every Undo window ends. */
+    async flush({ timeout = 1500 } = {}) {
+      for (const [id, args] of [...queued]) {
+        try { await call('disconnect', args, { socket, timeout }); queued.delete(id); } catch {}
+      }
+      try { await call('disconnect.flush', {}, { socket, timeout }); return true; } catch { return false; }
     },
   };
 }

@@ -1,5 +1,6 @@
 /* Still packs: the engine every web Still app reads packs with
-   (plans/PACK-FORMAT.md, phase 1: values only).
+   (plans/PACK-FORMAT.md; phase 1 values, phase 2 modules through
+   still-modules.js).
 
    It reads a .stillpack (a zip), an unpacked folder (a map of files) or a
    manifest object, checks every value against its type and range, keeps
@@ -9,12 +10,14 @@
    the layout, settings defaults, images, sounds and each pack's options,
    with a change event.
 
-   Nothing from a pack ever runs. A bad value is left out with a reason
+   Nothing from a pack runs here. A pack's modules run only in a sealed
+   frame (StillUI.slot), after this device approved them. A bad value is left out with a reason
    and the next pack down supplies it; only a broken file is refused, with
    one plain line. No DOM is needed to validate or resolve (node tests and
    `node ui/packs/check.mjs` use the same code). */
 import { TOKENS } from './still-tokens.js';
 import { STILL_PACK, BASE_PACK } from './packs/builtin.js';
+import * as StillModules from './still-modules.js';
 
 export const PACK_FORMAT = 1;
 export const LOOK_CONTRACT = 1;
@@ -426,10 +429,10 @@ export const PACK_TEXT = Object.freeze({
 /** The engine's words in a language, with an app's own lines on top. */
 export function packWords(lang = 'en', labels = {}) {
   const base = PACK_TEXT[lang] || {};
-  return { ...PACK_TEXT.en, ...base, ...labels, part: { ...PACK_TEXT.en.part, ...base.part, ...labels.part }, context: { ...PACK_TEXT.en.context, ...base.context, ...labels.context } };
+  return { ...PACK_TEXT.en, ...StillModules.MODULE_TEXT.en, ...base, ...StillModules.MODULE_TEXT[lang], ...labels, part: { ...PACK_TEXT.en.part, ...base.part, ...labels.part }, context: { ...PACK_TEXT.en.context, ...base.context, ...labels.context } };
 }
 const EN = packWords('en');
-const say = (W, key, args = []) => { const v = W[key] ?? PACK_TEXT.en[key]; return typeof v === 'function' ? v(...args) : v ?? key; };
+const say = (W, key, args = []) => { const v = W[key] ?? PACK_TEXT.en[key] ?? StillModules.MODULE_TEXT.en[key]; return typeof v === 'function' ? v(...args) : v ?? key; };
 
 /* ----------------------------------------------------------------- zip
    Reads stored and deflated entries. Refuses encrypted entries, links,
@@ -533,10 +536,18 @@ function normaliseFiles(raw) {
   }
   if (!names.includes('still-pack.json')) refuse('noManifest');
   if (names.length > LIMITS.files) refuse('fileCount', names.length, LIMITS.files);
-  let total = 0;
+  let total = 0, inModules = 0;
   for (const [name, data] of raw) {
     total += data.length;
     if (!PATH.test(name) || name.startsWith('/') || name.split('/').some((s) => s === '' || s === '..' || s === '.')) refuse('fileName', name);
+    if (name.startsWith('modules/')) {
+      // Phase 2: module code and its own pictures, checked in still-modules.js.
+      const why = StillModules.moduleFileProblem(name, data);
+      if (why) refuse(...why);
+      inModules += data.length;
+      if (inModules > StillModules.MODULE_LIMITS.total) refuse('modulesBig', StillModules.MODULE_LIMITS.total / MB);
+      continue;
+    }
     const ext = name.split('.').pop();
     const kind = KINDS[ext];
     if (!kind) refuse('fileType', name, ext);
@@ -675,7 +686,9 @@ export function normaliseContract(contract = {}) {
     options: Object.fromEntries((l.options || []).map((o) => [o.key, { ...specOf(o), key: o.key }])),
   }));
   const settings = Object.fromEntries((contract.settings || []).map((s) => [s.key, { ...specOf(s), key: s.key, packable: s.packable !== false && !NEVER_PACKABLE.includes(String(s.key).split('.')[0].toLowerCase()) }]));
-  return { version: contract.version ?? 1, layouts, settings, images: contract.images || ['logo', 'cover', 'icons/*'], iconNames: contract.iconNames || null };
+  let slots;
+  try { slots = StillModules.normaliseSlots(contract.slots || [], contract.app || null); } catch (e) { console.warn(`packs: contracts/slots.json: ${e.message}`); slots = new Map(); }
+  return { version: contract.version ?? 1, layouts, settings, images: contract.images || ['logo', 'cover', 'icons/*'], iconNames: contract.iconNames || null, slots };
 }
 
 /* ------------------------------------------------------------ validate
@@ -969,7 +982,13 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
     }
     sounds.push(e);
   }
-  const modules = Array.isArray(m.modules) ? m.modules.filter(isObj).map((x) => ({ slot: String(x.slot || ''), contract: x.contract })) : [];
+  // Modules (phase 2): checked here, run only in a sealed frame after this
+  // device approved them. A module that breaks a rule is left out.
+  const wasm = StillModules.undeclaredWasm(m.modules, files);
+  if (wasm) refuse('wasmUndeclared', wasm);
+  const mods = StillModules.checkModules(m.modules, files, W);
+  const modules = mods.modules;
+  dropped.push(...mods.dropped);
 
   // An option whose range does not fit a place it stands for is refused,
   // and with it every use of it.
@@ -1006,7 +1025,7 @@ const isBlack = (v) => { const c = parseColor(v); return !!c && c[0] === 0 && c[
 /** Which parts a pack has for this app: [part names]. */
 export function partsHere(pack, app, form) {
   const here = (e) => (!e.for || ((!e.for.apps || !app || e.for.apps.includes(app)) && (!e.for.forms || !form || e.for.forms.includes(form)))) && !e.elsewhere;
-  return PARTS.filter((p) => (p === 'modules' ? pack.modules.length > 0 : pack[p].some((e) => here(e) && hasValues(p, e))));
+  return PARTS.filter((p) => (p === 'modules' ? pack.modules.some((m) => (!app || m.slot.split('.')[0] === app) && here(m)) : pack[p].some((e) => here(e) && hasValues(p, e))));
 }
 function hasValues(part, e) {
   if (part === 'look') return ['colors', 'motion', 'shape', 'type', 'feel'].some((k) => isObj(e[k]) && Object.keys(e[k]).length);
@@ -1521,6 +1540,7 @@ export const packsFolder = Object.freeze({
 export function createPacks({
   app = 'still', appName = 'this app', form = 'desktop', contract = {}, store = memoryStore(),
   root = typeof document !== 'undefined' ? document : null, lang = 'en', labels = {}, autoApply = true,
+  approvals: approvalStore = typeof localStorage !== 'undefined' ? localStore('still-packs-approvals') : memoryStore(),
 } = {}) {
   const C = normaliseContract(contract);
   const W = packWords(lang, labels);
@@ -1547,11 +1567,33 @@ export function createPacks({
       try {
         const files = new Map(Object.entries(rec.files || {}).map(([p, s]) => [p, b64.to(s)]));
         const v = validatePack(rec.manifest, files, ctx);
-        bodies.set(id, { ...v, files, fingerprint: rec.fingerprint });
+        const body = { ...v, files, fingerprint: rec.fingerprint, checked: false };
+        bodies.set(id, body);
+        verify(id, body);
       } catch { unread.add(id); }
     }
   }
+  // A stored fingerprint is only a claim: modules stay off until the files
+  // themselves hash to it. Files that do not are treated as changed code.
+  function verify(id, body) {
+    fingerprint(body.files).then((fp) => {
+      if (bodies.get(id) !== body) return;
+      body.checked = true;
+      if (fp !== body.fingerprint) {
+        body.fingerprint = fp;
+        if (approvals.packs[id] && !approvals.packs[id].revoked) changedCode.add(id);
+      }
+      if (body.pack.modules?.length) emit('modules', id);
+    }, () => { if (bodies.get(id) === body) body.checked = false; });
+  }
   take(store.load());
+  // Modules (phase 2): this device's approvals (packs/approvals.json, never
+  // synced), modules that stopped in this session, packs whose code changed.
+  let approvals = StillModules.approvalsOf(approvalStore.load());
+  const stopped = new Map(); // id -> Map(slot -> why)
+  const changedCode = new Set();
+  const saveApprovals = () => approvalStore.save(approvals);
+  const modulesOn = (id) => bodies.get(id)?.checked === true && StillModules.approvedFor(approvals, id, bodies.get(id).fingerprint);
   let resolved = null, form_ = form, fontFace = null, styleEl = null;
   const save = () => store.save(state);
   const mine = () => state.apps[app] ||= { follow: true };
@@ -1607,6 +1649,7 @@ export function createPacks({
     if (!before || !same(before.sounds, resolved.sounds)) changed.push('sounds');
     if (kind !== 'option' && kind !== 'start') changed.push('list');
     if (kind === 'option') changed.push('options');
+    if (kind !== 'option' && kind !== 'part' && kind !== 'user') changed.push('modules');
     if (autoApply && changed.includes('look')) api.apply();
     const detail = { kind, id, changed };
     for (const fn of listeners) { try { fn(detail); } catch (e) { console.error(e); } }
@@ -1667,11 +1710,11 @@ export function createPacks({
         return {
           id, name: p.name, version: p.version, author: p.author, description: text(p.description, lang),
           builtin: p.builtin, on: e.on, asked: !!e.asked || !p.options.some((o) => o.required), canRemove: !p.builtin, canMove: true,
-          parts: has.map((part) => ({ part, title: W.part[part], on: e.parts[part] ?? PART_ON[part], later: part === 'modules' })),
+          parts: has.map((part) => ({ part, title: W.part[part], on: part === 'modules' ? modulesOn(id) : e.parts[part] ?? PART_ON[part] })),
           usedHere: has.length > 0,
           options: optionsOf(id),
           left: body ? body.dropped : [],
-          notes: [...(body?.notes || []), ...noteLines(id)],
+          notes: [...(body?.notes || []), ...noteLines(id), ...moduleNotes(id)],
           summary: body?.summary || '',
           fingerprint: body?.fingerprint || null,
           swatches: swatchesOf(p),
@@ -1692,7 +1735,16 @@ export function createPacks({
         await deepChecks(v, files);
         const fp = await fingerprint(files);
         const id = v.pack.id, was = bodies.has(id);
-        bodies.set(id, { ...v, files, fingerprint: fp });
+        // An approval holds for one fingerprint: changed files turn modules off.
+        // The old record stays, marked revoked, so the next sheet can show what is new.
+        const prior = approvals.packs[id];
+        if (prior && prior.fingerprint !== fp && !prior.revoked) {
+          approvals.packs[id] = { ...prior, revoked: Date.now() };
+          saveApprovals();
+          changedCode.add(id);
+        }
+        stopped.delete(id);
+        bodies.set(id, { ...v, files, fingerprint: fp, checked: true });
         unread.delete(id);
         const keep = state.installed[id]?.added;
         state.installed[id] = { manifest, files: Object.fromEntries([...files].filter(([p]) => p !== 'still-pack.json').map(([p, d]) => [p, b64.from(d)])), fingerprint: fp, source, added: keep || Date.now() };
@@ -1712,7 +1764,7 @@ export function createPacks({
         e.on = !(required.length && !e.asked);
         if (e.on) e.asked = true;
         commit(was ? 'update' : 'add', id);
-        return { ok: true, id, name: v.pack.name, updated: was, on: e.on, summary: v.summary, left: v.dropped, notes: v.notes, required: e.on ? [] : required, fingerprint: fp, modules: v.pack.modules.length > 0 };
+        return { ok: true, id, name: v.pack.name, updated: was, on: e.on, summary: v.summary, left: v.dropped, notes: v.notes, required: e.on ? [] : required, fingerprint: fp, modules: v.pack.modules.length > 0, revoked: changedCode.has(id) };
       } catch (err) {
         if (err instanceof PackError) return { ok: false, reason: err.say(W) };
         throw err;
@@ -1727,10 +1779,7 @@ export function createPacks({
         let manifest;
         try { manifest = JSON.parse(new TextDecoder().decode(files.get('still-pack.json'))); } catch { refuse('badJson'); }
         const v = validatePack(manifest, files, ctx);
-        const modules = (Array.isArray(manifest.modules) ? manifest.modules : []).filter(isObj).map((x) => ({
-          slot: String(x.slot || ''),
-          hosts: (Array.isArray(x.permissions?.network) ? x.permissions.network : []).filter((h) => typeof h === 'string'),
-        }));
+        const modules = v.pack.modules.map((m) => ({ slot: m.slot, hosts: m.hosts, ...(m.wasm.length ? { wasm: true } : {}) }));
         return { ok: true, id: v.pack.id, name: v.pack.name, version: v.pack.version, author: v.pack.author, description: text(v.pack.description, lang),
           modules, fingerprint: await fingerprint(files), summary: v.summary, left: v.dropped, installed: bodies.get(v.pack.id)?.pack.version || null };
       } catch (err) {
@@ -1768,7 +1817,9 @@ export function createPacks({
       } catch { return false; }
       state.removed = state.removed.filter((x) => x !== r);
       state.installed[id] = r.installed;
-      bodies.set(id, { ...v, files, fingerprint: r.installed.fingerprint });
+      const body = { ...v, files, fingerprint: r.installed.fingerprint, checked: false };
+      bodies.set(id, body);
+      verify(id, body);
       unread.delete(id);
       for (const [name, snap] of Object.entries(r.lists)) {
         const L = name === 'shared' ? state.shared : state.apps[name];
@@ -1797,9 +1848,102 @@ export function createPacks({
     },
     setOn(id, on) { if (!known(id)) return; const e = entryW(id); e.on = !!on; if (on) e.asked = true; commit('on', id); },
     setPart(id, part, on) {
-      if (!known(id) || !PARTS.includes(part) || part === 'modules') return;
+      if (!known(id) || !PARTS.includes(part)) return undefined;
+      if (part === 'modules') {
+        // Per device, never in the list (it syncs): approvals.json.
+        const r = approvals.packs[id];
+        if (on && !(r && !r.revoked && r.fingerprint === bodies.get(id)?.fingerprint)) return { review: true };
+        if (!r) return { ok: true };
+        r.off = !on;
+        saveApprovals();
+        if (on) stopped.delete(id);
+        commit('modules', id);
+        return { ok: true };
+      }
       entryW(id).parts[part] = !!on;
       commit('part', id);
+      return { ok: true };
+    },
+
+    /* ----- modules (phase 2): plans/PACK-FORMAT.md, Packs with modules */
+    /** The app's slots (contracts/slots.json): Map id -> slot. */
+    slots: C.slots,
+    /** What the review sheet shows before a pack's modules may run: { id, name,
+        author, version, description, fingerprint, modules: [{ slot, hosts, wasm }],
+        hosts, new: { slots, hosts, first }, approved } or null. */
+    review(id) {
+      const b = bodies.get(id);
+      if (!b || !b.pack.modules.length) return null;
+      const p = b.pack;
+      return {
+        id, name: p.name, author: p.author, version: p.version, description: text(p.description, lang), fingerprint: b.fingerprint,
+        modules: p.modules.map((m) => ({ slot: m.slot, hosts: m.hosts, wasm: m.wasm.length > 0 })),
+        hosts: [...new Set(p.modules.flatMap((m) => m.hosts))],
+        new: StillModules.newSince(approvals.packs[id], p.modules), approved: modulesOn(id),
+      };
+    },
+    /** The person's own Add on this device: the modules may run, for this fingerprint only. */
+    approve(id) {
+      const b = bodies.get(id);
+      if (!b || !b.pack.modules.length || !b.checked) return false;
+      approvals.packs[id] = { fingerprint: b.fingerprint, at: Date.now(), slots: [...new Set(b.pack.modules.map((m) => m.slot))], hosts: [...new Set(b.pack.modules.flatMap((m) => m.hosts))] };
+      saveApprovals();
+      changedCode.delete(id);
+      stopped.delete(id);
+      commit('modules', id);
+      return true;
+    },
+    /** Forget this device's approval: the modules stop and ask again. */
+    revoke(id) {
+      if (!approvals.packs[id]) return;
+      delete approvals.packs[id];
+      saveApprovals();
+      commit('modules', id);
+    },
+    approved: (id) => modulesOn(id),
+    /** approvals.json as it should be written ({ v: 1, packs }). */
+    approvals: () => clone(approvals),
+    /** Another app on this device changed approvals.json. */
+    reloadApprovals(raw) { approvals = StillModules.approvalsOf(clone(raw)); emit('modules'); },
+    /** Which module fills a slot now: { id, name, slot, module, fingerprint } or
+        null for the app's own part. Top pack wins. */
+    slotModule(slotId) {
+      const slot = C.slots.get(slotId);
+      if (!slot) return null;
+      const layers = order().filter((id) => entry(id).on && bodies.has(id)).map((id) => ({
+        id, name: packOf(id).name, modules: packOf(id).modules, approved: modulesOn(id), failed: new Set(stopped.get(id)?.keys() || []),
+      }));
+      const r = StillModules.resolveSlot(layers, slot, { form: form_ });
+      return r ? { id: r.layer.id, name: r.layer.name, slot, module: r.module, fingerprint: bodies.get(r.layer.id).fingerprint } : null;
+    },
+    /** A module's files for its frame: { source, css, assets: { path: data URL }, wasm: { path: base64 } } or null. */
+    moduleFiles(id, slotId) {
+      const b = bodies.get(id);
+      const m = b?.pack.modules.find((x) => x.slot === slotId);
+      if (!m?.web || !modulesOn(id)) return null;
+      const dec = (p) => new TextDecoder().decode(b.files.get(p));
+      const assets = {};
+      for (const [p, d] of b.files) {
+        if (!p.startsWith('modules/') || p.startsWith('modules/android/')) continue;
+        if (p.endsWith('.svg')) assets[p] = `data:image/svg+xml;base64,${b64.from(d)}`;
+        else if (p.endsWith('.png')) assets[p] = `data:image/png;base64,${b64.from(d)}`;
+      }
+      return { source: dec(m.web), css: m.css ? dec(m.css) : '', assets, wasm: Object.fromEntries(m.wasm.map((p) => [p, b64.from(b.files.get(p))])) };
+    },
+    /** A module stopped (threw, timed out, bad message): the default part shows,
+        a quiet note says why, and it waits until the pack changes or is turned on again. */
+    /** The host declared its guard: modules that waited for one may try again. */
+    moduleHostReady() {
+      let any = false;
+      for (const m of stopped.values()) for (const [slot, why] of m) if (why?.[0] === 'whyHost') { m.delete(slot); any = true; }
+      if (any) emit('modules');
+      return any;
+    },
+    moduleStopped(id, slotId, why) {
+      if (!bodies.has(id)) return;
+      if (!stopped.has(id)) stopped.set(id, new Map());
+      stopped.get(id).set(slotId, why);
+      emit('modules', id);
     },
     /** Change an option; an impossible value is refused with a reason. */
     setOption(id, key, value) {
@@ -1906,6 +2050,16 @@ export function createPacks({
     }
     return out;
   }
+  function moduleNotes(id) {
+    const p = bodies.get(id)?.pack;
+    if (!p?.modules.length) return [];
+    const out = [];
+    if (changedCode.has(id)) out.push(W.codeChanged);
+    if (!modulesOn(id)) return out;
+    for (const n of StillModules.slotNotes(p.modules, C.slots, app)) out.push(say(W, n.key, [n.slot, appName]));
+    for (const [slot, why] of stopped.get(id) || []) out.push(W.moduleStopped(slot, StillModules.whyWords(W, why)));
+    return out;
+  }
   function noteLines(id) {
     const ns = resolved?.notes?.[id] || [];
     return ns.length ? [W.readable(ns.length)] : [];
@@ -1950,6 +2104,7 @@ export const MARKET_TEXT = Object.freeze({
     offline: 'Offline. Packs show here when you are back online.',
     stale: 'Offline. This is the list from your last visit.',
     unavailable: 'The packs list is not reachable right now.',
+    unpublished: 'No packs are published yet.',
     unread: 'The packs list could not be read.',
     address: 'The marketplace address must be https, without a query',
     downloadFailed: 'It could not be downloaded. Try again when you are online',
@@ -1974,6 +2129,7 @@ export const MARKET_TEXT = Object.freeze({
     offline: 'Offline. Die Packs erscheinen hier, sobald du wieder online bist.',
     stale: 'Offline. Das ist die Liste von deinem letzten Besuch.',
     unavailable: 'Die Liste der Packs ist gerade nicht erreichbar.',
+    unpublished: 'Es sind noch keine Packs veröffentlicht.',
     unread: 'Die Liste der Packs ließ sich nicht lesen.',
     address: 'Die Adresse des Marktplatzes muss https sein, ohne Abfrage',
     downloadFailed: 'Es ließ sich nicht laden. Versuch es noch mal, wenn du online bist',
@@ -2099,7 +2255,7 @@ export function createMarket({ index = MARKET.index, fetch: get = globalThis.fet
   const keep = (next) => { cache = { v: 1, index, etag: null, body: null, at: 0, checked: 0, ...cache, ...next }; store.save(cache); };
   function fromCache(why) {
     const p = cache?.body ? parseIndex(cache.body, { words: M }) : null;
-    if (!p?.ok) return { ok: false, offline: why === 'offline', packs: [], dropped: [], line: why === 'offline' ? M.offline : why === 'unread' ? M.unread : M.unavailable };
+    if (!p?.ok) return { ok: false, offline: why === 'offline', packs: [], dropped: [], line: M[why] || M.unavailable };
     return { ok: true, offline: !!why && why === 'offline', packs: p.packs, dropped: p.dropped, at: cache.at, line: why ? (why === 'offline' ? M.stale : M.unavailable) : null };
   }
   async function bytesOf(res, max) {
@@ -2116,7 +2272,9 @@ export function createMarket({ index = MARKET.index, fetch: get = globalThis.fet
       let res;
       try { res = await get(index, request(etag ? { 'If-None-Match': etag } : {})); } catch { keep({ checked: now() }); return fromCache('offline'); }
       if (res.status === 304 && cache?.body) { keep({ at: now(), checked: now() }); return fromCache(null); }
-      if (!res.ok) { keep({ checked: now() }); return fromCache('unavailable'); }
+      // 404: no index.json is published (yet). Without a list from before
+      // that is a quiet empty market, not a fault; other errors are.
+      if (!res.ok) { keep({ checked: now() }); return fromCache(res.status === 404 ? 'unpublished' : 'unavailable'); }
       const body = await bytesOf(res, MARKET.indexBytes).catch(() => null);
       const text = body && new TextDecoder().decode(body);
       const parsed = text ? parseIndex(text, { words: M }) : { ok: false };
@@ -2213,3 +2371,5 @@ async function savedAgain(bytes, type) {
 }
 
 export { STILL_PACK, BASE_PACK };
+/** Readable source for every module (still-modules.js), for check.mjs and the marketplace. */
+export const moduleSourceProblems = StillModules.moduleSourceProblems;

@@ -168,8 +168,12 @@ export function createFolderBridge({ packs, view, log = () => {} }) {
       const realFile = fp && path.join(realFiles, `${fp}.stillpack`);
       if (!fp || !fs.existsSync(realFile)) {
         const b = await fsp.readFile(path.join(viewFiles, `${r.file}.stillpack`)).catch(() => null);
-        if (!b) return null;
-        if (!fp) { try { fp = await fingerprint(await readZip(new Uint8Array(b))); } catch { return null; } }
+        if (!b || sha(b) !== r.file) return null;
+        // Named by what this computer works out from the bytes, never by what another device claims.
+        let mine;
+        try { mine = await fingerprint(await readZip(new Uint8Array(b))); } catch { return null; }
+        if (fp && mine !== fp) { log?.('folder', `refused ${r.file}: it is not the pack its record names`); return null; }
+        fp = mine;
         // The pack as it arrived, written as it is (the peer checked it first).
         if (!fs.existsSync(path.join(realFiles, `${fp}.stillpack`))) await writeAtomic(path.join(realFiles, `${fp}.stillpack`), b);
       }

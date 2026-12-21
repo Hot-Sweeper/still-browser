@@ -10,9 +10,13 @@ node on this computer, and says so plainly when it is missing.
     host = SyncHost(kit=Path('ui/vendor/still'))
     host.call('status')                      # blocking, quick
     host.call_async('install', {}, done)     # done(result) from a worker thread
+    host.repair()     # at the app's start (a worker thread): a unit whose node is gone is written again
+    host.flush()      # at the app's quit (aboutToQuit): Disconnects waiting out their Undo are done now
+    wire_app(app, host)  # both at once: repair now on a worker thread, flush on app.aboutToQuit
 """
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -30,10 +34,26 @@ def places(env=None):
     runtime = env.get('XDG_RUNTIME_DIR') or f'/run/user/{os.getuid()}'
     config = env.get('XDG_CONFIG_HOME') or os.path.join(home, '.config')
     return {
+        'data': data,
         'sync': os.path.join(data, 'still', 'sync'),
+        'service': os.path.join(data, 'still', 'sync', 'service'),
         'socket': os.path.join(runtime, 'still', 'sync.sock'),
         'unit': os.path.join(config, 'systemd', 'user', UNIT),
     }
+
+
+def unit_runtime(text):
+    """The runtime a unit starts (the first word of ExecStart), or None."""
+    m = re.search(r'^ExecStart="((?:[^"\\]|\\.)*)"', text or '', re.M)
+    if not m:
+        return None
+    return re.sub(r'\\(.)', r'\1', m.group(1).replace('%%', '%'))
+
+
+def find_node(env):
+    """node on PATH as its real file (a version manager's link may move), or None."""
+    n = shutil.which('node', path=env.get('PATH'))
+    return os.path.realpath(n) if n else None
 
 
 class SyncError(Exception):
@@ -67,6 +87,10 @@ def call(name, args=None, sock_path=None, timeout=4.0):
         raise SyncError(str(msg.get('error') or 'failed'))
     except socket.timeout:
         raise SyncError('timeout')
+    except ValueError:
+        raise SyncError('bad-answer')
+    except OSError:
+        raise SyncError('failed')
     finally:
         s.close()
 
@@ -78,10 +102,13 @@ class SyncHost:
         self.kit = Path(kit)
         self.can_install = can_install  # False for fixtures and tests: never sets up the real service
         self.env = dict(os.environ if env is None else env)
-        self.runtime = runtime if runtime is not None else shutil.which('node', path=self.env.get('PATH'))
+        self.runtime = runtime if runtime is not None else find_node(self.env)
         p = places(self.env)
+        self.service = p['service']
         self.sock = sock_path or p['socket']
         self.unit = unit or p['unit']
+        self.queued = {}  # device id -> a Disconnect the service did not take yet
+        self.lock = threading.Lock()
 
     def _idle(self):
         return {'running': False, 'installed': os.path.exists(self.unit), 'runtime': bool(self.runtime)}
@@ -106,12 +133,57 @@ class SyncHost:
     def call(self, name, args=None):
         if name == 'install':
             return self.install()
+        args = args or {}
         try:
-            return call(name, args or {}, self.sock)
+            r = call(name, args, self.sock)
+            if name in ('disconnect', 'disconnect.undo'):
+                with self.lock:
+                    self.queued.pop(str(args.get('id') or ''), None)
+            return r
         except SyncError as e:
+            if name == 'disconnect' and args.get('id'):
+                with self.lock:
+                    self.queued[str(args['id'])] = {**args, 'undo': 0}
             if e.code != 'not-running':
                 raise
             return self._idle()
+
+    def repair(self):
+        """At the app's start: when the unit's node is gone, the installed service writes
+        the unit again with this one and restarts it. Quiet: returns True when it did."""
+        if not self.can_install or not self.runtime:
+            return False
+        try:
+            with open(self.unit, encoding='utf-8') as f:
+                was = unit_runtime(f.read())
+        except OSError:
+            return False
+        script = os.path.join(self.service, 'sync', 'service.mjs')
+        if (was and os.path.exists(was)) or not os.path.exists(script):
+            return False
+        try:
+            r = subprocess.run([self.runtime, script, 'repair', '--runtime', self.runtime],
+                               env=self.env, capture_output=True, text=True, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            return False
+        return r.returncode == 0
+
+    def flush(self, timeout=1.5):
+        """At the app's quit: Disconnects not taken yet go now, and every Undo window ends."""
+        with self.lock:
+            queued = list(self.queued.items())
+        for key, args in queued:
+            try:
+                call('disconnect', args, self.sock, timeout)
+                with self.lock:
+                    self.queued.pop(key, None)
+            except SyncError:
+                pass
+        try:
+            call('disconnect.flush', {}, self.sock, timeout)
+            return True
+        except SyncError:
+            return False
 
     def call_async(self, name, args, done):
         """Runs the call on a worker thread; done({'ok': True, 'result': ...} or {'ok': False, 'error': code})."""
@@ -123,3 +195,11 @@ class SyncHost:
             except Exception:  # noqa: BLE001 - the page only needs to know it failed
                 done({'ok': False, 'error': 'failed'})
         threading.Thread(target=work, daemon=True).start()
+
+
+def wire_app(app, host):
+    """An app's start: repair on a worker thread now, flush when the app quits (Qt aboutToQuit)."""
+    app.aboutToQuit.connect(host.flush)
+    t = threading.Thread(target=host.repair, daemon=True)
+    t.start()
+    return t

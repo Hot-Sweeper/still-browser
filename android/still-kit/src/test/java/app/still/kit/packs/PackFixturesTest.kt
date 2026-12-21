@@ -91,7 +91,7 @@ class PackFixturesTest {
         assertTrue(ra.reason ?: "", ra.ok)
         assertEquals(ra.fingerprint, rb.fingerprint)
         // The web engine's fingerprint of the same folder (node, ui/still-packs.js).
-        assertEquals("9dc8458eea902a72aa9569d74cd5e335becba1f397d59d60c5f9566e348d01b4", rb.fingerprint)
+        assertEquals("b68dbceaef03bef55e206c819e4ce7ffefbf12352f3f518806696c344f860ad7", rb.fingerprint)
         assertTrue(Regex("^[0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4}$").matches(PackZip.shortPrint(ra.fingerprint)))
     }
 }

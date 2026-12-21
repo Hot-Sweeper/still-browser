@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- The frame a pack's module runs in (StillUI.slot, still-modules.js). It is
+     loaded with sandbox="allow-scripts" only, so it has an opaque origin of
+     its own: no cookies, no storage, no way into the app's page. This first
+     policy only starts the runtime below; before any module code runs the
+     runtime adds the module's own policy (its one script by hash, its
+     declared hosts, nothing else). Policies add up, never loosen.
+     A content policy cannot stop the frame from navigating itself (a
+     location change or a meta refresh): the host guard does that
+     (slot-guard.cjs, slot_guard_qt.py), and StillUI.slot runs no module
+     where the host has not declared one. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data: https:; media-src data: https:; font-src data:; connect-src https: wss:; form-action 'none'; base-uri 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'">
+<meta http-equiv="x-dns-prefetch-control" content="off">
+<meta name="referrer" content="no-referrer">
+<style>
+  html { color-scheme: dark light; background: transparent; font-family: var(--st-font, Inter, system-ui, sans-serif); font-size: calc(13px * var(--st-type, 1)); line-height: 1.4; color: var(--still-text); -webkit-font-smoothing: antialiased; }
+  body { margin: 0; background: transparent; }
+  #still-slot { display: flow-root; }
+</style>
+</head>
+<body>
+<div id="still-slot"></div>
+<script>
+(() => {
+  'use strict';
+  // Taken before any module code can change them.
+  const apply = Reflect.apply;
+  const postTo = MessagePort.prototype.postMessage;
+  const stringify = JSON.stringify;
+  const now = Date.now;
+  const later = setTimeout;
+  const parentWindow = window.parent;
+  const LIMIT = 64 * 1024;
+  const root = document.getElementById('still-slot');
+  const API = 1;
+  let port = null, started = false, mounted = null, ready = false, probes = 0;
+  const listeners = { state: [], look: [], motion: [], focus: [] };
+  let state = {}, look = { vars: {}, theme: 'oled' }, reduced = false, assets = {}, wasm = {}, info = null;
+  // Every message leaves as JSON text of 64 KB at most, measured here, so
+  // the app never has to copy something large to find out it is too large.
+  const send = (m) => {
+    if (!port) return;
+    let text;
+    try { text = apply(stringify, JSON, [{ v: API, ...m }]); } catch (e) { text = null; }
+    if (typeof text !== 'string') text = apply(stringify, JSON, [{ v: API, type: 'error', message: 'a message that is not plain data' }]);
+    else if (text.length > LIMIT) text = apply(stringify, JSON, [{ v: API, type: 'big' }]);
+    try { apply(postTo, port, [text]); } catch (e) { /* the app went away */ }
+  };
+  const fail = (message) => send({ type: 'error', message: String(message || 'error').slice(0, 200) });
+  const blocked = (what) => send({ type: 'blocked', message: String(what).slice(0, 200) });
+
+  // Errors and blocked requests go to the app, which stops the module. These
+  // listeners are the first ones on window, in the capture phase, so no
+  // listener of the module runs before them or can stop them.
+  addEventListener('securitypolicyviolation', (e) => {
+    if (e.blockedURI === 'inline' && probes > 0) { probes--; return; }
+    let what = e.blockedURI || e.effectiveDirective;
+    try { what = new URL(e.blockedURI).host || e.blockedURI; } catch (err) { /* inline, eval */ }
+    blocked(what);
+  }, true);
+  addEventListener('error', (e) => fail(e.message || (e.target && e.target.tagName ? `${e.target.tagName.toLowerCase()} failed` : 'error')), true);
+  addEventListener('unhandledrejection', (e) => fail(e.reason && e.reason.message || e.reason), true);
+  // Only a real Escape goes on to the app, and only when the module left it
+  // alone (decided once the event is done). Nothing a script makes up, no
+  // modifiers: the app's shortcuts stay the app's.
+  addEventListener('keydown', (e) => {
+    if (!e.isTrusted || e.key !== 'Escape' || e.ctrlKey || e.altKey || e.metaKey) return;
+    later(() => { if (!e.defaultPrevented) send({ type: 'key', key: 'Escape' }); }, 0);
+  }, true);
+  // A real press inside the frame: the app lets keyboard focus follow it.
+  // Focus that arrives without one is taken back (StillUI.slot).
+  let touched = 0;
+  addEventListener('pointerdown', (e) => {
+    if (!e.isTrusted || now() - touched < 150) return;
+    touched = now();
+    send({ type: 'touch' });
+  }, true);
+
+  // Ways around the policy's reports, closed before the module exists:
+  // a frame of its own (its blocked requests would be reported there, not
+  // here), document.open (it would remove the listeners above) and a meta
+  // refresh (a navigation; the host guard stops it, this only reports it).
+  const watched = new WeakSet();
+  const FRAMES = /^(IFRAME|FRAME|OBJECT|EMBED|PORTAL|FENCEDFRAME)$/;
+  const inspect = (node) => {
+    if (!node || node.nodeType !== 1) return;
+    if (FRAMES.test(node.nodeName)) { node.remove(); blocked('frame'); return; }
+    if (node.nodeName === 'META' && /refresh/i.test(node.httpEquiv || '')) { node.remove(); blocked('refresh'); return; }
+    if (node.querySelector && node.querySelector('iframe, frame, object, embed, portal, fencedframe, meta[http-equiv]')) for (const c of node.querySelectorAll('iframe, frame, object, embed, portal, fencedframe, meta[http-equiv]')) inspect(c);
+  };
+  const mo = new MutationObserver((records) => { for (const r of records) for (const n of r.addedNodes) inspect(n); });
+  const observe = (target) => { if (target && !watched.has(target)) { watched.add(target); mo.observe(target, { childList: true, subtree: true }); } };
+  observe(document);
+  const attach = Element.prototype.attachShadow;
+  const lock = (obj, name, value) => { try { Object.defineProperty(obj, name, { value, configurable: false, writable: false }); } catch (e) { /* already locked */ } };
+  lock(Element.prototype, 'attachShadow', function attachShadow(...a) { const r = apply(attach, this, a); observe(r); return r; });
+  const refuse = (what) => function () { blocked(what); throw new DOMException('not in a Still module', 'NotAllowedError'); };
+  for (const [obj, names] of [[Document.prototype, ['open', 'write', 'writeln']], [Element.prototype, ['setHTMLUnsafe']], [ShadowRoot.prototype, ['setHTMLUnsafe']], [Document, ['parseHTMLUnsafe']]]) {
+    for (const n of names) if (n in obj) lock(obj, n, refuse('frame'));
+  }
+  for (const n of ['open', 'write', 'writeln']) lock(document, n, refuse('frame'));
+  later(function count() { if (window.length > 0) blocked('frame'); later(count, 500); }, 500);
+
+  const setLook = (l) => {
+    look = l;
+    const s = document.documentElement.style;
+    for (const [k, v] of Object.entries(l.vars || {})) if (/^--[a-z0-9-]+$/.test(k) && typeof v === 'string') s.setProperty(k, v);
+    document.documentElement.dataset.stillTheme = l.theme;
+    s.colorScheme = l.theme === 'light' ? 'light' : 'dark';
+  };
+  const tell = (kind, value) => { for (const fn of listeners[kind]) try { fn(value); } catch (e) { fail(e && e.message); } };
+
+  let lastHeight = -1, pending = false;
+  const measure = () => {
+    pending = false;
+    const h = Math.ceil(root.getBoundingClientRect().height);
+    if (h !== lastHeight) { lastHeight = h; send({ type: 'height', px: h }); }
+  };
+  const watchHeight = () => new ResizeObserver(() => { if (!pending) { pending = true; requestAnimationFrame(measure); } }).observe(root);
+
+  // What a module sees: window.still.
+  const still = Object.freeze({
+    api: API,
+    get slot() { return info.slot; },
+    get lang() { return info.lang; },
+    get state() { return state; },
+    get look() { return look; },
+    get reducedMotion() { return reduced; },
+    /** A picture under modules/ as a data: address, or null. */
+    asset: (path) => assets[path] || null,
+    /** A declared .wasm file's bytes. */
+    wasm: (path) => { const b = wasm[path]; if (!b) return null; const s = atob(b); const out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out; },
+    /** Calls one of the slot's actions; anything else stops the module. */
+    act: (name, args = {}) => send({ type: 'act', name, args }),
+    /** on('state' | 'look' | 'motion' | 'focus', fn): returns a function that stops listening. */
+    on: (kind, fn) => { const l = listeners[kind]; if (!l || typeof fn !== 'function') return () => {}; l.push(fn); return () => { const i = l.indexOf(fn); if (i >= 0) l.splice(i, 1); }; },
+    /** The module's start: mount(fn), fn(root) draws into root (may be async). */
+    mount: (fn) => {
+      if (mounted || typeof fn !== 'function') return;
+      mounted = fn;
+      Promise.resolve().then(() => fn(root)).then(() => { ready = true; send({ type: 'ready' }); watchHeight(); measure(); }, (e) => fail(e && e.message || e));
+    },
+  });
+
+  function start(m) {
+    started = true;
+    info = { slot: m.slot, lang: m.lang };
+    // 1. The module's policy, before its code exists.
+    const meta = document.createElement('meta');
+    meta.httpEquiv = 'Content-Security-Policy';
+    meta.content = m.policy;
+    document.head.append(meta);
+    // 2. Make sure it holds: a script without the module's hash must not run.
+    probes++;
+    const probe = document.createElement('script');
+    probe.textContent = 'window.__stillProbe = 1;';
+    document.head.append(probe);
+    probe.remove();
+    if (window.__stillProbe) { fail('the frame could not seal itself'); return; }
+    // 3. Ways out a content policy does not cover.
+    for (const k of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel', 'RTCIceCandidate', 'RTCSessionDescription', 'RTCIceTransport', 'WebTransport', 'Notification', 'BroadcastChannel', 'speechSynthesis', 'SpeechSynthesisUtterance']) {
+      try { delete window[k]; } catch (e) { /* not there */ }
+      try { if (k in window) Object.defineProperty(window, k, { value: undefined, configurable: false, writable: false }); } catch (e) { /* kept off by policy */ }
+    }
+    // Sound and video start only after a real press inside the frame
+    // (permissions policy says the same; some hosts let audio start anyway).
+    const pressed = () => { const u = navigator.userActivation; return !!u && u.hasBeenActive; };
+    const notYet = () => Promise.reject(new DOMException('sound starts after a press in the module', 'NotAllowedError'));
+    for (const name of ['AudioContext', 'webkitAudioContext']) {
+      const AC = window[name];
+      if (typeof AC !== 'function') continue;
+      const suspend = AC.prototype.suspend, resume = AC.prototype.resume;
+      const Quiet = class extends AC { constructor(...a) { super(...a); if (!pressed()) apply(suspend, this, []).catch(() => {}); } };
+      lock(AC.prototype, 'resume', function () { return pressed() ? apply(resume, this, []) : notYet(); });
+      lock(window, name, Quiet);
+    }
+    if (window.HTMLMediaElement) {
+      const play = HTMLMediaElement.prototype.play, pause = HTMLMediaElement.prototype.pause;
+      lock(HTMLMediaElement.prototype, 'play', function () { return pressed() ? apply(play, this, []) : notYet(); });
+      addEventListener('play', (e) => { if (!pressed() && e.target && e.target.nodeType === 1) apply(pause, e.target, []); }, true);
+      const auto = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'autoplay');
+      if (auto) try { Object.defineProperty(HTMLMediaElement.prototype, 'autoplay', { get: auto.get, set() {}, configurable: false }); } catch (e) { /* kept by policy */ }
+    }
+    // No devices to list (the host's permission handler denies them as well).
+    try { Object.defineProperty(Navigator.prototype, 'mediaDevices', { get: () => undefined, configurable: false }); } catch (e) { /* not there */ }
+    // 4. Look, state, pictures, motion.
+    setLook(m.look);
+    state = m.state;
+    reduced = !!(m.motion && m.motion.reduced);
+    assets = m.assets || {};
+    wasm = m.wasm || {};
+    document.documentElement.lang = m.lang || 'en';
+    if (m.css) { const st = document.createElement('style'); st.textContent = m.css; document.head.append(st); }
+    Object.defineProperty(window, 'still', { value: still, configurable: false, writable: false, enumerable: false });
+    // 5. The module itself: exactly the text the hash in the policy names.
+    const s = document.createElement('script');
+    s.type = 'module';
+    s.textContent = m.source;
+    document.body.append(s);
+  }
+
+  function fromApp(e) {
+    const m = e.data;
+    if (!m || typeof m !== 'object' || m.v !== API || typeof m.type !== 'string') return;
+    if (m.type === 'init') { if (!started) start(m); return; }
+    if (!started) return;
+    if (m.type === 'state' && m.state && typeof m.state === 'object') { state = m.state; tell('state', state); }
+    else if (m.type === 'look' && m.look && typeof m.look === 'object') { setLook(m.look); tell('look', look); }
+    else if (m.type === 'motion') { reduced = !!m.reduced; tell('motion', reduced); }
+    else if (m.type === 'focus') {
+      const first = root.querySelector('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+      (first || root).focus({ preventScroll: true });
+      tell('focus', m.from || 'start');
+    }
+  }
+
+  // The app hands over its end of a MessageChannel once, right after load.
+  function first(e) {
+    if (port || e.source !== parentWindow || !e.data || e.data.still !== 'slot' || e.data.v !== API || !e.ports || !e.ports[0]) return;
+    removeEventListener('message', first);
+    port = e.ports[0];
+    port.onmessage = fromApp;
+  }
+  addEventListener('message', first);
+  root.tabIndex = -1;
+})();
+</script>
+</body>
+</html>

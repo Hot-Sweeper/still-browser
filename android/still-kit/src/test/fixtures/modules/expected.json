@@ -1,0 +1,8 @@
+{
+  "$comment": "A pack with one module: Strip replaces Still Music's tabs slot (still-music.tabs in fixtures/slots.json). Its values are none; the module runs only after this device approves it.",
+  "app": "still-music",
+  "form": "desktop",
+  "refused": null,
+  "leftOut": [],
+  "modules": ["still-music.tabs"]
+}

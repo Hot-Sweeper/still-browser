@@ -1,0 +1,19 @@
+{
+  "$comment": "A sample slots contract for the module fixtures and the gallery: what Still Music would let a pack's module replace (contracts/slots.json in an app). The gallery merges it into contract.json's contract.",
+  "app": "still-music",
+  "version": 1,
+  "slots": [
+    {
+      "id": "still-music.tabs",
+      "version": 1,
+      "area": { "kind": "strip", "minHeight": 40, "maxHeight": 96 },
+      "state": {
+        "tabs": { "type": "array", "max": 8, "of": { "id": { "type": "string", "max": 40 }, "title": { "type": "string", "max": 40 } } },
+        "active": { "type": "integer", "min": 0, "max": 7 }
+      },
+      "actions": {
+        "open": { "id": { "type": "string", "max": 40 } }
+      }
+    }
+  ]
+}

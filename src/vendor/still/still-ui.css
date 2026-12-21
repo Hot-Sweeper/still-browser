@@ -655,6 +655,19 @@
 .st-swipe-hint.st-armed .st-ic { scale: 1.08; }
 .st-swipe-row { touch-action: pan-y; }
 
+/* --------------------------------------------------------------- slots
+   StillUI.slot: the app's own part, or a pack's module in its sealed frame
+   (PACK-FORMAT.md, Modules). The frame waits unseen until the module says
+   ready, then takes the part's place; it draws nothing of its own. */
+.st-slot { position: relative; }
+.st-slot-frame { display: block; width: 100%; border: 0; background: transparent; }
+.st-slot[data-mode="default"] > .st-slot-frame { position: absolute; inset: 0 auto auto 0; visibility: hidden; pointer-events: none; }
+.st-slot[data-mode="module"] > .st-slot-default { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .st-slot[data-mode="module"] > .st-slot-frame { animation: st-slot-in var(--still-dur-hover) var(--still-ease-out); }
+}
+@keyframes st-slot-in { from { opacity: 0; } }
+
 /* ------------------------------------------------------------- plugins
    Plugins in Settings and the sheet that shows one before it is added
    (still-ecosystem/plugins/SPEC.md). A plugin is its own group of settings

@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "id": "org.still-gallery.breaks",
+  "name": "Breaks on purpose",
+  "version": "1.0.0",
+  "author": "Still gallery",
+  "license": "MIT",
+  "description": { "en": "A tabs module that throws as it starts, to show the default part taking over", "de": "Ein Tabs-Modul, das beim Start scheitert, um zu zeigen, wie der Standard übernimmt" },
+  "modules": [
+    { "slot": "still-music.tabs", "contract": 1, "web": "modules/tabs.mjs" }
+  ]
+}
