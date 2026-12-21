@@ -658,8 +658,14 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
 
     BackHandler(enabled = fullScreen) { current.session?.exitFullScreen() }
     BackHandler(enabled = sheet == null && !pairOpen && !fullScreen && current.canGoBack) { current.session?.goBack() }
-    BackHandler(enabled = sheet != null) { closeSheet() }
-    BackHandler(enabled = startSearch && sheet == null) { startSearch = false }
+    // The sheet follows the back swipe down, the page showing under it, and
+    // springs back up if the swipe is let go short.
+    BackFollow(
+        enabled = sheet != null,
+        onProgress = { rise.snapTo(it * BACK_SHEET_TRAVEL) },
+        onCancel = { scope.launch { rise.animateTo(0f, StillTokens.dropSpring.spec()) } },
+        onBack = { closeSheet() },
+    )
     // Another slot, or the place got a page: the start page rests again.
     LaunchedEffect(slots.current, current.empty) { if (!current.empty) startSearch = false }
     BackHandler(enabled = slots.prompts.ask != null) { slots.prompts.dismiss() }
@@ -673,8 +679,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
             // Tapping the status bar takes the page back to its top.
             if (!fullScreen) Spacer(
                 Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(tintBrush)
-                    .clickable(remember { MutableInteractionSource() }, null) {
-                        Haptic.tap(view)
+                    .tapClick {
                         current.session?.panZoomController?.scrollToTop()
                         showBar(true)
                     }
@@ -763,7 +768,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                                     summoned = true
                                     hideJob?.cancel()
                                     reach.origin = down.position.x
-                                    if (compact.targetValue != 0f) { feel.tick(0.35f); showBar(true) }
+                                    if (compact.targetValue != 0f) { feel.tick(); showBar(true) }
                                 }
                                 if (sliding) {
                                     change.consume()
@@ -1352,10 +1357,10 @@ private fun StartPage(
         }
     }
     // Swipes follow the thumb. At rest, a swipe up carries the box toward
-    // the top as far as the finger goes, with a faint notch every eighth of
-    // the way and a click where letting go will finish the lift; a swipe
+    // the top as far as the finger goes, with a firmer tap where letting go
+    // will finish the lift (and again if it is pulled back short); a swipe
     // down only stretches the page on an elastic, heavier the further it
-    // goes (the notches come slower as it resists), and it springs back.
+    // goes, and it springs back with a tick. No buzz while dragging.
     // Lifted, a swipe down (or a list pulled past its top) brings the box
     // down with the finger the same way, and past the line it settles.
     val searchingNow by androidx.compose.runtime.rememberUpdatedState(searching)
@@ -1367,34 +1372,38 @@ private fun StartPage(
     // How far the box travels between rest and the top (px), from the layout below.
     val travel = remember { FloatArray(1) { 1f } }
     val give = with(density) { 120.dp.toPx() }
-    val notchPx = with(density) { 14.dp.toPx() }
-    // One gesture's haptic state: the last notch and which side of the line it is.
-    class Drag { var notch = 0; var past = false; var moved = 0f }
+    // One gesture's haptic state: which side of the line it is.
+    class Drag { var past = false; var moved = 0f }
     val drag = remember { Drag() }
     val lineUp = 0.3f      // a lift past this finishes
     val lineDown = 0.7f    // a settle below this finishes
 
-    fun begin() { drag.notch = 0; drag.past = false; drag.moved = 0f }
+    fun begin() { drag.past = false; drag.moved = 0f }
 
     // Lifted and pulled down by [down] px: the box comes with the finger.
     fun settleBy(down: Float) {
         if (!searchingNow) return
         val p = (1f - down.coerceAtLeast(0f) / travel[0]).coerceIn(0f, 1f)
         scope.launch { lift.snapTo(p) }
-        val n = ((1f - p) * 10f).toInt()
-        if (n > drag.notch) feel.notch(0.12f + 0.5f * (1f - p))
-        drag.notch = n
         val past = p < lineDown
-        if (past != drag.past) { drag.past = past; if (past) feel.click(0.6f) else feel.tick(0.3f) }
+        if (past != drag.past) { drag.past = past; if (past) feel.click() else feel.release() }
         // Brought all the way down by hand: it has settled, whether or not the
         // finger's release ever reaches us (a list under the finger can let go
         // of the drag without a fling).
         if (p <= 0.02f && searchingNow) settle()
     }
 
+    // Back brings the lifted search down with the swipe, then settles it.
+    BackFollow(
+        enabled = searching && !standIn,
+        onProgress = { lift.snapTo(1f - it * (1f - lineDown)) },
+        onCancel = { scope.launch { lift.animateTo(1f, StillTokens.dropSpring.spec()) } },
+        onBack = { settle() },
+    )
+
     fun endSettle(velocity: Float) {
         // A quick flick can settle before the line was crossed by hand: it still clicks.
-        if (lift.value < lineDown || velocity > 900f) { if (!drag.past) feel.click(0.6f); settle() }
+        if (lift.value < lineDown || velocity > 900f) { if (!drag.past) feel.click(); settle() }
         else scope.launch { lift.animateTo(1f, StillTokens.dropSpring.spec(), initialVelocity = -velocity / travel[0]) }
     }
 
@@ -1449,19 +1458,13 @@ private fun StartPage(
                             val raw = -moved / travel[0]
                             val p = if (raw <= 1f) raw else 1f + (raw - 1f) * 0.15f
                             scope.launch { lift.snapTo(p) }
-                            val n = (raw.coerceAtMost(1f) * 8f).toInt()
-                            if (n > drag.notch) feel.notch(0.1f + 0.35f * raw.coerceAtMost(1f))
-                            drag.notch = n
                             val past = raw > lineUp
-                            if (past != drag.past) { drag.past = past; if (past) feel.click(0.65f) else feel.tick(0.3f) }
+                            if (past != drag.past) { drag.past = past; if (past) feel.click() else feel.release() }
                         } else {
                             // Down from rest: the page gives on an elastic.
                             scope.launch { lift.snapTo(0f) }
                             val r = give * moved / (moved + give)
                             scope.launch { pull.snapTo(r) }
-                            val n = (r / notchPx).toInt()
-                            if (n > drag.notch) feel.notch(0.15f + 0.6f * r / give)
-                            drag.notch = n
                         }
                     },
                     onDragEnd = {
@@ -1470,13 +1473,13 @@ private fun StartPage(
                             lifting -> endSettle(v)
                             drag.moved < 0f -> {
                                 if (lift.value > lineUp || v < -900f) {
-                                    if (!drag.past) feel.click(0.65f)
+                                    if (!drag.past) feel.click()
                                     onSearching(true)
                                 } else scope.launch { lift.animateTo(0f, StillTokens.roomSpring.spec(), initialVelocity = -v / travel[0]) }
                             }
                             else -> {
                                 // Back up with a little bounce, and a tick as it lets go.
-                                feel.tick(0.35f + 0.4f * pull.value / give)
+                                feel.tick()
                                 scope.launch { pull.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.42f, stiffness = 420f)) }
                             }
                         }
@@ -1512,8 +1515,7 @@ private fun StartPage(
         SearchPill(
             Modifier.align(Alignment.TopCenter).offset(y = top)
                 .padding(horizontal = 16.dp).widthIn(max = SearchWidth).fillMaxWidth().height(SearchHeight)
-                .then(if (searching || standIn) Modifier else Modifier.clickable(remember { MutableInteractionSource() }, null) {
-                    Haptic.tap(boxView)
+                .then(if (searching || standIn) Modifier else Modifier.tapClick {
                     onSearching(true)
                 }),
             focused = searching,

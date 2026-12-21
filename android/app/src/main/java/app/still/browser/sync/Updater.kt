@@ -167,7 +167,7 @@ class Updater(private val context: Context, private val store: Store) {
     private fun fromComputer(pairing: Pairing): Pair<Release?, Release?> {
         val connection = open(pairing.host, pairing.port, "/v1/app", "${pairing.deviceId}.${pairing.secret}")
         try {
-            if (connection.responseCode != 200) throw IllegalStateException("the computer answered ${connection.responseCode}")
+            if (connection.responseCode != 200) throw IllegalStateException("your Home answered ${connection.responseCode}")
             val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
             if (!json.optBoolean("available")) return null to null
             val newest = Release(json.getInt("versionCode"), json.optString("versionName"), json.optLong("size"), json.optString("sha256"), json.optString("whatsNew").trim())

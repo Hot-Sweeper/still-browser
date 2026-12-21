@@ -48,6 +48,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,18 +75,48 @@ private fun hostOf(url: String) = runCatching { android.net.Uri.parse(url).host 
  * [closing] plays the exit, then calls [onGone].
  */
 @Composable
-private fun Floating(closing: Boolean, onDismiss: () -> Unit, onGone: () -> Unit, content: @Composable BoxScope.(enter: Float) -> Unit) {
+private fun Floating(
+    closing: Boolean,
+    onDismiss: () -> Unit,
+    onGone: () -> Unit,
+    drag: Boolean = true,
+    content: @Composable BoxScope.(enter: Float, card: Modifier) -> Unit,
+) {
     val enter = remember { Animatable(0f) }
     LaunchedEffect(closing) {
         if (!closing) enter.animateTo(1f, tween(StillTokens.peekEnterMs, easing = StillTokens.ease))
         else { enter.animateTo(0f, tween(StillTokens.peekExitMs, easing = androidx.compose.animation.core.FastOutLinearInEasing)); onGone() }
     }
+    // The shared sheet: down by hand from anywhere on the card (not on a
+    // card that holds a web page), or with the back swipe; past 35 % of its
+    // height or at 900 dp/s it goes, short of that it springs back on DROP.
+    val scope = rememberCoroutineScope()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val down = remember { Animatable(0f) }
+    var height by remember { mutableIntStateOf(1) }
+    fun settle(velocity: Float) {
+        val flick = with(density) { StillTokens.sheetCloseVelocity.dp.toPx() }
+        if (down.value > StillTokens.sheetCloseFraction * height || velocity > flick) onDismiss()
+        else scope.launch { down.animateTo(0f, StillTokens.dropSpring.spec(), initialVelocity = velocity) }
+    }
+    val dragState = rememberDraggableState { dy -> scope.launch { down.snapTo((down.value + dy).coerceAtLeast(0f)) } }
+    BackFollow(
+        enabled = !closing,
+        onProgress = { down.snapTo(it * BACK_SHEET_TRAVEL * height) },
+        onCancel = { scope.launch { down.animateTo(0f, StillTokens.dropSpring.spec()) } },
+        onBack = onDismiss,
+    )
+    val card = Modifier
+        .onSizeChanged { height = it.height.coerceAtLeast(1) }
+        .graphicsLayer { translationY = down.value }
+        .then(if (drag) Modifier.draggable(dragState, Orientation.Vertical, onDragStopped = { v -> settle(v) }) else Modifier)
     Box(Modifier.fillMaxSize()) {
         Box(
-            Modifier.fillMaxSize().graphicsLayer { alpha = enter.value }.background(Color.Black.copy(alpha = 0.32f))
+            Modifier.fillMaxSize().graphicsLayer { alpha = enter.value * (1f - (down.value / height).coerceIn(0f, 1f)) }
+                .background(Color.Black.copy(alpha = 0.32f))
                 .clickable(remember { MutableInteractionSource() }, null, onClick = onDismiss)
         )
-        content(enter.value)
+        content(enter.value, card)
     }
 }
 
@@ -146,14 +177,14 @@ fun PressMenu(
     val title = (element.linkText ?: element.title ?: element.altText)?.trim()?.takeIf { it.isNotBlank() }
     val address = link ?: media.orEmpty()
 
-    androidx.activity.compose.BackHandler { closing = true }
-    Floating(closing, onDismiss = { closing = true }, onGone = onClose) { enter ->
+    Floating(closing, onDismiss = { closing = true }, onGone = onClose) { enter, card ->
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(10.dp)
                 .rising(enter, closing)
+                .then(card)
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(28.dp))
                 .background(t.c.pillStrong)
@@ -161,6 +192,7 @@ fun PressMenu(
                 .clickable(remember { MutableInteractionSource() }, null) {}
                 .padding(8.dp),
         ) {
+            SheetHandle()
             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 SiteIcon(hostOf(address), address, t.c.muted, 28)
                 Spacer(Modifier.width(12.dp))
@@ -225,9 +257,8 @@ fun Peek(app: StillApp, url: String, onOpen: (String) -> Unit, onClose: () -> Un
         }
     }
     DisposableEffect(Unit) { onDispose { runCatching { session.close() } } }
-    androidx.activity.compose.BackHandler { closing = true }
 
-    Floating(closing, onDismiss = { closing = true }, onGone = onClose) { enter ->
+    Floating(closing, onDismiss = { closing = true }, onGone = onClose, drag = false) { enter, card ->
         val pullDrag = rememberDraggableState { dy -> scope.launch { pull.snapTo((pull.value + dy).coerceAtLeast(0f)) } }
         Column(
             Modifier
@@ -235,6 +266,7 @@ fun Peek(app: StillApp, url: String, onOpen: (String) -> Unit, onClose: () -> Un
                 .navigationBarsPadding()
                 .padding(start = 10.dp, end = 10.dp, top = 18.dp, bottom = 10.dp)
                 .rising(enter, closing)
+                .then(card)
                 .graphicsLayer {
                     translationY += pull.value
                     val h = handOver.value
@@ -292,14 +324,14 @@ fun Peek(app: StillApp, url: String, onOpen: (String) -> Unit, onClose: () -> Un
 fun SlotChooser(slots: List<Slot>, url: String, onPick: (Int) -> Unit, onClose: () -> Unit) {
     val t = LocalStill.current
     var closing by remember { mutableStateOf(false) }
-    androidx.activity.compose.BackHandler { closing = true }
-    Floating(closing, onDismiss = { closing = true }, onGone = onClose) { enter ->
+    Floating(closing, onDismiss = { closing = true }, onGone = onClose) { enter, card ->
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(10.dp)
                 .rising(enter, closing)
+                .then(card)
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(28.dp))
                 .background(t.c.pillStrong.copy(alpha = 1f))
@@ -307,6 +339,7 @@ fun SlotChooser(slots: List<Slot>, url: String, onPick: (Int) -> Unit, onClose: 
                 .clickable(remember { MutableInteractionSource() }, null) {}
                 .padding(8.dp),
         ) {
+            SheetHandle()
             Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
                     BasicText(stringResource(R.string.chooser_title), style = Type.sheetTitle.copy(color = t.c.text))
@@ -353,9 +386,17 @@ fun FindBar(session: GeckoSession?, start: String, modifier: Modifier, onClose: 
     }
     LaunchedEffect(Unit) { if (start.isBlank()) focus.requestFocus() }
     DisposableEffect(finder) { onDispose { runCatching { finder?.clear() } } }
-    androidx.activity.compose.BackHandler { onClose() }
+    // Back fades the bar down with the swipe, then closes it.
+    val scope = rememberCoroutineScope()
+    val back = remember { Animatable(0f) }
+    BackFollow(
+        onProgress = { back.snapTo(it) },
+        onCancel = { scope.launch { back.animateTo(0f, StillTokens.dropSpring.spec()) } },
+        onBack = onClose,
+    )
     Row(
         modifier
+            .graphicsLayer { alpha = 1f - 0.6f * back.value; translationY = 12.dp.toPx() * back.value }
             .fillMaxWidth()
             .height(52.dp)
             .clip(RoundedCornerShape(26.dp))
@@ -468,18 +509,18 @@ fun Toast(notice: Notice, modifier: Modifier, onGone: () -> Unit) {
 fun SiteProtection(app: StillApp, slot: Slot, onClose: () -> Unit) {
     val t = LocalStill.current
     var closing by remember { mutableStateOf(false) }
-    androidx.activity.compose.BackHandler { closing = true }
     val permission = slot.tracking
     // Shown at once on a tap; the permission catches up after the reload.
     var off by remember(permission) { mutableStateOf(Protection.trackingOff(permission)) }
     val blocker = Protection.adBlocker
-    Floating(closing, onDismiss = { closing = true }, onGone = onClose) { enter ->
+    Floating(closing, onDismiss = { closing = true }, onGone = onClose) { enter, card ->
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(10.dp)
                 .rising(enter, closing)
+                .then(card)
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(28.dp))
                 .background(t.c.pillStrong.copy(alpha = 1f))
@@ -487,6 +528,7 @@ fun SiteProtection(app: StillApp, slot: Slot, onClose: () -> Unit) {
                 .clickable(remember { MutableInteractionSource() }, null) {}
                 .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 12.dp),
         ) {
+            SheetHandle()
             Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
                     BasicText(stringResource(R.string.site_protection), style = Type.sheetTitle.copy(color = t.c.text))
@@ -532,14 +574,14 @@ fun AdBlockerPanel(session: GeckoSession, onClose: () -> Unit) {
         }
         onDispose { runCatching { session.close() } }
     }
-    androidx.activity.compose.BackHandler { closing = true }
-    Floating(closing, onDismiss = { closing = true }, onGone = onClose) { enter ->
+    Floating(closing, onDismiss = { closing = true }, onGone = onClose, drag = false) { enter, card ->
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(10.dp)
                 .rising(enter, closing)
+                .then(card)
                 .fillMaxWidth()
                 .heightIn(max = 620.dp)
                 .clip(RoundedCornerShape(28.dp))

@@ -583,7 +583,7 @@ fun AddressSheet(
                                     flight.snapTo(0f)
                                     flight.animateTo(1f, tween(620, easing = StillTokens.easeDrawer))
                                     flyFrom = null
-                                    feel.tick(0.4f)
+                                    feel.tick()
                                     landed.snapTo(1f)
                                     landed.animateTo(0f, tween(1200, easing = StillTokens.easeOut))
                                 }
@@ -592,7 +592,7 @@ fun AddressSheet(
                         onReload = { slot.session?.reload(); onClose() },
                         actions = actions,
                         onHoldStart = {
-                            feel.click(0.7f)
+                            feel.longPress()
                             holdOpen = true
                             hot = -1
                             learnt()
@@ -971,7 +971,7 @@ private fun SettingsList(app: StillApp, onPair: () -> Unit, scroll: androidx.com
                     System.currentTimeMillis() - store.lastSync < 45000 -> stringResource(R.string.synced_just_now)
                     else -> stringResource(R.string.synced_at, DateUtils.getRelativeTimeSpanString(store.lastSync).toString().replaceFirstChar { it.lowercase() })
                 }
-                SettingsRow(Glyph.Desktop, pairing.desktopName, synced, shimmer = app.sync.syncing) {
+                SettingsRow(Glyph.Desktop, stringResource(R.string.home_named, pairing.desktopName), synced, shimmer = app.sync.syncing) {
                     PillButton(stringResource(R.string.sync_now), { scope.launch { app.sync.sync() } }, height = 34.dp, enabled = !app.sync.syncing)
                 }
                 Hairline()

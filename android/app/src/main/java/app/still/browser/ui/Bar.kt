@@ -201,7 +201,7 @@ fun SlotBar(
         held = index
         landing = index
         drag[0] = 0f
-        feel.click(0.6f)
+        feel.longPress()
         scope.launch { heldX.snapTo(0f) }
         scope.launch { lift.animateTo(1f, tween(240, easing = StillTokens.ease)) }
     }
@@ -230,7 +230,7 @@ fun SlotBar(
         scope.launch { heldX.snapTo(x) }
         if (to != landing) {
             landing = to
-            feel.tick(0.45f)
+            feel.tick()
             for (i in 0..4) if (i != from) scope.launch { aside[i].animateTo(asideFor(i, from, to), StillTokens.roomSpring.spec()) }
         }
     }
@@ -243,7 +243,7 @@ fun SlotBar(
             launch { lift.animateTo(0f, StillTokens.dropSpring.spec()) }
             heldX.animateTo(place - lefts[from], StillTokens.dropSpring.spec())
             if (to != from) {
-                feel.notch(0.5f)
+                feel.tick()
                 val now = when {
                     current == from -> to
                     current in (from + 1)..to -> current - 1
@@ -348,7 +348,7 @@ fun SlotBar(
                         else -> onSelect(slot.index)
                     }
                 },
-                onMoveBy = { step -> val to = (place + step).coerceIn(0, lastPage); if (to != place && !slot.empty) { feel.tick(0.45f); onMove(place, to) } },
+                onMoveBy = { step -> val to = (place + step).coerceIn(0, lastPage); if (to != place && !slot.empty) { feel.tick(); onMove(place, to) } },
                 onClose = {
                     if (!enabled) return@SlotPill
                     Haptic.confirm(barView)

@@ -888,7 +888,21 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   engine choice and colour swatches tick on each change (SEGMENT_TICK,
   CONTEXT_CLICK before 14); tapping the current slot or an open place taps, another
   slot ticks; the status bar and the start page's box tap; closing a slot
-  confirms; long presses, thresholds and drops keep their own.
+  confirms; long presses, thresholds and drops keep their own. Every tap
+  comes as the finger goes down (`pressRow`, `pillPress`, `tapClick`).
+  Gestures (`Feel`) use the system constants too, never a raw vibration
+  and never a buzz while dragging: SEGMENT_TICK when something settles,
+  GESTURE_THRESHOLD_ACTIVATE when a threshold arms and _DEACTIVATE if it
+  is pulled back short, LONG_PRESS when a hold fires.
+- Back is predictive (manifest `enableOnBackInvokedCallback`, `BackFollow`
+  in `ui/Back.kt`): the address sheet, What's new, every card (long press
+  menu, slot chooser, Protection, Peek, the ad blocker's panel), the find
+  bar and the lifted search follow the back swipe and show what is behind
+  before you let go; a short pull springs back on DROP. Every sheet and
+  card is the one shared sheet: grab handle (`SheetHandle`), drag down from
+  anywhere to close past 35 % of its height or at 900 dp/s, DROP spring
+  back. Cards that hold a web page (Peek, the ad blocker) leave the drag
+  to the page and close by back, their handle row or the close button.
 - Switches you can grab (`StillSwitch` in `ui/Sheet.kt`): the row's tap
   still flips; holding the knob widens it 6 dp toward the middle, sliding
   moves it 1:1 with the track blending to green, crossing the middle ticks,
@@ -938,20 +952,16 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   Tapping the pill, or the + of an open place,
   lifts that same pill to the top on DROP_SPRING while the brand rides up
   and fades and the keyboard comes. A swipe up does it by hand: the pill
-  follows the thumb all the way (resisting past the top), with a faint
-  haptic notch every eighth of the way that grows a little stronger, and a
-  click where letting go will finish (30% of the way, or a throw);
+  follows the thumb all the way (resisting past the top), with a firmer
+  tap where letting go will finish (30% of the way, or a throw) and again
+  if it is pulled back short;
   short of it, it sinks back on ROOM_SPRING. A swipe down at rest only
   stretches the page on an elastic (it gives up to 120 dp, harder the
-  further you go; a notch every 14 dp it moves, so the notches slow and
-  strengthen as it resists) and lets go with a tick and a small bounce
-  (damping .42). Fine haptics use Android's composition primitives (low
-  tick, tick, click) at a chosen strength, with plain ticks as fallback
-  (`ui/Feel.kt`). One shared account of what the motor plays (`Pulse`)
-  keeps fast swipes felt: a weaker feel never cuts a stronger one short
-  (each new vibration cancels the one playing), notches are at least
-  34 ms apart, and a flick that finishes before its line was crossed by
-  hand still clicks. Under it your sites wait as their own icons, large, with
+  further you go) and lets go with a tick and a small bounce (damping
+  .42). One shared account of what is playing (`Pulse` in `ui/Feel.kt`)
+  keeps fast swipes felt: a weaker haptic never cuts a stronger one short
+  (each new one cancels the one playing), and a flick that finishes
+  before its line was crossed by hand still taps. Under it your sites wait as their own icons, large, with
   their names (no cards; bookmarks first, then the most opened), and typing
   turns them into suggestions. A swipe down (or a list pulled past its
   top) brings the pill back down with the thumb, notches rising in
@@ -1000,7 +1010,7 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   Reader, copied into the app's extension at build time): the app tells the
   extension its theme, which every page gets before anything else runs
   (`assets/still-ext/dark-phone.js`), so nothing flashes white. Settings >
-  Browsing > Dark pages turns it off. Wikipedia and its sister sites get
+  Browsing > Pages follow your theme turns it off. Wikipedia and its sister sites get
   their own night theme instead of Dark Reader, on both.
 - Results on the phone swipe sideways between All, Images, Videos and
   News, as tapping their names does: the results follow the finger, the

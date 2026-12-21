@@ -1,0 +1,62 @@
+{
+  "version": "0.14.15",
+  "date": "2026-12-21",
+  "summary": "Back you can see coming, and the same words as the rest of Still.",
+  "new": [
+    {
+      "title": "Back follows your swipe",
+      "line": "Start the back swipe on a sheet or a card and it comes down with your thumb, showing what is behind. Let go to close it, or pull back to keep it.",
+      "de": {
+        "title": "Zurück folgt deinem Wischen",
+        "line": "Beginne die Zurück-Geste auf einem Blatt oder einer Karte, und es kommt mit deinem Daumen herunter und zeigt, was dahinter ist. Loslassen schließt es, zurückziehen behält es."
+      }
+    }
+  ],
+  "changed": [
+    {
+      "title": "One sheet everywhere",
+      "line": "Every sheet and card has a handle and closes the same way: pull it down past a third, or flick it.",
+      "de": {
+        "title": "Ein Blatt überall",
+        "line": "Jedes Blatt und jede Karte hat einen Griff und schließt gleich: über ein Drittel herunterziehen oder wegschnippen."
+      }
+    },
+    {
+      "title": "Haptics",
+      "was": "Fine buzzes while you drag",
+      "now": "Android's own taps",
+      "line": "A tap as you press, a firmer one where a swipe will finish. Your phone's touch feedback setting turns them off.",
+      "de": {
+        "title": "Haptik",
+        "was": "Feines Brummen beim Ziehen",
+        "now": "Androids eigene Taps",
+        "line": "Ein Tap beim Drücken, ein festerer, wo ein Wischen fertig wird. Die Einstellung für Berührungsfeedback deines Handys schaltet sie aus."
+      }
+    },
+    {
+      "title": "Home",
+      "was": "Pair with computer",
+      "now": "Connect to Home",
+      "line": "Your computer is your Home, shown with its name. Connect and Disconnect replace Pair and Unpair.",
+      "de": {
+        "title": "Zuhause",
+        "was": "Mit Computer koppeln",
+        "now": "Mit Zuhause verbinden",
+        "line": "Dein Computer ist dein Zuhause, mit seinem Namen. Verbinden und Trennen ersetzen Koppeln und Entkoppeln."
+      }
+    },
+    {
+      "title": "Pages follow your theme",
+      "was": "Dark pages",
+      "now": "Pages follow your theme",
+      "line": "Same switch, the name every Still app uses. Reading progress is now on from the start, as on the computer.",
+      "de": {
+        "title": "Seiten folgen deinem Design",
+        "was": "Dunkle Seiten",
+        "now": "Seiten folgen deinem Design",
+        "line": "Derselbe Schalter, mit dem Namen aller Still-Apps. Der Lesefortschritt ist jetzt von Anfang an an, wie am Computer."
+      }
+    }
+  ],
+  "removed": []
+}

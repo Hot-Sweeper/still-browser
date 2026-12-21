@@ -171,7 +171,7 @@ internal fun PageBar(
         site = if (!page) null else ({
             Box(
                 Modifier.size(36.dp).clip(CircleShape)
-                    .then(if (!focused) Modifier.clickable(remember { MutableInteractionSource() }, null) { Haptic.tap(view); onIconTap() } else Modifier)
+                    .then(if (!focused) Modifier.tapClick { onIconTap() } else Modifier)
                     .semantics { contentDescription = pressDescription },
                 contentAlignment = Alignment.Center,
             ) { SiteIcon(slot.host, slot.url, t.c.text) }
@@ -255,7 +255,6 @@ internal fun PageBar(
                         .onGloballyPositioned { val b = it.boundsInWindow(); starCentre[0] = b.center.x; starCentre[1] = b.center.y }
                         .graphicsLayer { scaleX = pop.value; scaleY = pop.value },
                 ) {
-                    Haptic.tap(view)
                     scope.launch {
                         pop.snapTo(1f)
                         pop.animateTo(1.35f, tween(StillTokens.pressOutMs / 2, easing = StillTokens.easeOutStrong))
@@ -264,9 +263,8 @@ internal fun PageBar(
                     onStar(Offset(starCentre[0], starCentre[1]))
                 }
                 if (slot.loading) BarIcon(Glyph.Stop, androidx.compose.ui.res.stringResource(app.still.browser.R.string.stop), t.c.titleLit) {
-                    Haptic.tap(view); slot.session?.stop()
+                    slot.session?.stop()
                 } else BarIcon(Glyph.Reload, androidx.compose.ui.res.stringResource(app.still.browser.R.string.reload), t.c.titleLit, Modifier.graphicsLayer { rotationZ = spin.value }) {
-                    Haptic.tap(view)
                     scope.launch { spin.snapTo(0f); spin.animateTo(360f, tween(600, easing = StillTokens.ease)) }
                     onReload()
                 }
@@ -321,7 +319,7 @@ private fun BarIcon(glyph: Glyph, description: String, tint: Color, modifier: Mo
         Modifier
             .size(40.dp)
             .clip(CircleShape)
-            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+            .tapClick(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {

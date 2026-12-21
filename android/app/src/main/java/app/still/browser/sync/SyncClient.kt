@@ -127,7 +127,7 @@ class SyncClient(private val store: Store, private val cookies: CookieBridge) {
             .put("publicKey", SyncCrypto.b64(SyncCrypto.rawPublic(keys.public))))
         val desktop = answer.getJSONObject("desktop")
         val desktopKey = desktop.getString("publicKey")
-        if (expectedKey != null && expectedKey != desktopKey) throw SyncException("The computer's key does not match the code. Pair again.")
+        if (expectedKey != null && expectedKey != desktopKey) throw SyncException("Your Home's key does not match the code. Connect again.")
         store.pairing = Pairing(host, port, answer.getString("device"), answer.getString("secret"), desktopKey,
             desktop.optString("name", "Computer"), SyncCrypto.b64(keys.private.encoded))
         store.agreed.clear()

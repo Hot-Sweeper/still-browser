@@ -2,7 +2,6 @@ package app.still.browser.ui
 
 import android.graphics.BitmapFactory
 import android.widget.VideoView
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.selection.toggleable
@@ -98,7 +97,12 @@ fun WhatsNewSheet(notes: WhatsNewNotes, onClose: () -> Unit) {
             onClose()
         }
     }
-    BackHandler { close() }
+    BackFollow(
+        enabled = !closing,
+        onProgress = { rise.snapTo(it * BACK_SHEET_TRAVEL) },
+        onCancel = { scope.launch { rise.animateTo(0f, StillTokens.dropSpring.spec()) } },
+        onBack = { close() },
+    )
     val drag = rememberDraggableState { dy -> scope.launch { rise.snapTo((rise.value + dy / heightPx).coerceIn(0f, 1f)) } }
     fun settle(velocity: Float) {
         // Shared sheet rule: closes past 35 % of its height or at 900 dp/s.
@@ -127,9 +131,10 @@ fun WhatsNewSheet(notes: WhatsNewNotes, onClose: () -> Unit) {
                 .clickable(remember { MutableInteractionSource() }, null) {}
                 .navigationBarsPadding(),
         ) {
+            SheetHandle(Modifier.padding(top = 6.dp))
             var order = 0
             Column(
-                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(start = 22.dp, end = 22.dp, top = 30.dp, bottom = 4.dp),
+                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(start = 22.dp, end = 22.dp, top = 14.dp, bottom = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(22.dp),
             ) {
                 val lead = notes.new.firstOrNull()
@@ -172,7 +177,7 @@ fun WhatsNewSheet(notes: WhatsNewNotes, onClose: () -> Unit) {
                             val fold = label != R.string.whats_new_removed
                             var expanded by remember(label, notes) { mutableStateOf(!fold) }
                             Row(Modifier.fillMaxWidth().then(if (fold) Modifier.heightIn(min = 48.dp)
-                                .clickable { Haptic.tap(view); expanded = !expanded } else Modifier),
+                                .tapClick { expanded = !expanded } else Modifier),
                                 verticalAlignment = Alignment.CenterVertically) {
                                 BasicText(stringResource(label), Modifier.weight(1f), style = Type.small.copy(color = t.c.text, fontWeight = FontWeight(650)))
                                 if (fold) {
@@ -186,7 +191,7 @@ fun WhatsNewSheet(notes: WhatsNewNotes, onClose: () -> Unit) {
                 }
             }
             Box(Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 14.dp, bottom = 16.dp)) {
-                PillButton(stringResource(R.string.whats_new_continue), { Haptic.tap(view); close() }, filled = true, height = 52.dp, modifier = Modifier.fillMaxWidth())
+                PillButton(stringResource(R.string.whats_new_continue), { close() }, filled = true, height = 52.dp, modifier = Modifier.fillMaxWidth())
             }
         }
     }

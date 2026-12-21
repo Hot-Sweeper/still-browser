@@ -105,7 +105,8 @@ class Store(context: Context) {
     // Summaries from the phone first, the computer only when the phone cannot.
     var gemmaFirst by mutableStateOf(false)
     // Browsing
-    var readingProgress by mutableStateOf(false)
+    // On by default, as on Linux (still-ecosystem DESIGN.md, Shared settings).
+    var readingProgress by mutableStateOf(true)
     // Bright sites turn dark while Still is dark, as on the computer.
     var darkPages by mutableStateOf(true)
     var siteNotifications by mutableStateOf(true)
@@ -275,7 +276,7 @@ class Store(context: Context) {
         put("gemmaDownload", gemmaDownload)
         put("gemmaFirst", gemmaFirst)
         // Saved under a new name: it starts off for everyone once (it used to start on).
-        put("readingProgressOn", readingProgress)
+        put("readingProgress", readingProgress)
         put("darkPages", darkPages)
         put("siteNotifications", siteNotifications)
         put("autoUpdate", autoUpdate)
@@ -317,7 +318,7 @@ class Store(context: Context) {
             gemmaModel = o.optString("gemmaModel", "e2b")
             gemmaDownload = o.optLong("gemmaDownload", -1L)
             gemmaFirst = o.optBoolean("gemmaFirst", false)
-            readingProgress = o.optBoolean("readingProgressOn", false)
+            readingProgress = o.optBoolean("readingProgress", true)
             darkPages = o.optBoolean("darkPages", true)
             siteNotifications = o.optBoolean("siteNotifications", true)
             autoUpdate = o.optBoolean("autoUpdate", true)
