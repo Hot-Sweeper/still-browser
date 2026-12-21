@@ -1192,6 +1192,30 @@ const PACK_WORDS = {
   leftOut: (n) => `${n} ${n === 1 ? 'value' : 'values'} left out`,
   moved: (name, i, n) => `${name} moved to place ${i} of ${n}`,
   modulesLater: 'Its modules wait for a later Still. Its values apply now.',
+  // Browse packs (the marketplace).
+  browse: 'Browse packs',
+  browseLine: 'Packs others made, each checked before it is added',
+  looking: 'Looking for packs',
+  empty: 'No packs here yet.',
+  get: 'Add',
+  getting: 'Adding',
+  got: 'Added',
+  update: 'Update',
+  updateTo: (version) => `Update to ${version}`,
+  madeBy: (author) => `by ${author}`,
+  everyApp: 'Works in every Still app',
+  worksIn: (apps) => `Works in ${apps}`,
+  size: (bytes) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`),
+  hasCode: 'Has code',
+  code: 'Has code',
+  replaces: (thing) => `Replaces ${thing}`,
+  slot: { tabs: 'the tabs', player: 'the player', library: 'the library', toast: 'the toasts', sheet: 'the sheets', 'settings.rows': 'settings rows' },
+  slotIn: (thing, app) => `${thing} in ${app}`,
+  reachesNothing: 'Reaches nothing on the internet',
+  reaches: (hosts) => `Reaches ${hosts}`,
+  codeStaysOff: 'Its code stays off: it runs only in a later Still, after you turn Modules on. Its values apply now.',
+  from: 'From the Still packs marketplace. The file matched the sha256 the marketplace lists.',
+  cancel: 'Cancel',
   part: { look: 'Look', layouts: 'Layouts', settings: 'Settings', images: 'Images', sounds: 'Sounds', modules: 'Modules' },
 };
 // The same words in German, taken when the engine was made with lang 'de'.
@@ -1224,6 +1248,29 @@ const PACK_WORDS_DE = {
   leftOut: (n) => `${n} ${n === 1 ? 'Wert' : 'Werte'} ausgelassen`,
   moved: (name, i, n) => `${name} ist jetzt an Stelle ${i} von ${n}`,
   modulesLater: 'Seine Module warten auf ein späteres Still. Seine Werte gelten jetzt.',
+  browse: 'Packs entdecken',
+  browseLine: 'Packs von anderen, jedes geprüft, bevor es hinzukommt',
+  looking: 'Suche nach Packs',
+  empty: 'Hier gibt es noch keine Packs.',
+  get: 'Hinzufügen',
+  getting: 'Wird hinzugefügt',
+  got: 'Hinzugefügt',
+  update: 'Aktualisieren',
+  updateTo: (version) => `Auf ${version} aktualisieren`,
+  madeBy: (author) => `von ${author}`,
+  everyApp: 'Läuft in jeder Still App',
+  worksIn: (apps) => `Läuft in ${apps}`,
+  size: (bytes) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1).replace('.', ',')} MB`),
+  hasCode: 'Enthält Code',
+  code: 'Enthält Code',
+  replaces: (thing) => `Ersetzt ${thing}`,
+  slot: { tabs: 'die Tabs', player: 'den Player', library: 'die Mediathek', toast: 'die Hinweise', sheet: 'die Blätter', 'settings.rows': 'Zeilen der Einstellungen' },
+  slotIn: (thing, app) => `${thing} in ${app}`,
+  reachesNothing: 'Erreicht nichts im Internet',
+  reaches: (hosts) => `Erreicht ${hosts}`,
+  codeStaysOff: 'Sein Code bleibt aus: Er läuft erst in einem späteren Still, nachdem du Module einschaltest. Seine Werte gelten jetzt.',
+  from: 'Vom Still Packs Marktplatz. Die Datei passt zur sha256, die der Marktplatz nennt.',
+  cancel: 'Abbrechen',
   color: { done: 'Fertig', code: 'Farbcode', standard: 'Die des Packs' },
 };
 const PACK_WORDS_BY = { de: PACK_WORDS_DE };
@@ -1233,6 +1280,7 @@ function packWordsFor(packs, labels = {}) {
   return {
     ...PACK_WORDS, ...lang, ...labels,
     part: { ...PACK_WORDS.part, ...packs?.words?.part, ...labels.part },
+    slot: { ...PACK_WORDS.slot, ...lang.slot, ...labels.slot },
     color: { ...lang.color, ...labels.color },
   };
 }
@@ -1249,7 +1297,7 @@ function packsRow(packs, { onOpen, labels = {} } = {}) {
   const off = packs.on(() => { if (!row.isConnected && row.dataset.seen) return off(); row.dataset.seen = '1'; row.querySelector('small').textContent = packs.describe(); });
   return row;
 }
-function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost } = {}) {
+function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost, index, fetch: fetchFn, market, marketStore } = {}) {
   const L = packWordsFor(packs, labels);
   const page = settings({ title: L.title, note: L.note, closeLabel: closeLabel || L.close, onClose, groups: [] });
   page.classList.add('st-packs');
@@ -1261,15 +1309,149 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
   page.append(file);
   const rowsOf = new Map(); // pack id -> { group, head, options: Map(key -> row), parts, notes }
   let openNotes = new Set();
+  // Browse packs (PACK-FORMAT.md, Marketplace; still-packs.js createMarket).
+  // index: the index.json address (false leaves Browse out); fetch and
+  // marketStore stand in for the network and the kept list (tests, gallery).
+  const shop = market ?? (index === false ? null : StillPacks.createMarket({
+    index: index || StillPacks.MARKET.index, fetch: fetchFn, lang: packs.lang,
+    store: marketStore || StillPacks.localStore('still-packs-market'),
+  }));
+  let browsing = false, listing = null;
+  const updates = new Map(); // pack id -> { to, entry }: newer in the marketplace
+  const busy = new Set(); // entry ids being downloaded
+  const pictures = new Map(); // entry id -> object URL of its preview
 
+  // After any add: the refusal, or the toast with Undo (after the required sheet).
+  function added(r) {
+    if (!r.ok) { toast(L.notAdded(r.reason)); haptic('arm'); return; }
+    haptic('confirm');
+    const say = () => toast(r.updated ? L.updated(r.name, packs.list().find((x) => x.id === r.id)?.version || '') : L.added(r.name, r.summary), { bold: r.name, action: r.updated ? undefined : L.undo, onAction: () => packs.remove(r.id) });
+    if (r.required.length) requiredSheet(r.id, say);
+    else say();
+  }
   async function addFiles(list) {
-    for (const f of list) {
-      const r = await packs.add(f);
-      if (!r.ok) { toast(L.notAdded(r.reason)); haptic('arm'); continue; }
-      haptic('confirm');
-      const say = () => toast(r.updated ? L.updated(r.name, packs.list().find((x) => x.id === r.id)?.version || '') : L.added(r.name, r.summary), { bold: r.name, action: r.updated ? undefined : L.undo, onAction: () => packs.remove(r.id) });
-      if (r.required.length) requiredSheet(r.id, say);
-      else say();
+    for (const f of list) added(await packs.add(f));
+  }
+
+  /* ----- the marketplace */
+  const installed = () => packs.list().filter((x) => !x.builtin && x.version).map((x) => ({ id: x.id, version: x.version }));
+  const versionOf = (id) => installed().find((x) => x.id === id)?.version || null;
+  // Once a day at most (the market keeps the time): newer versions of what is installed.
+  async function lookForUpdates() {
+    if (!shop) return;
+    const found = await shop.updates(installed()).catch(() => []);
+    updates.clear();
+    for (const u of found) updates.set(u.id, u);
+    if (page.isConnected && found.length) render();
+  }
+  async function openBrowse(on) {
+    browsing = on;
+    if (!on) { render(); return; }
+    listing = shop.cached() ? { ...shop.cached(), loading: true } : { loading: true, packs: [] };
+    render();
+    const got = await shop.browse();
+    listing = got;
+    for (const u of StillPacks.marketUpdates(got.packs || [], installed())) updates.set(u.id, u);
+    if (page.isConnected) render();
+  }
+  // Download, check against the index, then the normal add. A pack with code
+  // shows the review sheet first.
+  async function fromMarket(e) {
+    if (busy.has(e.id)) return;
+    busy.add(e.id);
+    paintMarket();
+    const done = () => { busy.delete(e.id); paintMarket(); };
+    const d = await shop.download(e);
+    if (!d.ok) { done(); toast(L.notAdded(d.reason)); haptic('arm'); return; }
+    const info = await packs.inspect(d.bytes);
+    if (!info.ok) { done(); toast(L.notAdded(info.reason)); haptic('arm'); return; }
+    const go = async () => {
+      const r = await packs.add(d.bytes, { source: 'market' });
+      if (r.ok) updates.delete(r.id);
+      busy.delete(e.id);
+      added(r);
+      render();
+    };
+    if (info.modules.length || e.modules) codeSheet(info, go, done, info.installed ? L.update : L.get);
+    else await go();
+  }
+  function codeSheet(info, onAdd, onCancel, action) {
+    let chose = false;
+    reviewSheet({
+      host: host(), label: info.name, onClose: () => { if (!chose) onCancel(); },
+      build(b, foot, close) {
+        const lines = info.modules.map((m) => {
+          const [app, ...rest] = m.slot.split('.');
+          const part = rest.join('.');
+          return [icon('file', { cls: 'st-ic' }), L.replaces(L.slotIn(L.slot[part] || part || m.slot, StillPacks.appTitle(app)))];
+        });
+        const hosts = [...new Set(info.modules.flatMap((m) => m.hosts))];
+        lines.push([icon('globe', { cls: 'st-ic' }), hosts.length ? L.reaches(hosts.join(', ')) : L.reachesNothing]);
+        b.innerHTML = `<h2>${esc(info.name)}</h2><p class="st-review-by">${esc(L.by(info.author, info.version))}</p>${info.description ? `<p class="st-review-what">${esc(info.description)}</p>` : ''}
+          <p class="st-review-label">${esc(L.code)}</p><ul class="st-perms">${lines.map(([ic, t]) => `<li>${ic}<span>${esc(t)}</span></li>`).join('')}</ul>
+          <p class="st-review-note">${esc(L.codeStaysOff)}</p><p class="st-review-note">${esc(L.from)}</p>`;
+        foot.innerHTML = `<span class="st-fingerprint">${esc(StillPacks.shortPrint(info.fingerprint))}</span><button class="st-pill" type="button" data-act="cancel">${esc(L.cancel)}</button><button class="st-pill st-primary" type="button" data-act="add">${esc(action)}</button>`;
+        foot.addEventListener('click', (ev) => {
+          const act = ev.target.closest('[data-act]')?.dataset.act;
+          if (!act) return;
+          if (act === 'add') chose = true;
+          close();
+          if (act === 'add') onAdd();
+        });
+      },
+    });
+  }
+  function marketSection() {
+    const sec = h(`<section class="st-settings-group st-market" aria-label="${esc(L.browse)}"><div class="st-settings-rows st-market-list" aria-busy="${!!listing?.loading}"></div></section>`);
+    const list = sec.firstChild;
+    const line = listing?.loading && !listing.packs?.length ? L.looking : listing?.line || (listing && !listing.loading && !listing.packs?.length ? L.empty : null);
+    if (line) list.append(h(`<div class="st-settings-row st-info st-market-line" role="status"><small>${esc(line)}</small></div>`));
+    // Packs for this app first, the rest after, each in the index's order.
+    const entries = [...(listing?.packs || [])].sort((a, b) => b.apps.includes(packs.app) - a.apps.includes(packs.app));
+    for (const e of entries) list.append(marketCard(e));
+    return sec;
+  }
+  function marketCard(e) {
+    const have = versionOf(e.id);
+    const newer = have && StillPacks.compareVersions(e.version, have) > 0;
+    const every = StillPacks.MARKET.apps.every((a) => e.apps.includes(a));
+    const apps = every ? L.everyApp : L.worksIn(e.apps.map(StillPacks.appTitle).join(', ').replace(/, ([^,]*)$/, ` ${packs.words.and} $1`));
+    const desc = StillPacks.text(e.description, packs.lang);
+    const row = h(`<div class="st-settings-row st-info st-market-card" data-id="${esc(e.id)}">
+      <span class="st-market-preview" aria-hidden="true"><span>${esc(e.name.charAt(0))}</span></span>
+      <span class="st-settings-copy"><strong>${esc(e.name)} <small>${esc(e.version)}</small></strong>${desc ? `<small>${esc(desc)}</small>` : ''}<small>${esc(`${L.madeBy(e.author)} · ${L.size(e.size)}`)}</small><small>${esc(apps)}</small>${e.modules ? `<small class="st-market-code">${icon('alert', { cls: 'st-ic' })}${esc(L.hasCode)}</small>` : ''}</span>
+      <button class="st-pill st-sm" type="button"></button>
+    </div>`);
+    const pic = pictures.get(e.id);
+    if (pic) row.querySelector('.st-market-preview').replaceChildren(h(`<img alt="" src="${esc(pic)}">`));
+    else if (e.previews.length) shop.preview(e).then((r) => {
+      if (!r.ok) return;
+      if (!pictures.has(e.id)) pictures.set(e.id, URL.createObjectURL(new Blob([r.bytes], { type: r.type })));
+      for (const box of body.querySelectorAll(`.st-market-card[data-id="${CSS.escape(e.id)}"] .st-market-preview`)) box.replaceChildren(h(`<img alt="" src="${esc(pictures.get(e.id))}">`));
+    });
+    const btn = row.querySelector('button');
+    btn.addEventListener('click', () => fromMarket(e));
+    paintCard(row, e, have, newer);
+    return row;
+  }
+  function paintCard(row, e, have = versionOf(e.id), newer = have && StillPacks.compareVersions(e.version, have) > 0) {
+    const btn = row.querySelector('button');
+    const working = busy.has(e.id);
+    btn.textContent = working ? L.getting : newer ? L.update : have ? L.got : L.get;
+    btn.classList.toggle('st-primary', !have || newer);
+    btn.disabled = working || (have && !newer);
+    btn.setAttribute('aria-busy', String(working));
+    btn.setAttribute('aria-label', `${btn.textContent}, ${e.name}`);
+  }
+  function paintMarket() {
+    for (const row of body.querySelectorAll('.st-market-card')) {
+      const e = listing?.packs?.find((x) => x.id === row.dataset.id);
+      if (e) paintCard(row, e);
+    }
+    for (const b of body.querySelectorAll('[data-act="update"]')) {
+      const working = busy.has(b.closest('.st-pack')?.dataset.id);
+      b.disabled = working;
+      b.setAttribute('aria-busy', String(working));
     }
   }
   file.addEventListener('change', () => { addFiles([...file.files]); file.value = ''; });
@@ -1352,10 +1534,12 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
     bodyEl.append(notes);
     g.append(bodyEl);
     if (p.canRemove) {
-      const acts = h(`<div class="st-plugin-actions">${p.parts.some((x) => x.part === 'modules') ? `<span class="st-fingerprint">${esc(StillPacks.shortPrint(p.fingerprint))}</span>` : ''}<button class="st-pill st-sm" type="button" data-act="share">${esc(L.share)}</button><button class="st-pill st-sm st-danger" type="button" data-act="remove">${esc(L.remove)}</button></div>`);
+      const up = updates.get(p.id);
+      const acts = h(`<div class="st-plugin-actions">${p.parts.some((x) => x.part === 'modules') ? `<span class="st-fingerprint">${esc(StillPacks.shortPrint(p.fingerprint))}</span>` : ''}${up ? `<button class="st-pill st-sm st-primary" type="button" data-act="update">${esc(L.updateTo(up.to))}</button>` : ''}<button class="st-pill st-sm" type="button" data-act="share">${esc(L.share)}</button><button class="st-pill st-sm st-danger" type="button" data-act="remove">${esc(L.remove)}</button></div>`);
       if (!acts.querySelector('.st-fingerprint')) acts.prepend(h('<span class="st-fingerprint" aria-hidden="true"></span>'));
       acts.addEventListener('click', (e) => {
         const act = e.target.closest('[data-act]')?.dataset.act;
+        if (act === 'update' && up) fromMarket(up.entry);
         if (act === 'remove') {
           const { undo } = packs.remove(p.id);
           haptic('confirm');
@@ -1387,6 +1571,9 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
 
   function render() {
     const focusId = doc.activeElement?.closest?.('.st-pack')?.dataset.id;
+    // Keep focus on Browse or on a card's button across a redraw.
+    const card = doc.activeElement?.closest?.('.st-market-card')?.dataset.id;
+    const focusMarket = card ? `.st-market-card[data-id="${CSS.escape(card)}"] button` : doc.activeElement?.closest?.('.st-market-browse') ? '.st-market-browse' : null;
     rowsOf.clear();
     body.replaceChildren();
     const list = packs.list();
@@ -1412,14 +1599,21 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
     pick.classList.add('st-drop');
     pick.querySelector('.st-chevron').replaceWith(h(icon('plus', { cls: 'st-chevron' })));
     addRows.append(pick);
+    if (shop) {
+      const browse = h(`<button class="st-settings-row st-market-browse" type="button" aria-expanded="${browsing}">${copy(L.browse, L.browseLine)}${ICON.down}</button>`);
+      browse.addEventListener('click', () => { haptic('tick'); openBrowse(!browsing); });
+      addRows.append(browse);
+    }
     for (const r of packs.removed()) {
       const row = h(`<div class="st-settings-row st-info" style="grid-template-columns:minmax(0,1fr) auto">${copy(L.removed(r.name))}<button class="st-pill st-sm" type="button">${esc(L.undo)}</button></div>`);
       row.querySelector('button').addEventListener('click', () => { packs.restore(r.id); haptic('confirm'); });
       addRows.append(row);
     }
     body.append(add);
+    if (shop && browsing) body.append(marketSection());
     refresh();
     if (focusId) rowsOf.get(focusId)?.head.focus({ preventScroll: true });
+    else if (focusMarket) body.querySelector(focusMarket)?.focus({ preventScroll: true });
   }
 
   // What changes without rebuilding: on and off, parts, option values and
@@ -1551,7 +1745,7 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
 
   // The pack's colours follow the theme on screen.
   doc.addEventListener('still-theme', () => { if (page.isConnected) refresh(); });
-  const STRUCTURE = ['add', 'update', 'remove', 'restore', 'follow', 'order', 'form'];
+  const STRUCTURE = ['add', 'update', 'remove', 'restore', 'follow', 'order', 'form', 'outside'];
   let seen = false;
   const off = packs.on((d) => {
     if (!page.isConnected) { if (seen) off(); return; }
@@ -1559,7 +1753,321 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
     if (STRUCTURE.includes(d.kind)) render(); else refresh();
   });
   render();
+  lookForUpdates();
   return page;
+}
+
+/* ---------------------------------------------------------------- devices
+   The Devices group of every desktop app's Settings (plans/HOME-SYNC.md):
+   Home, held removals, the connected devices and Connect. It talks to the
+   computer's one sync service through the app's host:
+     host.call(name, args) -> Promise<status>
+   with the service's calls (status, connect.start, connect.ask { url },
+   connect.confirm, connect.cancel, disconnect { id }, held.answer { remove },
+   home.set { on }, sync.now) plus install. Before the service runs it
+   answers { running: false, installed, runtime }.
+   devicesGroup(host, opts) is the settings group { title, rows };
+   devices(host, opts) the element alone (refresh(), stop()). opts: lang,
+   labels (any line), sheetHost, home: false where the app already shows
+   its own Home row (Still Music). */
+const SYNC_WORDS = {
+  en: {
+    title: 'Devices',
+    home: 'Home',
+    homeLine: 'Sync and one library through your own home',
+    connect: 'Connect a device',
+    connectLine: 'Your packs and settings the same on your own devices, over Tailscale',
+    connectTitle: 'Connect a device',
+    connectWhat: 'Open Settings on the other device and press Connect a device there too. Then pick it here, or there.',
+    looking: 'Looking for your devices',
+    nobody: 'No other device is showing Connect yet.',
+    asking: (name) => `Asking ${name}`,
+    sameCode: 'Same code on both?',
+    on: (name) => `On ${name}`,
+    waitingFor: (name) => `Waiting for ${name}`,
+    connected: (name) => `${name} connected`,
+    connectBtn: 'Connect',
+    cancel: 'Cancel',
+    tryAgain: 'Try again',
+    close: 'Close',
+    disconnect: 'Disconnect',
+    disconnected: (name) => `${name} disconnected`,
+    undo: 'Undo',
+    lastSynced: (when) => `Last synced ${when}`,
+    notYet: 'Not synced yet',
+    notReached: (when) => (when ? `Not reached, last synced ${when}` : 'Not reached yet'),
+    justNow: 'just now',
+    minutes: (n) => `${n} min ago`,
+    hours: (n) => `${n} h ago`,
+    yesterday: 'yesterday',
+    days: (n) => `${n} days ago`,
+    held: (n, by) => `${n} packs were removed on ${by || 'another device'}. Remove them here too?`,
+    remove: 'Remove',
+    keep: 'Keep',
+    locked: (name) => `${name} has parts that run code. Add it here yourself to turn it on.`,
+    needs: {
+      runtime: 'Connecting devices needs Node.js on this computer. Install it, then try again.',
+      'tailscale-missing': 'Tailscale is not on this computer. Install it and sign in, then try again.',
+      'tailscale-off': 'Tailscale is off. Turn it on, then try again.',
+      'tailscale-operator': 'Tailscale does not let Still share its connection yet. Run tailscale set --operator=$USER once, then try again.',
+      'tailscale-serve': 'Tailscale could not share the connection. Try again.',
+      busy: 'The other device is busy connecting. Try again in a moment.',
+      refused: 'The other device said no.',
+      disconnected: 'This device was disconnected there. It cannot connect again.',
+      'not-open': 'The other device is not showing Connect. Press Connect a device there first.',
+      time: 'Time ran out. Try again.',
+      cancelled: 'Cancelled on the other device.',
+      unreachable: 'The other device does not answer.',
+      install: 'Sync could not start on this computer.',
+      failed: 'That did not work. Try again.',
+    },
+  },
+  de: {
+    title: 'Geräte',
+    home: 'Zuhause',
+    homeLine: 'Abgleich und eine Mediathek über dein eigenes Zuhause',
+    connect: 'Gerät verbinden',
+    connectLine: 'Deine Packs und Einstellungen gleich auf deinen eigenen Geräten, über Tailscale',
+    connectTitle: 'Gerät verbinden',
+    connectWhat: 'Öffne die Einstellungen auf dem anderen Gerät und drück dort auch Gerät verbinden. Dann wähl es hier aus, oder dort.',
+    looking: 'Suche deine Geräte',
+    nobody: 'Noch zeigt kein anderes Gerät Verbinden.',
+    asking: (name) => `Frage ${name}`,
+    sameCode: 'Gleicher Code auf beiden?',
+    on: (name) => `Auf ${name}`,
+    waitingFor: (name) => `Warte auf ${name}`,
+    connected: (name) => `${name} verbunden`,
+    connectBtn: 'Verbinden',
+    cancel: 'Abbrechen',
+    tryAgain: 'Nochmal versuchen',
+    close: 'Schließen',
+    disconnect: 'Trennen',
+    disconnected: (name) => `${name} getrennt`,
+    undo: 'Rückgängig',
+    lastSynced: (when) => `Zuletzt abgeglichen ${when}`,
+    notYet: 'Noch nicht abgeglichen',
+    notReached: (when) => (when ? `Nicht erreicht, zuletzt abgeglichen ${when}` : 'Noch nicht erreicht'),
+    justNow: 'gerade eben',
+    minutes: (n) => `vor ${n} Min.`,
+    hours: (n) => `vor ${n} Std.`,
+    yesterday: 'gestern',
+    days: (n) => `vor ${n} Tagen`,
+    held: (n, by) => `${n} Packs wurden auf ${by || 'einem anderen Gerät'} entfernt. Hier auch entfernen?`,
+    remove: 'Entfernen',
+    keep: 'Behalten',
+    locked: (name) => `${name} hat Teile, die Code ausführen. Füg es hier selbst hinzu, um es einzuschalten.`,
+    needs: {
+      runtime: 'Zum Verbinden braucht dieser Computer Node.js. Installier es, dann versuch es nochmal.',
+      'tailscale-missing': 'Tailscale ist nicht auf diesem Computer. Installier es und melde dich an, dann versuch es nochmal.',
+      'tailscale-off': 'Tailscale ist aus. Schalte es ein, dann versuch es nochmal.',
+      'tailscale-operator': 'Tailscale lässt Still die Verbindung noch nicht teilen. Führ einmal tailscale set --operator=$USER aus, dann versuch es nochmal.',
+      'tailscale-serve': 'Tailscale konnte die Verbindung nicht teilen. Versuch es nochmal.',
+      busy: 'Das andere Gerät verbindet gerade. Versuch es gleich nochmal.',
+      refused: 'Das andere Gerät hat abgelehnt.',
+      disconnected: 'Dieses Gerät wurde dort getrennt. Es kann sich nicht wieder verbinden.',
+      'not-open': 'Das andere Gerät zeigt Verbinden nicht. Drück dort zuerst Gerät verbinden.',
+      time: 'Die Zeit ist um. Versuch es nochmal.',
+      cancelled: 'Auf dem anderen Gerät abgebrochen.',
+      unreachable: 'Das andere Gerät antwortet nicht.',
+      install: 'Der Abgleich konnte auf diesem Computer nicht starten.',
+      failed: 'Das hat nicht geklappt. Versuch es nochmal.',
+    },
+  },
+};
+const KIND_ICON = { phone: 'phone', watch: 'watch', tablet: 'tablet', laptop: 'laptop', computer: 'computer', desktop: 'desktop' };
+
+/** The words for one language, with an app's own lines on top. */
+function syncWords(lang = 'en', labels = {}) {
+  const base = SYNC_WORDS[lang] || SYNC_WORDS.en;
+  return { ...base, ...labels, needs: { ...base.needs, ...(labels.needs || {}) } };
+}
+/** "2 min ago", "yesterday": how long since a moment, in words. */
+function sinceWords(at, L, now = Date.now()) {
+  if (!at) return null;
+  const min = Math.max(0, Math.round((now - at) / 60000));
+  if (min < 1) return L.justNow;
+  if (min < 60) return L.minutes(min);
+  const hr = Math.round(min / 60);
+  if (hr < 24) return L.hours(hr);
+  const days = Math.round(hr / 24);
+  return days === 1 ? L.yesterday : L.days(days);
+}
+const reasonWords = (L, why) => L.needs[why] || L.needs.failed;
+
+function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now = () => Date.now(), home: withHome = true } = {}) {
+  const L = syncWords(lang, labels);
+  const el = h('<div class="st-devices"></div>');
+  let status = null, timer = 0, stopped = false, sheet = null, asked = null, installFailed = false;
+  const pending = new Map(); // device id -> timer: Disconnect waits out its Undo first
+  const ask = async (name, args) => {
+    try { status = await host.call(name, args || {}); } catch { status = status || { running: false, installed: false, runtime: true }; }
+    render();
+    sheet?.render();
+    return status;
+  };
+  const running = () => status && status.running !== false;
+  const shown = () => (running() ? status.devices.filter((d) => !pending.has(d.id)) : []);
+
+  function render() {
+    if (stopped) return;
+    const rows = [];
+    const list = shown();
+    const home = switchRow({
+      title: L.home,
+      note: L.homeLine,
+      checked: running() && status.home && list.length > 0,
+      disabled: !running() || !list.length,
+      onChange: (on) => ask('home.set', { on }),
+    });
+    home.dataset.row = 'home';
+    if (withHome) rows.push(home);
+    if (running() && status.held?.ids?.length) {
+      const held = h(`<div class="st-settings-row st-info st-devices-held" role="group"><span class="st-settings-copy"><strong>${esc(L.held(status.held.ids.length, status.held.by))}</strong><small>${esc(status.held.names.filter(Boolean).join(', '))}</small></span><span class="st-devices-ask"><button class="st-pill st-sm" type="button" data-keep>${esc(L.keep)}</button><button class="st-pill st-sm st-danger" type="button" data-remove>${esc(L.remove)}</button></span></div>`);
+      held.querySelector('[data-keep]').addEventListener('click', () => { haptic('tick'); ask('held.answer', { remove: false }); });
+      held.querySelector('[data-remove]').addEventListener('click', () => { haptic('confirm'); ask('held.answer', { remove: true }); });
+      rows.push(held);
+    }
+    for (const d of list) {
+      const when = sinceWords(d.lastSync, L, now());
+      const note = d.error ? L.notReached(when) : when ? L.lastSynced(when) : L.notYet;
+      const row = h(`<div class="st-settings-row st-device" data-device="${esc(d.id)}"><span class="st-device-icon">${icon(KIND_ICON[d.kind] || 'computer', { cls: 'st-ic' })}</span>${copy(d.name, note)}<button class="st-pill st-sm" type="button">${esc(L.disconnect)}</button></div>`);
+      row.querySelector('button').addEventListener('click', () => disconnect(d));
+      rows.push(row);
+    }
+    for (const p of running() ? status.locked || [] : []) rows.push(infoRow({ title: p.name || p.id, note: L.locked(p.name || p.id) }));
+    const needs = status && status.running === false && status.runtime === false;
+    const connect = actionRow({ title: L.connect, note: needs ? L.needs.runtime : L.connectLine, run: openConnect });
+    connect.dataset.row = 'connect';
+    if (needs) connect.setAttribute('aria-disabled', 'true');
+    rows.push(connect);
+    // Keep focus where it was across a refresh.
+    const focused = doc.activeElement && el.contains(doc.activeElement) ? (doc.activeElement.closest('[data-row], [data-device]')) : null;
+    const key = focused && (focused.dataset.row ? `[data-row="${focused.dataset.row}"]` : `[data-device="${focused.dataset.device}"]`);
+    el.replaceChildren(...rows);
+    if (key) el.querySelector(key)?.focus?.({ preventScroll: true });
+  }
+
+  /** Disconnect waits out its Undo, then goes: the other devices hear it at their next sync. */
+  function disconnect(d) {
+    haptic('arm');
+    pending.set(d.id, setTimeout(() => commit(d.id), D.toastWithAction));
+    render();
+    toast(L.disconnected(d.name), { bold: d.name, action: L.undo, onAction: () => { clearTimeout(pending.get(d.id)); pending.delete(d.id); render(); } });
+  }
+  function commit(id) {
+    if (!pending.has(id)) return;
+    clearTimeout(pending.get(id));
+    pending.delete(id);
+    ask('disconnect', { id });
+  }
+
+  function openConnect() {
+    if (status && status.running === false && status.runtime === false) return;
+    haptic('tick');
+    let shownDone = false;
+    const s = reviewSheet({
+      host: sheetHost?.() || hostFor(el), label: L.connectTitle,
+      onClose: () => {
+        sheet = null;
+        if (running() && status.connect && status.connect.phase !== 'done') ask('connect.cancel');
+        poll();
+      },
+      build(body, foot, close) {
+        sheet = {
+          render() {
+            const c = running() ? status.connect : null;
+            const phase = c?.phase || (status?.running === false && (status.runtime === false || installFailed) ? 'failed' : 'starting');
+            const who = c?.name || '';
+            body.dataset.phase = phase;
+            if (phase === 'code' || phase === 'waiting') {
+              body.innerHTML = `<h2>${esc(L.sameCode)}</h2><p class="st-review-by">${esc(L.on(who))}</p><p class="st-connect-code" aria-live="polite">${esc(c.code)}</p>${phase === 'waiting' ? `<p class="st-review-what st-muted">${esc(L.waitingFor(who))}</p>` : ''}`;
+              foot.innerHTML = `<button class="st-pill" type="button" data-cancel>${esc(L.cancel)}</button><button class="st-pill st-primary" type="button" data-confirm${phase === 'waiting' ? ' disabled' : ''}>${esc(L.connectBtn)}</button>`;
+              foot.querySelector('[data-confirm]').addEventListener('click', () => { haptic('confirm'); ask('connect.confirm'); });
+            } else if (phase === 'done') {
+              body.innerHTML = `<h2>${esc(L.connected(who))}</h2><p class="st-connect-code">${esc(c.code || '')}</p>`;
+              foot.innerHTML = '';
+              if (!shownDone) { shownDone = true; haptic('confirm'); setTimeout(close, 900); }
+            } else if (phase === 'failed') {
+              const why = c?.reason || (status?.runtime === false ? 'runtime' : 'install');
+              body.innerHTML = `<h2>${esc(L.connectTitle)}</h2><p class="st-review-what">${esc(reasonWords(L, why))}</p>`;
+              foot.innerHTML = `<button class="st-pill" type="button" data-cancel>${esc(L.close)}</button>${why === 'disconnected' || why === 'runtime' ? '' : `<button class="st-pill st-primary" type="button" data-again>${esc(L.tryAgain)}</button>`}`;
+              foot.querySelector('[data-again]')?.addEventListener('click', () => { haptic('tick'); start(); });
+            } else {
+              const near = c?.nearby || [];
+              const askingNow = phase === 'asking';
+              body.innerHTML = `<h2>${esc(L.connectTitle)}</h2><p class="st-review-what">${esc(L.connectWhat)}</p>
+                ${near.length ? '<div class="st-settings-rows st-connect-near"></div>' : `<p class="st-review-what st-muted">${esc(phase === 'open' ? L.nobody : L.looking)}</p>`}
+                ${askingNow ? `<p class="st-review-what st-muted" aria-live="polite">${esc(L.asking(who || near.find((n) => n.url === asked)?.name || ''))}</p>` : ''}`;
+              const rows = body.querySelector('.st-connect-near');
+              for (const n of near) {
+                const r = h(`<button class="st-settings-row st-device" type="button"${askingNow ? ' aria-disabled="true"' : ''}><span class="st-device-icon">${icon(KIND_ICON[n.kind] || 'computer', { cls: 'st-ic' })}</span>${copy(n.name)}${ICON.chevron}</button>`);
+                r.addEventListener('click', () => { if (askingNow) return; haptic('tick'); asked = n.url; ask('connect.ask', { url: n.url }); });
+                rows.append(r);
+              }
+              foot.innerHTML = `<button class="st-pill" type="button" data-cancel>${esc(L.cancel)}</button>`;
+            }
+            foot.querySelector('[data-cancel]')?.addEventListener('click', close);
+          },
+        };
+        sheet.render();
+      },
+    });
+    const start = async () => {
+      installFailed = false;
+      if (!running()) {
+        await ask('install');
+        if (!running()) { installFailed = true; sheet?.render(); return; }
+      }
+      await ask('connect.start');
+    };
+    start();
+    poll();
+    return s;
+  }
+
+  // Quick while Connect is open, slow otherwise; stops when the row leaves the page.
+  function poll() {
+    clearTimeout(timer);
+    if (stopped) return;
+    // Hidden (Settings closed): no calls, only a look now and then. Taken off
+    // the page after it was on (Settings drawn again): done for good.
+    if (el.isConnected) el.dataset.seen = '1';
+    else if (el.dataset.seen && !sheet) return stop();
+    timer = setTimeout(async () => { if (sheet || (el.isConnected && el.getClientRects().length)) await ask('status'); poll(); }, sheet ? 700 : every);
+  }
+  function stop() {
+    stopped = true;
+    clearTimeout(timer);
+    for (const id of [...pending.keys()]) commit(id);
+  }
+  render();
+  ask('status').then(poll);
+  el.refresh = () => ask('status');
+  el.stop = stop;
+  el.words = L;
+  return el;
+}
+/** A host for devices() over a Qt WebChannel object: the slot syncCall(id, name, argsJson)
+    answers later through the signal syncAnswer(id, answerJson), { ok, result } or
+    { ok: false, error } (sync/still_sync.py call_async, Still Player's SyncClient). */
+function qtSyncHost(api) {
+  let n = 0;
+  const waiting = new Map();
+  api.syncAnswer.connect((id, raw) => {
+    const w = waiting.get(id);
+    if (!w) return;
+    waiting.delete(id);
+    let a;
+    try { a = JSON.parse(raw); } catch { a = { ok: false, error: 'bad-answer' }; }
+    if (a?.ok) w.resolve(a.result);
+    else w.reject(Object.assign(new Error(a?.error || 'failed'), { code: a?.error || 'failed' }));
+  });
+  return { call: (name, args = {}) => new Promise((resolve, reject) => { const id = ++n; waiting.set(id, { resolve, reject }); api.syncCall(id, name, JSON.stringify(args)); }) };
+}
+/** The Devices group for StillUI.settings: { title, rows: [element] }. */
+function devicesGroup(host, opts = {}) {
+  const el = devices(host, opts);
+  return { title: el.words.title, rows: [el], devices: el };
 }
 
 /** Reads a token from the live CSS (after an app overrides it) or TOKENS. */
@@ -1613,6 +2121,11 @@ export const StillUI = Object.freeze({
   packs: Object.freeze({ ...StillPacks, create: createPacksUI }),
   packsRow,
   packsPage,
+  /** Devices: Home, Connect and the connected devices (plans/HOME-SYNC.md). */
+  devices,
+  devicesGroup,
+  syncWords,
+  qtSyncHost,
 });
 if (typeof window !== 'undefined') window.StillUI = StillUI;
 export { TOKENS, icon, iconInner, playPause, setPlayPause, ICONS, ICON_NAMES };

@@ -6,7 +6,10 @@
     <string name="slot_page">%1$s, Platz %2$d</string>
     <string name="slot_move_left">Nach links schieben</string>
     <string name="slot_move_right">Nach rechts schieben</string>
-    <string name="base_pages">%1$d Seiten offen</string>
+    <plurals name="base_pages">
+        <item quantity="one">%1$d Seite offen</item>
+        <item quantity="other">%1$d Seiten offen</item>
+    </plurals>
     <string name="search_hint">Suchen oder Adresse eingeben</string>
     <string name="go">Los</string>
     <string name="reload">Neu laden</string>
@@ -91,8 +94,6 @@
     <string name="update_retry">Nochmal</string>
     <string name="update_download_failed">Der Download wurde unterbrochen</string>
     <string name="update_install_failed">Das Update wurde nicht installiert</string>
-    <string name="update_auto">Von selbst aktualisieren</string>
-    <string name="update_auto_detail">Lädt leise und installiert, während du Still nicht nutzt</string>
     <string name="update_back">Zur vorherigen Version zurück</string>
     <string name="update_back_ready">Dein Zuhause hält Still %1$s bereit. Es installiert sich wie ein Update, und alles auf dem Handy bleibt.</string>
     <string name="update_back_go">Zurück zu %1$s</string>
@@ -201,4 +202,6 @@
     <string name="bar_hold_hint">Halte die Leiste für Teilen, Schutz und Schließen</string>
     <string name="bar_hold_hint_plain">Halte die Leiste für Teilen, Kopieren und Schließen</string>
     <string name="page_actions">Aktionen für die Seite</string>
+    <string name="haptics">Haptik</string>
+    <string name="haptics_detail">Bedienelemente antworten in deiner Hand</string>
 </resources>

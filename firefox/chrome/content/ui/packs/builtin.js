@@ -227,7 +227,8 @@ export const BASE_PACK = Object.freeze({
     "still": 1,
     "still-music": 1,
     "still-player": 1,
-    "still-storage": 1
+    "still-storage": 1,
+    "still-health": 1
   },
   "layouts": [
     {
@@ -289,6 +290,17 @@ export const BASE_PACK = Object.freeze({
       "for": {
         "apps": [
           "still-storage"
+        ],
+        "forms": [
+          "desktop"
+        ]
+      },
+      "layout": "base"
+    },
+    {
+      "for": {
+        "apps": [
+          "still-health"
         ],
         "forms": [
           "desktop"

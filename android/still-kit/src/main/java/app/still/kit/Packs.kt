@@ -4,6 +4,7 @@
 package app.still.kit
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.media.MediaDataSource
@@ -12,6 +13,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +23,8 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -31,11 +35,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,7 +51,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -55,6 +64,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -71,9 +81,21 @@ import app.still.kit.packs.PackLimits
 import app.still.kit.packs.PackRow
 import app.still.kit.packs.PackZip
 import app.still.kit.packs.FolderPackStore
+import app.still.kit.packs.FileMarketStore
+import app.still.kit.packs.InspectResult
+import app.still.kit.packs.Market
+import app.still.kit.packs.MarketClient
+import app.still.kit.packs.MarketEntry
+import app.still.kit.packs.MarketHttp
+import app.still.kit.packs.MarketList
+import app.still.kit.packs.MarketUpdate
+import app.still.kit.packs.MarketWords
+import app.still.kit.packs.UrlMarketHttp
 import app.still.kit.packs.PackText
 import app.still.kit.packs.StillPacks
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.roundToInt
 
@@ -164,6 +186,26 @@ fun PacksRow(packs: PacksState, onOpen: () -> Unit) {
     SettingsRow(StillGlyph.Palette, stringResource(R.string.still_packs), packs.engine.describe(), onClick = onOpen)
 }
 
+/**
+ * The marketplace for the Packs page (PACK-FORMAT.md, Marketplace): [index] null leaves Browse
+ * packs out; [http] stands in for the network in previews and tests. The list is kept with its
+ * ETag in the app's no-backup files, so it never travels in a backup.
+ */
+@Composable
+fun rememberPacksMarket(packs: PacksState, index: String? = Market.INDEX, http: MarketHttp = UrlMarketHttp): MarketClient? {
+    val context = LocalContext.current.applicationContext
+    return remember(index, http, packs.engine.lang) {
+        index?.let { MarketClient(it, http, FileMarketStore(File(context.noBackupFilesDir, "still-packs-market.json")), words = MarketWords.of(packs.engine.lang)) }
+    }
+}
+
+/** What the pack cards need from the marketplace: newer versions, and what is downloading. */
+private class MarketHooks(val updates: Map<String, MarketUpdate>, val busy: Collection<String>, val onUpdate: (MarketEntry) -> Unit) {
+    companion object { val NONE = MarketHooks(emptyMap(), emptyList()) {} }
+}
+/** A pack with code waits for its review sheet. */
+private class Review(val info: InspectResult, val bytes: ByteArray, val entry: MarketEntry)
+
 @Composable
 private fun partWord(part: String) = stringResource(when (part) {
     "look" -> R.string.still_part_look
@@ -180,11 +222,13 @@ private fun partWord(part: String) = stringResource(when (part) {
  * options, Parts, notes with a Why fold, Share and Remove), packs not used here under a
  * fold, and Add from file with Undo for packs removed in the last ten minutes. A long press
  * lifts a pack to move it; TalkBack has Move up and Move down. [toasts]: where the page's
- * short notes go.
+ * short notes go. [market]: Browse packs (null leaves it out). Its list is asked for only when
+ * Browse opens, and once a day for updates of installed packs; an add from it checks the
+ * index's size and sha256, then goes the normal way, a pack with code through its review sheet.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modifier) {
+fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modifier, market: MarketClient? = rememberPacksMarket(packs)) {
     val th = LocalStill.current
     val view = LocalView.current
     val context = LocalContext.current
@@ -197,6 +241,69 @@ fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modif
     var sharing by remember { mutableStateOf<String?>(null) }
     val undo = stringResource(R.string.still_undo)
     val res = context.resources
+    val scope = rememberCoroutineScope()
+    var browsing by rememberSaveable { mutableStateOf(false) }
+    var listing by remember { mutableStateOf<MarketList?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    val updates = remember { mutableStateMapOf<String, MarketUpdate>() }
+    val busy = remember { mutableStateListOf<String>() }
+    var review by remember { mutableStateOf<Review?>(null) }
+
+    fun refused(reason: String?) { Tactile.play(view, Tap.Reject); toasts.show(res.getString(R.string.still_packs_not_added, reason ?: "")) }
+    // After any add: the refusal, or the toast with Undo (after the required sheet).
+    fun added(r: app.still.kit.packs.AddResult) {
+        if (!r.ok) { refused(r.reason); return }
+        Tactile.play(view, Tap.Confirm)
+        val id = r.id!!
+        val say = {
+            val row = engine.list().firstOrNull { it.id == id }
+            if (r.updated) toasts.show(res.getString(R.string.still_packs_updated, r.name, row?.version ?: ""))
+            else toasts.undoable(res.getString(R.string.still_packs_added, r.name, r.summary), undo, { engine.remove(id) })
+        }
+        if (r.required.isNotEmpty()) { required = id; requiredThen = say } else say()
+    }
+
+    /* ----- the marketplace */
+    fun installed() = engine.list().filter { !it.builtin && it.version != null }.associate { it.id to it.version!! }
+    // Once a day at most (the client keeps the time): newer versions of what is installed.
+    LaunchedEffect(market) {
+        val m = market ?: return@LaunchedEffect
+        val have = installed()
+        val found = withContext(Dispatchers.IO) { runCatching { m.updates(have) }.getOrDefault(emptyList()) }
+        updates.clear()
+        for (u in found) updates[u.id] = u
+    }
+    // Browse opened: the list kept from before at once, then asked for again (if changed).
+    LaunchedEffect(browsing, market) {
+        val m = market ?: return@LaunchedEffect
+        if (!browsing) return@LaunchedEffect
+        listing = m.cached()
+        loading = true
+        val got = withContext(Dispatchers.IO) { m.browse() }
+        listing = got
+        loading = false
+        for (u in Market.updates(got.packs, installed())) updates[u.id] = u
+    }
+    fun install(bytes: ByteArray, e: MarketEntry) {
+        val r = engine.add(bytes, "market")
+        if (r.ok) updates.remove(r.id)
+        busy.remove(e.id)
+        added(r)
+    }
+    // Download, check against the index, then the normal add. A pack with code shows the review sheet first.
+    fun fromMarket(e: MarketEntry) {
+        val m = market ?: return
+        if (e.id in busy) return
+        busy += e.id
+        scope.launch {
+            val d = withContext(Dispatchers.IO) { m.download(e) }
+            if (!d.ok) { busy.remove(e.id); refused(d.reason); return@launch }
+            val info = engine.inspect(d.bytes!!)
+            if (!info.ok) { busy.remove(e.id); refused(info.reason); return@launch }
+            if (info.modules.isNotEmpty() || e.modules) review = Review(info, d.bytes, e) else install(d.bytes, e)
+        }
+    }
+    val hooks = MarketHooks(updates, busy) { fromMarket(it) }
 
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         val id = sharing ?: return@rememberLauncherForActivityResult
@@ -207,19 +314,11 @@ fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modif
     }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         for (uri in uris) {
-            val bytes = runCatching { context.contentResolver.openInputStream(uri)?.use { s -> s.readNBytes(PackLimits.TOTAL + 1) } }.getOrNull() ?: continue
+            val bytes = runCatching { context.contentResolver.openInputStream(uri)?.use { s -> s.readAtMost(PackLimits.TOTAL + 1) } }.getOrNull() ?: continue
             val name = uri.lastPathSegment.orEmpty()
             val r = if (name.endsWith(".json", ignoreCase = true)) runCatching { Json.parse(String(bytes)) as? Map<String, Any?> }.getOrNull()?.let { engine.addManifest(it) } ?: engine.add(bytes)
                 else engine.add(bytes)
-            if (!r.ok) { Tactile.play(view, Tap.Reject); toasts.show(res.getString(R.string.still_packs_not_added, r.reason ?: "")); continue }
-            Tactile.play(view, Tap.Confirm)
-            val id = r.id!!
-            val say = {
-                val row = engine.list().firstOrNull { it.id == id }
-                if (r.updated) toasts.show(res.getString(R.string.still_packs_updated, r.name, row?.version ?: ""))
-                else toasts.undoable(res.getString(R.string.still_packs_added, r.name, r.summary), undo, { engine.remove(id) })
-            }
-            if (r.required.isNotEmpty()) { required = id; requiredThen = say } else say()
+            added(r)
         }
     }
 
@@ -232,7 +331,7 @@ fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modif
         }
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 20.dp)) {
             SectionTitle(stringResource(R.string.still_packs_list))
-            ReorderList(packs, used, toasts, onRequired = { required = it; requiredThen = null }, onColor = { id, o -> color = id to o }, onShare = { p -> sharing = p.id; save.launch("${p.id}-${p.version}.stillpack") })
+            ReorderList(packs, used, toasts, hooks, onRequired = { required = it; requiredThen = null }, onColor = { id, o -> color = id to o }, onShare = { p -> sharing = p.id; save.launch("${p.id}-${p.version}.stillpack") })
         }
         if (unused.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 20.dp)) {
@@ -243,12 +342,17 @@ fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modif
                 }
                 if (show) for (p in unused) key(p.id) {
                     Spacer(Modifier.height(10.dp))
-                    PackCard(packs, p, toasts, onRequired = { required = it; requiredThen = null }, onColor = { id, o -> color = id to o }, onShare = { sharing = p.id; save.launch("${p.id}-${p.version}.stillpack") })
+                    PackCard(packs, p, toasts, hooks, onRequired = { required = it; requiredThen = null }, onColor = { id, o -> color = id to o }, onShare = { sharing = p.id; save.launch("${p.id}-${p.version}.stillpack") })
                 }
             }
         }
         SettingsGroup(stringResource(R.string.still_packs_add)) {
             SettingsRow(StillGlyph.Plus, stringResource(R.string.still_packs_add_file), stringResource(R.string.still_packs_add_line), onClick = { open.launch(arrayOf("application/zip", "application/octet-stream", "application/json")) }, chevron = false)
+            if (market != null) {
+                Hairline()
+                SettingsRow(StillGlyph.Search, stringResource(R.string.still_packs_browse), stringResource(R.string.still_packs_browse_line), onClick = { browsing = !browsing }, tap = Tap.Tick, chevron = false,
+                    trailing = { GlyphIcon(StillGlyph.ChevronDown, th.c.muted, 16.dp, Modifier.graphicsLayer { rotationZ = if (browsing) 180f else 0f }) })
+            }
             for (r in engine.removed()) {
                 Hairline()
                 SettingsRow(StillGlyph.Trash, stringResource(R.string.still_packs_removed, r.name), null) {
@@ -256,6 +360,7 @@ fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modif
                 }
             }
         }
+        if (market != null && browsing) MarketSection(market, packs, listing, loading, installed(), busy) { fromMarket(it) }
         // A polite line says where a moved pack landed.
         BasicText(packs.said, Modifier.semantics { liveRegion = LiveRegionMode.Polite }.size(1.dp), style = th.type.small.copy(color = th.c.text.copy(alpha = 0f)))
     }
@@ -291,6 +396,53 @@ fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modif
         }
     }
 
+    // A pack with code: what it replaces and what it reaches, before it is added. Closing it any way adds nothing.
+    val rv = review
+    Sheet(open = rv != null, onDismiss = {
+        val r = review ?: return@Sheet
+        review = null
+        busy.remove(r.entry.id)
+    }, footer = {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            BasicText(PackZip.shortPrint(rv?.info?.fingerprint), Modifier.weight(1f), style = th.type.small.copy(color = th.c.muted, fontFamily = FontFamily.Monospace))
+            PillButton(stringResource(R.string.still_cancel), {
+                val r = review ?: return@PillButton
+                review = null
+                busy.remove(r.entry.id)
+            }, height = 44.dp)
+            Spacer(Modifier.width(8.dp))
+            PillButton(stringResource(if (rv?.info?.installed != null) R.string.still_packs_update else R.string.still_packs_get), {
+                val r = review ?: return@PillButton
+                review = null
+                install(r.bytes, r.entry)
+            }, filled = true, height = 44.dp)
+        }
+    }) {
+        val r = rv ?: return@Sheet
+        val info = r.info
+        Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp)) {
+            BasicText(info.name, style = th.type.heading.copy(color = th.c.text))
+            BasicText(stringResource(R.string.still_packs_by, info.author, info.version), Modifier.padding(top = 4.dp), style = noteStyle())
+            if (info.description.isNotBlank()) BasicText(info.description, Modifier.padding(top = 10.dp), style = th.type.body.copy(color = th.c.text))
+            BasicText(stringResource(R.string.still_packs_has_code), Modifier.padding(top = 14.dp, bottom = 10.dp), style = th.type.section.copy(color = th.c.muted))
+        }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(16.dp)).background(th.c.text.copy(alpha = th.shape.emptySlotFill))) {
+            info.modules.forEachIndexed { i, m ->
+                if (i > 0) Hairline()
+                val app = m.slot.substringBefore('.')
+                val part = m.slot.substringAfter('.', "")
+                InfoRow(StillGlyph.File, stringResource(R.string.still_packs_replaces, slotWord(part) ?: part.ifEmpty { m.slot }, Market.appTitle(app)))
+            }
+            if (info.modules.isNotEmpty()) Hairline()
+            val hosts = info.modules.flatMap { it.hosts }.distinct()
+            InfoRow(StillGlyph.Globe, if (hosts.isEmpty()) stringResource(R.string.still_packs_reaches_nothing) else stringResource(R.string.still_packs_reaches, hosts.joinToString(", ")))
+        }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(top = 12.dp)) {
+            BasicText(stringResource(R.string.still_packs_code_stays_off), style = noteStyle())
+            BasicText(stringResource(R.string.still_packs_from_market), Modifier.padding(top = 6.dp), style = noteStyle())
+        }
+    }
+
     val c = color
     ColorSheet(c != null, c?.second?.title ?: "", c?.second?.let { it.note ?: it.line.ifBlank { null } }, (c?.let { (id, o) -> engine.options(id).firstOrNull { it.key == o.key }?.value } as? String) ?: "",
         c?.second?.default as? String, { v -> c?.let { (id, o) -> engine.setOption(id, o.key, v)?.let { toasts.show(it) } } }, { color = null })
@@ -303,7 +455,7 @@ fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modif
  * settles on the DROP spring before the list takes the new order.
  */
 @Composable
-private fun ReorderList(packs: PacksState, rows: List<PackRow>, toasts: StillToasts, onRequired: (String) -> Unit, onColor: (String, OptionRow) -> Unit, onShare: (PackRow) -> Unit) {
+private fun ReorderList(packs: PacksState, rows: List<PackRow>, toasts: StillToasts, hooks: MarketHooks, onRequired: (String) -> Unit, onColor: (String, OptionRow) -> Unit, onShare: (PackRow) -> Unit) {
     val th = LocalStill.current
     val m = th.motion
     val view = LocalView.current
@@ -387,7 +539,7 @@ private fun ReorderList(packs: PacksState, rows: List<PackRow>, toasts: StillToa
                             )
                         }),
                 ) {
-                    PackCard(packs, p, toasts, onRequired, onColor, { onShare(p) }, lifted = mine)
+                    PackCard(packs, p, toasts, hooks, onRequired, onColor, { onShare(p) }, lifted = mine)
                 }
             }
         }
@@ -397,7 +549,7 @@ private fun ReorderList(packs: PacksState, rows: List<PackRow>, toasts: StillToa
 /** One pack as a card: its switch row, options, Parts, notes, actions. Still: one info row. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PackCard(packs: PacksState, p: PackRow, toasts: StillToasts, onRequired: (String) -> Unit, onColor: (String, OptionRow) -> Unit, onShare: () -> Unit, lifted: Boolean = false) {
+private fun PackCard(packs: PacksState, p: PackRow, toasts: StillToasts, hooks: MarketHooks, onRequired: (String) -> Unit, onColor: (String, OptionRow) -> Unit, onShare: () -> Unit, lifted: Boolean = false) {
     val th = LocalStill.current
     val view = LocalView.current
     val engine = packs.engine
@@ -408,7 +560,7 @@ private fun PackCard(packs: PacksState, p: PackRow, toasts: StillToasts, onRequi
             InfoRow(StillGlyph.Theme, p.name, p.description.ifBlank { stringResource(R.string.still_packs_still_line) })
             return@Column
         }
-        SettingsRow(null, p.name, p.description.ifBlank { null }, onClick = {
+        SettingsRow(StillGlyph.Palette, p.name, p.description.ifBlank { null }, onClick = {
             val now = engine.list().firstOrNull { it.id == p.id }
             if (!p.on && now?.asked == false) onRequired(p.id) else engine.setOn(p.id, !p.on)
         }, switch = p.on) {
@@ -462,6 +614,10 @@ private fun PackCard(packs: PacksState, p: PackRow, toasts: StillToasts, onRequi
             Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 val modules = p.parts.any { it.part == "modules" }
                 BasicText(if (modules) PackZip.shortPrint(p.fingerprint) else "", Modifier.weight(1f), style = th.type.small.copy(color = th.c.muted, fontFamily = FontFamily.Monospace))
+                hooks.updates[p.id]?.let { up ->
+                    PillButton(stringResource(R.string.still_packs_update_to, up.to), { hooks.onUpdate(up.entry) }, filled = true, height = 36.dp, enabled = p.id !in hooks.busy)
+                    Spacer(Modifier.width(8.dp))
+                }
                 PillButton(stringResource(R.string.still_packs_share), onShare, height = 36.dp)
                 Spacer(Modifier.width(8.dp))
                 PillButton(stringResource(R.string.still_packs_remove), {
@@ -472,6 +628,83 @@ private fun PackCard(packs: PacksState, p: PackRow, toasts: StillToasts, onRequi
                 }, height = 36.dp, danger = true)
             }
         }
+    }
+}
+
+@Composable
+private fun slotWord(part: String): String? = when (part) {
+    "tabs" -> stringResource(R.string.still_packs_slot_tabs)
+    "player" -> stringResource(R.string.still_packs_slot_player)
+    "library" -> stringResource(R.string.still_packs_slot_library)
+    "toast" -> stringResource(R.string.still_packs_slot_toast)
+    "sheet" -> stringResource(R.string.still_packs_slot_sheet)
+    "settings.rows" -> stringResource(R.string.still_packs_slot_settings_rows)
+    else -> null
+}
+
+/** Browse packs: one quiet line when there is nothing to show (looking, offline, empty), then the packs, this app's first. */
+@Composable
+private fun MarketSection(market: MarketClient, packs: PacksState, listing: MarketList?, loading: Boolean, installed: Map<String, String>, busy: List<String>, onGet: (MarketEntry) -> Unit) {
+    val entries = listing?.packs.orEmpty()
+    val line = when {
+        loading && entries.isEmpty() -> stringResource(R.string.still_packs_looking)
+        listing?.line != null -> listing.line
+        !loading && listing != null && entries.isEmpty() -> stringResource(R.string.still_packs_empty)
+        else -> null
+    }
+    SettingsGroup(null) {
+        if (line != null) BasicText(line, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = noteStyle())
+        // Packs for this app first, the rest after, each in the index's order.
+        entries.sortedByDescending { packs.engine.app in it.apps }.forEachIndexed { i, e ->
+            if (i > 0 || line != null) Hairline()
+            key(e.id) { MarketCard(market, packs, e, installed[e.id], e.id in busy) { onGet(e) } }
+        }
+    }
+}
+
+/** One pack of the marketplace: its preview, name and version, its words, who made it and its size, the apps, Has code; Add, Added or Update. */
+@Composable
+private fun MarketCard(market: MarketClient, packs: PacksState, e: MarketEntry, have: String?, working: Boolean, onGet: () -> Unit) {
+    val th = LocalStill.current
+    val engine = packs.engine
+    val newer = have != null && Market.compareVersions(e.version, have) > 0
+    var pic by remember(e.id) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(e.id) {
+        if (e.previews.isNotEmpty()) pic = withContext(Dispatchers.IO) {
+            market.preview(e).takeIf { it.ok }?.bytes?.let { b -> runCatching { BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap() }.getOrNull() }
+        }
+    }
+    val size = if (e.size < 1024 * 1024) stringResource(R.string.still_packs_kb, maxOf(1, (e.size / 1024.0).roundToInt()))
+        else stringResource(R.string.still_packs_mb, String.format(LocalContext.current.resources.configuration.locales[0], "%.1f", e.size / 1024.0 / 1024.0))
+    val apps = if (Market.APPS.all { it in e.apps }) stringResource(R.string.still_packs_every_app)
+        else stringResource(R.string.still_packs_works_in, PackText.andList(e.apps.map { Market.appTitle(it) }, engine.words.and))
+    val label = stringResource(when { working -> R.string.still_packs_getting; newer -> R.string.still_packs_update; have != null -> R.string.still_packs_got; else -> R.string.still_packs_get })
+    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(64.dp).aspectRatio(8f / 5f).clip(RoundedCornerShape(8.dp)).background(th.c.text.copy(alpha = th.shape.emptySlotFill)), contentAlignment = Alignment.Center) {
+            val p = pic
+            if (p != null) Image(p, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else BasicText(e.name.take(1), style = th.type.body.copy(color = th.c.muted, fontWeight = FontWeight(650)))
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                BasicText(e.name, Modifier.weight(1f, fill = false), style = th.type.body.copy(color = th.c.text, fontWeight = FontWeight(560)))
+                Spacer(Modifier.width(8.dp))
+                BasicText(e.version, style = th.type.small.copy(color = th.c.muted))
+            }
+            val desc = e.description(engine.lang)
+            if (desc.isNotBlank()) BasicText(desc, style = noteStyle())
+            BasicText(stringResource(R.string.still_packs_made_by, e.author, size), style = noteStyle())
+            BasicText(apps, style = noteStyle())
+            if (e.modules) Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                GlyphIcon(StillGlyph.Alert, th.c.text, 14.dp)
+                Spacer(Modifier.width(6.dp))
+                BasicText(stringResource(R.string.still_packs_has_code), style = noteStyle().copy(color = th.c.text))
+            }
+        }
+        Spacer(Modifier.width(SettingsGap))
+        val action = "$label, ${e.name}"
+        PillButton(label, onGet, filled = have == null || newer, height = 36.dp, enabled = !working && (have == null || newer), modifier = Modifier.semantics { contentDescription = action })
     }
 }
 
@@ -493,4 +726,18 @@ private fun OptionRowView(engine: StillPacks, id: String, o: OptionRow, toasts: 
         }
         else -> SwitchRow(null, o.title, note, o.value == true) { set(it) }
     }
+}
+
+/** Reads at most [limit] bytes. InputStream.readNBytes needs Android 13; the kit runs from Android 12. */
+private fun java.io.InputStream.readAtMost(limit: Int): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    val buf = ByteArray(64 * 1024)
+    var total = 0
+    while (total < limit) {
+        val n = read(buf, 0, minOf(buf.size, limit - total))
+        if (n < 0) break
+        out.write(buf, 0, n)
+        total += n
+    }
+    return out.toByteArray()
 }

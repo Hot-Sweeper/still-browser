@@ -1,0 +1,512 @@
+{
+  "$comment": "The marketplace cases both kits run: index parsing (kept and dropped entries, reasons by MARKET_TEXT key), downloads checked by size and sha256, updates of installed packs, version order. Made by ui/packs/test/make-market-fixture.mjs.",
+  "index": {
+    "format": 1,
+    "packs": [
+      {
+        "id": "org.test.dawn",
+        "name": "Dawn",
+        "author": "Test",
+        "description": {
+          "en": "A rose accent",
+          "de": "Ein rosa Akzent"
+        },
+        "version": "1.0.0",
+        "url": "https://github.com/example/still-packs/releases/download/org.test.dawn-1.0.0/org.test.dawn-1.0.0.stillpack",
+        "size": 325,
+        "apps": [
+          "still",
+          "still-music"
+        ],
+        "forms": [
+          "desktop",
+          "phone"
+        ],
+        "modules": false,
+        "previews": [
+          "previews/org.test.dawn.png"
+        ],
+        "sha256": "1c74734d4e215964272b905cb7bcea5de15027adca1d5bac51aafe094053083d"
+      },
+      {
+        "id": "org.test.dusk",
+        "name": "Dusk",
+        "author": "Test",
+        "description": "A blue accent",
+        "version": "2.1.0-beta.1",
+        "url": "https://github.com/example/still-packs/releases/download/org.test.dusk-2.1.0-beta.1/org.test.dusk-2.1.0-beta.1.stillpack",
+        "size": 386,
+        "apps": [
+          "still",
+          "still-music"
+        ],
+        "forms": [
+          "desktop",
+          "phone"
+        ],
+        "modules": true,
+        "previews": [],
+        "sha256": "90757202f286f8146849d08fcf283efe3ed09978de8d2a30d9c0f68b37679d98"
+      },
+      {
+        "id": "org.test.http",
+        "name": "Dawn",
+        "author": "Test",
+        "description": {
+          "en": "A rose accent",
+          "de": "Ein rosa Akzent"
+        },
+        "version": "1.0.0",
+        "url": "http://example.org/a.stillpack",
+        "size": 325,
+        "apps": [
+          "still",
+          "still-music"
+        ],
+        "forms": [
+          "desktop",
+          "phone"
+        ],
+        "modules": false,
+        "previews": [],
+        "sha256": "1c74734d4e215964272b905cb7bcea5de15027adca1d5bac51aafe094053083d"
+      },
+      {
+        "id": "org.test.query",
+        "name": "Dawn",
+        "author": "Test",
+        "description": {
+          "en": "A rose accent",
+          "de": "Ein rosa Akzent"
+        },
+        "version": "1.0.0",
+        "url": "https://example.org/a.stillpack?who=me",
+        "size": 325,
+        "apps": [
+          "still",
+          "still-music"
+        ],
+        "forms": [
+          "desktop",
+          "phone"
+        ],
+        "modules": false,
+        "previews": [],
+        "sha256": "1c74734d4e215964272b905cb7bcea5de15027adca1d5bac51aafe094053083d"
+      },
+      {
+        "id": "org.test.zip",
+        "name": "Dawn",
+        "author": "Test",
+        "description": {
+          "en": "A rose accent",
+          "de": "Ein rosa Akzent"
+        },
+        "version": "1.0.0",
+        "url": "https://example.org/a.zip",
+        "size": 325,
+        "apps": [
+          "still",
+          "still-music"
+        ],
+        "forms": [
+          "desktop",
+          "phone"
+        ],
+        "modules": false,
+        "previews": [],
+        "sha256": "1c74734d4e215964272b905cb7bcea5de15027adca1d5bac51aafe094053083d"
+      },
+      {
+        "id": "org.test.sha",
+        "name": "Dawn",
+        "author": "Test",
+        "description": {
+          "en": "A rose accent",
+          "de": "Ein rosa Akzent"
+        },
+        "version": "1.0.0",
+        "url": "https://github.com/example/still-packs/releases/download/org.test.dawn-1.0.0/org.test.dawn-1.0.0.stillpack",
+        "size": 325,
+        "apps": [
+          "still",
+          "still-music"
+        ],
+        "forms": [
+          "desktop",
+          "phone"
+        ],
+        "modules": false,
+        "previews": [],
+        "sha256": "ABC"
+      },
+      {
+        "id": "app.still.fake",
+        "name": "Dawn",
+        "author": "Test",
+        "description": {
+          "en": "A rose accent",
+          "de": "Ein rosa Akzent"
+        },
+        "version": "1.0.0",
+        "url": "https://github.com/example/still-packs/releases/download/org.test.dawn-1.0.0/org.test.dawn-1.0.0.stillpack",
+        "size": 325,
+        "apps": [
+          "still",
+          "still-music"
+        ],
+        "forms": [
+          "desktop",
+          "phone"
+        ],
+        "modules": false,
+        "previews": [],
+        "sha256": "1c74734d4e215964272b905cb7bcea5de15027adca1d5bac51aafe094053083d"
+      },
+      {
+        "id": "org.test.size",
+        "name": "Dawn",
+        "author": "Test",
+        "description": {
+          "en": "A rose accent",
+          "de": "Ein rosa Akzent"
+        },
+        "version": "1.0.0",
+        "url": "https://github.com/example/still-packs/releases/download/org.test.dawn-1.0.0/org.test.dawn-1.0.0.stillpack",
+        "size": 0,
+        "apps": [
+          "still",
+          "still-music"
+        ],
+        "forms": [
+          "desktop",
+          "phone"
+        ],
+        "modules": false,
+        "previews": [],
+        "sha256": "1c74734d4e215964272b905cb7bcea5de15027adca1d5bac51aafe094053083d"
+      },
+      {
+        "id": "org.test.apps",
+        "name": "Dawn",
+        "author": "Test",
+        "description": {
+          "en": "A rose accent",
+          "de": "Ein rosa Akzent"
+        },
+        "version": "1.0.0",
+        "url": "https://github.com/example/still-packs/releases/download/org.test.dawn-1.0.0/org.test.dawn-1.0.0.stillpack",
+        "size": 325,
+        "apps": [
+          "music"
+        ],
+        "forms": [
+          "desktop",
+          "phone"
+        ],
+        "modules": false,
+        "previews": [],
+        "sha256": "1c74734d4e215964272b905cb7bcea5de15027adca1d5bac51aafe094053083d"
+      },
+      {
+        "id": "org.test.forms",
+        "name": "Dawn",
+        "author": "Test",
+        "description": {
+          "en": "A rose accent",
+          "de": "Ein rosa Akzent"
+        },
+        "version": "1.0.0",
+        "url": "https://github.com/example/still-packs/releases/download/org.test.dawn-1.0.0/org.test.dawn-1.0.0.stillpack",
+        "size": 325,
+        "apps": [
+          "still",
+          "still-music"
+        ],
+        "forms": [
+          "tablet"
+        ],
+        "modules": false,
+        "previews": [],
+        "sha256": "1c74734d4e215964272b905cb7bcea5de15027adca1d5bac51aafe094053083d"
+      },
+      {
+        "id": "org.test.preview",
+        "name": "Dawn",
+        "author": "Test",
+        "description": {
+          "en": "A rose accent",
+          "de": "Ein rosa Akzent"
+        },
+        "version": "1.0.0",
+        "url": "https://github.com/example/still-packs/releases/download/org.test.dawn-1.0.0/org.test.dawn-1.0.0.stillpack",
+        "size": 325,
+        "apps": [
+          "still",
+          "still-music"
+        ],
+        "forms": [
+          "desktop",
+          "phone"
+        ],
+        "modules": false,
+        "previews": [
+          "../secret.png"
+        ],
+        "sha256": "1c74734d4e215964272b905cb7bcea5de15027adca1d5bac51aafe094053083d"
+      },
+      {
+        "id": "org.test.modules",
+        "name": "Dawn",
+        "author": "Test",
+        "description": {
+          "en": "A rose accent",
+          "de": "Ein rosa Akzent"
+        },
+        "version": "1.0.0",
+        "url": "https://github.com/example/still-packs/releases/download/org.test.dawn-1.0.0/org.test.dawn-1.0.0.stillpack",
+        "size": 325,
+        "apps": [
+          "still",
+          "still-music"
+        ],
+        "forms": [
+          "desktop",
+          "phone"
+        ],
+        "modules": "yes",
+        "previews": [],
+        "sha256": "1c74734d4e215964272b905cb7bcea5de15027adca1d5bac51aafe094053083d"
+      },
+      {
+        "id": "org.test.name",
+        "name": "NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+        "author": "Test",
+        "description": {
+          "en": "A rose accent",
+          "de": "Ein rosa Akzent"
+        },
+        "version": "1.0.0",
+        "url": "https://github.com/example/still-packs/releases/download/org.test.dawn-1.0.0/org.test.dawn-1.0.0.stillpack",
+        "size": 325,
+        "apps": [
+          "still",
+          "still-music"
+        ],
+        "forms": [
+          "desktop",
+          "phone"
+        ],
+        "modules": false,
+        "previews": [],
+        "sha256": "1c74734d4e215964272b905cb7bcea5de15027adca1d5bac51aafe094053083d"
+      },
+      {
+        "id": "org.test.version",
+        "name": "Dawn",
+        "author": "Test",
+        "description": {
+          "en": "A rose accent",
+          "de": "Ein rosa Akzent"
+        },
+        "version": "v1",
+        "url": "https://github.com/example/still-packs/releases/download/org.test.dawn-1.0.0/org.test.dawn-1.0.0.stillpack",
+        "size": 325,
+        "apps": [
+          "still",
+          "still-music"
+        ],
+        "forms": [
+          "desktop",
+          "phone"
+        ],
+        "modules": false,
+        "previews": [],
+        "sha256": "1c74734d4e215964272b905cb7bcea5de15027adca1d5bac51aafe094053083d"
+      },
+      {
+        "id": "org.test.dawn",
+        "name": "Dawn again",
+        "author": "Test",
+        "description": {
+          "en": "A rose accent",
+          "de": "Ein rosa Akzent"
+        },
+        "version": "1.0.0",
+        "url": "https://github.com/example/still-packs/releases/download/org.test.dawn-1.0.0/org.test.dawn-1.0.0.stillpack",
+        "size": 325,
+        "apps": [
+          "still",
+          "still-music"
+        ],
+        "forms": [
+          "desktop",
+          "phone"
+        ],
+        "modules": false,
+        "previews": [
+          "previews/org.test.dawn.png"
+        ],
+        "sha256": "1c74734d4e215964272b905cb7bcea5de15027adca1d5bac51aafe094053083d"
+      },
+      "not an entry"
+    ]
+  },
+  "kept": [
+    "org.test.dawn",
+    "org.test.dusk"
+  ],
+  "dropped": [
+    {
+      "where": "packs[2] org.test.http",
+      "reason": "entryUrl"
+    },
+    {
+      "where": "packs[3] org.test.query",
+      "reason": "entryUrl"
+    },
+    {
+      "where": "packs[4] org.test.zip",
+      "reason": "entryUrl"
+    },
+    {
+      "where": "packs[5] org.test.sha",
+      "reason": "entrySha"
+    },
+    {
+      "where": "packs[6] app.still.fake",
+      "reason": "entryId"
+    },
+    {
+      "where": "packs[7] org.test.size",
+      "reason": "entrySize"
+    },
+    {
+      "where": "packs[8] org.test.apps",
+      "reason": "entryApps"
+    },
+    {
+      "where": "packs[9] org.test.forms",
+      "reason": "entryForms"
+    },
+    {
+      "where": "packs[10] org.test.preview",
+      "reason": "entryPreviews"
+    },
+    {
+      "where": "packs[11] org.test.modules",
+      "reason": "entryModules"
+    },
+    {
+      "where": "packs[12] org.test.name",
+      "reason": "entryName"
+    },
+    {
+      "where": "packs[13] org.test.version",
+      "reason": "entryVersion"
+    },
+    {
+      "where": "packs[14] org.test.dawn",
+      "reason": "entryTwice"
+    },
+    {
+      "where": "packs[15]",
+      "reason": "entry"
+    }
+  ],
+  "files": {
+    "dawn.stillpack": "UEsDBBQAAAAAAAAAAADDhmCHxQAAAMUAAAAPAAAAc3RpbGwtcGFjay5qc29ueyJmb3JtYXQiOjEsImlkIjoib3JnLnRlc3QuZGF3biIsIm5hbWUiOiJEYXduIiwidmVyc2lvbiI6IjEuMC4wIiwiYXV0aG9yIjoiVGVzdCIsImRlc2NyaXB0aW9uIjp7ImVuIjoiQSByb3NlIGFjY2VudCIsImRlIjoiRWluIHJvc2EgQWt6ZW50In0sImxvb2siOlt7ImNvbG9ycyI6eyJkYXJrIjp7InN0aWxsLWFjY2VudCI6IiNmMmI4YzYifX19XX1QSwECFAAUAAAAAAAAAAAAw4Zgh8UAAADFAAAADwAAAAAAAAAAAAAAAAAAAAAAc3RpbGwtcGFjay5qc29uUEsFBgAAAAABAAEAPQAAAPIAAAAAAA==",
+    "dusk.stillpack": "UEsDBBQAAAAAAAAAAADG8zuLAgEAAAIBAAAPAAAAc3RpbGwtcGFjay5qc29ueyJmb3JtYXQiOjEsImlkIjoib3JnLnRlc3QuZHVzayIsIm5hbWUiOiJEdXNrIiwidmVyc2lvbiI6IjIuMS4wLWJldGEuMSIsImF1dGhvciI6IlRlc3QiLCJkZXNjcmlwdGlvbiI6IkEgYmx1ZSBhY2NlbnQiLCJsb29rIjpbeyJjb2xvcnMiOnsiZGFyayI6eyJzdGlsbC1hY2NlbnQiOiIjOWNjM2Y1In19fV0sIm1vZHVsZXMiOlt7InNsb3QiOiJzdGlsbC1tdXNpYy5wbGF5ZXIiLCJjb250cmFjdCI6MSwicGVybWlzc2lvbnMiOnsibmV0d29yayI6W119fV19UEsBAhQAFAAAAAAAAAAAAMbzO4sCAQAAAgEAAA8AAAAAAAAAAAAAAAAAAAAAAHN0aWxsLXBhY2suanNvblBLBQYAAAAAAQABAD0AAAAvAQAAAAA=",
+    "tampered.stillpack": "UEsDBBQAAAAAAAAAAADDhmCHxQAAAMUAAAAPAAAAc3RpbGwtcGFjay5qc29ueyJmb3JtYXQiOjEsImlkIjoib3JnLnRlc3QuZGF3biIsIm5hbWUiOiJEYXduIiwidmVyc2lvbiI6IjEuMC4wIiwiYXV0aG9yIjoiVGVzdCIsImRlc2NyaXB0aW9uIjp7ImVuIjoiQSByb3NlIGFjY2VudCIsImRlIjoiRWluIHJvc2EgQWt6ZW50In0sImxvb2siOlt7ImNvbG9ycyI6eyJkYXJrIjp7InN0aWxsLWFjY2VudCI6IiNmMmI4YzYifX19XX1QSwECFAAUAAAAAAAAAAAAw4Zgh8UAAADFAAAADwAAAAAAAAAAAAAAAAAAAAAAc3RpbGwtcGBjay5qc29uUEsFBgAAAAABAAEAPQAAAPIAAAAAAA=="
+  },
+  "downloads": [
+    {
+      "entry": "org.test.dawn",
+      "file": "dawn.stillpack",
+      "ok": true
+    },
+    {
+      "entry": "org.test.dusk",
+      "file": "dusk.stillpack",
+      "ok": true
+    },
+    {
+      "entry": "org.test.dawn",
+      "file": "dusk.stillpack",
+      "ok": false,
+      "reason": "sizeMismatch"
+    },
+    {
+      "entry": "org.test.dawn",
+      "file": "tampered.stillpack",
+      "ok": false,
+      "reason": "shaMismatch"
+    }
+  ],
+  "updates": {
+    "installed": {
+      "org.test.dawn": "0.9.0",
+      "org.test.dusk": "2.1.0",
+      "org.test.gone": "1.0.0"
+    },
+    "want": [
+      {
+        "id": "org.test.dawn",
+        "from": "0.9.0",
+        "to": "1.0.0"
+      }
+    ]
+  },
+  "versions": [
+    [
+      "1.0.0",
+      "1.0.1",
+      -1
+    ],
+    [
+      "1.2.0",
+      "1.10.0",
+      -1
+    ],
+    [
+      "2.0.0",
+      "1.9.9",
+      1
+    ],
+    [
+      "1.0.0",
+      "1.0.0",
+      0
+    ],
+    [
+      "1.0.0-beta",
+      "1.0.0",
+      -1
+    ],
+    [
+      "1.0.0-alpha.1",
+      "1.0.0-alpha.beta",
+      -1
+    ],
+    [
+      "1.0.0-alpha",
+      "1.0.0-alpha.1",
+      -1
+    ],
+    [
+      "1.0.0-beta.11",
+      "1.0.0-beta.2",
+      1
+    ],
+    [
+      "1.0.0+build.5",
+      "1.0.0",
+      0
+    ],
+    [
+      "nonsense",
+      "0.0.1",
+      -1
+    ]
+  ]
+}

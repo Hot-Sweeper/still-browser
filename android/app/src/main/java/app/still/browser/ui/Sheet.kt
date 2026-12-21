@@ -3,6 +3,7 @@
 package app.still.browser.ui
 
 import app.still.kit.*
+import app.still.kit.R as KitR
 
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -154,6 +155,8 @@ fun AddressSheet(
     onSelectSlot: (Int) -> Unit = {},
     /** Non-zero counter asking the sheet to land on Settings scrolled to Updates. */
     updatesJump: Int = 0,
+    /** The "Hold the bar" line; Base has no bar to hold outside this sheet, so it stays quiet. */
+    holdHint: Boolean = true,
 ) {
     val t = LocalStill.current
     val context = LocalContext.current
@@ -175,7 +178,7 @@ fun AddressSheet(
     // them, or pick one above; the pill rides along with the swipe.
     val pages = androidx.compose.foundation.pager.rememberPagerState(initialPage = startTab.coerceIn(0, 2)) { 3 }
     val pageScope = rememberCoroutineScope()
-    val pageHaptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val pageHaptics = androidx.compose.ui.platform.LocalView.current
     var pageAnimJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var settledTarget by remember { mutableIntStateOf(startTab.coerceIn(0, 2)) }
     var pagerDragging by remember { mutableStateOf(false) }
@@ -201,7 +204,7 @@ fun AddressSheet(
     LaunchedEffect(pages) {
         androidx.compose.runtime.snapshotFlow { pages.currentPage }.collect { now ->
             if (pagerDragging && now != tickedPage) {
-                pageHaptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
+                Tactile.play(pageHaptics, Tap.Segment)
                 tickedPage = now
             } else if (!pagerDragging && !pages.isScrollInProgress) {
                 settledTarget = now
@@ -415,7 +418,7 @@ fun AddressSheet(
                                 }.coerceIn(0, 2)
                                 settledTarget = target
                                 if (target != tickedPage) {
-                                    pageHaptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
+                                    Tactile.play(pageHaptics, Tap.Segment)
                                     tickedPage = target
                                 }
                                 val activeDrag = dragJob
@@ -615,7 +618,7 @@ fun AddressSheet(
                 }
             }
             // Until the hold is learnt, one quiet line says it is there.
-            if (page && !focused && store.barHolds < 3) BasicText(
+            if (holdHint && page && !focused && store.barHolds < 3) BasicText(
                 stringResource(if (canProtect) R.string.bar_hold_hint else R.string.bar_hold_hint_plain),
                 Modifier.fillMaxWidth().padding(top = 6.dp),
                 style = Type.small.copy(color = t.c.muted.copy(alpha = t.c.muted.alpha * 0.8f), fontSize = 11.5.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center),
@@ -944,9 +947,13 @@ private fun SettingsList(app: StillApp, onPair: () -> Unit, onPacks: () -> Unit,
         ThemeSwatches(store.theme) { store.theme = it; store.changed() }
         val group = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(t.c.text.copy(alpha = 0.05f))
         // Packs, in the Theme group: what a pack changes, and which are on.
-        LocalPacks.current?.let { packs ->
-            Spacer(Modifier.height(12.dp))
-            Column(group) { PacksRow(packs, onPacks) }
+        // and Pages follow your theme (ecosystem DESIGN.md, Shared settings).
+        Spacer(Modifier.height(12.dp))
+        Column(group) {
+            LocalPacks.current?.let { packs -> PacksRow(packs, onPacks); Hairline() }
+            SwitchRow(StillGlyph.Theme, stringResource(R.string.dark_pages), stringResource(R.string.dark_pages_detail), store.darkPages) {
+                store.darkPages = it; store.chosen += "pages_follow_theme"; store.changed()
+            }
         }
         Spacer(Modifier.height(20.dp))
         SearchSettings(app, group)
@@ -958,12 +965,15 @@ private fun SettingsList(app: StillApp, onPair: () -> Unit, onPacks: () -> Unit,
                 store.readingProgress = it; store.chosen += "reading_progress"; store.changed()
             }
             Hairline()
-            SwitchRow(StillGlyph.Palette, stringResource(R.string.dark_pages), stringResource(R.string.dark_pages_detail), store.darkPages) {
-                store.darkPages = it; store.chosen += "pages_follow_theme"; store.changed()
-            }
-            Hairline()
             SwitchRow(StillGlyph.Bell, stringResource(R.string.site_notifications_setting), stringResource(R.string.site_notifications_detail), store.siteNotifications) {
                 store.siteNotifications = it; store.changed()
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+        SectionTitle(stringResource(R.string.haptics))
+        Column(group) {
+            SwitchRow(StillGlyph.Haptics, stringResource(R.string.haptics), stringResource(R.string.haptics_detail), store.haptics) {
+                store.haptics = it; Tactile.enabled = it; store.changed()
             }
         }
         Spacer(Modifier.height(20.dp))
@@ -1041,7 +1051,7 @@ private fun UpdateSettings(app: StillApp, group: Modifier) {
                 onClick = { scope.launch { updater.notes()?.let { updater.showing = it } } })
         }
         Hairline()
-        SwitchRow(StillGlyph.Sync, stringResource(R.string.update_auto), stringResource(R.string.update_auto_detail), store.autoUpdate) {
+        SwitchRow(StillGlyph.Sync, stringResource(KitR.string.still_update_auto), stringResource(KitR.string.still_update_auto_note), store.autoUpdate) {
             store.autoUpdate = it; store.changed()
         }
         // Going back: from the computer as an ordinary update when it has
@@ -1265,7 +1275,7 @@ private suspend fun checkSummaryModel(endpoint: String): String = kotlinx.corout
 @Composable
 private fun EnginePicker(engines: List<StillSearch.Engine>, chosen: String, detail: String?, onPick: (StillSearch.Engine) -> Unit) {
     val t = LocalStill.current
-    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val haptics = androidx.compose.ui.platform.LocalView.current
     val centres = remember { androidx.compose.runtime.mutableStateMapOf<String, Float>() }
     val scroll = androidx.compose.foundation.rememberScrollState()
     Column(Modifier.fillMaxWidth()) {
@@ -1291,7 +1301,7 @@ private fun EnginePicker(engines: List<StillSearch.Engine>, chosen: String, deta
                         .onGloballyPositioned { centres[engine.id] = it.positionInParent().x + it.size.width / 2f }
                         .semantics { contentDescription = engine.name; selected = on; role = Role.RadioButton }
                         .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {
-                            if (!on) { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick); onPick(engine) }
+                            if (!on) { Tactile.play(haptics, Tap.Tick); onPick(engine) }
                         },
                     contentAlignment = Alignment.Center,
                 ) {

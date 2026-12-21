@@ -724,6 +724,23 @@
 .st-phone .st-review.st-open, .st-review.st-as-sheet.st-open { translate: 0 0; transition: translate var(--still-dur-sheet-enter) var(--still-ease-drawer), visibility 0s; }
 .st-phone .st-review-foot .st-pill, .st-review.st-as-sheet .st-review-foot .st-pill { height: 40px; padding: 0 18px; }
 
+/* Devices (plans/HOME-SYNC.md): Home, held removals, the connected devices
+   and Connect, as rows of one settings group. No status dots: the note says it. */
+.st-devices { display: grid; }
+.st-devices > * + * { box-shadow: inset 0 1px 0 var(--st-hairline); }
+.st-settings-row.st-device { grid-template-columns: auto minmax(0, 1fr) auto; }
+div.st-settings-row.st-device { cursor: default; }
+div.st-settings-row.st-device:hover { background: transparent; }
+div.st-settings-row.st-device:active { scale: 1; }
+.st-device-icon { display: grid; place-items: center; width: 24px; color: var(--still-muted); }
+.st-device-icon .st-ic { width: 20px; height: 20px; }
+.st-settings-row.st-devices-held { grid-template-columns: minmax(0, 1fr) auto; }
+.st-devices-ask { display: flex; gap: 6px; }
+.st-phone .st-settings-row.st-devices-held { grid-template-columns: minmax(0, 1fr); }
+.st-connect-code { margin: 20px 0 6px; text-align: center; font-size: calc(34px * var(--st-type)); font-weight: 650; letter-spacing: .06em; font-feature-settings: "tnum"; }
+.st-connect-near { margin-top: 14px; }
+.st-review-body .st-muted { color: var(--still-muted); }
+
 /* ------------------------------------------------------- choice rows
    Settings rows whose control sits inside them: chips (two or three
    choices, ported from Still Music's .eq-chip), a slider (Still Music's
@@ -835,7 +852,28 @@
 .st-packs-add { display: grid; }
 .st-packs-add .st-settings-row.st-drop { border-radius: 0; }
 .st-packs-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+/* Browse packs: the marketplace's packs as rows of the same list, a preview
+   at the start, the pack's own words, one compact action at the end. */
+.st-settings-row.st-market-browse .st-chevron { transition: rotate var(--still-dur-press-out) var(--still-ease-out-strong); }
+.st-settings-row.st-market-browse[aria-expanded="true"] .st-chevron { rotate: 180deg; }
+.st-settings-row.st-info.st-market-card { grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; }
+.st-market-card > .st-pill { align-self: center; }
+.st-market-card .st-settings-copy strong { display: flex; align-items: baseline; gap: 8px; }
+.st-market-card .st-settings-copy strong small { font-size: calc(12px * var(--st-type)); font-weight: 450; }
+.st-market-preview {
+  width: 96px; aspect-ratio: 8 / 5; display: grid; place-items: center; overflow: hidden;
+  border-radius: calc(8px * var(--st-r));
+  background: var(--st-tint); box-shadow: inset 0 0 0 1px var(--st-hairline);
+  color: var(--still-muted); font-size: calc(17px * var(--st-type)); font-weight: 650;
+}
+.st-market-preview img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.st-phone .st-market-preview { width: 64px; }
+.st-market-code { display: inline-flex; align-items: center; gap: 6px; }
+.st-settings-copy small.st-market-code { color: var(--still-text); }
+.st-market-code .st-ic { width: 14px; height: 14px; }
+.st-market-line small { color: var(--still-muted); font-size: calc(12.5px * var(--st-type)); line-height: 1.4; }
 @media (prefers-reduced-motion: reduce) {
+  .st-settings-row.st-market-browse .st-chevron { transition: none; }
   .st-pack.st-shift, .st-pack.st-lifted { transition: none; }
   .st-pack.st-lifted { scale: 1; }
   .st-chip:active, .st-range:active::-webkit-slider-thumb { scale: 1; }

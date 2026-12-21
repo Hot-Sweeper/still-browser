@@ -169,5 +169,8 @@ fun StillThemed(name: String, look: StillLook = StillLook.Still, font: FontFamil
     val still = theme(name, isSystemInDarkTheme(), look, StillType(look.typeScale, font ?: Inter))
     SideEffect { Tactile.strength = look.haptics }
     val selection = TextSelectionColors(handleColor = still.c.text, backgroundColor = still.c.text.copy(alpha = .28f))
-    CompositionLocalProvider(LocalStill provides still, LocalTextSelectionColors provides selection, content = content)
+    CompositionLocalProvider(LocalStill provides still, LocalTextSelectionColors provides selection) {
+        // Sheets cover the screen even when opened from inside a list (one host per app).
+        if (LocalSheetLayer.current == null) SheetHost(content) else content()
+    }
 }

@@ -7,7 +7,10 @@
     <string name="slot_page">%1$s, slot %2$d</string>
     <string name="slot_move_left">Move left</string>
     <string name="slot_move_right">Move right</string>
-    <string name="base_pages">%1$d pages open</string>
+    <plurals name="base_pages">
+        <item quantity="one">%1$d page open</item>
+        <item quantity="other">%1$d pages open</item>
+    </plurals>
     <string name="search_hint">Search or type an address</string>
     <string name="go">Go</string>
     <string name="reload">Reload</string>
@@ -92,8 +95,6 @@
     <string name="update_retry">Try again</string>
     <string name="update_download_failed">The download stopped</string>
     <string name="update_install_failed">The update didn\'t install</string>
-    <string name="update_auto">Update by itself</string>
-    <string name="update_auto_detail">Downloads quietly and installs while you\'re not using Still</string>
     <string name="update_back">Go back to the previous version</string>
     <string name="update_back_ready">Your Home has Still %1$s ready. It installs like an update, and everything on this phone stays.</string>
     <string name="update_back_go">Go back to %1$s</string>
@@ -202,4 +203,6 @@
     <string name="bar_hold_hint">Hold the bar for share, protection and close</string>
     <string name="bar_hold_hint_plain">Hold the bar for share, copy and close</string>
     <string name="page_actions">Page actions</string>
+    <string name="haptics">Haptics</string>
+    <string name="haptics_detail">Controls answer in your hand</string>
 </resources>

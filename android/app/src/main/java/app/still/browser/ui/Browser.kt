@@ -1,6 +1,7 @@
 package app.still.browser.ui
 
 import app.still.kit.*
+import app.still.browser.web.StillSearch
 import app.still.kit.clickable as stillClickable
 
 import androidx.compose.foundation.layout.size
@@ -151,7 +152,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     var barHeight by remember { mutableIntStateOf(0) }
     val current = slots.currentSlot
     val density = LocalDensity.current
-    val haptics = LocalHapticFeedback.current
+    val haptics = androidx.compose.ui.platform.LocalView.current
     val hapticView = LocalView.current
 
     // The bar is shown (0) or gone (1) while you read down a page, so the
@@ -206,6 +207,10 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     // The Base layout (a pack): the bar at the top with a tab count, the strip of pages it opens.
     val base = baseLayout()
     var tabsOpen by remember { mutableStateOf(false) }
+    // Base: the address is typed in place at the top.
+    var baseEditing by remember { mutableStateOf(false) }
+    var baseField by remember { mutableStateOf(TextFieldValue()) }
+    var baseTyped by remember { mutableStateOf(false) }
 
     fun pictureOf(index: Int): ImageBitmap? = picture?.takeIf { it.slot == index }?.image ?: slots.all[index].shot
 
@@ -467,7 +472,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
             override fun onFullScreen(full: Boolean, wide: Boolean) { fullScreen = full; fullWide = wide }
             override fun onContextMenu(slot: Slot, element: GeckoSession.ContentDelegate.ContextElement) {
                 if (sheet != null || peek != null) return
-                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                Tactile.play(haptics, Tap.Long)
                 pressed = element
             }
             override fun onNoRoom(url: String) { noRoom = url }
@@ -622,7 +627,8 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     // so the page reads as reaching the top of the screen.
     // Every stop of the edge is carried, so a glow or gradient across the top
     // continues behind the status bar instead of meeting a flat band.
-    val edgeWanted = current.tint?.takeIf { sheet == null && !current.empty && it.size == EDGE_STOPS }
+    // In Base the bar sits between the status bar and the page: the status bar wears the bar.
+    val edgeWanted = current.tint?.takeIf { !base && sheet == null && !current.empty && it.size == EDGE_STOPS }
     // Live, each frame's colours are met within a frame or two (no lag
     // behind the page); a new page or a slot change still fades over.
     val tintSpec: androidx.compose.animation.core.AnimationSpec<Color> =
@@ -665,6 +671,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     }
 
     BackHandler(enabled = fullScreen) { current.session?.exitFullScreen() }
+    BackHandler(enabled = baseEditing) { baseEditing = false }
     BackHandler(enabled = sheet == null && !pairOpen && !fullScreen && current.canGoBack) { current.session?.goBack() }
     // The sheet follows the back swipe down, the page showing under it, and
     // springs back up if the swipe is let go short.
@@ -729,8 +736,19 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                 address = current.takeIf { !it.empty }?.let { it.host.ifBlank { it.url } },
                 count = slots.all.count { !it.empty && !it.closing },
                 tabsOpen = tabsOpen,
-                onAddress = { tabsOpen = false; if (current.empty) startSearch = true else openSheet(slots.current) },
-                onCount = { tabsOpen = !tabsOpen },
+                onAddress = {
+                    tabsOpen = false
+                    val shown = if (current.empty) "" else StillSearch.utilityName(app, current.url) ?: StillSearch.queryOf(current.url) ?: current.url
+                    baseField = TextFieldValue(shown, androidx.compose.ui.text.TextRange(0, shown.length))
+                    baseTyped = false
+                    baseEditing = true
+                },
+                onCount = { baseEditing = false; tabsOpen = !tabsOpen },
+                editing = baseEditing,
+                field = baseField,
+                onField = { if (it.text != baseField.text) baseTyped = true; baseField = it },
+                onGo = { if (baseField.text.isNotBlank()) { baseEditing = false; slots.go(current.index, addressFor(app, baseField.text)) } },
+                onStopEditing = { baseEditing = false },
             ) { slotRow({ null }, { 1f }, true) }
             Box(
                 Modifier
@@ -1122,6 +1140,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                         sheet = sheet?.copy(slot = target)
                     },
                     updatesJump = open.updatesJump,
+                    holdHint = !base,
                     onProtection = { protecting = slot; sheet = null; showBar(false) },
                 )
             }
@@ -1176,6 +1195,27 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         // What's new, over the page and any sheet.
         // What's new: the kit's sheet, open while the updater shows notes.
         WhatsNewSheet(app.updater.showing) { app.updater.showing = null }
+        // Base, typing in place: suggestions or the page's actions under the bar.
+        if (base && baseEditing && !fullScreen) Box(
+            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars).padding(top = 56.dp)
+        ) {
+            BaseEditPanel(
+                app, baseField.text, baseTyped, page = !current.empty,
+                onOpen = { url -> baseEditing = false; slots.go(current.index, url) },
+                onSearch = { words -> baseEditing = false; slots.go(current.index, addressFor(app, words)) },
+                onFind = if (current.empty) null else ({ words -> baseEditing = false; finding = words }),
+                onShare = {
+                    baseEditing = false
+                    context.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, current.url), null))
+                },
+                onCopy = {
+                    baseEditing = false
+                    context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText(current.title, current.url))
+                    if (android.os.Build.VERSION.SDK_INT < 33) notice = Notice(app.getString(R.string.address_copied))
+                },
+                onTab = { tab -> baseEditing = false; openSheet(slots.current, tab) },
+            )
+        }
         if (packsOpen) LocalPacks.current?.let { packs -> PacksScreen(packs) { packsOpen = false } }
 
         // Toast: Still's shared toast, a true pill above the bar with at most

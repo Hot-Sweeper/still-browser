@@ -32,6 +32,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.currentCompositionLocalContext
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -197,6 +205,56 @@ fun Sheet(
     maxWidth: Dp = 560.dp,
     swipeAside: Boolean = false,
     footer: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val layer = LocalSheetLayer.current
+    if (layer == null) {
+        SheetBody(open, onDismiss, modifier, maxWidth, swipeAside, footer, content)
+        return
+    }
+    // Drawn over the whole screen by the nearest SheetHost, with this place's locals, so a
+    // sheet opened from inside a list or a scrolling page still covers the window.
+    val entry = remember { SheetEntry() }
+    val locals = currentCompositionLocalContext
+    SideEffect { entry.body = { CompositionLocalProvider(locals) { SheetBody(open, onDismiss, modifier, maxWidth, swipeAside, footer, content) } } }
+    DisposableEffect(layer) {
+        layer.entries += entry
+        onDispose { layer.entries -= entry }
+    }
+}
+
+/** Where sheets draw: the whole screen. StillThemed puts one at the root; apps need not. */
+class SheetLayer internal constructor() {
+    internal val entries = mutableStateListOf<SheetEntry>()
+}
+
+internal class SheetEntry {
+    var body by mutableStateOf<@Composable () -> Unit>({})
+}
+
+val LocalSheetLayer = staticCompositionLocalOf<SheetLayer?> { null }
+
+/**
+ * Holds [content] and draws every [Sheet] opened inside it above it, full screen. StillThemed
+ * already wraps the app in one; a nested host is only needed for a separate window.
+ */
+@Composable
+fun SheetHost(content: @Composable () -> Unit) {
+    val layer = remember { SheetLayer() }
+    Box {
+        CompositionLocalProvider(LocalSheetLayer provides layer, content = content)
+        for (e in layer.entries) key(e) { e.body() }
+    }
+}
+
+@Composable
+private fun SheetBody(
+    open: Boolean,
+    onDismiss: () -> Unit,
+    modifier: Modifier,
+    maxWidth: Dp,
+    swipeAside: Boolean,
+    footer: (@Composable () -> Unit)?,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val th = LocalStill.current

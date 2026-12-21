@@ -68,8 +68,12 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.sign
 
-/** One toast: [text] is the whole sentence (what TalkBack reads); [action] its one button. */
-class Toast(val text: String, val action: String? = null, val run: (() -> Unit)? = null, val id: Long = System.nanoTime())
+/**
+ * One toast: [text] is the whole sentence (what TalkBack reads); [action] its one button. Open,
+ * so an app can carry its own kinds on the same queue (Still Music's song toasts) and draw them
+ * itself.
+ */
+open class Toast(open val text: String, open val action: String? = null, open val run: (() -> Unit)? = null, open val id: Long = System.nanoTime())
 
 /** The toast's sizes and motion, as Still Music's. */
 object ToastLook {
@@ -116,7 +120,8 @@ class StillToasts(private val context: Context) {
     /** [undo] runs on Undo; [commit] when it leaves any other way. */
     fun undoable(text: String, undoLabel: String, undo: () -> Unit, commit: () -> Unit = {}) = put(Toast(text, undoLabel, undo), commit)
 
-    private fun put(t: Toast, commit: (() -> Unit)? = null) {
+    /** Shows [t] in place of what shows; [commit] runs when it leaves any way but its action (or a newer toast comes). */
+    fun put(t: Toast, commit: (() -> Unit)? = null) {
         main.post {
             pendingCommit?.invoke()
             pendingCommit = commit
@@ -290,7 +295,8 @@ fun ToastHost(toasts: StillToasts, bottom: Dp = 16.dp, maxWidth: Dp = 560.dp) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     BasicText(cur.text, Modifier.weight(1f, fill = false).padding(vertical = 5.dp), style = th.type.small.copy(color = th.c.text, fontSize = th.type.small.fontSize * 1.12f))
-                    if (cur.action != null) {
+                    val action = cur.action
+                    if (action != null) {
                         Spacer(Modifier.width(10.dp))
                         val source = remember { MutableInteractionSource() }
                         Box(
@@ -299,7 +305,7 @@ fun ToastHost(toasts: StillToasts, bottom: Dp = 16.dp, maxWidth: Dp = 560.dp) {
                                 .clickable(source, StillRipple, role = Role.Button) { toasts.act() }.padding(horizontal = 14.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            BasicText(cur.action, maxLines = 2, overflow = TextOverflow.Ellipsis, style = th.type.label.copy(color = th.c.text, fontSize = th.type.small.fontSize * 1.12f))
+                            BasicText(action, maxLines = 2, overflow = TextOverflow.Ellipsis, style = th.type.label.copy(color = th.c.text, fontSize = th.type.small.fontSize * 1.12f))
                         }
                     }
                 }

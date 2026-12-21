@@ -59,6 +59,7 @@ enum class Tap(internal val rank: Int) {
 object Tactile {
     /** Off: the app's own "Feel" setting. The system's touch feedback setting rules as well. */
     @Volatile var enabled: Boolean = true
+        set(on) { field = on; Pulse.free() }
     /** The look's feel: light, normal or firm (StillThemed sets it). */
     @Volatile var strength: String = "normal"
     /** Log every haptic (StillHaptic), for debug builds: an emulator cannot vibrate. */
@@ -119,16 +120,24 @@ object Tactile {
 internal object Pulse {
     /** How long a system haptic plays, near enough. */
     const val DEFAULT_MS = 30
+    private var at = 0L
     private var until = 0L
     private var rank = -1
 
-    /** Whether a feel of [want] strength may play now; if so it is booked for [ms]. */
+    /**
+     * Whether a feel of [want] strength may play now; if so it is booked for [ms]. A clock that
+     * went back (a test's fresh clock, never a phone's) finds the motor free.
+     */
     fun claim(want: Int, ms: Int, now: Long = SystemClock.uptimeMillis()): Boolean {
-        if (now < until && want < rank) return false
+        if (now >= at && now < until && want < rank) return false
+        at = now
         until = now + ms
         rank = want
         return true
     }
+
+    /** Nothing booked: the feel was just switched (and a test starts with a quiet motor). */
+    fun free() { at = 0L; until = 0L; rank = -1 }
 }
 
 /** A view's hand, for code that holds no View of its own. */

@@ -83,6 +83,14 @@ class AddResult(
     /** Option keys the small sheet asks for before the pack turns on. */
     val required: List<String> = emptyList(), val fingerprint: String? = null, val modules: Boolean = false,
 )
+/** A module's place and the hosts it may reach, as the review sheet names them. */
+class ModuleLine(val slot: String, val hosts: List<String>)
+/** [StillPacks.inspect]: a pack read and checked but not added. [installed]: the version here now. */
+class InspectResult(
+    val ok: Boolean, val reason: String? = null, val id: String? = null, val name: String = "", val version: String = "", val author: String = "",
+    val description: String = "", val modules: List<ModuleLine> = emptyList(), val fingerprint: String? = null, val summary: String = "",
+    val left: List<LeftOut> = emptyList(), val installed: String? = null,
+)
 class RemovedPack(val id: String, val name: String, val at: Long)
 class LayoutChoice(val name: String, val from: String, val options: Map<String, Any?>)
 sealed class PackImage(val from: String) {
@@ -290,6 +298,25 @@ class StillPacks(
     /** A manifest alone (a pack of values only). */
     fun addManifest(manifest: Map<String, Any?>, source: String = "file"): AddResult = addWith(source) {
         PackFiles().apply { put("still-pack.json", Json.stringify(manifest).toByteArray()) }
+    }
+
+    /**
+     * What a pack would be, without adding it: the review sheet's lines before a pack with code
+     * is added (its modules' slots and the hosts they reach), and the version installed now.
+     */
+    fun inspect(zip: ByteArray): InspectResult = try {
+        if (zip.size > PackLimits.TOTAL) refuse { it.packBig(PackLimits.TOTAL / (1024 * 1024)) }
+        val files = PackZip.normalise(PackZip.read(zip))
+        val manifest = manifestOf(files)
+        val v = PackValidator.validate(manifest, files, ctx)
+        val modules = ((manifest as? Map<*, *>)?.get("modules") as? List<*>).orEmpty().filterIsInstance<Map<*, *>>().map { m ->
+            val net = ((m["permissions"] as? Map<*, *>)?.get("network") as? List<*>).orEmpty().filterIsInstance<String>()
+            ModuleLine((m["slot"] as? String).orEmpty(), net)
+        }
+        InspectResult(true, null, v.pack.id, v.pack.name, v.pack.version, v.pack.author, PackText.of(v.pack.description, lang),
+            modules, PackZip.fingerprint(files), v.summary, v.dropped.toList(), bodies[v.pack.id]?.v?.pack?.version)
+    } catch (err: PackError) {
+        InspectResult(false, err.say(words))
     }
 
     private fun addWith(source: String, read: () -> PackFiles): AddResult {

@@ -672,7 +672,8 @@ const BASE_PACK = Object.freeze({
     "still": 1,
     "still-music": 1,
     "still-player": 1,
-    "still-storage": 1
+    "still-storage": 1,
+    "still-health": 1
   },
   "layouts": [
     {
@@ -734,6 +735,17 @@ const BASE_PACK = Object.freeze({
       "for": {
         "apps": [
           "still-storage"
+        ],
+        "forms": [
+          "desktop"
+        ]
+      },
+      "layout": "base"
+    },
+    {
+      "for": {
+        "apps": [
+          "still-health"
         ],
         "forms": [
           "desktop"
@@ -1292,6 +1304,12 @@ function normaliseFiles(raw) {
   }
   if (total > LIMITS.total) refuse('packBig', LIMITS.total / MB);
   return raw;
+}
+/** A pack's files and manifest as the engine reads them, from zip bytes or a
+    Map of files: { files, manifest }. Refuses (PackError) as add() does. */
+async function readPack(input) {
+  const files = normaliseFiles(input instanceof Map ? input : await readZip(input));
+  try { return { files, manifest: JSON.parse(new TextDecoder().decode(files.get('still-pack.json'))) }; } catch { return refuse('badJson'); }
 }
 
 /* ---------------------------------------------------------------- SVG
@@ -2018,6 +2036,241 @@ const b64 = {
   to(str) { const s = atob(str); const out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out; },
 };
 
+/* ------------------------------------------------- the shared folder
+   Every desktop Still app reads and writes one packs folder (PACK-FORMAT.md,
+   Where packs live), so two apps may change the list at nearly the same
+   time. Saving is one path for all of them:
+
+   1. sharedStore keeps the state it last read (base) and its hash.
+   2. To save, it asks the host for the folder as it is now (theirs), and
+      merges per field: only I changed it, mine; only they did, theirs; both,
+      mine. Lists of ids merge by what each side added, removed or moved.
+      Entries an app cannot read stay as they are.
+   3. The host writes only when the folder's hash still equals what the merge
+      read (compare and swap: temp file, fsync, rename, under the folder's
+      lock); otherwise it answers conflict and the store tries again.
+
+   The host: { read() -> { state, hash }, write(state, hash) -> { ok, hash }
+   or { conflict: true } }, sync or async. state is the engine's (packs with
+   their files inside); packsFolder below turns the folder's files into it and
+   back for hosts in JavaScript. */
+
+/** Equal as JSON values, whatever the order of keys. */
+function sameValue(a, b) {
+  if (a === b) return true;
+  if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((x, i) => sameValue(x, b[i]));
+  if (isObj(a) && isObj(b)) {
+    const ka = Object.keys(a).filter((k) => a[k] !== undefined), kb = Object.keys(b).filter((k) => b[k] !== undefined);
+    return ka.length === kb.length && ka.every((k) => own(b, k) && sameValue(a[k], b[k]));
+  }
+  return false;
+}
+
+// A list of ids: the side that moved ids leads; the other side's additions go
+// after the id they followed there, its removals go.
+function mergeIds(base = [], mine = [], theirs = []) {
+  const B = new Set(base), M = new Set(mine), T = new Set(theirs);
+  const moved = (side, S) => {
+    const kept = base.filter((id) => S.has(id));
+    const now = side.filter((id) => B.has(id));
+    return !sameValue(kept, now);
+  };
+  const [lead, other, O] = moved(mine, M) ? [mine, theirs, T] : [theirs, mine, M];
+  const out = lead.filter((id, i, a) => a.indexOf(id) === i && !(B.has(id) && !O.has(id)));
+  let at = -1;
+  for (const id of other) {
+    const i = out.indexOf(id);
+    if (i >= 0) { at = i; continue; }
+    if (B.has(id)) continue; // removed by the leading side
+    out.splice(at + 1, 0, id);
+    at += 1;
+  }
+  return out;
+}
+
+const removedKey = (r) => `${r?.id}@${r?.at}`;
+const removedMap = (list) => Object.fromEntries((Array.isArray(list) ? list : []).map((r) => [removedKey(r), r]));
+
+function merge3(base, mine, theirs, at) {
+  if (sameValue(mine, base)) return clone(theirs);
+  if (sameValue(theirs, base) || sameValue(mine, theirs)) return clone(mine);
+  const key = at[at.length - 1];
+  // A pack as it is installed, or one removed for Undo, is one thing: never half of each.
+  if (at[0] === 'installed' && at.length === 2) return clone(mine);
+  if (at.length === 1 && key === 'removed') {
+    const out = merge3(removedMap(base), removedMap(mine), removedMap(theirs), ['removed:map']);
+    return Object.values(out || {}).sort((a, b) => (a.at || 0) - (b.at || 0));
+  }
+  if (at[0] === 'removed:map' && at.length === 2) return clone(mine);
+  if (key === 'order' && Array.isArray(mine) && Array.isArray(theirs)) return mergeIds(Array.isArray(base) ? base : [], mine, theirs);
+  if (isObj(mine) && isObj(theirs)) {
+    const b = isObj(base) ? base : {};
+    const out = {};
+    for (const k of new Set([...Object.keys(mine), ...Object.keys(theirs)])) {
+      const v = merge3(b[k], mine[k], theirs[k], [...at, k]);
+      if (v !== undefined) out[k] = v;
+    }
+    return out;
+  }
+  return clone(mine);
+}
+
+/** The three-way merge of two engine states that grew from base. */
+function mergeState(base, mine, theirs) {
+  const out = merge3(base || {}, mine || {}, theirs || {}, []);
+  // A pack someone removed leaves no place or values behind in any list.
+  const had = new Set([base, mine, theirs].flatMap((s) => Object.keys(s?.installed || {})));
+  const gone = [...had].filter((id) => !own(out.installed || {}, id) && id !== BASE_ID && id !== STILL_ID);
+  if (gone.length) {
+    for (const L of [out.shared, ...Object.values(out.apps || {})]) {
+      if (!isObj(L)) continue;
+      if (Array.isArray(L.order)) L.order = L.order.filter((id) => !gone.includes(id));
+      if (isObj(L.packs)) for (const id of gone) delete L.packs[id];
+    }
+  }
+  return out;
+}
+
+/** The store for the shared folder: createPacks({ store: sharedStore(host, first) }).
+    first is the host's read() made before start. tell(error) hears a save
+    that never got through. idle() settles when every save has. */
+function sharedStore(host, first = {}, { tries = 6, tell = (e) => console.warn('packs: not saved', e) } = {}) {
+  let base = clone(first.state ?? null), hash = first.hash ?? null;
+  let engine = null, given = null, want = false, running = null, outside = false;
+  const now = () => (engine ? engine.state() : given);
+
+  async function once() {
+    const sent = clone(now());
+    for (let i = 0; i < tries; i++) {
+      const theirs = await host.read();
+      const merged = theirs.hash === hash ? sent : mergeState(base, sent, theirs.state);
+      const r = await host.write(merged, theirs.hash);
+      if (!r?.ok) continue;
+      base = clone(merged);
+      hash = r.hash;
+      // Their changes came in: the engine takes them, and keeps what it changed since.
+      const cur = now();
+      if (engine && !sameValue(cur, sent)) engine.reload(mergeState(sent, cur, merged));
+      else if (engine && !sameValue(merged, sent)) engine.reload(merged);
+      return true;
+    }
+    throw new Error(`the packs folder kept changing (${tries} tries)`);
+  }
+  async function run() {
+    while (want || outside) {
+      if (want) {
+        want = false;
+        try { await once(); } catch (e) { tell(e); }
+      } else {
+        outside = false;
+        const theirs = await host.read();
+        if (theirs.hash !== hash) take(theirs);
+      }
+    }
+    running = null;
+  }
+  const kick = () => { running ||= Promise.resolve().then(run); return running; };
+  function take(theirs) {
+    const cur = now();
+    const next = sameValue(cur, base) ? theirs.state : mergeState(base, cur, theirs.state);
+    base = clone(theirs.state);
+    hash = theirs.hash;
+    if (engine) engine.reload(next); else given = clone(next);
+    if (!sameValue(next, theirs.state)) want = true;
+  }
+  return {
+    // A new engine on the same store (the language changed) starts where the last one was.
+    load: () => clone(engine ? engine.state() : given ?? base),
+    attach(e) { engine = e; },
+    save(state) { if (!engine) given = clone(state); want = true; kick(); },
+    /** Another app changed the folder: read it again and take its changes. */
+    changed(read = null) {
+      if (read && !running && !want) { if (read.hash !== hash) take(read); if (want) kick(); return Promise.resolve(); }
+      outside = true;
+      return kick();
+    },
+    idle: () => running || Promise.resolve(),
+    get hash() { return hash; },
+  };
+}
+
+/* The folder's two lists as files (PACK-FORMAT.md, Where packs live):
+
+   state.json        { v: 1, shared: { order, packs }, installed: { id: { fingerprint,
+                     source, added } }, removed: [{ id, at, name, lists,
+                     installed: { fingerprint, source, added } }] }
+   apps/<app>.json   { v: 1, list: { follow, order, packs }, user: { settings, layout } }
+
+   A pack whose file is missing, unreadable or not what its fingerprint says
+   stays in the state as the folder has it (no manifest, no files), so it is
+   written back untouched. Older shapes are read too: order and packs at the
+   top of state.json, removed packs with their fingerprint at the top, an app
+   file that is the list itself. */
+const packsFolder = Object.freeze({
+  /** The engine's state from { state, app (JSON texts or null), files: { fingerprint: bytes } }. */
+  async read({ state: stateText, app: appText, files = {} } = {}, { app = 'still' } = {}) {
+    const parse = (t) => { if (isObj(t)) return clone(t); try { const v = t ? JSON.parse(typeof t === 'string' ? t : new TextDecoder().decode(t)) : null; return isObj(v) ? v : null; } catch { return null; } };
+    const disk = parse(stateText) || {};
+    const mineFile = parse(appText) || {};
+    const body = async (rec) => {
+      const fp = rec?.fingerprint;
+      const bytes = typeof fp === 'string' && files[fp];
+      if (!bytes) return null;
+      try {
+        const raw = await readZip(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
+        if (await fingerprint(raw) !== fp) return null; // changed since it was added
+        const manifest = JSON.parse(new TextDecoder().decode(raw.get('still-pack.json')));
+        return { manifest, files: Object.fromEntries([...raw].map(([p, d]) => [p, b64.from(d)])) };
+      } catch { return null; }
+    };
+    const out = {};
+    for (const [k, v] of Object.entries(disk)) if (!['order', 'packs', 'format', '$comment'].includes(k)) out[k] = v;
+    out.v = 1;
+    if (!isObj(out.shared)) out.shared = { order: Array.isArray(disk.order) ? disk.order : [BASE_ID], packs: isObj(disk.packs) ? disk.packs : {} };
+    out.installed = {};
+    for (const [id, rec] of Object.entries(isObj(disk.installed) ? disk.installed : {})) {
+      if (!isObj(rec)) continue;
+      const b = await body(rec);
+      out.installed[id] = b ? { ...rec, ...b } : rec;
+    }
+    out.removed = [];
+    for (const r of Array.isArray(disk.removed) ? disk.removed : []) {
+      if (!isObj(r)) continue;
+      const slim = isObj(r.installed) ? r.installed : { fingerprint: r.fingerprint, source: r.source, added: r.added };
+      const rest = Object.fromEntries(Object.entries(r).filter(([k]) => !['fingerprint', 'source', 'added', 'installed'].includes(k)));
+      const b = await body(slim);
+      out.removed.push({ ...rest, installed: b ? { ...slim, ...b } : slim });
+    }
+    const list = isObj(mineFile.list) ? mineFile.list
+      : Object.fromEntries(Object.entries(mineFile).filter(([k]) => !['user', 'v', 'format', '$comment'].includes(k)));
+    out.apps = Object.keys(list).length ? { [app]: list } : {};
+    out.user = isObj(mineFile.user) ? mineFile.user : { settings: {}, layout: {} };
+    return out;
+  },
+  /** What to write: { state, app (JSON texts), files: { fingerprint: zip bytes } the folder
+      lacks, keep: [every fingerprint the lists name] }. have: fingerprints already there;
+      arrived: { fingerprint: bytes } packs as they arrived, written as they are. */
+  write(state, { app = 'still', have = new Set(), arrived = {} } = {}) {
+    const files = {}, keep = new Set();
+    const slim = (rec) => {
+      if (!isObj(rec)) return null;
+      const fp = rec.fingerprint;
+      if (typeof fp === 'string') keep.add(fp);
+      if (isObj(rec.files) && typeof fp === 'string' && !have.has(fp) && !files[fp]) {
+        files[fp] = arrived[fp] || writeZip(Object.fromEntries(Object.entries(rec.files).map(([p, s]) => [p, b64.to(s)])));
+      }
+      return Object.fromEntries(Object.entries(rec).filter(([k]) => k !== 'manifest' && k !== 'files'));
+    };
+    const shared = {};
+    for (const [k, v] of Object.entries(state || {})) if (!['apps', 'user', 'installed', 'removed'].includes(k)) shared[k] = v;
+    shared.v = 1;
+    shared.installed = Object.fromEntries(Object.entries(state?.installed || {}).map(([id, r]) => [id, slim(r)]).filter(([, r]) => r));
+    shared.removed = (state?.removed || []).filter(isObj).map((r) => ({ ...r, installed: slim(r.installed) || {} }));
+    const mineFile = { v: 1, list: state?.apps?.[app] || { follow: true }, user: state?.user || { settings: {}, layout: {} } };
+    return { state: `${JSON.stringify(shared, null, 1)}\n`, app: `${JSON.stringify(mineFile, null, 1)}\n`, files, keep: [...keep] };
+  },
+});
+
 /* --------------------------------------------------------------- engine
    createPacks({ app, appName, form, contract, store, root, lang, labels })
    The one object an app talks to. See COMPONENTS.md, Packs. lang picks
@@ -2032,37 +2285,57 @@ function createPacks({
   const still = validatePack(STILL_PACK, new Map(), { ...ctx, builtin: true }).pack;
   const base = validatePack(BASE_PACK, new Map(), { ...ctx, builtin: true }).pack;
   const listeners = new Set();
-  let state = store.load() || {};
-  state.v = 1;
-  state.shared ||= { order: [BASE_ID], packs: {} };
-  state.apps ||= {};
-  state.installed ||= {};
-  state.removed ||= [];
-  state.user ||= { settings: {}, layout: {} };
-  const bodies = new Map(); // id -> { pack, files: Map, dropped, notes, summary, fingerprint }
-  for (const [id, rec] of Object.entries(state.installed)) {
-    try {
-      const files = new Map(Object.entries(rec.files || {}).map(([p, s]) => [p, b64.to(s)]));
-      const v = validatePack(rec.manifest, files, ctx);
-      bodies.set(id, { ...v, files, fingerprint: rec.fingerprint });
-    } catch { delete state.installed[id]; }
+  let state = null;
+  let bodies = new Map(); // id -> { pack, files: Map, dropped, notes, summary, fingerprint }
+  // Packs this engine cannot read or check (a file gone, a newer format):
+  // kept in the list exactly as they are, never shown, never dropped.
+  let unread = new Set();
+  function take(next) {
+    state = next || {};
+    state.v = 1;
+    state.shared ||= { order: [BASE_ID], packs: {} };
+    state.apps ||= {};
+    state.installed ||= {};
+    state.removed ||= [];
+    state.user ||= { settings: {}, layout: {} };
+    bodies = new Map();
+    unread = new Set();
+    for (const [id, rec] of Object.entries(state.installed)) {
+      try {
+        const files = new Map(Object.entries(rec.files || {}).map(([p, s]) => [p, b64.to(s)]));
+        const v = validatePack(rec.manifest, files, ctx);
+        bodies.set(id, { ...v, files, fingerprint: rec.fingerprint });
+      } catch { unread.add(id); }
+    }
   }
+  take(store.load());
   let resolved = null, form_ = form, fontFace = null, styleEl = null;
   const save = () => store.save(state);
   const mine = () => state.apps[app] ||= { follow: true };
   const list = () => (mine().follow ? state.shared : mine());
   const known = (id) => id === BASE_ID || bodies.has(id);
-  const order = () => {
+  // The list as kept (unread packs hold their places) and as shown.
+  const stored = () => {
     const L = list();
-    L.order = (L.order || []).filter((id, i, a) => known(id) && a.indexOf(id) === i);
+    L.order = (L.order || []).filter((id, i, a) => (known(id) || unread.has(id)) && a.indexOf(id) === i);
     for (const id of [BASE_ID, ...bodies.keys()]) if (!L.order.includes(id)) L.order.push(id);
-    L.packs ||= {};
     return L.order;
   };
+  const order = () => stored().filter(known);
+  // Only what was set is kept; the rest reads as its default. A default
+  // written down would count as a change and win over another app's real
+  // one when the two merge.
   const entry = (id) => {
+    const e = list().packs?.[id] || {};
+    return { ...e, on: e.on ?? id !== BASE_ID, parts: e.parts || {}, options: e.options || {} };
+  };
+  const entryW = (id) => {
     const L = list();
     L.packs ||= {};
-    return L.packs[id] ||= { on: id !== BASE_ID, parts: {}, options: {} };
+    const e = L.packs[id] ||= {};
+    e.parts ||= {};
+    e.options ||= {};
+    return e;
   };
   const packOf = (id) => (id === BASE_ID ? base : id === STILL_ID ? still : bodies.get(id)?.pack);
   const userPack = () => {
@@ -2177,13 +2450,14 @@ function createPacks({
         const fp = await fingerprint(files);
         const id = v.pack.id, was = bodies.has(id);
         bodies.set(id, { ...v, files, fingerprint: fp });
+        unread.delete(id);
         const keep = state.installed[id]?.added;
         state.installed[id] = { manifest, files: Object.fromEntries([...files].filter(([p]) => p !== 'still-pack.json').map(([p, d]) => [p, b64.from(d)])), fingerprint: fp, source, added: keep || Date.now() };
         state.installed[id].files['still-pack.json'] = b64.from(files.get('still-pack.json'));
         state.removed = state.removed.filter((r) => r.id !== id);
-        const ord = order();
+        const ord = stored();
         if (!was) { ord.splice(ord.indexOf(id), 1); ord.unshift(id); }
-        const e = entry(id);
+        const e = entryW(id);
         // Option values carry over by key; a changed type goes back to its default.
         for (const k of Object.keys(e.options)) {
           const o = v.pack.options.find((x) => x.key === k);
@@ -2196,6 +2470,26 @@ function createPacks({
         if (e.on) e.asked = true;
         commit(was ? 'update' : 'add', id);
         return { ok: true, id, name: v.pack.name, updated: was, on: e.on, summary: v.summary, left: v.dropped, notes: v.notes, required: e.on ? [] : required, fingerprint: fp, modules: v.pack.modules.length > 0 };
+      } catch (err) {
+        if (err instanceof PackError) return { ok: false, reason: err.say(W) };
+        throw err;
+      }
+    },
+    /** What a pack is before it is added, for the review sheet: { ok, id, name,
+        version, author, description, modules: [{ slot, hosts }], fingerprint,
+        summary, left } or { ok: false, reason }. Nothing is kept. */
+    async inspect(input) {
+      try {
+        const files = normaliseFiles(await readInput(input));
+        let manifest;
+        try { manifest = JSON.parse(new TextDecoder().decode(files.get('still-pack.json'))); } catch { refuse('badJson'); }
+        const v = validatePack(manifest, files, ctx);
+        const modules = (Array.isArray(manifest.modules) ? manifest.modules : []).filter(isObj).map((x) => ({
+          slot: String(x.slot || ''),
+          hosts: (Array.isArray(x.permissions?.network) ? x.permissions.network : []).filter((h) => typeof h === 'string'),
+        }));
+        return { ok: true, id: v.pack.id, name: v.pack.name, version: v.pack.version, author: v.pack.author, description: text(v.pack.description, lang),
+          modules, fingerprint: await fingerprint(files), summary: v.summary, left: v.dropped, installed: bodies.get(v.pack.id)?.pack.version || null };
       } catch (err) {
         if (err instanceof PackError) return { ok: false, reason: err.say(W) };
         throw err;
@@ -2224,11 +2518,15 @@ function createPacks({
     restore(id) {
       const r = state.removed.find((x) => x.id === id);
       if (!r) return false;
+      let v, files;
+      try {
+        files = new Map(Object.entries(r.installed.files).map(([p, s]) => [p, b64.to(s)]));
+        v = validatePack(r.installed.manifest, files, ctx);
+      } catch { return false; }
       state.removed = state.removed.filter((x) => x !== r);
       state.installed[id] = r.installed;
-      const files = new Map(Object.entries(r.installed.files).map(([p, s]) => [p, b64.to(s)]));
-      const v = validatePack(r.installed.manifest, files, ctx);
       bodies.set(id, { ...v, files, fingerprint: r.installed.fingerprint });
+      unread.delete(id);
       for (const [name, snap] of Object.entries(r.lists)) {
         const L = name === 'shared' ? state.shared : state.apps[name];
         if (!L) continue;
@@ -2246,14 +2544,18 @@ function createPacks({
       if (from < 0) return;
       const to = Math.max(0, Math.min(ord.length - 1, index));
       if (to === from) return;
-      ord.splice(from, 1);
-      ord.splice(to, 0, id);
+      const next = [...ord];
+      next.splice(from, 1);
+      next.splice(to, 0, id);
+      // Unread packs keep their places; the ones shown move around them.
+      let i = 0;
+      list().order = stored().map((x) => (known(x) ? next[i++] : x));
       commit('order', id);
     },
-    setOn(id, on) { if (!known(id)) return; const e = entry(id); e.on = !!on; if (on) e.asked = true; commit('on', id); },
+    setOn(id, on) { if (!known(id)) return; const e = entryW(id); e.on = !!on; if (on) e.asked = true; commit('on', id); },
     setPart(id, part, on) {
       if (!known(id) || !PARTS.includes(part) || part === 'modules') return;
-      entry(id).parts[part] = !!on;
+      entryW(id).parts[part] = !!on;
       commit('part', id);
     },
     /** Change an option; an impossible value is refused with a reason. */
@@ -2262,11 +2564,11 @@ function createPacks({
       if (!o) return { ok: false, reason: W.noOption };
       const r = fits({ type: o.type, min: o.min, max: o.max, choices: o.choices?.map((c) => c.value) }, value, W);
       if (r.why) return { ok: false, reason: r.why };
-      entry(id).options[key] = value;
+      entryW(id).options[key] = value;
       commit('option', id);
       return { ok: true };
     },
-    resetOption(id, key) { delete entry(id).options[key]; commit('option', id); },
+    resetOption(id, key) { if (!list().packs?.[id]) return; delete entryW(id).options[key]; commit('option', id); },
     options: (id) => optionsOf(id),
 
     /** Follow shared packs (on by default). Off: this app's own list, a copy. */
@@ -2275,7 +2577,7 @@ function createPacks({
       const m = mine();
       if (!!on === (m.follow !== false)) return;
       if (on) { delete m.order; delete m.packs; m.follow = true; }
-      else { m.order = [...order()]; m.packs = clone(state.shared.packs || {}); m.follow = false; }
+      else { m.order = [...stored()]; m.packs = clone(state.shared.packs || {}); m.follow = false; }
       commit('follow');
     },
 
@@ -2328,6 +2630,11 @@ function createPacks({
       return b ? writeZip(Object.fromEntries(b.files)) : null;
     },
     on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+    /** Takes a new state as a whole (another app changed the folder, or a
+        save merged their changes in), and tells every listener. */
+    reload(next) { take(clone(next)); emit('outside'); },
+    /** Ids kept as they are because this engine cannot read them. */
+    unread: () => [...unread],
   };
 
   function snapshot(L, id) { return { index: Math.max(0, (L.order || []).indexOf(id)), entry: clone(L.packs?.[id] || { on: true, parts: {}, options: {} }) }; }
@@ -2372,7 +2679,258 @@ function createPacks({
 
   resolved = resolveNow();
   if (autoApply) api.apply();
+  store.attach?.({ state: () => state, reload: (next) => api.reload(next) });
   return api;
+}
+
+/* ---------------------------------------------------------- marketplace
+   Packs others made (PACK-FORMAT.md, Marketplace): index.json in the public
+   still-packs repo, read only when Browse packs opens and at most once a day
+   to look for updates of installed packs. Nothing about the person goes out:
+   no cookies, no referrer, no query string, no ids; the list is kept with its
+   ETag and asked for again only "if changed". A download must have the
+   index's size and sha256, or it is refused; then it is added like a dropped
+   file. The Android kit's Market.kt does the same with the same words and
+   the shared fixture ui/packs/fixtures/market.json. */
+const MARKET = Object.freeze({
+  index: 'https://raw.githubusercontent.com/Hot-Sweeper/still-packs/main/index.json',
+  format: 1,
+  day: 24 * 60 * 60 * 1000,
+  /** The Still apps a pack can name in "apps". */
+  apps: Object.freeze(['still', 'still-music', 'still-player', 'still-storage', 'still-health', 'still-maps']),
+  indexBytes: 2 * MB,
+  previewBytes: 1 * MB,
+  previews: 4,
+});
+const MARKET_TEXT = Object.freeze({
+  en: {
+    offline: 'Offline. Packs show here when you are back online.',
+    stale: 'Offline. This is the list from your last visit.',
+    unavailable: 'The packs list is not reachable right now.',
+    unread: 'The packs list could not be read.',
+    address: 'The marketplace address must be https, without a query',
+    downloadFailed: 'It could not be downloaded. Try again when you are online',
+    sizeMismatch: 'The download is not the size the marketplace lists, so Still refused it',
+    shaMismatch: 'The download does not match the marketplace\'s sha256, so Still refused it',
+    entry: 'is not an entry',
+    entryId: 'id must be 3 to 64 lower case letters and digits, joined by dots or dashes, and not app.still.',
+    entryName: 'name must be 1 to 40 letters',
+    entryAuthor: 'author says who made it',
+    entryDescription: 'description must be one line of up to 140 letters',
+    entryVersion: 'version must look like 1.2.0',
+    entryUrl: 'url must be an https address of a .stillpack, without a query',
+    entrySha: 'sha256 must be 64 lower case hex letters',
+    entrySize: 'size must be the file\'s bytes, 25 MB at most',
+    entryApps: 'apps must name Still apps (still, still-music, ...)',
+    entryForms: 'forms must be phone, desktop or both',
+    entryModules: 'modules must be true or false',
+    entryPreviews: 'previews must be up to 4 .png or .webp files in previews/',
+    entryTwice: 'lists an id that is already in the index',
+  },
+  de: {
+    offline: 'Offline. Die Packs erscheinen hier, sobald du wieder online bist.',
+    stale: 'Offline. Das ist die Liste von deinem letzten Besuch.',
+    unavailable: 'Die Liste der Packs ist gerade nicht erreichbar.',
+    unread: 'Die Liste der Packs ließ sich nicht lesen.',
+    address: 'Die Adresse des Marktplatzes muss https sein, ohne Abfrage',
+    downloadFailed: 'Es ließ sich nicht laden. Versuch es noch mal, wenn du online bist',
+    sizeMismatch: 'Der Download hat nicht die Größe, die der Marktplatz nennt, darum hat Still ihn abgelehnt',
+    shaMismatch: 'Der Download passt nicht zur sha256 des Marktplatzes, darum hat Still ihn abgelehnt',
+    entry: 'ist kein Eintrag',
+    entryId: 'id muss 3 bis 64 Kleinbuchstaben und Ziffern haben, verbunden durch Punkte oder Bindestriche, und nicht app.still.',
+    entryName: 'name muss 1 bis 40 Zeichen haben',
+    entryAuthor: 'author sagt, wer es gemacht hat',
+    entryDescription: 'description muss eine Zeile mit bis zu 140 Zeichen sein',
+    entryVersion: 'version muss wie 1.2.0 aussehen',
+    entryUrl: 'url muss eine https Adresse einer .stillpack sein, ohne Abfrage',
+    entrySha: 'sha256 muss aus 64 kleinen Hex-Zeichen bestehen',
+    entrySize: 'size muss die Bytes der Datei sein, höchstens 25 MB',
+    entryApps: 'apps muss Still Apps nennen (still, still-music, ...)',
+    entryForms: 'forms muss phone, desktop oder beides sein',
+    entryModules: 'modules muss true oder false sein',
+    entryPreviews: 'previews müssen bis zu 4 .png oder .webp Dateien in previews/ sein',
+    entryTwice: 'nennt eine id, die schon im Index steht',
+  },
+});
+/** The marketplace's words in a language, with an app's own lines on top. */
+function marketWords(lang = 'en', labels = {}) { return { ...MARKET_TEXT.en, ...(MARKET_TEXT[lang] || {}), ...labels }; }
+/** "Still Music" for still-music. */
+function appTitle(id) { return String(id).split('-').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' '); }
+
+/** An https address with nothing personal in it: no query, fragment or user. */
+function marketAddress(url) {
+  if (typeof url !== 'string' || /[?#\s]/.test(url)) return false;
+  try { const u = new URL(url); return u.protocol === 'https:' && !u.username && !u.password && !!u.hostname; } catch { return false; }
+}
+
+/** Semver order: -1, 0 or 1. A version that is not semver comes first. */
+function compareVersions(a, b) {
+  const ok = (v) => typeof v === 'string' && SEMVER.test(v);
+  if (!ok(a) || !ok(b)) return ok(a) === ok(b) ? 0 : ok(a) ? 1 : -1;
+  const split = (v) => { const s = v.split('+')[0]; const i = s.indexOf('-'); return { core: (i < 0 ? s : s.slice(0, i)).split('.').map(Number), pre: i < 0 ? [] : s.slice(i + 1).split('.') }; };
+  const x = split(a), y = split(b);
+  for (let i = 0; i < 3; i++) if (x.core[i] !== y.core[i]) return x.core[i] < y.core[i] ? -1 : 1;
+  if (!x.pre.length || !y.pre.length) return x.pre.length === y.pre.length ? 0 : x.pre.length ? -1 : 1;
+  for (let i = 0; i < Math.max(x.pre.length, y.pre.length); i++) {
+    const p = x.pre[i], r = y.pre[i];
+    if (p === undefined || r === undefined) return p === undefined ? -1 : 1;
+    if (p === r) continue;
+    const pn = /^\d+$/.test(p), rn = /^\d+$/.test(r);
+    if (pn && rn) return Number(p) < Number(r) ? -1 : 1;
+    if (pn !== rn) return pn ? -1 : 1;
+    return p < r ? -1 : 1;
+  }
+  return 0;
+}
+
+function entryProblem(e, M) {
+  if (!isObj(e)) return M.entry;
+  if (typeof e.id !== 'string' || !ID.test(e.id) || e.id.length < 3 || e.id.length > 64 || e.id.startsWith('app.still.')) return M.entryId;
+  if (typeof e.name !== 'string' || !e.name.trim() || e.name.length > 40) return M.entryName;
+  if (typeof e.author !== 'string' || !e.author.trim() || e.author.length > 64) return M.entryAuthor;
+  if (e.description != null && !textOk(e.description, 140)) return M.entryDescription;
+  if (typeof e.version !== 'string' || !SEMVER.test(e.version)) return M.entryVersion;
+  if (!marketAddress(e.url) || !/\.stillpack$/.test(e.url)) return M.entryUrl;
+  if (typeof e.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(e.sha256)) return M.entrySha;
+  if (!Number.isInteger(e.size) || e.size < 22 || e.size > LIMITS.total) return M.entrySize;
+  if (!Array.isArray(e.apps) || !e.apps.length || e.apps.some((a) => typeof a !== 'string' || !APP_ID.test(a)) || new Set(e.apps).size !== e.apps.length) return M.entryApps;
+  if (!Array.isArray(e.forms) || !e.forms.length || e.forms.some((f) => f !== 'phone' && f !== 'desktop') || new Set(e.forms).size !== e.forms.length) return M.entryForms;
+  if (e.modules != null && typeof e.modules !== 'boolean') return M.entryModules;
+  if (e.previews != null && (!Array.isArray(e.previews) || e.previews.length > MARKET.previews || e.previews.some((p) => typeof p !== 'string' || !/^previews\/[a-z0-9][a-z0-9._-]*\.(png|webp)$/.test(p) || p.includes('..')))) return M.entryPreviews;
+  return null;
+}
+/** index.json (text, bytes or parsed): { ok, packs, dropped: [{ where, reason }] }.
+    An entry that breaks a rule is left out with its reason; the rest stay. */
+function parseIndex(input, { lang = 'en', words } = {}) {
+  const M = words || marketWords(lang);
+  let raw = input;
+  if (typeof input === 'string' || input instanceof Uint8Array) {
+    try { raw = JSON.parse(typeof input === 'string' ? input : new TextDecoder().decode(input)); } catch { return { ok: false, reason: M.unread, packs: [], dropped: [] }; }
+  }
+  const list = Array.isArray(raw) ? raw : isObj(raw) && Array.isArray(raw.packs) ? raw.packs : null;
+  if (!list) return { ok: false, reason: M.unread, packs: [], dropped: [] };
+  const packs = [], dropped = [], seen = new Set();
+  list.forEach((e, i) => {
+    const where = isObj(e) && typeof e.id === 'string' ? `packs[${i}] ${e.id}` : `packs[${i}]`;
+    const why = entryProblem(e, M) || (seen.has(e.id) ? M.entryTwice : null);
+    if (why) { dropped.push({ where, reason: why }); return; }
+    seen.add(e.id);
+    packs.push({
+      id: e.id, name: e.name.trim(), author: e.author.trim(), description: e.description ?? '', version: e.version,
+      url: e.url, sha256: e.sha256, size: e.size, apps: [...e.apps], forms: [...e.forms], modules: e.modules === true, previews: [...(e.previews || [])],
+    });
+  });
+  return { ok: true, packs, dropped };
+}
+/** Newer versions in the index of installed packs ([{ id, version }] or { id: version }). */
+function marketUpdates(entries, installed) {
+  const have = Array.isArray(installed) ? new Map(installed.filter((r) => r && r.version).map((r) => [r.id, r.version])) : new Map(Object.entries(installed || {}));
+  return entries.filter((e) => have.has(e.id) && compareVersions(e.version, have.get(e.id)) > 0)
+    .map((e) => ({ id: e.id, name: e.name, from: have.get(e.id), to: e.version, entry: e }));
+}
+/** Null when the bytes are the entry's file, else the refusal. */
+async function checkDownload(bytes, entry, { lang = 'en', words } = {}) {
+  const M = words || marketWords(lang);
+  if (bytes.length !== entry.size) return M.sizeMismatch;
+  if (await sha256(bytes) !== entry.sha256) return M.shaMismatch;
+  return null;
+}
+const pictureKind = (b) => (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 ? 'image/png'
+  : b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50 ? 'image/webp' : null);
+
+/**
+ * The marketplace for one app. index: the index.json address; fetch: the
+ * page's fetch or a stand-in (tests, the gallery); store: { load, save } for
+ * the cached list ({ v, index, etag, body, at, checked }); now: the clock.
+ */
+function createMarket({ index = MARKET.index, fetch: get = globalThis.fetch?.bind(globalThis), store = memoryStore(), now = Date.now, lang = 'en', labels = {} } = {}) {
+  const M = marketWords(lang, labels);
+  const indexOk = marketAddress(index);
+  const loaded = store.load();
+  let cache = isObj(loaded) && loaded.v === 1 && loaded.index === index ? loaded : null;
+  let inflight = null;
+  const previews = new Map();
+  // Nothing about the person: no cookies, no referrer, no stored HTTP cache
+  // (the ETag kept here is the only one), and only If-None-Match as a header.
+  const request = (headers = {}) => ({ method: 'GET', credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', redirect: 'follow', headers });
+  const keep = (next) => { cache = { v: 1, index, etag: null, body: null, at: 0, checked: 0, ...cache, ...next }; store.save(cache); };
+  function fromCache(why) {
+    const p = cache?.body ? parseIndex(cache.body, { words: M }) : null;
+    if (!p?.ok) return { ok: false, offline: why === 'offline', packs: [], dropped: [], line: why === 'offline' ? M.offline : why === 'unread' ? M.unread : M.unavailable };
+    return { ok: true, offline: !!why && why === 'offline', packs: p.packs, dropped: p.dropped, at: cache.at, line: why ? (why === 'offline' ? M.stale : M.unavailable) : null };
+  }
+  async function bytesOf(res, max) {
+    const len = Number(res.headers?.get?.('Content-Length'));
+    if (len > max) return null;
+    const b = new Uint8Array(await res.arrayBuffer());
+    return b.length > max ? null : b;
+  }
+  function refresh() {
+    if (inflight) return inflight;
+    inflight = (async () => {
+      if (!indexOk) return { ok: false, offline: false, packs: [], dropped: [], line: M.address };
+      const etag = cache?.body && cache.etag;
+      let res;
+      try { res = await get(index, request(etag ? { 'If-None-Match': etag } : {})); } catch { keep({ checked: now() }); return fromCache('offline'); }
+      if (res.status === 304 && cache?.body) { keep({ at: now(), checked: now() }); return fromCache(null); }
+      if (!res.ok) { keep({ checked: now() }); return fromCache('unavailable'); }
+      const body = await bytesOf(res, MARKET.indexBytes).catch(() => null);
+      const text = body && new TextDecoder().decode(body);
+      const parsed = text ? parseIndex(text, { words: M }) : { ok: false };
+      if (!parsed.ok) { keep({ checked: now() }); return fromCache('unread'); }
+      keep({ etag: res.headers?.get?.('ETag') || null, body: text, at: now(), checked: now() });
+      return { ok: true, offline: false, packs: parsed.packs, dropped: parsed.dropped, at: cache.at, line: null };
+    })().finally(() => { inflight = null; });
+    return inflight;
+  }
+  return {
+    index, words: M,
+    /** Browse packs opened: the list, asked for again (if changed). */
+    browse: () => refresh(),
+    /** The list as last read, without asking (null before the first). */
+    cached: () => (cache?.body ? fromCache(null) : null),
+    /** Newer versions of installed packs. Asks the network at most once a day
+        (force: now); otherwise answers from the list as last read. */
+    async updates(installed, { force = false } = {}) {
+      const due = force || !cache || now() - (cache.checked || 0) >= MARKET.day;
+      const r = due ? await refresh() : fromCache(null);
+      return marketUpdates(r.packs || [], installed);
+    },
+    /** The entry's file, checked against its size and sha256: { ok, bytes }
+        or { ok: false, reason, offline }. */
+    async download(entry) {
+      if (!marketAddress(entry?.url)) return { ok: false, reason: M.address };
+      let res;
+      try { res = await get(entry.url, request()); } catch { return { ok: false, offline: true, reason: M.downloadFailed }; }
+      if (!res.ok) return { ok: false, reason: M.downloadFailed };
+      const bytes = await bytesOf(res, Math.max(entry.size, 22)).catch(() => null);
+      if (!bytes) return { ok: false, reason: M.sizeMismatch };
+      const why = await checkDownload(bytes, entry, { words: M });
+      return why ? { ok: false, reason: why } : { ok: true, bytes };
+    },
+    /** A preview picture beside the index (PNG or WebP, 1 MB at most):
+        { ok, bytes, type } or { ok: false }. Kept for this session. */
+    async preview(entry, i = 0) {
+      const p = entry?.previews?.[i];
+      if (!p || !indexOk) return { ok: false };
+      const url = new URL(p, index).href;
+      if (!marketAddress(url) || new URL(url).origin !== new URL(index).origin) return { ok: false };
+      if (previews.has(url)) return previews.get(url);
+      const got = (async () => {
+        try {
+          const res = await get(url, request());
+          if (!res.ok) return { ok: false };
+          const bytes = await bytesOf(res, MARKET.previewBytes);
+          const type = bytes && pictureKind(bytes);
+          return type ? { ok: true, bytes, type } : { ok: false };
+        } catch { return { ok: false, offline: true }; }
+      })();
+      previews.set(url, got);
+      const r = await got;
+      if (!r.ok) previews.delete(url);
+      return r;
+    },
+  };
 }
 
 /* ------------------------------------------------------ page-only checks */
@@ -2412,7 +2970,7 @@ async function savedAgain(bytes, type) {
 }
 
 
-return Object.freeze({ PACK_FORMAT, LOOK_CONTRACT, STILL_ID, BASE_ID, CONTEXTS, PARTS, LIMITS, parseColor, over, contrast, huesApart, parseShadow, LOOK, text, PACK_TEXT, packWords, PackError, readZip, writeZip, fingerprint, shortPrint, cleanSvg, pictureSize, fontCovers, normaliseContract, validatePack, partsHere, resolveStack, lookVars, lookCss, lookForScript, memoryStore, localStore, createPacks, STILL_PACK, BASE_PACK });
+return Object.freeze({ PACK_FORMAT, LOOK_CONTRACT, STILL_ID, BASE_ID, CONTEXTS, PARTS, LIMITS, parseColor, over, contrast, huesApart, parseShadow, LOOK, text, PACK_TEXT, packWords, PackError, readZip, writeZip, fingerprint, shortPrint, readPack, cleanSvg, pictureSize, fontCovers, normaliseContract, validatePack, partsHere, resolveStack, lookVars, lookCss, lookForScript, memoryStore, localStore, sameValue, mergeState, sharedStore, packsFolder, createPacks, MARKET, MARKET_TEXT, marketWords, appTitle, marketAddress, compareVersions, parseIndex, marketUpdates, checkDownload, createMarket, STILL_PACK, BASE_PACK });
 })();
 
 const doc = typeof document !== 'undefined' ? document : null;
@@ -3597,6 +4155,30 @@ const PACK_WORDS = {
   leftOut: (n) => `${n} ${n === 1 ? 'value' : 'values'} left out`,
   moved: (name, i, n) => `${name} moved to place ${i} of ${n}`,
   modulesLater: 'Its modules wait for a later Still. Its values apply now.',
+  // Browse packs (the marketplace).
+  browse: 'Browse packs',
+  browseLine: 'Packs others made, each checked before it is added',
+  looking: 'Looking for packs',
+  empty: 'No packs here yet.',
+  get: 'Add',
+  getting: 'Adding',
+  got: 'Added',
+  update: 'Update',
+  updateTo: (version) => `Update to ${version}`,
+  madeBy: (author) => `by ${author}`,
+  everyApp: 'Works in every Still app',
+  worksIn: (apps) => `Works in ${apps}`,
+  size: (bytes) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`),
+  hasCode: 'Has code',
+  code: 'Has code',
+  replaces: (thing) => `Replaces ${thing}`,
+  slot: { tabs: 'the tabs', player: 'the player', library: 'the library', toast: 'the toasts', sheet: 'the sheets', 'settings.rows': 'settings rows' },
+  slotIn: (thing, app) => `${thing} in ${app}`,
+  reachesNothing: 'Reaches nothing on the internet',
+  reaches: (hosts) => `Reaches ${hosts}`,
+  codeStaysOff: 'Its code stays off: it runs only in a later Still, after you turn Modules on. Its values apply now.',
+  from: 'From the Still packs marketplace. The file matched the sha256 the marketplace lists.',
+  cancel: 'Cancel',
   part: { look: 'Look', layouts: 'Layouts', settings: 'Settings', images: 'Images', sounds: 'Sounds', modules: 'Modules' },
 };
 // The same words in German, taken when the engine was made with lang 'de'.
@@ -3629,6 +4211,29 @@ const PACK_WORDS_DE = {
   leftOut: (n) => `${n} ${n === 1 ? 'Wert' : 'Werte'} ausgelassen`,
   moved: (name, i, n) => `${name} ist jetzt an Stelle ${i} von ${n}`,
   modulesLater: 'Seine Module warten auf ein späteres Still. Seine Werte gelten jetzt.',
+  browse: 'Packs entdecken',
+  browseLine: 'Packs von anderen, jedes geprüft, bevor es hinzukommt',
+  looking: 'Suche nach Packs',
+  empty: 'Hier gibt es noch keine Packs.',
+  get: 'Hinzufügen',
+  getting: 'Wird hinzugefügt',
+  got: 'Hinzugefügt',
+  update: 'Aktualisieren',
+  updateTo: (version) => `Auf ${version} aktualisieren`,
+  madeBy: (author) => `von ${author}`,
+  everyApp: 'Läuft in jeder Still App',
+  worksIn: (apps) => `Läuft in ${apps}`,
+  size: (bytes) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1).replace('.', ',')} MB`),
+  hasCode: 'Enthält Code',
+  code: 'Enthält Code',
+  replaces: (thing) => `Ersetzt ${thing}`,
+  slot: { tabs: 'die Tabs', player: 'den Player', library: 'die Mediathek', toast: 'die Hinweise', sheet: 'die Blätter', 'settings.rows': 'Zeilen der Einstellungen' },
+  slotIn: (thing, app) => `${thing} in ${app}`,
+  reachesNothing: 'Erreicht nichts im Internet',
+  reaches: (hosts) => `Erreicht ${hosts}`,
+  codeStaysOff: 'Sein Code bleibt aus: Er läuft erst in einem späteren Still, nachdem du Module einschaltest. Seine Werte gelten jetzt.',
+  from: 'Vom Still Packs Marktplatz. Die Datei passt zur sha256, die der Marktplatz nennt.',
+  cancel: 'Abbrechen',
   color: { done: 'Fertig', code: 'Farbcode', standard: 'Die des Packs' },
 };
 const PACK_WORDS_BY = { de: PACK_WORDS_DE };
@@ -3638,6 +4243,7 @@ function packWordsFor(packs, labels = {}) {
   return {
     ...PACK_WORDS, ...lang, ...labels,
     part: { ...PACK_WORDS.part, ...packs?.words?.part, ...labels.part },
+    slot: { ...PACK_WORDS.slot, ...lang.slot, ...labels.slot },
     color: { ...lang.color, ...labels.color },
   };
 }
@@ -3654,7 +4260,7 @@ function packsRow(packs, { onOpen, labels = {} } = {}) {
   const off = packs.on(() => { if (!row.isConnected && row.dataset.seen) return off(); row.dataset.seen = '1'; row.querySelector('small').textContent = packs.describe(); });
   return row;
 }
-function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost } = {}) {
+function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost, index, fetch: fetchFn, market, marketStore } = {}) {
   const L = packWordsFor(packs, labels);
   const page = settings({ title: L.title, note: L.note, closeLabel: closeLabel || L.close, onClose, groups: [] });
   page.classList.add('st-packs');
@@ -3666,15 +4272,149 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
   page.append(file);
   const rowsOf = new Map(); // pack id -> { group, head, options: Map(key -> row), parts, notes }
   let openNotes = new Set();
+  // Browse packs (PACK-FORMAT.md, Marketplace; still-packs.js createMarket).
+  // index: the index.json address (false leaves Browse out); fetch and
+  // marketStore stand in for the network and the kept list (tests, gallery).
+  const shop = market ?? (index === false ? null : StillPacks.createMarket({
+    index: index || StillPacks.MARKET.index, fetch: fetchFn, lang: packs.lang,
+    store: marketStore || StillPacks.localStore('still-packs-market'),
+  }));
+  let browsing = false, listing = null;
+  const updates = new Map(); // pack id -> { to, entry }: newer in the marketplace
+  const busy = new Set(); // entry ids being downloaded
+  const pictures = new Map(); // entry id -> object URL of its preview
 
+  // After any add: the refusal, or the toast with Undo (after the required sheet).
+  function added(r) {
+    if (!r.ok) { toast(L.notAdded(r.reason)); haptic('arm'); return; }
+    haptic('confirm');
+    const say = () => toast(r.updated ? L.updated(r.name, packs.list().find((x) => x.id === r.id)?.version || '') : L.added(r.name, r.summary), { bold: r.name, action: r.updated ? undefined : L.undo, onAction: () => packs.remove(r.id) });
+    if (r.required.length) requiredSheet(r.id, say);
+    else say();
+  }
   async function addFiles(list) {
-    for (const f of list) {
-      const r = await packs.add(f);
-      if (!r.ok) { toast(L.notAdded(r.reason)); haptic('arm'); continue; }
-      haptic('confirm');
-      const say = () => toast(r.updated ? L.updated(r.name, packs.list().find((x) => x.id === r.id)?.version || '') : L.added(r.name, r.summary), { bold: r.name, action: r.updated ? undefined : L.undo, onAction: () => packs.remove(r.id) });
-      if (r.required.length) requiredSheet(r.id, say);
-      else say();
+    for (const f of list) added(await packs.add(f));
+  }
+
+  /* ----- the marketplace */
+  const installed = () => packs.list().filter((x) => !x.builtin && x.version).map((x) => ({ id: x.id, version: x.version }));
+  const versionOf = (id) => installed().find((x) => x.id === id)?.version || null;
+  // Once a day at most (the market keeps the time): newer versions of what is installed.
+  async function lookForUpdates() {
+    if (!shop) return;
+    const found = await shop.updates(installed()).catch(() => []);
+    updates.clear();
+    for (const u of found) updates.set(u.id, u);
+    if (page.isConnected && found.length) render();
+  }
+  async function openBrowse(on) {
+    browsing = on;
+    if (!on) { render(); return; }
+    listing = shop.cached() ? { ...shop.cached(), loading: true } : { loading: true, packs: [] };
+    render();
+    const got = await shop.browse();
+    listing = got;
+    for (const u of StillPacks.marketUpdates(got.packs || [], installed())) updates.set(u.id, u);
+    if (page.isConnected) render();
+  }
+  // Download, check against the index, then the normal add. A pack with code
+  // shows the review sheet first.
+  async function fromMarket(e) {
+    if (busy.has(e.id)) return;
+    busy.add(e.id);
+    paintMarket();
+    const done = () => { busy.delete(e.id); paintMarket(); };
+    const d = await shop.download(e);
+    if (!d.ok) { done(); toast(L.notAdded(d.reason)); haptic('arm'); return; }
+    const info = await packs.inspect(d.bytes);
+    if (!info.ok) { done(); toast(L.notAdded(info.reason)); haptic('arm'); return; }
+    const go = async () => {
+      const r = await packs.add(d.bytes, { source: 'market' });
+      if (r.ok) updates.delete(r.id);
+      busy.delete(e.id);
+      added(r);
+      render();
+    };
+    if (info.modules.length || e.modules) codeSheet(info, go, done, info.installed ? L.update : L.get);
+    else await go();
+  }
+  function codeSheet(info, onAdd, onCancel, action) {
+    let chose = false;
+    reviewSheet({
+      host: host(), label: info.name, onClose: () => { if (!chose) onCancel(); },
+      build(b, foot, close) {
+        const lines = info.modules.map((m) => {
+          const [app, ...rest] = m.slot.split('.');
+          const part = rest.join('.');
+          return [icon('file', { cls: 'st-ic' }), L.replaces(L.slotIn(L.slot[part] || part || m.slot, StillPacks.appTitle(app)))];
+        });
+        const hosts = [...new Set(info.modules.flatMap((m) => m.hosts))];
+        lines.push([icon('globe', { cls: 'st-ic' }), hosts.length ? L.reaches(hosts.join(', ')) : L.reachesNothing]);
+        b.innerHTML = `<h2>${esc(info.name)}</h2><p class="st-review-by">${esc(L.by(info.author, info.version))}</p>${info.description ? `<p class="st-review-what">${esc(info.description)}</p>` : ''}
+          <p class="st-review-label">${esc(L.code)}</p><ul class="st-perms">${lines.map(([ic, t]) => `<li>${ic}<span>${esc(t)}</span></li>`).join('')}</ul>
+          <p class="st-review-note">${esc(L.codeStaysOff)}</p><p class="st-review-note">${esc(L.from)}</p>`;
+        foot.innerHTML = `<span class="st-fingerprint">${esc(StillPacks.shortPrint(info.fingerprint))}</span><button class="st-pill" type="button" data-act="cancel">${esc(L.cancel)}</button><button class="st-pill st-primary" type="button" data-act="add">${esc(action)}</button>`;
+        foot.addEventListener('click', (ev) => {
+          const act = ev.target.closest('[data-act]')?.dataset.act;
+          if (!act) return;
+          if (act === 'add') chose = true;
+          close();
+          if (act === 'add') onAdd();
+        });
+      },
+    });
+  }
+  function marketSection() {
+    const sec = h(`<section class="st-settings-group st-market" aria-label="${esc(L.browse)}"><div class="st-settings-rows st-market-list" aria-busy="${!!listing?.loading}"></div></section>`);
+    const list = sec.firstChild;
+    const line = listing?.loading && !listing.packs?.length ? L.looking : listing?.line || (listing && !listing.loading && !listing.packs?.length ? L.empty : null);
+    if (line) list.append(h(`<div class="st-settings-row st-info st-market-line" role="status"><small>${esc(line)}</small></div>`));
+    // Packs for this app first, the rest after, each in the index's order.
+    const entries = [...(listing?.packs || [])].sort((a, b) => b.apps.includes(packs.app) - a.apps.includes(packs.app));
+    for (const e of entries) list.append(marketCard(e));
+    return sec;
+  }
+  function marketCard(e) {
+    const have = versionOf(e.id);
+    const newer = have && StillPacks.compareVersions(e.version, have) > 0;
+    const every = StillPacks.MARKET.apps.every((a) => e.apps.includes(a));
+    const apps = every ? L.everyApp : L.worksIn(e.apps.map(StillPacks.appTitle).join(', ').replace(/, ([^,]*)$/, ` ${packs.words.and} $1`));
+    const desc = StillPacks.text(e.description, packs.lang);
+    const row = h(`<div class="st-settings-row st-info st-market-card" data-id="${esc(e.id)}">
+      <span class="st-market-preview" aria-hidden="true"><span>${esc(e.name.charAt(0))}</span></span>
+      <span class="st-settings-copy"><strong>${esc(e.name)} <small>${esc(e.version)}</small></strong>${desc ? `<small>${esc(desc)}</small>` : ''}<small>${esc(`${L.madeBy(e.author)} · ${L.size(e.size)}`)}</small><small>${esc(apps)}</small>${e.modules ? `<small class="st-market-code">${icon('alert', { cls: 'st-ic' })}${esc(L.hasCode)}</small>` : ''}</span>
+      <button class="st-pill st-sm" type="button"></button>
+    </div>`);
+    const pic = pictures.get(e.id);
+    if (pic) row.querySelector('.st-market-preview').replaceChildren(h(`<img alt="" src="${esc(pic)}">`));
+    else if (e.previews.length) shop.preview(e).then((r) => {
+      if (!r.ok) return;
+      if (!pictures.has(e.id)) pictures.set(e.id, URL.createObjectURL(new Blob([r.bytes], { type: r.type })));
+      for (const box of body.querySelectorAll(`.st-market-card[data-id="${CSS.escape(e.id)}"] .st-market-preview`)) box.replaceChildren(h(`<img alt="" src="${esc(pictures.get(e.id))}">`));
+    });
+    const btn = row.querySelector('button');
+    btn.addEventListener('click', () => fromMarket(e));
+    paintCard(row, e, have, newer);
+    return row;
+  }
+  function paintCard(row, e, have = versionOf(e.id), newer = have && StillPacks.compareVersions(e.version, have) > 0) {
+    const btn = row.querySelector('button');
+    const working = busy.has(e.id);
+    btn.textContent = working ? L.getting : newer ? L.update : have ? L.got : L.get;
+    btn.classList.toggle('st-primary', !have || newer);
+    btn.disabled = working || (have && !newer);
+    btn.setAttribute('aria-busy', String(working));
+    btn.setAttribute('aria-label', `${btn.textContent}, ${e.name}`);
+  }
+  function paintMarket() {
+    for (const row of body.querySelectorAll('.st-market-card')) {
+      const e = listing?.packs?.find((x) => x.id === row.dataset.id);
+      if (e) paintCard(row, e);
+    }
+    for (const b of body.querySelectorAll('[data-act="update"]')) {
+      const working = busy.has(b.closest('.st-pack')?.dataset.id);
+      b.disabled = working;
+      b.setAttribute('aria-busy', String(working));
     }
   }
   file.addEventListener('change', () => { addFiles([...file.files]); file.value = ''; });
@@ -3757,10 +4497,12 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
     bodyEl.append(notes);
     g.append(bodyEl);
     if (p.canRemove) {
-      const acts = h(`<div class="st-plugin-actions">${p.parts.some((x) => x.part === 'modules') ? `<span class="st-fingerprint">${esc(StillPacks.shortPrint(p.fingerprint))}</span>` : ''}<button class="st-pill st-sm" type="button" data-act="share">${esc(L.share)}</button><button class="st-pill st-sm st-danger" type="button" data-act="remove">${esc(L.remove)}</button></div>`);
+      const up = updates.get(p.id);
+      const acts = h(`<div class="st-plugin-actions">${p.parts.some((x) => x.part === 'modules') ? `<span class="st-fingerprint">${esc(StillPacks.shortPrint(p.fingerprint))}</span>` : ''}${up ? `<button class="st-pill st-sm st-primary" type="button" data-act="update">${esc(L.updateTo(up.to))}</button>` : ''}<button class="st-pill st-sm" type="button" data-act="share">${esc(L.share)}</button><button class="st-pill st-sm st-danger" type="button" data-act="remove">${esc(L.remove)}</button></div>`);
       if (!acts.querySelector('.st-fingerprint')) acts.prepend(h('<span class="st-fingerprint" aria-hidden="true"></span>'));
       acts.addEventListener('click', (e) => {
         const act = e.target.closest('[data-act]')?.dataset.act;
+        if (act === 'update' && up) fromMarket(up.entry);
         if (act === 'remove') {
           const { undo } = packs.remove(p.id);
           haptic('confirm');
@@ -3792,6 +4534,9 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
 
   function render() {
     const focusId = doc.activeElement?.closest?.('.st-pack')?.dataset.id;
+    // Keep focus on Browse or on a card's button across a redraw.
+    const card = doc.activeElement?.closest?.('.st-market-card')?.dataset.id;
+    const focusMarket = card ? `.st-market-card[data-id="${CSS.escape(card)}"] button` : doc.activeElement?.closest?.('.st-market-browse') ? '.st-market-browse' : null;
     rowsOf.clear();
     body.replaceChildren();
     const list = packs.list();
@@ -3817,14 +4562,21 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
     pick.classList.add('st-drop');
     pick.querySelector('.st-chevron').replaceWith(h(icon('plus', { cls: 'st-chevron' })));
     addRows.append(pick);
+    if (shop) {
+      const browse = h(`<button class="st-settings-row st-market-browse" type="button" aria-expanded="${browsing}">${copy(L.browse, L.browseLine)}${ICON.down}</button>`);
+      browse.addEventListener('click', () => { haptic('tick'); openBrowse(!browsing); });
+      addRows.append(browse);
+    }
     for (const r of packs.removed()) {
       const row = h(`<div class="st-settings-row st-info" style="grid-template-columns:minmax(0,1fr) auto">${copy(L.removed(r.name))}<button class="st-pill st-sm" type="button">${esc(L.undo)}</button></div>`);
       row.querySelector('button').addEventListener('click', () => { packs.restore(r.id); haptic('confirm'); });
       addRows.append(row);
     }
     body.append(add);
+    if (shop && browsing) body.append(marketSection());
     refresh();
     if (focusId) rowsOf.get(focusId)?.head.focus({ preventScroll: true });
+    else if (focusMarket) body.querySelector(focusMarket)?.focus({ preventScroll: true });
   }
 
   // What changes without rebuilding: on and off, parts, option values and
@@ -3956,7 +4708,7 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
 
   // The pack's colours follow the theme on screen.
   doc.addEventListener('still-theme', () => { if (page.isConnected) refresh(); });
-  const STRUCTURE = ['add', 'update', 'remove', 'restore', 'follow', 'order', 'form'];
+  const STRUCTURE = ['add', 'update', 'remove', 'restore', 'follow', 'order', 'form', 'outside'];
   let seen = false;
   const off = packs.on((d) => {
     if (!page.isConnected) { if (seen) off(); return; }
@@ -3964,7 +4716,321 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
     if (STRUCTURE.includes(d.kind)) render(); else refresh();
   });
   render();
+  lookForUpdates();
   return page;
+}
+
+/* ---------------------------------------------------------------- devices
+   The Devices group of every desktop app's Settings (plans/HOME-SYNC.md):
+   Home, held removals, the connected devices and Connect. It talks to the
+   computer's one sync service through the app's host:
+     host.call(name, args) -> Promise<status>
+   with the service's calls (status, connect.start, connect.ask { url },
+   connect.confirm, connect.cancel, disconnect { id }, held.answer { remove },
+   home.set { on }, sync.now) plus install. Before the service runs it
+   answers { running: false, installed, runtime }.
+   devicesGroup(host, opts) is the settings group { title, rows };
+   devices(host, opts) the element alone (refresh(), stop()). opts: lang,
+   labels (any line), sheetHost, home: false where the app already shows
+   its own Home row (Still Music). */
+const SYNC_WORDS = {
+  en: {
+    title: 'Devices',
+    home: 'Home',
+    homeLine: 'Sync and one library through your own home',
+    connect: 'Connect a device',
+    connectLine: 'Your packs and settings the same on your own devices, over Tailscale',
+    connectTitle: 'Connect a device',
+    connectWhat: 'Open Settings on the other device and press Connect a device there too. Then pick it here, or there.',
+    looking: 'Looking for your devices',
+    nobody: 'No other device is showing Connect yet.',
+    asking: (name) => `Asking ${name}`,
+    sameCode: 'Same code on both?',
+    on: (name) => `On ${name}`,
+    waitingFor: (name) => `Waiting for ${name}`,
+    connected: (name) => `${name} connected`,
+    connectBtn: 'Connect',
+    cancel: 'Cancel',
+    tryAgain: 'Try again',
+    close: 'Close',
+    disconnect: 'Disconnect',
+    disconnected: (name) => `${name} disconnected`,
+    undo: 'Undo',
+    lastSynced: (when) => `Last synced ${when}`,
+    notYet: 'Not synced yet',
+    notReached: (when) => (when ? `Not reached, last synced ${when}` : 'Not reached yet'),
+    justNow: 'just now',
+    minutes: (n) => `${n} min ago`,
+    hours: (n) => `${n} h ago`,
+    yesterday: 'yesterday',
+    days: (n) => `${n} days ago`,
+    held: (n, by) => `${n} packs were removed on ${by || 'another device'}. Remove them here too?`,
+    remove: 'Remove',
+    keep: 'Keep',
+    locked: (name) => `${name} has parts that run code. Add it here yourself to turn it on.`,
+    needs: {
+      runtime: 'Connecting devices needs Node.js on this computer. Install it, then try again.',
+      'tailscale-missing': 'Tailscale is not on this computer. Install it and sign in, then try again.',
+      'tailscale-off': 'Tailscale is off. Turn it on, then try again.',
+      'tailscale-operator': 'Tailscale does not let Still share its connection yet. Run tailscale set --operator=$USER once, then try again.',
+      'tailscale-serve': 'Tailscale could not share the connection. Try again.',
+      busy: 'The other device is busy connecting. Try again in a moment.',
+      refused: 'The other device said no.',
+      disconnected: 'This device was disconnected there. It cannot connect again.',
+      'not-open': 'The other device is not showing Connect. Press Connect a device there first.',
+      time: 'Time ran out. Try again.',
+      cancelled: 'Cancelled on the other device.',
+      unreachable: 'The other device does not answer.',
+      install: 'Sync could not start on this computer.',
+      failed: 'That did not work. Try again.',
+    },
+  },
+  de: {
+    title: 'Geräte',
+    home: 'Zuhause',
+    homeLine: 'Abgleich und eine Mediathek über dein eigenes Zuhause',
+    connect: 'Gerät verbinden',
+    connectLine: 'Deine Packs und Einstellungen gleich auf deinen eigenen Geräten, über Tailscale',
+    connectTitle: 'Gerät verbinden',
+    connectWhat: 'Öffne die Einstellungen auf dem anderen Gerät und drück dort auch Gerät verbinden. Dann wähl es hier aus, oder dort.',
+    looking: 'Suche deine Geräte',
+    nobody: 'Noch zeigt kein anderes Gerät Verbinden.',
+    asking: (name) => `Frage ${name}`,
+    sameCode: 'Gleicher Code auf beiden?',
+    on: (name) => `Auf ${name}`,
+    waitingFor: (name) => `Warte auf ${name}`,
+    connected: (name) => `${name} verbunden`,
+    connectBtn: 'Verbinden',
+    cancel: 'Abbrechen',
+    tryAgain: 'Nochmal versuchen',
+    close: 'Schließen',
+    disconnect: 'Trennen',
+    disconnected: (name) => `${name} getrennt`,
+    undo: 'Rückgängig',
+    lastSynced: (when) => `Zuletzt abgeglichen ${when}`,
+    notYet: 'Noch nicht abgeglichen',
+    notReached: (when) => (when ? `Nicht erreicht, zuletzt abgeglichen ${when}` : 'Noch nicht erreicht'),
+    justNow: 'gerade eben',
+    minutes: (n) => `vor ${n} Min.`,
+    hours: (n) => `vor ${n} Std.`,
+    yesterday: 'gestern',
+    days: (n) => `vor ${n} Tagen`,
+    held: (n, by) => `${n} Packs wurden auf ${by || 'einem anderen Gerät'} entfernt. Hier auch entfernen?`,
+    remove: 'Entfernen',
+    keep: 'Behalten',
+    locked: (name) => `${name} hat Teile, die Code ausführen. Füg es hier selbst hinzu, um es einzuschalten.`,
+    needs: {
+      runtime: 'Zum Verbinden braucht dieser Computer Node.js. Installier es, dann versuch es nochmal.',
+      'tailscale-missing': 'Tailscale ist nicht auf diesem Computer. Installier es und melde dich an, dann versuch es nochmal.',
+      'tailscale-off': 'Tailscale ist aus. Schalte es ein, dann versuch es nochmal.',
+      'tailscale-operator': 'Tailscale lässt Still die Verbindung noch nicht teilen. Führ einmal tailscale set --operator=$USER aus, dann versuch es nochmal.',
+      'tailscale-serve': 'Tailscale konnte die Verbindung nicht teilen. Versuch es nochmal.',
+      busy: 'Das andere Gerät verbindet gerade. Versuch es gleich nochmal.',
+      refused: 'Das andere Gerät hat abgelehnt.',
+      disconnected: 'Dieses Gerät wurde dort getrennt. Es kann sich nicht wieder verbinden.',
+      'not-open': 'Das andere Gerät zeigt Verbinden nicht. Drück dort zuerst Gerät verbinden.',
+      time: 'Die Zeit ist um. Versuch es nochmal.',
+      cancelled: 'Auf dem anderen Gerät abgebrochen.',
+      unreachable: 'Das andere Gerät antwortet nicht.',
+      install: 'Der Abgleich konnte auf diesem Computer nicht starten.',
+      failed: 'Das hat nicht geklappt. Versuch es nochmal.',
+    },
+  },
+};
+const KIND_ICON = { phone: 'phone', watch: 'watch', tablet: 'tablet', laptop: 'laptop', computer: 'computer', desktop: 'desktop' };
+
+/** The words for one language, with an app's own lines on top. */
+function syncWords(lang = 'en', labels = {}) {
+  const base = SYNC_WORDS[lang] || SYNC_WORDS.en;
+  return { ...base, ...labels, needs: { ...base.needs, ...(labels.needs || {}) } };
+}
+/** "2 min ago", "yesterday": how long since a moment, in words. */
+function sinceWords(at, L, now = Date.now()) {
+  if (!at) return null;
+  const min = Math.max(0, Math.round((now - at) / 60000));
+  if (min < 1) return L.justNow;
+  if (min < 60) return L.minutes(min);
+  const hr = Math.round(min / 60);
+  if (hr < 24) return L.hours(hr);
+  const days = Math.round(hr / 24);
+  return days === 1 ? L.yesterday : L.days(days);
+}
+const reasonWords = (L, why) => L.needs[why] || L.needs.failed;
+
+function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now = () => Date.now(), home: withHome = true } = {}) {
+  const L = syncWords(lang, labels);
+  const el = h('<div class="st-devices"></div>');
+  let status = null, timer = 0, stopped = false, sheet = null, asked = null, installFailed = false;
+  const pending = new Map(); // device id -> timer: Disconnect waits out its Undo first
+  const ask = async (name, args) => {
+    try { status = await host.call(name, args || {}); } catch { status = status || { running: false, installed: false, runtime: true }; }
+    render();
+    sheet?.render();
+    return status;
+  };
+  const running = () => status && status.running !== false;
+  const shown = () => (running() ? status.devices.filter((d) => !pending.has(d.id)) : []);
+
+  function render() {
+    if (stopped) return;
+    const rows = [];
+    const list = shown();
+    const home = switchRow({
+      title: L.home,
+      note: L.homeLine,
+      checked: running() && status.home && list.length > 0,
+      disabled: !running() || !list.length,
+      onChange: (on) => ask('home.set', { on }),
+    });
+    home.dataset.row = 'home';
+    if (withHome) rows.push(home);
+    if (running() && status.held?.ids?.length) {
+      const held = h(`<div class="st-settings-row st-info st-devices-held" role="group"><span class="st-settings-copy"><strong>${esc(L.held(status.held.ids.length, status.held.by))}</strong><small>${esc(status.held.names.filter(Boolean).join(', '))}</small></span><span class="st-devices-ask"><button class="st-pill st-sm" type="button" data-keep>${esc(L.keep)}</button><button class="st-pill st-sm st-danger" type="button" data-remove>${esc(L.remove)}</button></span></div>`);
+      held.querySelector('[data-keep]').addEventListener('click', () => { haptic('tick'); ask('held.answer', { remove: false }); });
+      held.querySelector('[data-remove]').addEventListener('click', () => { haptic('confirm'); ask('held.answer', { remove: true }); });
+      rows.push(held);
+    }
+    for (const d of list) {
+      const when = sinceWords(d.lastSync, L, now());
+      const note = d.error ? L.notReached(when) : when ? L.lastSynced(when) : L.notYet;
+      const row = h(`<div class="st-settings-row st-device" data-device="${esc(d.id)}"><span class="st-device-icon">${icon(KIND_ICON[d.kind] || 'computer', { cls: 'st-ic' })}</span>${copy(d.name, note)}<button class="st-pill st-sm" type="button">${esc(L.disconnect)}</button></div>`);
+      row.querySelector('button').addEventListener('click', () => disconnect(d));
+      rows.push(row);
+    }
+    for (const p of running() ? status.locked || [] : []) rows.push(infoRow({ title: p.name || p.id, note: L.locked(p.name || p.id) }));
+    const needs = status && status.running === false && status.runtime === false;
+    const connect = actionRow({ title: L.connect, note: needs ? L.needs.runtime : L.connectLine, run: openConnect });
+    connect.dataset.row = 'connect';
+    if (needs) connect.setAttribute('aria-disabled', 'true');
+    rows.push(connect);
+    // Keep focus where it was across a refresh.
+    const focused = doc.activeElement && el.contains(doc.activeElement) ? (doc.activeElement.closest('[data-row], [data-device]')) : null;
+    const key = focused && (focused.dataset.row ? `[data-row="${focused.dataset.row}"]` : `[data-device="${focused.dataset.device}"]`);
+    el.replaceChildren(...rows);
+    if (key) el.querySelector(key)?.focus?.({ preventScroll: true });
+  }
+
+  /** Disconnect waits out its Undo, then goes: the other devices hear it at their next sync. */
+  function disconnect(d) {
+    haptic('arm');
+    pending.set(d.id, setTimeout(() => commit(d.id), D.toastWithAction));
+    render();
+    toast(L.disconnected(d.name), { bold: d.name, action: L.undo, onAction: () => { clearTimeout(pending.get(d.id)); pending.delete(d.id); render(); } });
+  }
+  function commit(id) {
+    if (!pending.has(id)) return;
+    clearTimeout(pending.get(id));
+    pending.delete(id);
+    ask('disconnect', { id });
+  }
+
+  function openConnect() {
+    if (status && status.running === false && status.runtime === false) return;
+    haptic('tick');
+    let shownDone = false;
+    const s = reviewSheet({
+      host: sheetHost?.() || hostFor(el), label: L.connectTitle,
+      onClose: () => {
+        sheet = null;
+        if (running() && status.connect && status.connect.phase !== 'done') ask('connect.cancel');
+        poll();
+      },
+      build(body, foot, close) {
+        sheet = {
+          render() {
+            const c = running() ? status.connect : null;
+            const phase = c?.phase || (status?.running === false && (status.runtime === false || installFailed) ? 'failed' : 'starting');
+            const who = c?.name || '';
+            body.dataset.phase = phase;
+            if (phase === 'code' || phase === 'waiting') {
+              body.innerHTML = `<h2>${esc(L.sameCode)}</h2><p class="st-review-by">${esc(L.on(who))}</p><p class="st-connect-code" aria-live="polite">${esc(c.code)}</p>${phase === 'waiting' ? `<p class="st-review-what st-muted">${esc(L.waitingFor(who))}</p>` : ''}`;
+              foot.innerHTML = `<button class="st-pill" type="button" data-cancel>${esc(L.cancel)}</button><button class="st-pill st-primary" type="button" data-confirm${phase === 'waiting' ? ' disabled' : ''}>${esc(L.connectBtn)}</button>`;
+              foot.querySelector('[data-confirm]').addEventListener('click', () => { haptic('confirm'); ask('connect.confirm'); });
+            } else if (phase === 'done') {
+              body.innerHTML = `<h2>${esc(L.connected(who))}</h2><p class="st-connect-code">${esc(c.code || '')}</p>`;
+              foot.innerHTML = '';
+              if (!shownDone) { shownDone = true; haptic('confirm'); setTimeout(close, 900); }
+            } else if (phase === 'failed') {
+              const why = c?.reason || (status?.runtime === false ? 'runtime' : 'install');
+              body.innerHTML = `<h2>${esc(L.connectTitle)}</h2><p class="st-review-what">${esc(reasonWords(L, why))}</p>`;
+              foot.innerHTML = `<button class="st-pill" type="button" data-cancel>${esc(L.close)}</button>${why === 'disconnected' || why === 'runtime' ? '' : `<button class="st-pill st-primary" type="button" data-again>${esc(L.tryAgain)}</button>`}`;
+              foot.querySelector('[data-again]')?.addEventListener('click', () => { haptic('tick'); start(); });
+            } else {
+              const near = c?.nearby || [];
+              const askingNow = phase === 'asking';
+              body.innerHTML = `<h2>${esc(L.connectTitle)}</h2><p class="st-review-what">${esc(L.connectWhat)}</p>
+                ${near.length ? '<div class="st-settings-rows st-connect-near"></div>' : `<p class="st-review-what st-muted">${esc(phase === 'open' ? L.nobody : L.looking)}</p>`}
+                ${askingNow ? `<p class="st-review-what st-muted" aria-live="polite">${esc(L.asking(who || near.find((n) => n.url === asked)?.name || ''))}</p>` : ''}`;
+              const rows = body.querySelector('.st-connect-near');
+              for (const n of near) {
+                const r = h(`<button class="st-settings-row st-device" type="button"${askingNow ? ' aria-disabled="true"' : ''}><span class="st-device-icon">${icon(KIND_ICON[n.kind] || 'computer', { cls: 'st-ic' })}</span>${copy(n.name)}${ICON.chevron}</button>`);
+                r.addEventListener('click', () => { if (askingNow) return; haptic('tick'); asked = n.url; ask('connect.ask', { url: n.url }); });
+                rows.append(r);
+              }
+              foot.innerHTML = `<button class="st-pill" type="button" data-cancel>${esc(L.cancel)}</button>`;
+            }
+            foot.querySelector('[data-cancel]')?.addEventListener('click', close);
+          },
+        };
+        sheet.render();
+      },
+    });
+    const start = async () => {
+      installFailed = false;
+      if (!running()) {
+        await ask('install');
+        if (!running()) { installFailed = true; sheet?.render(); return; }
+      }
+      await ask('connect.start');
+    };
+    start();
+    poll();
+    return s;
+  }
+
+  // Quick while Connect is open, slow otherwise; stops when the row leaves the page.
+  function poll() {
+    clearTimeout(timer);
+    if (stopped) return;
+    // Hidden (Settings closed): no calls, only a look now and then. Taken off
+    // the page after it was on (Settings drawn again): done for good.
+    if (el.isConnected) el.dataset.seen = '1';
+    else if (el.dataset.seen && !sheet) return stop();
+    timer = setTimeout(async () => { if (sheet || (el.isConnected && el.getClientRects().length)) await ask('status'); poll(); }, sheet ? 700 : every);
+  }
+  function stop() {
+    stopped = true;
+    clearTimeout(timer);
+    for (const id of [...pending.keys()]) commit(id);
+  }
+  render();
+  ask('status').then(poll);
+  el.refresh = () => ask('status');
+  el.stop = stop;
+  el.words = L;
+  return el;
+}
+/** A host for devices() over a Qt WebChannel object: the slot syncCall(id, name, argsJson)
+    answers later through the signal syncAnswer(id, answerJson), { ok, result } or
+    { ok: false, error } (sync/still_sync.py call_async, Still Player's SyncClient). */
+function qtSyncHost(api) {
+  let n = 0;
+  const waiting = new Map();
+  api.syncAnswer.connect((id, raw) => {
+    const w = waiting.get(id);
+    if (!w) return;
+    waiting.delete(id);
+    let a;
+    try { a = JSON.parse(raw); } catch { a = { ok: false, error: 'bad-answer' }; }
+    if (a?.ok) w.resolve(a.result);
+    else w.reject(Object.assign(new Error(a?.error || 'failed'), { code: a?.error || 'failed' }));
+  });
+  return { call: (name, args = {}) => new Promise((resolve, reject) => { const id = ++n; waiting.set(id, { resolve, reject }); api.syncCall(id, name, JSON.stringify(args)); }) };
+}
+/** The Devices group for StillUI.settings: { title, rows: [element] }. */
+function devicesGroup(host, opts = {}) {
+  const el = devices(host, opts);
+  return { title: el.words.title, rows: [el], devices: el };
 }
 
 /** Reads a token from the live CSS (after an app overrides it) or TOKENS. */
@@ -4018,6 +5084,11 @@ const StillUI = Object.freeze({
   packs: Object.freeze({ ...StillPacks, create: createPacksUI }),
   packsRow,
   packsPage,
+  /** Devices: Home, Connect and the connected devices (plans/HOME-SYNC.md). */
+  devices,
+  devicesGroup,
+  syncWords,
+  qtSyncHost,
 });
 if (typeof window !== 'undefined') window.StillUI = StillUI;
 })();

@@ -144,13 +144,14 @@ object WhatsNewStore {
  * The phone's What's new: the one sheet, leading with the first new feature (its picture,
  * clip or a working switch that changes nothing), the other features and changes folded
  * under their headings with counts, removals always shown with a red strike. Continue stays
- * in reach; a swipe down, Back or the scrim close it too. Parts rise in one after another.
+ * in reach; a swipe down or to the right, Back or the scrim close it too. Parts rise in one
+ * after another.
  */
 @Composable
 fun WhatsNewSheet(notes: WhatsNewNotes?, onClose: () -> Unit) {
     val last = remember { mutableStateOf<WhatsNewNotes?>(null) }
     if (notes != null) last.value = notes
-    Sheet(open = notes != null, onDismiss = onClose, footer = {
+    Sheet(open = notes != null, onDismiss = onClose, swipeAside = true, footer = {
         PillButton(stringResource(R.string.still_continue), onClose, filled = true, height = 48.dp, modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 12.dp))
     }) {
         last.value?.let { WhatsNewContent(it) }

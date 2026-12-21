@@ -83,6 +83,8 @@ class MainActivity : ComponentActivity() {
             StillThemed(app.store.theme, packs.look, packs.font) {
               androidx.compose.runtime.CompositionLocalProvider(LocalPacks provides packs) {
                 val theme = LocalStill.current
+                // The Haptics switch (shared setting) turns every kit tap off at once.
+                androidx.compose.runtime.SideEffect { Tactile.enabled = app.store.haptics }
                 // Bright sites turn dark with Still (dark pages, assets/still-ext/dark-phone.js).
                 LaunchedEffect(theme.dark, theme.name, app.store.darkPages) {
                     app.cookies.darkPages(if (!theme.dark) null else if (theme.name == "oled") "oled" else "dark", !app.store.darkPages)
@@ -116,7 +118,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        iconLook?.let { AppIcon.apply(this, it) }
+        // Only when Still itself goes to the background: switching the launcher alias while a
+        // picker, share sheet or installer sits on Still's task closes that task with it.
+        val ownTop = runCatching {
+            getSystemService(android.app.ActivityManager::class.java).appTasks.firstOrNull()?.taskInfo?.topActivity?.packageName == packageName
+        }.getOrDefault(false)
+        if (ownTop) iconLook?.let { AppIcon.apply(this, it) }
         // A downloaded update installs now that you have left Still.
         StillApp.instance.updater.visible = false
         StillApp.instance.updater.installIfIdle()

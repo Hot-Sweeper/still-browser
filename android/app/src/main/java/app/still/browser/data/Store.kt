@@ -107,6 +107,8 @@ class Store(context: Context) {
     // Browsing
     // On by default, as on Linux (still-ecosystem DESIGN.md, Shared settings).
     var readingProgress by mutableStateOf(true)
+    /** Controls answer in your hand (shared setting, on). */
+    var haptics by mutableStateOf(true)
     // Bright sites turn dark while Still is dark, as on the computer.
     var darkPages by mutableStateOf(true)
     var siteNotifications by mutableStateOf(true)
@@ -280,6 +282,7 @@ class Store(context: Context) {
         put("gemmaFirst", gemmaFirst)
         // Saved under a new name: it starts off for everyone once (it used to start on).
         put("readingProgress", readingProgress)
+        put("haptics", haptics)
         put("darkPages", darkPages)
         put("siteNotifications", siteNotifications)
         put("autoUpdate", autoUpdate)
@@ -323,6 +326,7 @@ class Store(context: Context) {
             gemmaDownload = o.optLong("gemmaDownload", -1L)
             gemmaFirst = o.optBoolean("gemmaFirst", false)
             readingProgress = o.optBoolean("readingProgress", true)
+            haptics = o.optBoolean("haptics", true)
             darkPages = o.optBoolean("darkPages", true)
             siteNotifications = o.optBoolean("siteNotifications", true)
             autoUpdate = o.optBoolean("autoUpdate", true)

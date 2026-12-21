@@ -245,12 +245,16 @@
     }
     if (gaveUp || darkAlready()) { guard.remove(); return; }
     if (await brokenHere()) { gaveUp = true; guard.remove(); return; }
+    // The answer can change while this waited: the page's colour scheme flips
+    // first and Still's word comes a moment later (a theme change). Decide again.
+    if (ask() !== colors) return apply();
     // Dark Reader that does not come within 3 seconds is not waited for: the
     // page shows as it normally looks.
     let late = false;
     const timer = setTimeout(() => { late = true; giveUp("darkening took too long"); }, 3000);
     await darken(colors);
     clearTimeout(timer);
+    if (ask() !== colors) return apply();
     if (late && on) giveUp("darkening took too long");
     // Dark Reader paints its own fallback first; the guard can go.
     requestAnimationFrame(() => guard.remove());
