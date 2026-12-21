@@ -1,0 +1,12 @@
+{
+  "version": "0.2.12",
+  "date": "2026-12-21",
+  "summary": "German settings, simpler menus and a clearer way to connect your devices.",
+  "new": [
+    { "title": "Still speaks German", "line": "Choose Deutsch or English in Settings under More, then restart Still." },
+    { "title": "Undo a removal", "line": "Bring back a search engine, a chat provider or an agent permission you just removed." }
+  ],
+  "changed": [
+    { "title": "Connect your devices", "was": "Sync", "now": "Home", "line": "Connect your devices in Settings under Home." }
+  ]
+}

@@ -111,9 +111,15 @@ async function download() {
   const { available } = u.state();
   if (!available) throw new Error('There is no update to download');
   if (readyBuild() === available.build) return status();
-  const archive = await u.download((share) => u.save({ downloading: { share, at: Date.now() } }));
-  u.save({ downloading: null });
-  stage(archive, available.build);
+  u.save({ downloading: { share: 0, at: Date.now() }, problem: '' });
+  try {
+    const archive = await u.download((share) => u.save({ downloading: { share, at: Date.now() } }));
+    stage(archive, available.build);
+    u.save({ downloading: null });
+  } catch (error) {
+    u.save({ downloading: null, problem: error.message || String(error) });
+    throw error;
+  }
   return status();
 }
 

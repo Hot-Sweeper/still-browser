@@ -104,6 +104,7 @@ async function writeLocalConfig(dir) {
   file.append("local-config.json");
   await IOUtils.writeJSON(file.path, {
     aiEndpoint: aiEndpoint ? aiEndpoint.replace(/\/*$/, "/") : "",
+    language: Services.prefs.getStringPref("still.language", "") || Services.locale.systemLocale || Services.locale.appLocaleAsBCP47,
     searchUrl: searchEngine().url || ""
   });
 }

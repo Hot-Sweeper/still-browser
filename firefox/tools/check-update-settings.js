@@ -56,7 +56,7 @@ async function main() {
     const auto = [...document.querySelectorAll("#still-settings .settings-row")].find((r) => /Update by itself/.test(r.textContent));
     const fold = document.querySelector("#still-settings .settings-update > .settings-more");
     return { title: row.querySelector("strong").textContent, note: row.querySelector("small").textContent,
-      action: row.querySelector(".settings-pill").hidden ? "" : row.querySelector(".settings-pill").textContent,
+      action: row.querySelector(".st-update-action").hidden ? "" : row.querySelector(".st-update-action").textContent,
       auto: auto && !auto.hidden ? auto.getAttribute("aria-checked") : "hidden", fold: fold.hidden ? "" : fold.textContent };`);
   const until = async (test, what) => {
     for (let i = 0; i < 80; i++) { const seen = await row(); if (test(seen)) return seen; await wait(150); }

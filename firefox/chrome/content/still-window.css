@@ -803,7 +803,7 @@
   outline-offset: 1px;
 }
 
-#still-layer button,
+#still-layer button:where(:not(.st-update-action)),
 #still-layer input {
   color: inherit;
   font: inherit;
@@ -1660,7 +1660,7 @@
    radius 14 with 10 px rows 4 px in, Inter at 13 px, a quiet hover fill.
    Native popups need opaque colours, so the pill is made solid. It enters
    on the 190 ms menu timing and leaves on the 110 ms menu exit. */
-:root[still] :is(#still-slot-menu, #contentAreaContextMenu.still-image-menu) {
+:root[still] #contentAreaContextMenu.still-image-menu {
   appearance: none;
   font: 13px/1.4 Inter, "Segoe UI Variable Text", "Segoe UI", sans-serif;
   --panel-background-color: rgb(from var(--still-pill-strong) r g b / 1);
@@ -1677,19 +1677,19 @@
   min-width: 200px;
   transform-origin: 0 0;
 }
-:root[still] :is(#still-slot-menu, #contentAreaContextMenu.still-image-menu) > menuitem { color: var(--still-text); }
-:root[still] :is(#still-slot-menu, #contentAreaContextMenu.still-image-menu) > menuitem[_moz-menuactive]:not([disabled]) {
+:root[still] #contentAreaContextMenu.still-image-menu > menuitem { color: var(--still-text); }
+:root[still] #contentAreaContextMenu.still-image-menu > menuitem[_moz-menuactive]:not([disabled]) {
   color: var(--still-text);
   background-color: color-mix(in srgb, var(--still-text) 9%, transparent);
 }
-:root[still] #still-slot-menu.animatable-menupopup {
+:root[still] #contentAreaContextMenu.still-image-menu {
   transition-duration: 190ms;
   transition-timing-function: var(--still-ease-out-strong), var(--still-ease-out);
 }
-:root[still] #still-slot-menu.animatable-menupopup[animate="cancel"] { transition-duration: 110ms; }
+:root[still] #contentAreaContextMenu.still-image-menu[animate="cancel"] { transition-duration: 110ms; }
 @media (-moz-panel-animations) and (not (prefers-reduced-motion)) {
-  :root[still] #still-slot-menu.animatable-menupopup { transform: translateY(-4px) scale(.97); }
-  :root[still] #still-slot-menu.animatable-menupopup:is([animate="false"], [animate="open"], [animate="cancel"]) { transform: none; }
+  :root[still] #contentAreaContextMenu.still-image-menu { transform: translateY(-4px) scale(.97); }
+  :root[still] #contentAreaContextMenu.still-image-menu:is([animate="false"], [animate="open"], [animate="cancel"]) { transform: none; }
 }
 
 /* --------------------------------------------------- slot replacement */
@@ -2525,7 +2525,6 @@
   border: 2px solid rgba(var(--still-agent-rgb), .9);
   /* still-window.js sets the element's own corners plus the 4px gap. */
   border-radius: 9px;
-  box-shadow: 0 0 0 4px rgba(var(--still-agent-rgb), .16), 0 0 18px rgba(var(--still-agent-rgb), .35);
   opacity: 0;
   scale: 1.06;
   pointer-events: none;
@@ -2567,7 +2566,6 @@
   border: 1.5px solid rgba(var(--still-agent-rgb), .7);
   border-radius: 10px;
   background: rgba(var(--still-agent-rgb), .08);
-  box-shadow: 0 0 22px rgba(var(--still-agent-rgb), .22);
   opacity: 0;
   pointer-events: none;
 }
@@ -3125,29 +3123,9 @@
 }
 #still-agent-view.done .agent-view-clock { color: rgb(var(--still-agent-rgb)); }
 
-.agent-switch {
-  position: relative;
-  width: 34px;
-  height: 20px;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--still-text) 18%, transparent);
-  transition: background-color 180ms var(--still-ease-out);
-}
-.agent-switch-knob {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, .3);
-  transition: translate 240ms var(--still-ease-overshoot);
-}
-
 @media (prefers-reduced-motion: reduce) {
   #still-agent-view { translate: none !important; scale: 1 !important; transition: opacity 150ms var(--still-ease-out) !important; }
-  .agent-view-ring, .agent-view-pointer, .agent-switch-knob { transition: opacity 150ms var(--still-ease-out); }
+  .agent-view-ring, .agent-view-pointer { transition: opacity 150ms var(--still-ease-out); }
   .agent-view-reveal, #still-agent-view.open .agent-view-reveal { transition: opacity 150ms var(--still-ease-out); }
   #still-layer .agent-view-close:hover svg { rotate: none; }
 }
@@ -3200,18 +3178,6 @@
 }
 .agent-gallery-status-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-gallery-status.working .agent-gallery-status-text { color: var(--still-text); }
-.agent-status-light {
-  width: 7px;
-  height: 7px;
-  flex: 0 0 7px;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--still-muted) 70%, transparent);
-  transition: background-color 200ms var(--still-ease-out);
-}
-.agent-gallery-status.working .agent-status-light {
-  background: rgb(var(--still-agent-rgb));
-  animation: still-agent-pulse 900ms var(--still-ease-in-out) infinite alternate;
-}
 .agent-gallery-actions { display: flex; align-items: center; gap: 8px; }
 #still-layer :is(.agent-gallery-action, .agent-gallery-switch, .agent-gallery-close) {
   height: 32px;
@@ -3236,8 +3202,6 @@
 #still-layer .agent-gallery-action[hidden] { display: none; }
 #still-layer .agent-gallery-action.danger:is(:hover, :focus-visible) { color: #fff; background: var(--still-danger); }
 #still-layer .agent-gallery-switch { padding-left: 8px; background: transparent; }
-#still-layer .agent-gallery-switch[aria-checked="true"] .agent-switch { background: var(--still-switch-on); }
-#still-layer .agent-gallery-switch[aria-checked="true"] .agent-switch-knob { translate: 14px 0; }
 /* Close: a round button like the window controls. Its surface lifts toward
    the text colour on hover, it presses to .93, and the cross turns 90°. On
    OLED it is a black circle with one hairline, never a grey disc. */
@@ -3346,7 +3310,6 @@
   top: 0;
   border: 1.5px solid rgba(var(--still-agent-rgb), .95);
   border-radius: 4px;
-  box-shadow: 0 0 0 3px rgba(var(--still-agent-rgb), .2);
   opacity: 0;
   transition: opacity 160ms var(--still-ease-out), translate 240ms var(--still-ease-out-strong),
     width 240ms var(--still-ease-out-strong), height 240ms var(--still-ease-out-strong);
@@ -3422,7 +3385,6 @@
 #still-layer .agent-tile-close:active { scale: .93; }
 
 @media (prefers-reduced-motion: reduce) {
-  .agent-gallery-status.working .agent-status-light { animation: none; }
   .agent-tile-open:hover .agent-tile-canvas { scale: 1; }
 }
 #still-agent-gallery:focus { outline: none; }
@@ -3469,7 +3431,6 @@
 #still-layer .settings-row:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--still-text) 7%, transparent); }
 #still-layer .settings-row:disabled { opacity: .5; cursor: default; background: transparent; }
 #still-layer .settings-row[aria-disabled="true"] { cursor: default; }
-#still-layer .settings-row[aria-disabled="true"] .agent-switch { opacity: .45; }
 .settings-copy { min-width: 0; display: grid; gap: 2px; }
 .settings-copy strong { font-size: 14px; font-weight: 600; }
 .settings-copy small { color: var(--still-muted); font-size: 12.5px; line-height: 1.4; }
@@ -3511,7 +3472,7 @@
 }
 #still-layer .wheel-tile {
   position: relative;
-  width: 74px;
+  width: 96px;
   display: grid;
   justify-items: center;
   align-content: start;
@@ -3604,8 +3565,6 @@
 @media (prefers-reduced-motion: reduce) {
   #still-layer :is(.wheel-tile, .wheel-badge, .wheel-badge-v) { transition-property: opacity; }
 }
-#still-layer .settings-row[aria-checked="true"] .agent-switch { background: var(--still-switch-on); }
-#still-layer .settings-row[aria-checked="true"] .agent-switch-knob { translate: 14px 0; }
 #still-layer .settings-chevron { width: 16px; height: 16px; color: var(--still-muted); }
 #still-layer .settings-row:is(.info, .field-row) { cursor: default; }
 #still-layer .settings-row:is(.info, .field-row):hover { background: transparent; }
@@ -3856,10 +3815,6 @@
   .effort-word.on { color: Highlight; }
 }
 
-/* Ultracode, when on, is purple (the side chat's --chat-ultracode):
-   5:1 on OLED black, 4:1 on the light surface; the white knob on it 4.2:1. */
-#still-layer .settings-row.ultracode[aria-checked="true"] .agent-switch,
-:root[still-theme="oled"] #still-layer .settings-row.ultracode[aria-checked="true"] .agent-switch { background: #8b5cf6; }
 
 /* Import from browser: the picker opens inside its own row group, under
    its row. Browsers are bare logos like the other pickers; what each offers
@@ -4746,10 +4701,9 @@
 
 /* Updates: the version row reads as one line; a new build lists what is new
    (three lines at most) beside Restart to update. */
-#still-layer .update-row { cursor: pointer; }
-#still-layer .update-row[aria-disabled="true"] { cursor: default; }
-#still-layer .update-row[aria-disabled="true"]:active { scale: none; }
-.update-note { white-space: pre-line; }
+@media (prefers-color-scheme: light) {
+  #still-layer .update-row .st-update-note { color: var(--still-accent); }
+}
 .settings-update { display: grid; gap: 8px; }
 .settings-update > .settings-more { margin-top: 2px; }
 
@@ -4797,4 +4751,30 @@
   border: 0;
   background: transparent;
   pointer-events: auto;
+}
+
+
+#still-layer, #still-chat {
+  --st-switch-w: 34px;
+  --st-switch-h: 20px;
+  --st-track: color-mix(in srgb, var(--still-text) 20%, transparent);
+  --still-dur-menu: 190ms;
+  --still-dur-hover: 130ms;
+}
+#still-layer .st-menu {
+  z-index: 2147483647;
+  pointer-events: auto;
+  -moz-window-dragging: no-drag;
+  border: 1px solid var(--still-line);
+  max-width: min(320px, 100vw - 16px);
+}
+#still-layer .st-menu-item {
+  border: none;
+  cursor: pointer;
+  white-space: normal;
+}
+#still-layer .st-menu-item:not(:hover, :focus-visible) { background: transparent; }
+@media (prefers-reduced-motion: reduce) {
+  #still-layer .st-menu { animation: none; }
+  .st-switch, .st-switch-knob { transition: none; }
 }

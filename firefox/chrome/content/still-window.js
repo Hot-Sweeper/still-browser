@@ -3,6 +3,8 @@
 // an auto-hiding glass bar. Switching slides live pages instead of snapshots.
 (function stillWindow() {
   "use strict";
+  const locale = Services.prefs.getStringPref("still.language", "") || Services.locale.systemLocale || Services.locale.appLocaleAsBCP47;
+  const localize = window.stillTranslator(locale);
   if (window.StillChrome) return;
 
   const HTML = "http://www.w3.org/1999/xhtml";
@@ -96,17 +98,17 @@
   const PREF_UTILITY_MODES = "still.utility.modes";
   const DEFAULT_UTILITY_MODES = "downloads,agents,history,bookmarks,settings";
   const utilityMeta = {
-    chat: { label: "Side chat (Ctrl+E)", icon: "chat" },
-    agents: { label: "Agent tabs", className: "agents-mode-icon", icon: "agent", parts: ["agent-star", "agent-orbit"] },
-    settings: { label: "Settings", icon: "settings" },
-    bookmarks: { label: "Bookmarks", icon: "star" },
-    history: { label: "History", icon: "history" },
+    chat: { label: localize("Side chat (Ctrl+E)"), icon: "chat" },
+    agents: { label: localize("Agent tabs"), className: "agents-mode-icon", icon: "agent", parts: ["agent-star", "agent-orbit"] },
+    settings: { label: localize("Settings"), icon: "settings" },
+    bookmarks: { label: localize("Bookmarks"), icon: "star" },
+    history: { label: localize("History"), icon: "history" },
     downloads: { label: "Downloads", icon: "download" },
-    permissions: { label: "Site permissions", icon: "shield-check" },
-    browser: { label: "Browser setup", icon: "globe" },
-    theme: { label: "Appearance", className: "theme-mode-icon", icon: "theme", parts: ["theme-circle", "theme-fill"] },
-    original: { label: "Original page", icon: "eye" },
-    tabdock: { label: "Dock slide", className: "tab-dock-mode-icon", icon: "dock", parts: ["dock-pill"] }
+    permissions: { label: localize("Site permissions"), icon: "shield-check" },
+    browser: { label: localize("Browser setup"), icon: "globe" },
+    theme: { label: localize("Theme"), className: "theme-mode-icon", icon: "theme", parts: ["theme-circle", "theme-fill"] },
+    original: { label: localize("Original page"), icon: "eye" },
+    tabdock: { label: localize("Dock slide"), className: "tab-dock-mode-icon", icon: "dock", parts: ["dock-pill"] }
   };
   // The wheel in its order: known modes once each, Settings always on it.
   function activeUtilityModes() {
@@ -386,7 +388,7 @@
   // it once the window fills the screen, so the button reads as "restore".
   const maximizeButton = h("button", { class: "top-control maximize-control", type: "button" },
     icon(["window-maximize", "window-restore#2"], "control-icon", ["maximize-front", "restore-back"]));
-  const closeButton = h("button", { class: "top-control close-control danger", type: "button", title: "Close", "aria-label": "Close window" },
+  const closeButton = h("button", { class: "top-control close-control danger", type: "button", title: localize("Close"), "aria-label": "Close window" },
     icon("window-close", "control-icon"));
   // Shown only while an AI agent is connected (see the agents section).
   const agentButton = h("button", { class: "top-control agent-control", type: "button", hidden: true, "aria-haspopup": "dialog", "aria-expanded": "false" },
@@ -405,14 +407,14 @@
 
   const replacementList = h("div", { id: "still-replacement-list" });
   const replacementUrl = h("div", { id: "still-replacement-url" });
-  const replacementCancel = h("button", { id: "still-replacement-cancel", type: "button", "aria-label": "Cancel", title: "Cancel" },
+  const replacementCancel = h("button", { id: "still-replacement-cancel", type: "button", "aria-label": localize("Cancel"), title: localize("Cancel") },
     icon("close", "control-icon"));
   const replacementBackdrop = h("div", { id: "still-replacement-backdrop", hidden: true },
     h("section", { id: "still-replacement-modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "still-replacement-title" },
       h("div", { class: "replacement-heading" },
         h("div", {},
-          h("h2", { id: "still-replacement-title", text: "Choose a slot" }),
-          h("p", { text: "This page needs one of your five slots." })),
+          h("h2", { id: "still-replacement-title", text: localize("Choose a slot") }),
+          h("p", { text: localize("This page needs one of your five slots.") })),
         replacementCancel),
       replacementUrl,
       replacementList));
@@ -770,7 +772,7 @@
     pill.stillTab = tab;
     const icon = h("span", { class: "slot-icon" });
     const title = h("span", { class: "slot-title" });
-    const close = h("button", { class: "slot-close", type: "button", title: "Close slot" }, closeGlyph());
+    const close = h("button", { class: "slot-close", type: "button", title: localize("Close slot") }, closeGlyph());
     close.addEventListener("click", (event) => {
       event.stopPropagation();
       closeSlot(pill.stillTab);
@@ -871,7 +873,7 @@
     const label = `Slot ${index + 1}: ${title}`;
     pill.setAttribute("aria-label", label);
     pill.title = `${title}\nDouble-click to search or enter an address`;
-    pill.querySelector(".slot-close").setAttribute("aria-label", `Close slot ${index + 1}`);
+    pill.querySelector(".slot-close").setAttribute("aria-label", localize("Close slot") + " " + (index + 1));
     const iconHost = pill.querySelector(".slot-icon");
     const iconKey = slotIconKey(tab, title);
     if (iconHost.dataset.key !== iconKey) {
@@ -910,7 +912,7 @@
     part = h("div", { class: "slot-part", role: "button", tabindex: "0",
       "aria-keyshortcuts": "Control+Shift+ArrowLeft Control+Shift+ArrowRight" });
     part.stillTab = tab;
-    const close = h("button", { class: "slot-close", type: "button", title: "Close slot" }, closeGlyph());
+    const close = h("button", { class: "slot-close", type: "button", title: localize("Close slot") }, closeGlyph());
     close.addEventListener("click", (event) => {
       event.stopPropagation();
       closeSlot(tab);
@@ -2829,7 +2831,7 @@
       gBrowser.removeTab(replaced, { animate: false });
       clearDropPreview();
       renderAgentChips();
-      showToast(`${title} closed to make room`, { label: "Undo", run: () => undoAgentReplace(tab, at) });
+      showToast(`${title} closed to make room`, { label: localize("Undo"), run: () => undoAgentReplace(tab, at) });
       return;
     }
     const tabs = slotTabs();
@@ -3096,7 +3098,7 @@
     const sheet = h("div", { class: "address-sheet", hidden: true });
     const form = h("form", { class: "slot-inline", autocomplete: "off" });
     const current = displayUrl(tabUrl(tab));
-    const input = h("input", { type: "text", spellcheck: "false", placeholder: "Search or enter address",
+    const input = h("input", { type: "text", spellcheck: "false", placeholder: localize("Search or enter address"),
       "aria-label": `Search or enter address for slot ${slotIndex(tab) + 1}`, "aria-controls": "still-address-list", "aria-autocomplete": "list" });
     input.value = current;
     const list = h("div", { class: "address-list", id: "still-address-list", role: "listbox" });
@@ -3189,7 +3191,7 @@
         ? { kind: "action", url: managerUrl(), title: "Open Still Learn", label: "Your selected YouTube channels only" }
         : direct
           ? { kind: "action", url: direct, title: `Go to ${query}`, label: direct }
-          : { kind: "search", url: normalizeInput(query), title: query, label: "Search" };
+          : { kind: "search", url: normalizeInput(query), title: query, label: localize("Search") };
       // The first five hits and the search row stay where they always were;
       // more of your history follows below, scrolled to.
       const destination = direct && URL.parse(direct)?.href;
@@ -4211,7 +4213,7 @@
     const view = pageList("bookmarks", initialQuery);
     const [marked, savedPages] = await Promise.all([isBookmarked(url), PlacesUtils.bookmarks.search({})]);
     if (!heading.isConnected) return;
-    const action = listItem(marked ? "Remove bookmark" : "Bookmark this page", "", {
+    const action = listItem(marked ? localize("Remove bookmark") : localize("Bookmark this page"), "", {
       action: true, active: marked,
       onClick: async () => {
         if (action.disabled || url !== tabUrl(gBrowser.selectedTab)) return;
@@ -4220,8 +4222,8 @@
           if (marked) {
             const removal = lazy.PlacesTransactions.Remove({ guids: await bookmarkGuids(url) });
             await removal.transact();
-            showToast("Bookmark removed", {
-              label: "Undo",
+            showToast(localize("Bookmark removed"), {
+              label: localize("Undo"),
               run: async () => {
                 // A later edit in another window must never be undone here.
                 if (lazy.PlacesTransactions.topUndoEntry?.[0] !== removal) {
@@ -4238,8 +4240,8 @@
             const saved = await PlacesUtils.bookmarks.insert({
               parentGuid: PlacesUtils.bookmarks.unfiledGuid, url, title: slotTitle(gBrowser.selectedTab)
             });
-            showToast("Bookmark saved", {
-              label: "Undo", bookmark: url,
+            showToast(localize("Bookmark saved"), {
+              label: localize("Undo"), bookmark: url,
               run: async () => {
                 try {
                   await PlacesUtils.bookmarks.remove(saved.guid);
@@ -4334,6 +4336,14 @@
     const row = h("button", { type: "button", class: "history-row", title: url },
       historyIcon(url, host),
       h("span", { class: "history-copy" }, h("span", { text: title || address }), h("small", { text: address })));
+    row.addEventListener("contextmenu", event => {
+      event.preventDefault();
+      event.stopPropagation();
+      openMenu(event.clientX, event.clientY, [
+        ["Open", () => openUrlFromPanel(url)],
+        ["Copy link", () => Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(url)]
+      ]);
+    });
     row.addEventListener("click", () => openUrlFromPanel(url));
     return row;
   }
@@ -4350,9 +4360,8 @@
     const day = new Date(ms);
     const start = (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
     const ago = Math.round((start(new Date()) - start(day)) / 86400000);
-    const locale = Services.locale.appLocaleAsBCP47;
-    if (ago <= 0) return "Today";
-    if (ago === 1) return "Yesterday";
+    if (ago <= 0) return localize("Today");
+    if (ago === 1) return localize("Yesterday");
     if (ago < 7) return day.toLocaleDateString(locale, { weekday: "long" });
     return day.toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long", ...(day.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) });
   }
@@ -4521,12 +4530,12 @@
       bar.firstChild.style.width = download.hasProgress ? `${download.progress}%` : "";
       const buttons = [];
       if (download.succeeded) {
-        buttons.push(h("button", { type: "button", text: "Open", onclick: () => download.launch().catch(() => showToast("Could not open this file.")) }));
-        buttons.push(h("button", { type: "button", text: "Show in folder", onclick: () => download.showContainingDirectory().catch(() => {}) }));
+        buttons.push(h("button", { type: "button", text: localize("Open"), onclick: () => download.launch().catch(() => showToast("Could not open this file.")) }));
+        buttons.push(h("button", { type: "button", text: localize("Show in folder"), onclick: () => download.showContainingDirectory().catch(() => {}) }));
       } else if (running) {
-        buttons.push(h("button", { type: "button", text: "Cancel", onclick: () => download.cancel() }));
+        buttons.push(h("button", { type: "button", text: localize("Cancel"), onclick: () => download.cancel() }));
       } else if (download.error || download.canceled) {
-        buttons.push(h("button", { type: "button", text: "Retry", onclick: () => download.start().catch(() => {}) }));
+        buttons.push(h("button", { type: "button", text: localize("Retry"), onclick: () => download.start().catch(() => {}) }));
       }
       actions.replaceChildren(...buttons);
     };
@@ -4662,7 +4671,7 @@
       return;
     }
     for (const entry of entries) {
-      const reset = h("button", { type: "button", text: "Reset", title: `Reset ${permissionLabel(entry.id)}` });
+      const reset = h("button", { type: "button", text: localize("Reset"), title: `Reset ${permissionLabel(entry.id)}` });
       reset.addEventListener("click", () => {
         SitePermissions.removeFromPrincipal(principal, entry.id, browser);
         renderPermissions();
@@ -4734,7 +4743,7 @@
 
   // OLED is dark mode with pure black surfaces (bar, panels, start page).
   const themes = ["system", "light", "dark", "oled"];
-  const themeNames = { system: "follow system", light: "light", dark: "dark", oled: "OLED (pure black)" };
+  const themeNames = { system: localize("follow system"), light: "light", dark: "dark", oled: localize("OLED (pure black)") };
   const OLED_SHEET = Services.io.newURI("data:text/css;charset=utf-8," + encodeURIComponent(`
     @-moz-document regexp("moz-extension://[^/]+/(newtab|manage|editor|timer)\\.html.*") {
       :root {
@@ -4772,12 +4781,12 @@
   }
   const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
   function applyAppIconLook() {
-    const theme = Services.prefs.getStringPref(PREF_THEME, "system");
+    const theme = Services.prefs.getStringPref(PREF_THEME, "oled");
     const look = theme === "system" ? (systemDark.matches ? "dark" : "light") : theme;
     try { lazy.StillShared.applyAppIcon(look); } catch (error) { console.error(error); }
   }
   systemDark.addEventListener("change", () => {
-    if (Services.prefs.getStringPref(PREF_THEME, "system") === "system") applyAppIconLook();
+    if (Services.prefs.getStringPref(PREF_THEME, "oled") === "system") applyAppIconLook();
   });
 
   function runUtility(event) {
@@ -4797,11 +4806,11 @@
     else if (mode === "permissions") renderPermissions();
     else if (mode === "browser") renderBrowserSetup();
     else if (mode === "theme") {
-      const current = Services.prefs.getStringPref(PREF_THEME, "system");
+      const current = Services.prefs.getStringPref(PREF_THEME, "oled");
       const next = themes[(themes.indexOf(current) + 1) % themes.length];
       Services.prefs.setStringPref(PREF_THEME, next);
       applyTheme(next);
-      showToast(`Appearance: ${themeNames[next]}`);
+      showToast(localize("Theme") + ": " + localize(themeNames[next]));
     } else if (mode === "tabdock") {
       const next = !dockSlideEnabled();
       Services.prefs.setBoolPref(PREF_DOCK_SLIDE, next);
@@ -4844,13 +4853,13 @@
   const TOAST_ACTION_MS = 6000;
   function showToast(message, action = null, hold = 0) {
     clearTimeout(state.toastTimer);
-    toastMessage.textContent = message;
+    toastMessage.textContent = localize(message);
     toastBookmark.hidden = !action?.bookmark;
     state.toastBookmarkUrl = action?.bookmark;
     toastAction.hidden = !action;
     toastAction.disabled = !action;
     if (action) {
-      toastAction.textContent = action.label;
+      toastAction.textContent = localize(action.label);
       toastAction.onclick = () => { hideToast(); action.run(); };
     }
     toast.classList.add("show");
@@ -4884,7 +4893,7 @@
   // A tab stays marked as the agent's workplace this long after its last
   // step, so its title keeps shimmering while the agent thinks between steps.
   const AGENT_BUSY_LINGER_MS = 8000;
-  const agentPanel = h("section", { id: "still-agent-gallery", hidden: true, role: "dialog", "aria-label": "Agent tabs", tabindex: "-1" });
+  const agentPanel = h("section", { id: "still-agent-gallery", hidden: true, role: "dialog", "aria-label": localize("Agent tabs"), tabindex: "-1" });
   const agentLive = h("span", { class: "visually-hidden", role: "status", "aria-live": "polite" });
   const agentEdge = h("div", { id: "still-agent-edge", "aria-hidden": "true" });
   // The four-point star, centred in its 24 px box.
@@ -4899,7 +4908,7 @@
   const agentFocus = h("div", { id: "still-agent-focus", "aria-hidden": "true" });
   const agentNarrationName = h("strong", { class: "agent-narration-name" });
   const agentNarrationText = h("span", { class: "agent-narration-text" });
-  const agentStop = h("button", { type: "button", text: "Stop", hidden: true, "aria-label": "Stop agent access" });
+  const agentStop = h("button", { type: "button", text: localize("Stop"), hidden: true, "aria-label": localize("Stop agent access") });
   const agentNarrationMark = h("span", { class: "agent-narration-mark", "aria-hidden": "true" },
     icon("agent#1", "agent-narration-star", ["agent-star"]));
   const agentSummary = h("div", { class: "agent-narration-summary" },
@@ -5129,15 +5138,15 @@
   const gallery = { timer: 0, clock: 0, cursor: 0, opener: null };
   const galleryTitle = h("h2", { class: "agent-gallery-title" });
   const galleryStatus = h("p", { class: "agent-gallery-status" },
-    h("span", { class: "agent-status-light", "aria-hidden": "true" }), h("span", { class: "agent-gallery-status-text" }));
-  const galleryGrid = h("div", { class: "agent-gallery-grid", role: "list", "aria-label": "Agent tabs" });
+    h("span", { class: "agent-gallery-status-text" }));
+  const galleryGrid = h("div", { class: "agent-gallery-grid", role: "list", "aria-label": localize("Agent tabs") });
   const galleryEmpty = h("p", { class: "agent-gallery-empty", text: "No agent tabs right now. Pages an agent opens show up here, outside your five slots." });
   const galleryCloseAll = h("button", { type: "button", class: "agent-gallery-action", text: "Close all tabs" });
-  const galleryStop = h("button", { type: "button", class: "agent-gallery-action danger", text: "Stop agent access" });
+  const galleryStop = h("button", { type: "button", class: "agent-gallery-action danger", text: localize("Stop agent access") });
   const galleryClose = h("button", { type: "button", class: "agent-gallery-close", title: "Close (Esc)", "aria-label": "Close agent tabs" }, pageCloseGlyph());
   const galleryLiveSwitch = h("button", { type: "button", class: "agent-gallery-switch", role: "switch", title: "Show a small live picture when the agent works in a tab you are not looking at" },
-    h("span", { class: "agent-switch", "aria-hidden": "true" }, h("span", { class: "agent-switch-knob" })),
-    h("span", { text: "Live view" }));
+    h("span", { class: "st-switch", "aria-hidden": "true" }, h("span", { class: "st-switch-knob" })),
+    h("span", { text: localize("Live view") }));
   agentPanel.append(h("div", { class: "agent-gallery-scroll" },
     h("header", { class: "agent-gallery-head" },
       h("div", { class: "agent-gallery-heading" }, galleryTitle, galleryStatus),
@@ -5375,7 +5384,7 @@
   function renderAgentPanel() {
     const names = agentNames();
     const many = new Set(agentState.clients).size > 1;
-    galleryTitle.textContent = agentState.clients.length ? `${names} ${many ? "are" : "is"} using Still` : "Agent tabs";
+    galleryTitle.textContent = agentState.clients.length ? `${names} ${many ? "are" : "is"} using Still` : localize("Agent tabs");
     galleryLiveSwitch.setAttribute("aria-checked", String(agentViewEnabled()));
     galleryStop.hidden = !agentState.clients.length;
     const tabs = agentTabs();
@@ -5456,7 +5465,7 @@
   galleryCloseAll.addEventListener("click", () => {
     const tabs = agentTabs();
     closeAgentTabs(tabs);
-    showToast(`${tabs.length} agent tabs closed`, { label: "Undo", run: () => {
+    showToast(`${tabs.length} agent tabs closed`, { label: localize("Undo"), run: () => {
       state.bypassLimit = true;
       try { for (let i = 0; i < tabs.length; i++) { const tab = SessionStore.undoCloseTab(window, 0); if (tab) adoptAgentTab(tab); } } finally { state.bypassLimit = false; }
     } });
@@ -5483,12 +5492,12 @@
   // utility button switches between, appearance, search, agents, slots and
   // imports. Every change applies at once; there is nothing to save.
 
-  const settingsPage = h("section", { id: "still-settings", class: "still-page", hidden: true, role: "dialog", "aria-label": "Settings", tabindex: "-1" });
+  const settingsPage = h("section", { id: "still-settings", class: "still-page", hidden: true, role: "dialog", "aria-label": localize("Settings"), tabindex: "-1" });
   const settingsBody = h("div", { class: "settings-body" });
-  const settingsClose = h("button", { type: "button", class: "agent-gallery-close", title: "Close (Esc)", "aria-label": "Close settings" }, pageCloseGlyph());
+  const settingsClose = h("button", { type: "button", class: "agent-gallery-close", title: "Close (Esc)", "aria-label": localize("Close settings") }, pageCloseGlyph());
   settingsPage.append(h("div", { class: "agent-gallery-scroll" }, h("div", { class: "settings-column" },
     h("header", { class: "agent-gallery-head" },
-      h("div", { class: "agent-gallery-heading" }, h("h2", { class: "agent-gallery-title", text: "Settings" }),
+      h("div", { class: "agent-gallery-heading" }, h("h2", { class: "agent-gallery-title", text: localize("Settings") }),
         null),
       h("div", { class: "agent-gallery-actions" }, settingsClose)),
     settingsBody)));
@@ -5496,21 +5505,21 @@
 
   // What a press of the tool button does in each mode, in one line.
   const MODE_NOTES = {
-    downloads: "Files you downloaded",
-    agents: "Tabs agents work in, live",
-    history: "Pages you visited",
-    bookmarks: "Bookmark this page, open saved ones",
-    settings: "This page. It stays on the button, so it is always in reach",
-    chat: "Ask an agent beside the page. Ctrl+E opens it anyway",
-    permissions: "Camera, microphone and more for this site",
-    browser: "Import sign-ins, history and bookmarks",
-    theme: "Each press switches to the next theme",
-    original: "Shows this site as it normally looks, or in your theme again",
-    tabdock: "Each press turns sliding pages from the dock on or off"
+    downloads: localize("Files you downloaded"),
+    agents: localize("Tabs agents work in, live"),
+    history: localize("Pages you visited"),
+    bookmarks: localize("Bookmark this page, open saved ones"),
+    settings: localize("This page. It stays on the button, so it is always in reach"),
+    chat: localize("Ask an agent beside the page. Ctrl+E opens it anyway"),
+    permissions: localize("Camera, microphone and more for this site"),
+    browser: localize("Import sign-ins, history and bookmarks"),
+    theme: localize("Each press switches to the next theme"),
+    original: localize("Shows this site as it normally looks, or in your theme again"),
+    tabdock: localize("Each press turns sliding pages from the dock on or off")
   };
 
   function settingSwitch(label, note, on, onChange) {
-    const knob = h("span", { class: "agent-switch", "aria-hidden": "true" }, h("span", { class: "agent-switch-knob" }));
+    const knob = h("span", { class: "st-switch", "aria-hidden": "true" }, h("span", { class: "st-switch-knob" }));
     const row = h("button", { type: "button", class: "settings-row", role: "switch", "aria-checked": String(Boolean(on)) },
       h("span", { class: "settings-copy" }, h("strong", { text: label }), note ? h("small", { text: note }) : null), knob);
     row.addEventListener("click", () => {
@@ -5526,16 +5535,16 @@
   // agent you allow can do as you, then Not now and Allow. Nothing changes
   // until Allow; Esc and Not now close it.
   function agentConsent() {
-    const allow = h("button", { type: "button", class: "settings-pill primary", text: "Allow agents" });
-    const cancel = h("button", { type: "button", class: "settings-pill", text: "Not now" });
-    const node = h("div", { class: "settings-row agent-consent", hidden: true, role: "group", "aria-label": "Before agents can use Still" },
-      h("p", { class: "agent-consent-lead", text: "An agent you allow acts as you in Still. It can:" }),
+    const allow = h("button", { type: "button", class: "settings-pill primary", text: localize("Allow agents") });
+    const cancel = h("button", { type: "button", class: "settings-pill", text: localize("Not now") });
+    const node = h("div", { class: "settings-row agent-consent", hidden: true, role: "group", "aria-label": localize("Before agents can use Still") },
+      h("p", { class: "agent-consent-lead", text: localize("An agent you allow acts as you in Still. It can:") }),
       h("ul", { class: "agent-consent-list" },
-        h("li", { text: "Use the sites you are signed in to, like your mail and accounts" }),
-        h("li", { text: "Click, type and send forms, also purchases and messages" }),
-        h("li", { text: "Read every page it opens, and see the slots you have open" }),
-        h("li", { text: "Sign in with your saved passwords, without seeing them" })),
-      h("p", { class: "agent-consent-foot", text: "Each agent asks you once before it starts. Turn this off to stop them all at once." }),
+        h("li", { text: localize("Use the sites you are signed in to, like your mail and accounts") }),
+        h("li", { text: localize("Click, type and send forms, also purchases and messages") }),
+        h("li", { text: localize("Read every page it opens, and see the slots you have open") }),
+        h("li", { text: localize("Sign in with your saved passwords, without seeing them") })),
+      h("p", { class: "agent-consent-foot", text: localize("Each agent asks you once before it starts. Turn this off to stop them all at once.") }),
       h("div", { class: "agent-consent-actions" }, cancel, allow));
     const consent = {
       node,
@@ -5613,11 +5622,11 @@
       h("span", { class: "settings-copy" }, h("strong", { text: label }), note ? h("small", { text: note }) : null),
       h("span", { class: "settings-value-wrap" }, valueNode));
     if (copy) {
-      const button = h("button", { type: "button", class: "settings-mini", text: "Copy" });
+      const button = h("button", { type: "button", class: "settings-mini", text: localize("Copy") });
       button.addEventListener("click", () => {
         try { Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(value); } catch {}
-        button.textContent = "Copied";
-        setTimeout(() => { button.textContent = "Copy"; }, 1400);
+        button.textContent = localize("Copied");
+        setTimeout(() => { button.textContent = localize("Copy"); }, 1400);
       });
       row.querySelector(".settings-value-wrap").append(button);
     }
@@ -5653,14 +5662,14 @@
   // put it on the button now, its minus to take it off. Keyboard: arrows
   // move along, Alt+arrows move the mode, Delete takes it off, Enter picks
   // or adds. The tiles glide on the slot springs, so nothing jumps.
-  const WHEEL_HINT = "Scroll the tool button to go through these, left to right. Drag to reorder.";
+  const WHEEL_HINT = localize("Scroll the tool button to go through these, left to right. Drag to reorder.");
 
   function buttonWheel() {
-    const track = h("div", { class: "wheel-track", role: "group", "aria-label": "On the tool button, in scroll order" });
-    const shelf = h("div", { class: "wheel-track shelf", role: "group", "aria-label": "Not on the tool button" });
-    const shelfEmpty = h("div", { class: "wheel-empty", text: "Everything is on the button" });
+    const track = h("div", { class: "wheel-track", role: "group", "aria-label": localize("On the tool button, in scroll order") });
+    const shelf = h("div", { class: "wheel-track shelf", role: "group", "aria-label": localize("Not on the tool button") });
+    const shelfEmpty = h("div", { class: "wheel-empty", text: localize("Everything is on the button") });
     const caption = h("p", { class: "wheel-caption" });
-    const shelfArea = h("div", { class: "wheel-shelf" }, h("div", { class: "wheel-label", text: "Not on the button. Click one to add it" }), shelf, shelfEmpty);
+    const shelfArea = h("div", { class: "wheel-shelf" }, h("div", { class: "wheel-label", text: localize("Not on the button. Click one to add it") }), shelf, shelfEmpty);
     const editor = h("div", { class: "wheel-editor" }, track, caption, shelfArea);
     const tiles = new Map();
     const motion = new Map();
@@ -5761,7 +5770,9 @@
       commit(activeUtilityModes().filter((each) => each !== mode));
       // Focus stays on the wheel, on the one that took its place.
       if (hadFocus) track.children[Math.min(index, track.children.length - 1)]?.focus({ preventScroll: true });
-      say(`${nameOf(mode)} is off the button`, { announce: true });
+      showToast(localize("Removed") + ": " + nameOf(mode), { label: localize("Undo"), run: () => {
+        if (!activeUtilityModes().includes(mode)) add(mode, index);
+      } });
     }
 
     function shift(mode, by) {
@@ -5975,7 +5986,7 @@
     let add = null;
     const paint = (id) => {
       const item = items.find((candidate) => candidate.id === id);
-      const label = h("span", { class: "logo-caption-inner" }, h("span", { text: id === "__add" ? "Add your own" : item?.name || "" }));
+      const label = h("span", { class: "logo-caption-inner" }, h("span", { text: id === "__add" ? localize("Add your own") : item?.name || "" }));
       caption.replaceChildren(label);
       // The name glides to sit centred under the chosen logo.
       const place = () => {
@@ -5988,7 +5999,7 @@
       };
       requestAnimationFrame(place);
       if (item?.custom && onRemove) {
-        const remove = h("button", { type: "button", class: "logo-remove", text: "Remove" });
+        const remove = h("button", { type: "button", class: "logo-remove", text: localize("Remove") });
         remove.addEventListener("click", () => onRemove(item.id));
         label.append(remove);
       }
@@ -6023,7 +6034,7 @@
       paint(chosen);
     };
     if (onAdd) {
-      add = h("button", { type: "button", class: "logo-add", title: "Add your own", "aria-pressed": "false", "aria-label": `Add your own ${label.toLowerCase()}` },
+      add = h("button", { type: "button", class: "logo-add", title: localize("Add your own"), "aria-pressed": "false", "aria-label": `Add your own ${label.toLowerCase()}` },
         icon("plus"));
       add.addEventListener("click", () => {
         if (adding) { restore(); onPick?.(chosen); return; }
@@ -6045,8 +6056,8 @@
   function addForm(fields, onSave, onCancel) {
     const inputs = fields.map((field) => h("input", { class: "settings-field", type: field.type || "text", placeholder: field.placeholder || "",
       value: field.value || "", spellcheck: "false", "aria-label": field.label }));
-    const save = h("button", { type: "button", class: "settings-mini strong", text: "Add" });
-    const cancel = h("button", { type: "button", class: "settings-mini", text: "Cancel" });
+    const save = h("button", { type: "button", class: "settings-mini strong", text: localize("Add") });
+    const cancel = h("button", { type: "button", class: "settings-mini", text: localize("Cancel") });
     const form = h("div", { class: "logo-form" }, ...inputs, h("span", { class: "logo-form-actions" }, cancel, save));
     save.addEventListener("click", () => {
       const values = inputs.map((input) => input.value.trim());
@@ -6376,23 +6387,21 @@
   // back to the previous version in a fold.
   function updatesGroup() {
     const { StillUpdates } = ChromeUtils.importESModule("resource://still/StillUpdates.sys.mjs");
-    const title = h("strong");
-    const note = h("small", { class: "update-note" });
-    const action = h("button", { type: "button", class: "settings-pill primary", hidden: true });
-    const versionRow = h("div", { class: "settings-row update-row", role: "button", tabindex: "0" },
-      h("span", { class: "settings-copy" }, title, note), action);
+    const updates = ChromeUtils.importESModule("resource://still/StillUpdateRow.sys.mjs");
+    const versionRow = updates.versionRow(document);
+    versionRow.classList.add("update-row");
     // What this version brought, from its release (what's new section).
-    const whatsNewRow = settingAction("What's new", "What this version brought", () => readWhatsNew().then(showWhatsNew));
+    const whatsNewRow = settingAction(localize("What's new"), localize("What this version brought"), () => readWhatsNew().then(showWhatsNew));
     whatsNewRow.hidden = true;
     readWhatsNew().then((notes) => {
       if (!notes) return;
-      whatsNewRow.querySelector(".settings-copy strong").textContent = `What's new in ${notes.version}`;
+      whatsNewRow.querySelector(".settings-copy strong").textContent = localize("What's new in") + " " + notes.version;
       whatsNewRow.hidden = false;
     });
-    const autoRow = settingSwitch("Update by itself", "Downloads quietly and installs when you close Still", true, (on) => {
+    const autoRow = settingSwitch(localize("Update by itself"), localize("Installs while you are away, never mid use"), true, (on) => {
       StillUpdates.setAuto(on).then(render, failed);
     });
-    const back = settingAction("Go back to the previous version", "", () => {
+    const back = settingAction(localize("Go back to the previous version"), "", () => {
       StillUpdates.rollback().then((status) => {
         render(status);
         showToast(status.ready ? `Still ${status.ready.version} comes back when you close Still` : "The previous version comes back when you close Still");
@@ -6400,9 +6409,10 @@
     });
     const foldRows = h("div", { class: "settings-rows", hidden: true }, back);
     const fold = h("button", { type: "button", class: "settings-more", "aria-expanded": "false", hidden: true },
-      h("span", { text: "Previous version" }), icon("chevron-down", "settings-more-chevron"));
+      h("span", { text: localize("Previous version") }), icon("chevron-down", "settings-more-chevron"));
     fold.addEventListener("click", () => { foldRows.hidden = !foldRows.hidden; fold.setAttribute("aria-expanded", String(!foldRows.hidden)); });
     let status = StillUpdates.last;
+    let restarting = false;
     let checking = false;
     let poll = 0;
 
@@ -6413,36 +6423,21 @@
     function when(ms) {
       const date = new Date(ms);
       const today = new Date().toDateString() === date.toDateString();
-      return today ? date.toLocaleTimeString(Services.locale.appLocaleAsBCP47, { hour: "2-digit", minute: "2-digit" })
-        : date.toLocaleDateString(Services.locale.appLocaleAsBCP47, { day: "numeric", month: "long" });
+      return today ? date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })
+        : date.toLocaleDateString(locale, { day: "numeric", month: "long" });
     }
     function render(next = status, problem = "") {
       status = next;
       if (!versionRow.isConnected && versionRow.dataset.drawn) { clearInterval(poll); return; }
       versionRow.dataset.drawn = "1";
       const s = status || {};
-      const version = s.current?.version || "";
-      const newer = s.ready && s.ready.build > (s.current?.build || 0) ? s.ready : s.available;
-      const goingBack = s.ready && s.ready.build < (s.current?.build || 0) ? s.ready : null;
-      action.hidden = true;
-      versionRow.setAttribute("aria-disabled", String(Boolean(s.current?.source)));
-      if (!status) { title.textContent = "Still"; note.textContent = problem || "Checking"; }
-      else if (s.current.source) { title.textContent = `Still ${version}, from source`; note.textContent = "Runs from your source folder. Git keeps it current"; }
-      else if (checking) { title.textContent = `Still ${version}`; note.textContent = "Checking"; }
-      else if (s.downloading != null && newer) { title.textContent = `Getting Still ${newer.version}`; note.textContent = `${Math.round(s.downloading * 100)}%`; }
-      else if (goingBack) {
-        title.textContent = `Going back to Still ${goingBack.version}`;
-        note.textContent = "When you close Still";
-        Object.assign(action, { hidden: false, textContent: "Restart now" });
-      } else if (newer) {
-        title.textContent = `Update ready, ${newer.version}`;
-        note.textContent = [...(newer.notes || []).slice(0, 3), s.auto ? "Installs when you close Still" : ""].filter(Boolean).join("\n");
-        Object.assign(action, { hidden: false, textContent: "Restart to update" });
-      } else {
-        title.textContent = `Still ${version}, up to date`;
-        note.textContent = problem || (s.problem ? `Could not check: ${s.problem}` : s.checkedAt ? `Checked ${when(s.checkedAt)}` : "Not checked yet");
-      }
-      if (problem && status) note.textContent = problem;
+      const goingBack = s.ready && s.ready.build < (s.current?.build || 0);
+      const view = updates.desktopUpdate(status, { checking, restarting, problem, check: checkNow, restart, when });
+      view.title = view.title.replace(/^(Going back to Still|Update ready)|(?:from source|up to date)$/g, localize);
+      if (view.label) view.label = localize(view.label);
+      if (view.note) view.note = view.note.split("\n").map(line =>
+        localize(line).replace(/^(Checked|Downloading)\b/, localize)).join("\n");
+      versionRow.setUpdate(view);
       autoRow.hidden = !s.installed;
       autoRow.setAttribute("aria-checked", String(s.auto !== false));
       const previous = s.installed && s.previous && !goingBack;
@@ -6454,7 +6449,13 @@
       }
       // A download in progress shows how far it is.
       clearInterval(poll);
-      if (s.downloading != null) poll = setInterval(() => StillUpdates.peek().then((next) => render(next), () => {}), 800);
+      if (!problem && (s.downloading != null || restarting)) {
+        // peek announces the status to the listener below.
+        poll = setInterval(() => {
+          if (!versionRow.isConnected) clearInterval(poll);
+          else StillUpdates.peek().catch(() => {});
+        }, 800);
+      }
     }
     async function checkNow() {
       if (checking || status?.current?.source) return;
@@ -6469,18 +6470,19 @@
       checking = false;
       render(next, problem);
     }
-    versionRow.addEventListener("click", (event) => { if (!event.target.closest(".settings-pill")) checkNow(); });
-    versionRow.addEventListener("keydown", (event) => {
-      if ((event.key === "Enter" || event.key === " ") && event.target === versionRow) { event.preventDefault(); checkNow(); }
-    });
-    action.addEventListener("click", () => {
-      action.disabled = true;
-      title.textContent = "Restarting";
-      StillUpdates.restart().catch((error) => { action.disabled = false; failed(error); });
-    });
+    async function restart() {
+      if (restarting) return;
+      restarting = true;
+      render();
+      try { await StillUpdates.restart(); }
+      catch (error) {
+        restarting = false;
+        failed(error);
+      }
+    }
     const unlisten = StillUpdates.listen((next) => { if (!versionRow.isConnected) { unlisten(); return; } if (!checking) render(next); });
     render(status);
-    StillUpdates.peek().then((next) => render(next), failed);
+    StillUpdates.peek().catch(failed);
     return h("div", { class: "settings-update" }, h("div", { class: "settings-rows" }, versionRow, whatsNewRow, autoRow), fold, foldRows);
   }
 
@@ -6543,10 +6545,10 @@
   function importRows() {
     const chevron = icon("chevron-right", "settings-chevron");
     const toggle = h("button", { type: "button", class: "settings-row action import-toggle", "aria-expanded": "false", "aria-controls": "still-import-picker" },
-      h("span", { class: "settings-copy" }, h("strong", { text: "Import from browser" })), chevron);
-    const panel = h("div", { id: "still-import-picker", class: "import-picker", role: "group", "aria-label": "Import from browser", hidden: true });
+      h("span", { class: "settings-copy" }, h("strong", { text: localize("Import from browser") })), chevron);
+    const panel = h("div", { id: "still-import-picker", class: "import-picker", role: "group", "aria-label": localize("Import from browser"), hidden: true });
     const details = h("div", { class: "import-details" });
-    const other = h("button", { type: "button", class: "import-other", text: "Another browser or a file…" });
+    const other = h("button", { type: "button", class: "import-other", text: localize("Another browser or a file…") });
     other.addEventListener("click", () => {
       try { lazy.StillImport.showImportWindow(window); } catch (error) { console.error(error); showToast("Could not open the import window."); }
     });
@@ -6593,7 +6595,7 @@
       });
       const lockedNote = lockedKinds.length ? h("small", { id: noteId, class: "import-where import-locked",
         text: `${new Intl.ListFormat("en", { type: "conjunction" }).format(lockedKinds.map((kind) => lazy.StillImport.KINDS[kind]))} cannot come over: ${[...new Set(Object.values(locked))].join(" ")}` }) : null;
-      const run = h("button", { type: "button", class: "settings-mini strong import-run" }, h("span", { text: "Import" }));
+      const run = h("button", { type: "button", class: "settings-mini strong import-run" }, h("span", { text: localize("Import") }));
       const result = h("p", { class: "import-result", role: "status" });
       const where = h("small", { class: "import-where", text: [browser.profileName ? `Profile ${browser.profileName}` : "",
         browser.kinds.includes("signins") && browser.via === "still" ? `Close ${browser.name} first` : ""].filter(Boolean).join(" · ") });
@@ -6619,7 +6621,7 @@
         panel.removeAttribute("aria-busy");
         run.disabled = false;
         run.classList.remove("pending");
-        run.firstChild.textContent = "Import";
+        run.firstChild.textContent = localize("Import");
         if (!panel.isConnected) return;
         result.replaceChildren(h("span", { text: describe(browser, report) }));
         // New sign-ins only reach pages that load again.
@@ -6678,16 +6680,16 @@
   }
 
   function syncedWhen(device) {
-    if (!device.lastSeen || device.lastSeen <= device.created) return "Paired, not synced yet";
+    if (!device.lastSeen || device.lastSeen <= device.created) return localize("Connected, waiting for first sync");
     const seconds = Math.round((Date.now() - device.lastSeen) / 1000);
-    if (seconds < 45) return "Synced just now";
-    const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
-    if (seconds < 3600) return `Synced ${rtf.format(-Math.round(seconds / 60), "minute")}`;
-    if (seconds < 86400) return `Synced ${rtf.format(-Math.round(seconds / 3600), "hour")}`;
-    return `Synced ${rtf.format(-Math.round(seconds / 86400), "day")}`;
+    if (seconds < 45) return localize("Synced just now");
+    const rtf = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+    if (seconds < 3600) return `${localize("Synced")} ${rtf.format(-Math.round(seconds / 60), "minute")}`;
+    if (seconds < 86400) return `${localize("Synced")} ${rtf.format(-Math.round(seconds / 3600), "hour")}`;
+    return `${localize("Synced")} ${rtf.format(-Math.round(seconds / 86400), "day")}`;
   }
 
-  // The pairing code as round dots, with the three corner marks as rounded
+  // The connection code as round dots, with the three corner marks as rounded
   // rings around rounded squares (radii concentric), dark on white so every
   // camera reads it in every theme.
   function qrGraphic(text) {
@@ -6718,32 +6720,32 @@
 
   function phoneSection() {
     const rows = h("div", { class: "settings-rows phone-rows" });
-    const pairRow = settingAction("Pair a device",
-      "Show a code for a phone or another computer. Share bookmarks, saved passwords and history over Tailscale. Phones also share site sign-ins.",
+    const pairRow = settingAction(localize("Connect a device"),
+      localize("Share bookmarks, passwords and history over Tailscale. Phones also share site sign-ins."),
       () => (phoneState.code || !card.hidden ? closePairing() : openPairing()));
     pairRow.classList.add("pair-toggle", "mode");
     pairRow.prepend(h("span", { class: "settings-mode-icon" }, icon("plus")));
     pairRow.setAttribute("aria-expanded", "false");
     pairRow.setAttribute("aria-controls", "still-pair-card");
-    const join = settingAction("Join a computer", "Use the code from your home computer. Tabs and active sessions stay here.", () => {
+    const join = settingAction(localize("Connect to Home"), localize("Sync and one library through your own home"), () => {
       if (rows.querySelector(".logo-form")) return;
       closePairing();
       const form = addForm([
-        { label: "Computer address", placeholder: "Computer address" },
-        { label: "Pairing code", placeholder: "Pairing code", type: "password" }
+        { label: localize("Home address"), placeholder: localize("Home address") },
+        { label: localize("Connection code"), placeholder: localize("Connection code"), type: "password" }
       ], ([host, code]) => {
         if (!host || !code) return { index: host ? 1 : 0 };
         save.disabled = true;
-        save.textContent = "Connecting";
+        save.textContent = localize("Connecting");
         lazy.StillSync.joinHome(host, code).then(render, (error) => {
           save.disabled = false;
-          save.textContent = "Join";
-          showToast(error.status === 410 ? "Show a new code and try again." :
-            error.message?.includes("Update Still") ? error.message : "Check the address, pairing code and Tailscale connection.");
+          save.textContent = localize("Connect");
+          showToast(error.status === 410 ? localize("Show a new code and try again.") :
+            error.message?.includes("Update Still") ? localize(error.message) : localize("Check the address, connection code and Tailscale connection."));
         });
       }, () => form.remove());
       const save = form.querySelector(".strong");
-      save.textContent = "Join";
+      save.textContent = localize("Connect");
       form.querySelector("input[type=password]").autocomplete = "off";
       rows.append(form);
     });
@@ -6755,39 +6757,39 @@
       try { status = await lazy.StillSync.status(); } catch (error) { console.error(error); }
       if (status.home) {
         const home = status.home;
-        const note = home.syncing ? "Syncing" : home.problem || (home.lastSeen ? syncedWhen(home) : "Waiting for first sync");
-        const sync = h("button", { type: "button", class: "settings-mini strong", text: "Sync now" });
-        const leave = h("button", { type: "button", class: "settings-mini", text: "Disconnect" });
+        const note = home.syncing ? localize("Syncing") : home.problem || (home.lastSeen ? syncedWhen(home) : localize("Waiting for first sync"));
+        const sync = h("button", { type: "button", class: "settings-mini strong", text: localize("Sync now") });
+        const leave = h("button", { type: "button", class: "settings-mini", text: localize("Disconnect") });
         sync.disabled = leave.disabled = home.syncing;
         sync.addEventListener("click", () => lazy.StillSync.syncHome());
         leave.addEventListener("click", async () => {
           leave.disabled = true;
-          if (!await lazy.StillSync.leaveHome()) showToast("Disconnected here. Remove this device on the home computer too.");
+          if (!await lazy.StillSync.leaveHome()) showToast(localize("Disconnected here. Disconnect this device at Home too."));
         });
         rows.replaceChildren(h("div", { class: "settings-row info device-row" }, icon("computer", "settings-device-icon"),
-          h("span", { class: "settings-copy" }, h("strong", { text: home.name }), h("small", { text: note })),
+          h("span", { class: "settings-copy" }, h("strong", { text: localize("Home") + ": " + home.name }), h("small", { text: note })),
           h("span", { class: "logo-form-actions" }, sync, leave)));
         return;
       }
       const deviceRows = status.devices.map((device) => {
-        const remove = h("button", { type: "button", class: "settings-mini", text: "Remove", "aria-label": `Remove ${device.name}` });
+        const remove = h("button", { type: "button", class: "settings-mini", text: localize("Disconnect"), "aria-label": localize("Disconnect") + " " + device.name });
         remove.addEventListener("click", () => {
           remove.disabled = true;
           lazy.StillSync.revoke(device.id).then(() => showToast(`${device.name} no longer syncs with Still here.`),
-            () => { remove.disabled = false; showToast("Could not remove the device."); });
+            () => { remove.disabled = false; showToast(localize("Could not disconnect the device.")); });
         });
         return h("div", { class: "settings-row info device-row" },
           icon(device.model === "Still Desktop" ? "computer" : "phone", "settings-device-icon"),
           h("span", { class: "settings-copy" }, h("strong", { text: device.name }), h("small", { text: [device.model !== device.name ? device.model : "", syncedText(device)].filter(Boolean).join(" · ") })),
           h("span", { class: "settings-value-wrap" }, remove));
       });
-      pairRow.querySelector("strong").textContent = status.devices.length ? "Pair another device" : "Pair a device";
+      pairRow.querySelector("strong").textContent = status.devices.length ? localize("Connect another device") : localize("Connect a device");
       rows.replaceChildren(...deviceRows, pairRow, card, ...(status.devices.length ? [] : [join]));
     }
 
     function countdown(left) {
       const seconds = Math.max(0, Math.ceil(left / 1000));
-      return `Runs out in ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+      return `${localize("Runs out in")} ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
     }
 
     async function openPairing() {
@@ -6796,14 +6798,14 @@
       pairRow.setAttribute("aria-expanded", "true");
       card.hidden = false;
       card.classList.remove("paired", "expired");
-      card.replaceChildren(h("div", { class: "pair-qr pending" }), h("div", { class: "pair-copy" }, h("strong", { text: "Getting a code ready" })));
+      card.replaceChildren(h("div", { class: "pair-qr pending" }), h("div", { class: "pair-copy" }, h("strong", { text: localize("Getting a code ready") })));
       if (animationsAllowed()) card.animate([{ opacity: 0, translate: "0 -6px" }, { opacity: 1, translate: "0 0" }], { duration: 240, easing: "cubic-bezier(.16, 1, .3, 1)" });
       let pairing;
       try {
         pairing = await lazy.StillSync.beginPairing();
       } catch (error) {
-        card.replaceChildren(h("div", { class: "pair-copy" }, h("strong", { text: "Pairing needs Tailscale" }),
-          h("small", { text: error?.message?.includes("Tailscale") ? error.message : "Still could not reach the phone side of things. Make sure Tailscale is running on this computer, then try again." })));
+        card.replaceChildren(h("div", { class: "pair-copy" }, h("strong", { text: localize("Connecting needs Tailscale") }),
+          h("small", { text: error?.message?.includes("Tailscale") ? error.message : localize("Check that Tailscale is running and try again.") })));
         return;
       }
       if (card.hidden) { lazy.StillSync.endPairing(pairing.code).catch(() => {}); return; }
@@ -6812,23 +6814,23 @@
       let graphic;
       try { graphic = qrGraphic(pairing.uri); } catch (error) {
         console.error(error);
-        card.replaceChildren(h("div", { class: "pair-copy" }, h("strong", { text: "Could not draw the code" }), h("small", { text: "Close this and try again." })));
+        card.replaceChildren(h("div", { class: "pair-copy" }, h("strong", { text: localize("Could not draw the code") }), h("small", { text: localize("Close this and try again.") })));
         return;
       }
-      const qr = h("div", { class: "pair-qr", role: "img", "aria-label": "Pairing code for Still on your phone" }, graphic);
+      const qr = h("div", { class: "pair-qr", role: "img", "aria-label": "Connection code for Still on your phone" }, graphic);
       const time = h("small", { class: "pair-time", text: countdown(pairing.expires - Date.now()) });
-      const again = h("button", { type: "button", class: "settings-mini", text: "New code", hidden: true });
+      const again = h("button", { type: "button", class: "settings-mini", text: localize("New code"), hidden: true });
       again.addEventListener("click", () => { lazy.StillSync.endPairing(phoneState.code).catch(() => {}); openPairing(); });
       card.replaceChildren(qr, h("div", { class: "pair-copy" },
-        h("strong", { text: "Scan on a phone or join from a computer" }),
-        h("small", { text: `On another computer, open Sync and choose Join a computer. Use ${pairing.host}:${pairing.port} and the code below.` }),
+        h("strong", { text: localize("Scan or enter the code") }),
+        h("small", { text: localize("Choose Connect to Home and enter this address and code.") + " " + pairing.host + ":" + pairing.port }),
         h("span", { class: "pair-typed" }, h("small", { text: "Code" }), h("strong", { class: "pair-short", text: pairing.short, "aria-label": `Code ${pairing.short.split("").join(" ")}` })),
         h("span", { class: "pair-foot" }, time, again)));
       if (animationsAllowed()) qr.animate([{ opacity: 0, scale: 0.96 }, { opacity: 1, scale: 1 }], { duration: 320, easing: "cubic-bezier(.23, 1, .32, 1)" });
       clearInterval(phoneState.timer);
       phoneState.timer = setInterval(() => {
         const left = phoneState.expires - Date.now();
-        time.textContent = left > 0 ? countdown(left) : "This code ran out";
+        time.textContent = left > 0 ? countdown(left) : localize("This code ran out");
         if (left <= 0) {
           clearInterval(phoneState.timer);
           card.classList.add("expired");
@@ -6857,7 +6859,7 @@
       const check = icon("check", "pair-check");
       check.firstChild.setAttribute("pathLength", "1");
       card.replaceChildren(h("div", { class: "pair-done" }, check),
-        h("div", { class: "pair-copy" }, h("strong", { text: `Paired with ${device.name}` }), h("small", { text: "It syncs whenever both are on your tailnet." })));
+        h("div", { class: "pair-copy" }, h("strong", { text: localize("Connected to") + " " + device.name }), h("small", { text: localize("It syncs whenever both are on your tailnet.") })));
       phoneState.closeTimer = setTimeout(() => { closePairing(); render(); }, 2600);
     }
 
@@ -6876,6 +6878,22 @@
     window.addEventListener("unload", () => { stopListening(); phoneState.close?.(); }, { once: true });
   } catch (error) { console.error(error); }
 
+  function removeChoice(pref, id, redraw, restoreSelection) {
+    const list = readJsonPref(pref);
+    const index = list.findIndex(item => item.id === id);
+    if (index < 0) return;
+    const [removed] = list.splice(index, 1);
+    Services.prefs.setStringPref(pref, JSON.stringify(list));
+    showToast(localize("Removed"), { label: localize("Undo"), run() {
+      const current = readJsonPref(pref);
+      if (current.some(item => item.id === id)) return;
+      current.splice(index, 0, removed);
+      Services.prefs.setStringPref(pref, JSON.stringify(current));
+      restoreSelection();
+      redraw();
+    } });
+  }
+
   async function renderSettings() {
     let detected = "";
     try { detected = await lazy.StillShared.gridApiServer(); } catch {}
@@ -6888,10 +6906,10 @@
       const custom = /^https?:\/\//.test(aiChoice()) ? aiChoice() : "";
       const endpoint = custom || detected;
       const on = aiChoice() !== "off" && Boolean(endpoint);
-      const model = h("span", { class: "settings-value mono", text: "Checking…" });
+      const model = h("span", { class: "settings-value mono", text: localize("Checking…") });
       const runCheck = (url) => {
-        if (!url) { model.textContent = "No endpoint"; return; }
-        model.textContent = "Checking…";
+        if (!url) { model.textContent = localize("No endpoint"); return; }
+        model.textContent = localize("Checking…");
         checkSummaryModel(url).then(({ model: name, seconds }) => { model.textContent = `${name} · ${seconds.toFixed(1)} s`; model.title = name; },
           (error) => { model.textContent = `Not answering (${error.message || error})`; });
       };
@@ -6906,11 +6924,11 @@
       });
       field.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); field.blur(); } });
       const details = [
-        h("div", { class: "settings-row info" }, h("span", { class: "settings-copy" }, h("strong", { text: "Model" })), h("span", { class: "settings-value-wrap" }, model)),
-        h("label", { class: "settings-row field-row" }, h("span", { class: "settings-copy" }, h("strong", { text: "Endpoint" })), field)
+        h("div", { class: "settings-row info" }, h("span", { class: "settings-copy" }, h("strong", { text: localize("Model") })), h("span", { class: "settings-value-wrap" }, model)),
+        h("label", { class: "settings-row field-row" }, h("span", { class: "settings-copy" }, h("strong", { text: localize("Endpoint") })), field)
       ];
       for (const node of details) node.hidden = !on;
-      const toggle = settingSwitch("AI summaries", "", on, (next) => {
+      const toggle = settingSwitch(localize("AI summaries"), "", on, (next) => {
         Services.prefs.setStringPref("still.search.ai", next ? custom : "off");
         lazy.StillShared.refreshSearchConfig?.().catch(console.error);
         for (const node of details) node.hidden = !next;
@@ -6930,17 +6948,20 @@
         lazy.StillShared.refreshSearchConfig?.().catch(console.error);
         lazy.StillShared.setSearchEngine?.();
       };
-      const picker = logoRow("Search engine", engines, chosen, {
+      const picker = logoRow(localize("Search engine"), engines, chosen, {
         onPick: (id) => { applyEngine(id); extra(); },
         onRemove: (id) => {
-          Services.prefs.setStringPref("still.search.custom", JSON.stringify(readJsonPref("still.search.custom").filter((engine) => engine.id !== id)));
-          applyEngine("still");
+          const selected = lazy.StillShared.searchEngine?.().id === id;
+          removeChoice("still.search.custom", id, renderSearch, () => {
+            if (selected && lazy.StillShared.searchEngine?.().id === "still") applyEngine(id);
+          });
+          if (selected) applyEngine("still");
           renderSearch();
         },
         onAdd: (button, restore) => {
           searchExtra.replaceChildren(addForm([
-            { label: "Search address", type: "url", placeholder: "https://example.com/search?q={q}" },
-            { label: "Name", placeholder: "Name (optional)" }
+            { label: localize("Search address"), type: "url", placeholder: "https://example.com/search?q={q}" },
+            { label: "Name", placeholder: localize("Name (optional)") }
           ], ([url, name]) => {
             if (!/^https?:\/\/.+/.test(url)) return { index: 0 };
             const template = url.includes("{q}") ? url : url.includes("%s") ? url.replace("%s", "{q}") : `${url}${/[?&=]$/.test(url) ? "" : (url.includes("?") ? "&q=" : "?q=")}{q}`;
@@ -6986,19 +7007,18 @@
               // T3's options belong to the model: show the new model's own.
               if (agent.kind === "t3" && choice.category === "model") reload();
             };
-            if (choice.category === "thought_level") return effortRow("Reasoning", choice, current, apply);
+            if (choice.category === "thought_level") return effortRow(localize("Reasoning"), choice, current, apply);
             const pair = switchPair(choice);
             if (pair) {
               // Ultracode is not a reasoning level: it lets the agent hand a
-              // big task to many agents at once. Its note says so, and it
-              // turns purple when on, as in the side chat.
+              // big task to many agents at once.
               const ultracode = /ultracode/i.test(`${choice.id} ${choice.name}`);
               const note = pair.note || (ultracode ? "Hands big tasks to many agents at once. Uses more of your limits." : "");
-              const row = settingSwitch(pair.label, note, current === pair.on, (on) => apply(on ? pair.on : pair.off));
+              const row = settingSwitch(localize(pair.label), localize(note), current === pair.on, (on) => apply(on ? pair.on : pair.off));
               if (ultracode) row.classList.add("ultracode");
               return row;
             }
-            return iconSelect(choice.category === "model" ? "Model" : choice.name,
+            return iconSelect(choice.category === "model" ? localize("Model") : localize(choice.name),
               choice.values.map((item) => ({ id: item.value, name: item.name, description: item.description || "", logo: undefined })), current, apply,
               { byClass: choice.category === "model" });
           }));
@@ -7018,18 +7038,21 @@
         if (!logo && agent.endpoint) { try { logo = `${new URL(agent.endpoint).origin}/favicon.ico`; } catch {} }
         return { id: agent.id, name: agent.name, logo, custom: !AGENT_LOGOS[agent.id] };
       });
-      const picker = logoRow("Side chat", items, chosen, {
+      const picker = logoRow(localize("Side chat"), items, chosen, {
         onPick: (id) => { chat?.selectAgent(id); showChoices(id); },
         onRemove: (id) => {
-          Services.prefs.setStringPref("still.chat.agents", JSON.stringify(readJsonPref("still.chat.agents").filter((agent) => agent.id !== id)));
-          chat?.selectAgent("codex");
+          const selected = Services.prefs.getStringPref("still.chat.agent", "codex") === id;
+          removeChoice("still.chat.agents", id, renderChat, () => {
+            if (selected && Services.prefs.getStringPref("still.chat.agent", "codex") === "codex") chat?.selectAgent(id);
+          });
+          if (selected) chat?.selectAgent("codex");
           renderChat();
         },
         onAdd: (button, restore) => {
           chatExtra.replaceChildren(addForm([
-            { label: "Endpoint", type: "url", placeholder: "OpenAI-style server", value: detected },
+            { label: localize("Endpoint"), type: "url", placeholder: localize("OpenAI-style server"), value: detected },
             { label: "Name", placeholder: "Name", value: detected ? "GridAPI" : "" },
-            { label: "API key", type: "password", placeholder: "API key (if it needs one)" }
+            { label: localize("API key"), type: "password", placeholder: localize("API key (if it needs one)") }
           ], ([endpoint, name, key]) => {
             if (!/^https?:\/\/.+/.test(endpoint)) return { index: 0 };
             const id = `custom-${Date.now().toString(36)}`;
@@ -7047,12 +7070,12 @@
     renderChat();
 
     // ---- theme, as swatches in the same bare row
-    const theme = Services.prefs.getStringPref(PREF_THEME, "system");
+    const theme = Services.prefs.getStringPref(PREF_THEME, "oled");
     const swatch = (a, b) => h("span", { class: "theme-swatch", style: `--a: ${a}; --b: ${b}` });
-    const themePicker = logoRow("Theme", [
+    const themePicker = logoRow(localize("Theme"), [
       { id: "system", name: "System", node: swatch("#f3f3f0", "#161716") },
-      { id: "light", name: "Light", node: swatch("#f3f3f0", "#f3f3f0") },
-      { id: "dark", name: "Dark", node: swatch("#2a2c2b", "#2a2c2b") },
+      { id: "light", name: localize("Light"), node: swatch("#f3f3f0", "#f3f3f0") },
+      { id: "dark", name: localize("Dark"), node: swatch("#2a2c2b", "#2a2c2b") },
       { id: "oled", name: "OLED", node: swatch("#000", "#000") }
     ], theme, { onPick: (name) => { Services.prefs.setStringPref(PREF_THEME, name); applyTheme(name); } });
 
@@ -7067,16 +7090,16 @@
     const paintAllowed = () => {
       const names = lazy.StillAgent.allowedAgents();
       const nodes = names.length ? names.map((name) => {
-        const row = settingInfo(name, "", { note: "Allowed to use Still" });
-        const remove = h("button", { type: "button", class: "settings-mini", text: "Remove", "aria-label": `Remove ${name}` });
+        const row = settingInfo(name, "", { note: localize("Allowed to use Still") });
+        const remove = h("button", { type: "button", class: "settings-mini", text: localize("Remove"), "aria-label": localize("Remove") + " " + name });
         remove.addEventListener("click", () => {
           lazy.StillAgent.forget(name);
           paintAllowed();
-          showToast(`${name} has to ask again next time`);
+          showToast(localize("Removed") + ": " + name, { label: localize("Undo"), run: () => { lazy.StillAgent.restoreAllowed(name); paintAllowed(); } });
         });
         row.querySelector(".settings-value-wrap").replaceChildren(remove);
         return row;
-      }) : [settingInfo("Allowed", "Nobody yet. Each agent asks the first time")];
+      }) : [settingInfo(localize("Allowed"), localize("Nobody yet. Each agent asks the first time"))];
       const on = Services.prefs.getBoolPref("still.agent.enabled", false);
       for (const node of nodes) node.hidden = !on;
       if (allowedNodes[0]?.parentNode) allowedNodes[0].before(...nodes);
@@ -7085,15 +7108,15 @@
     };
     paintAllowed();
     const connectRows = [
-      settingInfo("Connect with", "still mcp", { mono: true, copy: true }),
-      settingInfo("Connected", connected.length ? new Intl.ListFormat("en").format(connected) : "Nobody right now")
+      settingInfo(localize("Connect with"), "still mcp", { mono: true, copy: true }),
+      settingInfo(localize("Connected"), connected.length ? new Intl.ListFormat(locale).format(connected) : localize("Nobody right now"))
     ];
-    const liveRow = settingSwitch("Live view", "", agentViewEnabled(), (on) => { Services.prefs.setBoolPref(PREF_AGENT_VIEW, on); if (!on) hideAgentView(); });
+    const liveRow = settingSwitch(localize("Live view"), "", agentViewEnabled(), (on) => { Services.prefs.setBoolPref(PREF_AGENT_VIEW, on); if (!on) hideAgentView(); });
     const agentRows = () => [...connectRows, ...allowedNodes, liveRow];
     for (const row of agentRows()) row.hidden = !agentsOn;
-    const agentsNote = (on) => on ? "Each agent asks you once before it starts" : "Off. Agents that ask are turned away";
+    const agentsNote = localize("Let AI agents use this app as you, after a warning");
     const consent = agentConsent();
-    const agentsSwitch = settingSwitch("Let agents use Still", agentsNote(agentsOn), agentsOn, (on, row) => {
+    const agentsSwitch = settingSwitch(localize("Agents"), agentsNote, agentsOn, (on, row) => {
       if (on) {
         // Not yet: the warning first.
         row.setAttribute("aria-checked", "false");
@@ -7106,7 +7129,6 @@
     function setAgents(on) {
       Services.prefs.setBoolPref("still.agent.enabled", on);
       agentsSwitch.setAttribute("aria-checked", String(on));
-      agentsSwitch.querySelector("small").textContent = agentsNote(on);
       for (const row of agentRows()) row.hidden = !on;
       if (!on) lazy.StillAgent.disconnectAll().catch(console.error);
     }
@@ -7117,13 +7139,11 @@
     const adBlocker = await adBlockAddon();
     const boolPref = (name, fallback) => Services.prefs.getBoolPref(name, fallback);
     const browsing = h("div", { class: "settings-rows" },
-      settingSwitch("Pages follow your theme", "In dark and OLED, bright sites turn dark too. Sites with their own dark look keep it. Original page on the tool button shows one as it normally looks",
-        boolPref("still.darkPages", true), (on) => { Services.prefs.setBoolPref("still.darkPages", on); tellDarkPages(); }),
-      settingSwitch("Peek at links", "Shift+click a link to look at it without using a slot",
+      settingSwitch(localize("Peek at links"), localize("Shift+click a link to look at it without using a slot"),
         peekEnabled(), (on) => Services.prefs.setBoolPref(PREF_PEEK, on)),
-      settingSwitch("Block ads", "Uses uBlock Origin, added from Mozilla's add-on site the first time",
+      settingSwitch(localize("Block ads"), localize("Uses uBlock Origin, added from Mozilla's add-on site the first time"),
         Boolean(adBlocker?.isActive), (on, row) => setAdBlock(on, row)),
-      settingSwitch("Sites can ask to send notifications", "Sites you already allowed keep sending them",
+      settingSwitch(localize("Sites can ask to send notifications"), localize("Sites you already allowed keep sending them"),
         Services.prefs.getIntPref("permissions.default.desktop-notification", 0) !== 2,
         (on) => Services.prefs.setIntPref("permissions.default.desktop-notification", on ? 0 : 2)));
 
@@ -7134,39 +7154,47 @@
       (() => {
         const power = (() => { try { return lazy.StillShared.power(); } catch { return { present: false }; } })();
         if (!power.present) return null;
-        return settingSwitch("Save battery when unplugged",
-          power.battery ? (power.saving ? "On battery now: saving" : "On battery now") : "Plugged in now",
+        return settingSwitch(localize("Save battery when unplugged"),
+          power.battery ? (power.saving ? localize("On battery now: saving") : localize("On battery now")) : localize("Plugged in now"),
           Services.prefs.getBoolPref("still.power.saver", true), (on) => Services.prefs.setBoolPref("still.power.saver", on));
       })(),
-      settingSwitch("Sleep unused slots", "Slots you have not opened for 30 minutes (10 on battery) free their memory and reload when you open them",
+      iconSelect(localize("Language"), [
+        { id: "", name: "System" }, { id: "en", name: "English" }, { id: "de", name: "Deutsch" }
+      ], Services.prefs.getStringPref("still.language", ""), language => {
+        Services.prefs.setStringPref("still.language", language);
+        lazy.StillShared.refreshSearchConfig().catch(console.error);
+        showToast(window.stillTranslator(language || Services.locale.systemLocale)("Restart Still to change the language"));
+      }),
+      settingSwitch(localize("Sleep unused slots"), localize("Slots you have not opened for 30 minutes (10 on battery) free their memory and reload when you open them"),
         Services.prefs.getBoolPref("still.slots.sleep", false), (on) => Services.prefs.setBoolPref("still.slots.sleep", on)),
-      settingSwitch("Show how far you have read", "Each slot fills as you scroll down its page",
-        boolPref("still.slots.progress", true), (on) => {
-          Services.prefs.setBoolPref("still.slots.progress", on);
-          if (!on) for (const each of slotTabs()) pills.get(each)?.style.removeProperty("--read");
-        }),
-      settingSwitch("Connect to links ahead", "Pages you open from a link start loading sooner",
+      settingSwitch(localize("Connect to links ahead"), localize("Pages you open from a link start loading sooner"),
         boolPref("still.speed.preconnect", true), (on) => Services.prefs.setBoolPref("still.speed.preconnect", on)),
-      settingSwitch("Remove trackers from links", "",
+      settingSwitch(localize("Remove trackers from links"), "",
         boolPref("privacy.query_stripping.enabled", true), (on) => Services.prefs.setBoolPref("privacy.query_stripping.enabled", on)),
-      settingSwitch("Ask sites not to sell or share your data", "",
+      settingSwitch(localize("Ask sites not to sell or share your data"), "",
         boolPref("privacy.globalprivacycontrol.enabled", true), (on) => Services.prefs.setBoolPref("privacy.globalprivacycontrol.enabled", on)),
-      settingSwitch("Dock slide", "", dockSlideEnabled(), (on) => { Services.prefs.setBoolPref(PREF_DOCK_SLIDE, on); renderUtilityButton(); }),
-      siteHost ? settingAction(`Permissions for ${siteHost}`, "", () => { hideSettings(); renderPermissions(); }) : null,
+      settingSwitch(localize("Dock slide"), "", dockSlideEnabled(), (on) => { Services.prefs.setBoolPref(PREF_DOCK_SLIDE, on); renderUtilityButton(); }),
+      siteHost ? settingAction(localize("Permissions for") + " " + siteHost, "", () => { hideSettings(); renderPermissions(); }) : null,
       ...importRows());
     const moreButton = h("button", { type: "button", class: "settings-more", "aria-expanded": "false" },
-      h("span", { text: "More" }), icon("chevron-down", "settings-more-chevron"));
+      h("span", { text: localize("More") }), icon("chevron-down", "settings-more-chevron"));
     moreButton.addEventListener("click", () => { more.hidden = !more.hidden; moreButton.setAttribute("aria-expanded", String(!more.hidden)); });
 
     settingsBody.replaceChildren(
-      settingsGroup("Search", searchBox),
-      settingsGroup("Side chat", chatBox),
-      settingsGroup("Theme", themePicker),
-      settingsGroup("Browsing", browsing),
-      settingsGroup("Sync", phoneSection()),
-      settingsGroup("Tool button", buttonWheel()),
+      settingsGroup(localize("Search"), searchBox),
+      settingsGroup(localize("Side chat"), chatBox),
+      settingsGroup(localize("Theme"), themePicker, h("div", { class: "settings-rows" }, settingSwitch(localize("Pages follow your theme"), localize("Bright sites turn dark while Still is dark"),
+        boolPref("still.darkPages", true), (on) => { Services.prefs.setBoolPref("still.darkPages", on); tellDarkPages(); }))),
+      settingsGroup(localize("Reading"), h("div", { class: "settings-rows" }, settingSwitch(localize("Reading progress"), localize("A thin line shows how far you are"),
+        boolPref("still.slots.progress", true), (on) => {
+          Services.prefs.setBoolPref("still.slots.progress", on);
+          if (!on) for (const each of slotTabs()) pills.get(each)?.style.removeProperty("--read");
+        }))),
+      settingsGroup(localize("Browsing"), browsing),
+      settingsGroup(localize("Home"), phoneSection()),
+      settingsGroup(localize("Tool button"), buttonWheel()),
       ((section) => { section.dataset.section = "agents"; return section; })(
-        settingsGroup("Agents", h("div", { class: "settings-rows" }, agentsSwitch, consent.node, ...agentRows()))),
+        settingsGroup(localize("Agents"), h("div", { class: "settings-rows" }, agentsSwitch, consent.node, ...agentRows()))),
       h("section", { class: "settings-section" }, moreButton, more),
       ((section) => { section.dataset.section = "updates"; return section; })(settingsGroup("Updates", updatesGroup())));
     if (settingsState.openImport) {
@@ -7539,7 +7567,7 @@
     agentViewIcon, agentViewTitle, agentViewStep, agentViewClock, agentViewPlace);
   // It stands in for the agent notice while it shows (one pill, never two),
   // so it carries the notice's Stop, shown once it is open.
-  const agentViewStop = h("button", { type: "button", class: "agent-view-stop", text: "Stop", "aria-label": "Stop agent access" });
+  const agentViewStop = h("button", { type: "button", class: "agent-view-stop", text: localize("Stop"), "aria-label": localize("Stop agent access") });
   agentViewStop.addEventListener("click", () => lazy.StillAgent.disconnectAll().catch(console.error));
   const agentView = h("section", { id: "still-agent-view", "aria-label": "What the agent is doing" },
     agentViewReveal, h("div", { class: "agent-view-row" }, agentViewCaption, agentViewStop));
@@ -7782,8 +7810,8 @@
   // never takes focus from the page; Esc on it is Not now. Several asking
   // wait their turn.
   const askName = h("strong");
-  const askNo = h("button", { type: "button", text: "Not now" });
-  const askYes = h("button", { type: "button", class: "primary", text: "Allow" });
+  const askNo = h("button", { type: "button", text: localize("Not now") });
+  const askYes = h("button", { type: "button", class: "primary", text: localize("Allow") });
   const agentAsk = h("div", { id: "still-agent-ask", role: "group", "aria-label": "An agent asks to use Still" },
     h("span", { class: "ask-glyph", "aria-hidden": "true" }, icon("agent", "agents-mode-icon", ["agent-star", "agent-orbit"])),
     h("span", { class: "ask-text" }, askName, " wants to use Still as you"), askNo, askYes);
@@ -7826,7 +7854,7 @@
 
   // An agent asked while agents are off: say so, with the way to Settings.
   function agentRefused(client) {
-    showToast(`${client} asked to use Still. Agents are off`, { label: "Settings", run: () => showSettings({ section: "agents" }) });
+    showToast(`${client} asked to use Still. Agents are off`, { label: localize("Settings"), run: () => showSettings({ section: "agents" }) });
   }
 
   function updateAgent({ clients = [], engine = false, activity } = {}) {
@@ -8046,7 +8074,7 @@
         buttons.push(downloadButton("Resume", () => download.start(), true));
         buttons.push(downloadButton("Cancel", () => download.removePartialData()));
       } else if (kind === "canceled" || kind === "failed") {
-        buttons.push(downloadButton(kind === "failed" ? "Try again" : "Download again", () => download.start(), true));
+        buttons.push(downloadButton(kind === "failed" ? localize("Try again") : localize("Download again"), () => download.start(), true));
       }
       page.actions.replaceChildren(...buttons);
     }
@@ -8640,7 +8668,7 @@
     ].map(([label, glyph, id]) => {
       const row = document.createXULElement("menuitem");
       row.className = "still-image-action";
-      row.setAttribute("label", label);
+      row.setAttribute("label", localize(label));
       const svg = icon(glyph);
       svg.setAttribute("fill", "none");
       svg.setAttribute("stroke", "currentColor");
@@ -8671,31 +8699,79 @@
     });
   }
 
-  // Right-click a slot: reopen or close it.
-  const slotMenu = document.createXULElement("menupopup");
-  slotMenu.id = "still-slot-menu";
-  // Firefox fades and slides popups with this class; still-window.css sets
-  // the menu timing (190 ms in) and Still's look.
-  slotMenu.className = "animatable-menupopup";
-  const slotMenuItem = (label, run) => {
-    const item = document.createXULElement("menuitem");
-    item.setAttribute("label", label);
-    item.addEventListener("command", () => { const tab = slotMenu.stillTab; slotMenu.stillTab = null; if (tab && !tab.closing) run(tab); });
-    return item;
-  };
-  const darkItem = slotMenuItem("Show original page", (tab) => toggleOriginal(tab));
-  slotMenu.append(
-    darkItem,
-    slotMenuItem("Site protection and permissions", (tab) => { gBrowser.selectedTab = tab; renderPermissions(); }),
-    slotMenuItem("Reopen slot (Ctrl+Shift+R)", reopenSlot),
-    slotMenuItem("Close slot", closeSlot));
-  // Only while Still is dark and the page is a website.
-  slotMenu.addEventListener("popupshowing", () => {
-    const tab = slotMenu.stillTab;
-    const host = tab ? darkHost(tab) : "";
-    darkItem.hidden = !window.matchMedia("(prefers-color-scheme: dark)").matches || !host || !/^https?$/.test(tab.linkedBrowser.currentURI.scheme);
-    darkItem.setAttribute("label", keptBright().includes(host) ? "Follow your theme again" : "Show original page");
-  });
+  // Chrome uses the shared menu styles with real DOM nodes, never HTML strings.
+  let dismissMenu;
+  function openMenu(x, y, items) {
+    dismissMenu?.();
+    const previous = document.activeElement;
+    const menu = h("div", { class: "st-menu st-show", role: "menu" });
+    const events = new AbortController();
+    const options = { capture: true, signal: events.signal };
+    const close = (restore = false) => {
+      events.abort();
+      menu.remove();
+      dismissMenu = null;
+      if (restore) previous?.focus({ preventScroll: true });
+    };
+    dismissMenu = close;
+    for (const [label, run] of items) {
+      const button = h("button", { class: "st-menu-item", type: "button", role: "menuitem", text: localize(label) });
+      button.addEventListener("click", () => { close(true); run(); });
+      menu.append(button);
+    }
+    layer.append(menu);
+    menu.style.left = Math.max(8, Math.min(x, innerWidth - menu.offsetWidth - 8)) + "px";
+    menu.style.top = Math.max(8, Math.min(y, innerHeight - menu.offsetHeight - 8)) + "px";
+    window.addEventListener("pointerdown", event => { if (!menu.contains(event.target)) close(); }, options);
+    window.addEventListener("blur", event => { if (event.target === window) close(); }, options);
+    window.addEventListener("resize", () => close(), options);
+    window.addEventListener("keydown", event => {
+      const buttons = [...menu.children];
+      const index = buttons.indexOf(document.activeElement);
+      if (event.key === "Escape" || event.key === "Tab") close(true);
+      else if (event.key === "Home") buttons[0].focus();
+      else if (event.key === "End") buttons.at(-1).focus();
+      else if (["ArrowDown", "ArrowUp"].includes(event.key)) {
+        buttons[(index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length].focus();
+      } else return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }, options);
+    menu.firstElementChild.focus({ preventScroll: true });
+    return menu;
+  }
+  // Use Firefox's editor commands so the target owns its selection and undo stack.
+  window.addEventListener("contextmenu", event => {
+    const field = event.target;
+    if (!field.closest?.("#still-layer, #still-chat") || !field.matches("input, textarea") ||
+        field.disabled || field.type === "password") return;
+    const commands = [["Undo", "cmd_undo"], ["Cut", "cmd_cut"], ["Copy", "cmd_copy"],
+      ["Paste", "cmd_paste"], ["Select all", "cmd_selectAll"]];
+    const items = commands.filter(([, id]) => field.controllers?.getControllerForCommand(id)?.isCommandEnabled(id))
+      .map(([label, id]) => [label, () => {
+        if (!field.isConnected) return;
+        field.focus({ preventScroll: true });
+        field.controllers.getControllerForCommand(id)?.doCommand(id);
+      }]);
+    if (!items.length) return;
+    event.preventDefault();
+    event.stopPropagation();
+    openMenu(event.clientX, event.clientY, items);
+  }, true);
+
+  function openSlotMenu(tab, x, y) {
+    const host = darkHost(tab);
+    const items = [];
+    if (systemDark.matches && host && /^https?$/.test(tab.linkedBrowser.currentURI.scheme)) {
+      items.push([keptBright().includes(host) ? localize("Follow your theme again") : localize("Show original page"), () => toggleOriginal(tab)]);
+    }
+    items.push(
+      ["Site protection and permissions", () => { gBrowser.selectedTab = tab; renderPermissions(); }],
+      ["Reopen slot (Ctrl+Shift+R)", () => reopenSlot(tab)],
+      ["Close slot", () => closeSlot(tab)]);
+    const menu = openMenu(x, y, items.map(([label, run]) => [label, () => { if (!tab.closing) run(); }]));
+    menu.dataset.slot = String(slotTabs().indexOf(tab));
+  }
   // Original page: one site shown as it normally looks while pages follow a
   // dark theme (or in your theme again). From the tool button, the slot menu
   // and agents (the original_sites setting).
@@ -8744,7 +8820,7 @@
     try {
       Services.ppmm.sharedData.set("still:dark-pages", {
         on: Services.prefs.getBoolPref("still.darkPages", true),
-        oled: Services.prefs.getStringPref(PREF_THEME, "system") === "oled",
+        oled: Services.prefs.getStringPref(PREF_THEME, "oled") === "oled",
         off: keptBright()
       });
       Services.ppmm.sharedData.flush();
@@ -8758,7 +8834,6 @@
       }
     }
   }
-  (document.getElementById("mainPopupSet") || document.documentElement).append(slotMenu);
   slotRow.addEventListener("contextmenu", (event) => {
     let node = event.target;
     while (node && node !== slotRow && !node.stillTab) node = node.parentNode;
@@ -8766,8 +8841,7 @@
     if (!tab) return;
     event.preventDefault();
     event.stopPropagation();
-    slotMenu.stillTab = tab;
-    slotMenu.openPopupAtScreen(event.screenX, event.screenY, true, event);
+    openSlotMenu(tab, event.clientX, event.clientY);
   });
 
   gBrowser.tabContainer.addEventListener("TabSelect", (event) => {
@@ -8947,7 +9021,7 @@
   }
 
   function resolvedTheme() {
-    const theme = document.documentElement.getAttribute("still-theme") || Services.prefs.getStringPref(PREF_THEME, "system");
+    const theme = document.documentElement.getAttribute("still-theme") || Services.prefs.getStringPref(PREF_THEME, "oled");
     if (theme !== "system") return theme;
     return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   }
@@ -8968,7 +9042,7 @@
 
   function showWhatsNew(notes) {
     if (!notes || whatsNewFrame) return;
-    whatsNewFrame = h("iframe", { id: "still-whatsnew", src: stillChromeUrl("whatsnew.html"), "aria-label": "What's new" });
+    whatsNewFrame = h("iframe", { id: "still-whatsnew", src: stillChromeUrl("whatsnew.html"), "aria-label": localize("What's new") });
     whatsNewFrame.stillNotes = notes;
     layer.append(whatsNewFrame);
   }
@@ -9372,8 +9446,7 @@
         if (touchBar.press !== press || press.axis) return;
         press.axis = "held";
         touchBar.swallowClickUntil = performance.now() + 700;
-        slotMenu.stillTab = press.tab;
-        slotMenu.openPopupAtScreen(press.screenX, press.screenY, true);
+        openSlotMenu(press.tab, press.screenX - window.mozInnerScreenX, press.screenY - window.mozInnerScreenY);
       }, TOUCH.hold);
     }
   }, true);
@@ -9713,7 +9786,7 @@
     set: (on) => { Services.prefs.setBoolPref(pref, on); after?.(on); } });
   const agentSettings = [
     { id: "theme", label: "Theme of Still (system follows the computer; oled is pure black)", kind: "choice", values: () => themes,
-      get: () => Services.prefs.getStringPref(PREF_THEME, "system"),
+      get: () => Services.prefs.getStringPref(PREF_THEME, "oled"),
       set: (theme) => { Services.prefs.setStringPref(PREF_THEME, theme); applyTheme(theme); } },
     agentToggle("pages_follow_theme", "Pages follow your theme: in dark and OLED, bright sites turn dark too", "still.darkPages", true, () => tellDarkPages()),
     { id: "original_sites", label: "Sites shown as they normally look (light, no darkening) instead of in your theme (host names)", kind: "list",
@@ -9731,7 +9804,7 @@
       set: (on) => Services.prefs.setIntPref("permissions.default.desktop-notification", on ? 0 : 2) },
     agentToggle("battery_saver", "Save battery when unplugged", "still.power.saver", true),
     agentToggle("sleep_slots", "Slots not opened for 30 minutes free their memory", "still.slots.sleep", false),
-    agentToggle("reading_progress", "Each slot fills as you scroll down its page", "still.slots.progress", true, (on) => {
+    agentToggle("reading_progress", "A thin line shows how far you are", "still.slots.progress", true, (on) => {
       if (!on) for (const each of slotTabs()) pills.get(each)?.style.removeProperty("--read");
     }),
     agentToggle("connect_ahead", "Pages opened from a link start loading sooner", "still.speed.preconnect", true),
@@ -9829,7 +9902,7 @@
       scheduleChromeHide(1500);
     });
   }
-  applyTheme(Services.prefs.getStringPref(PREF_THEME, "system"));
+  applyTheme(Services.prefs.getStringPref(PREF_THEME, "oled"));
   (window.SessionStore?.promiseAllWindowsRestored || Promise.resolve()).then(() => {
     state.restored = true;
     restoreAgentTabs();

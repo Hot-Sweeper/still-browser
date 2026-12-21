@@ -7,6 +7,8 @@
 // Ctrl+E again), so it never disappears while you read.
 (function stillChat() {
   "use strict";
+  const locale = Services.prefs.getStringPref("still.language", "") || Services.locale.systemLocale || Services.locale.appLocaleAsBCP47;
+  const localize = window.stillTranslator(locale);
   if (window.StillChat || !window.StillChrome) return;
 
   const HTML = "http://www.w3.org/1999/xhtml";
@@ -90,10 +92,10 @@
 
   const agentLogoBox = h("span", { class: "chat-agent-logo" });
   const agentLabel = h("span", { class: "chat-agent-name" });
-  const agentButton = h("button", { type: "button", class: "chat-agent", "aria-haspopup": "menu", "aria-expanded": "false", title: "Choose the agent" },
+  const agentButton = h("button", { type: "button", class: "chat-agent", "aria-haspopup": "menu", "aria-expanded": "false", title: localize("Choose the agent") },
     agentLogoBox, agentLabel, icon(ICONS.chevron, "chat-chevron"));
-  const newButton = h("button", { type: "button", class: "chat-round chat-quiet", title: "New chat", "aria-label": "New chat" }, icon(ICONS.plus));
-  const closeButton = h("button", { type: "button", class: "chat-round chat-quiet", title: "Close (Ctrl+E)", "aria-label": "Close side chat" }, icon(ICONS.close));
+  const newButton = h("button", { type: "button", class: "chat-round chat-quiet", title: localize("New chat"), "aria-label": localize("New chat") }, icon(ICONS.plus));
+  const closeButton = h("button", { type: "button", class: "chat-round chat-quiet", title: localize("Close (Ctrl+E)"), "aria-label": localize("Close side chat") }, icon(ICONS.close));
   const header = h("header", { class: "chat-head" }, agentButton, h("span", { class: "chat-spacer" }), newButton, closeButton);
   const log = h("div", { class: "chat-log", role: "log", "aria-live": "polite", "aria-relevant": "additions" });
   const empty = h("div", { class: "chat-empty" });
@@ -111,20 +113,20 @@
   const bar = h("div", { class: "chat-bar" }, picker, contextToggle);
 
   // The composer island: a round field with round buttons on its curve.
-  const input = h("textarea", { class: "chat-input", rows: "1", placeholder: "Tell it what to do on the web", "aria-label": "Message" });
+  const input = h("textarea", { class: "chat-input", rows: "1", placeholder: localize("Tell it what to do on the web"), "aria-label": localize("Message") });
   const waveCanvas = h("canvas", { class: "chat-wave-canvas", "aria-hidden": "true" });
   const waveTime = h("span", { class: "chat-wave-time", text: "0:00" });
   const waveLabel = h("span", { class: "chat-wave-label" });
   const wave = h("div", { class: "chat-wave", role: "status" }, waveCanvas, waveLabel, waveTime);
-  const recCancel = h("button", { type: "button", class: "chat-round chat-rec-cancel", title: "Cancel (Esc)", "aria-label": "Cancel dictation" }, icon(ICONS.close));
+  const recCancel = h("button", { type: "button", class: "chat-round chat-rec-cancel", title: localize("Cancel (Esc)"), "aria-label": "Cancel dictation" }, icon(ICONS.close));
   const micButton = h("button", { type: "button", class: "chat-round chat-mic", hidden: true, "aria-label": "Dictate" }, icon(ICONS.mic, "chat-mic-glyph"), icon(ICONS.check, "chat-mic-done"));
-  const sendButton = h("button", { type: "button", class: "chat-round chat-send", title: "Send (Enter)", "aria-label": "Send" }, icon(ICONS.send));
+  const sendButton = h("button", { type: "button", class: "chat-round chat-send", title: localize("Send (Enter)"), "aria-label": localize("Send") }, icon(ICONS.send));
   const island = h("div", { class: "chat-island" }, recCancel, h("div", { class: "chat-island-body" }, input, wave), micButton, sendButton);
   const hint = h("p", { class: "chat-hint", role: "status", "aria-live": "polite" });
   const composer = h("div", { class: "chat-composer" }, bar, hint, island);
   const resizer = h("div", { class: "chat-resizer", role: "separator", "aria-orientation": "vertical", "aria-label": "Resize side chat", tabindex: "0" });
   const menu = h("div", { class: "chat-menu", role: "menu", hidden: true });
-  const panel = h("aside", { id: "still-chat", hidden: true, "aria-label": "Side chat" }, resizer, header, scroller, composer, menu);
+  const panel = h("aside", { id: "still-chat", hidden: true, "aria-label": localize("Side chat") }, resizer, header, scroller, composer, menu);
 
   const host = document.getElementById("browser") || document.getElementById("tabbrowser-tabbox")?.parentNode;
   host?.append(panel);
@@ -577,14 +579,13 @@
       onChange: (value) => pickEffort(value),
       onShow: (item, full, short) => { name.textContent = full === short ? "" : full; }
     });
-    const head = h("div", { class: "chat-effort-head" }, h("span", { class: "chat-effort-label", text: "Reasoning" }), name);
+    const head = h("div", { class: "chat-effort-head" }, h("span", { class: "chat-effort-label", text: localize("Reasoning") }), name);
     return { parts: [head, meter.node], update: (fresh) => meter.set(fresh.value) };
   }
 
   function toggleRow(choice) {
     const row = h("button", { type: "button", role: "switch", class: "chat-toggle", "aria-checked": String(choice.value === "true") },
-      h("span", { class: "chat-toggle-name", text: choice.name }), h("span", { class: "chat-switch", "aria-hidden": "true" }, h("i")));
-    // Ultracode keeps its purple, as in T3 Code and Settings.
+      h("span", { class: "chat-toggle-name", text: choice.name }), h("span", { class: "st-switch", "aria-hidden": "true" }, h("i", { class: "st-switch-knob" })));
     if (/ultracode/i.test(choice.id)) row.classList.add("ultracode");
     row.addEventListener("click", () => {
       const on = row.getAttribute("aria-checked") !== "true";
@@ -642,11 +643,11 @@
       return section;
     });
     list.append(...sections);
-    const none = h("p", { class: "chat-menu-none", text: "No model by that name", hidden: true });
+    const none = h("p", { class: "chat-menu-none", text: localize("No model by that name"), hidden: true });
     list.append(none);
     const parts = [];
     if (total > 10) {
-      const field = h("input", { type: "text", placeholder: "Find a model", "aria-label": "Find a model", spellcheck: "false" });
+      const field = h("input", { type: "text", placeholder: localize("Find a model"), "aria-label": localize("Find a model"), spellcheck: "false" });
       field.addEventListener("input", () => {
         const query = field.value.trim().toLowerCase();
         let shown = 0;
@@ -674,7 +675,7 @@
     sheet.replaceChildren(...parts);
   }
 
-  picker.addEventListener("click", () => showMenu(picker, fillPicker, { above: true, label: "Model" }));
+  picker.addEventListener("click", () => showMenu(picker, fillPicker, { above: true, label: localize("Model") }));
 
   // Model and reasoning choices from the agent, remembered per agent.
   function renderChoices(options, { live = true } = {}) {
@@ -785,8 +786,8 @@
     state.busy = busy;
     panel.classList.toggle("busy", busy);
     sendButton.replaceChildren(icon(busy ? ICONS.stop : ICONS.send));
-    sendButton.title = busy ? "Stop (Esc)" : "Send (Enter)";
-    sendButton.setAttribute("aria-label", busy ? "Stop" : "Send");
+    sendButton.title = busy ? "Stop (Esc)" : localize("Send (Enter)");
+    sendButton.setAttribute("aria-label", busy ? localize("Stop") : localize("Send"));
     fitInput();
   }
 
@@ -1140,7 +1141,7 @@
   // the same light sweeping across it as the agent pill (no dots).
   function beginTurn() {
     const el = h("div", { class: "chat-turn" });
-    const text = h("span", { class: "chat-status-text", text: state.agent?.kind === "t3" ? "Working in T3 Code" : "Working" });
+    const text = h("span", { class: "chat-status-text", text: state.agent?.kind === "t3" ? localize("Working in T3 Code") : localize("Working") });
     const status = h("div", { class: "chat-status" }, text);
     el.append(status);
     log.append(el);
@@ -1156,7 +1157,7 @@
     const turn = state.current;
     if (!turn) return;
     turn.status.remove();
-    if (reason === "cancelled") turn.el.append(h("p", { class: "chat-note", text: "Stopped." }));
+    if (reason === "cancelled") turn.el.append(h("p", { class: "chat-note", text: localize("Stopped.") }));
     else if (reason === "max_tokens") turn.el.append(h("p", { class: "chat-note", text: "The reply was cut off because it got too long." }));
     else if (reason === "refusal") turn.el.append(h("p", { class: "chat-note", text: "The agent declined this request." }));
     for (const [, tool] of turn.tools) if (tool.status === "in_progress" || tool.status === "pending") setToolStatus(tool, reason === "cancelled" ? "failed" : "completed");
@@ -1168,7 +1169,7 @@
     const message = error?.message || String(error);
     const stick = nearBottom();
     const row = h("div", { class: "chat-error", role: "alert" }, h("p", { text: message }));
-    const retry = h("button", { type: "button", class: "chat-option", text: "Start again" });
+    const retry = h("button", { type: "button", class: "chat-option", text: localize("Start again") });
     retry.addEventListener("click", () => { row.remove(); switchAgent(); });
     row.append(retry);
     log.append(row);
@@ -1240,7 +1241,7 @@
   function addThought(turn, text) {
     if (!turn.thought) {
       const body = h("div", { class: "chat-thought-body" });
-      turn.thought = h("details", { class: "chat-thought live" }, h("summary", { text: "Thinking" }), body);
+      turn.thought = h("details", { class: "chat-thought live" }, h("summary", { text: localize("Thinking") }), body);
       turn.thought.body = body;
       turn.thought.raw = "";
       turn.el.insertBefore(turn.thought, turn.status);
@@ -1368,7 +1369,7 @@
       row.append(button);
     });
     if (!options.length) {
-      const deny = h("button", { type: "button", class: "chat-option reject", text: "Stop" });
+      const deny = h("button", { type: "button", class: "chat-option reject", text: localize("Stop") });
       deny.addEventListener("click", () => answer(null, "Stopped"));
       row.append(deny);
     }

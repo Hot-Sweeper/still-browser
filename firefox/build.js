@@ -2,6 +2,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
+require('node:child_process').execFileSync(process.execPath, [path.join(__dirname, 'tools/sync-icons.js'), '--check'], { stdio: 'inherit' });
+
 const root = path.resolve(__dirname, '..');
 const source = path.join(__dirname, 'extension');
 const output = path.join(__dirname, 'build');
@@ -19,6 +21,21 @@ fs.mkdirSync(output, { recursive: true });
 for (const name of fs.readdirSync(source)) {
   fs.copyFileSync(path.join(source, name), path.join(output, name));
 }
+// The Android start page has its own localization. Bundle the desktop
+// dictionary into the extension only on Linux.
+const start = path.join(output, 'newtab.js');
+const dictionary = fs.readFileSync(path.join(__dirname, 'chrome/content/still-strings.js'), 'utf8');
+fs.appendFileSync(start, '\n' + dictionary + `
+localConfig.then(({ language }) => {
+  const translate = globalThis.stillTranslator(language || navigator.language);
+  document.documentElement.lang = language || navigator.language;
+  const field = document.getElementById('search-input');
+  field.placeholder = translate('Search or enter an address');
+  field.setAttribute('aria-label', field.placeholder);
+  document.getElementById('tabs').setAttribute('aria-label', translate('Kind of results'));
+  for (const tab of document.querySelectorAll('#tabs [data-category]')) tab.textContent = translate(tab.textContent);
+});
+`);
 for (const name of ['youtube-filter.js', 'youtube-home.js', 'youtube-ui.js']) {
   fs.copyFileSync(path.join(root, 'src', name), path.join(output, name));
 }

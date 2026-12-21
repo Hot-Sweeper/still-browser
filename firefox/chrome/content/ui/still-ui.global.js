@@ -173,6 +173,71 @@ const TOKENS = Object.freeze({
    which learned them from Still for Android: the finger owns what it
    touches (1:1), the axis locks after the touch slop, release hands the
    finger's speed to a critically damped spring, edges stretch. */
+// The same DOM in a page and in Firefox chrome. The host supplies its
+// document and the shared icon factory. Release text is always plain text.
+function createUpdateRow(doc, makeIcon, initial) {
+  const element = (tag, cls) => {
+    const node = doc.createElementNS('http://www.w3.org/1999/xhtml', tag);
+    node.className = cls;
+    return node;
+  };
+  const row = element('div', 'st-update');
+  const copy = element('span', 'st-update-copy');
+  const heading = element('strong', 'st-update-title');
+  const detail = element('small', 'st-update-note');
+  const action = element('button', 'st-update-action');
+  action.type = 'button';
+  copy.append(heading, detail);
+  row.append(makeIcon('check'), copy, action);
+  let glyph = 'check';
+  let check;
+  let run;
+  const checkNow = () => { if (check) check(); };
+  row.addEventListener('click', checkNow);
+  row.addEventListener('keydown', (event) => {
+    if (check && event.target === row && (event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault();
+      checkNow();
+    }
+  });
+  action.addEventListener('click', (event) => {
+    event.stopPropagation();
+    if (run) run();
+  });
+
+  // Keep the focused control and the ring in place between progress events.
+  row.setUpdate = ({ title, note = '', icon = 'check', onCheck, label, onAction, progress, checking = false }) => {
+    if (icon !== glyph) {
+      row.firstElementChild.replaceWith(makeIcon(icon));
+      glyph = icon;
+    }
+    check = !checking && !label && onCheck;
+    run = progress == null && onAction;
+    if (check || checking) {
+      row.setAttribute('role', 'button');
+      row.tabIndex = 0;
+      row.setAttribute('aria-disabled', String(checking));
+    } else {
+      row.removeAttribute('role');
+      row.removeAttribute('tabindex');
+      row.removeAttribute('aria-disabled');
+    }
+    row.setAttribute('aria-busy', String(checking || progress != null));
+    if (heading.textContent !== title) heading.textContent = title;
+    if (detail.textContent !== note) detail.textContent = note;
+    detail.hidden = !note;
+    action.hidden = !label;
+    action.disabled = !run;
+    if (action.textContent !== (label || '')) action.textContent = label || '';
+    if (progress != null) {
+      action.style.setProperty('--st-progress', Math.min(1, Math.max(0, progress)) + 'turn');
+    } else action.style.removeProperty('--st-progress');
+    action.toggleAttribute('data-progress', progress != null);
+  };
+  row.setUpdate(initial);
+  return row;
+}
+
 
 const ICON_STROKE = 1.8;
 const ICONS = Object.freeze({
@@ -201,6 +266,7 @@ const ICONS = Object.freeze({
   "volume-mute":{"d":"M4.5 9.5v5h3.2L12 18.5v-13L7.7 9.5Z M15.5 9.5l5 5 M20.5 9.5l-5 5"},
   "home":{"d":"M4 10.5 12 4l8 6.5V19a1.5 1.5 0 0 1-1.5 1.5H15v-5.5H9v5.5H5.5A1.5 1.5 0 0 1 4 19Z"},
   "library":{"d":"M5 4v16 M9.5 4v16 M14 4.6l5 15"},
+  "less-like-this":{"d":"M9 17V5.8l8-1.6v4 M9 17a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z M17 11v9 M13.5 16.5 17 20l3.5-3.5"},
   "note":{"d":"M9 17.5V6.2l10-2v11.3 M9 17.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z M19 15.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z"},
   "album":{"d":"M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17Z M12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"},
   "artist":{"d":"M12 12a3.6 3.6 0 1 0 0-7.2 3.6 3.6 0 0 0 0 7.2Z M5 20a7 7 0 0 1 14 0"},
@@ -271,6 +337,7 @@ const ICONS = Object.freeze({
   "wifi":{"d":"M5 12.5a10.5 10.5 0 0 1 14 0 M8.5 16a5.5 5.5 0 0 1 7 0 M12 19.5h.01 M2 9a15 15 0 0 1 20 0"},
   "calendar":{"d":"M5.5 5h13A1.5 1.5 0 0 1 20 6.5v12a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5v-12A1.5 1.5 0 0 1 5.5 5Z M4 10h16 M8.5 3v4 M15.5 3v4"},
   "phone":{"d":"M9.75 2.75h4.5a2.75 2.75 0 0 1 2.75 2.75v13a2.75 2.75 0 0 1-2.75 2.75h-4.5a2.75 2.75 0 0 1-2.75-2.75v-13a2.75 2.75 0 0 1 2.75-2.75Z M10.75 18h2.5"},
+  "watch":{"d":"M18.5 12a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0Z M7.5 7.3l.7-3.6a1.5 1.5 0 0 1 1.5-1.2h4.6a1.5 1.5 0 0 1 1.5 1.2l.7 3.6 M7.5 16.7l.7 3.6a1.5 1.5 0 0 0 1.5 1.2h4.6a1.5 1.5 0 0 0 1.5-1.2l.7-3.6 M12 9v3l2 1.25"},
   "computer":{"d":"M6 4.5h12a2.5 2.5 0 0 1 2.5 2.5v6.5a2.5 2.5 0 0 1-2.5 2.5h-12a2.5 2.5 0 0 1-2.5-2.5v-6.5a2.5 2.5 0 0 1 2.5-2.5Z M9 20h6"},
   "devices":{"d":"M13 15.5H4.2a1.7 1.7 0 0 1-1.7-1.7V7.2a1.7 1.7 0 0 1 1.7-1.7h11.6a1.7 1.7 0 0 1 1.7 1.7V8.5 M1.5 18.5H13 M16.9 10.5h3.2a1.4 1.4 0 0 1 1.4 1.4v6.7a1.4 1.4 0 0 1-1.4 1.4h-3.2a1.4 1.4 0 0 1-1.4-1.4v-6.7a1.4 1.4 0 0 1 1.4-1.4Z"},
   "window-minimize":{"d":"M6.5 12h11"},
@@ -283,6 +350,19 @@ const ICONS = Object.freeze({
   "security-key":{"d":"M9.5 3.5h5V9h-5Z M8.5 9h7a1.5 1.5 0 0 1 1.5 1.5V17a3.5 3.5 0 0 1-3.5 3.5h-3A3.5 3.5 0 0 1 7 17v-6.5A1.5 1.5 0 0 1 8.5 9Z M12 13.5v3"},
   "songs":{"d":"M7 14.7a2.5 2.5 0 1 1 0 5a2.5 2.5 0 1 1 0 -5Z M17 12.7a2.5 2.5 0 1 1 0 5a2.5 2.5 0 1 1 0 -5Z M8.9 6.4H9.5V17.2H8.9Z M18.9 4.4H19.5V15.2H18.9Z M8.9 6.2L19.5 4.1V5.9L8.9 8Z","fill":true},
   "missing":{"d":"M8.2 8.4a3.8 3.8 0 1 1 5.8 3.2c-1.3.8-2 1.6-2 3v.5 M12 19.6h.01","stroke":3},
+  "tablet":{"d":"M7.5 3h9A2.5 2.5 0 0 1 19 5.5v13a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 5 18.5v-13A2.5 2.5 0 0 1 7.5 3Z M11 18h2"},
+  "laptop":{"d":"M7 5h10a2 2 0 0 1 2 2v8H5V7a2 2 0 0 1 2-2Z M2.5 18.5h19"},
+  "desktop":{"d":"M6 4h12a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.5 0 0 1 18 16H6a2.5 2.5 0 0 1-2.5-2.5v-7A2.5 2.5 0 0 1 6 4Z M12 16v4 M8.5 20h7"},
+  "airpods":{"d":"M8 4a3 3 0 1 1 0 6 3 3 0 0 1 0-6Z M7.6 10v8.3a1.2 1.2 0 0 0 2.4 0V9.2 M16 4a3 3 0 1 1 0 6 3 3 0 0 1 0-6Z M16.4 10v8.3a1.2 1.2 0 0 1-2.4 0V9.2"},
+  "airpods-max":{"d":"M5 12.5V11a7 7 0 0 1 14 0v1.5 M8 10.5a4 4 0 0 1 8 0 M6 12a2 2 0 0 1 2 2v4a2 2 0 0 1-4 0v-4a2 2 0 0 1 2-2Z M18 12a2 2 0 0 1 2 2v4a2 2 0 0 1-4 0v-4a2 2 0 0 1 2-2Z"},
+  "earbuds":{"d":"M7.5 10.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7Z M6.3 10.7V8.7a1.2 1.2 0 0 1 2.4 0v2 M16.5 10.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7Z M15.3 10.7V8.7a1.2 1.2 0 0 1 2.4 0v2"},
+  "headphones":{"d":"M4 15v-3a8 8 0 0 1 16 0v3 M5.5 13.5h2v7h-2A1.5 1.5 0 0 1 4 19v-4a1.5 1.5 0 0 1 1.5-1.5Z M18.5 13.5h-2v7h2A1.5 1.5 0 0 0 20 19v-4a1.5 1.5 0 0 0-1.5-1.5Z"},
+  "headphones-wired":{"d":"M4 14v-2a8 8 0 0 1 16 0v2 M5.5 12.5h2v6h-2A1.5 1.5 0 0 1 4 17v-3a1.5 1.5 0 0 1 1.5-1.5Z M18.5 12.5h-2v6h2A1.5 1.5 0 0 0 20 17v-3a1.5 1.5 0 0 0-1.5-1.5Z M17.5 18.5v.5a2.5 2.5 0 0 1-2.5 2.5h-2.5 M12.5 20.2v2.6"},
+  "speaker-bluetooth":{"d":"M10 3h4a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3h-4a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3Z M12 11a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z M12 6.6a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8Z"},
+  "speaker":{"d":"M4.5 9.5v5h3.2L12 18.5v-13L7.7 9.5Z M15.5 9a4.2 4.2 0 0 1 0 6 M18 7.5a6.8 6.8 0 0 1 0 9"},
+  "car":{"d":"M6.5 6.8 5 12h14l-1.5-5.2a2 2 0 0 0-1.9-1.3H8.4a2 2 0 0 0-1.9 1.3Z M4.5 12h15a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1Z M6 18v1.5 M18 18v1.5 M7 15h1.5 M15.5 15H17"},
+  "hearing-aid":{"d":"M8 9a5 5 0 0 1 10 0c0 2.6-1.8 3.6-2.6 5.4-.8 1.8-1 4.1-3.4 4.1a2.8 2.8 0 0 1-2.8-2.5 M10.5 9.5a2.5 2.5 0 0 1 5 0c0 1.2-.8 1.8-1.5 2.4 M18.6 5.2c1 1 1.4 2.3 1.4 3.8"},
+  "tv":{"d":"M5 6h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z M8.5 2.5 12 5.5l3.5-3 M8 21.5h8"},
 });
 const ICON_NAMES = Object.freeze(Object.keys(ICONS));
 
@@ -383,9 +463,11 @@ const ICON = {
    A tick when something switches, a firmer tap when a threshold arms, a
    double tap to confirm. */
 let hapticsOn = true;
+let nativeHaptic = null;
 const BUZZ = { tick: 6, arm: 12, confirm: [8, 50, 14], toggleOn: 10, toggleOff: 7 };
 function haptic(kind = 'tick') {
   if (!hapticsOn) return;
+  if (nativeHaptic) { try { nativeHaptic(kind); } catch {} return; }
   try { navigator.vibrate?.(BUZZ[kind] ?? BUZZ.tick); } catch {}
 }
 
@@ -764,10 +846,14 @@ function themePicker({ names = THEME_NAMES, label = 'Theme' } = {}) {
    rows: elements, or specs { switch: {...} } | { action: {...} } | { info: {...} }.
    A group with `more: true` is folded under a "More" button. Esc closes
    while the page is in the document. */
+function updateRow(spec) {
+  return createUpdateRow(doc, (name) => h(icon(name)), spec);
+}
 function rowFrom(spec) {
   if (spec instanceof Element) return spec;
   if (spec.switch) return switchRow(spec.switch);
   if (spec.action) return actionRow(spec.action);
+  if (spec.update) return updateRow(spec.update);
   if (spec.info) return infoRow(spec.info);
   throw new Error('StillUI.settings: unknown row');
 }
@@ -959,7 +1045,10 @@ function rowSwipe(container, { rows = '.st-swipe-row', onRight, onLeft, arm = SH
       return true;
     },
     move: (g) => {
-      const x = rubber(g.dx, arm * 1.35);
+      // A one-way action must also disarm when the finger reverses.
+      const available = g.dx > 0 ? onRight : onLeft;
+      const x = available ? rubber(g.dx, arm * 1.35) : 0;
+      g.hint.hidden = !available;
       g.x = x;
       g.el.style.translate = `${x}px 0`;
       const right = x > 0;
@@ -982,7 +1071,7 @@ function rowSwipe(container, { rows = '.st-swipe-row', onRight, onLeft, arm = SH
         if (g.kind === 'next') onRight?.(row);
         else onLeft?.(row);
       }
-      spring(g.x || 0, 0, g.vx, DROP, (x) => {
+      spring(g.x || 0, 0, g.x ? g.vx : 0, DROP, (x) => {
         row.style.translate = `${x}px 0`;
         if (g.hint) g.hint.style.width = `${Math.abs(x)}px`;
       }, () => {
@@ -1282,7 +1371,10 @@ function segments({ label, items, value, onChange }) {
       b.tabIndex = i === index ? 0 : -1;
     });
     position(index);
-    if (changed && notify) onChange?.(items[index].value);
+    if (changed && notify) {
+      if (root.closest('.st-phone')) haptic('tick');
+      onChange?.(items[index].value);
+    }
   }
   const buttons = items.map((item, i) => {
     const b = h('<button type="button" role="radio"></button>');
@@ -1337,6 +1429,7 @@ const StillUI = Object.freeze({
   grabSwitch,
   actionRow,
   infoRow,
+  updateRow,
   themePicker,
   settings,
   seam,
@@ -1354,6 +1447,7 @@ const StillUI = Object.freeze({
   autoPhone,
   haptic,
   setHaptics: (on) => { hapticsOn = !!on; },
+  setHapticHandler: (fn) => { nativeHaptic = typeof fn === 'function' ? fn : null; },
   spring,
   stretch,
   rubber,

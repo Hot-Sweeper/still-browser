@@ -631,7 +631,7 @@ class Hub {
         host === own || !peers?.includes(host) || !Number.isInteger(port) || port < 1 || port > 65535) {
       throw new Error("Choose another computer on your own tailnet");
     }
-    if (!/^[A-Z2-9]{4}-?[A-Z2-9]{4}$/i.test(code)) throw new Error("Check the pairing code");
+    if (!/^[A-Z2-9]{4}-?[A-Z2-9]{4}$/i.test(code)) throw new Error("Check the connection code");
     if (this.joining || this.home) throw new Error("Already paired");
     this.joining = true;
     try {
@@ -639,7 +639,7 @@ class Hub {
         code, name: this.name, model: COMPUTER, publicKey: this.identity.publicKey
       });
       if (!answer.computer || answer.protocol !== PROTOCOL || fromB64url(answer.desktop.publicKey).length !== 32) {
-        throw new Error("Update Still on the home computer first");
+        throw new Error("Update Still at Home first");
       }
       const peer = { host, port, name: answer.desktop.name, id: answer.device, publicKey: answer.desktop.publicKey,
         token: Cc["@mozilla.org/security/sdr;1"].getService(Ci.nsISecretDecoderRing).encryptString(answer.secret) };
@@ -783,7 +783,7 @@ class Hub {
   // agent may live up to ten, since someone has to read it and type it.
   async beginPairing({ lifetime = PAIR_MS } = {}) {
     await this.start();
-    if (this.home || this.joining) throw new Error("Pair on the home computer");
+    if (this.home || this.joining) throw new Error("Connect a device at Home");
     const { host } = await this.#tailnet();
     await this.#listen();
     for (const [code, entry] of this.pairings) if (entry.expires < Date.now()) this.pairings.delete(code);
