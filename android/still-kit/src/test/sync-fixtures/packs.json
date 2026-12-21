@@ -3982,6 +3982,96 @@
         "held": [],
         "locked": []
       }
+    },
+    {
+      "name": "a list with no word on a pack stays without one: it was never told to turn it on",
+      "fields": {
+        "list/shared/app.still.base/place": {
+          "v": 2,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/place": {
+          "v": 1,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/option/color": {
+          "v": "#e05a47",
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/still-music/ink/on": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/still-music/ink/place": {
+          "v": 1,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "apps/still-music/follow": {
+          "v": false,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/ink": {
+          "v": {
+            "added": 1766200000000,
+            "file": "1111111111111111111111111111111111111111111111111111111111111111",
+            "source": "drop"
+          },
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        }
+      },
+      "state": {
+        "v": 1
+      },
+      "files": [
+        "1111111111111111111111111111111111111111111111111111111111111111"
+      ],
+      "now": 1766300000000,
+      "expect": {
+        "state": {
+          "v": 1,
+          "installed": {
+            "ink": {
+              "file": "1111111111111111111111111111111111111111111111111111111111111111",
+              "source": "drop",
+              "added": 1766200000000
+            }
+          },
+          "shared": {
+            "order": [
+              "ink",
+              "app.still.base"
+            ],
+            "packs": {
+              "ink": {
+                "parts": {},
+                "options": {
+                  "color": "#e05a47"
+                }
+              }
+            }
+          },
+          "apps": {
+            "still-music": {
+              "follow": false,
+              "order": [
+                "ink"
+              ],
+              "packs": {
+                "ink": {
+                  "on": true,
+                  "parts": {},
+                  "options": {}
+                }
+              }
+            }
+          }
+        },
+        "pending": [],
+        "need": [],
+        "removed": [],
+        "held": [],
+        "locked": []
+      }
     }
   ],
   "converge": [

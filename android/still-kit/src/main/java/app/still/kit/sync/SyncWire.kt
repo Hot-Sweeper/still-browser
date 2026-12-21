@@ -2,19 +2,14 @@
 // ui/sync/peer.mjs an asker needs. Plain JVM: the pairing transcript and its six digits, the
 // pairing key and proofs (checked against ui/sync/fixtures/pairing.json), the addresses a
 // phone may ask (https on a tailnet name only), the device's keys and how they are kept, and
-// HTTP through HttpURLConnection. No dependency, no tracking.
+// HTTP through HttpURLConnection. The curves are NoiseKK.kt's (BouncyCastle), no tracking.
 package app.still.kit.sync
 
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
 import java.nio.ByteBuffer
-import java.security.KeyFactory
-import java.security.KeyPairGenerator
-import java.security.PrivateKey
 import java.security.SecureRandom
-import java.security.Signature
-import java.security.spec.PKCS8EncodedKeySpec
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
@@ -151,35 +146,28 @@ object PlainBox : SecretBox {
  * A device's identity: an X25519 key (its Noise static key) and an Ed25519 key that signs
  * every field change. The id is the first 8 bytes of sha256 of both public keys.
  */
-class DeviceKeys private constructor(private val rawX: ByteArray, private val ed: PrivateKey, val sPub: ByteArray) {
+class DeviceKeys private constructor(private val rawX: ByteArray, private val ed: Ed25519) {
     val x: X25519 = X25519.of(rawX)
+    val sPub: ByteArray get() = ed.pub
     val xB64: String = SyncKeys.b64(x.pub)
     val sB64: String = SyncKeys.b64(sPub)
     val id: String = SyncKeys.deviceId(x.pub, sPub)!!
     val public get() = PublicKeys(xB64, sB64)
 
-    fun sign(message: ByteArray): ByteArray = Signature.getInstance("Ed25519").run { initSign(ed); update(message); sign() }
+    fun sign(message: ByteArray): ByteArray = ed.sign(message)
 
     /** What goes into the sealed device file: the raw X25519 secret and the Ed25519 key as PKCS#8. */
-    fun secrets(): Map<String, Any?> = linkedMapOf("v" to 2.0, "x" to xB64, "s" to sB64, "xSecret" to SyncKeys.b64(rawX), "sKey" to SyncKeys.b64(ed.encoded))
+    fun secrets(): Map<String, Any?> = linkedMapOf("v" to 2.0, "x" to xB64, "s" to sB64, "xSecret" to SyncKeys.b64(rawX), "sKey" to SyncKeys.b64(ed.pkcs8()))
 
     companion object {
         /** Fresh keys, made on this device and never leaving it. */
-        fun create(): DeviceKeys {
-            val raw = ByteArray(32).also { SecureRandom().nextBytes(it) }
-            val pair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
-            val spki = pair.public.encoded
-            return DeviceKeys(raw, pair.private, spki.copyOfRange(spki.size - 32, spki.size))
-        }
+        fun create(): DeviceKeys = DeviceKeys(ByteArray(32).also { SecureRandom().nextBytes(it) }, Ed25519.of())
 
-        /** Keys back from [secrets]; null when they do not hold together (another file, damaged). Throws where the platform has no Ed25519. */
+        /** Keys back from [secrets]; null when they do not hold together (another file, damaged). */
         fun of(m: Map<*, *>): DeviceKeys? = try {
-            val raw = SyncKeys.unb64(m["xSecret"] as String)!!
-            val ed = KeyFactory.getInstance("Ed25519").generatePrivate(PKCS8EncodedKeySpec(SyncKeys.unb64(m["sKey"] as String)!!))
-            val k = DeviceKeys(raw, ed, SyncKeys.unb64(m["s"] as String)!!)
-            val probe = "still-device-check".toByteArray()
-            if (k.xB64 != m["x"] || !SyncKeys.verify(k.sPub, probe, k.sign(probe))) null else k
-        } catch (e: java.security.NoSuchAlgorithmException) { throw e } catch (_: Exception) { null }
+            val k = DeviceKeys(SyncKeys.unb64(m["xSecret"] as String)!!, Ed25519.ofPkcs8(SyncKeys.unb64(m["sKey"] as String)!!)!!)
+            if (k.xB64 != m["x"] || k.sB64 != m["s"]) null else k
+        } catch (_: Exception) { null }
     }
 }
 

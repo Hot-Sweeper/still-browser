@@ -1,0 +1,40 @@
+{
+  "$comment": "Values of the Look contract that no shared part has a use for, and the app part that does. The kit still hands them over live (StillUI.durations, springs, easings, shape and the CSS variables; LocalStill on Android). A key here that the kit starts to read fails the test, so the list only gets shorter.",
+  "web": {
+    "colors.still-slot-fill": "Still (the browser): the tab slots (still-window.css)",
+    "colors.still-slot-fill-hover": "Still (the browser): the tab slots (still-window.css)",
+    "colors.still-title-rest": "Still (the browser): the page title in the bar (still-window.css)",
+    "colors.still-title-lit": "Still (the browser): the page title in the bar (still-window.css)",
+    "motion.still-ease-in-out": "Still (the browser): the page slide (still-window.css)",
+    "motion.SLIDE_MS": "Still (the browser): the slide between tabs",
+    "motion.barEntrance": "Still (the browser): the bar coming in at the top edge",
+    "motion.sendPop": "Still (the browser): the send button of the agent bar",
+    "motion.sendHide": "Still (the browser): the send button of the agent bar",
+    "motion.confirmLinger": "Still (the browser): how long a permission's answer stays",
+    "motion.ROOM_SPRING": "Still (the browser): slots making room",
+    "motion.FOLLOW_SPRING": "Still (the browser): the held slot behind the pointer",
+    "motion.TEAR_SPRING": "Still (the browser): a slot tearing off",
+    "motion.POINTER_SPRING": "Still (the browser): the agent's pointer",
+    "motion.RING_SPRING": "Still (the browser): the agent's ring",
+    "motion.STRETCH_SPRING": "Still (the browser): the strip past its end"
+  },
+  "android": {
+    "colors.still-pill-hover": "A pointer's, and a phone has none: desktop only",
+    "colors.still-slot-fill": "Still (the browser's Android app): the tab slots",
+    "colors.still-slot-fill-hover": "A pointer's, and a phone has none: desktop only",
+    "colors.still-title-rest": "Still (the browser's Android app): the page title in the bar",
+    "colors.still-title-lit": "Still (the browser's Android app): the page title in the bar",
+    "colors.still-slot-edge": "Still (the browser's Android app): the tab slots",
+    "motion.SLIDE_MS": "Still (the browser's Android app): the slide between tabs; Still Music (Android): the player's pages",
+    "motion.hover": "Still Music (Android): the equaliser's curve",
+    "motion.barEntrance": "Still (the browser's Android app): the bar coming in; Still Music (Android): the player and its devices",
+    "motion.sendPop": "Still Music (Android): the player's buttons",
+    "motion.sendHide": "Still Music (Android): the player's buttons",
+    "motion.peekEnter": "Still (the browser's Android app): sheets and the bar over a page; Still Music (Android): a playlist unfolding",
+    "motion.confirmLinger": "Still (the browser) on the desktop: how long a permission's answer stays",
+    "motion.FOLLOW_SPRING": "Still (the browser's Android app): the held slot behind the finger",
+    "motion.TEAR_SPRING": "Still Music (Android): a toast torn off",
+    "motion.RING_SPRING": "Still (the browser's Android app): the bar; Still Music (Android): the player",
+    "motion.STRETCH_SPRING": "Still Music (Android): the player past its end"
+  }
+}

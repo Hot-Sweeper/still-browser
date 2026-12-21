@@ -4,6 +4,7 @@
 //   icon('heart', { size: 24 })     a fixed size
 //   icon('close', { cls: 'st-ic', label: 'Close' })
 //   playPause(playing), setPlayPause(svg, playing)   the play and pause morph
+//   setIcons({ play: '<svg ...>' })   a pack's icons, everywhere on the page at once (null: Still's own)
 // Also on window.StillIcons for classic scripts.
 
 export const ICON_STROKE = 1.8;
@@ -140,10 +141,25 @@ const siSvg = (body, { size = 20, cls = '', label, sized } = {}) => {
   return `<svg class="st-icon${cls ? ' ' + siEsc(cls) : ''}" viewBox="0 0 24 24" width="${size}" height="${size}"${style} fill="none" stroke="currentColor" stroke-width="${ICON_STROKE}" stroke-linecap="round" stroke-linejoin="round"${a11y}>${body}</svg>`;
 };
 
-/** The paths of an icon, for an <svg> of your own. */
+/* A pack's icons (setIcons): name -> { attrs, body }. An icon is drawn inside
+   <g data-icon="name">, so every one on the page can change at once; data-by
+   says which set drew it, so one an app kept as text and adds later is redrawn. */
+const siOwn = new Map();
+let siSet = 0, siWatch = null;
+const siBy = (name) => (siOwn.has(name) ? String(siSet) : null);
+// What an <svg> starts with when its file says nothing, but in the text colour.
+const SI_ROOT = { fill: 'currentColor', stroke: 'none', 'stroke-width': '1', 'stroke-linecap': 'butt', 'stroke-linejoin': 'miter' };
+const SI_MORE = ['fill-rule', 'fill-opacity', 'stroke-miterlimit', 'stroke-dasharray', 'stroke-dashoffset', 'stroke-opacity', 'opacity'];
+
+/** The paths of an icon, for an <svg> of your own. A pack's own when it has one. */
 export function iconInner(name) {
+  const own = siOwn.get(name);
+  if (own) return `<g data-icon="${name}" data-by="${siSet}"${own.attrs}>${own.body}</g>`;
   const s = ICONS[name];
   if (!s) { if (typeof console !== 'undefined') console.warn(`Still icon "${name}" does not exist`); return ''; }
+  return `<g data-icon="${name}">${siStill(s)}</g>`;
+}
+function siStill(s) {
   let attrs = '';
   if (s.fill) attrs += ' fill="currentColor"';
   if (s.stroke === 0) attrs += ' stroke="none"';
@@ -154,6 +170,55 @@ export function iconInner(name) {
 /** An icon as an inline SVG string. size: px (default 20, or whatever .st-icon / a class sets when not given). */
 export function icon(name, { size, cls = '', label } = {}) {
   return siSvg(iconInner(name), { size: size ?? 20, cls, label, sized: size != null });
+}
+
+/** A pack's icons: { name: cleaned svg } on the 24 grid, drawn in the text colour.
+    Every icon drawn by icon(), iconInner(), playPause() and <use href="#i-name"> changes at
+    once, and so does what the page adds later. null (or {}) brings Still's own back.
+    Only the pack engine's cleaned SVGs belong here (still-packs.js cleanSvg). */
+export function setIcons(map) {
+  const had = siOwn.size > 0;
+  siOwn.clear();
+  siSet++;
+  for (const [name, svg] of Object.entries(map || {})) {
+    const m = /^\s*<svg\b([^>]*)>([\s\S]*)<\/svg>\s*$/.exec(String(svg));
+    if (!m) continue;
+    const a = (k) => new RegExp(`(?:^|\\s)${k}="([^"]*)"`).exec(m[1])?.[1];
+    const attrs = [...Object.entries(SI_ROOT).map(([k, v]) => [k, a(k) ?? v]), ...SI_MORE.map((k) => [k, a(k)])]
+      .filter(([, v]) => v != null).map(([k, v]) => ` ${k}="${v}"`).join('');
+    // Two icons on one page may both have a gradient called "a".
+    const body = m[2].replace(/(\sid=")([\w-]+)"/g, `$1i-${name}-$2"`).replace(/url\(\s*#([\w-]+)\s*\)/g, `url(#i-${name}-$1)`);
+    siOwn.set(name, { attrs, body });
+  }
+  if (typeof document === 'undefined' || (!had && !siOwn.size)) return;
+  siRedraw(document);
+  if (siWatch || typeof MutationObserver !== 'function') return;
+  siWatch = new MutationObserver((list) => {
+    for (const r of list) for (const n of r.addedNodes) if (n.nodeType === 1) siRedraw(n);
+  });
+  siWatch.observe(document.documentElement, { childList: true, subtree: true });
+}
+function siRedraw(root) {
+  const all = (q) => (root.matches?.(q) ? [root, ...root.querySelectorAll(q)] : [...root.querySelectorAll(q)]);
+  const draw = (name) => iconInner(name) || `<g data-icon="${name}"></g>`;
+  for (const svg of all('svg.st-playpause')) {
+    const by = siBy(svg.dataset.playing === 'true' ? 'pause' : 'play'), g = svg.querySelector('g[data-icon]');
+    if (siPair() ? !g || (g.dataset.by ?? null) !== by : g) siDrawPlay(svg);
+  }
+  for (const s of all('symbol[id^="i-"]')) {
+    const name = s.id.slice(2), by = siBy(name);
+    if ((s.__siBy ?? null) === by) continue;
+    s.__siHome ??= s.innerHTML;
+    s.__siBy = by;
+    s.innerHTML = by == null ? s.__siHome : iconInner(name);
+  }
+  for (const u of all('use[href*="sprite.svg#i-"]')) {
+    const name = u.getAttribute('href').split('#i-')[1];
+    if (siOwn.has(name)) u.outerHTML = iconInner(name);
+  }
+  for (const g of all('g[data-icon]')) {
+    if (g.parentNode && (g.dataset.by ?? null) !== siBy(g.dataset.icon) && !g.closest('.st-playpause, symbol')) g.outerHTML = draw(g.dataset.icon);
+  }
 }
 
 /* Play and pause: one glyph, the halves of a rounded triangle fold into the
@@ -171,18 +236,29 @@ const siBez = (x1, y1, x2, y2) => (t) => {
   for (let i = 0; i < 24; i++) { const x = cx(s); if (Math.abs(x - t) < 1e-5) break; if (x < t) lo = s; else hi = s; s = (lo + hi) / 2; }
   return cy(s);
 };
-const siEase = siBez(0.16, 1, 0.3, 1);
+let siEase = siBez(0.16, 1, 0.3, 1), siMs = 300;
+/** The look's motion for the morph: { ms, ease: [x1, y1, x2, y2] }. */
+export function setIconMotion({ ms = 300, ease = [0.16, 1, 0.3, 1] } = {}) { siMs = ms; siEase = siBez(...ease); }
+// A pack that draws play or pause: its icon for that state, no morph between two different drawings.
+const siPair = () => siOwn.has('play') || siOwn.has('pause');
+const siPlayBody = (playing) => (siPair() ? iconInner(playing ? 'pause' : 'play')
+  : [0, 1].map((h) => `<path d="${siQuad(h, playing ? 1 : 0)}" fill="currentColor" stroke-width="1.6"/>`).join(''));
+function siDrawPlay(svg) {
+  cancelAnimationFrame(svg.__siRaf);
+  const playing = svg.dataset.playing === 'true';
+  svg.__siK = playing ? 1 : 0;
+  svg.innerHTML = siPlayBody(playing);
+}
 
 /** The play/pause glyph as an SVG string; data-playing holds its state. */
 export function playPause(playing, { size, cls = '', label } = {}) {
-  const k = playing ? 1 : 0;
-  const body = [0, 1].map((h) => `<path d="${siQuad(h, k)}" fill="currentColor" stroke-width="1.6"/>`).join('');
-  return siSvg(body, { size: size ?? 20, cls: `st-playpause${cls ? ' ' + cls : ''}`, label, sized: size != null }).replace('<svg ', `<svg data-playing="${!!playing}" `);
+  return siSvg(siPlayBody(playing), { size: size ?? 20, cls: `st-playpause${cls ? ' ' + cls : ''}`, label, sized: size != null }).replace('<svg ', `<svg data-playing="${!!playing}" `);
 }
 
 /** Morphs a playPause() svg to the new state; interruptible, instant under reduced motion. */
 export function setPlayPause(svg, playing) {
   if (!svg) return;
+  if (siPair() || svg.querySelector('g[data-icon]')) { svg.dataset.playing = String(!!playing); siDrawPlay(svg); return; }
   const paths = svg.querySelectorAll('path');
   const to = playing ? 1 : 0;
   const from = svg.__siK ?? (svg.dataset.playing === 'true' ? 1 : 0);
@@ -192,7 +268,7 @@ export function setPlayPause(svg, playing) {
   const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (still || from === to) { draw(to); return; }
   const t0 = performance.now();
-  const ms = 300 * Math.abs(to - from);
+  const ms = siMs * Math.abs(to - from);
   const step = (now) => {
     const t = Math.min(1, (now - t0) / ms);
     draw(from + (to - from) * siEase(t));
@@ -201,5 +277,5 @@ export function setPlayPause(svg, playing) {
   svg.__siRaf = requestAnimationFrame(step);
 }
 
-export const StillIcons = Object.freeze({ icon, iconInner, playPause, setPlayPause, ICONS, ICON_NAMES, ICON_STROKE });
+export const StillIcons = Object.freeze({ icon, iconInner, playPause, setPlayPause, setIcons, setIconMotion, ICONS, ICON_NAMES, ICON_STROKE });
 if (typeof window !== 'undefined') window.StillIcons = StillIcons;

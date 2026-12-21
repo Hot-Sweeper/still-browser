@@ -20,7 +20,11 @@ android {
     defaultConfig {
         // Android 12, as both apps: the stretch overscroll and the haptic constants the kit uses.
         minSdk = 31
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+    // The sync fixtures for the test on a device (src/androidTest): beside the kit in the ecosystem,
+    // synced into src/test/ in an app's copy.
+    sourceSets.getByName("androidTest").assets.srcDir(file("../ui/sync/fixtures").takeIf { it.isDirectory } ?: file("src/test/sync-fixtures"))
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
@@ -47,7 +51,13 @@ dependencies {
     // PredictiveBackHandler: the one sheet follows the back swipe.
     implementation("androidx.activity:activity-compose:1.13.0")
 
+    // Sync's two curves, X25519 and Ed25519 (sync/NoiseKK.kt says why not the platform's): only the
+    // lightweight classes are used, so R8 drops the rest of the library.
+    implementation("org.bouncycastle:bcprov-jdk18on:1.86")
+
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
 }
 
 /*

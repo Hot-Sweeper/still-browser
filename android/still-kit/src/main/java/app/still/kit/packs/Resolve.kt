@@ -10,6 +10,9 @@ class Layer(
     val parts: Map<String, Boolean> = emptyMap(),
     val options: Map<String, Any?> = emptyMap(),
     val user: Boolean = false,
+    /** The person's own arrangement for this form (layout option to value) and gestures (trigger to action). */
+    val arrange: Map<String, Any?> = emptyMap(),
+    val gestures: Map<String, Any?> = emptyMap(),
 )
 
 /** A resolved value and the pack it came from (STILL_ID for Still, "user" for your own). */
@@ -68,14 +71,52 @@ class Resolved(
     val sounds: Map<String, ResolvedFile>,
     /** Pack id to the colours of it that fell through. */
     val notes: Map<String, List<ColorNote>>,
+    /** Trigger to the action's name, "none" for nothing. Only what the app offers in this form. */
+    val gestures: Map<String, From> = emptyMap(),
+    /** Page to theme to its picture: dark and light, OLED only when a pack brings one for OLED. */
+    val backgrounds: Map<String, Map<String, ResolvedFile?>> = emptyMap(),
 )
+
+/* A background (images, background/<place>): the picture, then as much of the canvas over it
+   as Still's text needs. Muted text steps halfway to the text colour there, since a picture
+   is never as even as a canvas. */
+
+private fun ResolvedLook.rgba(cx: String, key: String): Rgba = PackColors.parse(color(cx, key))!!
+
+/** Muted text on a picture, as rgb(). */
+fun mutedOnPicture(look: ResolvedLook, cx: String): String {
+    val canvas = look.rgba(cx, "still-canvas")
+    val m = PackColors.over(look.rgba(cx, "still-muted"), canvas)
+    val t = PackColors.over(look.rgba(cx, "still-text"), canvas)
+    return "rgb(${(0..2).joinToString(", ") { Math.round((m[it] + t[it]) / 2).toString() }})"
+}
+
+/**
+ * How much of the canvas goes over a picture so every text stays readable on it and on a pill
+ * lying on it: 0 (none) to 1, in steps of .05. [pixels]: [r, g, b] of the picture made small.
+ * The floor is 4.5:1, or the colour's own contrast on the canvas where that is lower.
+ */
+fun scrimFor(look: ResolvedLook, cx: String, pixels: List<DoubleArray>): Double {
+    val canvas = look.rgba(cx, "still-canvas")
+    val pill = look.rgba(cx, "still-pill")
+    val texts = listOf(look.rgba(cx, "still-text"), PackColors.parse(mutedOnPicture(look, cx))!!, look.rgba(cx, "still-accent"))
+        .map { c -> c to minOf(4.5, PackColors.contrast(c, canvas), PackColors.contrast(c, PackColors.over(pill, canvas))) }
+    for (i in 0 until 20) {
+        val a = i / 20.0
+        if (pixels.all { p ->
+                val bg = PackColors.over(doubleArrayOf(canvas[0], canvas[1], canvas[2], a), doubleArrayOf(p[0], p[1], p[2], 1.0))
+                texts.all { (c, floor) -> PackColors.contrast(c, bg) + 1e-9 >= floor && PackColors.contrast(c, PackColors.over(pill, bg)) + 1e-9 >= floor }
+            }) return a
+    }
+    return 1.0
+}
 
 object PackResolver {
     internal fun optionValue(layer: Layer, key: String): Any? {
         val o = layer.pack.options.firstOrNull { it.key == key } ?: return Undefined
         if (!layer.options.containsKey(key)) return o.default
         val v = layer.options[key]
-        return if (fits(o.spec, v) is Fit.Why) o.default else v
+        return (fits(o.spec, v) as? Fit.Ok)?.value ?: o.default
     }
 
     internal fun deref(layer: Layer, v: Any?): Any? = if (v is OptionRef) optionValue(layer, v.option) else v
@@ -163,6 +204,17 @@ object PackResolver {
         val chosen = c.layouts.firstOrNull { it.name == layoutName && form in it.forms }
         for ((k, spec) in chosen?.options ?: emptyMap()) if (!layoutOptions.containsKey(k) && spec.default !== Undefined) layoutOptions[k] = From(spec.default, Look.STILL_ID)
 
+        // The person's own arrangement beats every pack, whichever pack picked the layout.
+        for (l in live) for ((k, v) in l.arrange) {
+            val spec = chosen?.options?.get(k) ?: continue
+            if (l.user && fits(spec, v) is Fit.Ok) layoutOptions[k] = From(v, "user")
+        }
+        // A list always holds what must stay, whoever wrote it.
+        fun keepRequired(into: MutableMap<String, From>, specs: Map<String, Spec>) {
+            for ((k, o) in into.entries.toList()) { val spec = specs[k]; if (spec?.type == "list") into[k] = From(Arrange.arrange(spec, o.value).list, o.from) }
+        }
+        keepRequired(layoutOptions, chosen?.options ?: emptyMap())
+
         // Settings defaults; a setting the person changed keeps their value.
         val settings = LinkedHashMap<String, From>()
         for ((l, e) in entries("settings")) for ((k, raw) in (e["values"] as? Map<*, *>) ?: emptyMap<Any?, Any?>()) {
@@ -171,12 +223,32 @@ object PackResolver {
         }
         for ((k, spec) in c.settings) if (!settings.containsKey(k) && spec.default !== Undefined) settings[k] = From(spec.default, Look.STILL_ID)
 
+        keepRequired(settings, c.settings)
+
+        // Gestures and keys: the person's, then the packs', then the app's own.
+        val gestures = LinkedHashMap<String, From>()
+        for (g in c.gestures) {
+            if (form !in g.forms || gestures.containsKey(g.trigger)) continue
+            fun take(value: Any?, from: String, among: List<String>) { if (!gestures.containsKey(g.trigger) && value in among) gestures[g.trigger] = From(value, from) }
+            for (l in live) if (l.user) take(l.gestures[g.trigger], "user", g.choices)
+            for ((l, e) in entries("gestures")) { val vs = e["values"] as? Map<*, *>; if (vs != null && vs.containsKey(g.trigger)) take(deref(l, vs[g.trigger]), l.pack.id, g.packable) }
+            take(g.default, Look.STILL_ID, g.choices)
+        }
+
+        fun file(f: Map<*, *>, from: String) = ResolvedFile(f["path"] as String, f["svg"] as? String, f["picture"] as? String, (f["w"] as? Number)?.toInt() ?: 0, (f["h"] as? Number)?.toInt() ?: 0, from)
+        // A background per theme: dark and light, and OLED when the pack asks for it.
+        val backgrounds = LinkedHashMap<String, MutableMap<String, ResolvedFile?>>()
+        for (n in c.images) if (PackValidator.BACKGROUND.matches(n)) backgrounds[n.substring(11)] = LinkedHashMap<String, ResolvedFile?>().apply { for (cx in Look.CONTEXTS) put(cx, null) }
+        for ((l, e) in entries("images")) for ((k, f) in (e["files"] as? Map<*, *>) ?: emptyMap<Any?, Any?>()) {
+            val place = backgrounds[k.toString().removePrefix("background/").takeIf { it != k }] ?: continue
+            for (cx in (e["contexts"] as? List<*>) ?: listOf("dark", "light")) if (place[cx] == null) place[cx as String] = file(f as Map<*, *>, l.pack.id)
+        }
+
         fun files(part: String): Map<String, ResolvedFile> {
             val out = LinkedHashMap<String, ResolvedFile>()
             for ((l, e) in entries(part)) for ((k, f0) in (e["files"] as? Map<*, *>) ?: emptyMap<Any?, Any?>()) {
                 val key = k.toString()
-                val f = f0 as Map<*, *>
-                if (!out.containsKey(key)) out[key] = ResolvedFile(f["path"] as String, f["svg"] as? String, f["picture"] as? String, (f["w"] as? Number)?.toInt() ?: 0, (f["h"] as? Number)?.toInt() ?: 0, l.pack.id)
+                if (!out.containsKey(key)) out[key] = file(f0 as Map<*, *>, l.pack.id)
             }
             return out
         }
@@ -184,7 +256,7 @@ object PackResolver {
         return Resolved(
             ResolvedLook(colors, motion, shape, type, feel),
             ResolvedLayout(layoutName, layoutFrom, layoutOptions),
-            settings, files("images"), files("sounds"), notes,
+            settings, files("images"), files("sounds"), notes, gestures, backgrounds,
         )
     }
 

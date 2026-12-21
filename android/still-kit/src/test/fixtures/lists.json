@@ -1,0 +1,36 @@
+{
+  "$comment": "Which packs a list has: only those it was told about (on is true or false in it). The rest are available. Both kits read these states and must show the same (shared.test.mjs, PackEngineTest.kt). app.still.base always has its place, off until switched on.",
+  "packs": [
+    { "format": 1, "id": "org.test.ink", "name": "Ink", "version": "1.0.0", "description": "A test", "author": "Test", "look": [{ "colors": { "dark": { "still-accent": "#b9a7ff" } } }] },
+    { "format": 1, "id": "org.test.moss", "name": "Moss", "version": "1.0.0", "description": "A test", "author": "Test", "look": [{ "colors": { "dark": { "still-accent": "#9fd3c7" } } }] }
+  ],
+  "cases": [
+    {
+      "name": "the leak: ids in the shared order without a word in packs",
+      "shared": { "order": ["org.test.ink", "org.test.moss", "app.still.base"], "packs": { "org.test.moss": { "on": true } } },
+      "apps": { "still-music": { "follow": false, "order": ["org.test.ink", "app.still.base"], "packs": { "org.test.ink": { "on": true } } } },
+      "expect": {
+        "still-music": { "list": [["org.test.ink", true], ["app.still.base", false]], "available": ["org.test.moss"], "accent": "#b9a7ff" },
+        "still-player": { "list": [["org.test.moss", true], ["app.still.base", false]], "available": ["org.test.ink"], "accent": "#9fd3c7" }
+      }
+    },
+    {
+      "name": "options and parts alone are not a word on it",
+      "shared": { "order": ["org.test.ink", "app.still.base"], "packs": { "org.test.ink": { "parts": { "look": true }, "options": {} } } },
+      "apps": {},
+      "expect": { "still-player": { "list": [["app.still.base", false]], "available": ["org.test.ink", "org.test.moss"], "accent": "still" } }
+    },
+    {
+      "name": "off is a word: it keeps its place, off; Base on",
+      "shared": { "order": ["app.still.base", "org.test.ink"], "packs": { "app.still.base": { "on": true }, "org.test.ink": { "on": false } } },
+      "apps": { "still-music": { "follow": true } },
+      "expect": { "still-music": { "list": [["app.still.base", true], ["org.test.ink", false]], "available": ["org.test.moss"], "accent": "still" } }
+    },
+    {
+      "name": "told but missing in the order: at the end, Base last",
+      "shared": { "order": [], "packs": { "org.test.moss": { "on": true }, "org.test.ink": { "on": false } } },
+      "apps": {},
+      "expect": { "still-player": { "list": [["org.test.ink", false], ["org.test.moss", true], ["app.still.base", false]], "available": [], "accent": "#9fd3c7" } }
+    }
+  ]
+}

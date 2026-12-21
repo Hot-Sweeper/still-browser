@@ -139,13 +139,13 @@ fun GoBackFold(appName: String, kept: String) {
     val th = LocalStill.current
     val m = th.motion
     var open by rememberSaveable { mutableStateOf(false) }
-    val turn by animateFloatAsState(if (open) 180f else 0f, tween(220, easing = m.easeOut), label = "fold")
+    val turn by animateFloatAsState(if (open) 180f else 0f, tween(m.pressOutMs, easing = m.easeOut), label = "fold")
     SettingsRow(StillGlyph.History, stringResource(R.string.still_update_back), stringResource(R.string.still_update_back_kept, appName, kept),
         onClick = { open = !open }, chevron = false,
         trailing = { GlyphIcon(StillGlyph.ChevronDown, th.c.muted, 16.dp, Modifier.graphicsLayer { rotationZ = turn }) })
     AnimatedVisibility(open,
-        enter = expandVertically(tween(240, easing = m.easeOut)) + fadeIn(),
-        exit = shrinkVertically(tween(200, easing = m.easeOut)) + fadeOut()) {
+        enter = expandVertically(tween(m.fold(240), easing = m.easeOut)) + fadeIn(),
+        exit = shrinkVertically(tween(m.fold(200), easing = m.easeOut)) + fadeOut()) {
         BasicText(stringResource(R.string.still_update_back_android, appName, kept), Modifier.padding(start = 52.dp, end = 16.dp, bottom = 14.dp), style = th.type.small.copy(color = th.c.muted))
     }
 }

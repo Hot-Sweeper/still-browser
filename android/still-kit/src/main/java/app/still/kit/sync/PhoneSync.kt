@@ -134,7 +134,7 @@ class PhoneSync(
     /** Where steps on the packs folder run: the app's main thread, where its engine writes too. */
     private val folderContext: CoroutineDispatcher = Dispatchers.IO,
     private val io: CoroutineDispatcher = Dispatchers.IO,
-    /** Plain http hosts a test allows (127.0.0.1, the emulator's 10.0.2.2). An app names none. */
+    /** Plain http hosts a test allows (127.0.0.1, the emulator's 10.0.2.2). A release build has none ([debugHosts]). */
     private val testHosts: Set<String> = emptySet(),
 ) {
     companion object {
@@ -233,11 +233,9 @@ class PhoneSync(
         return try { Json.parse(String(plain)) as? Map<*, *> } catch (_: Exception) { null }
     }
 
-    private fun keysOf(m: Map<*, *>): DeviceKeys? = try { DeviceKeys.of(m) } catch (e: java.security.NoSuchAlgorithmException) { throw KeysLater(e) }
-
     @Suppress("UNCHECKED_CAST")
     private fun load() {
-        val opened = unseal(files.device)?.let { keysOf(it) }
+        val opened = unseal(files.device)?.let { DeviceKeys.of(it) }
         if (opened == null) newIdentity() else me = opened
         clock = SyncClock(me.id, now)
         val saved = readJson(files.store)
@@ -280,7 +278,7 @@ class PhoneSync(
         readJson(files.pending)?.forEach { (id, p) ->
             if (peers.containsKey(id) && p is Map<*, *>) pending[id] = linkedMapOf("name" to ((p["name"] as? String) ?: id).take(80), "until" to num(p["until"]).toDouble(), "tries" to num(p["tries"]).toDouble())
         }
-        unseal(files.former)?.forEach { (id, m) -> if (id is String && m is Map<*, *>) keysOf(m)?.takeIf { it.id == id }?.let { formers[id] = it } }
+        unseal(files.former)?.forEach { (id, m) -> if (id is String && m is Map<*, *>) DeviceKeys.of(m)?.takeIf { it.id == id }?.let { formers[id] = it } }
         readJson(files.leaving)?.forEach { (id, l) ->
             if (!Stamp.isDeviceId(id) || l !is Map<*, *> || whoFor(l) == null) return@forEach
             // Connected again after that Disconnect (a quit in between): nothing to tell it.
@@ -506,6 +504,7 @@ class PhoneSync(
     private var realText: String? = null
     private var view: MutableMap<String, Any?> = LinkedHashMap() // the state the records speak
     private val skipped = HashSet<String>() // installed packs the pull could not speak for
+    private var unchecked = false // one of them only because its file came after checkAll
 
     /** The app's state.json into the view: installed by file (sha256), only the lists sync knows. */
     @Suppress("UNCHECKED_CAST")
@@ -516,6 +515,7 @@ class PhoneSync(
         val record = packsRecord()
         val installed = LinkedHashMap<String, Any?>()
         skipped.clear()
+        unchecked = false
         for ((id, r0) in (real["installed"] as? Map<String, Any?>).orEmpty()) {
             val r = r0 as? Map<*, *> ?: continue
             val fp = (r["fingerprint"] as? String)?.takeIf { SHA.matches(it) }
@@ -523,6 +523,7 @@ class PhoneSync(
             val said = (record[key("pack", id)]?.takeIf { it.live }?.v as? Map<*, *>)?.get("file") as? String
             val file = fp?.let { said?.takeIf { s -> checked[s]?.get("fingerprint") == fp && packFile(fp).isFile } ?: fileSha(fp) }
             // Checked first (checkAll); a file this phone cannot read is neither synced nor removed.
+            if (file != null && !checked.containsKey(file)) unchecked = true
             if (fp == null || file == null || checked[file]?.get("refused") == true || !checked.containsKey(file)) { skipped += id; continue }
             installed[id] = linkedMapOf<String, Any?>("file" to file).also { m -> for (k in listOf("source", "added")) if (r.containsKey(k)) m[k] = copyJson(r[k]); m["fingerprint"] = fp }
         }
@@ -589,11 +590,20 @@ class PhoneSync(
         return true
     }
 
-    /** One step on the packs folder: read it into the view, work, write what changed. */
-    private suspend fun <T> onFolder(fn: () -> T): T {
+    /**
+     * One step on the packs folder: read it into the view, this phone's own changes into the
+     * records, work, write what changed. The changes come first in every step: the app may have
+     * added a pack or flipped a switch while this waited for the network, and what the records do
+     * not know yet, applying them would take away again. [mine] false: not now (the records
+     * were just cut down to what counts, so all else here would look new).
+     */
+    private suspend fun <T> onFolder(mine: Boolean = true, again: Int = 3, fn: () -> T): T {
         withContext(io) { checkAll() }
-        return withContext(folderContext) {
+        class Done(val out: T)
+        val done = withContext(folderContext) {
             pull()
+            if (unchecked && again > 0) return@withContext null // a pack added since checkAll: check it first
+            if (mine && lastSync != 0L) refresh()
             val out = fn()
             // The file changed under this step (an engine outside the folder thread): its
             // changes go into the records first, then the records come back, then write.
@@ -603,8 +613,9 @@ class PhoneSync(
                 refresh()
                 applyPacks()
             }
-            out
+            Done(out)
         }
+        return if (done != null) done.out else onFolder(mine, again - 1, fn)
     }
 
     /** Setting keys that stay on this phone: all but the ones the app's contract lets sync, so nobody has to list them. */
@@ -626,8 +637,9 @@ class PhoneSync(
         return out
     }
 
+    /** A pack the pull could not speak for is no removal: what the records say of it stays. */
     private fun leftAlone(view: Map<*, *>, join: Boolean) =
-        StillSync.diffPacksState(packsRecord(), view, clock.stamp(), pendingFiles, join, held.ids, locked, localNow())
+        StillSync.diffPacksState(packsRecord(), view, clock.stamp(), pendingFiles + skipped.filter { packsRecord()[key("pack", it)]?.live == true }, join, held.ids, locked, localNow())
 
     /** This phone's own changes into the records. */
     private fun refresh(join: Boolean = false) {
@@ -724,7 +736,6 @@ class PhoneSync(
         val away = !first && now() - lastSync > TOMBSTONE_DAYS * DAY_MS
         class Out(val mine: Long, val records: List<Map<String, Any?>>, val since: Long)
         val out = onFolder {
-            if (!first) refresh()
             if (away) for (r in store.records.values) r.fields = StillSync.rejoin(r.fields, lastSync)
             val records = if (first) emptyList() else recordsFor(id, store.changesSince(if (away) 0 else num(them["mine"])))
             Out(store.seq, records, if (first || away) 0 else num(them["theirs"]))
@@ -736,7 +747,7 @@ class PhoneSync(
             if (m["type"] !is String || m["key"] !is String || m["fields"] !is Map<*, *>) throw SyncError(400, "bad-request")
             m
         } ?: emptyList()
-        val received = onFolder {
+        val received = onFolder(mine = !away) {
             val got = take(records, (res["keys"] as? Map<*, *>).orEmpty())
             val mineNow = if (first) store.seq else out.mine
             if (first) refresh(join = true)
@@ -1104,11 +1115,21 @@ class PhoneSync(
 }
 
 /**
+ * What a log may say about a failure: each exception's class and message, down its causes, with
+ * anything that could be an address, a code or key material left out.
+ */
+fun failureWords(e: Throwable): String = generateSequence(e) { it.cause }.take(5).joinToString(", from ") { x ->
+    x.javaClass.simpleName + (x.message?.let { ": " + SECRETIVE.replace(it, "(left out)").take(200) } ?: "")
+}
+private val SECRETIVE = Regex("[a-z]+://\\S+|[A-Za-z0-9.-]+\\.ts\\.net\\S*|\\b\\d{1,3}(\\.\\d{1,3}){3}\\S*|\\b\\d{3} ?\\d{3}\\b|[A-Za-z0-9_+/=-]{32,}")
+
+/**
  * The one PhoneSync of an app's process, whoever comes first: the app, which says its contract,
  * approvals and settings each time it asks, or the periodic job in a process the app did not
  * start, from what the app said last (sync/app.json). The app always has the last word.
+ * [log]: hears why sync could not start (the app logs it with [failureWords]).
  */
-class PhoneSyncHolder(private val open: (PhoneSyncConfig, (() -> Map<String, String>)?, SyncedSettings?) -> PhoneSync) {
+class PhoneSyncHolder(private val log: (Throwable) -> Unit = {}, private val open: (PhoneSyncConfig, (() -> Map<String, String>)?, SyncedSettings?) -> PhoneSync) {
     private var one: PhoneSync? = null
     /** The keys could not be opened last time, and may be later: ask again. */
     @Volatile var later = false
@@ -1118,7 +1139,7 @@ class PhoneSyncHolder(private val open: (PhoneSyncConfig, (() -> Map<String, Str
 
     private fun start(config: PhoneSyncConfig, approvals: (() -> Map<String, String>)?, settings: SyncedSettings?): PhoneSync? = try {
         open(config, approvals, settings).also { one = it; later = false }
-    } catch (_: Exception) { later = true; null }
+    } catch (e: Exception) { later = true; log(e); null }
 
     @Synchronized
     fun app(config: PhoneSyncConfig, appName: String, approvals: () -> Map<String, String>, settings: SyncedSettings? = null): PhoneSync? {
@@ -1126,7 +1147,7 @@ class PhoneSyncHolder(private val open: (PhoneSyncConfig, (() -> Map<String, Str
             config.dir.mkdirs()
             val contract = linkedMapOf("settings" to config.syncedSettings.map { linkedMapOf("key" to it) })
             said(config.dir).writeText(Json.stringify(linkedMapOf("app" to config.app, "appName" to appName, "local" to config.localSettings, "contract" to contract)))
-        }
+        }.onFailure(log)
         one?.let { it.appSays(config, approvals, settings); return it }
         return start(config, approvals, settings)
     }
@@ -1137,7 +1158,8 @@ class PhoneSyncHolder(private val open: (PhoneSyncConfig, (() -> Map<String, Str
     fun job(dir: File, packs: File?, name: (String) -> String): PhoneSync? {
         one?.let { return it }
         later = false
-        val m = runCatching { Json.parse(said(dir).readText()) as? Map<*, *> }.getOrNull() ?: return null
+        if (!said(dir).isFile) return null
+        val m = runCatching { Json.parse(said(dir).readText()) as? Map<*, *> }.onFailure(log).getOrNull() ?: return null
         val app = m["app"] as? String ?: return null
         val local = (m["local"] as? List<*>).orEmpty().filterIsInstance<String>()
         return start(PhoneSyncConfig(dir, packs, app, name(m["appName"] as? String ?: app), "phone", local, m["contract"] as? Map<String, Any?>), null, null)

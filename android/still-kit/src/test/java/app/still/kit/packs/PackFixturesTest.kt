@@ -91,7 +91,17 @@ class PackFixturesTest {
         assertTrue(ra.reason ?: "", ra.ok)
         assertEquals(ra.fingerprint, rb.fingerprint)
         // The web engine's fingerprint of the same folder (node, ui/still-packs.js).
-        assertEquals("b68dbceaef03bef55e206c819e4ce7ffefbf12352f3f518806696c344f860ad7", rb.fingerprint)
+        assertEquals("bf0d8b54c1211e657531627f7a9c8dce2ce0f8f957fa634d6ef6f271ea964f63", rb.fingerprint)
         assertTrue(Regex("^[0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4}$").matches(PackZip.shortPrint(ra.fingerprint)))
+    }
+
+    /** What was left out has a plain name and a short why, word for word as the web kit says it. */
+    @Test fun leftOutInPlainWords() {
+        val fx = Json.parse(File(Fx.dir, "why.json").readText()) as Map<*, *>
+        @Suppress("UNCHECKED_CAST") val contract = fx["contract"] as Map<String, Any?>
+        for (lang in listOf("en", "de")) {
+            val v = PackValidator.validate(fx["manifest"], emptyMap(), PackContext("still-music", "Still Music", contract, words = PackWords.of(lang)))
+            assertEquals((fx["expect"] as List<*>).map { e -> listOf((e as Map<*, *>)["where"]) + (e[lang] as List<*>) }, v.dropped.map { listOf(it.where, it.thing, it.why) })
+        }
     }
 }

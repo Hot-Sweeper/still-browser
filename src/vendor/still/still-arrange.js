@@ -98,13 +98,15 @@ export function triggerKind(t) {
   const [p, g, ...rest] = t.split('.');
   return !rest.length && Object.hasOwn(PLACE, p) && Object.hasOwn(GESTURE, g) ? 'gesture' : null;
 }
-/** A trigger in words: "Swipe a row left", "Ctrl K". */
+/** A trigger in words: "Swipe a row left", "Ctrl K", "L key". */
 export function triggerTitle(t, lang = 'en') {
   const i = lang === 'de' ? 1 : 0;
   const kind = triggerKind(t);
   if (kind === 'gesture') { const [p, g] = t.split('.'); const s = GESTURE[g][i](PLACE[p][i]); return s[0].toUpperCase() + s.slice(1); }
   if (kind !== 'key') return String(t);
   const [, c, a, s, k] = KEY.exec(t);
+  // A lone letter needs the word: "L key".
+  if (!c && !a && !s && k.length === 1) return i ? `Taste ${k.toUpperCase()}` : `${k.toUpperCase()} key`;
   return [c && MODS.ctrl[i], a && MODS.alt[i], s && MODS.shift[i], KEY_NAMES[k]?.[i] ?? k.toUpperCase()].filter(Boolean).join(' ');
 }
 /** The trigger a keydown is: 'key.ctrl-k', or null (a key nobody may change, or one Still does not name). */

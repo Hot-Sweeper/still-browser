@@ -188,7 +188,7 @@ private fun WhatsNewContent(notes: WhatsNewNotes) {
                     // A real control with throwaway state: it never writes a setting.
                     var on by remember(notes.version) { mutableStateOf(false) }
                     val flip = { next: Boolean -> Tactile.play(view, Tactile.flip(next)); on = next }
-                    Box(Modifier.fillMaxWidth().height(144.dp).clip(RoundedCornerShape(14.dp)).background(th.c.text.copy(alpha = th.shape.emptySlotFill))
+                    Box(Modifier.fillMaxWidth().height(144.dp).clip(rounded(14.dp)).background(th.c.text.copy(alpha = th.shape.emptySlotFill))
                         .semantics { contentDescription = lead.title }
                         .toggleable(on, role = Role.Switch, onValueChange = flip), contentAlignment = Alignment.Center) {
                         Box(Modifier.graphicsLayer { scaleX = 2f; scaleY = 2f }) { StillSwitch(on, flip) }
@@ -242,7 +242,7 @@ private fun WhatsNewContent(notes: WhatsNewNotes) {
 /** A picture, or a silent clip on a loop (a still frame with reduced motion). */
 @Composable
 private fun ReleaseMedia(media: WhatsNewNotes.Media, reduced: Boolean) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = rounded(14.dp)
     val frame = Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(shape).semantics { contentDescription = media.alt }
     if (media.video) {
         AndroidView({ ctx ->

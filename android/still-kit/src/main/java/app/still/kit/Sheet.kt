@@ -326,7 +326,7 @@ private fun SheetBody(
             modifier.align(Alignment.BottomCenter).widthIn(max = maxWidth).fillMaxWidth().heightIn(max = maxH)
                 .onSizeChanged { h = it.height.coerceAtLeast(1) }
                 .graphicsLayer { translationY = (1f - k.value) * h + drag; translationX = aside.value * wide }
-                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(th.c.slotLifted)
+                .clip(RoundedCornerShape(topStart = th.corner(24.dp), topEnd = th.corner(24.dp))).background(th.c.slotLifted)
                 .sheetDrag(offset = { drag }, setOffset = { drag = it }, height = { h }, onDismiss = onDismiss)
                 .navigationBarsPadding().imePadding().padding(bottom = 8.dp),
         ) {

@@ -46,12 +46,10 @@ class FolderPackStore(val dir: File) : PackStore {
     }
 }
 
-/** What only the device can check: woff2 fonts and sound lengths (the web page's deepChecks). */
+/** What only the device can check: woff2 fonts (the web page's deepChecks). */
 interface PackChecks {
     /** Does the font have every letter of [letters]? */
     fun fontCovers(bytes: ByteArray, letters: String): Boolean
-    /** The sound's length in seconds; a sound the device cannot read counts as too long. */
-    fun soundSeconds(bytes: ByteArray): Double
 }
 
 class PacksEvent(val kind: String, val id: String?, val changed: List<String>)
@@ -67,7 +65,19 @@ class OptionRow(
     val value: Any?, val changed: Boolean,
     /** "Too faint on OLED, using Still's colour", when the colour it sets fell through. */
     val note: String?,
+    /** A list option's parts. */
+    val members: List<MemberRow>? = null,
 )
+/** A part of a list: [required] ones stay. */
+class MemberRow(val value: String, val title: String, val required: Boolean)
+/** One option of the layout in use as a settings row ([StillPacks.arrangement]): the value now, and the [usual] one without the person's own. */
+class ArrangeRow(
+    val key: String, val type: String, val title: String, val line: String,
+    val choices: List<ChoiceRow>?, val members: List<MemberRow>?, val min: Double?, val max: Double?,
+    val value: Any?, val usual: Any?, val from: String?, val changed: Boolean,
+)
+/** One gesture or key as a settings row ([StillPacks.gestures]). */
+class GestureRow(val trigger: String, val title: String, val choices: List<ChoiceRow>, val value: String, val usual: String, val from: String, val changed: Boolean)
 class PackRow(
     val id: String, val name: String, val version: String?, val author: String?, val description: String,
     val builtin: Boolean, val on: Boolean, val asked: Boolean, val canRemove: Boolean, val canMove: Boolean,
@@ -75,6 +85,8 @@ class PackRow(
     val left: List<LeftOut>, val notes: List<String>, val summary: String, val fingerprint: String?,
     /** Canvas, text and accent in the current theme, for the row's preview. */
     val swatches: List<String>,
+    /** On this phone, but not in this app's list ([StillPacks.available]). */
+    val available: Boolean = false,
 )
 class AddResult(
     val ok: Boolean, val reason: String? = null, val id: String? = null, val name: String? = null,
@@ -82,6 +94,10 @@ class AddResult(
     val left: List<LeftOut> = emptyList(), val notes: List<String> = emptyList(),
     /** Option keys the small sheet asks for before the pack turns on. */
     val required: List<String> = emptyList(), val fingerprint: String? = null, val modules: Boolean = false,
+    /** The very same files were here already. */
+    val same: Boolean = false,
+    /** Undo: gone again, or, when it was here for another list, out of this one. */
+    val undo: () -> Unit = {},
 )
 /** A module's place and the hosts it may reach, as the review sheet names them. */
 class ModuleLine(val slot: String, val hosts: List<String>)
@@ -151,6 +167,7 @@ class StillPacks(
         val user = state["user"].obj()
         if (user["settings"] !is Map<*, *>) user["settings"] = LinkedHashMap<String, Any?>()
         if (user["layout"] !is Map<*, *>) user["layout"] = LinkedHashMap<String, Any?>()
+        for (k in listOf("arrange", "gestures")) if (user.containsKey(k) && user[k] !is Map<*, *>) user.remove(k)
         for ((id, rec) in installed().entries.toList()) {
             val b = rec.let { loadBody(it.obj()) }
             if (b == null) installed().remove(id) else bodies[id] = b
@@ -173,23 +190,32 @@ class StillPacks(
     private fun current(): MutableMap<String, Any?> = if (mine()["follow"] != false) state["shared"].obj() else mine()
     private fun known(id: String) = id == Look.BASE_ID || bodies.containsKey(id)
 
-    @Suppress("UNCHECKED_CAST")
-    private fun order(): MutableList<Any?> {
-        val l = current()
-        val seen = HashSet<Any?>()
-        val ord = ((l["order"] as? List<*>) ?: emptyList<Any?>()).filterTo(ArrayList()) { it is String && known(it) && seen.add(it) }
-        for (id in listOf(Look.BASE_ID) + bodies.keys) if (id !in ord) ord += id
-        l["order"] = ord
-        if (l["packs"] !is Map<*, *>) l["packs"] = LinkedHashMap<String, Any?>()
-        return ord as MutableList<Any?>
-    }
+    /**
+     * A list has only the packs it was told about: switched on or off in it. Every other pack on
+     * this phone (another app's own list, another device) is [available] here, never on by itself.
+     */
+    private fun told(id: String, l: Map<String, Any?> = current()) = id == Look.BASE_ID || (((l["packs"] as? Map<*, *>)?.get(id) as? Map<*, *>)?.get("on") is Boolean)
 
-    private fun entry(id: String): MutableMap<String, Any?> {
+    private fun order(): List<String> {
+        val out = LinkedHashSet<String>()
+        for (id in (current()["order"] as? List<*>).orEmpty()) if (id is String && known(id) && told(id)) out += id
+        for (id in bodies.keys + Look.BASE_ID) if (told(id)) out += id
+        return out.toList()
+    }
+    private fun toTop(id: String) { current()["order"] = ArrayList<Any?>(listOf(id) + order().filter { it != id }) }
+
+    /** What the list says about a pack, to read: what was not set reads as its default. */
+    private fun entry(id: String): Map<String, Any?> {
+        val e = (current()["packs"] as? Map<*, *>)?.get(id) as? Map<*, *>
+        return linkedMapOf("on" to (e?.get("on") == true), "asked" to (e?.get("asked") == true),
+            "parts" to ((e?.get("parts") as? MutableMap<*, *>) ?: LinkedHashMap<String, Any?>()), "options" to ((e?.get("options") as? MutableMap<*, *>) ?: LinkedHashMap<String, Any?>()))
+    }
+    /** The same to write: only what is set is kept, a default written down would count as a change. */
+    private fun entryW(id: String): MutableMap<String, Any?> {
         val l = current()
         if (l["packs"] !is Map<*, *>) l["packs"] = LinkedHashMap<String, Any?>()
-        val e = l["packs"].obj().getOrPut(id) { linkedMapOf("on" to (id != Look.BASE_ID), "parts" to LinkedHashMap<String, Any?>(), "options" to LinkedHashMap<String, Any?>()) }.obj()
-        if (e["parts"] !is Map<*, *>) e["parts"] = LinkedHashMap<String, Any?>()
-        if (e["options"] !is Map<*, *>) e["options"] = LinkedHashMap<String, Any?>()
+        val e = l["packs"].obj().getOrPut(id) { LinkedHashMap<String, Any?>() }.obj()
+        for (k in listOf("parts", "options")) if (e[k] !is Map<*, *>) e[k] = LinkedHashMap<String, Any?>()
         return e
     }
     private fun parts(e: Map<String, Any?>): Map<String, Boolean> = e["parts"].obj().mapNotNull { (k, v) -> (v as? Boolean)?.let { k to it } }.toMap()
@@ -202,18 +228,20 @@ class StillPacks(
 
     private fun userPack(): Pack {
         val values = LinkedHashMap<String, Any?>()
-        for ((k, v) in userState()["settings"].obj()) if (c.settings.containsKey(k)) values[k] = v
+        for ((k, v) in userState()["settings"].obj()) if (c.settings.containsKey(k) && !(c.settings.getValue(k).type == "list" && v !is List<*>)) values[k] = v
         val lay = userState()["layout"].obj()[form] as? Map<*, *>
         val layouts = if (lay != null) listOf(linkedMapOf<String, Any?>("layout" to lay["layout"], "options" to ((lay["options"] as? Map<*, *>) ?: LinkedHashMap<String, Any?>()))) else emptyList()
-        return Pack(1, "user", "", "", "", "", null, null, null, emptyMap(), emptyList(), emptyList(), emptyList(), layouts, listOf(linkedMapOf<String, Any?>("values" to values)), emptyList(), emptyList(), emptyList(), false)
+        return Pack(1, "user", "", "", "", "", null, null, null, emptyMap(), emptyList(), emptyList(), emptyList(), layouts, listOf(linkedMapOf<String, Any?>("values" to values)), emptyList(), emptyList(), emptyList(), emptyList(), false)
     }
 
-    private fun stack(): List<Layer> = buildList {
-        add(Layer(userPack(), on = true, user = true))
+    private fun ownArrange(): Map<String, Any?> = (userState()["arrange"] as? Map<*, *>)?.get(form).let { (it as? MutableMap<*, *>)?.obj() } ?: emptyMap()
+    private fun ownGestures(): Map<String, Any?> = (userState()["gestures"] as? MutableMap<*, *>)?.obj() ?: emptyMap()
+
+    private fun stack(arrange: Boolean = true, gestures: Boolean = true): List<Layer> = buildList {
+        add(Layer(userPack(), on = true, user = true, arrange = if (arrange) ownArrange() else emptyMap(), gestures = if (gestures) ownGestures() else emptyMap()))
         for (id in order()) {
-            id as String
             val e = entry(id)
-            add(Layer(packOf(id)!!, on = e["on"] != false, parts = parts(e), options = e["options"].obj()))
+            add(Layer(packOf(id)!!, on = e["on"] == true, parts = parts(e), options = e["options"].obj()))
         }
         add(Layer(still))
     }
@@ -228,8 +256,14 @@ class StillPacks(
         if (differ(before.look.json(), resolved.look.json())) changed += "look"
         if (differ(before.layout.json(), resolved.layout.json())) changed += "layout"
         if (differ(before.settings.mapValues { it.value.json() }, resolved.settings.mapValues { it.value.json() })) changed += "settings"
-        if (differ(before.images.mapValues { it.value.json() }, resolved.images.mapValues { it.value.json() })) changed += "images"
+        if (differ(before.gestures.mapValues { it.value.json() }, resolved.gestures.mapValues { it.value.json() })) changed += "gestures"
+        fun places(r: Resolved) = r.backgrounds.mapValues { (_, m) -> m.mapValues { it.value?.json() } }
+        if (differ(before.images.mapValues { it.value.json() }, resolved.images.mapValues { it.value.json() }) || differ(places(before), places(resolved))) changed += "images"
         if (differ(before.sounds.mapValues { it.value.json() }, resolved.sounds.mapValues { it.value.json() })) changed += "sounds"
+        // A new version may keep its file names and bring other pictures, sounds or letters in them.
+        if (kind == "update" || kind == "restore" || kind == "sync") {
+            for (part in listOf("look", "images", "sounds")) if (part !in changed) changed += part
+        }
         if (kind != "option" && kind != "start") changed += "list"
         if (kind == "option") changed += "options"
         val event = PacksEvent(kind, id, changed)
@@ -256,16 +290,8 @@ class StillPacks(
             val t = e["type"] as? MutableMap<*, *> ?: continue
             if (t["fontUnchecked"] != true) continue
             val ok = runCatching { ch.fontCovers(files.getValue(t["font"] as String), PackZip.LETTERS) }.getOrDefault(false)
-            if (!ok) { t.remove("font"); v.dropped += LeftOut("look.type.font", words.fontLetters(null)) }
+            if (!ok) { t.remove("font"); v.dropped += LeftOutWords.of("look.type.font", words.fontLetters(null), "letters", c, words, emptyMap()) }
             t.remove("fontUnchecked")
-        }
-        for (e in v.pack.sounds) {
-            val fs = e["files"].obj()
-            for ((k, f) in fs.entries.toList()) {
-                val path = (f as Map<*, *>)["path"] as String
-                val secs = runCatching { ch.soundSeconds(files.getValue(path)) }.getOrDefault(Double.POSITIVE_INFINITY)
-                if (secs > PackLimits.SOUND_SECONDS + 0.05) { fs.remove(k); v.dropped += LeftOut("sounds.$k", words.soundLong(path, PackLimits.SOUND_SECONDS)) }
-            }
         }
     }
 
@@ -275,30 +301,35 @@ class StillPacks(
     fun setForm(f: String) { if (f != form && (f == "phone" || f == "desktop")) { form = f; emit("form") } }
 
     /** The list as the Packs page shows it, top first, Still last. */
-    fun list(): List<PackRow> {
-        val rows = order().map { id0 ->
-            val id = id0 as String
-            val p = packOf(id)!!
-            val e = entry(id)
-            val body = bodies[id]
-            val has = PackValidator.partsHere(p, app, null)
-            val ps = parts(e)
-            PackRow(
-                id, p.name, p.version, p.author, PackText.of(p.description, lang), p.builtin, e["on"] != false,
-                e["asked"] == true || p.options.none { it.required }, !p.builtin, true,
-                has.map { PartRow(it, words.part.getValue(it), ps[it] ?: Look.PART_ON.getValue(it), it == "modules") },
-                has.isNotEmpty(), optionsOf(id),
-                body?.v?.dropped?.toList() ?: emptyList(), (body?.v?.notes ?: emptyList()) + noteLines(id),
-                body?.v?.summary ?: "", body?.fingerprint, swatchesOf(p),
-            )
-        }.toMutableList()
-        rows += PackRow(Look.STILL_ID, still.name, null, null, PackText.of(still.description, lang), true, true, true, false, false, emptyList(), true, emptyList(), emptyList(), emptyList(), "", null, emptyList())
-        return rows
+    fun list(): List<PackRow> = order().map { rowOf(it) } +
+        PackRow(Look.STILL_ID, still.name, null, null, PackText.of(still.description, lang), true, true, true, false, false, emptyList(), true, emptyList(), emptyList(), emptyList(), "", null, emptyList())
+
+    /** Packs on this phone this list was never told about: rows like [list], all off. setOn(id, true) takes one into the list, at the top. */
+    fun available(): List<PackRow> = bodies.keys.filter { !told(it) }.map { rowOf(it) }
+
+    /** One pack's row, from the list or from what is [available]; null when it is not here. */
+    fun row(id: String): PackRow? = if (known(id)) rowOf(id) else null
+
+    private fun rowOf(id: String): PackRow {
+        val p = packOf(id)!!
+        val e = entry(id)
+        val body = bodies[id]
+        val has = PackValidator.partsHere(p, app, null)
+        val ps = parts(e)
+        val here = told(id)
+        return PackRow(
+            id, p.name, p.version, p.author, PackText.of(p.description, lang), p.builtin, e["on"] == true,
+            e["asked"] == true || p.options.none { it.required }, !p.builtin && here, here,
+            has.map { PartRow(it, words.part.getValue(it), ps[it] ?: Look.PART_ON.getValue(it), it == "modules") },
+            has.isNotEmpty(), optionsOf(id),
+            body?.v?.dropped?.toList() ?: emptyList(), (body?.v?.notes ?: emptyList()) + noteLines(id),
+            body?.v?.summary ?: "", body?.fingerprint, swatchesOf(p), available = !here,
+        )
     }
 
     /** "Ember, Calm and Still": what is on, for the Packs row's note. */
     fun describe(): String = PackText.andList(
-        order().map { it as String }.filter { entry(it)["on"] != false && PackValidator.partsHere(packOf(it)!!, app, form).isNotEmpty() }.map { packOf(it)!!.name } + still.name,
+        order().filter { entry(it)["on"] == true && PackValidator.partsHere(packOf(it)!!, app, form).isNotEmpty() }.map { packOf(it)!!.name } + still.name,
         words.and,
     )
 
@@ -342,15 +373,17 @@ class StillPacks(
             val fp = PackZip.fingerprint(files)
             val id = v.pack.id
             val was = bodies.containsKey(id)
+            val same = was && bodies[id]?.fingerprint == fp
             val old = installed()[id] as? Map<*, *>
             store.writePack(fp, PackZip.write(files))
             bodies[id] = Body(v, files, fp)
             installed()[id] = linkedMapOf<String, Any?>("fingerprint" to fp, "source" to source, "added" to ((old?.get("added") as? Number)?.toDouble() ?: now().toDouble()))
             (old?.get("fingerprint") as? String)?.let { if (it != fp) dropFileIfUnused(it) }
             removedList().removeAll { (it as? Map<*, *>)?.get("id") == id }
-            val ord = order()
-            if (!was) { ord.remove(id); ord.add(0, id) }
-            val e = entry(id)
+            // New to this list: at the top. (It may be on this phone for another app.)
+            val fresh = !told(id)
+            val e = entryW(id)
+            val before = copyJson(e)
             // Option values carry over by key; a changed type goes back to its default.
             val opts = e["options"].obj()
             for (k in opts.keys.toList()) {
@@ -363,8 +396,12 @@ class StillPacks(
             val on = !(required.isNotEmpty() && e["asked"] != true)
             e["on"] = on
             if (on) e["asked"] = true
-            commit(if (was) "update" else "add", id)
-            return AddResult(true, null, id, v.pack.name, was, on, v.summary, v.dropped.toList(), v.notes, if (on) emptyList() else required, fp, v.pack.modules.isNotEmpty())
+            if (fresh) toTop(id)
+            commit(if (was && !fresh) "update" else "add", id)
+            return AddResult(true, null, id, v.pack.name, was && !fresh, on, v.summary, v.dropped.toList(), v.notes, if (on) emptyList() else required, fp, v.pack.modules.isNotEmpty(), same) {
+                if (!was) remove(id)
+                else if (fresh) { current()["packs"].obj()[id] = before; commit("on", id) }
+            }
         } catch (err: PackError) {
             return AddResult(false, err.say(words))
         }
@@ -376,16 +413,17 @@ class StillPacks(
         if (!used) store.deletePack(fp)
     }
 
-    private fun snapshot(l: Map<String, Any?>, id: String): Map<String, Any?> = linkedMapOf(
-        "index" to maxOf(0, ((l["order"] as? List<*>) ?: emptyList<Any?>()).indexOf(id)).toDouble(),
-        "entry" to copyJson((l["packs"] as? Map<*, *>)?.get(id) ?: linkedMapOf("on" to true, "parts" to LinkedHashMap<String, Any?>(), "options" to LinkedHashMap<String, Any?>())),
-    )
+    /** How a list had a pack, for Undo; null when it was never told about it. */
+    private fun snapshot(l: Map<String, Any?>, id: String): Map<String, Any?>? = ((l["packs"] as? Map<*, *>)?.get(id) as? Map<*, *>)?.let { e ->
+        linkedMapOf("index" to maxOf(0, ((l["order"] as? List<*>) ?: emptyList<Any?>()).indexOf(id)).toDouble(), "entry" to copyJson(e))
+    }
 
     /** Remove at once; Undo with [restore] for ten minutes. False when there is no such pack. */
     fun remove(id: String): Boolean {
         val body = bodies[id] ?: return false
-        val lists = linkedMapOf<String, Any?>("shared" to snapshot(state["shared"].obj(), id))
-        for ((a, l) in state["apps"].obj()) if ((l as Map<*, *>).containsKey("order")) lists[a] = snapshot(l.obj(), id)
+        val lists = LinkedHashMap<String, Any?>()
+        snapshot(state["shared"].obj(), id)?.let { lists["shared"] = it }
+        for ((a, l) in state["apps"].obj()) if ((l as Map<*, *>).containsKey("order")) snapshot(l.obj(), id)?.let { lists[a] = it }
         removedList() += linkedMapOf("id" to id, "at" to now().toDouble(), "installed" to installed()[id], "lists" to lists, "name" to body.v.pack.name)
         installed().remove(id)
         bodies.remove(id)
@@ -421,9 +459,9 @@ class StillPacks(
         bodies[id] = b
         for ((nm, snap0) in r["lists"].obj()) {
             val l = (if (nm == "shared") state["shared"] else state["apps"].obj()[nm])?.obj() ?: continue
-            val snap = snap0.obj()
-            @Suppress("UNCHECKED_CAST")
-            val ord = (l["order"] as? MutableList<Any?>) ?: ArrayList<Any?>().also { l["order"] = it }
+            val snap = (snap0 as? MutableMap<*, *>)?.obj()?.takeIf { it["entry"] is Map<*, *> } ?: continue
+            val ord = ((l["order"] as? List<*>).orEmpty()).filterTo(ArrayList<Any?>()) { it != id }
+            l["order"] = ord
             ord.add(minOf(asDouble(snap["index"]).toInt(), ord.size), id)
             if (l["packs"] !is Map<*, *>) l["packs"] = LinkedHashMap<String, Any?>()
             l["packs"].obj()[id] = snap["entry"]
@@ -439,22 +477,24 @@ class StillPacks(
         if (from < 0) return
         val to = maxOf(0, minOf(ord.size - 1, index))
         if (to == from) return
-        ord.removeAt(from)
-        ord.add(to, id)
+        current()["order"] = ArrayList<Any?>(ord).apply { removeAt(from); add(to, id) }
         commit("order", id)
     }
 
     fun setOn(id: String, on: Boolean) {
         if (!known(id)) return
-        val e = entry(id)
+        val fresh = !told(id)
+        if (fresh && !on) return
+        val e = entryW(id)
         e["on"] = on
         if (on) e["asked"] = true
+        if (fresh) toTop(id)
         commit("on", id)
     }
 
     fun setPart(id: String, part: String, on: Boolean) {
         if (!known(id) || part !in Look.PARTS || part == "modules") return
-        entry(id)["parts"].obj()[part] = on
+        entryW(id)["parts"].obj()[part] = on
         commit("part", id)
     }
 
@@ -464,12 +504,12 @@ class StillPacks(
         val v = if (value is Number) value.toDouble() else value
         val r = fits(o.spec, v, words)
         if (r is Fit.Why) return r.why
-        entry(id)["options"].obj()[key] = v
+        entryW(id)["options"].obj()[key] = (r as Fit.Ok).value
         commit("option", id)
         return null
     }
 
-    fun resetOption(id: String, key: String) { entry(id)["options"].obj().remove(key); commit("option", id) }
+    fun resetOption(id: String, key: String) { entryW(id)["options"].obj().remove(key); commit("option", id) }
 
     fun options(id: String): List<OptionRow> = optionsOf(id)
 
@@ -480,7 +520,7 @@ class StillPacks(
             val m = mine()
             if (on == (m["follow"] != false)) return
             if (on) { m.remove("order"); m.remove("packs"); m["follow"] = true }
-            else { m["order"] = ArrayList(order()); m["packs"] = copyJson(state["shared"].obj()["packs"] ?: LinkedHashMap<String, Any?>()); m["follow"] = false }
+            else { m["order"] = ArrayList<Any?>(order()); m["packs"] = copyJson(state["shared"].obj()["packs"] ?: LinkedHashMap<String, Any?>()); m["follow"] = false }
             commit("follow")
         }
 
@@ -496,6 +536,85 @@ class StillPacks(
         if (layout == null) l.remove(form) else l[form] = linkedMapOf("layout" to layout, "options" to LinkedHashMap(options))
         commit("user")
     }
+
+    private fun layoutNow() = c.layouts.firstOrNull { it.name == resolved.layout.name && form in it.forms }
+
+    /**
+     * Your own arrangement: one option of the layout this app is in now (null takes it back).
+     * It stays yours whichever pack picks the layout. A reason when it cannot be, else null.
+     */
+    fun setLayoutOption(key: String, value: Any?): String? {
+        if (value == null) ((userState()["arrange"] as? Map<*, *>)?.get(form) as? MutableMap<*, *>)?.remove(key)
+        else {
+            val spec = layoutNow()?.options?.get(key) ?: return words.noLayoutOption(appName, key)
+            val r = fits(spec, if (value is Number) value.toDouble() else value, words)
+            if (r is Fit.Why) return r.why
+            userState().getOrPut("arrange") { LinkedHashMap<String, Any?>() }.obj().getOrPut(form) { LinkedHashMap<String, Any?>() }.obj()[key] = (r as Fit.Ok).value
+        }
+        commit("user")
+        return null
+    }
+
+    /** The layout's options as rows, only those the app gave a title. */
+    fun arrangement(): List<ArrangeRow> {
+        val rows = layoutNow()?.options?.values.orEmpty().filter { it.title != null }
+        if (rows.isEmpty()) return emptyList()
+        val without = PackResolver.resolve(stack(arrange = false), app, form, c, words).layout.options
+        fun name(o: Spec, v: String) = PackText.of(o.names[v], lang)
+        return rows.map { o ->
+            val now = resolved.layout.options[o.key]
+            ArrangeRow(
+                o.key!!, o.type, PackText.of(o.title, lang), PackText.of(o.line, lang),
+                if (o.type == "choice") o.choices.orEmpty().map { ChoiceRow(tpl(it), name(o, tpl(it))) } else null,
+                if (o.type == "list") o.members.orEmpty().map { MemberRow(it, name(o, it), it in o.required.orEmpty()) } else null,
+                o.min, o.max, now?.value, without[o.key]?.value, now?.from, ownArrange().containsKey(o.key),
+            )
+        }
+    }
+
+    /** What a trigger does now: the action's name, or null (nothing, or not offered here). */
+    fun gesture(trigger: String): String? = (resolved.gestures[trigger]?.value as? String)?.takeIf { it != "none" }
+
+    /** Your own choice for a trigger ("none" for nothing, null takes it back). A reason when it cannot be, else null. */
+    fun setUserGesture(trigger: String, action: String?): String? {
+        if (action == null) (userState()["gestures"] as? MutableMap<*, *>)?.remove(trigger)
+        else {
+            val g = c.gestures.firstOrNull { it.trigger == trigger && form in it.forms }
+                ?: return if (Arrange.triggerKind(trigger) == "never") words.neverTrigger else words.noGesture(appName, trigger)
+            if (action !in g.choices) return words.notOneOf(action, g.choices.joinToString(", "))
+            userState().getOrPut("gestures") { LinkedHashMap<String, Any?>() }.obj()[trigger] = action
+        }
+        commit("user")
+        return null
+    }
+
+    /** The gestures and keys the app offers in this form, as rows. */
+    fun gestures(): List<GestureRow> {
+        if (c.gestures.isEmpty()) return emptyList()
+        val without = PackResolver.resolve(stack(gestures = false), app, form, c, words).gestures
+        return c.gestures.filter { form in it.forms }.map { g ->
+            val now = resolved.gestures.getValue(g.trigger)
+            GestureRow(
+                g.trigger, if (g.title != null) PackText.of(g.title, lang) else Arrange.triggerTitle(g.trigger, lang),
+                g.choices.map { ChoiceRow(it, if (it == "none") PackText.of(Arrange.PLACES["none"], lang) else actionTitle(it)) },
+                now.value as String, without.getValue(g.trigger).value as String, now.from, ownGestures().containsKey(g.trigger),
+            )
+        }
+    }
+
+    /** An action in the person's words, for a hint under the finger. */
+    fun actionTitle(name: String): String = PackText.of(c.actions[name]?.title, lang)
+
+    /** The picture behind a page (background/<place>) in one theme, or null. In OLED only when a pack brings one for OLED. */
+    fun background(place: String, context: String): PackImage.Picture? {
+        val r = resolved.backgrounds[place]?.get(context) ?: return null
+        val bytes = bodies[r.from]?.files?.get(r.path) ?: return null
+        return PackImage.Picture(bytes, r.picture ?: "png", r.from)
+    }
+
+    /** How much canvas goes over that picture ([scrimFor]). */
+    fun scrim(context: String, pixels: List<DoubleArray>): Double = scrimFor(resolved.look, context, pixels)
+    fun mutedOnPicture(context: String): String = mutedOnPicture(resolved.look, context)
 
     fun layout(): LayoutChoice = LayoutChoice(resolved.layout.name, resolved.layout.from, resolved.layout.options.mapValues { it.value.value })
     fun setting(key: String): Any? = resolved.settings[key]?.value
@@ -545,7 +664,7 @@ class StillPacks(
                 OptionRow(
                     o.key, o.type, PackText.of(o.title, lang), PackText.of(o.line, lang), o.required, o.more,
                     o.min, o.max, o.step, o.unit, o.choices?.map { ChoiceRow(it.value, PackText.of(it.title, lang)) }, o.default,
-                    opts[o.key] ?: o.default, opts.containsKey(o.key), notes[o.key],
+                    opts[o.key] ?: o.default, opts.containsKey(o.key), notes[o.key], o.members?.map { MemberRow(it.value, PackText.of(it.title, lang), it.value in o.keep) },
                 )
             }
             .sortedByDescending { it.required }

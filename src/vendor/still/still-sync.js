@@ -25,7 +25,6 @@ export const TOMBSTONE_DAYS = 30;
 /** A stamp further ahead of this device's own clock is refused. */
 export const MAX_AHEAD_MS = 10 * 60 * 1000;
 const COUNT_MAX = 0xffff;
-const BASE_ID = 'app.still.base';
 
 /* ------------------------------------------------------------------ clock */
 
@@ -592,7 +591,8 @@ export function applyPacksState(fields = {}, state = {}, { files = [], whole = f
       const parts = { ...e.parts };
       const le = own(herePacks, id) && isObj(herePacks[id]) ? herePacks[id] : null;
       if (le && isObj(le.parts) && own(le.parts, 'modules')) parts.modules = le.parts.modules;
-      packs[id] = { on: typeof e.on === 'boolean' ? e.on : id !== BASE_ID, parts, options: e.options, ...(typeof e.asked === 'boolean' ? { asked: e.asked } : {}) };
+      // No word on it: the list was never told to turn it on (still-packs.js, told).
+      packs[id] = { ...(typeof e.on === 'boolean' ? { on: e.on } : {}), parts, options: e.options, ...(typeof e.asked === 'boolean' ? { asked: e.asked } : {}) };
     }
     const order = orderFromPlaces(Object.fromEntries(L.places));
     // A held removal keeps its place and entry as they are here.
@@ -668,8 +668,8 @@ export function applyPacksState(fields = {}, state = {}, { files = [], whole = f
     for (const id of removed) {
       const snap = {};
       for (const [name, L] of hereLists) {
-        const e = isObj(L.packs) && own(L.packs, id) && isObj(L.packs[id]) ? L.packs[id] : { on: true, parts: {}, options: {} };
-        snap[name] = { index: Math.max(0, (Array.isArray(L.order) ? L.order : []).indexOf(id)), entry: clone(e) };
+        const e = isObj(L.packs) && own(L.packs, id) && isObj(L.packs[id]) ? L.packs[id] : null;
+        if (e) snap[name] = { index: Math.max(0, (Array.isArray(L.order) ? L.order : []).indexOf(id)), entry: clone(e) };
       }
       const rec = mineAll[id];
       const tomb = own(fields, key('pack', id)) ? fields[key('pack', id)] : null;

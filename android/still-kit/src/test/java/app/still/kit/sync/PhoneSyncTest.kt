@@ -200,6 +200,19 @@ class PhoneSyncTest {
         app.close()
     }
 
+    /** Why sync could not start is said once per try, without an address, a code or a key. */
+    @Test fun aFailureIsSaid() = temp { dir ->
+        val said = ArrayList<String>()
+        val c = config(dir)
+        val h = PhoneSyncHolder({ said += failureWords(it) }) { _, _, _ -> throw KeysLater(IllegalStateException("Not initialized")) }
+        assertNull(h.app(c, "Still Music", { emptyMap() }))
+        assertTrue(h.later)
+        assertEquals(listOf("KeysLater: The device's keys cannot be opened now, from IllegalStateException: Not initialized"), said)
+        val secret = SyncKeys.b64(ByteArray(32) { 7 })
+        val w = failureWords(java.io.IOException("https://ares.tail1234.ts.net:4750/x ares.tail1234.ts.net 127.0.0.1:4750 482 913 $secret"))
+        for (s in listOf("ares", "tail1234", "127.0", "482", "913", secret)) assertFalse(w, w.contains(s))
+    }
+
     /** A Disconnect whose window outlives the app: on disk at once, done at the next start, the revocation signed. */
     @Test fun disconnectOutlivesTheApp() = runBlocking {
         val dir = Files.createTempDirectory("still-phone-sync").toFile()

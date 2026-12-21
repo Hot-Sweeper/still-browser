@@ -153,6 +153,10 @@ export function createFolderBridge({ packs, view, log = () => {} }) {
       apps[app] = a;
     }
     const next = { v: 1, shared: clone(L.shared), apps, installed, removed: [] };
+    // The person's own settings from another device: the folder has no place for them (each app here
+    // keeps its own in apps/<app>.json), so the view holds them. Leaving them out would read as a
+    // removal and take them off the device they came from.
+    if (isObj(before.user)) next.user = clone(before.user);
     if (!sameValue(next, before)) await writeAtomic(viewState, text(next), 0o600);
     base = read;
     written = next;

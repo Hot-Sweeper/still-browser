@@ -1,6 +1,6 @@
 // What a pack may set: the look contract (built from the Still pack, so a pack and
-// tokens.json speak the same words) and an app's own contract (its layouts, settings
-// and images, contracts/*.json in the app). Mirrors ui/still-packs.js.
+// tokens.json speak the same words) and an app's own contract (its layouts, settings,
+// gestures and images, contracts/*.json in the app). Mirrors ui/still-packs.js.
 package app.still.kit.packs
 
 /** A pack's reference to one of its options, in place of a value. */
@@ -12,10 +12,11 @@ object Look {
     const val STILL_ID = "app.still.still"
     const val BASE_ID = "app.still.base"
     val CONTEXTS = listOf("oled", "dark", "light")
-    val PARTS = listOf("look", "layouts", "settings", "images", "sounds", "modules")
-    internal val PART_ON = mapOf("look" to true, "layouts" to true, "settings" to true, "images" to true, "sounds" to false, "modules" to false)
-    internal val SOUND_MOMENTS = listOf("tick", "toggle-on", "toggle-off", "confirm", "toast", "error")
+    val PARTS = listOf("look", "layouts", "settings", "gestures", "images", "sounds", "modules")
+    internal val PART_ON = mapOf("look" to true, "layouts" to true, "settings" to true, "gestures" to true, "images" to true, "sounds" to false, "modules" to false)
+    val SOUND_MOMENTS = listOf("tick", "toggle-on", "toggle-off", "confirm", "toast", "error")
     internal val NEVER_PACKABLE = listOf("block", "blocking", "agent", "agents", "plugin", "plugins", "home", "update", "updates", "permission", "permissions", "trust", "protection", "security", "privacy")
+    internal fun isNever(key: String) = key.substringBefore('.').lowercase() in NEVER_PACKABLE
     val DENSITY = mapOf("compact" to 0.86, "regular" to 1.0, "roomy" to 1.16)
     val HAPTICS = listOf("light", "normal", "firm")
     internal const val UNDO_MS = 10L * 60 * 1000
@@ -57,17 +58,32 @@ class Spec(
     val packable: Boolean = true,
     val label: String = "",
     val check: ((Any?) -> Fit)? = null,
+    /** A list's parts, and the ones that must stay. */
+    val members: List<String>? = null,
+    val required: List<String>? = null,
+    /** What its row says: the app's words ({ en, de }), and each value's. Without a title it is not a row. */
+    val title: Any? = null,
+    val line: Any? = null,
+    val names: Map<String, Any?> = emptyMap(),
 ) {
-    fun copy(label: String) = Spec(type, min, max, choices, default, key, packable, label, check)
+    fun copy(label: String = this.label, key: String? = this.key, packable: Boolean = this.packable) =
+        Spec(type, min, max, choices, default, key, packable, label, check, members, required, title, line, names)
 }
 
 /** A value that fits its place, or why it does not. */
 sealed class Fit {
-    class Ok(val value: Any?) : Fit()
+    /** [fixed]: what was put right on the way (a list's unknown, missing or surplus parts). */
+    class Ok(val value: Any?, val fixed: List<String> = emptyList()) : Fit()
     class Why(val why: String) : Fit()
 }
 
 class LayoutSpec(val name: String, val forms: List<String>, val options: Map<String, Spec>)
+
+/** Something a gesture or a key may do. [packable]: a pack may put it on one (never what is about safety). */
+class ActionSpec(val name: String, val title: Any?, val line: Any?, val packable: Boolean)
+
+/** A gesture or key the app offers, and what it may do: "none" always may. */
+class GestureSpec(val trigger: String, val forms: List<String>, val choices: List<String>, val packable: List<String>, val default: String, val title: Any?)
 
 /** An app's contract, normalised. */
 class Contract(
@@ -76,17 +92,30 @@ class Contract(
     val settings: Map<String, Spec>,
     val images: List<String>,
     val iconNames: List<String>?,
+    val actions: Map<String, ActionSpec> = emptyMap(),
+    val gestures: List<GestureSpec> = emptyList(),
 ) {
     companion object {
-        /** [json]: the app's contract as JSON (layouts, settings, images); null for the defaults. */
+        /** [json]: the app's contract as JSON (layouts, settings, images, actions, gestures); null for the defaults. */
         fun of(json: Map<String, Any?>?): Contract {
             val c = json ?: emptyMap()
             fun specOf(o: Map<*, *>): Spec {
                 val dflt = o.at("default")
+                fun valueOf(it: Any?) = if (it is Map<*, *>) it.at("value") else it
+                // What a row says: the app's words, or the shared names of the usual positions.
+                val named = (o["choices"] as? List<*>) ?: (o["members"] as? List<*>) ?: emptyList<Any?>()
+                val names = named.associate { v -> tpl(valueOf(v)).let { it to ((v as? Map<*, *>)?.get("title") ?: Arrange.PLACES[it] ?: it) } }
                 return when (o["type"]) {
-                    "choice" -> Spec("choice", choices = (o["choices"] as? List<*> ?: emptyList<Any?>()).map { if (it is Map<*, *>) it.at("value") else it }, default = dflt)
-                    "number" -> Spec("number", min = (o["min"] as? Number)?.toDouble(), max = (o["max"] as? Number)?.toDouble(), default = dflt)
-                    "switch", "color", "text" -> Spec(o["type"] as String, default = dflt)
+                    "choice" -> Spec("choice", choices = (o["choices"] as? List<*> ?: emptyList<Any?>()).map(::valueOf), default = dflt, title = o["title"], line = o["line"], names = names)
+                    "number" -> Spec("number", min = (o["min"] as? Number)?.toDouble(), max = (o["max"] as? Number)?.toDouble(), default = dflt, title = o["title"], line = o["line"])
+                    "switch", "color", "text" -> Spec(o["type"] as String, default = dflt, title = o["title"], line = o["line"])
+                    "list" -> {
+                        val members = named.map { tpl(valueOf(it)) }
+                        val required = ((o["required"] as? List<*>) ?: emptyList<Any?>()).filterIsInstance<String>().filter { it in members }
+                        val max = (o["max"] as? Number)?.toDouble()
+                        val usual = ((o["default"] as? List<*>)?.filterIsInstance<String>()) ?: members
+                        Spec("list", max = max, default = Arrange.arrange(members, required, usual, max?.toInt(), usual).list, members = members, required = required, title = o["title"], line = o["line"], names = names)
+                    }
                     else -> Spec("none")
                 }
             }
@@ -94,19 +123,31 @@ class Contract(
                 LayoutSpec(
                     l["name"].toString(),
                     (l["forms"] as? List<*>)?.map { it.toString() } ?: listOf("desktop", "phone"),
-                    ((l["options"] as? List<*>) ?: emptyList<Any?>()).filterIsInstance<Map<*, *>>().associate { o -> o["key"].toString() to specOf(o).let { s -> Spec(s.type, s.min, s.max, s.choices, s.default, o["key"].toString()) } },
+                    ((l["options"] as? List<*>) ?: emptyList<Any?>()).filterIsInstance<Map<*, *>>().associate { o -> o["key"].toString() to specOf(o).copy(key = o["key"].toString()) },
                 )
             }
             val settings = LinkedHashMap<String, Spec>()
             for (s in ((c["settings"] as? List<*>) ?: emptyList<Any?>()).filterIsInstance<Map<*, *>>()) {
                 val key = s["key"].toString()
-                val base = specOf(s)
-                val packable = s["packable"] != false && key.substringBefore('.').lowercase() !in Look.NEVER_PACKABLE
-                settings[key] = Spec(base.type, base.min, base.max, base.choices, base.default, key, packable)
+                settings[key] = specOf(s).copy(key = key, packable = s["packable"] != false && !Look.isNever(key))
             }
             val images = (c["images"] as? List<*>)?.map { it.toString() } ?: listOf("logo", "cover", "icons/*")
             val icons = (c["iconNames"] as? List<*>)?.map { it.toString() }
-            return Contract((c["version"] as? Number)?.toDouble() ?: 1.0, layouts, settings, images, icons)
+            // Gestures and keys: what the app lets a trigger do. An action about safety is never one
+            // a pack can put on a gesture, and "none" always is.
+            val actions = LinkedHashMap<String, ActionSpec>()
+            for (a in ((c["actions"] as? List<*>) ?: emptyList<Any?>()).filterIsInstance<Map<*, *>>()) {
+                val nm = a["name"] as? String ?: continue
+                actions[nm] = ActionSpec(nm, a["title"] ?: nm, a["line"], a["packable"] != false && !Look.isNever(nm))
+            }
+            val gestures = ((c["gestures"] as? List<*>) ?: emptyList<Any?>()).filterIsInstance<Map<*, *>>().filter { Arrange.triggerKind(it["trigger"]) in listOf("gesture", "key") }.map { g ->
+                val names = (((g["actions"] as? List<*>)?.map { it.toString() } ?: actions.keys.toList()) + "none").distinct().filter { it == "none" || it in actions }
+                GestureSpec(
+                    g["trigger"] as String, (g["forms"] as? List<*>)?.map { it.toString() } ?: listOf("desktop", "phone"), names,
+                    names.filter { it == "none" || actions.getValue(it).packable }, (g["default"] as? String)?.takeIf { it in names } ?: "none", g["title"],
+                )
+            }
+            return Contract((c["version"] as? Number)?.toDouble() ?: 1.0, layouts, settings, images, icons, actions, gestures)
         }
 
         fun parse(json: String): Contract = of(Json.parse(json).obj())
@@ -124,6 +165,10 @@ internal fun fits(spec: Spec, v: Any?, w: PackWords = PackWords.EN): Fit = when 
     }
     "choice" -> if (spec.choices.orEmpty().any { same(it, v) }) Fit.Ok(v) else Fit.Why(w.notOneOf(v, spec.choices.orEmpty().joinToString(", ") { tpl(it) }))
     "switch" -> if (v is Boolean) Fit.Ok(v) else Fit.Why(w.notSwitch(v))
+    // An ordered list: what the app lacks goes, what must stay comes back (Arrange).
+    "list" -> if (v !is List<*> || v.any { it !is String }) Fit.Why(w.notList) else Arrange.arrange(spec, v).let { a ->
+        Fit.Ok(a.list, a.unknown.map { w.notMember(it) } + a.added.map { w.mustStay(it) } + a.cut.map { w.listMax(it, spec.max?.toInt() ?: 0) })
+    }
     "text" -> if (v is String && v.length <= 200) Fit.Ok(v) else Fit.Why(w.notShortText)
     else -> Fit.Why(w.notSettable)
 }
@@ -136,6 +181,10 @@ internal fun optionFits(opt: PackOption, spec: Spec, w: PackWords = PackWords.EN
         return w.optionRange(opt.key, tpl(opt.min), tpl(opt.max), spec.label, tpl(spec.min ?: Undefined), tpl(spec.max ?: Undefined))
     if (spec.type == "choice") {
         val bad = opt.choices.orEmpty().map { it.value }.filter { v -> spec.choices.orEmpty().none { same(it, v) } }
+        if (bad.isNotEmpty()) return w.optionChoices(opt.key, bad.joinToString(", "), spec.label)
+    }
+    if (spec.type == "list") {
+        val bad = opt.members.orEmpty().map { it.value }.filter { it !in spec.members.orEmpty() }
         if (bad.isNotEmpty()) return w.optionChoices(opt.key, bad.joinToString(", "), spec.label)
     }
     return null

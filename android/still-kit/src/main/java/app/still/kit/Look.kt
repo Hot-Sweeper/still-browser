@@ -5,6 +5,7 @@ package app.still.kit
 
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.runtime.Composable
@@ -18,11 +19,13 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import app.still.kit.packs.Look
 import app.still.kit.packs.PackColors
 import app.still.kit.packs.ResolvedLook
+import kotlin.math.roundToInt
 
 /** Everything a pack can change about how an app looks and feels, in Compose types. */
 @Immutable
@@ -148,6 +151,25 @@ data class StillTheme(
     val dangerPress: Color get() = c.dangerPress
 }
 
+/** [at] as the look rounds corners (shape.radius). Circles and true pills stay what they are. */
+fun StillTheme.corner(at: Dp): Dp = at * shape.radius
+@Composable
+fun rounded(at: Dp): RoundedCornerShape = RoundedCornerShape(LocalStill.current.corner(at))
+
+/** A colour the kit mixes itself ([was]) where a token has a say too: [was] while [of] is Still's own, the pack's once it is not. */
+internal fun StillTheme.own(was: Color, of: (StillColors) -> Color): Color =
+    of(c).let { now -> if (now == of(if (!dark) StillTokens.light else if (name == "oled") StillTokens.oled else StillTokens.dark)) was else now }
+
+/**
+ * A time of the kit's own that no token names, stretched as the look stretches the token it
+ * sits by: [ms] at Still's [still], in step with the look's [now].
+ */
+internal fun inStep(ms: Int, now: Int, still: Int): Int = if (now == still) ms else (ms * now / still.toFloat()).roundToInt()
+/** Short glides (a swatch growing, a knob widening): in step with the segment slide. */
+internal fun StillMotion.glide(ms: Int): Int = inStep(ms, segmentSlideMs, StillTokens.segmentSlideMs)
+/** Folds: in step with the press letting go. */
+internal fun StillMotion.fold(ms: Int): Int = inStep(ms, pressOutMs, StillTokens.pressOutMs)
+
 val LocalStill = staticCompositionLocalOf { theme("oled", true) }
 
 /** The theme [name] (oled, dark, light, system) of [look]. */
@@ -163,13 +185,19 @@ fun theme(name: String, systemDark: Boolean, look: StillLook = StillLook.Still, 
  * The kit's theme root: hands [name]'s theme of [look] down the tree, selected text in the
  * theme's own colours (never Android's blue), and the look's haptic strength to [Tactile].
  * [font] is a pack font's family, when the look names one ([rememberStillPacks] loads it).
+ * [packs] (the app's own, by itself) brings the rest a pack may bring: every icon of the
+ * shared set, the six sounds, and what [StillBackground], [StillCover] and the gestures read.
  */
 @Composable
-fun StillThemed(name: String, look: StillLook = StillLook.Still, font: FontFamily? = null, content: @Composable () -> Unit) {
+fun StillThemed(name: String, look: StillLook = StillLook.Still, font: FontFamily? = null, packs: PacksState? = StillPage.packs, content: @Composable () -> Unit) {
     val still = theme(name, isSystemInDarkTheme(), look, StillType(look.typeScale, font ?: Inter))
     SideEffect { Tactile.strength = look.haptics }
     val selection = TextSelectionColors(handleColor = still.c.text, backgroundColor = still.c.text.copy(alpha = .28f))
-    CompositionLocalProvider(LocalStill provides still, LocalTextSelectionColors provides selection) {
+    val m = look.motion
+    CompositionLocalProvider(
+        LocalStill provides still, LocalTextSelectionColors provides selection, LocalPacks provides packs,
+        LocalStillIcons provides (packs?.icons ?: emptyMap()), LocalStillIconMotion provides StillIconMotion(m.glide(300), m.ease),
+    ) {
         // Sheets cover the screen even when opened from inside a list (one host per app).
         if (LocalSheetLayer.current == null) SheetHost(content) else content()
     }

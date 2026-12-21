@@ -6,13 +6,16 @@
 package app.still.kit
 
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Color
@@ -20,8 +23,10 @@ import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -282,12 +287,25 @@ enum class StillGlyph(val id: String, val path: String, val fill: Boolean = fals
     }
 }
 
+/** A pack's own drawing of an icon, in one colour, on the same 24-unit grid. */
+interface StillIconArt {
+    fun draw(scope: DrawScope, tint: Color)
+}
+/** The icons a pack replaces, by their icons.json name: every StillIcon below draws them (the kit's StillThemed provides it). */
+val LocalStillIcons = staticCompositionLocalOf<Map<String, StillIconArt>> { emptyMap() }
+
+/** How play turns into pause: Still's time and curve, or the look's. */
+class StillIconMotion(val ms: Int, val ease: Easing)
+val LocalStillIconMotion = staticCompositionLocalOf { StillIconMotion(300, stillEase) }
+
 private val stillParsed = HashMap<String, Path>()
 private fun stillPath(d: String): Path = stillParsed.getOrPut(d) { PathParser().parsePathString(d).toPath() }
 
 /** A Still icon in [color]; the paths are scaled once per size, so redraws only draw. */
 @Composable
 fun StillIcon(glyph: StillGlyph, color: Color, size: Dp = 22.dp, modifier: Modifier = Modifier) {
+    val art = LocalStillIcons.current[glyph.id]
+    if (art != null) { Canvas(modifier.size(size)) { art.draw(this, color) }; return }
     Spacer(
         modifier.size(size).drawWithCache {
             val u = this.size.width / 24f
@@ -316,10 +334,19 @@ private val stillEase = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
 /**
  * One glyph for play and pause: the two halves of a rounded triangle that
  * fold into the two bars, on Still's ease (Still Music Kit.kt PlayPause).
+ * A pack's own play or pause fades into the other.
  */
 @Composable
 fun StillPlayPause(playing: Boolean, color: Color, size: Dp, modifier: Modifier = Modifier) {
-    val k by animateFloatAsState(if (playing) 1f else 0f, tween(300, easing = stillEase), label = "playpause")
+    val k by animateFloatAsState(if (playing) 1f else 0f, tween(LocalStillIconMotion.current.ms, easing = LocalStillIconMotion.current.ease), label = "playpause")
+    val icons = LocalStillIcons.current
+    if ("play" in icons || "pause" in icons) {
+        Box(modifier.size(size)) {
+            StillIcon(StillGlyph.Play, color, size, Modifier.graphicsLayer { alpha = 1f - k })
+            StillIcon(StillGlyph.Pause, color, size, Modifier.graphicsLayer { alpha = k })
+        }
+        return
+    }
     Canvas(modifier.size(size)) {
         val u = this.size.width / 24f
         val play = listOf(

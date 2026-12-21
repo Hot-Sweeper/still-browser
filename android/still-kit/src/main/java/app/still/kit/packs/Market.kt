@@ -47,19 +47,23 @@ class MarketWords private constructor(private val m: Map<String, String>) {
     val unpublished get() = this["unpublished"]
     val unread get() = this["unread"]
     val address get() = this["address"]
+    val staleAway get() = this["staleAway"]
     val downloadFailed get() = this["downloadFailed"]
+    val downloadOffline get() = this["downloadOffline"]
     val sizeMismatch get() = this["sizeMismatch"]
     val shaMismatch get() = this["shaMismatch"]
 
     companion object {
         val EN = mapOf(
-            "offline" to "Offline. Packs show here when you are back online.",
-            "stale" to "Offline. This is the list from your last visit.",
-            "unavailable" to "The packs list is not reachable right now.",
+            "offline" to "You are offline. Packs show here when you are back online.",
+            "stale" to "You are offline. This is the list from your last visit.",
+            "unavailable" to "The packs list cannot be reached right now.",
+            "staleAway" to "The packs list cannot be reached right now. This is the one from your last visit.",
             "unpublished" to "No packs are published yet.",
             "unread" to "The packs list could not be read.",
             "address" to "The marketplace address must be https, without a query",
-            "downloadFailed" to "It could not be downloaded. Try again when you are online",
+            "downloadFailed" to "It cannot be reached right now. Try again later",
+            "downloadOffline" to "You are offline. Try again when you are back online",
             "sizeMismatch" to "The download is not the size the marketplace lists, so Still refused it",
             "shaMismatch" to "The download does not match the marketplace's sha256, so Still refused it",
             "entry" to "is not an entry",
@@ -78,13 +82,15 @@ class MarketWords private constructor(private val m: Map<String, String>) {
             "entryTwice" to "lists an id that is already in the index",
         )
         val DE = mapOf(
-            "offline" to "Offline. Die Packs erscheinen hier, sobald du wieder online bist.",
-            "stale" to "Offline. Das ist die Liste von deinem letzten Besuch.",
+            "offline" to "Du bist offline. Die Packs erscheinen hier, sobald du wieder online bist.",
+            "stale" to "Du bist offline. Das ist die Liste von deinem letzten Besuch.",
             "unavailable" to "Die Liste der Packs ist gerade nicht erreichbar.",
+            "staleAway" to "Die Liste der Packs ist gerade nicht erreichbar. Das ist die von deinem letzten Besuch.",
             "unpublished" to "Es sind noch keine Packs veröffentlicht.",
             "unread" to "Die Liste der Packs ließ sich nicht lesen.",
             "address" to "Die Adresse des Marktplatzes muss https sein, ohne Abfrage",
-            "downloadFailed" to "Es ließ sich nicht laden. Versuch es noch mal, wenn du online bist",
+            "downloadFailed" to "Es ist gerade nicht erreichbar. Versuch es später noch mal",
+            "downloadOffline" to "Du bist offline. Versuch es noch mal, wenn du wieder online bist",
             "sizeMismatch" to "Der Download hat nicht die Größe, die der Marktplatz nennt, darum hat Still ihn abgelehnt",
             "shaMismatch" to "Der Download passt nicht zur sha256 des Marktplatzes, darum hat Still ihn abgelehnt",
             "entry" to "ist kein Eintrag",
@@ -255,7 +261,7 @@ class MarketResponse(val status: Int, val headers: Map<String, String> = emptyMa
 
 /**
  * The network for the marketplace: a GET with only the headers given (If-None-Match at most),
- * reading at most [max] bytes. Throws IOException when offline. Tests and previews stand in.
+ * reading at most [max] bytes. Throws UnknownHostException when offline, another IOException when only this address does not answer. Tests and previews stand in.
  */
 fun interface MarketHttp {
     fun get(url: String, headers: Map<String, String>, max: Int): MarketResponse
@@ -350,14 +356,17 @@ class MarketClient(
     private fun fromCache(why: String?): MarketList {
         val p = cache?.body?.let { Market.parseIndex(it, words) }
         if (p == null || !p.ok) return MarketList(false, why == "offline", emptyList(), emptyList(), when (why) { "offline" -> words.offline; "unread" -> words.unread; "unpublished" -> words.unpublished; else -> words.unavailable })
-        return MarketList(true, why == "offline", p.packs, p.dropped, if (why == null) null else if (why == "offline") words.stale else words.unavailable, cache!!.at)
+        return MarketList(true, why == "offline", p.packs, p.dropped, if (why == null) null else if (why == "offline") words.stale else words.staleAway, cache!!.at)
     }
+
+    /** No connection at all, or only this address: nothing says Offline for the second. */
+    private fun offline(e: Exception) = e is java.net.UnknownHostException || e is java.net.NoRouteToHostException
 
     private fun refresh(): MarketList = synchronized(lock) {
         if (!indexOk) return MarketList(false, false, emptyList(), emptyList(), words.address)
         val etag = cache?.takeIf { it.body != null }?.etag
         val res = try { http.get(index, if (etag != null) mapOf("If-None-Match" to etag) else emptyMap(), Market.INDEX_BYTES) }
-            catch (_: Exception) { keep(checked = now()); return fromCache("offline") }
+            catch (e: Exception) { keep(checked = now()); return fromCache(if (offline(e)) "offline" else "unavailable") }
         if (res.status == 304 && cache?.body != null) { keep(at = now(), checked = now()); return fromCache(null) }
         // 404: no index.json is published (yet). Without a list from before that is a quiet empty market, not a fault.
         if (!res.ok) { keep(checked = now()); return fromCache(if (res.status == 404) "unpublished" else "unavailable") }
@@ -374,9 +383,13 @@ class MarketClient(
     /** The list as last read, without asking (null before the first). */
     fun cached(): MarketList? = if (cache?.body != null) fromCache(null) else null
 
-    /** Newer versions of installed packs (id to version). Asks the network at most once a day ([force]: now). */
-    fun updates(installed: Map<String, String>, force: Boolean = false): List<MarketUpdate> {
-        val due = force || cache == null || now() - (cache?.checked ?: 0) >= Market.DAY
+    /**
+     * Newer versions of installed packs (id to version). Asks the network at most once a day ([force]: now);
+     * with [ask] false (the Packs page before Browse is pressed) it answers from the list as last read.
+     */
+    fun updates(installed: Map<String, String>, force: Boolean = false, ask: Boolean = true): List<MarketUpdate> {
+        if (!ask && cache?.body == null) return emptyList()
+        val due = ask && (force || cache == null || now() - (cache?.checked ?: 0) >= Market.DAY)
         val r = if (due) refresh() else fromCache(null)
         return Market.updates(r.packs, installed)
     }
@@ -384,7 +397,7 @@ class MarketClient(
     /** The entry's file, checked against its size and sha256. */
     fun download(entry: MarketEntry): MarketDownload {
         if (!Market.address(entry.url)) return MarketDownload(false, reason = words.address)
-        val res = try { http.get(entry.url, emptyMap(), maxOf(entry.size, 22)) } catch (_: Exception) { return MarketDownload(false, reason = words.downloadFailed, offline = true) }
+        val res = try { http.get(entry.url, emptyMap(), maxOf(entry.size, 22)) } catch (e: Exception) { return offline(e).let { MarketDownload(false, reason = if (it) words.downloadOffline else words.downloadFailed, offline = it) } }
         if (!res.ok) return MarketDownload(false, reason = words.downloadFailed)
         val bytes = res.body ?: return MarketDownload(false, reason = words.sizeMismatch)
         val why = Market.checkDownload(bytes, entry, words)
@@ -403,7 +416,7 @@ class MarketClient(
             val bytes = res.body
             val type = bytes?.let { Market.pictureKind(it) }
             if (res.ok && type != null) MarketPicture(true, bytes, type) else MarketPicture(false)
-        } catch (_: Exception) { MarketPicture(false, offline = true) }
+        } catch (e: Exception) { MarketPicture(false, offline = offline(e)) }
         if (r.ok) synchronized(previews) { previews[url] = r }
         return r
     }

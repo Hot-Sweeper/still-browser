@@ -21,7 +21,6 @@ const val TOMBSTONE_DAYS = 30
 const val MAX_AHEAD_MS = 10L * 60 * 1000
 const val PACKS_STATE = "packs-state"
 private const val COUNT_MAX = 0xffff
-private const val BASE_ID = "app.still.base"
 const val REVOKED = "revoked"
 val RECORD_TYPES = listOf(PACKS_STATE, "settings", "profile", REVOKED)
 /** Parts that sync. modules never does: each device approves modules itself. */
@@ -535,7 +534,9 @@ object StillSync {
                 val le = herePacks[id] as? Map<*, *>
                 val leParts = le?.get("parts") as? Map<*, *>
                 if (leParts != null && leParts.containsKey("modules")) parts["modules"] = copyJson(leParts["modules"])
-                packs[id] = linkedMapOf<String, Any?>("on" to ((e["on"] as? Boolean) ?: (id != BASE_ID)), "parts" to parts, "options" to e["options"]).also { o ->
+                // No word on it: the list was never told to turn it on (StillPacks, told).
+                packs[id] = linkedMapOf<String, Any?>("parts" to parts, "options" to e["options"]).also { o ->
+                    (e["on"] as? Boolean)?.let { o["on"] = it }
                     (e["asked"] as? Boolean)?.let { o["asked"] = it }
                 }
             }
@@ -621,9 +622,8 @@ object StillSync {
             for (id in removed) {
                 val snap = LinkedHashMap<String, Any?>()
                 for ((name, l) in hereLists) {
-                    val e = (l["packs"] as? Map<*, *>)?.get(id) as? Map<*, *>
-                    val entry = e?.let { copyJson(it) } ?: linkedMapOf<String, Any?>("on" to true, "parts" to LinkedHashMap<String, Any?>(), "options" to LinkedHashMap<String, Any?>())
-                    snap[name] = linkedMapOf("index" to maxOf(0, ((l["order"] as? List<*>) ?: emptyList<Any?>()).indexOf(id)), "entry" to entry)
+                    val e = (l["packs"] as? Map<*, *>)?.get(id) as? Map<*, *> ?: continue
+                    snap[name] = linkedMapOf("index" to maxOf(0, ((l["order"] as? List<*>) ?: emptyList<Any?>()).indexOf(id)), "entry" to copyJson(e))
                 }
                 val rec = mineAll[id] as Map<*, *>
                 val tomb = fields[key("pack", id)]

@@ -69,7 +69,7 @@ fun ColorSheet(open: Boolean, title: String, note: String?, value: String, defau
                 val standard = stringResource(R.string.still_color_standard)
                 for (c in list) {
                     val on = c.equals(value, ignoreCase = true)
-                    val lit by animateFloatAsState(if (on) 1f else 0f, tween(220, easing = th.motion.easeOut), label = "lit")
+                    val lit by animateFloatAsState(if (on) 1f else 0f, tween(th.motion.glide(220), easing = th.motion.easeOut), label = "lit")
                     val say = if (default != null && c.equals(default, ignoreCase = true)) "$standard, $c" else c
                     Box(
                         Modifier.size(48.dp).clip(CircleShape)
@@ -88,7 +88,7 @@ fun ColorSheet(open: Boolean, title: String, note: String?, value: String, defau
                 }
             }
             BasicText(stringResource(R.string.still_color_code), Modifier.padding(top = 18.dp, bottom = 6.dp), style = noteStyle())
-            Box(Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(12.dp)).background(th.c.text.copy(alpha = 0.07f)).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
+            Box(Modifier.fillMaxWidth().height(46.dp).clip(rounded(12.dp)).background(th.c.text.copy(alpha = 0.07f)).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
                 BasicTextField(code, { s ->
                     val v = s.trim().take(7)
                     code = v

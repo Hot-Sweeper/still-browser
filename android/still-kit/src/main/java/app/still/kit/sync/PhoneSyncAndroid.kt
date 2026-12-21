@@ -22,6 +22,7 @@ import android.os.Build
 import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.util.Log
 import app.still.kit.packs.Json
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -91,7 +92,7 @@ object StillPhoneSync {
     private val packsListeners = LinkedHashSet<() -> Unit>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    /** Ed25519 in the platform arrived with Android 13: below that the Devices group says so and stays off. */
+    /** Android 13 and newer; below that the Devices group says so and stays off. */
     val supported get() = Build.VERSION.SDK_INT >= 33
 
     /** "Still Music on Pixel 9" (still_sync_device_name): the phone's own name where the person set one. */
@@ -104,7 +105,7 @@ object StillPhoneSync {
     private var one: PhoneSyncHolder? = null
 
     @Synchronized
-    private fun holder(ctx: Context) = one ?: PhoneSyncHolder { config, approvals, settings -> open(ctx, config, approvals, settings) }.also { one = it }
+    private fun holder(ctx: Context) = one ?: PhoneSyncHolder({ Log.w("StillSync", "Sync is not available: " + failureWords(it)) }) { config, approvals, settings -> open(ctx, config, approvals, settings) }.also { one = it }
 
     /** The device's keys could not be opened when last asked, and may be later (a busy Keystore): ask [get] again. */
     fun later(context: Context) = supported && holder(context.applicationContext).later
@@ -132,7 +133,7 @@ object StillPhoneSync {
     }
 
     private fun open(ctx: Context, config: PhoneSyncConfig, approvals: (() -> Map<String, String>)?, settings: SyncedSettings?): PhoneSync {
-        val s = PhoneSync(config, KeystoreBox(), approvals = approvals, tailnet = { Tailnet.suffix(ctx) }, settings = settings, folderContext = Dispatchers.Main)
+        val s = PhoneSync(config, KeystoreBox(), approvals = approvals, tailnet = { Tailnet.suffix(ctx) }, settings = settings, folderContext = Dispatchers.Main, testHosts = debugHosts)
         s.onPacks = { synchronized(packsListeners) { packsListeners.toList() }.forEach { runCatching { it() } } }
         // The job runs only while there is something for it.
         scope.launch { s.status.map { it.job }.distinctUntilChanged().collect { schedule(ctx, it) } }

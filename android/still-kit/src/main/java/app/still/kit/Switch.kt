@@ -100,7 +100,7 @@ fun StillSwitch(on: Boolean, onChange: ((Boolean) -> Unit)? = null) {
     var slid by remember { mutableFloatStateOf(Float.NaN) }
     var touched by remember { mutableStateOf(false) }
     val held = touched || host?.pressed == true
-    val grow by animateDpAsState(if (held && change != null) SwitchMath.GROW else 0.dp, if (reduced) snap() else tween(160, easing = m.easeOut), label = "grow")
+    val grow by animateDpAsState(if (held && change != null) SwitchMath.GROW else 0.dp, if (reduced) snap() else tween(m.glide(160), easing = m.easeOut), label = "grow")
     val latest by rememberUpdatedState(on)
     val latestChange by rememberUpdatedState(change)
     // A flip from anywhere (a tap on the row, a release, the setting changed elsewhere) lands on the overshoot curve.

@@ -351,19 +351,88 @@ class PackEngineTest {
         assertNull(PackZip.fontCovers(enc("wOF2....")))
     }
 
-    @Test fun deviceChecksDropAWoff2FontWithoutTheLettersAndLongSounds() {
+    @Test fun deviceChecksDropAWoff2FontWithoutTheLetters() {
         val files = linkedMapOf(
             "still-pack.json" to enc(packJson("look" to listOf(mapOf("type" to mapOf("font" to "fonts/a.woff2")))) ),
             "fonts/a.woff2" to enc("wOF2...."),
         )
         val checks = object : PackChecks {
             override fun fontCovers(bytes: ByteArray, letters: String) = false
-            override fun soundSeconds(bytes: ByteArray) = 9.0
         }
         val packs = StillPacks(app = "still-music", contract = Fx.contract, checks = checks)
         val r = packs.addFolder(files)
         assertEquals(listOf("look.type.font"), r.left.map { it.where })
         assertNull(packs.font())
+    }
+
+    @Test fun aSoundIsReadForItsLengthAndLeftOutWhenItIsNone() {
+        val real = Fx.folder("full").getValue("sounds/on.ogg")
+        val long = real.copyOf().also { b ->
+            // The last page says it ends after four seconds.
+            var at = 0; var last = 0
+            while (at < b.size) { last = at; val n = b[at + 26].toInt() and 0xff; at += 27 + n + (0 until n).sumOf { b[at + 27 + it].toInt() and 0xff } }
+            java.nio.ByteBuffer.wrap(b).order(java.nio.ByteOrder.LITTLE_ENDIAN).putLong(last + 6, 4L * 48000)
+        }
+        val packs = Fx.engine()
+        val r = packs.addFolder(linkedMapOf(
+            "still-pack.json" to enc(packJson("sounds" to listOf(mapOf("files" to mapOf("toggle-on" to "sounds/on.ogg", "toggle-off" to "sounds/long.ogg", "tick" to "sounds/none.ogg"))))),
+            "sounds/on.ogg" to real, "sounds/long.ogg" to long, "sounds/none.ogg" to enc("OggS not a sound"),
+        ))
+        assertEquals(listOf("sounds[0].files.toggle-off", "sounds[0].files.tick"), r.left.map { it.where })
+        assertTrue(r.left[0].reason.contains("longer than 2 s"))
+        assertTrue(r.summary, r.summary.endsWith("2 values left out"))
+        // After Undo and after a restart the same parts and the same count.
+        val before = packs.row("org.test.pack")!!
+        packs.remove("org.test.pack"); packs.restore("org.test.pack")
+        val after = packs.row("org.test.pack")!!
+        assertEquals(before.parts.map { it.part }, after.parts.map { it.part })
+        assertEquals(before.left.size, after.left.size)
+        assertEquals(before.summary, after.summary)
+    }
+
+    @Test fun theListsBothKitsReadTheSame() {
+        val f = Json.parse(java.io.File(Fx.dir, "lists.json").readText()).obj()
+        for (c0 in f["cases"] as List<*>) {
+            val c = c0.obj()
+            for ((app, w) in c["expect"].obj()) {
+                val want = w.obj()
+                val store = MemoryPackStore()
+                StillPacks(app = app, store = store).also { e -> for (m in f["packs"] as List<*>) assertTrue(e.addManifest(m.obj()).ok) }
+                val state = Json.parse(store.loadState()!!).obj()
+                state["shared"] = c["shared"]; state["apps"] = c["apps"]
+                store.saveState(Json.stringify(state))
+                val e = StillPacks(app = app, store = store)
+                val what = "${c["name"]}, $app"
+                assertJson(want["list"], e.list().filter { it.id != Look.STILL_ID }.map { listOf(it.id, it.on) }, what)
+                assertJson(want["available"], e.available().map { it.id }, what)
+                val a = e.resolved.look.colors["dark"]!!["still-accent"]!!
+                assertEquals(what, want["accent"], if (a.from == Look.STILL_ID) "still" else a.value)
+            }
+        }
+    }
+
+    @Test fun anOwnListIsThisAppsAloneBothWays() {
+        val store = MemoryPackStore()
+        val music = StillPacks(app = "still-music", store = store)
+        music.follow = false
+        assertTrue(music.addManifest(Fx.pack()).ok)
+        val player = StillPacks(app = "still-player", store = store)
+        assertEquals(listOf("org.test.pack"), player.available().map { it.id })
+        assertTrue(player.list().none { it.id == "org.test.pack" })
+        // A save by the other app says nothing about it either.
+        player.setOn(Look.BASE_ID, true)
+        assertTrue(!store.loadState()!!.let { Json.parse(it).obj()["shared"].obj()["packs"].obj() }.containsKey("org.test.pack"))
+        assertTrue(player.addManifest(Fx.pack("id" to "org.test.other")).ok)
+        music.reload()
+        assertEquals(listOf("org.test.other"), music.available().map { it.id })
+        // Undo of an add of a pack another list has: out of this list only.
+        val r = player.addManifest(Fx.pack())
+        assertTrue(r.same && !r.updated)
+        assertEquals("org.test.pack", player.list().first().id)
+        r.undo()
+        assertEquals(listOf("org.test.pack"), player.available().map { it.id })
+        music.reload()
+        assertTrue(music.list().first().let { it.id == "org.test.pack" && it.on })
     }
 
     @Test fun aWhenOnARefusedOptionFollowsItsDefault() {

@@ -69,7 +69,8 @@ import kotlin.math.round
 /** One of Still's shared icons, faded as a whole when it would overlap itself. */
 @Composable
 fun GlyphIcon(glyph: StillGlyph, color: Color, size: Dp = 22.dp, modifier: Modifier = Modifier) {
-    val fade = glyphFade(color, glyph.fill && glyph.stroke > 0f)
+    // A pack's drawing may overlap itself too.
+    val fade = glyphFade(color, (glyph.fill && glyph.stroke > 0f) || glyph.id in LocalStillIcons.current)
     StillIcon(glyph, if (fade < 1f) color.copy(alpha = 1f) else color, size, modifier.faded(fade))
 }
 
@@ -243,7 +244,7 @@ fun Segmented(
                         // Grabbed off the pill: it comes to the finger first.
                         val segmentPx = (size.width - 2 * inset) / options.size
                         val under = ((offset.x - inset) / segmentPx).toInt().coerceIn(0, options.size - 1)
-                        if (under != ticked) { at = under.toFloat(); ticked = under; scope.launch { position.animateTo(at, tween(160, easing = m.easeOut)) } }
+                        if (under != ticked) { at = under.toFloat(); ticked = under; scope.launch { position.animateTo(at, tween(m.glide(160), easing = m.easeOut)) } }
                     },
                     onDragEnd = {
                         // A throw carries on: where the pill would coast to in 0.12 s, rounded to a word.
@@ -284,8 +285,8 @@ fun Segmented(
                 .width(segment)
                 .fillMaxHeight()
                 .clip(RoundedCornerShape(17.dp))
-                .background(if (t.dark) t.c.text.copy(alpha = 0.22f) else t.c.pillStrong)
-                .border(1.dp, if (t.dark) Color.Transparent else t.c.text.copy(alpha = 0.1f), RoundedCornerShape(17.dp)),
+                .background(t.own(if (t.dark) t.c.text.copy(alpha = 0.22f) else t.c.pillStrong) { it.soulFill })
+                .border(1.dp, t.own(if (t.dark) Color.Transparent else t.c.text.copy(alpha = 0.1f)) { it.soulEdge }, RoundedCornerShape(17.dp)),
         )
         Row(Modifier.fillMaxHeight(), horizontalArrangement = Arrangement.Start, verticalAlignment = Alignment.CenterVertically) {
             options.forEachIndexed { i, label ->

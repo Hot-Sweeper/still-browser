@@ -1,61 +1,85 @@
 // Still sync: the crypto a phone needs to talk to a peer (plans/HOME-SYNC.md), the Kotlin twin
-// of ui/sync/crypto.mjs. JCA only, no dependency: X25519 ("XDH"), Ed25519, AES/GCM, SHA-256.
+// of ui/sync/crypto.mjs. AES/GCM, HMAC and SHA-256 come from the platform (JCA); X25519 and
+// Ed25519 from BouncyCastle's lightweight classes, never by name from the platform.
+// Android's providers cannot be relied on for the two curves: on Android 15 "Ed25519" is only the
+// Android Keystore's, which makes no key without a KeyGenParameterSpec and reads none ("Not
+// initialized"), and what Conscrypt offers changes with its mainline updates. The JVM has both, so
+// a JCA call would pass every test on a computer and fail on the phone. BouncyCastle is one code
+// path for both, and R8 keeps only the few classes used here (no provider is registered).
 // - NoiseKK: Noise_KK_25519_AESGCM_SHA256 exactly as the Noise spec writes it, checked against
 //   the public test vectors in ui/sync/fixtures/noise-kk.json (NoiseKKTest).
 // - SyncKeys: device ids and the signature every field change carries (signatures.json).
-// Ed25519 in JCA needs Android 13 (API 33); on Android 12 the kit's phones ask a peer only
-// after the platform has it, or bring a provider (HOME-SYNC.md, Adopting it).
 package app.still.kit.sync
 
-import java.security.KeyFactory
-import java.security.KeyPairGenerator
+import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
+import org.bouncycastle.crypto.params.Ed25519PublicKeyParameters
+import org.bouncycastle.crypto.params.X25519PrivateKeyParameters
+import org.bouncycastle.crypto.params.X25519PublicKeyParameters
 import java.security.MessageDigest
-import java.security.PrivateKey
-import java.security.Signature
-import java.security.spec.PKCS8EncodedKeySpec
-import java.security.spec.X509EncodedKeySpec
+import java.security.SecureRandom
 import java.util.Base64
 import javax.crypto.Cipher
-import javax.crypto.KeyAgreement
 import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
+import org.bouncycastle.math.ec.rfc8032.Ed25519 as Rfc8032
 
 const val NOISE_SUITE = "Noise_KK_25519_AESGCM_SHA256"
 /** Bound into every handshake and pairing transcript: the protocol version and the cipher suite. */
 val SYNC_PROLOGUE = "still-sync/$SYNC_PROTOCOL $NOISE_SUITE".toByteArray()
 
 private fun hex(s: String) = ByteArray(s.length / 2) { s.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
-private val X_PKCS8 = hex("302e020100300506032b656e04220420")
-private val X_SPKI = hex("302a300506032b656e032100")
-private val ED_SPKI = hex("302a300506032b6570032100")
 
 fun sha256(vararg parts: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").run { parts.forEach { update(it) }; digest() }
 private fun hmac(key: ByteArray, data: ByteArray): ByteArray = Mac.getInstance("HmacSHA256").run { init(SecretKeySpec(key, "HmacSHA256")); doFinal(data) }
 
-/** An X25519 key pair: the JCA private key and the raw 32-byte public key. */
-class X25519(val priv: PrivateKey, val pub: ByteArray) {
-    companion object {
-        /** From 32 private bytes (the test vectors), or a fresh pair. */
-        fun of(raw: ByteArray? = null): X25519 {
-            val priv = if (raw != null) KeyFactory.getInstance("XDH").generatePrivate(PKCS8EncodedKeySpec(X_PKCS8 + raw))
-            else KeyPairGenerator.getInstance("X25519").generateKeyPair().private
-            // The public key is DH with the base point (u = 9).
-            return X25519(priv, dh(priv, ByteArray(32).also { it[0] = 9 }))
-        }
+/** An X25519 key pair; [pub]: the raw 32-byte public key. */
+class X25519 private constructor(private val priv: X25519PrivateKeyParameters) {
+    val pub: ByteArray = priv.generatePublicKey().encoded
 
-        /** DH: 32 bytes; a low-order key (an all-zero result) is refused. */
-        fun dh(priv: PrivateKey, rawPub: ByteArray): ByteArray {
-            require(rawPub.size == 32) { "bad-key" }
-            val ka = KeyAgreement.getInstance("XDH")
-            ka.init(priv)
-            ka.doPhase(KeyFactory.getInstance("XDH").generatePublic(X509EncodedKeySpec(X_SPKI + rawPub)), true)
-            val out = ka.generateSecret()
-            require(out.any { it != 0.toByte() }) { "bad-key" }
-            return out
+    companion object {
+        /** From 32 private bytes (a stored key, the test vectors), or a fresh pair. */
+        fun of(raw: ByteArray? = null): X25519 {
+            require(raw == null || raw.size == 32) { "bad-key" }
+            return X25519(X25519PrivateKeyParameters(raw ?: ByteArray(32).also { SecureRandom().nextBytes(it) }))
         }
     }
-    fun dh(rawPub: ByteArray) = dh(priv, rawPub)
+
+    /** DH: 32 bytes; a low-order key (an all-zero result) is refused. */
+    fun dh(rawPub: ByteArray): ByteArray {
+        require(rawPub.size == 32) { "bad-key" }
+        val out = ByteArray(32)
+        try { priv.generateSecret(X25519PublicKeyParameters(rawPub), out, 0) } catch (e: IllegalStateException) { throw IllegalArgumentException("bad-key", e) }
+        return out
+    }
+}
+
+/** The Ed25519 key that signs; [pub]: the raw 32-byte public key. */
+class Ed25519 private constructor(private val priv: Ed25519PrivateKeyParameters) {
+    private val public = priv.generatePublicKey()
+    val pub: ByteArray = public.encoded
+
+    fun sign(message: ByteArray): ByteArray = ByteArray(64).also { priv.sign(Rfc8032.Algorithm.Ed25519, public, null, message, 0, message.size, it, 0) }
+
+    /** PKCS#8 (RFC 8410), the 48 bytes Java and Node write: how the key is stored. */
+    fun pkcs8(): ByteArray = PKCS8 + priv.encoded
+
+    companion object {
+        private val PKCS8 = hex("302e020100300506032b657004220420")
+
+        /** From the 32 byte seed, or a fresh key. */
+        fun of(seed: ByteArray? = null): Ed25519 {
+            require(seed == null || seed.size == 32) { "bad-key" }
+            return Ed25519(Ed25519PrivateKeyParameters(seed ?: ByteArray(32).also { SecureRandom().nextBytes(it) }))
+        }
+
+        /** Back from [pkcs8]; null for anything else. */
+        fun ofPkcs8(b: ByteArray): Ed25519? = if (b.size == 48 && b.copyOf(16).contentEquals(PKCS8)) of(b.copyOfRange(16, 48)) else null
+
+        fun verify(pub: ByteArray, message: ByteArray, sig: ByteArray): Boolean = try {
+            pub.size == 32 && sig.size == 64 && Ed25519PublicKeyParameters(pub).verify(Rfc8032.Algorithm.Ed25519, null, message, 0, message.size, sig, 0)
+        } catch (_: IllegalArgumentException) { false } // not a point of the curve
+    }
 }
 
 /** Noise's CipherState with AESGCM: a key and a counter (nonce: 32 bits of zeros, then n big-endian). */
@@ -168,20 +192,10 @@ object SyncKeys {
     fun deviceId(x: ByteArray, s: ByteArray): String? =
         if (x.size != 32 || s.size != 32) null else sha256(x + s).copyOf(8).joinToString("") { "%02x".format(it) }
 
-    /**
-     * Whether this phone can check signatures at all: Ed25519 arrived in Android 13. Below
-     * that every signed field fails [verify], so an app shows [R.string.still_sync_needs_13]
-     * instead of syncing quietly into nothing.
-     */
+    /** Android 13 and newer, as [StillPhoneSync.supported]: below that an app shows [R.string.still_sync_needs_13]. */
     val supported: Boolean get() = android.os.Build.VERSION.SDK_INT >= 33
 
-    fun verify(sPub: ByteArray, message: ByteArray, sig: ByteArray): Boolean = try {
-        sPub.size == 32 && sig.size == 64 && Signature.getInstance("Ed25519").run {
-            initVerify(KeyFactory.getInstance("Ed25519").generatePublic(X509EncodedKeySpec(ED_SPKI + sPub)))
-            update(message)
-            verify(sig)
-        }
-    } catch (_: Exception) { false }
+    fun verify(sPub: ByteArray, message: ByteArray, sig: ByteArray): Boolean = Ed25519.verify(sPub, message, sig)
 
     /** Whether a field carries a valid signature of the device with this Ed25519 key. */
     fun verifyField(sPub: ByteArray, type: String, key: String, path: String, f: Field): Boolean {

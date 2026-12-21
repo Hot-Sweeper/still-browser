@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -39,15 +40,19 @@ import kotlin.math.sin
 import kotlin.math.tan
 
 /** A cleaned SVG as shapes to draw. */
-class PackSvgArt private constructor(val viewBox: Rect, private val shapes: List<Shape>, private val paints: Map<String, Gradient>) {
+class PackSvgArt private constructor(val viewBox: Rect, private val shapes: List<Shape>, private val paints: Map<String, Gradient>) : StillIconArt {
     private class Shape(val path: Path, val matrix: Matrix, val fill: String?, val stroke: String?, val strokeWidth: Float, val cap: StrokeCap, val join: StrokeJoin, val opacity: Float, val fillOpacity: Float, val strokeOpacity: Float)
     private class Gradient(val radial: Boolean, val stops: List<Pair<Float, Color>>, val user: Boolean, val a: Map<String, String>)
 
-    fun draw(scope: androidx.compose.ui.graphics.drawscope.DrawScope, tint: Color) = with(scope) {
+    override fun draw(scope: DrawScope, tint: Color) = draw(scope, tint, fill = false)
+
+    /** [fill]: covers the whole space (cut at the edges) instead of fitting inside it. */
+    fun draw(scope: DrawScope, tint: Color, fill: Boolean) = with(scope) {
         val sx = size.width / viewBox.width
         val sy = size.height / viewBox.height
-        val s = minOf(sx, sy)
+        val s = if (fill) maxOf(sx, sy) else minOf(sx, sy)
         withTransform({
+            if (fill) clipRect()
             translate((size.width - viewBox.width * s) / 2f, (size.height - viewBox.height * s) / 2f)
             scale(s, s, Offset.Zero)
             translate(-viewBox.left, -viewBox.top)
@@ -84,9 +89,10 @@ class PackSvgArt private constructor(val viewBox: Rect, private val shapes: List
     }
 
     companion object {
-        fun parse(svg: String): PackSvgArt? = runCatching { read(svg) }.getOrNull()
+        /** [mono]: an icon or a logo, drawn in one colour, so a shape that names no fill takes the tint and not SVG's black. */
+        fun parse(svg: String, mono: Boolean = false): PackSvgArt? = runCatching { read(svg, if (mono) "currentColor" else "#000") }.getOrNull()
 
-        private fun read(svg: String): PackSvgArt {
+        private fun read(svg: String, unfilled: String): PackSvgArt {
             val x = Xml.newPullParser()
             x.setInput(StringReader(svg))
             val shapes = ArrayList<Shape>()
@@ -121,7 +127,7 @@ class PackSvgArt private constructor(val viewBox: Rect, private val shapes: List
                                     fun v(k: String) = a[k] ?: inherit(k)
                                     path.fillType = if (v("fill-rule") == "evenodd") PathFillType.EvenOdd else PathFillType.NonZero
                                     shapes += Shape(
-                                        path, m, v("fill") ?: "#000", v("stroke"), v("stroke-width")?.toFloatOrNull() ?: 1f,
+                                        path, m, v("fill") ?: unfilled, v("stroke"), v("stroke-width")?.toFloatOrNull() ?: 1f,
                                         when (v("stroke-linecap")) { "round" -> StrokeCap.Round; "square" -> StrokeCap.Square; else -> StrokeCap.Butt },
                                         when (v("stroke-linejoin")) { "round" -> StrokeJoin.Round; "bevel" -> StrokeJoin.Bevel; else -> StrokeJoin.Miter },
                                         stack.fold(1f) { o, c -> o * (c.a["opacity"]?.toFloatOrNull() ?: 1f) },
@@ -192,10 +198,10 @@ class PackSvgArt private constructor(val viewBox: Rect, private val shapes: List
     }
 }
 
-/** A pack's SVG (logo, icon, cover), in [tint] where it says currentColor. */
+/** A pack's one-colour SVG (its logo, an icon) in [tint]. */
 @Composable
 fun PackSvg(svg: String, tint: Color, size: Dp = 22.dp, modifier: Modifier = Modifier) {
-    val art = remember(svg) { PackSvgArt.parse(svg) } ?: return
+    val art = remember(svg) { PackSvgArt.parse(svg, mono = true) } ?: return
     Canvas(modifier.size(size)) { art.draw(this, tint) }
 }
 

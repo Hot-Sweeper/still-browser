@@ -100,9 +100,16 @@ object Tactile {
     fun flip(on: Boolean): Tap = if (on) Tap.On else Tap.Off
 
     fun play(view: View?, tap: Tap) {
-        if (view == null || tap == Tap.None || !enabled) return
+        if (view == null || tap == Tap.None) return
+        // The sound a pack brings for this moment (Sounds); its own switch, not Haptics'.
+        Moments.of(tap)?.let { Sounds.play(it) }
+        feel(view, tap)
+    }
+
+    private fun feel(view: View, tap: Tap) {
+        if (!enabled) return
         // Work that ends off the main thread (a download) touches the view there only.
-        if (Looper.myLooper() != Looper.getMainLooper()) { view.post { play(view, tap) }; return }
+        if (Looper.myLooper() != Looper.getMainLooper()) { view.post { feel(view, tap) }; return }
         if (!Pulse.claim(tap.rank, Pulse.DEFAULT_MS)) return
         val done = view.performHapticFeedback(constant(tap))
         if (log) Log.d("StillHaptic", "$tap performed=$done")

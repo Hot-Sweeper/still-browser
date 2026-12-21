@@ -504,6 +504,9 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
     const res = r.body;
     const sent = out.records.reduce((n, x) => n + Object.keys(x.fields).length, 0);
     const received = await onFolder(async () => {
+      // What an app here changed while this waited for the network, before the records are applied over it.
+      // Not after a long time away: the records were just cut down, so all else here would look new.
+      if (!first && !away) await refresh();
       const got = take(exchangeBody(res).records, res.keys);
       const theirSeq = Number(res.seq) || 0;
       const mineNow = first ? store.seq : out.mine;
@@ -534,7 +537,7 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
       const r2 = await call(id, `file/put/${sha}`, bytes);
       if (r2.status === 200) gave++;
     }
-    if (got) await onFolder(async () => { await applyPacks(); await saveStore(); });
+    if (got) await onFolder(async () => { await refresh(); await applyPacks(); await saveStore(); });
     return { sent, received, files: { got, gave } };
   }
 
@@ -564,7 +567,7 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
     if (!waiting.need.includes(sha)) throw new PeerError(409, 'not-needed');
     if (sha256(bytes).toString('hex') !== sha) throw bad('wrong-bytes');
     const kept = await keepFile(sha, bytes);
-    await onFolder(async () => { await applyPacks(); await saveStore(); });
+    await onFolder(async () => { await refresh(); await applyPacks(); await saveStore(); });
     if (!kept) throw new PeerError(422, 'not-a-pack');
     return { ok: true };
   }

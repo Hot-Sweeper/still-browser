@@ -7,7 +7,7 @@
   width: var(--st-switch-w); height: var(--st-switch-h);
   border-radius: calc(var(--st-switch-h) / 2);
   background: color-mix(in srgb, var(--still-switch-on) clamp(0%, calc(var(--st-k) * 100%), 100%), var(--st-track));
-  transition: --st-k 240ms var(--still-ease-overshoot);
+  transition: --st-k var(--still-dur-segment-slide) var(--still-ease-overshoot);
   touch-action: pan-y;
 }
 .st-switch-knob {
@@ -17,7 +17,7 @@
   background: #fff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, .3);
   translate: calc(var(--st-k) * (var(--st-switch-w) - var(--st-switch-h) - var(--st-grow))) 0;
-  transition: width 160ms var(--still-ease-out);
+  transition: width var(--still-dur-peek-exit) var(--still-ease-out);
 }
 :is([aria-checked="true"] > .st-switch, .st-switch[aria-checked="true"]) { --st-k: 1; }
 /* Held: the knob widens toward the middle, ready to be dragged. */
@@ -39,7 +39,7 @@
 @keyframes st-menu-in { from { opacity: 0; transform: translateY(-4px) scale(.97); } }
 .st-menu-item {
   display: flex; align-items: center; gap: 10px;
-  width: 100%; min-height: 36px; padding: 7px 14px 7px 12px;
+  width: 100%; min-height: calc(36px * var(--st-density, 1)); padding: calc(7px * var(--st-density, 1)) 14px calc(7px * var(--st-density, 1)) 12px;
   border-radius: 999px; text-align: start;
   transition: background-color var(--still-dur-hover) var(--still-ease-out);
 }

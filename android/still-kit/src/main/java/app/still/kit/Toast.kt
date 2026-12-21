@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -41,8 +42,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.dropShadow
-import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -57,7 +56,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import kotlinx.coroutines.Job
@@ -111,18 +109,26 @@ class StillToasts(private val context: Context) {
     var shown by mutableStateOf<Toast?>(null); private set
     /** A finger is on it: its clock stands still until it lets go. */
     var held = false; private set
+    /** The look's times (ToastHost keeps it current). */
+    internal var motion: StillMotion = StillTokens.motion
     private val main = Handler(Looper.getMainLooper())
     private var pendingCommit: (() -> Unit)? = null
     private val hide = Runnable { dismiss() }
 
     fun show(text: String, action: String? = null, run: (() -> Unit)? = null) = put(Toast(text, action, run))
 
+    /** Something did not work: as [show], with the error's sound where a pack brings one. */
+    fun error(text: String) = put(Toast(text, null, null), "error", null)
+
     /** [undo] runs on Undo; [commit] when it leaves any other way. */
     fun undoable(text: String, undoLabel: String, undo: () -> Unit, commit: () -> Unit = {}) = put(Toast(text, undoLabel, undo), commit)
 
     /** Shows [t] in place of what shows; [commit] runs when it leaves any way but its action (or a newer toast comes). */
-    fun put(t: Toast, commit: (() -> Unit)? = null) {
+    fun put(t: Toast, commit: (() -> Unit)? = null) = put(t, "toast", commit)
+
+    private fun put(t: Toast, moment: String, commit: (() -> Unit)?) {
         main.post {
+            Sounds.play(moment)
             pendingCommit?.invoke()
             pendingCommit = commit
             shown = t
@@ -132,7 +138,7 @@ class StillToasts(private val context: Context) {
 
     /** Still's toast times (3200 ms, 6000 ms with an action), or what the accessibility settings ask for. */
     fun lifetime(action: Boolean): Long {
-        val base = if (action) StillTokens.toastWithActionMs else StillTokens.toastMs
+        val base = if (action) motion.toastWithActionMs else motion.toastMs
         val flags = AccessibilityManager.FLAG_CONTENT_TEXT or (if (action) AccessibilityManager.FLAG_CONTENT_CONTROLS else 0)
         val am = runCatching { context.getSystemService(AccessibilityManager::class.java) }.getOrNull()
         return (am?.getRecommendedTimeoutMillis(base, flags) ?: base).toLong().coerceAtLeast(base.toLong())
@@ -201,6 +207,7 @@ fun ToastHost(toasts: StillToasts, bottom: Dp = 16.dp, maxWidth: Dp = 560.dp) {
     val reduced = reducedMotion()
     val m = remember { ToastMotion() }
     val shown = toasts.shown
+    SideEffect { toasts.motion = mo }
     LaunchedEffect(shown) {
         coroutineScope {
             if (shown == null) {
@@ -283,7 +290,7 @@ fun ToastHost(toasts: StillToasts, bottom: Dp = 16.dp, maxWidth: Dp = 560.dp) {
                         }
                     }
                 }
-                .then(shadows.fold(Modifier as Modifier) { acc, s -> acc.dropShadow(RoundedCornerShape(percent = 50), Shadow(s.blur.dp, s.color, offset = DpOffset(s.x.dp, s.y.dp))) })
+                .shadows(shadows, RoundedCornerShape(percent = 50))
                 .clip(RoundedCornerShape(percent = 50))
                 .background(th.c.pillStrong.copy(alpha = 1f))
                 .border(1.dp, th.c.slotActiveEdge, RoundedCornerShape(percent = 50)),

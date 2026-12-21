@@ -6,10 +6,14 @@
 package app.still.kit.packs
 
 open class PackWords {
+    /** The language these are in: names from the contract follow it. */
+    open val lang = "en"
+    /** What a value left out is called, and the short reasons. */
+    open val names: LeftOutNames = LeftOutNames.EN
     open val and = "and"
     open val thisApp = "this app"
     open val nothing = "Nothing for this app"
-    open val part: Map<String, String> = mapOf("look" to "Look", "layouts" to "Layouts", "settings" to "Settings", "images" to "Images", "sounds" to "Sounds", "modules" to "Modules")
+    open val part: Map<String, String> = mapOf("look" to "Look", "layouts" to "Layouts", "settings" to "Settings", "gestures" to "Gestures", "images" to "Images", "sounds" to "Sounds", "modules" to "Modules")
     /** de: whole phrases ("im dunklen Design"). */
     open val context: Map<String, String> = mapOf("oled" to "OLED", "dark" to "dark", "light" to "light")
     open fun options(n: Int) = PackText.plural(n, "option", "options")
@@ -59,6 +63,10 @@ open class PackWords {
     open fun notSwitch(v: Any?) = "${js(v)} is not on or off"
     open val notShortText = "not a short text"
     open val notSettable = "not a value packs may set"
+    open val notList = "is not a list of names"
+    open fun notMember(m: String) = "\"$m\" is not a part this app has there"
+    open fun mustStay(m: String) = "\"$m\" always stays, so it was put back"
+    open fun listMax(m: String, max: Int) = "\"$m\" does not fit, $max at most"
     open fun optionCannot(label: String?) = "$label cannot come from an option"
     open fun optionType(key: String, type: String, label: String?, need: String) = "option \"$key\" is a $type, $label needs a $need"
     open fun optionRange(key: String, omin: String, omax: String, label: String?, min: String, max: String) = "option \"$key\" goes from $omin to $omax, $label takes $min to $max"
@@ -68,12 +76,13 @@ open class PackWords {
     open val spdx = "is not an SPDX name"
     open val optionKey = "needs a key of lower case letters, digits and dots"
     open val optionTwice = "is declared twice"
-    open fun optionKind(t: Any?) = "type ${js(t)} is not color, number, choice or switch"
+    open fun optionKind(t: Any?) = "type ${js(t)} is not color, number, choice, list or switch"
     open val optionTitle = "needs a title of up to 32 letters"
     open val optionLine = "its line may be up to 80 letters"
     open val optionMinMax = "needs min below max"
     open val optionStep = "step must be above 0"
     open val optionList = "needs 2 to 6 choices with unique values and titles"
+    open val optionMembers = "needs 2 to 24 members with unique values and titles, and keep names some of them"
     open fun optionDefault(why: String) = "its default: $why"
     open val optionNoDefault = "needs a default, so the pack works untouched"
     open fun undeclared(key: String) = "uses option \"$key\", which the pack does not declare"
@@ -100,6 +109,11 @@ open class PackWords {
     open val needsValues = "needs \"values\""
     open val unsafe = "a pack can change how an app looks and feels, never how safe it is"
     open fun noSetting(app: String, key: String) = "$app has no packable setting \"$key\""
+    open fun gesture(t: String) = "gesture $t"
+    open fun notTrigger(t: String) = "\"$t\" is not a gesture or key Still knows"
+    open val neverTrigger = "Back, Escape and the system's own gestures and keys always do what they do"
+    open fun noGesture(app: String, t: String) = "$app has nothing to choose for \"$t\""
+    open val contextsBad = "\"contexts\" names oled, dark and light"
     open val needsFiles = "needs \"files\""
     open fun imageName(name: String) = "\"$name\" is not an image name packs may set"
     open fun notShown(app: String, name: String) = "$app does not show \"$name\""
@@ -110,6 +124,7 @@ open class PackWords {
     open fun soundMoment(m: String) = "\"$m\" is not a moment Still plays a sound for"
     open fun soundFile(path: String) = "$path is not an .ogg or .opus file in the pack"
     open fun soundLong(path: String, s: Double) = "$path is longer than ${Json.num(s)} s"
+    open fun soundBad(path: String) = "$path is not a sound Still can play (Opus or Vorbis in an Ogg file)"
     open fun refused(why: String?) = "refused: $why"
     open val noOption = "No such option"
 
@@ -144,10 +159,12 @@ private fun deNum(n: String) = n.replaceFirst('.', ',')
 private val KIND_DE = mapOf("image" to "Bilder", "font" to "Schriften", "sound" to "Klänge")
 
 open class GermanPackWords : PackWords() {
+    override val lang = "de"
+    override val names = LeftOutNames.DE
     override val and = "und"
     override val thisApp = "diese App"
     override val nothing = "Nichts für diese App"
-    override val part = mapOf("look" to "Aussehen", "layouts" to "Anordnung", "settings" to "Einstellungen", "images" to "Bilder", "sounds" to "Klänge", "modules" to "Module")
+    override val part = mapOf("look" to "Aussehen", "layouts" to "Anordnung", "settings" to "Einstellungen", "gestures" to "Gesten", "images" to "Bilder", "sounds" to "Klänge", "modules" to "Module")
     override val context = mapOf("oled" to "im OLED-Design", "dark" to "im dunklen Design", "light" to "im hellen Design")
     override fun options(n: Int) = PackText.plural(n, "Option", "Optionen")
     override fun leftOut(n: Int) = "${PackText.plural(n, "Wert", "Werte")} ausgelassen"
@@ -189,6 +206,10 @@ open class GermanPackWords : PackWords() {
     override fun notSwitch(v: Any?) = "${js(v)} ist weder an noch aus"
     override val notShortText = "kein kurzer Text"
     override val notSettable = "kein Wert, den Packs setzen dürfen"
+    override val notList = "ist keine Liste von Namen"
+    override fun notMember(m: String) = "\"$m\" ist kein Teil, den diese App dort hat"
+    override fun mustStay(m: String) = "\"$m\" bleibt immer, also ist es wieder da"
+    override fun listMax(m: String, max: Int) = "\"$m\" passt nicht mehr, höchstens $max gehen"
     override fun optionCannot(label: String?) = "$label kann nicht aus einer Option kommen"
     override fun optionType(key: String, type: String, label: String?, need: String) = "Option \"$key\" ist vom Typ $type, $label braucht $need"
     override fun optionRange(key: String, omin: String, omax: String, label: String?, min: String, max: String) =
@@ -199,12 +220,13 @@ open class GermanPackWords : PackWords() {
     override val spdx = "ist kein SPDX-Name"
     override val optionKey = "braucht einen Schlüssel aus Kleinbuchstaben, Ziffern und Punkten"
     override val optionTwice = "ist zweimal angegeben"
-    override fun optionKind(t: Any?) = "Typ ${js(t)} ist nicht color, number, choice oder switch"
+    override fun optionKind(t: Any?) = "Typ ${js(t)} ist nicht color, number, choice, list oder switch"
     override val optionTitle = "braucht einen Titel mit höchstens 32 Zeichen"
     override val optionLine = "seine Zeile darf höchstens 80 Zeichen haben"
     override val optionMinMax = "braucht min unter max"
     override val optionStep = "step muss über 0 liegen"
     override val optionList = "braucht 2 bis 6 Möglichkeiten mit eigenen Werten und Titeln"
+    override val optionMembers = "braucht 2 bis 24 Teile (members) mit eigenen Werten und Titeln, und keep nennt einige davon"
     override fun optionDefault(why: String) = "sein Standardwert: $why"
     override val optionNoDefault = "braucht einen Standardwert, damit das Pack ohne Zutun funktioniert"
     override fun undeclared(key: String) = "nutzt die Option \"$key\", die das Pack nicht angibt"
@@ -231,6 +253,11 @@ open class GermanPackWords : PackWords() {
     override val needsValues = "braucht \"values\""
     override val unsafe = "ein Pack kann ändern, wie eine App aussieht und sich anfühlt, nie wie sicher sie ist"
     override fun noSetting(app: String, key: String) = "$app hat keine Einstellung \"$key\", die Packs ändern dürfen"
+    override fun gesture(t: String) = "die Geste $t"
+    override fun notTrigger(t: String) = "\"$t\" ist keine Geste oder Taste, die Still kennt"
+    override val neverTrigger = "Zurück, Escape und die Gesten und Tasten des Systems tun immer, was sie tun"
+    override fun noGesture(app: String, t: String) = "Bei $app gibt es für \"$t\" nichts zu wählen"
+    override val contextsBad = "\"contexts\" nennt oled, dark und light"
     override val needsFiles = "braucht \"files\""
     override fun imageName(name: String) = "\"$name\" ist kein Bildname, den Packs setzen dürfen"
     override fun notShown(app: String, name: String) = "$app zeigt \"$name\" nicht"
@@ -241,6 +268,7 @@ open class GermanPackWords : PackWords() {
     override fun soundMoment(m: String) = "\"$m\" ist kein Moment, für den Still einen Klang spielt"
     override fun soundFile(path: String) = "$path ist keine .ogg- oder .opus-Datei im Pack"
     override fun soundLong(path: String, s: Double) = "$path ist länger als ${deNum(Json.num(s))} s"
+    override fun soundBad(path: String) = "$path ist kein Klang, den Still spielen kann (Opus oder Vorbis in einer Ogg-Datei)"
     override fun refused(why: String?) = "abgelehnt: $why"
     override val noOption = "Diese Option gibt es nicht"
     override val svgEntities = "legt eigene Entities fest"

@@ -213,6 +213,21 @@ export const PACK_TEXT = Object.freeze({
     context: { oled: 'OLED', dark: 'dark', light: 'light' }, // de: whole phrases ("im dunklen Design")
     options: (n) => plural(n, 'option', 'options'),
     leftOut: (n) => `${plural(n, 'value', 'values')} left out`,
+    // A value left out, for whoever uses the pack: what it is and one short why (leftOutWords).
+    plain: {
+      value: 'The pack\'s value does not fit here', none: 'This app does not have it', never: 'Packs may not change this', unknown: 'Still does not know this',
+      file: 'Its file is missing or cannot be read', long: 'It is longer than 2 seconds', big: 'The picture is too large', letters: 'It lacks some letters',
+      oled: 'OLED always stays black', code: 'Its code does not follow the rules',
+    },
+    thing: {
+      color: { canvas: 'Background colour', text: 'Text colour', muted: 'Quiet text colour', accent: 'Accent colour', line: 'Line colour', danger: 'Warning colour', switch: 'Switch colour', changed: 'Colour of what changed', pill: 'Button colour', slot: 'Card colour', soul: 'Glow colour', title: 'Title colour', shadow: 'Shadow', '': 'Colour' },
+      context: { oled: 'OLED', dark: 'dark', light: 'light' },
+      look: { radius: 'Corners', density: 'Spacing', liftScale: 'Lifted cards', pressScale: 'Pressed buttons', rowPressScale: 'Pressed rows', font: 'Font', scale: 'Text size', haptics: 'Vibration', motion: 'Motion' },
+      image: { logo: 'App mark', cover: 'Default cover', background: 'Background picture', icon: 'Icon', '': 'Picture' },
+      sound: { tick: 'Tick sound', 'toggle-on': 'Switch-on sound', 'toggle-off': 'Switch-off sound', confirm: 'Confirm sound', toast: 'Message sound', error: 'Error sound', '': 'Sound' },
+      about: { description: 'Description', homepage: 'Website', updates: 'Update address', license: 'Licence' },
+      layout: 'Layout', setting: 'Setting', gesture: 'Gesture', option: 'Option', module: 'Part with code', quote: (s) => `"${s}"`,
+    },
     // Refused, one plain line.
     notZip: 'This is not a .stillpack file (no zip directory found)',
     zip64: 'Large zip files (zip64) are not used for packs',
@@ -315,6 +330,7 @@ export const PACK_TEXT = Object.freeze({
     soundMoment: (m) => `"${m}" is not a moment Still plays a sound for`,
     soundFile: (path) => `${path} is not an .ogg or .opus file in the pack`,
     soundLong: (path, s) => `${path} is longer than ${s} s`,
+    soundBad: (path) => `${path} is not a sound Still can play (Opus or Vorbis in an Ogg file)`,
     refused: (why) => `refused: ${why}`,
     noOption: 'No such option',
     // A cleaned SVG: after its file name.
@@ -339,6 +355,20 @@ export const PACK_TEXT = Object.freeze({
     context: { oled: 'im OLED-Design', dark: 'im dunklen Design', light: 'im hellen Design' },
     options: (n) => plural(n, 'Option', 'Optionen'),
     leftOut: (n) => `${plural(n, 'Wert', 'Werte')} ausgelassen`,
+    plain: {
+      value: 'Der Wert aus dem Pack passt hier nicht', none: 'Das gibt es in dieser App nicht', never: 'Das dürfen Packs nicht ändern', unknown: 'Das kennt Still nicht',
+      file: 'Die Datei fehlt oder ist nicht lesbar', long: 'Länger als 2 Sekunden', big: 'Das Bild ist zu groß', letters: 'Es fehlen Buchstaben',
+      oled: 'OLED bleibt immer schwarz', code: 'Der Code hält sich nicht an die Regeln',
+    },
+    thing: {
+      color: { canvas: 'Hintergrundfarbe', text: 'Textfarbe', muted: 'Farbe für leisen Text', accent: 'Akzentfarbe', line: 'Linienfarbe', danger: 'Warnfarbe', switch: 'Schalterfarbe', changed: 'Farbe für Geändertes', pill: 'Knopffarbe', slot: 'Kartenfarbe', soul: 'Leuchtfarbe', title: 'Titelfarbe', shadow: 'Schatten', '': 'Farbe' },
+      context: { oled: 'OLED', dark: 'dunkel', light: 'hell' },
+      look: { radius: 'Ecken', density: 'Abstände', liftScale: 'Angehobene Karten', pressScale: 'Gedrückte Knöpfe', rowPressScale: 'Gedrückte Zeilen', font: 'Schrift', scale: 'Textgröße', haptics: 'Vibration', motion: 'Bewegung' },
+      image: { logo: 'App-Zeichen', cover: 'Standard-Cover', background: 'Hintergrundbild', icon: 'Symbol', '': 'Bild' },
+      sound: { tick: 'Tick-Klang', 'toggle-on': 'Klang beim Einschalten', 'toggle-off': 'Klang beim Ausschalten', confirm: 'Klang beim Bestätigen', toast: 'Klang bei Meldungen', error: 'Klang bei Fehlern', '': 'Klang' },
+      about: { description: 'Beschreibung', homepage: 'Website', updates: 'Update-Adresse', license: 'Lizenz' },
+      layout: 'Anordnung', setting: 'Einstellung', gesture: 'Geste', option: 'Option', module: 'Teil mit Code', quote: (s) => `„${s}“`,
+    },
     notZip: 'Das ist keine .stillpack-Datei (kein Zip-Verzeichnis gefunden)',
     zip64: 'Große Zip-Dateien (zip64) werden für Packs nicht genutzt',
     tooManyFiles: (max) => `Das Pack hat mehr als ${max} Dateien`,
@@ -438,6 +468,7 @@ export const PACK_TEXT = Object.freeze({
     soundMoment: (m) => `"${m}" ist kein Moment, für den Still einen Klang spielt`,
     soundFile: (path) => `${path} ist keine .ogg- oder .opus-Datei im Pack`,
     soundLong: (path, s) => `${path} ist länger als ${deNum(s)} s`,
+    soundBad: (path) => `${path} ist kein Klang, den Still spielen kann (Opus oder Vorbis in einer Ogg-Datei)`,
     refused: (why) => `abgelehnt: ${why}`,
     noOption: 'Diese Option gibt es nicht',
     svgEntities: 'legt eigene Entities fest',
@@ -736,7 +767,7 @@ export function normaliseContract(contract = {}) {
     name: l.name, forms: l.forms || ['desktop', 'phone'],
     options: Object.fromEntries((l.options || []).map((o) => [o.key, { ...specOf(o), ...wordsOf(o), key: o.key }])),
   }));
-  const settings = Object.fromEntries((contract.settings || []).map((s) => [s.key, { ...specOf(s), key: s.key, packable: s.packable !== false && !isNever(s.key) }]));
+  const settings = Object.fromEntries((contract.settings || []).map((s) => [s.key, { ...specOf(s), key: s.key, title: s.title ?? null, packable: s.packable !== false && !isNever(s.key) }]));
   // Gestures and keys: what the app lets a trigger do. An action about safety
   // is never one a pack can put on a gesture, and "none" always is.
   const actions = new Map((contract.actions || []).filter((a) => isObj(a) && typeof a.name === 'string').map((a) => [a.name, { title: a.title ?? a.name, line: a.line ?? null, packable: a.packable !== false && !isNever(a.name) }]));
@@ -749,20 +780,57 @@ export function normaliseContract(contract = {}) {
   return { version: contract.version ?? 1, layouts, settings, images: contract.images || ['logo', 'cover', 'icons/*'], iconNames: contract.iconNames || null, slots, actions, gestures };
 }
 
+/* ------------------------------------------------------------ left out
+   What a value left out is called and why, for whoever uses the pack: no
+   path, no key where the app or the pack has a name for it. The path and the
+   exact reason stay with it (`where`, `reason`) for whoever makes the pack.
+   Kotlin does the same (LeftOutWords.kt); ui/packs/fixtures/why.json holds both to it. */
+const COLOR_GROUP = /^still-(canvas|text|muted|accent|line|danger|switch|changed|pill|slot|soul|title)/;
+const spaced = (key) => String(key).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[._/-]+/g, ' ').trim().toLowerCase().slice(0, 40);
+export function leftOutWords(where, kind, { C, W, lang = 'en', titles = new Map() } = {}) {
+  const T = W.thing, named = (title) => (title ? text(title, lang) : null);
+  const quoted = (word, key) => `${word} ${T.quote(spaced(key))}`;
+  const [, part = '', sub = '', key = ''] = /^(\w+)(?:\[\d+\])?(?:\.(\w+)(?:\.(.+))?)?/.exec(where) || [];
+  const option = /^option "(.+)"$/.exec(where)?.[1];
+  let thing = null;
+  if (option != null) thing = titles.get(option) || quoted(T.option, option);
+  else if (own(T.about, where)) thing = T.about[where];
+  else if (part === 'options') thing = T.option;
+  else if (part === 'modules') { const slot = /\(([\w.-]+)\)/.exec(where)?.[1]; thing = named(slot && C.slots.get(slot)?.title) || T.module; }
+  else if (part === 'look' && sub === 'colors') {
+    const [cx, name = ''] = key.split('.');
+    const group = name.endsWith('-shadow') ? 'shadow' : COLOR_GROUP.exec(name)?.[1] || '';
+    thing = `${T.color[group]}${own(T.context, cx) ? ` (${T.context[cx]})` : ''}`;
+  } else if (part === 'look' && sub) thing = sub === 'motion' ? T.look.motion : T.look[key];
+  else if (part === 'layouts') thing = sub === 'options' ? named(C.layouts.map((l) => l.options[key]?.title).find(Boolean)) || quoted(T.layout, key) : T.layout;
+  else if (part === 'settings' && key) thing = named(C.settings[key]?.title) || quoted(T.setting, key);
+  else if (part === 'gestures' && key) {
+    thing = named(C.gestures.find((g) => g.trigger === key)?.title)
+      || (['gesture', 'key'].includes(StillArrange.triggerKind(key)) ? StillArrange.triggerTitle(key, lang) : quoted(T.gesture, key));
+  } else if (part === 'images' && sub === 'files') {
+    const [head, ...rest] = key.split('/'), kindOf = { background: 'background', icons: 'icon' }[head];
+    thing = kindOf && rest.length ? quoted(T.image[kindOf], rest.join(' ')) : key === 'logo' || key === 'cover' ? T.image[key] : quoted(T.image[''], key);
+  } else if (part === 'sounds' && sub === 'files') thing = key && own(T.sound, key) ? T.sound[key] : quoted(T.sound[''], key);
+  return { thing: thing || W.part[part] || W.part.look, why: W.plain[kind] || W.plain.value };
+}
+
 /* ------------------------------------------------------------ validate
    validatePack(manifest, files, ctx) -> { pack, dropped, summary } or throws
    PackError with one plain line. ctx: { app, appName, contract, builtin,
    lang, labels } (lang and labels: the words, see packWords).
-   `dropped` lists every value left out: { where, reason }. */
+   `dropped` lists every value left out: { where, reason, thing, why }, the
+   last two in plain words (leftOutWords). */
 export function validatePack(manifest, files = new Map(), ctx = {}) {
   const C = normaliseContract(ctx.contract);
   const W = ctx.words || packWords(ctx.lang, ctx.labels);
   const appName = ctx.appName || W.thisApp;
   const builtin = !!ctx.builtin;
   const dropped = [], notes = [];
-  const drop = (where, reason) => { dropped.push({ where, reason }); };
   if (!isObj(manifest)) refuse('notJsonObject');
   const m = manifest;
+  const titles = new Map((Array.isArray(m.options) ? m.options : []).filter((o) => isObj(o) && textOk(o.title, 32)).map((o) => [o.key, o.title]));
+  const say = { C, W, lang: ctx.lang || 'en', titles };
+  const drop = (where, reason, kind = 'value') => { dropped.push({ where, reason, ...leftOutWords(where, kind, say) }); };
   if (!Number.isInteger(m.format) || m.format < 1) refuse('format');
   if (m.format > PACK_FORMAT) refuse('newerApp', appName);
   if (typeof m.id !== 'string' || !ID.test(m.id) || m.id.length < 3 || m.id.length > 64) refuse('id');
@@ -784,6 +852,8 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
     if (v > have) notes.push(W.someNewer(appName));
     else if (v < have) notes.push(W.older(appName));
   }
+  // Older in one place and newer in another: what is missing here is what counts.
+  if (notes.includes(W.someNewer(appName))) notes.splice(0, notes.length, W.someNewer(appName));
 
   // Options first: parts refer to them.
   const options = [];
@@ -823,7 +893,7 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
   // A value or { option } at a place with a spec. Returns the clean value,
   // or undefined when it was left out.
   const badOptions = new Map();
-  const place = (where, raw, spec) => {
+  const place = (where, raw, spec, kind) => {
     if (isObj(raw) && own(raw, 'option')) {
       const opt = optionByKey.get(raw.option);
       if (!opt) { drop(where, W.undeclared(raw.option)); return undefined; }
@@ -832,8 +902,8 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
       return { option: opt.key };
     }
     const r = spec.check ? spec.check(raw) : fits(spec, raw, W);
-    if (r.why) { drop(where, r.why); return undefined; }
-    for (const f of r.fixed || []) drop(where, f);
+    if (r.why) { drop(where, r.why, kind); return undefined; }
+    for (const f of r.fixed || []) drop(where, f, kind);
     return r.ok;
   };
   const applies = (entry, where) => {
@@ -871,9 +941,9 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
         for (const [key, raw] of Object.entries(values)) {
           const at = `${where}.colors.${cx}.${key}`;
           if (!COLOR_KEYS.includes(key)) continue; // unknown names are skipped quietly
-          if (NOT_A_COLOR.has(key) && !builtin) { drop(at, W.notPackColor); continue; }
+          if (NOT_A_COLOR.has(key) && !builtin) { drop(at, W.notPackColor, 'never'); continue; }
           if (typeof raw === 'string' && /^\{[\w-]+\}$/.test(raw)) {
-            if (!builtin) { drop(at, W.tokenRef); continue; }
+            if (!builtin) { drop(at, W.tokenRef, 'never'); continue; }
             e.colors[cx][key] = raw;
             continue;
           }
@@ -894,7 +964,7 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
           const v = place(at, raw, { type: 'color', label: key });
           if (v === undefined) continue;
           if (key === 'still-canvas' && typeof v === 'string' && parseColor(v)[3] !== 1) { drop(at, W.canvasSolid); continue; }
-          if (key === 'still-canvas' && cx === 'oled' && typeof v === 'string' && !isBlack(v)) { drop(at, W.oledBlack); continue; }
+          if (key === 'still-canvas' && cx === 'oled' && typeof v === 'string' && !isBlack(v)) { drop(at, W.oledBlack, 'oled'); continue; }
           e.colors[cx][key] = v;
         }
       }
@@ -939,10 +1009,10 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
       if (own(entry.type, 'font')) {
         const f = entry.type.font;
         if (f === 'inter') e.type.font = 'inter';
-        else if (typeof f !== 'string' || !f.startsWith('fonts/') || !files.has(f)) drop(`${where}.type.font`, W.fontFile);
+        else if (typeof f !== 'string' || !f.startsWith('fonts/') || !files.has(f)) drop(`${where}.type.font`, W.fontFile, 'file');
         else {
           const covers = fontCovers(files.get(f));
-          if (covers === false) drop(`${where}.type.font`, W.fontLetters(f));
+          if (covers === false) drop(`${where}.type.font`, W.fontLetters(f), 'letters');
           else e.type.font = f;
           if (covers === null) e.type.fontUnchecked = true;
         }
@@ -968,7 +1038,7 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
     const forms = e.for?.forms || ['desktop', 'phone'];
     const offered = C.layouts.filter((l) => forms.some((f) => l.forms.includes(f)));
     const names = [...new Set(offered.map((l) => l.name))];
-    const name = place(`${where}.layout`, entry.layout, { type: 'choice', choices: names, label: W.layoutOf(appName) });
+    const name = place(`${where}.layout`, entry.layout, { type: 'choice', choices: names, label: W.layoutOf(appName) }, 'none');
     if (name === undefined) continue;
     e.layout = name;
     e.options = {};
@@ -977,7 +1047,7 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
     for (const [key, raw] of Object.entries(isObj(entry.options) ? entry.options : {})) {
       const specs = Ls.map((l) => l.options[key]);
       const spec = specs.every(Boolean) && specs.length ? specs[0] : null;
-      if (!spec) { drop(`${where}.options.${key}`, W.noLayoutOption(appName, key)); continue; }
+      if (!spec) { drop(`${where}.options.${key}`, W.noLayoutOption(appName, key), 'none'); continue; }
       const v = place(`${where}.options.${key}`, raw, { ...spec, label: W.layoutOption(key) });
       if (v !== undefined) e.options[key] = v;
     }
@@ -993,8 +1063,8 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
     e.values = {};
     for (const [key, raw] of Object.entries(entry.values)) {
       const spec = C.settings[key], at = `${where}.values.${key}`;
-      if (NEVER_PACKABLE.includes(key.split('.')[0].toLowerCase()) || (spec && !spec.packable)) { drop(at, W.unsafe); continue; }
-      if (!spec) { drop(at, W.noSetting(appName, key)); continue; }
+      if (NEVER_PACKABLE.includes(key.split('.')[0].toLowerCase()) || (spec && !spec.packable)) { drop(at, W.unsafe, 'never'); continue; }
+      if (!spec) { drop(at, W.noSetting(appName, key), 'none'); continue; }
       const v = place(at, raw, { ...spec, label: W.setting(key) });
       if (v !== undefined) e.values[key] = v;
     }
@@ -1011,13 +1081,13 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
     for (const [trigger, raw] of Object.entries(entry.values)) {
       const at = `${where}.values.${trigger}`, kind = StillArrange.triggerKind(trigger);
       // Back, Escape and the system's own: refused whatever app it is for.
-      if (kind === 'never') { drop(at, W.neverTrigger); continue; }
+      if (kind === 'never') { drop(at, W.neverTrigger, 'never'); continue; }
       if (!here) continue;
-      if (!kind) { drop(at, W.notTrigger(trigger)); continue; }
+      if (!kind) { drop(at, W.notTrigger(trigger), 'unknown'); continue; }
       const offered = C.gestures.filter((g) => g.trigger === trigger && g.forms.some((f) => forms.includes(f)));
-      if (!offered.length) { drop(at, W.noGesture(appName, trigger)); continue; }
-      if (typeof raw === 'string' && isNever(raw)) { drop(at, W.unsafe); continue; }
-      const v = place(at, raw, { type: 'choice', choices: offered[0].packable.filter((a) => offered.every((g) => g.packable.includes(a))), label: W.gesture(trigger) });
+      if (!offered.length) { drop(at, W.noGesture(appName, trigger), 'none'); continue; }
+      if (typeof raw === 'string' && isNever(raw)) { drop(at, W.unsafe, 'never'); continue; }
+      const v = place(at, raw, { type: 'choice', choices: offered[0].packable.filter((a) => offered.every((g) => g.packable.includes(a))), label: W.gesture(trigger) }, 'none');
       if (v !== undefined) e.values[trigger] = v;
     }
     if (!here) e.elsewhere = true;
@@ -1040,21 +1110,21 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
     const here = meantHere(e);
     for (const [name, path] of Object.entries(entry.files)) {
       const at = `${where}.files.${name}`, fmt = imageFormat(name);
-      if (!fmt) { drop(at, W.imageName(name)); continue; }
-      if (here && !offersImage(name)) { drop(at, W.notShown(appName, name)); continue; }
-      if (typeof path !== 'string' || !files.has(path)) { drop(at, W.notInPack(path)); continue; }
+      if (!fmt) { drop(at, W.imageName(name), 'unknown'); continue; }
+      if (here && !offersImage(name)) { drop(at, W.notShown(appName, name), 'none'); continue; }
+      if (typeof path !== 'string' || !files.has(path)) { drop(at, W.notInPack(path), 'file'); continue; }
       const ext = path.split('.').pop();
-      if (!fmt.types.includes(ext)) { drop(at, W.takes(name, fmt.types)); continue; }
+      if (!fmt.types.includes(ext)) { drop(at, W.takes(name, fmt.types), 'file'); continue; }
       if (ext === 'svg') {
         const key = `${path}|${!!fmt.mono}|${fmt.grid}`;
         const c = cleaned.get(key) || cleanSvg(files.get(path), fmt, W);
         cleaned.set(key, c);
-        if (c.why) { drop(at, `${path} ${c.why}`); continue; }
+        if (c.why) { drop(at, `${path} ${c.why}`, 'file'); continue; }
         e.files[name] = { path, svg: c.svg };
       } else {
         const size = pictureSize(files.get(path));
-        if (!size || size.type !== ext) { drop(at, W.notPicture(path, ext)); continue; }
-        if (Math.max(size.w, size.h) > LIMITS.imagePx) { drop(at, W.pixels(path, Math.max(size.w, size.h), LIMITS.imagePx)); continue; }
+        if (!size || size.type !== ext) { drop(at, W.notPicture(path, ext), 'file'); continue; }
+        if (Math.max(size.w, size.h) > LIMITS.imagePx) { drop(at, W.pixels(path, Math.max(size.w, size.h), LIMITS.imagePx), 'big'); continue; }
         e.files[name] = { path, picture: ext, w: size.w, h: size.h };
       }
     }
@@ -1068,8 +1138,11 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
     e.files = {};
     for (const [moment, path] of Object.entries(entry.files)) {
       const at = `${where}.files.${moment}`;
-      if (!SOUND_MOMENTS.includes(moment)) { drop(at, W.soundMoment(moment)); continue; }
-      if (typeof path !== 'string' || !files.has(path) || !/\.(ogg|opus)$/.test(path)) { drop(at, W.soundFile(path)); continue; }
+      if (!SOUND_MOMENTS.includes(moment)) { drop(at, W.soundMoment(moment), 'unknown'); continue; }
+      if (typeof path !== 'string' || !files.has(path) || !/\.(ogg|opus)$/.test(path)) { drop(at, W.soundFile(path), 'file'); continue; }
+      const secs = soundSeconds(files.get(path));
+      if (secs === null) { drop(at, W.soundBad(path), 'file'); continue; }
+      if (secs > LIMITS.soundSeconds + 0.05) { drop(at, W.soundLong(path, LIMITS.soundSeconds), 'long'); continue; }
       e.files[moment] = { path };
     }
     sounds.push(e);
@@ -1080,7 +1153,7 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
   if (wasm) refuse('wasmUndeclared', wasm);
   const mods = StillModules.checkModules(m.modules, files, W);
   const modules = mods.modules;
-  dropped.push(...mods.dropped);
+  for (const d of mods.dropped) drop(d.where, d.reason, 'code');
 
   // An option whose range does not fit a place it stands for is refused,
   // and with it every use of it.
@@ -1115,6 +1188,32 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
 const isBlack = (v) => { const c = parseColor(v); return !!c && c[0] === 0 && c[1] === 0 && c[2] === 0 && c[3] === 1; };
 
 /** Which parts a pack has for this app: [part names]. */
+/* A sound's length in seconds, read from its Ogg pages (Opus or Vorbis), so
+   every app, the check and the marketplace say the same; null when it is not
+   such a file. */
+export function soundSeconds(b) {
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  let at = 0, end = 0, rate = 0, skip = 0;
+  while (at + 27 <= b.length) {
+    if (v.getUint32(at) !== 0x4f676753) return null; // OggS
+    const segs = b[at + 26], head = at + 27 + segs;
+    if (head > b.length) return null;
+    let size = 0;
+    for (let i = 0; i < segs; i++) size += b[at + 27 + i];
+    if (head + size > b.length) return null;
+    if (!rate) {
+      const name = String.fromCharCode(...b.subarray(head, head + 8));
+      if (size >= 19 && name === 'OpusHead') { rate = 48000; skip = v.getUint16(head + 10, true); }
+      else if (size >= 30 && name.startsWith('\x01vorbis')) rate = v.getUint32(head + 12, true);
+      if (!rate) return null;
+    }
+    // -1: no packet ends on this page.
+    const lo = v.getUint32(at + 6, true), hi = v.getUint32(at + 10, true);
+    if (hi !== 0xffffffff) end = hi * 2 ** 32 + lo;
+    at = head + size;
+  }
+  return rate && end > skip ? (end - skip) / rate : null;
+}
 export function partsHere(pack, app, form) {
   const here = (e) => (!e.for || ((!e.for.apps || !app || e.for.apps.includes(app)) && (!e.for.forms || !form || e.for.forms.includes(form)))) && !e.elsewhere;
   return PARTS.filter((p) => (p === 'modules' ? pack.modules.some((m) => (!app || m.slot.split('.')[0] === app) && here(m)) : pack[p].some((e) => here(e) && hasValues(p, e))));
@@ -1413,7 +1512,10 @@ export function lookVars(look) {
 const SELECTOR = { light: ':root,\n[data-still-theme="light"]', dark: '[data-still-theme="dark"]', oled: '[data-still-theme="oled"]', root: ':root' };
 export function lookCss(look, { font } = {}) {
   const v = lookVars(look);
-  if (font) v.root['--st-font'] = `"Still Hyphen", "${font}", "Still Inter", Inter, system-ui, sans-serif`;
+  if (font) {
+    v.root['--st-font'] = `"Still Hyphen", "${font}", "Still Inter", Inter, system-ui, sans-serif`;
+    v.root['--st-font-plain'] = `"${font}", "Still Inter", sans-serif`;
+  }
   return ['light', 'dark', 'oled', 'root'].map((b) => `${SELECTOR[b]} {\n${Object.entries(v[b]).map(([k, x]) => `  ${k}: ${x};`).join('\n')}\n}`).join('\n\n');
 }
 /** The motion values JavaScript animates with, in TOKENS' own names. */
@@ -1750,7 +1852,11 @@ export const packsFolder = Object.freeze({
     const out = {};
     for (const [k, v] of Object.entries(disk)) if (!['order', 'packs', 'format', '$comment'].includes(k)) out[k] = v;
     out.v = 1;
-    if (!isObj(out.shared)) out.shared = { order: Array.isArray(disk.order) ? disk.order : [BASE_ID], packs: isObj(disk.packs) ? disk.packs : {} };
+    if (!isObj(out.shared)) {
+      out.shared = { order: Array.isArray(disk.order) ? disk.order : [BASE_ID], packs: isObj(disk.packs) ? disk.packs : {} };
+      // That shape had one list, and a pack in it was on unless it said otherwise.
+      for (const id of out.shared.order) if (id !== BASE_ID && typeof id === 'string' && typeof out.shared.packs[id]?.on !== 'boolean') out.shared.packs[id] = { ...(isObj(out.shared.packs[id]) ? out.shared.packs[id] : {}), on: true };
+    }
     out.installed = {};
     for (const [id, rec] of Object.entries(isObj(disk.installed) ? disk.installed : {})) {
       if (!isObj(rec)) continue;
@@ -1806,7 +1912,7 @@ export function createPacks({
 } = {}) {
   const C = normaliseContract(contract);
   const W = packWords(lang, labels);
-  const ctx = { app, appName, contract, words: W };
+  const ctx = { app, appName, contract, words: W, lang };
   const still = validatePack(STILL_PACK, new Map(), { ...ctx, builtin: true }).pack;
   const base = validatePack(BASE_PACK, new Map(), { ...ctx, builtin: true }).pack;
   const listeners = new Set();
@@ -1815,6 +1921,7 @@ export function createPacks({
   // Packs this engine cannot read or check (a file gone, a newer format):
   // kept in the list exactly as they are, never shown, never dropped.
   let unread = new Set();
+  const gone = new Map(); // id -> the body Undo brings back
   function take(next) {
     state = next || {};
     state.v = 1;
@@ -1838,6 +1945,9 @@ export function createPacks({
   // A stored fingerprint is only a claim: modules stay off until the files
   // themselves hash to it. Files that do not are treated as changed code.
   function verify(id, body) {
+    // The page's own checks ran when it was added; after a start they run again.
+    const n = body.dropped.length;
+    deepChecks(body, body.files).then(() => { if (bodies.get(id) === body && body.dropped.length > n) emit('checked', id); });
     fingerprint(body.files).then((fp) => {
       if (bodies.get(id) !== body) return;
       body.checked = true;
@@ -1869,25 +1979,30 @@ export function createPacks({
   const lockedHere = (id) => state.installed[id]?.arrived === true && bodies.get(id)?.pack.modules?.length > 0 && !approvedHere(id);
   // Another app on this computer changed approvals.json.
   approvalStore.changed?.((raw) => { approvals = StillModules.approvalsOf(raw); emit('modules'); });
+  let fontBytes = null;
   let resolved = null, form_ = form, fontFace = null, styleEl = null;
   const save = () => store.save(state);
   const mine = () => state.apps[app] ||= { follow: true };
   const list = () => (mine().follow ? state.shared : mine());
   const known = (id) => id === BASE_ID || bodies.has(id);
+  // A list has only the packs it was told about: switched on or off in it.
+  // Every other pack on this computer (another app's own list, another device)
+  // is available() here, never on by itself.
+  const told = (id) => id === BASE_ID || typeof list().packs?.[id]?.on === 'boolean';
   // The list as kept (unread packs hold their places) and as shown.
   const stored = () => {
-    const L = list();
-    L.order = (L.order || []).filter((id, i, a) => (known(id) || unread.has(id)) && a.indexOf(id) === i);
-    for (const id of [BASE_ID, ...bodies.keys()]) if (!L.order.includes(id)) L.order.push(id);
-    return L.order;
+    const out = (list().order || []).filter((id, i, a) => ((known(id) && told(id)) || unread.has(id)) && a.indexOf(id) === i);
+    for (const id of [...bodies.keys(), BASE_ID]) if (told(id) && !out.includes(id)) out.push(id);
+    return out;
   };
   const order = () => stored().filter(known);
+  const toTop = (id) => { list().order = [id, ...stored().filter((x) => x !== id)]; };
   // Only what was set is kept; the rest reads as its default. A default
   // written down would count as a change and win over another app's real
   // one when the two merge.
   const entry = (id) => {
     const e = list().packs?.[id] || {};
-    return { ...e, on: (e.on ?? id !== BASE_ID) && !lockedHere(id), parts: e.parts || {}, options: e.options || {} };
+    return { ...e, on: e.on === true && !lockedHere(id), parts: e.parts || {}, options: e.options || {} };
   };
   const entryW = (id) => {
     const L = list();
@@ -1913,6 +2028,7 @@ export function createPacks({
   ];
   const resolveNow = () => resolveStack(stack(), { app, form: form_, contract, words: W });
 
+  let edition = 0;
   function emit(kind, id) {
     const before = resolved;
     resolved = resolveNow();
@@ -1924,6 +2040,11 @@ export function createPacks({
     if (!before || !same(before.gestures, resolved.gestures)) changed.push('gestures');
     if (!before || !same(before.images, resolved.images) || !same(before.backgrounds, resolved.backgrounds)) changed.push('images');
     if (!before || !same(before.sounds, resolved.sounds)) changed.push('sounds');
+    // A new version may keep its file names and bring other pictures, sounds or letters in them.
+    if (['update', 'restore', 'outside'].includes(kind)) {
+      edition++;
+      for (const part of ['look', 'images', 'sounds']) if (!changed.includes(part)) changed.push(part);
+    }
     if (kind !== 'option' && kind !== 'start') changed.push('list');
     if (kind === 'option') changed.push('options');
     if (kind !== 'option' && kind !== 'part' && kind !== 'user') changed.push('modules');
@@ -1956,17 +2077,13 @@ export function createPacks({
     refuse('notPack');
   }
   async function deepChecks(v, files) {
-    // What only a page can check: fonts in woff2, sound lengths, and that
-    // pictures decode. Pictures are saved again before they are shown.
+    // What only a page can check: the letters of a woff2 font.
     if (typeof document === 'undefined') return;
     for (const e of v.pack.look) if (e.type?.fontUnchecked) {
       const ok = await pageFontCovers(files.get(e.type.font)).catch(() => false);
-      if (!ok) { delete e.type.font; v.dropped.push({ where: 'look.type.font', reason: W.fontLetters(null) }); }
+      if (!ok) { delete e.type.font; v.dropped.push({ where: 'look.type.font', reason: W.fontLetters(null), ...leftOutWords('look.type.font', 'letters', { C, W, lang }) }); }
       delete e.type.fontUnchecked;
-    }
-    for (const e of v.pack.sounds) for (const [k, f] of Object.entries(e.files)) {
-      const secs = await soundLength(files.get(f.path)).catch(() => Infinity);
-      if (secs > LIMITS.soundSeconds + 0.05) { delete e.files[k]; v.dropped.push({ where: `sounds.${k}`, reason: W.soundLong(f.path, LIMITS.soundSeconds) }); }
+      v.summary = summarise(v.pack, v.dropped, app, W);
     }
   }
 
@@ -1978,28 +2095,20 @@ export function createPacks({
     /** phone or desktop: follows the layout the app is in. */
     setForm(f) { if (f !== form_ && (f === 'phone' || f === 'desktop')) { form_ = f; emit('form'); } },
     get resolved() { return resolved; },
+    /** Grows whenever the packs' files may be others under the same names: whoever keeps a drawing keeps this with it. */
+    get edition() { return edition; },
 
     /** The list as the Packs page shows it, top first, Still last. */
     list() {
-      const rows = order().map((id) => {
-        const p = packOf(id), e = entry(id), body = bodies.get(id);
-        const has = partsHere(p, app, null);
-        return {
-          id, name: p.name, version: p.version, author: p.author, description: text(p.description, lang),
-          builtin: p.builtin, on: e.on, locked: lockedHere(id), asked: !!e.asked || !p.options.some((o) => o.required), canRemove: !p.builtin, canMove: true,
-          parts: has.map((part) => ({ part, title: W.part[part], on: part === 'modules' ? modulesOn(id) : e.parts[part] ?? PART_ON[part] })),
-          usedHere: has.length > 0,
-          options: optionsOf(id),
-          left: body ? body.dropped : [],
-          notes: [...(body?.notes || []), ...noteLines(id), ...moduleNotes(id)],
-          summary: body?.summary || '',
-          fingerprint: body?.fingerprint || null,
-          swatches: swatchesOf(p),
-        };
-      });
+      const rows = order().map(rowOf);
       rows.push({ id: STILL_ID, name: still.name, description: text(still.description, lang), builtin: true, on: true, canRemove: false, canMove: false, parts: [], usedHere: true, options: [], left: [], notes: [], swatches: [] });
       return rows;
     },
+    /** Packs on this computer this list was never told about: rows like list(), all off.
+        setOn(id, true) takes one into the list, at the top. */
+    available: () => [...bodies.keys()].filter((id) => !told(id)).map((id) => ({ ...rowOf(id), available: true, canMove: false, canRemove: false })),
+    /** One pack's row, from the list or from what is available; null when it is not here. */
+    row: (id) => (id === BASE_ID || bodies.has(id) ? { ...rowOf(id), ...(told(id) ? {} : { available: true, canMove: false, canRemove: false }) } : null),
     /** "Ember, Calm and Still": what is on, for the Packs row's note. */
     describe() { return andList([...order().filter((id) => entry(id).on && partsHere(packOf(id), app, form_).length).map((id) => packOf(id).name), still.name], W.and); },
 
@@ -2011,7 +2120,7 @@ export function createPacks({
         const v = validatePack(manifest, files, ctx);
         await deepChecks(v, files);
         const fp = await fingerprint(files);
-        const id = v.pack.id, was = bodies.has(id);
+        const id = v.pack.id, was = bodies.has(id), same = was && bodies.get(id).fingerprint === fp;
         // An approval holds for one fingerprint: changed files turn modules off.
         // The old record stays, marked revoked, so the next sheet can show what is new.
         const prior = approvals.packs[id];
@@ -2027,9 +2136,10 @@ export function createPacks({
         state.installed[id] = { manifest, files: Object.fromEntries([...files].filter(([p]) => p !== 'still-pack.json').map(([p, d]) => [p, b64.from(d)])), fingerprint: fp, source, added: keep || Date.now() };
         state.installed[id].files['still-pack.json'] = b64.from(files.get('still-pack.json'));
         state.removed = state.removed.filter((r) => r.id !== id);
-        const ord = stored();
-        if (!was) { ord.splice(ord.indexOf(id), 1); ord.unshift(id); }
+        // New to this list: at the top. (It may be on this computer for another app.)
+        const fresh = !told(id);
         const e = entryW(id);
+        const before = clone(e);
         // Option values carry over by key; a changed type goes back to its default.
         for (const k of Object.keys(e.options)) {
           const o = v.pack.options.find((x) => x.key === k);
@@ -2040,8 +2150,16 @@ export function createPacks({
         const required = optionsOf(id).filter((o) => o.required).map((o) => o.key);
         e.on = !(required.length && !e.asked);
         if (e.on) e.asked = true;
-        commit(was ? 'update' : 'add', id);
-        return { ok: true, id, name: v.pack.name, updated: was, on: e.on, summary: v.summary, left: v.dropped, notes: v.notes, required: e.on ? [] : required, fingerprint: fp, modules: v.pack.modules.length > 0, revoked: changedCode.has(id) };
+        if (fresh) toTop(id);
+        commit(was && !fresh ? 'update' : 'add', id);
+        // Undo: gone again, or, when it was here for another list, out of this one.
+        const undo = () => {
+          if (!was) { api.remove(id); return; }
+          if (!fresh) return;
+          list().packs[id] = before;
+          commit('on', id);
+        };
+        return { ok: true, id, name: v.pack.name, undo, same, updated: was && !fresh, on: e.on, summary: v.summary, left: v.dropped, notes: v.notes, required: e.on ? [] : required, fingerprint: fp, modules: v.pack.modules.length > 0, revoked: changedCode.has(id) };
       } catch (err) {
         if (err instanceof PackError) return { ok: false, reason: err.say(W) };
         throw err;
@@ -2067,9 +2185,10 @@ export function createPacks({
     /** Remove at once; Undo for ten minutes (undo() or restore(id)). */
     remove(id) {
       if (!bodies.has(id)) return { undo() {} };
-      const lists = { shared: snapshot(state.shared, id) };
-      for (const [a, L] of Object.entries(state.apps)) if (L.order) lists[a] = snapshot(L, id);
+      const lists = {};
+      for (const [a, L] of [['shared', state.shared], ...Object.entries(state.apps).filter(([, x]) => x.order)]) { const s = snapshot(L, id); if (s) lists[a] = s; }
       state.removed.push({ id, at: Date.now(), installed: state.installed[id], lists, name: bodies.get(id).pack.name });
+      gone.set(id, bodies.get(id));
       delete state.installed[id];
       bodies.delete(id);
       for (const L of [state.shared, ...Object.values(state.apps)]) { if (L.order) L.order = L.order.filter((x) => x !== id); if (L.packs) delete L.packs[id]; }
@@ -2091,6 +2210,9 @@ export function createPacks({
       try {
         files = new Map(Object.entries(r.installed.files).map(([p, s]) => [p, b64.to(s)]));
         v = validatePack(r.installed.manifest, files, ctx);
+        // What the page found out about these files still holds: the same parts, the same count.
+        const old = gone.get(id);
+        if (old?.fingerprint === r.installed.fingerprint) v = { pack: old.pack, dropped: old.dropped, notes: old.notes, summary: old.summary };
       } catch { return false; }
       state.removed = state.removed.filter((x) => x !== r);
       state.installed[id] = r.installed;
@@ -2100,8 +2222,8 @@ export function createPacks({
       unread.delete(id);
       for (const [name, snap] of Object.entries(r.lists)) {
         const L = name === 'shared' ? state.shared : state.apps[name];
-        if (!L) continue;
-        L.order ||= [];
+        if (!L || !isObj(snap?.entry)) continue;
+        L.order = (L.order || []).filter((x) => x !== id);
         L.order.splice(Math.min(snap.index, L.order.length), 0, id);
         (L.packs ||= {})[id] = snap.entry;
       }
@@ -2120,14 +2242,19 @@ export function createPacks({
       next.splice(to, 0, id);
       // Unread packs keep their places; the ones shown move around them.
       let i = 0;
-      list().order = stored().map((x) => (known(x) ? next[i++] : x));
+      const kept = stored();
+      list().order = kept.map((x) => (known(x) ? next[i++] : x));
       commit('order', id);
     },
     setOn(id, on) {
       if (!known(id)) return undefined;
       // Arrived from another device with modules: this device's review sheet first.
       if (on && lockedHere(id)) return { review: true };
-      const e = entryW(id); e.on = !!on; if (on) e.asked = true; commit('on', id);
+      const fresh = !told(id);
+      if (fresh && !on) return { ok: true };
+      const e = entryW(id); e.on = !!on; if (on) e.asked = true;
+      if (fresh) toTop(id);
+      commit('on', id);
       return { ok: true };
     },
     /** Packs with modules that arrived from another device, off here until approved here. */
@@ -2355,7 +2482,9 @@ export function createPacks({
       const fontFile = font && font.value !== 'inter' ? bodies.get(font.from)?.files.get(font.value) : null;
       if (fontFile && typeof FontFace === 'function') {
         const family = `Still Pack ${font.from}`;
-        if (fontFace?.family !== family) {
+        if (fontFace?.family !== family || fontBytes !== fontFile) {
+          if (fontFace) docu.fonts.delete(fontFace);
+          fontBytes = fontFile;
           fontFace = new FontFace(family, fontFile);
           docu.fonts.add(fontFace);
           fontFace.load().catch(() => {});
@@ -2379,7 +2508,24 @@ export function createPacks({
   };
 
   function layoutNow() { return C.layouts.find((x) => x.name === resolved.layout.name && x.forms.includes(form_)); }
-  function snapshot(L, id) { return { index: Math.max(0, (L.order || []).indexOf(id)), entry: clone(L.packs?.[id] || { on: true, parts: {}, options: {} }) }; }
+  function rowOf(id) {
+    const p = packOf(id), e = entry(id), body = bodies.get(id);
+    const has = partsHere(p, app, null);
+    return {
+      id, name: p.name, version: p.version, author: p.author, description: text(p.description, lang),
+      builtin: p.builtin, on: e.on, locked: lockedHere(id), asked: !!e.asked || !p.options.some((o) => o.required), canRemove: !p.builtin, canMove: true,
+      parts: has.map((part) => ({ part, title: W.part[part], on: part === 'modules' ? modulesOn(id) : e.parts[part] ?? PART_ON[part] })),
+      usedHere: has.length > 0,
+      options: optionsOf(id),
+      left: body ? body.dropped : [],
+      notes: [...(body?.notes || []), ...noteLines(id), ...moduleNotes(id)],
+      summary: body?.summary || '',
+      fingerprint: body?.fingerprint || null,
+      swatches: swatchesOf(p),
+    };
+  }
+  // How a list had a pack, for Undo; null when it was never told about it.
+  function snapshot(L, id) { return isObj(L.packs?.[id]) ? { index: Math.max(0, (L.order || []).indexOf(id)), entry: clone(L.packs[id]) } : null; }
   function optionsOf(id) {
     const p = packOf(id), e = entry(id);
     if (!p) return [];
@@ -2438,8 +2584,8 @@ export function createPacks({
 
 /* ---------------------------------------------------------- marketplace
    Packs others made (PACK-FORMAT.md, Marketplace): index.json in the public
-   still-packs repo, read only when Browse packs opens and at most once a day
-   to look for updates of installed packs. Nothing about the person goes out:
+   still-packs repo, read only when Browse packs is pressed (an app that
+   updates packs by itself may ask once a day, updates()). Nothing about the person goes out:
    no cookies, no referrer, no query string, no ids; the list is kept with its
    ETag and asked for again only "if changed". A download must have the
    index's size and sha256, or it is refused; then it is added like a dropped
@@ -2454,16 +2600,21 @@ export const MARKET = Object.freeze({
   indexBytes: 2 * MB,
   previewBytes: 1 * MB,
   previews: 4,
+  /** Where the list, the previews and the release files come from, after GitHub's
+      own redirects too: all a host's bridge may reach (still_market.py, still_market_qt.h). */
+  hosts: Object.freeze(['raw.githubusercontent.com', 'github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com']),
 });
 export const MARKET_TEXT = Object.freeze({
   en: {
-    offline: 'Offline. Packs show here when you are back online.',
-    stale: 'Offline. This is the list from your last visit.',
-    unavailable: 'The packs list is not reachable right now.',
+    offline: 'You are offline. Packs show here when you are back online.',
+    stale: 'You are offline. This is the list from your last visit.',
+    unavailable: 'The packs list cannot be reached right now.',
+    staleAway: 'The packs list cannot be reached right now. This is the one from your last visit.',
     unpublished: 'No packs are published yet.',
     unread: 'The packs list could not be read.',
     address: 'The marketplace address must be https, without a query',
-    downloadFailed: 'It could not be downloaded. Try again when you are online',
+    downloadFailed: 'It cannot be reached right now. Try again later',
+    downloadOffline: 'You are offline. Try again when you are back online',
     sizeMismatch: 'The download is not the size the marketplace lists, so Still refused it',
     shaMismatch: 'The download does not match the marketplace\'s sha256, so Still refused it',
     entry: 'is not an entry',
@@ -2482,13 +2633,15 @@ export const MARKET_TEXT = Object.freeze({
     entryTwice: 'lists an id that is already in the index',
   },
   de: {
-    offline: 'Offline. Die Packs erscheinen hier, sobald du wieder online bist.',
-    stale: 'Offline. Das ist die Liste von deinem letzten Besuch.',
+    offline: 'Du bist offline. Die Packs erscheinen hier, sobald du wieder online bist.',
+    stale: 'Du bist offline. Das ist die Liste von deinem letzten Besuch.',
     unavailable: 'Die Liste der Packs ist gerade nicht erreichbar.',
+    staleAway: 'Die Liste der Packs ist gerade nicht erreichbar. Das ist die von deinem letzten Besuch.',
     unpublished: 'Es sind noch keine Packs veröffentlicht.',
     unread: 'Die Liste der Packs ließ sich nicht lesen.',
     address: 'Die Adresse des Marktplatzes muss https sein, ohne Abfrage',
-    downloadFailed: 'Es ließ sich nicht laden. Versuch es noch mal, wenn du online bist',
+    downloadFailed: 'Es ist gerade nicht erreichbar. Versuch es später noch mal',
+    downloadOffline: 'Du bist offline. Versuch es noch mal, wenn du wieder online bist',
     sizeMismatch: 'Der Download hat nicht die Größe, die der Marktplatz nennt, darum hat Still ihn abgelehnt',
     shaMismatch: 'Der Download passt nicht zur sha256 des Marktplatzes, darum hat Still ihn abgelehnt',
     entry: 'ist kein Eintrag',
@@ -2595,10 +2748,12 @@ const pictureKind = (b) => (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b
 
 /**
  * The marketplace for one app. index: the index.json address; fetch: the
- * page's fetch or a stand-in (tests, the gallery); store: { load, save } for
+ * page's fetch or a stand-in (tests, the gallery, a host's bridge: marketFetch,
+ * for a page that may not reach the internet itself); online: false when the
+ * computer has no connection (only then does anything say Offline); store: { load, save } for
  * the cached list ({ v, index, etag, body, at, checked }); now: the clock.
  */
-export function createMarket({ index = MARKET.index, fetch: get = globalThis.fetch?.bind(globalThis), store = memoryStore(), now = Date.now, lang = 'en', labels = {} } = {}) {
+export function createMarket({ index = MARKET.index, fetch: get = globalThis.fetch?.bind(globalThis), store = memoryStore(), now = Date.now, lang = 'en', labels = {}, online = () => globalThis.navigator?.onLine !== false } = {}) {
   const M = marketWords(lang, labels);
   const indexOk = marketAddress(index);
   const loaded = store.load();
@@ -2607,12 +2762,14 @@ export function createMarket({ index = MARKET.index, fetch: get = globalThis.fet
   const previews = new Map();
   // Nothing about the person: no cookies, no referrer, no stored HTTP cache
   // (the ETag kept here is the only one), and only If-None-Match as a header.
-  const request = (headers = {}) => ({ method: 'GET', credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', redirect: 'follow', headers });
+  const request = (max, headers = {}) => ({ max, method: 'GET', credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', redirect: 'follow', headers });
+  // A request that failed: no connection, or only this address (also one the page's own rules stop).
+  const why = (e) => (e?.offline ?? !online() ? 'offline' : 'unavailable');
   const keep = (next) => { cache = { v: 1, index, etag: null, body: null, at: 0, checked: 0, ...cache, ...next }; store.save(cache); };
-  function fromCache(why) {
+  function fromCache(why) { // why: null, or the state that stopped a fresh one
     const p = cache?.body ? parseIndex(cache.body, { words: M }) : null;
     if (!p?.ok) return { ok: false, offline: why === 'offline', packs: [], dropped: [], line: M[why] || M.unavailable };
-    return { ok: true, offline: !!why && why === 'offline', packs: p.packs, dropped: p.dropped, at: cache.at, line: why ? (why === 'offline' ? M.stale : M.unavailable) : null };
+    return { ok: true, offline: !!why && why === 'offline', packs: p.packs, dropped: p.dropped, at: cache.at, line: why ? (why === 'offline' ? M.stale : M.staleAway) : null };
   }
   async function bytesOf(res, max) {
     const len = Number(res.headers?.get?.('Content-Length'));
@@ -2626,7 +2783,7 @@ export function createMarket({ index = MARKET.index, fetch: get = globalThis.fet
       if (!indexOk) return { ok: false, offline: false, packs: [], dropped: [], line: M.address };
       const etag = cache?.body && cache.etag;
       let res;
-      try { res = await get(index, request(etag ? { 'If-None-Match': etag } : {})); } catch { keep({ checked: now() }); return fromCache('offline'); }
+      try { res = await get(index, request(MARKET.indexBytes, etag ? { 'If-None-Match': etag } : {})); } catch (e) { keep({ checked: now() }); return fromCache(why(e)); }
       if (res.status === 304 && cache?.body) { keep({ at: now(), checked: now() }); return fromCache(null); }
       // 404: no index.json is published (yet). Without a list from before
       // that is a quiet empty market, not a fault; other errors are.
@@ -2647,9 +2804,11 @@ export function createMarket({ index = MARKET.index, fetch: get = globalThis.fet
     /** The list as last read, without asking (null before the first). */
     cached: () => (cache?.body ? fromCache(null) : null),
     /** Newer versions of installed packs. Asks the network at most once a day
-        (force: now); otherwise answers from the list as last read. */
-    async updates(installed, { force = false } = {}) {
-      const due = force || !cache || now() - (cache.checked || 0) >= MARKET.day;
+        (force: now); otherwise, and with ask: false (the Packs page before
+        Browse is pressed), answers from the list as last read. */
+    async updates(installed, { force = false, ask = true } = {}) {
+      if (!ask && !cache?.body) return [];
+      const due = !ask ? false : force || !cache || now() - (cache.checked || 0) >= MARKET.day;
       const r = due ? await refresh() : fromCache(null);
       return marketUpdates(r.packs || [], installed);
     },
@@ -2658,12 +2817,12 @@ export function createMarket({ index = MARKET.index, fetch: get = globalThis.fet
     async download(entry) {
       if (!marketAddress(entry?.url)) return { ok: false, reason: M.address };
       let res;
-      try { res = await get(entry.url, request()); } catch { return { ok: false, offline: true, reason: M.downloadFailed }; }
+      try { res = await get(entry.url, request(Math.max(entry.size, 22))); } catch (e) { const off = why(e) === 'offline'; return { ok: false, offline: off, reason: off ? M.downloadOffline : M.downloadFailed }; }
       if (!res.ok) return { ok: false, reason: M.downloadFailed };
       const bytes = await bytesOf(res, Math.max(entry.size, 22)).catch(() => null);
       if (!bytes) return { ok: false, reason: M.sizeMismatch };
-      const why = await checkDownload(bytes, entry, { words: M });
-      return why ? { ok: false, reason: why } : { ok: true, bytes };
+      const bad = await checkDownload(bytes, entry, { words: M });
+      return bad ? { ok: false, reason: bad } : { ok: true, bytes };
     },
     /** A preview picture beside the index (PNG or WebP, 1 MB at most):
         { ok, bytes, type } or { ok: false }. Kept for this session. */
@@ -2675,18 +2834,36 @@ export function createMarket({ index = MARKET.index, fetch: get = globalThis.fet
       if (previews.has(url)) return previews.get(url);
       const got = (async () => {
         try {
-          const res = await get(url, request());
+          const res = await get(url, request(MARKET.previewBytes));
           if (!res.ok) return { ok: false };
           const bytes = await bytesOf(res, MARKET.previewBytes);
           const type = bytes && pictureKind(bytes);
           return type ? { ok: true, bytes, type } : { ok: false };
-        } catch { return { ok: false, offline: true }; }
+        } catch (e) { return { ok: false, offline: why(e) === 'offline' }; }
       })();
       previews.set(url, got);
       const r = await got;
       if (!r.ok) previews.delete(url);
       return r;
     },
+  };
+}
+
+/**
+ * fetch through the app's native side, for createMarket and packsPage({ fetch }),
+ * where the page itself may not reach the internet (connect-src 'none').
+ * ask(url, { etag, max }) resolves to { status, etag, body: base64 } or
+ * { error: 'offline' | 'unreachable' | 'refused' | 'large' }.
+ */
+export function marketFetch(ask) {
+  return async (url, { headers = {}, max } = {}) => {
+    const a = await ask(url, { etag: headers['If-None-Match'] || '', max: max || 0 });
+    if (!a || a.error || !a.status) throw Object.assign(new Error(a?.error || 'unreachable'), { offline: a?.error === 'offline' });
+    return {
+      ok: a.status >= 200 && a.status < 300, status: a.status,
+      headers: { get: (k) => (k.toLowerCase() === 'etag' ? a.etag || null : null) },
+      arrayBuffer: async () => b64.to(a.body || '').buffer,
+    };
   };
 }
 
@@ -2706,13 +2883,6 @@ async function pageFontCovers(bytes) {
       return a === ctx.measureText(ch).width;
     });
   } finally { document.fonts.delete(face); }
-}
-async function soundLength(bytes) {
-  const Ctx = globalThis.OfflineAudioContext;
-  if (!Ctx) return 0;
-  const ac = new Ctx(1, 1, 44100);
-  const buf = await ac.decodeAudioData(bytes.slice().buffer);
-  return buf.duration;
 }
 async function savedAgain(bytes, type) {
   const mime = type === 'png' ? 'image/png' : 'image/webp';

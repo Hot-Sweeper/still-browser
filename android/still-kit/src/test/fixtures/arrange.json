@@ -20,7 +20,7 @@
   {"trigger":"tab.middleClick","kind":"gesture","en":"Middle click a tab","de":"Einen Tab mit der mittleren Taste klicken"},
   {"trigger":"map.wheel","kind":"gesture","en":"Wheel over the map","de":"Mausrad über der Karte"},
   {"trigger":"key.space","kind":"key","en":"Space","de":"Leertaste"},
-  {"trigger":"key.k","kind":"key","en":"K","de":"K"},
+  {"trigger":"key.k","kind":"key","en":"K key","de":"Taste K"},
   {"trigger":"key.ctrl-k","kind":"key","en":"Ctrl K","de":"Strg K"},
   {"trigger":"key.ctrl-shift-f5","kind":"key","en":"Ctrl Shift F5","de":"Strg Umschalt F5"},
   {"trigger":"key.f13","kind":null},

@@ -22,11 +22,12 @@ class MarketTest {
     private val INDEX = "https://packs.example.org/still-packs/index.json"
 
     /** A stand-in network: serves the fixture's index and files, keeps every request, answers 304 to a matching If-None-Match. */
-    private inner class Server(var etag: String = "\"v1\"", var index: Any? = this@MarketTest.index, val files: MutableMap<String, ByteArray> = mutableMapOf(), var down: Boolean = false, var status: Int = 200) : MarketHttp {
+    private inner class Server(var etag: String = "\"v1\"", var index: Any? = this@MarketTest.index, val files: MutableMap<String, ByteArray> = mutableMapOf(), var down: Boolean = false, var status: Int = 200, var blocked: Boolean = false) : MarketHttp {
         val requests = mutableListOf<Pair<String, Map<String, String>>>()
         override fun get(url: String, headers: Map<String, String>, max: Int): MarketResponse {
             requests += url to headers
-            if (down) throw IOException("offline")
+            if (down) throw java.net.UnknownHostException("offline")
+            if (blocked) throw IOException("refused")
             if (url == INDEX) {
                 if (status != 200) return MarketResponse(status)
                 if (headers["If-None-Match"] == etag) return MarketResponse(304)
@@ -185,6 +186,14 @@ class MarketTest {
         // A server error: not reachable, quiet too.
         val b = MarketClient(INDEX, Server(status = 503)).browse()
         assertEquals(listOf(false, false, MarketWords.EN["unavailable"]), listOf(b.ok, b.offline, b.line))
+        // Reached nothing, but there is a connection: not Offline.
+        val shut = MarketClient(INDEX, Server(blocked = true))
+        assertEquals(listOf(false, MarketWords.EN["unavailable"]), shut.browse().let { listOf(it.offline, it.line) })
+        assertEquals(MarketWords.EN["downloadFailed"], shut.download(entry("org.test.dawn")).reason)
+        // Before Browse is pressed nothing is asked.
+        val quiet = Server()
+        assertEquals(0, MarketClient(INDEX, quiet).updates(mapOf("org.test.dawn" to "0.1.0"), ask = false).size)
+        assertEquals(0, quiet.requests.size)
         // A list from before stays on any error, 404 included, with the not reachable line.
         for (status in listOf(404, 503)) {
             val kept = MemoryMarketStore()
@@ -192,10 +201,10 @@ class MarketTest {
             MarketClient(INDEX, up, kept).browse()
             up.status = status
             val k = MarketClient(INDEX, up, kept).browse()
-            assertEquals(listOf(true, false, MarketWords.EN["unavailable"], 2), listOf(k.ok, k.offline, k.line, k.packs.size))
+            assertEquals(listOf(true, false, MarketWords.EN["staleAway"], 2), listOf(k.ok, k.offline, k.line, k.packs.size))
         }
         val down = MarketClient(INDEX, s).download(entry("org.test.dawn"))
-        assertEquals(listOf(false, true, MarketWords.EN["downloadFailed"]), listOf(down.ok, down.offline, down.reason))
+        assertEquals(listOf(false, true, MarketWords.EN["downloadOffline"]), listOf(down.ok, down.offline, down.reason))
     }
 
     @Test fun `a download goes through the normal add, inspect shows its code first`() {

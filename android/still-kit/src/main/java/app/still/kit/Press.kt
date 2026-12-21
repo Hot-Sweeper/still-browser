@@ -2,6 +2,9 @@
 // come from the theme's motion, so a pack's look reaches every press.
 package app.still.kit
 
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.draw.dropShadow
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -53,11 +56,11 @@ class StillPress(val inset: Dp = 0.dp, val insetV: Dp = 0.dp, val radius: Dp = 1
     override fun equals(other: Any?) = other is StillPress && other.inset == inset && other.insetV == insetV && other.radius == radius
     override fun hashCode() = (inset.value * 31f + insetV.value * 7f + radius.value).toInt()
 
-    /** The highlight's rectangle in a node [w] by [h] px at [density]. */
-    fun rect(w: Float, h: Float, density: Float): RoundRect {
+    /** The highlight's rectangle in a node [w] by [h] px at [density], its corners times the look's [round]. */
+    fun rect(w: Float, h: Float, density: Float, round: Float = 1f): RoundRect {
         val x = inset.value * density; val y = insetV.value * density
         val rw = (w - 2 * x).coerceAtLeast(0f); val rh = (h - 2 * y).coerceAtLeast(0f)
-        val r = minOf(radius.value * density, rw / 2f, rh / 2f)
+        val r = minOf(radius.value * density * round, rw / 2f, rh / 2f)
         return RoundRect(x, y, x + rw, y + rh, CornerRadius(r))
     }
 
@@ -75,8 +78,8 @@ val SettingsPress = StillPress(4.dp, 2.dp, 12.dp)
 val MenuPress = StillPress(8.dp, 2.dp)
 
 /** [press]'s shape as an outline, for a row that lifts (its shadow and edge follow the same shape). */
-fun pressShape(press: StillPress): Shape = object : Shape {
-    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density) = Outline.Rounded(press.rect(size.width, size.height, density.density))
+fun pressShape(press: StillPress, round: Float = 1f): Shape = object : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density) = Outline.Rounded(press.rect(size.width, size.height, density.density, round))
 }
 
 private class PressNode(private val source: InteractionSource, private val press: StillPress) : Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode {
@@ -85,6 +88,7 @@ private class PressNode(private val source: InteractionSource, private val press
     private var ring: Stroke? = null
     private val path = Path()
     private var pathFor = Size.Unspecified
+    private var pathRound = 1f
 
     override fun onAttach() {
         coroutineScope.launch {
@@ -107,8 +111,9 @@ private class PressNode(private val source: InteractionSource, private val press
     override fun ContentDrawScope.draw() {
         val a = light.value
         if (a > 0.001f || focused) {
-            if (pathFor != size) { path.reset(); path.addRoundRect(press.rect(size.width, size.height, density)); pathFor = size }
             val t = currentValueOf(LocalStill)
+            val round = t.shape.radius
+            if (pathFor != size || pathRound != round) { path.reset(); path.addRoundRect(press.rect(size.width, size.height, density, round)); pathFor = size; pathRound = round }
             if (a > 0.001f) drawPath(path, t.c.text, alpha = StillPress.ALPHA * a)
             if (focused) drawPath(path, t.c.text.copy(alpha = 0.6f), style = ring ?: Stroke(2.dp.toPx()).also { ring = it })
         }
@@ -154,3 +159,7 @@ fun reducedMotion(): Boolean {
  */
 internal fun glyphFade(color: Color, overlaps: Boolean) = if (overlaps && color.alpha < 1f) color.alpha else 1f
 internal fun Modifier.faded(alpha: Float) = if (alpha < 1f) graphicsLayer { this.alpha = alpha } else this
+
+/** A token's shadow layers behind [shape]. */
+internal fun Modifier.shadows(layers: List<StillShadow>, shape: androidx.compose.ui.graphics.Shape): Modifier =
+    layers.fold(this) { m, s -> m.dropShadow(shape, Shadow(s.blur.dp, s.color, offset = DpOffset(s.x.dp, s.y.dp))) }

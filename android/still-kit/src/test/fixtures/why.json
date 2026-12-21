@@ -1,0 +1,476 @@
+{
+ "$comment": "What a value left out is called and why, in both languages, for whoever uses the pack (leftOutWords). Both kits read this pack and must say exactly this.",
+ "manifest": {
+  "format": 1,
+  "id": "org.test.why",
+  "name": "Why",
+  "version": "1.0.0",
+  "author": "Test",
+  "description": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "options": [
+   {
+    "key": "tint",
+    "type": "color",
+    "title": "Ink colour",
+    "default": "lila"
+   },
+   {
+    "key": "odd.one",
+    "type": "dial"
+   }
+  ],
+  "look": [
+   {
+    "colors": {
+     "dark": {
+      "still-accent": "nope",
+      "still-slot-shadow": "3px",
+      "still-pill-hover": "?"
+     },
+     "oled": {
+      "still-canvas": "#101010"
+     }
+    },
+    "motion": {
+     "lift": 99999
+    },
+    "shape": {
+     "radius": 9,
+     "density": "tiny"
+    },
+    "type": {
+     "scale": 4,
+     "font": "fonts/x.woff2"
+    },
+    "feel": {
+     "haptics": "loud"
+    }
+   }
+  ],
+  "layouts": [
+   {
+    "layout": "spiral"
+   },
+   {
+    "layout": "base",
+    "options": {
+     "cover.tilt": 1
+    }
+   }
+  ],
+  "settings": [
+   {
+    "for": {
+     "apps": [
+      "still-music"
+     ]
+    },
+    "values": {
+     "rows.swipeLeft": "queue",
+     "updates.auto": true,
+     "player.coverLight": "neon"
+    }
+   }
+  ],
+  "gestures": [
+   {
+    "values": {
+     "back": "none",
+     "row.wobble": "none",
+     "row.swipeLeft": "fly",
+     "key.escape": "none"
+    }
+   }
+  ],
+  "images": [
+   {
+    "files": {
+     "logo": "images/none.svg",
+     "cover": "images/none.png",
+     "icons/play": "images/none.svg",
+     "background/newtab": "images/none.png",
+     "mascot": "images/none.png"
+    }
+   }
+  ],
+  "sounds": [
+   {
+    "files": {
+     "toggle-on": "sounds/none.ogg",
+     "boom": "sounds/none.ogg"
+    }
+   }
+  ]
+ },
+ "contract": {
+  "app": "still-music",
+  "version": 1,
+  "layouts": [
+   {
+    "name": "base",
+    "forms": [
+     "desktop",
+     "phone"
+    ],
+    "options": []
+   }
+  ],
+  "settings": [
+   {
+    "key": "player.coverLight",
+    "type": "choice",
+    "choices": [
+     "off",
+     "glow"
+    ],
+    "default": "glow",
+    "title": {
+     "en": "Cover light",
+     "de": "Cover-Licht"
+    }
+   }
+  ],
+  "actions": [
+   {
+    "name": "queue",
+    "title": {
+     "en": "Add to queue",
+     "de": "Zur Warteschlange"
+    }
+   }
+  ],
+  "gestures": [
+   {
+    "trigger": "row.swipeLeft",
+    "actions": [
+     "queue"
+    ],
+    "default": "queue"
+   }
+  ],
+  "images": [
+   "logo"
+  ]
+ },
+ "expect": [
+  {
+   "where": "description",
+   "en": [
+    "Description",
+    "The pack's value does not fit here"
+   ],
+   "de": [
+    "Beschreibung",
+    "Der Wert aus dem Pack passt hier nicht"
+   ]
+  },
+  {
+   "where": "option \"tint\"",
+   "en": [
+    "Ink colour",
+    "The pack's value does not fit here"
+   ],
+   "de": [
+    "Ink colour",
+    "Der Wert aus dem Pack passt hier nicht"
+   ]
+  },
+  {
+   "where": "option \"odd.one\"",
+   "en": [
+    "Option \"odd one\"",
+    "The pack's value does not fit here"
+   ],
+   "de": [
+    "Option „odd one“",
+    "Der Wert aus dem Pack passt hier nicht"
+   ]
+  },
+  {
+   "where": "look[0].colors.dark.still-accent",
+   "en": [
+    "Accent colour (dark)",
+    "The pack's value does not fit here"
+   ],
+   "de": [
+    "Akzentfarbe (dunkel)",
+    "Der Wert aus dem Pack passt hier nicht"
+   ]
+  },
+  {
+   "where": "look[0].colors.dark.still-slot-shadow",
+   "en": [
+    "Shadow (dark)",
+    "The pack's value does not fit here"
+   ],
+   "de": [
+    "Schatten (dunkel)",
+    "Der Wert aus dem Pack passt hier nicht"
+   ]
+  },
+  {
+   "where": "look[0].colors.dark.still-pill-hover",
+   "en": [
+    "Button colour (dark)",
+    "The pack's value does not fit here"
+   ],
+   "de": [
+    "Knopffarbe (dunkel)",
+    "Der Wert aus dem Pack passt hier nicht"
+   ]
+  },
+  {
+   "where": "look[0].colors.oled.still-canvas",
+   "en": [
+    "Background colour (OLED)",
+    "OLED always stays black"
+   ],
+   "de": [
+    "Hintergrundfarbe (OLED)",
+    "OLED bleibt immer schwarz"
+   ]
+  },
+  {
+   "where": "look[0].motion.lift",
+   "en": [
+    "Motion",
+    "The pack's value does not fit here"
+   ],
+   "de": [
+    "Bewegung",
+    "Der Wert aus dem Pack passt hier nicht"
+   ]
+  },
+  {
+   "where": "look[0].shape.radius",
+   "en": [
+    "Corners",
+    "The pack's value does not fit here"
+   ],
+   "de": [
+    "Ecken",
+    "Der Wert aus dem Pack passt hier nicht"
+   ]
+  },
+  {
+   "where": "look[0].shape.density",
+   "en": [
+    "Spacing",
+    "The pack's value does not fit here"
+   ],
+   "de": [
+    "Abstände",
+    "Der Wert aus dem Pack passt hier nicht"
+   ]
+  },
+  {
+   "where": "look[0].type.scale",
+   "en": [
+    "Text size",
+    "The pack's value does not fit here"
+   ],
+   "de": [
+    "Textgröße",
+    "Der Wert aus dem Pack passt hier nicht"
+   ]
+  },
+  {
+   "where": "look[0].type.font",
+   "en": [
+    "Font",
+    "Its file is missing or cannot be read"
+   ],
+   "de": [
+    "Schrift",
+    "Die Datei fehlt oder ist nicht lesbar"
+   ]
+  },
+  {
+   "where": "look[0].feel.haptics",
+   "en": [
+    "Vibration",
+    "The pack's value does not fit here"
+   ],
+   "de": [
+    "Vibration",
+    "Der Wert aus dem Pack passt hier nicht"
+   ]
+  },
+  {
+   "where": "layouts[0].layout",
+   "en": [
+    "Layout",
+    "This app does not have it"
+   ],
+   "de": [
+    "Anordnung",
+    "Das gibt es in dieser App nicht"
+   ]
+  },
+  {
+   "where": "layouts[1].options.cover.tilt",
+   "en": [
+    "Layout \"cover tilt\"",
+    "This app does not have it"
+   ],
+   "de": [
+    "Anordnung „cover tilt“",
+    "Das gibt es in dieser App nicht"
+   ]
+  },
+  {
+   "where": "settings[0].values.rows.swipeLeft",
+   "en": [
+    "Setting \"rows swipe left\"",
+    "This app does not have it"
+   ],
+   "de": [
+    "Einstellung „rows swipe left“",
+    "Das gibt es in dieser App nicht"
+   ]
+  },
+  {
+   "where": "settings[0].values.updates.auto",
+   "en": [
+    "Setting \"updates auto\"",
+    "Packs may not change this"
+   ],
+   "de": [
+    "Einstellung „updates auto“",
+    "Das dürfen Packs nicht ändern"
+   ]
+  },
+  {
+   "where": "settings[0].values.player.coverLight",
+   "en": [
+    "Cover light",
+    "The pack's value does not fit here"
+   ],
+   "de": [
+    "Cover-Licht",
+    "Der Wert aus dem Pack passt hier nicht"
+   ]
+  },
+  {
+   "where": "gestures[0].values.back",
+   "en": [
+    "Gesture \"back\"",
+    "Packs may not change this"
+   ],
+   "de": [
+    "Geste „back“",
+    "Das dürfen Packs nicht ändern"
+   ]
+  },
+  {
+   "where": "gestures[0].values.row.wobble",
+   "en": [
+    "Gesture \"row wobble\"",
+    "Still does not know this"
+   ],
+   "de": [
+    "Geste „row wobble“",
+    "Das kennt Still nicht"
+   ]
+  },
+  {
+   "where": "gestures[0].values.row.swipeLeft",
+   "en": [
+    "Swipe a row left",
+    "This app does not have it"
+   ],
+   "de": [
+    "Eine Zeile nach links wischen",
+    "Das gibt es in dieser App nicht"
+   ]
+  },
+  {
+   "where": "gestures[0].values.key.escape",
+   "en": [
+    "Gesture \"key escape\"",
+    "Packs may not change this"
+   ],
+   "de": [
+    "Geste „key escape“",
+    "Das dürfen Packs nicht ändern"
+   ]
+  },
+  {
+   "where": "images[0].files.logo",
+   "en": [
+    "App mark",
+    "Its file is missing or cannot be read"
+   ],
+   "de": [
+    "App-Zeichen",
+    "Die Datei fehlt oder ist nicht lesbar"
+   ]
+  },
+  {
+   "where": "images[0].files.cover",
+   "en": [
+    "Default cover",
+    "This app does not have it"
+   ],
+   "de": [
+    "Standard-Cover",
+    "Das gibt es in dieser App nicht"
+   ]
+  },
+  {
+   "where": "images[0].files.icons/play",
+   "en": [
+    "Icon \"play\"",
+    "This app does not have it"
+   ],
+   "de": [
+    "Symbol „play“",
+    "Das gibt es in dieser App nicht"
+   ]
+  },
+  {
+   "where": "images[0].files.background/newtab",
+   "en": [
+    "Background picture \"newtab\"",
+    "This app does not have it"
+   ],
+   "de": [
+    "Hintergrundbild „newtab“",
+    "Das gibt es in dieser App nicht"
+   ]
+  },
+  {
+   "where": "images[0].files.mascot",
+   "en": [
+    "Picture \"mascot\"",
+    "Still does not know this"
+   ],
+   "de": [
+    "Bild „mascot“",
+    "Das kennt Still nicht"
+   ]
+  },
+  {
+   "where": "sounds[0].files.toggle-on",
+   "en": [
+    "Switch-on sound",
+    "Its file is missing or cannot be read"
+   ],
+   "de": [
+    "Klang beim Einschalten",
+    "Die Datei fehlt oder ist nicht lesbar"
+   ]
+  },
+  {
+   "where": "sounds[0].files.boom",
+   "en": [
+    "Sound \"boom\"",
+    "Still does not know this"
+   ],
+   "de": [
+    "Klang „boom“",
+    "Das kennt Still nicht"
+   ]
+  }
+ ]
+}

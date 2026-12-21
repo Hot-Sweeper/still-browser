@@ -42,8 +42,11 @@
     <string name="still_packs_note">Oben gewinnt. Was ein Pack auslässt, kommt vom nächsten darunter.</string>
     <string name="still_packs_follow">Gemeinsamen Packs folgen</string>
     <string name="still_packs_follow_line">Nutzt die Packs von deinen anderen Geräten</string>
+    <string name="still_packs_own_line">Diese App hat jetzt eigene Packs. Schalte es ein, um wieder die gemeinsamen zu nutzen.</string>
     <string name="still_packs_list">Oben gewinnt</string>
     <string name="still_packs_unused">Hier nicht genutzt (%d)</string>
+    <string name="still_packs_available">Verfügbar</string>
+    <string name="still_packs_available_line">In einer anderen App oder auf einem anderen Gerät hinzugefügt. Schalte eins ein, um es hier zu nutzen.</string>
     <string name="still_packs_add">Pack hinzufügen</string>
     <string name="still_packs_add_file">Aus Datei hinzufügen</string>
     <string name="still_packs_add_line">Wähle eine .stillpack</string>
@@ -51,10 +54,13 @@
     <string name="still_packs_share">Teilen</string>
     <string name="still_packs_remove">Entfernen</string>
     <string name="still_packs_why">Warum</string>
-    <string name="still_packs_required">Leg das fest, bevor es gilt. Weiter behält, was gewählt ist.</string>
+    <string name="still_packs_authors">Für Pack-Autoren</string>
+    <string name="still_packs_required">Leg das fest, bevor es gilt.</string>
     <string name="still_packs_by">von %1$s · Version %2$s</string>
     <string name="still_packs_added">%1$s hinzugefügt: %2$s</string>
+    <string name="still_packs_added_off">%s hinzugefügt, noch aus</string>
     <string name="still_packs_updated">%1$s auf %2$s aktualisiert</string>
+    <string name="still_packs_same">%1$s %2$s ist schon da</string>
     <string name="still_packs_removed">%s entfernt</string>
     <string name="still_packs_not_added">Nicht hinzugefügt. %s</string>
     <string name="still_packs_moved">%1$s ist jetzt an Stelle %2$d von %3$d</string>
@@ -101,6 +107,7 @@
     <string name="still_part_look">Aussehen</string>
     <string name="still_part_layouts">Anordnung</string>
     <string name="still_part_settings">Einstellungen</string>
+    <string name="still_part_gestures">Gesten</string>
     <string name="still_part_images">Bilder</string>
     <string name="still_part_sounds">Klänge</string>
     <string name="still_part_modules">Module</string>
@@ -161,4 +168,17 @@
     <string name="still_sync_why_unreachable">Das andere Gerät antwortet nicht.</string>
     <string name="still_sync_why_not_found">Kein Computer namens %1$s antwortet. Prüf, ob Tailscale hier an ist, oder gib seinen ganzen Namen ein, etwa ares.tail1234.ts.net.</string>
     <string name="still_sync_why_failed">Das hat nicht geklappt. Versuch es nochmal.</string>
+
+    <!-- The person's own layout and gestures (DESIGN.md, Your own layout and gestures). -->
+    <string name="still_layout">Anordnung</string>
+    <string name="still_gestures">Gesten und Tasten</string>
+    <string name="still_yours">Deine Wahl</string>
+    <string name="still_yours_usually">Deine Wahl, sonst %s</string>
+    <string name="still_put_back">Zurücksetzen</string>
+    <string name="still_put_back_line">So wie deine Packs und Still es vorgeben</string>
+    <string name="still_is_back">Wieder wie gewohnt</string>
+    <string name="still_order_stays">Bleibt immer</string>
+    <string name="still_order_show">%s zeigen</string>
+    <string name="still_order_grip">%1$s verschieben, Stelle %2$d von %3$d</string>
+    <string name="still_order_moved">%1$s ist jetzt an Stelle %2$d von %3$d</string>
 </resources>

@@ -117,8 +117,13 @@ class PhoneSyncServiceTest {
     /** The network, which a test can take away. */
     private class Net : SyncTransport {
         @Volatile var up = true
+        /** Once, while the phone waits for the answer to its records. */
+        @Volatile var during: (() -> Unit)? = null
         private val real = UrlTransport()
-        override fun send(url: String, headers: Map<String, String>, body: ByteArray?): HttpAnswer { if (!up) throw java.io.IOException("offline"); return real.send(url, headers, body) }
+        override fun send(url: String, headers: Map<String, String>, body: ByteArray?): HttpAnswer {
+            if (!up) throw java.io.IOException("offline")
+            return real.send(url, headers, body).also { if (url.endsWith("/exchange")) during?.let { d -> during = null; d() } }
+        }
     }
 
     private val loopback = setOf("127.0.0.1")
@@ -286,6 +291,76 @@ class PhoneSyncServiceTest {
             assertEquals(listOf("user/setting/density"), sent())
             assertEquals("and stay as they are here", 0.4, phoneJson("packs/state.json")["user"].m()["settings"].m()["volume"])
             sync.close()
+        }
+    }
+
+    /** The person adds a pack and flips a switch while the phone waits for the network: both stay, and reach the computer. */
+    @Test fun whatTheAppDoesMeanwhileStays() = runBlocking {
+        withTimeout(120_000) {
+            val net = Net()
+            val sync = phone(net)
+            connect(sync, one)
+            val engine = StillPacks("still-music", store = FolderPackStore(File(tmp, "phone/packs")))
+            val moss = PackZip.write(PackFiles().apply { put("still-pack.json", """{"format":1,"id":"moss","name":"Moss","version":"1.0.0","author":"Example","look":[{"colors":{"dark":{"still-accent":"#9ccf8f"}}}]}""".toByteArray()) })
+            net.during = { assertTrue(engine.add(moss, "file").ok); engine.setOn("org.example.faint", false) }
+            sync.syncNow()
+            val here = phoneJson("packs/state.json")
+            assertTrue("the pack is still here", here["installed"].m().containsKey("moss"))
+            assertEquals("not in Undo", emptyList<Any?>(), here["removed"])
+            assertEquals(false, here["shared"].m()["packs"].m()["org.example.faint"].m()["on"])
+            sync.syncNow()
+            until("the computer has both") { computerState().let { c -> c["installed"].m().containsKey("moss") && c["shared"].m()["packs"].m()["org.example.faint"].m()["on"] == false } }
+            sync.close()
+        }
+    }
+
+    /** The person's own value for a packable setting: to the other phone and back through the computer, which never takes it away. */
+    @Test fun aSettingGoesBothWays() = runBlocking {
+        withTimeout(120_000) {
+            val contract = Json.parse("""{"settings":[{"key":"rows.live","type":"switch"}]}""").m()
+            val a = File(tmp, "phone"); val b = File(tmp, "phone2")
+            fun sync(dir: File) = PhoneSync(PhoneSyncConfig(File(dir, "sync"), File(dir, "packs"), "still-music", "Still Music on ${dir.name}", contract = contract), PlainBox, testHosts = loopback)
+            fun engine(dir: File) = StillPacks("still-music", store = FolderPackStore(File(dir, "packs")))
+            fun value(dir: File) = Json.parse(File(dir, "packs/state.json").readText()).m()["user"]?.m()?.get("settings")?.m()?.get("rows.live")
+            val sa = sync(a); val sb = sync(b)
+            connect(sa, one); connect(sb, one)
+            engine(a).setUserSetting("rows.live", false)
+            sa.syncNow()
+            // The computer reads its own folder again, and an app there writes it: neither is a removal.
+            repeat(2) { call("sync.now"); delay(200) }
+            File(one.home, ".local/share/still/packs/state.json").let { f -> f.writeText(Json.stringify(LinkedHashMap(computerState()).also { it["touched"] = 1.0 })) }
+            sa.syncNow()
+            assertEquals("it stays on the phone that set it", false, value(a))
+            sb.syncNow()
+            assertEquals("and reaches the other", false, value(b))
+            engine(b).setUserSetting("rows.live", true)
+            sb.syncNow(); sa.syncNow()
+            assertEquals("and back", true, value(a))
+            sa.close(); sb.close()
+        }
+    }
+
+    /** Two months away: what was removed meanwhile does not come back, here or there. */
+    @Test fun aLongTimeAway() = runBlocking {
+        withTimeout(120_000) {
+            val first = phone()
+            connect(first, one)
+            first.syncNow()
+            first.close()
+            assertTrue(phoneJson("packs/state.json")["installed"].m().containsKey("org.example.faint"))
+            val c = LinkedHashMap(computerState())
+            c["installed"] = LinkedHashMap<String, Any?>()
+            c["shared"] = linkedMapOf("order" to listOf("app.still.base"), "packs" to c["shared"].m()["packs"].m().filterKeys { it != "org.example.faint" })
+            File(one.home, ".local/share/still/packs/state.json").writeText(Json.stringify(c))
+            call("sync.now"); delay(300)
+            val store = LinkedHashMap(phoneJson("sync/store.json"))
+            store["lastSync"] = (store["lastSync"] as Number).toDouble() - 61 * 86_400_000.0
+            File(tmp, "phone/sync/store.json").writeText(Json.stringify(store))
+            val back = phone()
+            back.syncNow(); back.syncNow()
+            assertFalse(phoneJson("packs/state.json")["installed"].m().containsKey("org.example.faint"))
+            assertFalse(computerState()["installed"].m().containsKey("org.example.faint"))
+            back.close()
         }
     }
 

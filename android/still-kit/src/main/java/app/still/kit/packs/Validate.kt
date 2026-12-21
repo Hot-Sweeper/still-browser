@@ -23,12 +23,15 @@ class PackOption(
     val unit: String? = null,
     val choices: List<PackChoice>? = null,
     val default: Any? = null,
+    /** A list option's parts, and the ones it keeps. */
+    val members: List<PackChoice>? = null,
+    val keep: List<String> = emptyList(),
 ) {
-    internal val spec get() = Spec(type, min, max, choices?.map { it.value })
+    internal val spec get() = if (type == "list") Spec("list", members = members?.map { it.value }, required = keep, default = default ?: Undefined) else Spec(type, min, max, choices?.map { it.value })
 }
 
-/** One value left out, and why. */
-data class LeftOut(val where: String, val reason: String)
+/** One value left out: [thing] and [why] in plain words for whoever uses the pack, [where] and [reason] exactly, for whoever makes it. */
+data class LeftOut(val where: String, val reason: String, val thing: String = "", val why: String = "")
 
 /** A checked pack. Part entries are maps with for, when, elsewhere and the part's values. */
 class Pack(
@@ -47,18 +50,48 @@ class Pack(
     val look: List<MutableMap<String, Any?>>,
     val layouts: List<MutableMap<String, Any?>>,
     val settings: List<MutableMap<String, Any?>>,
+    val gestures: List<MutableMap<String, Any?>>,
     val images: List<MutableMap<String, Any?>>,
     val sounds: List<MutableMap<String, Any?>>,
     val modules: List<Map<String, Any?>>,
     val builtin: Boolean,
 ) {
     fun part(name: String): List<Map<String, Any?>> = when (name) {
-        "look" -> look; "layouts" -> layouts; "settings" -> settings; "images" -> images; "sounds" -> sounds; "modules" -> modules
+        "look" -> look; "layouts" -> layouts; "settings" -> settings; "gestures" -> gestures; "images" -> images; "sounds" -> sounds; "modules" -> modules
         else -> emptyList()
     }
 }
 
-class Validated(val pack: Pack, val dropped: MutableList<LeftOut>, val notes: List<String>, val summary: String)
+class Validated(val pack: Pack, val dropped: MutableList<LeftOut>, val notes: List<String>, private val app: String?, private val words: PackWords) {
+    /** What it brings here and how much was left out, counted the same everywhere it is said. */
+    val summary: String get() = PackValidator.summarise(pack, dropped, app, words)
+}
+
+/** A sound's length in seconds, read from its Ogg pages (Opus or Vorbis), as the web kit reads it; null when it is not such a file. */
+internal object PackSounds {
+    fun seconds(b: ByteArray): Double? {
+        val v = java.nio.ByteBuffer.wrap(b).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        fun named(at: Int, name: String) = name.indices.all { b[at + it].toInt() == name[it].code }
+        var at = 0; var end = 0L; var rate = 0L; var skip = 0L
+        while (at + 27 <= b.size) {
+            if (!named(at, "OggS")) return null
+            val segs = b[at + 26].toInt() and 0xff
+            val head = at + 27 + segs
+            if (head > b.size) return null
+            val size = (0 until segs).sumOf { b[at + 27 + it].toInt() and 0xff }
+            if (head + size > b.size) return null
+            if (rate == 0L) {
+                if (size >= 19 && named(head, "OpusHead")) { rate = 48000; skip = v.getShort(head + 10).toLong() and 0xffff }
+                else if (size >= 30 && b[head].toInt() == 1 && named(head + 1, "vorbis")) rate = v.getInt(head + 12).toLong() and 0xffffffffL
+                if (rate == 0L) return null
+            }
+            // -1: no packet ends on this page.
+            v.getLong(at + 6).let { if (it >= 0) end = it }
+            at = head + size
+        }
+        return if (rate > 0 && end > skip) (end - skip) / rate.toDouble() else null
+    }
+}
 
 /** Who is reading: [app] and its name for the words, its contract, and whether this is a built-in pack. */
 class PackContext(
@@ -88,10 +121,14 @@ object PackValidator {
     private val IMAGE_FORMATS = mapOf(
         "logo" to ImageFormat(listOf("svg"), mono = true),
         "cover" to ImageFormat(listOf("png", "webp", "svg")),
-        "background/home" to ImageFormat(listOf("png", "webp")),
-        "background/newtab" to ImageFormat(listOf("png", "webp")),
     )
-    private fun imageFormat(name: String) = if (name.startsWith("icons/")) ImageFormat(listOf("svg"), mono = true, grid = 24) else IMAGE_FORMATS[name]
+    // background/<place>: any page the app names in its contract.
+    internal val BACKGROUND = Regex("^background/[a-z0-9]+(?:-[a-z0-9]+)*$")
+    private fun imageFormat(name: String) = when {
+        name.startsWith("icons/") -> ImageFormat(listOf("svg"), mono = true, grid = 24)
+        BACKGROUND.matches(name) -> ImageFormat(listOf("png", "webp"))
+        else -> IMAGE_FORMATS[name]
+    }
 
     /** Throws [PackError] with one plain line when the manifest cannot be used at all. */
     fun validate(manifest: Any?, files: Map<String, ByteArray> = emptyMap(), ctx: PackContext = PackContext()): Validated {
@@ -101,9 +138,10 @@ object PackValidator {
         val builtin = ctx.builtin
         val dropped = ArrayList<LeftOut>()
         val notes = ArrayList<String>()
-        fun drop(where: String, reason: String) { dropped += LeftOut(where, reason) }
         if (manifest !is Map<*, *>) refuse { it.notJsonObject }
         val m = manifest
+        val titles = ((m["options"] as? List<*>) ?: emptyList<Any?>()).filterIsInstance<Map<*, *>>().filter { it["key"] is String && PackText.ok(it["title"], 32) }.associate { it["key"] as String to PackText.of(it["title"], W.lang) }
+        fun drop(where: String, reason: String, kind: String = "value") { dropped += LeftOutWords.of(where, reason, kind, c, W, titles) }
         val format = m.at("format")
         if (!isInteger(format) || asDouble(format) < 1) refuse { it.format }
         if (asDouble(format) > Look.PACK_FORMAT) refuse { it.newerApp(appName) }
@@ -130,6 +168,8 @@ object PackValidator {
             if (asDouble(v) > have) notes += W.someNewer(appName)
             else if (asDouble(v) < have) notes += W.older(appName)
         }
+        // Older in one place and newer in another: what is missing here is what counts.
+        if (W.someNewer(appName) in notes) { notes.clear(); notes += W.someNewer(appName) }
 
         // Options first: parts refer to them.
         val options = ArrayList<PackOption>()
@@ -140,11 +180,12 @@ object PackValidator {
             val key = o["key"] as String
             if (optionByKey.containsKey(key)) { drop("option \"$key\"", W.optionTwice); continue }
             val type = o.at("type")
-            if (type !in listOf("color", "number", "choice", "switch")) { drop("option \"$key\"", W.optionKind(type)); continue }
+            if (type !in listOf("color", "number", "choice", "switch", "list")) { drop("option \"$key\"", W.optionKind(type)); continue }
             if (!PackText.ok(o["title"], 32)) { drop("option \"$key\"", W.optionTitle); continue }
             if (o["line"] != null && !PackText.ok(o["line"], 80)) { drop("option \"$key\"", W.optionLine); continue }
             var min: Double? = null; var max: Double? = null; var step: Double? = null; var unit: String? = null
             var choices: List<PackChoice>? = null
+            var members: List<PackChoice>? = null; var keep = emptyList<String>()
             if (type == "number") {
                 if (!isNum(o["min"]) || !isNum(o["max"]) || asDouble(o["min"]) >= asDouble(o["max"])) { drop("option \"$key\"", W.optionMinMax); continue }
                 if (o["step"] != null && !(isNum(o["step"]) && asDouble(o["step"]) > 0)) { drop("option \"$key\"", W.optionStep); continue }
@@ -159,20 +200,31 @@ object PackValidator {
                 }
                 choices = cs.map { PackChoice((it as Map<*, *>)["value"] as String, it["title"]) }
             }
-            val opt0 = PackOption(key, type as String, o["title"], if (o["line"] == null) "" else o["line"], o["required"] == true, o["more"] == true, o.at("for").takeIf { it !== Undefined }, min, max, step, unit, choices)
+            if (type == "list") {
+                val ms = (o["members"] as? List<*>) ?: emptyList<Any?>()
+                val vals = ms.map { (it as? Map<*, *>)?.at("value") ?: Undefined }
+                val kept = if (o["keep"] == null) emptyList<Any?>() else o["keep"] as? List<*>
+                if (ms.size < 2 || ms.size > 24 || vals.any { it !is String || it.isEmpty() } || vals.toSet().size != vals.size || ms.any { !PackText.ok((it as Map<*, *>)["title"], 32) } || kept == null || kept.any { it !in vals }) {
+                    drop("option \"$key\"", W.optionMembers); continue
+                }
+                members = ms.map { PackChoice((it as Map<*, *>)["value"] as String, it["title"]) }
+                keep = kept.map { it as String }
+            }
+            val opt0 = PackOption(key, type as String, o["title"], if (o["line"] == null) "" else o["line"], o["required"] == true, o["more"] == true, o.at("for").takeIf { it !== Undefined }, min, max, step, unit, choices, null, members, keep)
             val dflt = o.at("default")
             val ok = fits(opt0.spec, dflt, W)
-            if (dflt === Undefined || ok is Fit.Why) {
-                drop("option \"$key\"", if (dflt !== Undefined) W.optionDefault((ok as Fit.Why).why) else W.optionNoDefault); continue
+            val bad = if (ok is Fit.Why) ok.why else (ok as Fit.Ok).fixed.firstOrNull()
+            if (dflt === Undefined || bad != null) {
+                drop("option \"$key\"", if (dflt !== Undefined) W.optionDefault(bad!!) else W.optionNoDefault); continue
             }
-            val opt = PackOption(opt0.key, opt0.type, opt0.title, opt0.line, opt0.required, opt0.more, opt0.forWhom, min, max, step, unit, choices, dflt)
+            val opt = PackOption(opt0.key, opt0.type, opt0.title, opt0.line, opt0.required, opt0.more, opt0.forWhom, min, max, step, unit, choices, dflt, members, keep)
             options += opt
             optionByKey[key] = opt
         }
 
         // A value or { option } at a place with a spec: the clean value, or Undefined when left out.
         val badOptions = LinkedHashMap<String, String>()
-        fun place(where: String, raw: Any?, spec: Spec): Any? {
+        fun place(where: String, raw: Any?, spec: Spec, kind: String = "value"): Any? {
             if (raw is Map<*, *> && raw.has("option")) {
                 val opt = optionByKey[raw["option"] as? String ?: "\u0000${tpl(raw["option"])}"]
                 if (opt == null) { drop(where, W.undeclared(tpl(raw.at("option")))); return Undefined }
@@ -181,8 +233,8 @@ object PackValidator {
                 return OptionRef(opt.key)
             }
             return when (val r = spec.check?.invoke(raw) ?: fits(spec, raw, W)) {
-                is Fit.Why -> { drop(where, r.why); Undefined }
-                is Fit.Ok -> r.value
+                is Fit.Why -> { drop(where, r.why, kind); Undefined }
+                is Fit.Ok -> { for (f in r.fixed) drop(where, f, kind); r.value }
             }
         }
         // for and when: kept as they are after a check; unknown apps are fine.
@@ -199,8 +251,8 @@ object PackValidator {
                 val w = entry["when"]
                 val opt = (w as? Map<*, *>)?.let { optionByKey[it["option"] as? String ?: ""] }
                 if (opt == null) { drop(where, W.whenBad); return null }
-                if (fits(opt.spec, (w as Map<*, *>).at("is"), W) is Fit.Why) { drop(where, W.whenNever(opt.key)); return null }
-                e["when"] = linkedMapOf("option" to opt.key, "is" to w["is"])
+                if (opt.type == "list" || fits(opt.spec, (w as Map<*, *>).at("is"), W) is Fit.Why) { drop(where, W.whenNever(opt.key)); return null }
+                e["when"] = linkedMapOf("option" to opt.key, "is" to (w as Map<*, *>)["is"])
             }
             return e
         }
@@ -229,9 +281,9 @@ object PackValidator {
                         val key = k0.toString()
                         val at = "$where.colors.$cx.$key"
                         if (key !in Look.COLOR_KEYS) continue // unknown names are skipped quietly
-                        if (key in Look.NOT_A_COLOR && !builtin) { drop(at, W.notPackColor); continue }
+                        if (key in Look.NOT_A_COLOR && !builtin) { drop(at, W.notPackColor, "never"); continue }
                         if (raw is String && REF.matches(raw)) {
-                            if (!builtin) { drop(at, W.tokenRef); continue }
+                            if (!builtin) { drop(at, W.tokenRef, "never"); continue }
                             out[key] = raw
                             continue
                         }
@@ -255,7 +307,7 @@ object PackValidator {
                         val v = place(at, raw, Spec("color", label = key))
                         if (v === Undefined) continue
                         if (key == "still-canvas" && v is String && PackColors.parse(v)!![3] != 1.0) { drop(at, W.canvasSolid); continue }
-                        if (key == "still-canvas" && cx == "oled" && v is String && !PackColors.isBlack(v)) { drop(at, W.oledBlack); continue }
+                        if (key == "still-canvas" && cx == "oled" && v is String && !PackColors.isBlack(v)) { drop(at, W.oledBlack, "oled"); continue }
                         out[key] = v
                     }
                 }
@@ -324,10 +376,10 @@ object PackValidator {
                 if (typeIn.containsKey("font")) {
                     val f = typeIn["font"]
                     if (f == "inter") type["font"] = "inter"
-                    else if (f !is String || !f.startsWith("fonts/") || !files.containsKey(f)) drop("$where.type.font", W.fontFile)
+                    else if (f !is String || !f.startsWith("fonts/") || !files.containsKey(f)) drop("$where.type.font", W.fontFile, "file")
                     else {
                         val covers = PackZip.fontCovers(files.getValue(f))
-                        if (covers == false) drop("$where.type.font", W.fontLetters(f))
+                        if (covers == false) drop("$where.type.font", W.fontLetters(f), "letters")
                         else type["font"] = f
                         if (covers == null) type["fontUnchecked"] = true
                     }
@@ -343,7 +395,7 @@ object PackValidator {
             look += e
         }
 
-        // Layouts, settings, images, sounds: only the entries meant for this app are checked
+        // Layouts, settings, gestures, images, sounds: only the entries meant for this app are checked
         // against its contract; the rest wait for their own app.
         val layouts = ArrayList<MutableMap<String, Any?>>()
         for ((i, entry) in ((m["layouts"] as? List<*>) ?: emptyList<Any?>()).withIndex()) {
@@ -354,7 +406,7 @@ object PackValidator {
             val forms = ((e["for"] as? Map<*, *>)?.get("forms") as? List<*>) ?: listOf("desktop", "phone")
             val offered = c.layouts.filter { l -> forms.any { it in l.forms } }
             val names = offered.map { it.name }.distinct()
-            val nm = place("$where.layout", entry.at("layout"), Spec("choice", choices = names, label = W.layoutOf(appName)))
+            val nm = place("$where.layout", entry.at("layout"), Spec("choice", choices = names, label = W.layoutOf(appName)), "none")
             if (nm === Undefined) continue
             e["layout"] = nm
             val opts = LinkedHashMap<String, Any?>()
@@ -365,7 +417,7 @@ object PackValidator {
                 val key = k0.toString()
                 val specs = ls.map { it.options[key] }
                 val spec = if (specs.isNotEmpty() && specs.all { it != null }) specs[0] else null
-                if (spec == null) { drop("$where.options.$key", W.noLayoutOption(appName, key)); continue }
+                if (spec == null) { drop("$where.options.$key", W.noLayoutOption(appName, key), "none"); continue }
                 val v = place("$where.options.$key", raw, spec.copy(W.layoutOption(key)))
                 if (v !== Undefined) opts[key] = v
             }
@@ -383,12 +435,38 @@ object PackValidator {
                 val key = k0.toString()
                 val spec = c.settings[key]
                 val at = "$where.values.$key"
-                if (key.substringBefore('.').lowercase() in Look.NEVER_PACKABLE || (spec != null && !spec.packable)) { drop(at, W.unsafe); continue }
-                if (spec == null) { drop(at, W.noSetting(appName, key)); continue }
+                if (Look.isNever(key) || (spec != null && !spec.packable)) { drop(at, W.unsafe, "never"); continue }
+                if (spec == null) { drop(at, W.noSetting(appName, key), "none"); continue }
                 val v = place(at, raw, spec.copy(W.setting(key)))
                 if (v !== Undefined) values[key] = v
             }
             settings += e
+        }
+        val gestures = ArrayList<MutableMap<String, Any?>>()
+        for ((i, entry) in ((m["gestures"] as? List<*>) ?: emptyList<Any?>()).withIndex()) {
+            val where = "gestures[$i]"
+            if (entry !is Map<*, *> || entry["values"] !is Map<*, *>) { drop(where, W.needsValues); continue }
+            val e = applies(entry, where) ?: continue
+            val values = LinkedHashMap<String, Any?>()
+            e["values"] = values
+            val here = meantHere(e)
+            val forms = ((e["for"] as? Map<*, *>)?.get("forms") as? List<*>) ?: listOf("desktop", "phone")
+            for ((k0, raw) in entry["values"] as Map<*, *>) {
+                val trigger = k0.toString()
+                val at = "$where.values.$trigger"
+                val kind = Arrange.triggerKind(trigger)
+                // Back, Escape and the system's own: refused whatever app it is for.
+                if (kind == "never") { drop(at, W.neverTrigger, "never"); continue }
+                if (!here) continue
+                if (kind == null) { drop(at, W.notTrigger(trigger), "unknown"); continue }
+                val offered = c.gestures.filter { g -> g.trigger == trigger && g.forms.any { it in forms } }
+                if (offered.isEmpty()) { drop(at, W.noGesture(appName, trigger), "none"); continue }
+                if (raw is String && Look.isNever(raw)) { drop(at, W.unsafe, "never"); continue }
+                val v = place(at, raw, Spec("choice", choices = offered[0].packable.filter { a -> offered.all { a in it.packable } }, label = W.gesture(trigger)), "none")
+                if (v !== Undefined) values[trigger] = v
+            }
+            if (!here) e["elsewhere"] = true
+            gestures += e
         }
         val images = ArrayList<MutableMap<String, Any?>>()
         val sounds = ArrayList<MutableMap<String, Any?>>()
@@ -400,26 +478,31 @@ object PackValidator {
             val e = applies(entry, where) ?: continue
             val out = LinkedHashMap<String, Any?>()
             e["files"] = out
+            // Which themes its backgrounds are for. OLED only when it says so: black stays black otherwise.
+            if (entry["contexts"] != null) {
+                val cs = entry["contexts"] as? List<*>
+                if (!cs.isNullOrEmpty() && cs.all { it in Look.CONTEXTS }) e["contexts"] = cs.toList() else drop("$where.contexts", W.contextsBad)
+            }
             val here = meantHere(e)
             for ((n0, path) in entry["files"] as Map<*, *>) {
                 val nm = n0.toString()
                 val at = "$where.files.$nm"
                 val fmt = imageFormat(nm)
-                if (fmt == null) { drop(at, W.imageName(nm)); continue }
-                if (here && !offersImage(nm)) { drop(at, W.notShown(appName, nm)); continue }
-                if (path !is String || !files.containsKey(path)) { drop(at, W.notInPack(tpl(path))); continue }
+                if (fmt == null) { drop(at, W.imageName(nm), "unknown"); continue }
+                if (here && !offersImage(nm)) { drop(at, W.notShown(appName, nm), "none"); continue }
+                if (path !is String || !files.containsKey(path)) { drop(at, W.notInPack(tpl(path)), "file"); continue }
                 val ext = path.substringAfterLast('.')
-                if (ext !in fmt.types) { drop(at, W.takes(nm, fmt.types)); continue }
+                if (ext !in fmt.types) { drop(at, W.takes(nm, fmt.types), "file"); continue }
                 if (ext == "svg") {
                     val key = "$path|${fmt.mono}|${fmt.grid}"
                     val r = cleaned.getOrPut(key) { PackSvg.clean(files.getValue(path), fmt.mono, fmt.grid, W) }
-                    if (r is PackSvg.Result.Refused) { drop(at, "$path ${r.why}"); continue }
+                    if (r is PackSvg.Result.Refused) { drop(at, "$path ${r.why}", "file"); continue }
                     out[nm] = linkedMapOf("path" to path, "svg" to (r as PackSvg.Result.Clean).svg)
                 } else {
                     val size = PackZip.pictureSize(files.getValue(path))
-                    if (size == null || size.third != ext) { drop(at, W.notPicture(path, ext)); continue }
+                    if (size == null || size.third != ext) { drop(at, W.notPicture(path, ext), "file"); continue }
                     val long = maxOf(size.first, size.second)
-                    if (long > PackLimits.IMAGE_PX) { drop(at, W.pixels(path, long, PackLimits.IMAGE_PX)); continue }
+                    if (long > PackLimits.IMAGE_PX) { drop(at, W.pixels(path, long, PackLimits.IMAGE_PX), "big"); continue }
                     out[nm] = linkedMapOf("path" to path, "picture" to ext, "w" to size.first.toDouble(), "h" to size.second.toDouble())
                 }
             }
@@ -434,8 +517,11 @@ object PackValidator {
             for ((m0, path) in entry["files"] as Map<*, *>) {
                 val moment = m0.toString()
                 val at = "$where.files.$moment"
-                if (moment !in Look.SOUND_MOMENTS) { drop(at, W.soundMoment(moment)); continue }
-                if (path !is String || !files.containsKey(path) || !SOUND.containsMatchIn(path)) { drop(at, W.soundFile(tpl(path))); continue }
+                if (moment !in Look.SOUND_MOMENTS) { drop(at, W.soundMoment(moment), "unknown"); continue }
+                if (path !is String || !files.containsKey(path) || !SOUND.containsMatchIn(path)) { drop(at, W.soundFile(tpl(path)), "file"); continue }
+                val secs = PackSounds.seconds(files.getValue(path))
+                if (secs == null) { drop(at, W.soundBad(path), "file"); continue }
+                if (secs > PackLimits.SOUND_SECONDS + 0.05) { drop(at, W.soundLong(path, PackLimits.SOUND_SECONDS), "long"); continue }
                 out[moment] = linkedMapOf("path" to path)
             }
             sounds += e
@@ -452,6 +538,7 @@ object PackValidator {
         var lookOut: List<MutableMap<String, Any?>> = look
         var layoutsOut: List<MutableMap<String, Any?>> = layouts
         var settingsOut: List<MutableMap<String, Any?>> = settings
+        var gesturesOut: List<MutableMap<String, Any?>> = gestures
         var imagesOut: List<MutableMap<String, Any?>> = images
         var soundsOut: List<MutableMap<String, Any?>> = sounds
         if (refused.isNotEmpty()) {
@@ -466,7 +553,7 @@ object PackValidator {
                 e.remove("when")
                 true
             }
-            lookOut = settle(look); layoutsOut = settle(layouts); settingsOut = settle(settings); imagesOut = settle(images); soundsOut = settle(sounds)
+            lookOut = settle(look); layoutsOut = settle(layouts); settingsOut = settle(settings); gesturesOut = settle(gestures); imagesOut = settle(images); soundsOut = settle(sounds)
             // Unusable option uses disappear with the option (the web engine's unuse).
             fun unuse(o: MutableMap<String, Any?>) {
                 for (k in o.keys.toList()) {
@@ -475,7 +562,7 @@ object PackValidator {
                     else if (v is MutableMap<*, *>) unuse(v.obj())
                 }
             }
-            for (part in listOf(lookOut, layoutsOut, settingsOut)) part.forEach { unuse(it) }
+            for (part in listOf(lookOut, layoutsOut, settingsOut, gesturesOut)) part.forEach { unuse(it) }
         }
 
         val pack = Pack(
@@ -485,9 +572,9 @@ object PackValidator {
             license = m["license"] as? String,
             updates = (m["updates"] as? String)?.takeIf { it.startsWith("https://") },
             needs = needs, preview = preview, options = keep,
-            look = lookOut, layouts = layoutsOut, settings = settingsOut, images = imagesOut, sounds = soundsOut, modules = modules, builtin = builtin,
+            look = lookOut, layouts = layoutsOut, settings = settingsOut, gestures = gesturesOut, images = imagesOut, sounds = soundsOut, modules = modules, builtin = builtin,
         )
-        return Validated(pack, dropped, notes.distinct(), summarise(pack, dropped, app, W))
+        return Validated(pack, dropped, notes.distinct(), app, W)
     }
 
     /** Which parts a pack has for this app (and form, when given). */
@@ -504,11 +591,11 @@ object PackValidator {
     private fun hasValues(part: String, e: Map<String, Any?>): Boolean = when (part) {
         "look" -> listOf("colors", "motion", "shape", "type", "feel").any { (e[it] as? Map<*, *>)?.isNotEmpty() == true }
         "layouts" -> e.containsKey("layout")
-        "settings" -> (e["values"] as? Map<*, *>)?.isNotEmpty() == true
+        "settings", "gestures" -> (e["values"] as? Map<*, *>)?.isNotEmpty() == true
         else -> (e["files"] as? Map<*, *>)?.isNotEmpty() == true
     }
 
-    private fun summarise(pack: Pack, dropped: List<LeftOut>, app: String?, W: PackWords): String {
+    internal fun summarise(pack: Pack, dropped: List<LeftOut>, app: String?, W: PackWords): String {
         val bits = partsHere(pack, app, null).map { W.part.getValue(it) }.toMutableList()
         if (pack.options.isNotEmpty()) bits += W.options(pack.options.size)
         var s = if (bits.isNotEmpty()) PackText.andList(bits, W.and) else W.nothing

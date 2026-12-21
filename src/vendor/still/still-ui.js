@@ -7,7 +7,7 @@
    finger's speed to a critically damped spring, edges stretch. */
 import { createUpdateRow } from './still-update.mjs';
 import { TOKENS } from './still-tokens.js';
-import { icon, iconInner, playPause, setPlayPause, ICONS, ICON_NAMES } from './icons/still-icons.js';
+import { icon, iconInner, playPause, setPlayPause, setIcons, setIconMotion, ICONS, ICON_NAMES } from './icons/still-icons.js';
 import * as StillModules from './still-modules.js';
 import * as StillPacks from './still-packs.js';
 
@@ -16,27 +16,29 @@ const mq = (q) => (typeof matchMedia === 'function' ? matchMedia(q) : { matches:
 const reduce = mq('(prefers-reduced-motion: reduce)');
 const SYSTEM_LIGHT = mq('(prefers-color-scheme: light)');
 // Live copies: a pack's look (StillUI.packs) retunes them; TOKENS stays Still's.
-const DROP = { ...TOKENS.springs.DROP };
-const STRIP = { ...TOKENS.springs.STRIP };
+const SPRINGS = Object.fromEntries(Object.entries(TOKENS.springs).map(([k, v]) => [k, { ...v }]));
+const { DROP, STRIP } = SPRINGS;
 const D = { ...TOKENS.durations };
+const EASE = Object.fromEntries(Object.entries(TOKENS.easings).map(([k, v]) => [k, typeof v === 'string' ? v.match(/-?[\d.]+/g).map(Number) : [...v]]));
 const SHAPE = { ...TOKENS.shape };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const h = (html) => { const t = doc.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 
 /* Glyphs come from the shared icon set (icons/icons.json), never inline paths. */
 const ICON = {
-  chevron: icon('chevron-right', { cls: 'st-chevron' }),
-  down: icon('chevron-down', { cls: 'st-chevron' }),
-  close: icon('close'),
-  check: icon('check', { cls: 'st-ic' }),
-  next: icon('play-next', { cls: 'st-ic' }),
-  queue: icon('add-to-queue', { cls: 'st-ic' }),
-  gear: icon('settings'),
+  get chevron() { return icon('chevron-right', { cls: 'st-chevron' }); },
+  get down() { return icon('chevron-down', { cls: 'st-chevron' }); },
+  get close() { return icon('close'); },
+  get check() { return icon('check', { cls: 'st-ic' }); },
+  get next() { return icon('play-next', { cls: 'st-ic' }); },
+  get queue() { return icon('add-to-queue', { cls: 'st-ic' }); },
+  get gear() { return icon('settings'); },
 };
 
 /* ---------------------------------------------------------------- haptics
    A tick when something switches, a firmer tap when a threshold arms, a
-   double tap to confirm. */
+   double tap to confirm. The same call plays the moment's sound when a pack
+   brings one (sounds, below); `moment` names another ('error'), null none. */
 let hapticsOn = true;
 let nativeHaptic = null;
 // A pack's feel: light, normal or firm. The system constants stay the same;
@@ -44,7 +46,8 @@ let nativeHaptic = null;
 let hapticStrength = 'normal';
 const STRENGTH = { light: .6, normal: 1, firm: 1.4 };
 const BUZZ = { tick: 6, arm: 12, confirm: [8, 50, 14], toggleOn: 10, toggleOff: 7 };
-function haptic(kind = 'tick') {
+function haptic(kind = 'tick', moment = MOMENT[kind]) {
+  if (moment) playSound(moment);
   if (!hapticsOn) return;
   if (nativeHaptic) { try { nativeHaptic(kind, { strength: hapticStrength }); } catch {} return; }
   const k = STRENGTH[hapticStrength] || 1;
@@ -54,10 +57,59 @@ function haptic(kind = 'tick') {
 /** Takes a resolved look's motion and feel (packs.script()) into the live values. */
 function useLook(look) {
   Object.assign(D, look.durations);
-  if (look.springs.DROP) Object.assign(DROP, look.springs.DROP);
-  if (look.springs.STRIP) Object.assign(STRIP, look.springs.STRIP);
+  for (const [k, v] of Object.entries(look.springs)) Object.assign(SPRINGS[k] ||= {}, v);
+  Object.assign(EASE, look.easings);
   Object.assign(SHAPE, look.shape);
+  setIconMotion({ ms: D.segmentSlide * 1.25, ease: EASE['still-ease'] });
   hapticStrength = look.haptics || 'normal';
+}
+
+/* ----------------------------------------------------------------- sounds
+   Silent by default. A pack may bring six moments (PACK-FORMAT.md, Sounds),
+   once the person turns its Sounds part on; they play from the same places
+   that already answer in the hand, so an app does nothing for them. Quiet
+   while anything plays, while the window is hidden, and when the app's shell
+   says so: StillUI.sounds.quietWhen(() => true while the system is in Do Not
+   Disturb or music plays outside the page). One at a time, at half volume. */
+const MOMENT = { tick: 'tick', arm: 'tick', confirm: 'confirm', toggleOn: 'toggle-on', toggleOff: 'toggle-off' };
+const RANK = { tick: 0, toast: 1, 'toggle-on': 2, 'toggle-off': 2, confirm: 2, error: 3 };
+const soundFiles = new Map(); // moment -> { blob, buffer }
+let audio = null, voice = null, quietFn = null, soundSet = 0;
+const quietNow = () => {
+  if (doc.hidden || navigator.mediaSession?.playbackState === 'playing') return true;
+  try { if (quietFn?.()) return true; } catch { return true; }
+  return [...doc.querySelectorAll('audio, video')].some((m) => !m.paused && !m.ended && !m.muted && m.volume > 0);
+};
+async function playSound(moment) {
+  const f = soundFiles.get(moment);
+  if (!f) return false;
+  const at = performance.now();
+  // A press that also shows a toast makes one sound, the one that says more.
+  if (voice && at - voice.at < 60 && RANK[moment] <= RANK[voice.moment]) return false;
+  if (quietNow()) return false;
+  voice?.stop();
+  const me = voice = { moment, at, stop() {} };
+  try {
+    audio ||= new (globalThis.AudioContext || globalThis.webkitAudioContext)();
+    if (audio.state === 'suspended') await audio.resume();
+    f.buffer ||= await audio.decodeAudioData(await f.blob.arrayBuffer());
+    // Late is worse than silent (a page nobody has pressed yet may not play).
+    if (voice !== me || performance.now() - at > 400) return false;
+    const src = audio.createBufferSource(), gain = audio.createGain();
+    src.buffer = f.buffer;
+    gain.gain.value = .5;
+    src.connect(gain).connect(audio.destination);
+    src.start(0, 0, 2);
+    me.stop = () => { try { gain.gain.setTargetAtTime(0, audio.currentTime, .01); src.stop(audio.currentTime + .05); } catch {} };
+    return true;
+  } catch { return false; }
+}
+async function loadSounds(packs) {
+  const set = ++soundSet;
+  const got = await Promise.all(StillPacks.SOUND_MOMENTS.map(async (m) => [m, await packs.sound(m).catch(() => null)]));
+  if (set !== soundSet) return;
+  soundFiles.clear();
+  for (const [m, s] of got) if (s) soundFiles.set(m, { blob: s.blob, buffer: null });
 }
 
 /* ----------------------------------------------------------------- spring */
@@ -197,9 +249,29 @@ if (doc) {
 }
 
 /* ---------------------------------------------------------------- toast
-   A true pill at the bottom centre. 3200 ms, 6000 ms with an action. */
-let toastEl = null, toastTimer = 0;
-function toast(message, { action, onAction, bold, duration } = {}) {
+   A true pill at the bottom centre. 3200 ms, 6000 ms with an action.
+   error: it says something went wrong (only its sound differs).
+   toastInset(what): what the app keeps at the bottom (a playing bar, player
+   controls, a tab bar), said once: an element or a list of them, a number of
+   px, or a function giving px. Every toast then stands clear above it, also
+   when that part grows, moves or goes. null: nothing there. */
+let toastEl = null, toastTimer = 0, inset = null;
+function placeToast() {
+  if (!toastEl) return;
+  const v = typeof inset === 'function' ? inset() : inset;
+  let px = 0;
+  if (typeof v === 'number') px = v;
+  else for (const el of [v].flat()) {
+    const r = el?.isConnected && el.getBoundingClientRect();
+    // Only what stands at the bottom now: not a bar slid out of the window or a tall side.
+    if (r && r.height && r.top < innerHeight && r.bottom > innerHeight - 160 && r.height < innerHeight / 2) px = Math.max(px, innerHeight - r.top);
+  }
+  if (px > 0) toastEl.style.setProperty('--st-toast-bottom', `${Math.round(px + 12)}px`);
+  else toastEl.style.removeProperty('--st-toast-bottom');
+}
+function toastInset(what) { inset = what; placeToast(); }
+globalThis.addEventListener?.('resize', placeToast);
+function toast(message, { action, onAction, bold, duration, error = false } = {}) {
   if (!toastEl) {
     toastEl = h('<div class="st-toast st-ui" role="status" aria-live="polite"></div>');
     doc.body.append(toastEl);
@@ -211,8 +283,10 @@ function toast(message, { action, onAction, bold, duration } = {}) {
   const close = () => { clearTimeout(toastTimer); toastEl.classList.remove('st-show'); };
   if (action) toastEl.querySelector('button').onclick = () => { close(); haptic('confirm'); onAction?.(); };
   toastEl.classList.remove('st-show');
+  placeToast();
   void toastEl.offsetWidth;
   toastEl.classList.add('st-show');
+  playSound(error ? 'error' : 'toast');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(close, duration ?? (action ? D.toastWithAction : D.toast));
   return { close };
@@ -452,7 +526,7 @@ function settings({ title = 'Settings', note, closeLabel = 'Close', moreLabel = 
       <button class="st-settings-close" type="button" aria-label="${esc(closeLabel)}" title="${esc(closeLabel)}">${ICON.close}</button></header>
     <div class="st-settings-body"></div></div>`);
   const body = el.querySelector('.st-settings-body');
-  for (const g of groups) {
+  for (const g of groups.filter(Boolean)) {
     const sec = h('<section class="st-settings-group"></section>');
     if (g.more) {
       const btn = h(`<button class="st-more" type="button" aria-expanded="false"><span>${esc(g.title || moreLabel)}</span>${ICON.down}</button>`);
@@ -621,13 +695,21 @@ function sheet(el, { onClose, onOpen, scrim = true } = {}) {
    Right plays next, left adds to the queue. The hint grows under the
    finger and arms at 80 px with a firmer haptic; letting go armed runs the
    action with the confirm haptic, then the row springs home (DROP).
-   `when()` decides if swipes are on (default: phone layout or touch). */
-function rowSwipe(container, { rows = '.st-swipe-row', onRight, onLeft, arm = SHAPE.rowSwipeArm, when, icons = {} } = {}) {
+   `when()` decides if swipes are on (default: phone layout or touch).
+   sides() => { right, left }, each { name, icon, run(row) } or null, gives
+   the two actions at the moment of the swipe (gestures, below). */
+function rowSwipe(container, { rows = '.st-swipe-row', onRight, onLeft, arm: armAt, when, icons = {}, sides } = {}) {
+  const both = sides || (() => ({
+    right: onRight ? { name: 'next', icon: icons.next || ICON.next, run: onRight } : null,
+    left: onLeft ? { name: 'queue', icon: icons.queue || ICON.queue, run: onLeft } : null,
+  }));
   const on = when || ((el) => !!el.closest('.st-phone') || mq('(pointer: coarse)').matches);
   return drag(container, {
     axis: 'x',
     pick: (e) => { const r = e.target.closest(rows); return r && container.contains(r) && on(r) ? r : null; },
     start: (g) => {
+      g.sides = both();
+      if (!g.sides.right && !g.sides.left) return false;
       g.hint = h('<span class="st-swipe-hint" aria-hidden="true"></span>');
       g.el.append(g.hint);
       g.el.classList.add('st-swiping');
@@ -635,17 +717,17 @@ function rowSwipe(container, { rows = '.st-swipe-row', onRight, onLeft, arm = SH
     },
     move: (g) => {
       // A one-way action must also disarm when the finger reverses.
-      const available = g.dx > 0 ? onRight : onLeft;
-      const x = available ? rubber(g.dx, arm * 1.35) : 0;
-      g.hint.hidden = !available;
+      const arm = armAt ?? SHAPE.rowSwipeArm;
+      const side = g.dx > 0 ? g.sides.right : g.sides.left;
+      const x = side ? rubber(g.dx, arm * 1.35) : 0;
+      g.hint.hidden = !side;
       g.x = x;
       g.el.style.translate = `${x}px 0`;
       const right = x > 0;
-      const kind = right ? 'next' : 'queue';
-      if (g.kind !== kind) {
-        g.kind = kind;
-        g.hint.dataset.kind = kind;
-        g.hint.innerHTML = icons[kind] || ICON[kind];
+      if (side && g.side !== side) {
+        g.side = side;
+        g.hint.dataset.kind = side.name;
+        g.hint.innerHTML = side.icon;
       }
       g.hint.style.width = `${Math.abs(x)}px`;
       g.hint.style.setProperty('--k', Math.min(1, Math.abs(x) / arm));
@@ -657,8 +739,7 @@ function rowSwipe(container, { rows = '.st-swipe-row', onRight, onLeft, arm = SH
       const row = g.el;
       if (g.armed && !g.cancelled) {
         haptic('confirm');
-        if (g.kind === 'next') onRight?.(row);
-        else onLeft?.(row);
+        g.side.run(row);
       }
       spring(g.x || 0, 0, g.x ? g.vx : 0, DROP, (x) => {
         row.style.translate = `${x}px 0`;
@@ -682,7 +763,7 @@ function windowControls({ utility = false, utilityIcon = ICON.gear, onUtility, o
   const el = h(`<div class="st-window-controls st-ui">
     ${utility ? `<button class="st-wc st-wc-utility" type="button" aria-label="${esc(L.utility)}" title="${esc(L.utility)}" aria-expanded="false"><span class="st-wc-stage">${utilityIcon}</span></button>` : ''}
     <button class="st-wc st-wc-min" type="button" aria-label="${esc(L.minimize)}" title="${esc(L.minimize)}"><svg class="st-wc-icon" viewBox="0 0 24 24" aria-hidden="true">${iconInner('window-minimize')}</svg></button>
-    <button class="st-wc st-wc-max" type="button" aria-label="${esc(L.maximize)}" title="${esc(L.maximize)}"><svg class="st-wc-icon" viewBox="0 0 24 24" aria-hidden="true"><path class="st-wc-back" d="M9.5 6.5h6.3a1.7 1.7 0 0 1 1.7 1.7v6.3"/><path class="st-wc-front" d="${ICONS['window-maximize'].d}"/></svg></button>
+    <button class="st-wc st-wc-max" type="button" aria-label="${esc(L.maximize)}" title="${esc(L.maximize)}"><svg class="st-wc-icon" viewBox="0 0 24 24" aria-hidden="true"><path class="st-wc-back" d="M9.5 6.5h6.3a1.7 1.7 0 0 1 1.7 1.7v6.3"/><g class="st-wc-front">${iconInner('window-maximize')}</g></svg></button>
     <button class="st-wc st-wc-close" type="button" aria-label="${esc(L.close)}" title="${esc(L.close)}"><svg class="st-wc-icon" viewBox="0 0 24 24" aria-hidden="true">${iconInner('window-close')}</svg></button>
   </div>`);
   const max = el.querySelector('.st-wc-max');
@@ -1087,12 +1168,192 @@ function colorRow({ title, note, value, defaultValue, palette = PALETTE, onChang
   row.setNote = (t) => { const s = row.querySelector('small'); if (s) s.textContent = t; };
   return row;
 }
+/* --------------------------------------------------------------- reorder
+   reorder(listEl, { items, handle, ignore, move(el, from, to, byKey) })
+   Drag an item by its handle (a long press first on touch), or Alt+Up and
+   Alt+Down. The item follows 1:1, the others make room on Still's ease with
+   a tick at each new place, and on release it settles on the DROP spring
+   before `move` runs. items: a selector for the direct children that move. */
+function reorder(listEl, { items, handle, ignore, move: moved }) {
+  const all = () => [...listEl.children].filter((x) => x.matches(items));
+  // Registered once, so the browser knows before a touch starts that a
+  // lifted item may keep the page from scrolling.
+  let holding = false;
+  listEl.addEventListener('touchmove', (ev) => { if (holding && ev.cancelable) ev.preventDefault(); }, { passive: false });
+  listEl.addEventListener('keydown', (e) => {
+    if (!e.altKey || !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
+    const g = e.target.closest(items);
+    if (!g || g.parentElement !== listEl) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const movable = all();
+    const i = movable.indexOf(g), j = i + (e.key === 'ArrowUp' ? -1 : 1);
+    if (j >= 0 && j < movable.length) moved(g, i, j, true);
+  });
+  listEl.addEventListener('pointerdown', (e) => {
+    const g = e.target.closest(handle)?.closest(items);
+    if (!g || e.button !== 0 || g.parentElement !== listEl || (ignore && e.target.closest(ignore))) return;
+    const movable = all();
+    if (movable.length < 2) return;
+    const touch = e.pointerType !== 'mouse';
+    const x0 = e.clientX, y0 = e.clientY, i0 = movable.indexOf(g);
+    const tops = movable.map((x) => x.offsetTop), hs = movable.map((x) => x.offsetHeight);
+    const gap = tops[1] - tops[0] - hs[0];
+    let lifted = false, held = !touch, target = i0, dy = 0, timer = 0;
+    const pts = [];
+    const lift = () => {
+      lifted = true;
+      holding = true;
+      g.classList.add('st-lifted');
+      movable.forEach((x) => x !== g && x.classList.add('st-shift'));
+      haptic(touch ? 'arm' : 'tick');
+    };
+    if (touch) timer = setTimeout(() => { held = true; lift(); }, 380);
+    const place = () => {
+      const mid = tops[i0] + hs[i0] / 2 + dy;
+      let t = 0;
+      movable.forEach((x, j) => { if (j !== i0 && tops[j] + hs[j] / 2 < mid) t++; });
+      if (t !== target) { target = t; haptic('tick'); }
+      movable.forEach((x, j) => {
+        if (j === i0) return;
+        const s = i0 < target && j > i0 && j <= target ? -(hs[i0] + gap) : target < i0 && j >= target && j < i0 ? hs[i0] + gap : 0;
+        x.style.translate = s ? `0 ${s}px` : '';
+      });
+    };
+    const move = (ev) => {
+      if (ev.pointerId !== e.pointerId) return;
+      const dx = ev.clientX - x0;
+      dy = ev.clientY - y0;
+      pts.push([ev.timeStamp, ev.clientY]);
+      if (pts.length > 8) pts.shift();
+      if (!lifted) {
+        if (Math.hypot(dx, dy) < 6) return;
+        if (!held || Math.abs(dx) > Math.abs(dy)) return stop(false);
+        lift();
+      }
+      if (ev.cancelable) ev.preventDefault();
+      g.style.translate = `0 ${dy}px`;
+      place();
+    };
+    const up = (ev) => { if (ev.pointerId === e.pointerId) stop(ev.type !== 'pointercancel'); };
+    const stop = (commit) => {
+      clearTimeout(timer);
+      removeEventListener('pointermove', move);
+      removeEventListener('pointerup', up);
+      removeEventListener('pointercancel', up);
+      holding = false;
+      if (!lifted) return;
+      swallowUntil = performance.now() + 350;
+      const t = commit ? target : i0;
+      const goal = t > i0 ? tops[t] + hs[t] - tops[i0] - hs[i0] : tops[t] - tops[i0];
+      const [t1, y1] = pts[pts.length - 1] || [0, 0];
+      const old = pts.find(([ts]) => t1 - ts <= 100) || pts[0] || [0, 0];
+      const vy = (y1 - old[1]) / Math.max(8, t1 - old[0]) * 1000;
+      if (!commit) movable.forEach((x) => { x.style.translate = ''; });
+      spring(dy, goal, vy, DROP, (y) => { g.style.translate = `0 ${y}px`; }, () => {
+        g.classList.remove('st-lifted');
+        movable.forEach((x) => { x.classList.remove('st-shift'); x.style.translate = ''; });
+        if (t !== i0) moved(g, i0, t, false);
+      });
+    };
+    addEventListener('pointermove', move, { passive: false });
+    addEventListener('pointerup', up);
+    addEventListener('pointercancel', up);
+  });
+}
+
+/* ------------------------------------------------ an ordered list, a pick
+   listRow({ title, note, members: [{ value, title, required }], value: [value], max, onChange, lang, labels })
+   the parts of something, in order: drag or Alt+Up and Alt+Down to move one
+   (Up and Down on its grip too), the switch hides it, a required one stays.
+   pickRow({ title, note, choices: [{ value, title }], value, onChange })
+   one of many: the value at the row's end, Still's menu under it. */
+const ORDER_WORDS = {
+  en: { stays: 'Always there', show: (n) => `Show ${n}`, grip: (n, i, c) => `Move ${n}, place ${i} of ${c}`, moved: (n, i, c) => `${n} is now ${i} of ${c}` },
+  de: { stays: 'Bleibt immer', show: (n) => `${n} zeigen`, grip: (n, i, c) => `${n} verschieben, Stelle ${i} von ${c}`, moved: (n, i, c) => `${n} ist jetzt an Stelle ${i} von ${c}` },
+};
+function listRow({ title, note, members = [], value = [], max, onChange, lang = 'en', labels = {} } = {}) {
+  const L = { ...(ORDER_WORDS[lang] || ORDER_WORDS.en), ...labels };
+  const row = h(`<div class="st-settings-row st-choice st-order-row">${copy(title, note)}<div class="st-order" role="list" aria-label="${esc(title)}"></div><span class="st-packs-live" role="status" aria-live="polite"></span></div>`);
+  const box = row.querySelector('.st-order'), live = row.querySelector('.st-packs-live');
+  const names = members.map((m) => m.value);
+  let list = value.filter((v) => names.includes(v));
+  const set = (next) => { list = next; paint(); onChange?.([...list], row); };
+  const place = (v, to, tick) => {
+    const from = list.indexOf(v), at = Math.max(0, Math.min(list.length - 1, to));
+    if (from < 0 || at === from) return;
+    const next = [...list];
+    next.splice(from, 1);
+    next.splice(at, 0, v);
+    if (tick) haptic('tick');
+    set(next);
+    live.textContent = L.moved(members.find((m) => m.value === v).title, at + 1, list.length);
+  };
+  const items = new Map(members.map((m) => {
+    const el = h(`<div class="st-order-item" role="listitem" data-value="${esc(m.value)}"><button class="st-order-grip" type="button">${icon('grip', { cls: 'st-ic' })}</button><span class="st-order-title">${esc(m.title)}</span>${m.required ? `<span class="st-order-stays">${esc(L.stays)}</span>` : `<button class="st-order-switch" type="button" role="switch" aria-label="${esc(L.show(m.title))}">${SWITCH}</button>`}</div>`);
+    const sw = el.querySelector('.st-order-switch');
+    const flip = (on) => {
+      if (on === list.includes(m.value)) return;
+      haptic(on ? 'toggleOn' : 'toggleOff');
+      // Back where it usually is, not at the end.
+      set(on ? StillPacks.arrange({ members: names, required: [m.value], default: names }, list).list : list.filter((x) => x !== m.value));
+    };
+    const off = () => sw.getAttribute('aria-disabled') === 'true';
+    sw?.addEventListener('click', () => { if (!off()) flip(!list.includes(m.value)); });
+    if (sw) grabSwitch(sw.firstElementChild, { on: () => list.includes(m.value), disabled: off, set: flip });
+    el.querySelector('.st-order-grip').addEventListener('keydown', (e) => {
+      if (e.altKey || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return;
+      e.preventDefault();
+      const i = list.indexOf(m.value);
+      place(m.value, { ArrowUp: i - 1, ArrowDown: i + 1, Home: 0, End: list.length - 1 }[e.key], true);
+    });
+    return [m.value, el];
+  }));
+  function paint() {
+    const had = doc.activeElement;
+    const order = [...list, ...names.filter((v) => !list.includes(v))];
+    order.forEach((v, i) => { if (box.children[i] !== items.get(v)) box.insertBefore(items.get(v), box.children[i] || null); });
+    for (const m of members) {
+      const el = items.get(m.value), i = list.indexOf(m.value), on = i >= 0;
+      el.classList.toggle('st-order-off', !on);
+      el.toggleAttribute('data-movable', on && list.length > 1);
+      const grip = el.querySelector('.st-order-grip');
+      grip.disabled = !on || list.length < 2;
+      grip.setAttribute('aria-label', L.grip(m.title, i + 1, list.length));
+      const sw = el.querySelector('.st-order-switch');
+      sw?.setAttribute('aria-checked', String(on));
+      sw?.setAttribute('aria-disabled', String(!on && !!max && list.length >= max));
+    }
+    if (had && box.contains(had) && doc.activeElement !== had) had.focus({ preventScroll: true });
+  }
+  reorder(box, { items: '.st-order-item[data-movable]', handle: '.st-order-item', ignore: '.st-order-switch', move: (el, from, to, byKey) => place(el.dataset.value, to, byKey) });
+  paint();
+  row.setValue = (v) => { if (JSON.stringify(v) !== JSON.stringify(list)) { list = v.filter((x) => names.includes(x)); paint(); } };
+  row.setNote = (t) => { const s = row.querySelector('small'); if (s) s.textContent = t; };
+  return row;
+}
+function pickRow({ title, note, choices = [], value, onChange } = {}) {
+  const row = h(`<button class="st-settings-row st-pick" type="button" aria-haspopup="menu" aria-expanded="false">${copy(title, note)}<span class="st-pick-value"></span>${icon('chevron-down', { cls: 'st-chevron' })}</button>`);
+  let current = value;
+  const paint = () => { row.querySelector('.st-pick-value').textContent = choices.find((c) => c.value === current)?.title ?? ''; };
+  row.addEventListener('click', () => menu(row, choices.map((c) => ({
+    label: c.title, checked: c.value === current,
+    run: () => { if (c.value === current) return; current = c.value; paint(); haptic('tick'); onChange?.(c.value, row); },
+  })), { align: 'end' }));
+  paint();
+  row.setValue = (v) => { current = v; paint(); };
+  row.setNote = (t) => { const s = row.querySelector('small'); if (s) s.textContent = t; };
+  return row;
+}
+
 /* A sheet in the review sheet's style: centred on the desktop, a bottom
    sheet on phones, Esc or the scrim closes it. Focus returns where it was. */
 function hostFor(el) {
   const ph = el?.closest?.('.st-phone');
   return ph && ph !== doc.documentElement ? ph : doc.body;
 }
+// Sheets open now, the last on top: Escape closes only that one.
+const sheets = [];
 function reviewSheet({ host = doc.body, build, label, onClose } = {}) {
   const ret = doc.activeElement;
   const scrim = h('<div class="st-scrim" aria-hidden="true"></div>');
@@ -1103,6 +1364,7 @@ function reviewSheet({ host = doc.body, build, label, onClose } = {}) {
   const close = () => {
     if (!open) return;
     open = false;
+    sheets.splice(sheets.indexOf(close), 1);
     el.classList.remove('st-open');
     scrim.classList.remove('st-show');
     doc.removeEventListener('keydown', key, true);
@@ -1110,7 +1372,8 @@ function reviewSheet({ host = doc.body, build, label, onClose } = {}) {
     ret?.focus?.({ preventScroll: true });
     onClose?.();
   };
-  const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
+  const key = (e) => { if (e.key === 'Escape' && sheets.at(-1) === close) { e.preventDefault(); e.stopImmediatePropagation(); close(); } };
+  sheets.push(close);
   doc.addEventListener('keydown', key, true);
   scrim.addEventListener('click', close);
   build(el.querySelector('.st-review-body'), el.querySelector('.st-review-foot'), close);
@@ -1171,8 +1434,11 @@ const PACK_WORDS = {
   row: 'Packs',
   follow: 'Follow shared packs',
   followLine: 'Uses the packs you chose for every Still app',
+  ownLine: 'This app has its own packs now. Turn it on to use the shared ones again.',
   list: 'Top wins',
   unused: 'Not used here',
+  available: 'Available',
+  availableLine: 'Added in another app or on another device. Turn one on to use it here.',
   add: 'Add a pack',
   addFile: 'Add from file',
   addLine: 'Drop a .stillpack here, or choose one',
@@ -1181,12 +1447,14 @@ const PACK_WORDS = {
   share: 'Share',
   remove: 'Remove',
   undo: 'Undo',
-  why: 'Why',
+  why: 'Why', authors: 'For pack authors',
   continue: 'Continue',
   close: 'Close',
-  required: 'Set this before it applies. Continue keeps what is chosen.',
+  required: 'Set this before it applies.',
   by: (author, version) => `by ${author} · version ${version}`,
   added: (name, summary) => `${name} added: ${summary}`,
+  addedOff: (name) => `${name} added, off for now`,
+  same: (name, version) => `${name} ${version} is already here`,
   updated: (name, version) => `${name} updated to ${version}`,
   removed: (name) => `${name} removed`,
   notAdded: (reason) => `Not added. ${reason}`,
@@ -1223,6 +1491,13 @@ const PACK_WORDS = {
   modulesOn: (name) => `${name}: modules on`,
   from: 'From the Still packs marketplace. The file matched the sha256 the marketplace lists.',
   cancel: 'Cancel',
+  // The person's own arrangement and gestures.
+  layout: 'Layout',
+  gestures: 'Gestures and keys',
+  yours: (usual) => (usual ? `Yours, usually ${usual}` : 'Yours'),
+  putBack: 'Put back',
+  putBackLine: 'The way your packs and Still have it',
+  isBack: 'Back to the usual',
   part: { look: 'Look', layouts: 'Layouts', settings: 'Settings', images: 'Images', sounds: 'Sounds', modules: 'Modules' },
 };
 // The same words in German, taken when the engine was made with lang 'de'.
@@ -1233,8 +1508,11 @@ const PACK_WORDS_DE = {
   row: 'Packs',
   follow: 'Gemeinsamen Packs folgen',
   followLine: 'Nutzt die Packs, die du für alle Still Apps gewählt hast',
+  ownLine: 'Diese App hat jetzt eigene Packs. Schalte es ein, um wieder die gemeinsamen zu nutzen.',
   list: 'Oben gewinnt',
   unused: 'Hier nicht genutzt',
+  available: 'Verfügbar',
+  availableLine: 'In einer anderen App oder auf einem anderen Gerät hinzugefügt. Schalte eins ein, um es hier zu nutzen.',
   add: 'Pack hinzufügen',
   addFile: 'Aus Datei hinzufügen',
   addLine: 'Lege eine .stillpack hier ab oder wähle eine',
@@ -1243,12 +1521,14 @@ const PACK_WORDS_DE = {
   share: 'Teilen',
   remove: 'Entfernen',
   undo: 'Rückgängig',
-  why: 'Warum',
+  why: 'Warum', authors: 'Für Pack-Autoren',
   continue: 'Weiter',
   close: 'Schließen',
-  required: 'Leg das fest, bevor es gilt. Weiter behält, was gewählt ist.',
+  required: 'Leg das fest, bevor es gilt.',
   by: (author, version) => `von ${author} · Version ${version}`,
   added: (name, summary) => `${name} hinzugefügt: ${summary}`,
+  addedOff: (name) => `${name} hinzugefügt, noch aus`,
+  same: (name, version) => `${name} ${version} ist schon da`,
   updated: (name, version) => `${name} auf ${version} aktualisiert`,
   removed: (name) => `${name} entfernt`,
   notAdded: (reason) => `Nicht hinzugefügt. ${reason}`,
@@ -1283,6 +1563,12 @@ const PACK_WORDS_DE = {
   modulesOn: (name) => `${name}: Module an`,
   from: 'Vom Still Packs Marktplatz. Die Datei passt zur sha256, die der Marktplatz nennt.',
   cancel: 'Abbrechen',
+  layout: 'Anordnung',
+  gestures: 'Gesten und Tasten',
+  yours: (usual) => (usual ? `Deine Wahl, sonst ${usual}` : 'Deine Wahl'),
+  putBack: 'Zurücksetzen',
+  putBackLine: 'So wie deine Packs und Still es vorgeben',
+  isBack: 'Wieder wie gewohnt',
   color: { done: 'Fertig', code: 'Farbcode', standard: 'Die des Packs' },
 };
 const PACK_WORDS_BY = { de: PACK_WORDS_DE };
@@ -1296,11 +1582,340 @@ function packWordsFor(packs, labels = {}) {
     color: { ...lang.color, ...labels.color },
   };
 }
+/* ------------------------------------------------- packs on the page
+   What a pack brings besides values, drawn by the kit (PACK-FORMAT.md):
+     background(el, 'home')      a pack's picture behind this page, readable
+     cover(el)                   a pack's default cover in place of the app's own
+     logo(el)                    a pack's mark in place of the app's own
+     layoutGroup(packs)          the layout's options as settings rows, for the person
+     gesturesGroup(packs)        the gestures and keys as settings rows
+     gestures(el, { place, rows, actions })   the triggers of one place, resolved
+     keys({ actions })           the keys, resolved
+   Each follows the page's engine (the last packs.create) unless told { packs }. */
+let pagePacks = null;
+const parts = new Set(); // { ref: WeakRef(el), packs, draw(el, packs) }
+function keepPart(el, packs, draw) {
+  const p = { ref: new WeakRef(el), packs, draw };
+  parts.add(p);
+  const engine = packs || pagePacks;
+  if (engine) draw(el, engine);
+  return { refresh: () => { const e = packs || pagePacks; if (e) draw(el, e); }, stop: () => parts.delete(p) };
+}
+function redrawParts(engine) {
+  for (const p of parts) {
+    const el = p.ref.deref();
+    if (!el) parts.delete(p);
+    else if (engine === (p.packs || pagePacks)) p.draw(el, engine);
+  }
+}
+if (doc) doc.addEventListener('still-theme', () => { for (const p of parts) { const el = p.ref.deref(), e = p.packs || pagePacks; if (el && e) p.draw(el, e); } });
+const themeOf = (el) => el.closest?.('[data-still-theme]')?.dataset.stillTheme || doc.documentElement.dataset.stillTheme || 'oled';
+
+/* A page's picture: give it the page's frame, not the part that scrolls.
+   How much canvas lies over it comes from the picture's own pixels
+   (packs.scrim), so text keeps Still's contrast on any picture. In OLED it
+   shows only when the pack made one for OLED; otherwise black stays black. */
+const drawnBackground = new WeakMap(); // el -> what is drawn
+function background(el, place, { packs } = {}) {
+  return keepPart(el, packs, async (node, engine) => {
+    const theme = themeOf(node);
+    const r = engine.resolved.backgrounds[place]?.[theme];
+    const key = r ? JSON.stringify([engine.edition, theme, r, engine.mutedOnPicture(theme), engine.look().colors[theme]['still-canvas'], engine.look().colors[theme]['still-pill'], engine.look().colors[theme]['still-text'], engine.look().colors[theme]['still-accent']]) : null;
+    if ((drawnBackground.get(node) ?? null) === key) return;
+    drawnBackground.set(node, key);
+    const gone = () => { node.querySelector(':scope > .st-background')?.remove(); node.classList.remove('st-on-picture'); node.style.removeProperty('--st-picture-muted'); };
+    if (!r) { gone(); return; }
+    let pic = null;
+    try {
+      const b = await engine.background(place, theme);
+      const bmp = b && await createImageBitmap(b.blob);
+      if (bmp) {
+        const k = Math.min(1, 2560 / Math.max(bmp.width, bmp.height));
+        pic = Object.assign(doc.createElement('canvas'), { width: Math.max(1, Math.round(bmp.width * k)), height: Math.max(1, Math.round(bmp.height * k)) });
+        pic.getContext('2d').drawImage(bmp, 0, 0, pic.width, pic.height);
+        bmp.close?.();
+      }
+    } catch (e) { console.warn('Still: a background could not be drawn', e); }
+    if (drawnBackground.get(node) !== key) return; // something newer won
+    if (!pic) { gone(); return; }
+    // Small, over the canvas, so a see-through picture is judged as it looks.
+    const small = Object.assign(doc.createElement('canvas'), { width: 48, height: 48 });
+    const c = small.getContext('2d', { willReadFrequently: true });
+    c.fillStyle = cssVar('still-canvas', node) || '#000';
+    c.fillRect(0, 0, 48, 48);
+    c.drawImage(pic, 0, 0, 48, 48);
+    const d = c.getImageData(0, 0, 48, 48).data, pixels = [];
+    for (let i = 0; i < d.length; i += 4) pixels.push([d[i], d[i + 1], d[i + 2]]);
+    const layer = h('<span class="st-background" aria-hidden="true"><span class="st-background-veil"></span></span>');
+    layer.prepend(pic);
+    layer.lastChild.style.opacity = String(engine.scrim(theme, pixels));
+    node.querySelector(':scope > .st-background')?.remove();
+    if (getComputedStyle(node).position === 'static') node.style.position = 'relative';
+    node.style.setProperty('--st-picture-muted', engine.mutedOnPicture(theme));
+    node.classList.add('st-on-picture');
+    node.prepend(layer);
+  });
+}
+
+/* The default cover: el holds the app's own; a pack's lies in its place. */
+const coverOf = new WeakMap(); // engine -> { key, src: Promise<{ svg } | { url } | null> }
+function coverFor(engine) {
+  const r = engine.resolved.images.cover, key = r ? JSON.stringify([engine.edition, r]) : 'null';
+  const had = coverOf.get(engine);
+  if (had?.key === key) return had;
+  const src = !r ? Promise.resolve(null) : engine.image('cover').then(async (i) => {
+    if (!i) return null;
+    if (i.svg) return { svg: i.svg };
+    const bmp = await createImageBitmap(i.blob);
+    const k = Math.min(1, 640 / Math.max(bmp.width, bmp.height));
+    const c = Object.assign(doc.createElement('canvas'), { width: Math.max(1, Math.round(bmp.width * k)), height: Math.max(1, Math.round(bmp.height * k)) });
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    return { url: c.toDataURL('image/webp', .9) };
+  }).catch(() => null);
+  const now = { key, src };
+  coverOf.set(engine, now);
+  return now;
+}
+function cover(el, { packs } = {}) {
+  el.classList.add('st-cover');
+  let drawn = 'null';
+  return keepPart(el, packs, async (node, engine) => {
+    const { key, src } = coverFor(engine);
+    if (key === drawn) return;
+    drawn = key;
+    const c = await src;
+    if (drawn !== key) return;
+    node.querySelector(':scope > .st-cover-pack')?.remove();
+    if (!c) { delete node.dataset.cover; return; }
+    const pic = c.svg ? h(c.svg) : h('<img alt="" decoding="async">');
+    if (c.url) pic.src = c.url;
+    else pic.setAttribute('preserveAspectRatio', 'xMidYMid slice');
+    pic.classList.add('st-cover-pack');
+    pic.setAttribute('aria-hidden', 'true');
+    node.append(pic);
+    node.dataset.cover = 'pack';
+  });
+}
+
+/* The app's mark: el holds the app's own (its size is the mark's), a pack's
+   lies in its place, drawn in the text colour around it. The picture lives in
+   a shadow root, so it looks as its file says, outlined or filled, whatever
+   the app's CSS does to its own SVG. Never put a pack's logo in an <img>:
+   currentColor is black there. */
+function logo(el, { packs } = {}) {
+  el.classList.add('st-logo');
+  let drawn = null;
+  return keepPart(el, packs, (node, engine) => {
+    const svg = engine.resolved.images.logo?.svg || null;
+    if (svg === drawn) return;
+    drawn = svg;
+    node.querySelector(':scope > .st-logo-pack')?.remove();
+    if (!svg) { delete node.dataset.logo; return; }
+    const box = h('<span class="st-logo-pack" aria-hidden="true"></span>');
+    const root = box.attachShadow({ mode: 'open' });
+    root.innerHTML = svg;
+    const pic = root.querySelector('svg');
+    // A shape that names no fill takes the text colour, never SVG's own black.
+    for (const [k, v] of [['fill', 'currentColor'], ['stroke', 'none'], ['stroke-width', '1']]) box.style.setProperty(k, v);
+    for (const [k, v] of [['display', 'block'], ['width', '100%'], ['height', '100%']]) pic.style.setProperty(k, v);
+    node.append(box);
+    node.dataset.logo = 'pack';
+  });
+}
+
+/* The person's own arrangement and gestures, as settings groups for
+   settings({ groups }) (the Packs page shows both itself). Their value beats
+   every pack's; Put back returns to what the packs and Still give. A group
+   whose app offers nothing here hides itself. */
+function ownRows(packs, L, { read, set, putBack }) {
+  const box = h('<div class="st-arrange"></div>');
+  let shape = null, rows = new Map();
+  const back = actionRow({ title: L.putBack, note: L.putBackLine, run: () => {
+    const undo = putBack();
+    haptic('confirm');
+    toast(L.isBack, { action: L.undo, onAction: undo });
+  } });
+  back.querySelector('.st-chevron').replaceWith(h(icon('history', { cls: 'st-chevron' })));
+  function draw() {
+    const list = read();
+    const now = JSON.stringify(list.map(({ value, usual, from, changed, ...r }) => r));
+    if (now !== shape) {
+      shape = now;
+      rows = new Map(list.map((o) => {
+        const base = { title: o.title, note: o.line, value: o.value, onChange: (v) => { const r = set(o.key, v); if (r && !r.ok) toast(r.reason, { error: true }); } };
+        const row = o.type === 'list' ? listRow({ ...base, members: o.members, max: o.max, lang: packs.lang })
+          : o.type === 'number' ? sliderRow({ ...base, min: o.min, max: o.max, defaultValue: o.usual })
+          : o.type === 'choice' ? (o.choices.length > 3 ? pickRow : chipsRow)({ ...base, choices: o.choices })
+          : switchRow({ ...base, checked: o.value });
+        row.dataset.key = o.key;
+        return [o.key, row];
+      }));
+      box.replaceChildren(...rows.values());
+    } else for (const o of list) {
+      const row = rows.get(o.key);
+      if (row.setValue) row.setValue(o.value); else row.setAttribute('aria-checked', String(o.value));
+    }
+    for (const o of list) {
+      const copyEl = rows.get(o.key).querySelector('.st-settings-copy');
+      copyEl.querySelector('.st-own')?.remove();
+      if (o.changed) copyEl.append(h(`<small class="st-own">${esc(L.yours(o.choices?.find((c) => c.value === o.usual)?.title))}</small>`));
+    }
+    if (list.some((o) => o.changed)) box.append(back); else back.remove();
+  }
+  draw();
+  keepPart(box, packs, draw);
+  return box;
+}
+function layoutGroup(packs, { title, labels = {} } = {}) {
+  const L = packWordsFor(packs, labels);
+  return { title: title ?? L.layout, rows: [ownRows(packs, L, {
+    read: () => packs.arrangement(), set: (k, v) => packs.setLayoutOption(k, v),
+    putBack() {
+      const had = packs.arrangement().filter((o) => o.changed);
+      for (const o of had) packs.setLayoutOption(o.key, undefined);
+      return () => { for (const o of had) packs.setLayoutOption(o.key, o.value); };
+    },
+  })] };
+}
+function gesturesGroup(packs, { title, labels = {} } = {}) {
+  const L = packWordsFor(packs, labels);
+  return { title: title ?? L.gestures, rows: [ownRows(packs, L, {
+    read: () => packs.gestures().map((g) => ({ ...g, key: g.trigger, type: 'choice' })), set: (k, v) => packs.setUserGesture(k, v),
+    putBack() {
+      const had = packs.gestures().filter((g) => g.changed);
+      for (const g of had) packs.setUserGesture(g.trigger, undefined);
+      return () => { for (const g of had) packs.setUserGesture(g.trigger, g.value); };
+    },
+  })] };
+}
+
+/* gestures(el, { place, rows, actions, icons, when, packs }): the triggers of
+   one place (row, cover, mini, bar, tab, video, map, page), each doing what
+   the person, a pack or the app chose. actions: { name: (target, info) => {} }
+   with the names the app declares (contracts/gestures.json); info:
+   { trigger, event, step } (step: +1 or -1 for the wheel). rows: a selector,
+   for many targets inside el. Rows swipe with the hint and the 80 px arm;
+   anything else leans with the finger and acts past the look's swipe commit
+   (a share of its size, or a flick). A trigger with nothing on it is left to
+   the page: scrolling, single taps and right clicks stay as they are. */
+function gestures(el, { place, rows, actions = {}, icons = {}, when, packs } = {}) {
+  const engine = () => packs || pagePacks;
+  const act = (g) => {
+    const name = engine()?.gesture(`${place}.${g}`), run = name && actions[name];
+    return run ? { name, icon: icons[name] ? (icons[name].startsWith('<') ? icons[name] : icon(icons[name], { cls: 'st-ic' })) : '', run: (target, info = {}) => run(target, { trigger: `${place}.${g}`, ...info }) } : null;
+  };
+  const target = (e) => { const t = rows ? e.target.closest?.(rows) : el; return t && el.contains(t) && (!when || when(t)) ? t : null; };
+  const offs = [];
+  const on = (type, fn, opt) => { el.addEventListener(type, fn, opt); offs.push(() => el.removeEventListener(type, fn, opt)); };
+  const HOLD = 500;
+  let hold = 0, held = false, lastTap = null, lastType = 'mouse';
+
+  if (place === 'row') offs.push(rowSwipe(el, { rows: rows || '.st-swipe-row', when, sides: () => ({ right: act('swipeRight'), left: act('swipeLeft') }) }));
+  else {
+    const sideOf = (g) => (g.lock === 'x' ? (g.dx > 0 ? 'swipeRight' : 'swipeLeft') : g.dy > 0 ? 'swipeDown' : 'swipeUp');
+    offs.push(drag(el, {
+      pick: target,
+      start: (g) => !held && !!act(sideOf(g)),
+      move(g) {
+        const x = g.lock === 'x', d = x ? g.dx : g.dy, size = (x ? g.el.offsetWidth : g.el.offsetHeight) || 1;
+        g.act = act(sideOf(g));
+        g.at = g.act ? stretch(d, size) * 2 : 0;
+        g.el.style.translate = x ? `${g.at}px 0` : `0 ${g.at}px`;
+        // A wide bar arms like a row at most: no thumb crosses a third of a desktop.
+        const armed = !!g.act && Math.abs(d) >= Math.min(size * SHAPE.swipeCommitFraction, x ? SHAPE.rowSwipeArm * 1.5 : SHAPE.rowSwipeArm);
+        if (armed !== !!g.armed) { g.armed = armed; if (armed) haptic('arm'); }
+      },
+      end(g) {
+        const x = g.lock === 'x', v = x ? g.vx : g.vy, d = x ? g.dx : g.dy;
+        const flick = Math.abs(v) > SHAPE.swipeCommitVelocity * 1000 && Math.sign(v) === Math.sign(d);
+        if (g.act && !g.cancelled && (g.armed || flick)) { haptic('confirm'); g.act.run(g.el, {}); }
+        spring(g.at || 0, 0, 0, STRIP, (p) => { g.el.style.translate = x ? `${p}px 0` : `0 ${p}px`; }, () => { g.el.style.translate = ''; });
+      },
+    }));
+  }
+  on('pointerdown', (e) => {
+    lastType = e.pointerType;
+    held = false;
+    clearTimeout(hold);
+    const t = target(e);
+    if (e.button === 1 && t && act('middleClick')) e.preventDefault(); // no autoscroll
+    if (e.pointerType === 'mouse' || !t || !act('longPress')) return;
+    const x0 = e.clientX, y0 = e.clientY;
+    const done = () => { clearTimeout(hold); removeEventListener('pointermove', far); removeEventListener('pointerup', done); removeEventListener('pointercancel', done); if (held) swallowUntil = performance.now() + 350; };
+    const far = (ev) => { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 8 && !held) done(); };
+    addEventListener('pointermove', far);
+    addEventListener('pointerup', done);
+    addEventListener('pointercancel', done);
+    hold = setTimeout(() => { const a = act('longPress'); if (!a) return; held = true; haptic('arm'); a.run(t, { event: e }); }, HOLD);
+  });
+  on('contextmenu', (e) => { if (lastType !== 'mouse' && target(e) && act('longPress')) { e.preventDefault(); e.stopPropagation(); } }, true);
+  on('pointerup', (e) => {
+    if (e.pointerType === 'mouse' || held) return;
+    const t = target(e), now = e.timeStamp, a = t && act('doubleTap');
+    if (a && lastTap && lastTap.t === t && now - lastTap.at < 300 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 40) { lastTap = null; haptic('confirm'); a.run(t, { event: e }); } else lastTap = a ? { t, at: now, x: e.clientX, y: e.clientY } : null;
+  });
+  on('dblclick', (e) => { const t = lastType === 'mouse' && target(e), a = t && act('doubleClick'); if (a) { e.preventDefault(); a.run(t, { event: e }); } });
+  on('auxclick', (e) => { const t = e.button === 1 && target(e), a = t && act('middleClick'); if (a) { e.preventDefault(); a.run(t, { event: e }); } });
+  // The wheel only where it does something: elsewhere the page must scroll without waiting for us.
+  let turned = 0, turnedAt = 0;
+  const wheel = (e) => {
+    const t = target(e), a = t && !e.ctrlKey && act('wheel');
+    if (!a) return;
+    e.preventDefault();
+    if (e.timeStamp - turnedAt > 250) turned = 0;
+    turnedAt = e.timeStamp;
+    turned += e.deltaMode === 1 ? e.deltaY * 20 : e.deltaMode === 2 ? e.deltaY * 60 : e.deltaY;
+    while (Math.abs(turned) >= 50) { const step = turned > 0 ? -1 : 1; turned += step * 50; a.run(t, { event: e, step }); if (Math.abs(turned) > 200) turned = 0; }
+  };
+  let wheeling = false;
+  const follow = () => {
+    const want = !!act('wheel');
+    if (want !== wheeling) { wheeling = want; el[want ? 'addEventListener' : 'removeEventListener']('wheel', wheel, { passive: false }); }
+    if (place !== 'row' && !rows) {
+      const x = act('swipeLeft') || act('swipeRight'), y = act('swipeUp') || act('swipeDown');
+      el.style.touchAction = x && y ? 'none' : x ? 'pan-y' : y ? 'pan-x' : '';
+    }
+  };
+  const part = keepPart(el, packs, follow);
+  offs.push(() => { part.stop(); clearTimeout(hold); el.removeEventListener('wheel', wheel, { passive: false }); el.style.touchAction = ''; });
+  return () => { for (const off of offs) off(); };
+}
+/* keys({ actions, root, when, packs }): the keys (key.space, key.ctrl-k, ...)
+   the app offers. Typing stays typing: a plain key is left alone in a field,
+   while a menu is open, and on the control that needs it (Space on a button). */
+function keys({ actions = {}, root = doc, when, packs } = {}) {
+  const onKey = (e) => {
+    if (e.defaultPrevented || e.isComposing || menuEl || (when && !when(e))) return;
+    const trigger = StillPacks.keyTrigger(e), engine = packs || pagePacks;
+    const name = trigger && engine?.gesture(trigger), run = name && actions[name];
+    if (!run) return;
+    const t = e.target instanceof Element ? e.target : null, plain = !e.ctrlKey && !e.altKey;
+    if (plain && t?.closest('input:not([type="checkbox"], [type="radio"], [type="button"]), textarea, select, [contenteditable=""], [contenteditable="true"], [role="slider"], [role="menu"], [role="listbox"]')) return;
+    if (plain && e.key === ' ' && t?.closest('button, a[href], summary, [role="button"], [role="switch"], [role="tab"], [role="radio"]')) return;
+    if (plain && /^(Arrow|Home|End|Page)/.test(e.key) && t?.closest('[role="radiogroup"], [role="tablist"], [role="separator"], .st-order')) return;
+    e.preventDefault();
+    run(t, { trigger, event: e });
+  };
+  root.addEventListener('keydown', onKey);
+  return () => root.removeEventListener('keydown', onKey);
+}
+
 function createPacksUI(opts = {}) {
   const packs = StillPacks.createPacks(opts);
   const sync = () => useLook(packs.script());
+  // An engine that only reads (autoApply: false) never touches the page's icons and sounds.
+  const own = opts.autoApply !== false && !!doc;
+  const icons = () => setIcons(Object.fromEntries(Object.entries(packs.resolved.images).filter(([k, v]) => k.startsWith('icons/') && v.svg).map(([k, v]) => [k.slice(6), v.svg])));
   sync();
-  packs.on((d) => { if (d.changed.includes('look')) sync(); });
+  if (own) { pagePacks = packs; icons(); loadSounds(packs); redrawParts(packs); }
+  packs.on((d) => {
+    if (d.changed.includes('look')) sync();
+    if (own && pagePacks === packs) {
+      if (d.changed.includes('images')) icons();
+      if (d.changed.includes('sounds')) loadSounds(packs);
+    }
+    redrawParts(packs);
+  });
   return packs;
 }
 function packsRow(packs, { onOpen, labels = {} } = {}) {
@@ -1351,7 +1966,7 @@ function moduleReview(packs, id, { labels = {}, host, onDone } = {}) {
     },
   });
 }
-function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost, index, fetch: fetchFn, market, marketStore, follow: showFollow = true } = {}) {
+function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost, index, fetch: fetchFn, market, marketStore, follow: showFollow = true, arrange: arrangeToo = true } = {}) {
   const L = packWordsFor(packs, labels);
   const page = settings({ title: L.title, note: L.note, closeLabel: closeLabel || L.close, onClose, groups: [] });
   page.classList.add('st-packs');
@@ -1362,7 +1977,7 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
   const file = h('<input type="file" accept=".stillpack,.zip,.json,application/zip" multiple hidden>');
   page.append(file);
   const rowsOf = new Map(); // pack id -> { group, head, options: Map(key -> row), parts, notes }
-  let openNotes = new Set();
+  let openNotes = new Set(), openAuthors = new Set();
   // Browse packs (PACK-FORMAT.md, Marketplace; still-packs.js createMarket).
   // index: the index.json address (false leaves Browse out); fetch and
   // marketStore stand in for the network and the kept list (tests, gallery).
@@ -1377,9 +1992,12 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
 
   // After any add: the refusal, or the toast with Undo (after the required sheet).
   function added(r) {
-    if (!r.ok) { toast(L.notAdded(r.reason)); haptic('arm'); return; }
+    if (!r.ok) { toast(L.notAdded(r.reason), { error: true }); haptic('arm', null); return; }
     haptic('confirm');
-    const say = () => toast(r.updated ? L.updated(r.name, packs.list().find((x) => x.id === r.id)?.version || '') : L.added(r.name, r.summary), { bold: r.name, action: r.updated ? undefined : L.undo, onAction: () => packs.remove(r.id) });
+    const say = (on = true) => {
+      const version = packs.row(r.id)?.version || '';
+      toast(r.updated ? (r.same ? L.same : L.updated)(r.name, version) : on ? L.added(r.name, r.summary) : L.addedOff(r.name), { bold: r.name, action: r.updated ? undefined : L.undo, onAction: r.undo });
+    };
     if (r.required.length) requiredSheet(r.id, say);
     else say();
   }
@@ -1388,12 +2006,13 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
   }
 
   /* ----- the marketplace */
-  const installed = () => packs.list().filter((x) => !x.builtin && x.version).map((x) => ({ id: x.id, version: x.version }));
+  const installed = () => [...packs.list(), ...packs.available()].filter((x) => !x.builtin && x.version).map((x) => ({ id: x.id, version: x.version }));
   const versionOf = (id) => installed().find((x) => x.id === id)?.version || null;
-  // Once a day at most (the market keeps the time): newer versions of what is installed.
+  // Newer versions of what is installed, from the list as last read: nothing
+  // is asked of the internet before Browse packs is pressed.
   async function lookForUpdates() {
     if (!shop) return;
-    const found = await shop.updates(installed()).catch(() => []);
+    const found = await shop.updates(installed(), { ask: false }).catch(() => []);
     updates.clear();
     for (const u of found) updates.set(u.id, u);
     if (page.isConnected && found.length) render();
@@ -1416,9 +2035,9 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
     paintMarket();
     const done = () => { busy.delete(e.id); paintMarket(); };
     const d = await shop.download(e);
-    if (!d.ok) { done(); toast(L.notAdded(d.reason)); haptic('arm'); return; }
+    if (!d.ok) { done(); toast(L.notAdded(d.reason), { error: true }); haptic('arm', null); return; }
     const info = await packs.inspect(d.bytes);
-    if (!info.ok) { done(); toast(L.notAdded(info.reason)); haptic('arm'); return; }
+    if (!info.ok) { done(); toast(L.notAdded(info.reason), { error: true }); haptic('arm', null); return; }
     const go = async () => {
       const r = await packs.add(d.bytes, { source: 'market' });
       if (r.ok) updates.delete(r.id);
@@ -1528,33 +2147,72 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
     moduleReview(packs, id, { labels, host: host(), onDone: (ok) => { if (ok) packs.setOn(id, true); } });
   }
 
-  // Before a pack with required options first applies: those options,
-  // set to their defaults, and Continue. Closing it any way keeps them.
+  // Before a pack with required options first applies: those options, set to
+  // their defaults. Continue turns it on; closing it any other way (Cancel,
+  // Escape, a tap outside) leaves the pack in the list, off.
   function requiredSheet(id, then) {
-    const p = packs.list().find((x) => x.id === id);
+    const p = packs.row(id);
+    let go = false;
     reviewSheet({
-      host: host(), label: p.name, onClose: () => { turnOn(id); then?.(); },
+      host: host(), label: p.name, onClose: () => { if (go) turnOn(id); then?.(go); },
       build(b, foot, close) {
         b.innerHTML = `<h2>${esc(p.name)}</h2><p class="st-review-by">${esc(L.by(p.author, p.version))}</p>${p.description ? `<p class="st-review-what">${esc(p.description)}</p>` : ''}<p class="st-review-label">${esc(L.required)}</p>`;
         const rows = h('<div class="st-settings-rows" style="margin-top:10px"></div>');
         for (const o of p.options.filter((x) => x.required)) rows.append(optionRow(id, o));
         b.append(rows);
-        foot.innerHTML = `<button class="st-pill st-primary" type="button">${esc(L.continue)}</button>`;
-        foot.querySelector('button').addEventListener('click', close);
+        foot.innerHTML = `<button class="st-pill" type="button" data-act="cancel">${esc(L.cancel)}</button><button class="st-pill st-primary" type="button" data-act="on">${esc(L.continue)}</button>`;
+        foot.addEventListener('click', (ev) => {
+          const act = ev.target.closest('[data-act]')?.dataset.act;
+          if (act) { go = act === 'on'; close(); }
+        });
       },
     });
   }
 
   function optionRow(id, o) {
-    const set = (v) => { const r = packs.setOption(id, o.key, v); if (!r.ok) toast(r.reason); };
+    const set = (v) => { const r = packs.setOption(id, o.key, v); if (!r.ok) toast(r.reason, { error: true }); };
     const note = o.note || o.line;
     let row;
     if (o.type === 'color') row = colorRow({ title: o.title, note, value: o.value, defaultValue: o.default, onChange: set, sheetHost: host, labels: L.color });
     else if (o.type === 'number') row = sliderRow({ title: o.title, note, min: o.min, max: o.max, step: o.step, value: o.value, defaultValue: o.default, unit: o.unit, onChange: set });
-    else if (o.type === 'choice') row = chipsRow({ title: o.title, note, choices: o.choices, value: o.value, onChange: set });
+    else if (o.type === 'list') row = listRow({ title: o.title, note, members: o.members, value: o.value, lang: packs.lang, onChange: set });
+    else if (o.type === 'choice') row = (o.choices.length > 5 ? pickRow : chipsRow)({ title: o.title, note, choices: o.choices, value: o.value, onChange: set });
     else row = switchRow({ title: o.title, note, checked: o.value, onChange: set });
     row.dataset.option = o.key;
     return row;
+  }
+
+  // A pack's switch row: its name and version, its line, on or off here.
+  function headRow(p) {
+    const back = () => row.setAttribute('aria-checked', 'false');
+    const row = switchRow({ title: p.name, note: p.description, checked: p.on, onChange: (on) => {
+      if (on && !packs.row(p.id).asked) { back(); requiredSheet(p.id); } else if (!on) packs.setOn(p.id, false); else turnOn(p.id, back);
+    } });
+    row.querySelector('strong').insertAdjacentHTML('beforeend', ` <small>${esc(p.version)}</small>`);
+    return row;
+  }
+  // After a Remove the cards close up, so other controls slide under the
+  // pointer: they wait until it has moved (or a moment, for a finger).
+  let removedToast = null;
+  function settle(e) {
+    const at = { x: e.clientX, y: e.clientY };
+    const go = (ev) => {
+      if (ev?.type === 'pointermove' && ev.pointerType === 'mouse' && Math.hypot(ev.clientX - at.x, ev.clientY - at.y) < 12) return;
+      body.classList.remove('st-settling');
+      for (const t of ['pointermove', 'wheel']) page.removeEventListener(t, go);
+    };
+    body.classList.add('st-settling');
+    for (const t of ['pointermove', 'wheel']) page.addEventListener(t, go, { passive: true });
+    if (e.pointerType !== 'mouse') setTimeout(go, 700);
+  }
+  function remove(p, e) {
+    const byKey = e.detail === 0;
+    if (!byKey) settle(e);
+    const next = [...body.querySelectorAll('.st-pack')].find((g, i, all) => all[i - 1]?.dataset.id === p.id)?.dataset.id;
+    const { undo } = packs.remove(p.id);
+    haptic('confirm');
+    removedToast = { id: p.id, ...toast(L.removed(p.name), { bold: p.name, action: L.undo, onAction: undo }) };
+    if (byKey) rowsOf.get(next)?.head?.focus({ preventScroll: true });
   }
 
   function group(p) {
@@ -1564,12 +2222,8 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
       g.append(infoRow({ title: p.name, note: p.description }));
       return g;
     }
-    const head = switchRow({ title: p.name, note: p.description, checked: p.on, onChange: (on) => {
-      const now = packs.list().find((x) => x.id === p.id);
-      if (on && !now.asked) { head.setAttribute('aria-checked', 'false'); requiredSheet(p.id); } else if (!on) packs.setOn(p.id, false); else turnOn(p.id, () => head.setAttribute('aria-checked', 'false'));
-    } });
+    const head = headRow(p);
     head.classList.add('st-pack-head');
-    head.querySelector('strong').insertAdjacentHTML('beforeend', ` <small>${esc(p.version)}</small>`);
     head.querySelector('.st-switch').before(h('<span class="st-pack-swatches" aria-hidden="true"></span>'));
     g.append(head);
     const bodyEl = h('<div class="st-pack-body"></div>');
@@ -1600,11 +2254,7 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
       acts.addEventListener('click', (e) => {
         const act = e.target.closest('[data-act]')?.dataset.act;
         if (act === 'update' && up) fromMarket(up.entry);
-        if (act === 'remove') {
-          const { undo } = packs.remove(p.id);
-          haptic('confirm');
-          toast(L.removed(p.name), { bold: p.name, action: L.undo, onAction: undo });
-        }
+        if (act === 'remove') remove(p, e);
         if (act === 'share') {
           const zip = packs.exportPack(p.id);
           const name = `${p.id}-${p.version}.stillpack`;
@@ -1647,12 +2297,23 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
     const unused = list.filter((p) => !p.usedHere && p.id !== StillPacks.STILL_ID);
     // follow: false leaves the switch out (Still Manager edits the shared list itself).
     const follow = showFollow ? h('<section class="st-settings-group"><div class="st-settings-rows"></div></section>') : null;
-    follow?.firstChild.append(switchRow({ title: L.follow, note: L.followLine, checked: packs.follow, onChange: (on) => { packs.follow = on; } }));
+    follow?.firstChild.append(switchRow({ title: L.follow, note: packs.follow ? L.followLine : L.ownLine, checked: packs.follow, onChange: (on) => { packs.follow = on; } }));
     const main = h(`<section class="st-settings-group"><h3>${esc(L.list)}</h3><div class="st-pack-list"></div></section>`);
     const listEl = main.querySelector('.st-pack-list');
     for (const p of used) listEl.append(group(p));
-    reorderable(listEl);
+    reorder(listEl, { items: '.st-pack[data-movable]', handle: '.st-pack-head', ignore: '.st-switch', move(g, from, to, byKey) {
+      const movable = [...listEl.querySelectorAll(':scope > .st-pack[data-movable]')];
+      moveTo(g.dataset.id, movable[to].dataset.id, movable.length, to, byKey);
+    } });
     body.append(...(follow ? [follow] : []), main);
+    const more = packs.available();
+    if (more.length) {
+      const sec = h(`<section class="st-settings-group st-packs-available"><h3>${esc(L.available)}</h3><p class="st-settings-note">${esc(L.availableLine)}</p><div class="st-settings-rows"></div></section>`);
+      for (const p of more) { const row = headRow(p); row.dataset.id = p.id; sec.lastElementChild.append(row); }
+      body.append(sec);
+    }
+    body.append(...ownGroups);
+    shown = members();
     if (unused.length) {
       const sec = h(`<section class="st-settings-group"><button class="st-more" type="button" aria-expanded="false"><span>${esc(`${L.unused} (${unused.length})`)}</span>${ICON.down}</button><div class="st-pack-list" hidden></div></section>`);
       const box = sec.querySelector('.st-pack-list');
@@ -1683,8 +2344,18 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
     else if (focusMarket) body.querySelector(focusMarket)?.focus({ preventScroll: true });
   }
 
+  // The person's own layout and gestures: over every pack, under the list.
+  // arrange: false for an app that shows them elsewhere in its Settings.
+  const ownGroups = arrangeToo ? [layoutGroup(packs, { labels }), gesturesGroup(packs, { labels })].map((g) => {
+    const sec = h(`<section class="st-settings-group"><h3>${esc(g.title)}</h3><div class="st-settings-rows"></div></section>`);
+    sec.lastElementChild.append(...g.rows);
+    return sec;
+  }) : [];
+
   // What changes without rebuilding: on and off, parts, option values and
   // notes, the pack's colours. Keeps a slider or a switch under the finger.
+  const members = () => [...packs.list(), null, ...packs.available()].map((p) => p?.id).join(' ');
+  let shown = '';
   function refresh() {
     for (const p of packs.list()) {
       const r = rowsOf.get(p.id);
@@ -1703,121 +2374,49 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
       if (p.left.length) lines.push(L.leftOut(p.left.length));
       r.notes.hidden = !lines.length;
       if (lines.length) {
-        const open = openNotes.has(p.id);
-        r.notes.innerHTML = `${esc(lines.join('. '))}.${p.left.length ? ` <button type="button" aria-expanded="${open}">${esc(L.why)}</button>` : ''}${open ? `<ul class="st-perms">${p.left.map((d) => `<li>${icon('alert', { cls: 'st-ic' })}<span><b>${esc(d.where)}</b> ${esc(d.reason)}</span></li>`).join('')}</ul>` : ''}`;
-        r.notes.querySelector('button')?.addEventListener('click', () => { if (openNotes.has(p.id)) openNotes.delete(p.id); else openNotes.add(p.id); refresh(); });
+        // What each value is and one short why; paths and exact reasons only for whoever makes the pack.
+        const open = p.left.length && openNotes.has(p.id), author = open && openAuthors.has(p.id);
+        const list = (rows, cls = '') => `<ul class="st-perms${cls}">${rows.join('')}</ul>`;
+        const html = `${esc(lines.join('. '))}.${p.left.length ? ` <button type="button" data-fold="why" aria-expanded="${!!open}">${esc(L.why)}</button>` : ''}`
+          + (open ? list(p.left.map((d) => `<li>${icon('alert', { cls: 'st-ic' })}<span><b>${esc(d.thing)}</b> ${esc(d.why)}</span></li>`))
+            + `<button class="st-pack-authors" type="button" data-fold="authors" aria-expanded="${!!author}">${esc(L.authors)}</button>` : '')
+          + (author ? list(p.left.map((d) => `<li><span><code>${esc(d.where)}</code> ${esc(d.reason)}</span></li>`), ' st-pack-paths') : '');
+        if (r.notesHtml !== html) {
+          const held = r.notes.contains(doc.activeElement) ? doc.activeElement.dataset.fold : null;
+          r.notesHtml = html;
+          r.notes.innerHTML = html;
+          for (const b of r.notes.querySelectorAll('[data-fold]')) {
+            const set = b.dataset.fold === 'why' ? openNotes : openAuthors;
+            b.addEventListener('click', () => { if (!set.delete(p.id)) set.add(p.id); refresh(); });
+          }
+          if (held) r.notes.querySelector(`[data-fold="${held}"]`)?.focus({ preventScroll: true });
+        }
       }
     }
   }
 
-  /* Reorder: drag a pack's top row (a long press first on touch), or
-     Alt+Up and Alt+Down. The group follows 1:1, the others make room on
-     Still's ease with a tick at each new place, and on release it settles
-     on the DROP spring before the list takes the new order. */
-  function reorderable(listEl) {
-    // Registered once, so the browser knows before a touch starts that a
-    // lifted pack may keep the page from scrolling.
-    let holding = false;
-    listEl.addEventListener('touchmove', (ev) => { if (holding && ev.cancelable) ev.preventDefault(); }, { passive: false });
-    listEl.addEventListener('keydown', (e) => {
-      if (!e.altKey || !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
-      const g = e.target.closest('.st-pack[data-movable]');
-      if (!g) return;
-      e.preventDefault();
-      const movable = [...listEl.querySelectorAll(':scope > .st-pack[data-movable]')];
-      const i = movable.indexOf(g), j = i + (e.key === 'ArrowUp' ? -1 : 1);
-      if (j < 0 || j >= movable.length) return;
-      moveTo(g.dataset.id, movable[j].dataset.id, movable.length, j);
-    });
-    listEl.addEventListener('pointerdown', (e) => {
-      const head = e.target.closest('.st-pack-head');
-      const g = head?.closest('.st-pack[data-movable]');
-      if (!g || e.button !== 0 || e.target.closest('.st-switch') || g.parentElement !== listEl) return;
-      const movable = [...listEl.querySelectorAll(':scope > .st-pack[data-movable]')];
-      if (movable.length < 2) return;
-      const touch = e.pointerType !== 'mouse';
-      const x0 = e.clientX, y0 = e.clientY, i0 = movable.indexOf(g);
-      const tops = movable.map((x) => x.offsetTop), hs = movable.map((x) => x.offsetHeight);
-      const gap = movable.length > 1 ? tops[1] - tops[0] - hs[0] : 10;
-      let lifted = false, held = !touch, target = i0, dy = 0, timer = 0;
-      const pts = [];
-      const lift = () => {
-        lifted = true;
-        holding = true;
-        g.classList.add('st-lifted');
-        movable.forEach((x) => x !== g && x.classList.add('st-shift'));
-        haptic(touch ? 'arm' : 'tick');
-      };
-      if (touch) timer = setTimeout(() => { held = true; lift(); }, 380);
-      const place = () => {
-        const mid = tops[i0] + hs[i0] / 2 + dy;
-        let t = 0;
-        movable.forEach((x, j) => { if (j !== i0 && tops[j] + hs[j] / 2 < mid) t++; });
-        if (t !== target) { target = t; haptic('tick'); }
-        movable.forEach((x, j) => {
-          if (j === i0) return;
-          const s = i0 < target && j > i0 && j <= target ? -(hs[i0] + gap) : target < i0 && j >= target && j < i0 ? hs[i0] + gap : 0;
-          x.style.translate = s ? `0 ${s}px` : '';
-        });
-      };
-      const move = (ev) => {
-        if (ev.pointerId !== e.pointerId) return;
-        const dx = ev.clientX - x0;
-        dy = ev.clientY - y0;
-        pts.push([ev.timeStamp, ev.clientY]);
-        if (pts.length > 8) pts.shift();
-        if (!lifted) {
-          if (Math.hypot(dx, dy) < 6) return;
-          if (!held || Math.abs(dx) > Math.abs(dy)) return stop(false);
-          lift();
-        }
-        if (ev.cancelable) ev.preventDefault();
-        g.style.translate = `0 ${dy}px`;
-        place();
-      };
-      const up = (ev) => { if (ev.pointerId === e.pointerId) stop(ev.type !== 'pointercancel'); };
-      const stop = (commit) => {
-        clearTimeout(timer);
-        removeEventListener('pointermove', move);
-        removeEventListener('pointerup', up);
-        removeEventListener('pointercancel', up);
-        holding = false;
-        if (!lifted) return;
-        swallowUntil = performance.now() + 350;
-        const t = commit ? target : i0;
-        const goal = t > i0 ? tops[t] + hs[t] - tops[i0] - hs[i0] : tops[t] - tops[i0];
-        const [t1, y1] = pts[pts.length - 1] || [0, 0];
-        const old = pts.find(([ts]) => t1 - ts <= 100) || pts[0] || [0, 0];
-        const vy = (y1 - old[1]) / Math.max(8, t1 - old[0]) * 1000;
-        if (!commit) movable.forEach((x) => { x.style.translate = ''; });
-        spring(dy, goal, vy, DROP, (y) => { g.style.translate = `0 ${y}px`; }, () => {
-          g.classList.remove('st-lifted');
-          movable.forEach((x) => { x.classList.remove('st-shift'); x.style.translate = ''; });
-          if (t !== i0) moveTo(g.dataset.id, movable[t].dataset.id, movable.length, t, false);
-        });
-      };
-      addEventListener('pointermove', move, { passive: false });
-      addEventListener('pointerup', up);
-      addEventListener('pointercancel', up);
-    });
-  }
   function moveTo(id, besideId, count, visual, tick = true) {
     const order = packs.list().map((x) => x.id).filter((x) => x !== StillPacks.STILL_ID);
     packs.move(id, order.indexOf(besideId));
     if (tick) haptic('tick');
-    const name = packs.list().find((x) => x.id === id)?.name;
+    const name = packs.row(id)?.name;
     live.textContent = L.moved(name, visual + 1, count);
     rowsOf.get(id)?.head.focus({ preventScroll: true });
   }
 
   // The pack's colours follow the theme on screen.
   doc.addEventListener('still-theme', () => { if (page.isConnected) refresh(); });
-  const STRUCTURE = ['add', 'update', 'remove', 'restore', 'follow', 'order', 'form', 'outside'];
+  const STRUCTURE = ['add', 'update', 'remove', 'restore', 'follow', 'order', 'form', 'outside', 'checked'];
   let seen = false;
   const off = packs.on((d) => {
     if (!page.isConnected) { if (seen) off(); return; }
     seen = true;
-    if (STRUCTURE.includes(d.kind)) render(); else refresh();
+    // A pack taken into this list (or left out of it by Undo) is another card.
+    if (STRUCTURE.includes(d.kind) || shown !== members()) render(); else refresh();
+    if (d.kind === 'restore') {
+      if (removedToast?.id === d.id) { removedToast.close(); removedToast = null; }
+      rowsOf.get(d.id)?.group.scrollIntoView({ block: 'nearest', behavior: reduce.matches ? 'auto' : 'smooth' });
+    }
   });
   render();
   lookForUpdates();
@@ -2178,6 +2777,19 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
 /** A host for devices() over a Qt WebChannel object: the slot syncCall(id, name, argsJson)
     answers later through the signal syncAnswer(id, answerJson), { ok, result } or
     { ok: false, error } (sync/still_sync.py call_async, Still Player's SyncClient). */
+/** The marketplace through a Qt host (still_market.py, still_market_qt.h): the
+    fetch for packsPage({ fetch }). api: the QWebChannel object with
+    marketGet(id, url, etag, max) and the signal marketAnswer(id, json). */
+function qtMarketFetch(api) {
+  let n = 0;
+  const waiting = new Map();
+  api.marketAnswer.connect((id, raw) => {
+    const done = waiting.get(id);
+    waiting.delete(id);
+    try { done?.(JSON.parse(raw)); } catch { done?.({ error: 'unreachable' }); }
+  });
+  return StillPacks.marketFetch((url, { etag, max }) => new Promise((resolve) => { const id = ++n; waiting.set(id, resolve); api.marketGet(id, url, etag, max); }));
+}
 function qtSyncHost(api) {
   let n = 0;
   const waiting = new Map();
@@ -2522,6 +3134,7 @@ export const StillUI = Object.freeze({
   TOKENS,
   theme,
   toast,
+  toastInset,
   menu,
   contextMenu,
   switchRow,
@@ -2529,6 +3142,9 @@ export const StillUI = Object.freeze({
   sliderRow,
   colorRow,
   colorSheet,
+  listRow,
+  pickRow,
+  reorder,
   segments,
   grabSwitch,
   actionRow,
@@ -2546,24 +3162,39 @@ export const StillUI = Object.freeze({
   iconInner,
   playPause,
   setPlayPause,
+  setIcons,
   ICONS,
   ICON_NAMES,
   autoPhone,
   haptic,
   setHaptics: (on) => { hapticsOn = !!on; },
   setHapticHandler: (fn) => { nativeHaptic = typeof fn === 'function' ? fn : null; },
+  /** The six moments: play(moment) for an app's own place, quietWhen(fn) for the shell's Do Not Disturb. */
+  sounds: Object.freeze({ play: playSound, quietWhen: (fn) => { quietFn = typeof fn === 'function' ? fn : null; } }),
   spring,
   stretch,
   rubber,
   drag,
   cssVar,
   reducedMotion: () => reduce.matches,
-  springs: { DROP, STRIP },
+  /** Live: a pack's look retunes them in place. Read them when you animate, never copy them at the start. */
+  springs: SPRINGS,
+  durations: D,
+  easings: EASE,
+  shape: SHAPE,
   /** Still packs: create(opts) is the engine with the kit kept in step;
       the rest is still-packs.js (validatePack, resolveStack, readZip, ...). */
   packs: Object.freeze({ ...StillPacks, create: createPacksUI }),
   packsRow,
   packsPage,
+  /** What a pack brings besides values (packs on the page, above). */
+  background,
+  cover,
+  logo,
+  layoutGroup,
+  gesturesGroup,
+  gestures,
+  keys,
   /** A part a pack's module may replace (contracts/slots.json): the module in its sealed frame, or the app's own part. */
   slot,
   /** The host declares its guard: slotGuard({ navigation: true, permissions: true, host }). Modules run only after it. */
@@ -2579,7 +3210,8 @@ export const StillUI = Object.freeze({
   devicesGroup,
   syncWords,
   qtSyncHost,
+  qtMarketFetch,
 });
 if (typeof window !== 'undefined') window.StillUI = StillUI;
-export { TOKENS, icon, iconInner, playPause, setPlayPause, ICONS, ICON_NAMES };
+export { TOKENS, icon, iconInner, playPause, setPlayPause, setIcons, ICONS, ICON_NAMES };
 export default StillUI;

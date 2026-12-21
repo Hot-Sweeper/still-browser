@@ -7,15 +7,11 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import android.graphics.Paint
 import android.graphics.Typeface
-import android.media.MediaDataSource
-import android.media.MediaMetadataRetriever
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,16 +26,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -48,6 +45,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,24 +54,19 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
 import app.still.kit.packs.Json
 import app.still.kit.packs.Look
 import app.still.kit.packs.OptionRow
@@ -94,6 +88,7 @@ import app.still.kit.packs.UrlMarketHttp
 import app.still.kit.packs.PackText
 import app.still.kit.packs.StillPacks
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -111,23 +106,6 @@ class AndroidPackChecks(private val context: Context) : PackChecks {
             letters.all { paint.hasGlyph(it.toString()) }
         } catch (_: Exception) { false } finally { f.delete() }
     }
-
-    override fun soundSeconds(bytes: ByteArray): Double {
-        val r = MediaMetadataRetriever()
-        return try {
-            r.setDataSource(object : MediaDataSource() {
-                override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
-                    if (position >= bytes.size) return -1
-                    val n = minOf(size.toLong(), bytes.size - position).toInt()
-                    System.arraycopy(bytes, position.toInt(), buffer, offset, n)
-                    return n
-                }
-                override fun getSize() = bytes.size.toLong()
-                override fun close() {}
-            })
-            (r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toDoubleOrNull() ?: Double.POSITIVE_INFINITY) / 1000.0
-        } catch (_: Exception) { Double.POSITIVE_INFINITY } finally { r.release() }
-    }
 }
 
 /**
@@ -141,12 +119,22 @@ class PacksState(val engine: StillPacks, private val context: Context) {
     var font by mutableStateOf<FontFamily?>(null); private set
     /** The words the last change says, for a polite announcement (a pack moved). */
     var said by mutableStateOf(""); internal set
+    /** The icons a pack replaces, drawn wherever the kit draws one (StillThemed provides them). */
+    var icons by mutableStateOf<Map<String, StillIconArt>>(emptyMap()); private set
+    /** A pack's default cover, ready to draw ([StillCover]); null for the app's own. */
+    internal var cover by mutableStateOf<CoverArt?>(null); private set
     private val off = engine.on { e ->
         version++
         if ("look" in e.changed) { look = StillLook.of(engine.look()); font = loadFont() }
+        if ("images" in e.changed) { icons = loadIcons(); cover = CoverArt.of(engine.image("cover")) }
+        if ("sounds" in e.changed) Sounds.load(context, engine)
     }
 
-    init { font = loadFont() }
+    init { font = loadFont(); icons = loadIcons(); cover = CoverArt.of(engine.image("cover")); Sounds.load(context, engine) }
+
+    private fun loadIcons(): Map<String, StillIconArt> = engine.resolved.images.mapNotNull { (k, v) ->
+        if (!k.startsWith("icons/")) null else v.svg?.let { PackSvgArt.parse(it, mono = true) }?.let { k.removePrefix("icons/") to it }
+    }.toMap()
 
     private fun loadFont(): FontFamily? {
         val f = engine.font() ?: return null
@@ -158,12 +146,18 @@ class PacksState(val engine: StillPacks, private val context: Context) {
         }.getOrNull()
     }
 
-    internal fun dispose() = off()
+    internal fun dispose() { off(); if (StillPage.packs === this) StillPage.packs = null }
 }
+
+/** The app's packs, as the web's page engine: the last [rememberStillPacks], read by [StillThemed]. */
+internal object StillPage { var packs by mutableStateOf<PacksState?>(null) }
+
+/** The packs the parts of the kit follow (StillThemed provides them); null in a preview. */
+val LocalPacks = staticCompositionLocalOf<PacksState?> { null }
 
 /**
  * The app's packs, kept in its private files/packs/ (PACK-FORMAT.md, Where packs live).
- * [contract]: the app's contract JSON (layouts, settings, images), null for the defaults.
+ * [contract]: the app's contract JSON (layouts, settings, images, gestures), null for the defaults.
  */
 @Composable
 fun rememberStillPacks(app: String, appName: String, form: String = "phone", contract: String? = null): PacksState {
@@ -172,7 +166,7 @@ fun rememberStillPacks(app: String, appName: String, form: String = "phone", con
     // The engine speaks the app's language; a new language makes a new engine (as on the web).
     val state = remember(app, lang) {
         val c = contract?.let { runCatching { Json.parse(it) as? Map<String, Any?> }.getOrNull() }
-        PacksState(StillPacks(app, appName, form, c, FolderPackStore(File(context.filesDir, "packs")), lang, AndroidPackChecks(context)), context)
+        PacksState(StillPacks(app, appName, form, c, FolderPackStore(File(context.filesDir, "packs")), lang, AndroidPackChecks(context)), context).also { StillPage.packs = it }
     }
     state.engine.setForm(form)
     DisposableEffect(state) { onDispose { state.dispose() } }
@@ -199,10 +193,15 @@ fun rememberPacksMarket(packs: PacksState, index: String? = Market.INDEX, http: 
     }
 }
 
-/** What the pack cards need from the marketplace: newer versions, and what is downloading. */
-private class MarketHooks(val updates: Map<String, MarketUpdate>, val busy: Collection<String>, val onUpdate: (MarketEntry) -> Unit) {
-    companion object { val NONE = MarketHooks(emptyMap(), emptyList()) {} }
-}
+/**
+ * What the pack cards need from the page: newer versions in the marketplace and what is downloading,
+ * the pack Undo just brought [back] (it comes into view), and whether a Remove is still settling.
+ */
+private class CardHooks(
+    val updates: Map<String, MarketUpdate>, val busy: Collection<String>, val back: MutableState<String?>, val closing: Boolean,
+    val onRemoved: () -> Unit, val onRestore: (String, String) -> Unit, val onUpdate: (MarketEntry) -> Unit,
+)
+private const val REMOVE_WAIT_MS = 700L
 /** A pack with code waits for its review sheet. */
 private class Review(val info: InspectResult, val bytes: ByteArray, val entry: MarketEntry)
 
@@ -211,6 +210,7 @@ private fun partWord(part: String) = stringResource(when (part) {
     "look" -> R.string.still_part_look
     "layouts" -> R.string.still_part_layouts
     "settings" -> R.string.still_part_settings
+    "gestures" -> R.string.still_part_gestures
     "images" -> R.string.still_part_images
     "sounds" -> R.string.still_part_sounds
     else -> R.string.still_part_modules
@@ -223,12 +223,14 @@ private fun partWord(part: String) = stringResource(when (part) {
  * fold, and Add from file with Undo for packs removed in the last ten minutes. A long press
  * lifts a pack to move it; TalkBack has Move up and Move down. [toasts]: where the page's
  * short notes go. [market]: Browse packs (null leaves it out). Its list is asked for only when
- * Browse opens, and once a day for updates of installed packs; an add from it checks the
+ * Browse packs is pressed; an add from it checks the
  * index's size and sha256, then goes the normal way, a pack with code through its review sheet.
+ * [arrange]: the person's own layout and gestures under the list ([LayoutGroup], [GesturesGroup]);
+ * false when the app shows them on a page of its own.
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
-fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modifier, market: MarketClient? = rememberPacksMarket(packs)) {
+fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modifier, market: MarketClient? = rememberPacksMarket(packs), arrange: Boolean = true) {
     val th = LocalStill.current
     val view = LocalView.current
     val context = LocalContext.current
@@ -236,7 +238,7 @@ fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modif
     packs.version
     val rows = engine.list()
     var required by remember { mutableStateOf<String?>(null) }
-    var requiredThen by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var requiredThen by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
     var color by remember { mutableStateOf<Pair<String, OptionRow>?>(null) }
     var sharing by remember { mutableStateOf<String?>(null) }
     val undo = stringResource(R.string.still_undo)
@@ -248,28 +250,36 @@ fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modif
     val updates = remember { mutableStateMapOf<String, MarketUpdate>() }
     val busy = remember { mutableStateListOf<String>() }
     var review by remember { mutableStateOf<Review?>(null) }
+    val hooksBack = remember { mutableStateOf<String?>(null) }
+    // After a Remove the cards close up: the next pack's Remove waits a moment, so a second tap does not reach it.
+    var closing by remember { mutableIntStateOf(0) }
+    LaunchedEffect(closing) { if (closing > 0) { delay(REMOVE_WAIT_MS); closing = 0 } }
 
-    fun refused(reason: String?) { Tactile.play(view, Tap.Reject); toasts.show(res.getString(R.string.still_packs_not_added, reason ?: "")) }
+    fun refused(reason: String?) { Tactile.play(view, Tap.Reject); toasts.error(res.getString(R.string.still_packs_not_added, reason ?: "")) }
     // After any add: the refusal, or the toast with Undo (after the required sheet).
     fun added(r: app.still.kit.packs.AddResult) {
         if (!r.ok) { refused(r.reason); return }
         Tactile.play(view, Tap.Confirm)
         val id = r.id!!
-        val say = {
-            val row = engine.list().firstOrNull { it.id == id }
-            if (r.updated) toasts.show(res.getString(R.string.still_packs_updated, r.name, row?.version ?: ""))
-            else toasts.undoable(res.getString(R.string.still_packs_added, r.name, r.summary), undo, { engine.remove(id) })
+        val say = { on: Boolean ->
+            if (r.updated) toasts.show(res.getString(if (r.same) R.string.still_packs_same else R.string.still_packs_updated, r.name, engine.row(id)?.version ?: ""))
+            else toasts.undoable(if (on) res.getString(R.string.still_packs_added, r.name, r.summary) else res.getString(R.string.still_packs_added_off, r.name), undo, r.undo)
         }
-        if (r.required.isNotEmpty()) { required = id; requiredThen = say } else say()
+        if (r.required.isNotEmpty()) { required = id; requiredThen = say } else say(true)
     }
 
+    // Undo of a Remove: its toast goes, the pack is back where it was and in view.
+    fun restore(id: String, name: String) {
+        if (toasts.shown?.text == res.getString(R.string.still_packs_removed, name)) toasts.dismiss()
+        if (engine.restore(id)) hooksBack.value = id
+    }
     /* ----- the marketplace */
-    fun installed() = engine.list().filter { !it.builtin && it.version != null }.associate { it.id to it.version!! }
-    // Once a day at most (the client keeps the time): newer versions of what is installed.
+    fun installed() = (engine.list() + engine.available()).filter { !it.builtin && it.version != null }.associate { it.id to it.version!! }
+    // Newer versions of what is installed, from the list as last read: nothing is asked before Browse packs is pressed.
     LaunchedEffect(market) {
         val m = market ?: return@LaunchedEffect
         val have = installed()
-        val found = withContext(Dispatchers.IO) { runCatching { m.updates(have) }.getOrDefault(emptyList()) }
+        val found = withContext(Dispatchers.IO) { runCatching { m.updates(have, ask = false) }.getOrDefault(emptyList()) }
         updates.clear()
         for (u in found) updates[u.id] = u
     }
@@ -303,7 +313,7 @@ fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modif
             if (info.modules.isNotEmpty() || e.modules) review = Review(info, d.bytes, e) else install(d.bytes, e)
         }
     }
-    val hooks = MarketHooks(updates, busy) { fromMarket(it) }
+    val hooks = CardHooks(updates, busy, hooksBack, closing > 0, { closing++ }, { id, name -> restore(id, name) }) { fromMarket(it) }
 
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         val id = sharing ?: return@rememberLauncherForActivityResult
@@ -327,16 +337,25 @@ fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modif
     Column(modifier.fillMaxWidth()) {
         BasicText(stringResource(R.string.still_packs_note), Modifier.padding(start = 22.dp, end = 22.dp, top = 4.dp), style = noteStyle())
         SettingsGroup(null) {
-            SwitchRow(StillGlyph.Sync, stringResource(R.string.still_packs_follow), stringResource(R.string.still_packs_follow_line), engine.follow) { engine.follow = it }
+            SwitchRow(StillGlyph.Sync, stringResource(R.string.still_packs_follow), stringResource(if (engine.follow) R.string.still_packs_follow_line else R.string.still_packs_own_line), engine.follow) { engine.follow = it }
         }
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 20.dp)) {
             SectionTitle(stringResource(R.string.still_packs_list))
             ReorderList(packs, used, toasts, hooks, onRequired = { required = it; requiredThen = null }, onColor = { id, o -> color = id to o }, onShare = { p -> sharing = p.id; save.launch("${p.id}-${p.version}.stillpack") })
         }
+        val available = engine.available()
+        if (available.isNotEmpty()) {
+            SettingsGroup(stringResource(R.string.still_packs_available), stringResource(R.string.still_packs_available_line)) {
+                available.forEachIndexed { i, p ->
+                    if (i > 0) Hairline()
+                    key(p.id) { SwitchRow(StillGlyph.Palette, p.name, p.description.ifBlank { null }, false) { if (p.asked) engine.setOn(p.id, true) else { required = p.id; requiredThen = null } } }
+                }
+            }
+        }
         if (unused.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 20.dp)) {
                 var show by rememberSaveable { mutableStateOf(false) }
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(th.c.text.copy(alpha = th.shape.emptySlotFill))) {
+                Column(Modifier.fillMaxWidth().clip(rounded(16.dp)).background(th.c.text.copy(alpha = th.shape.emptySlotFill))) {
                     SettingsRow(StillGlyph.More, stringResource(R.string.still_packs_unused, unused.size), null, onClick = { show = !show }, chevron = false,
                         trailing = { GlyphIcon(StillGlyph.ChevronDown, th.c.muted, 16.dp, Modifier.graphicsLayer { rotationZ = if (show) 180f else 0f }) })
                 }
@@ -346,6 +365,7 @@ fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modif
                 }
             }
         }
+        if (arrange) { LayoutGroup(packs, toasts); GesturesGroup(packs, toasts) }
         SettingsGroup(stringResource(R.string.still_packs_add)) {
             SettingsRow(StillGlyph.Plus, stringResource(R.string.still_packs_add_file), stringResource(R.string.still_packs_add_line), onClick = { open.launch(arrayOf("application/zip", "application/octet-stream", "application/json")) }, chevron = false)
             if (market != null) {
@@ -356,7 +376,7 @@ fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modif
             for (r in engine.removed()) {
                 Hairline()
                 SettingsRow(StillGlyph.Trash, stringResource(R.string.still_packs_removed, r.name), null) {
-                    ActionPill(undo, { engine.restore(r.id); Tactile.play(view, Tap.Confirm) }, height = 36.dp, compact = true)
+                    ActionPill(undo, { restore(r.id, r.name); Tactile.play(view, Tap.Confirm) }, height = 36.dp, compact = true)
                 }
             }
         }
@@ -365,21 +385,22 @@ fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modif
         BasicText(packs.said, Modifier.semantics { liveRegion = LiveRegionMode.Polite }.size(1.dp), style = th.type.small.copy(color = th.c.text.copy(alpha = 0f)))
     }
 
-    // Before a pack with required options first applies: those options, and Continue. Closing it any way keeps them.
+    // Before a pack with required options first applies: those options. Continue turns it on; Cancel, back or
+    // a tap outside leaves it in the list, off.
     val req = required
-    val reqRow = req?.let { id -> rows.firstOrNull { it.id == id } }
-    Sheet(open = reqRow != null, onDismiss = {
-        val id = required ?: return@Sheet
+    val reqRow = req?.let { engine.row(it) }
+    fun answer(on: Boolean) {
+        val id = required ?: return
         required = null
-        engine.setOn(id, true)
-        requiredThen?.invoke(); requiredThen = null
-    }, footer = {
-        PillButton(stringResource(R.string.still_continue), {
-            val id = required ?: return@PillButton
-            required = null
-            engine.setOn(id, true)
-            requiredThen?.invoke(); requiredThen = null
-        }, filled = true, height = 48.dp, modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 12.dp))
+        if (on) engine.setOn(id, true)
+        requiredThen?.invoke(on); requiredThen = null
+    }
+    Sheet(open = reqRow != null, onDismiss = { answer(false) }, footer = {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 12.dp)) {
+            PillButton(stringResource(R.string.still_cancel), { answer(false) }, height = 48.dp, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
+            PillButton(stringResource(R.string.still_continue), { answer(true) }, filled = true, height = 48.dp, modifier = Modifier.weight(1f))
+        }
     }) {
         val p = reqRow ?: return@Sheet
         Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp)) {
@@ -388,7 +409,7 @@ fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modif
             if (p.description.isNotBlank()) BasicText(p.description, Modifier.padding(top = 10.dp), style = th.type.body.copy(color = th.c.text))
             BasicText(stringResource(R.string.still_packs_required), Modifier.padding(top = 14.dp, bottom = 10.dp), style = th.type.section.copy(color = th.c.muted))
         }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(16.dp)).background(th.c.text.copy(alpha = th.shape.emptySlotFill))) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(rounded(16.dp)).background(th.c.text.copy(alpha = th.shape.emptySlotFill))) {
             p.options.filter { it.required }.forEachIndexed { i, o ->
                 if (i > 0) Hairline()
                 OptionRowView(engine, p.id, o, toasts) { color = p.id to o }
@@ -426,7 +447,7 @@ fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modif
             if (info.description.isNotBlank()) BasicText(info.description, Modifier.padding(top = 10.dp), style = th.type.body.copy(color = th.c.text))
             BasicText(stringResource(R.string.still_packs_has_code), Modifier.padding(top = 14.dp, bottom = 10.dp), style = th.type.section.copy(color = th.c.muted))
         }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(16.dp)).background(th.c.text.copy(alpha = th.shape.emptySlotFill))) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(rounded(16.dp)).background(th.c.text.copy(alpha = th.shape.emptySlotFill))) {
             info.modules.forEachIndexed { i, m ->
                 if (i > 0) Hairline()
                 val app = m.slot.substringBefore('.')
@@ -449,120 +470,34 @@ fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modif
 }
 
 
-/**
- * The packs, top first, Still last. A long press lifts a pack: it follows the finger 1:1,
- * the others make room on Still's ease with a tick at each new place, and on release it
- * settles on the DROP spring before the list takes the new order.
- */
+/** The packs, top first, Still last: a long press lifts one ([Reorder]). */
 @Composable
-private fun ReorderList(packs: PacksState, rows: List<PackRow>, toasts: StillToasts, hooks: MarketHooks, onRequired: (String) -> Unit, onColor: (String, OptionRow) -> Unit, onShare: (PackRow) -> Unit) {
-    val th = LocalStill.current
-    val m = th.motion
-    val view = LocalView.current
-    val scope = rememberCoroutineScope()
-    val heights = remember { mutableStateMapOf<String, Int>() }
-    var lifted by remember { mutableStateOf<String?>(null) }
-    var dy by remember { mutableFloatStateOf(0f) }
-    var target by remember { mutableIntStateOf(-1) }
-    val settle = remember { Animatable(0f) }
-    val gap = with(androidx.compose.ui.platform.LocalDensity.current) { 10.dp.toPx() }
-    val movable = rows.filter { it.canMove }
+private fun ReorderList(packs: PacksState, rows: List<PackRow>, toasts: StillToasts, hooks: CardHooks, onRequired: (String) -> Unit, onColor: (String, OptionRow) -> Unit, onShare: (PackRow) -> Unit) {
     val res = LocalContext.current.resources
-    fun place(from: Int, offset: Float): Int {
-        // Where the lifted pack's middle is now, among the others' middles.
-        var at = from
-        val h = (heights[movable[from].id] ?: 0) + gap
-        if (offset > 0) { var run = 0f; for (i in from + 1 until movable.size) { run += (heights[movable[i].id] ?: 0) + gap; if (offset > run - ((heights[movable[i].id] ?: 0) + gap) / 2f) at = i } }
-        else { var run = 0f; for (i in from - 1 downTo 0) { run += (heights[movable[i].id] ?: 0) + gap; if (-offset > run - ((heights[movable[i].id] ?: 0) + gap) / 2f) at = i } }
-        return at.also { if (h < 0) error("") }
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        rows.forEachIndexed { index, p ->
-            key(p.id) {
-                val from = movable.indexOfFirst { it.id == lifted }
-                val shift = if (lifted != null && lifted != p.id && p.canMove && from >= 0 && target >= 0) {
-                    val me = movable.indexOfFirst { it.id == p.id }
-                    val lh = ((heights[lifted!!] ?: 0) + gap)
-                    when {
-                        from < target && me in (from + 1)..target -> -lh
-                        from > target && me in target until from -> lh
-                        else -> 0f
-                    }
-                } else 0f
-                val shown by androidx.compose.animation.core.animateFloatAsState(shift, tween(m.liftMs, easing = m.ease), label = "room")
-                val mine = lifted == p.id
-                val moveUp = stringResource(R.string.still_packs_move_up)
-                val moveDown = stringResource(R.string.still_packs_move_down)
-                val i = movable.indexOfFirst { it.id == p.id }
-                Box(
-                    Modifier.fillMaxWidth().zIndex(if (mine) 1f else 0f)
-                        .onSizeChanged { heights[p.id] = it.height }
-                        .graphicsLayer {
-                            translationY = if (mine) dy + settle.value else shown
-                            val s = if (mine) th.shape.liftScale else 1f
-                            scaleX = s; scaleY = s
-                        }
-                        .then(if (!p.canMove) Modifier else Modifier.semantics {
-                            customActions = listOfNotNull(
-                                if (i > 0) CustomAccessibilityAction(moveUp) { packs.engine.move(p.id, i - 1); true } else null,
-                                if (i < movable.size - 1) CustomAccessibilityAction(moveDown) { packs.engine.move(p.id, i + 1); true } else null,
-                            )
-                        }.pointerInput(p.id, movable.size) {
-                            detectDragGesturesAfterLongPress(
-                                onDragStart = { lifted = p.id; dy = 0f; target = movable.indexOfFirst { it.id == p.id }; Tactile.play(view, Tap.Lift); scope.launch { settle.snapTo(0f) } },
-                                onDrag = { c, d ->
-                                    c.consume()
-                                    dy += d.y
-                                    val f = movable.indexOfFirst { it.id == p.id }
-                                    val t = place(f, dy)
-                                    if (t != target) { target = t; Tactile.play(view, Tap.Tick) }
-                                },
-                                onDragEnd = {
-                                    val f = movable.indexOfFirst { it.id == p.id }
-                                    val t = target
-                                    // Where its new place is, from where it was lifted.
-                                    var to = 0f
-                                    if (t > f) for (k in f + 1..t) to += (heights[movable[k].id] ?: 0) + gap
-                                    if (t < f) for (k in t until f) to -= (heights[movable[k].id] ?: 0) + gap
-                                    scope.launch {
-                                        settle.snapTo(0f)
-                                        val start = dy
-                                        settle.animateTo(to - start, m.dropSpring.spec())
-                                        lifted = null; dy = 0f; target = -1; settle.snapTo(0f)
-                                        if (t != f && t >= 0) {
-                                            packs.engine.move(p.id, t)
-                                            packs.said = res.getString(R.string.still_packs_moved, p.name, t + 1, movable.size)
-                                        }
-                                    }
-                                },
-                                onDragCancel = { scope.launch { settle.animateTo(-dy, m.dropSpring.spec()); lifted = null; dy = 0f; target = -1; settle.snapTo(0f) } },
-                            )
-                        }),
-                ) {
-                    PackCard(packs, p, toasts, hooks, onRequired, onColor, { onShare(p) }, lifted = mine)
-                }
-            }
-        }
+    val movable = rows.count { it.canMove }
+    Reorder(rows, { it.id }, { p, to -> packs.engine.move(p.id, to); packs.said = res.getString(R.string.still_packs_moved, p.name, to + 1, movable) }, gap = 10.dp, movable = { it.canMove }) { p, lifted, _ ->
+        PackCard(packs, p, toasts, hooks, onRequired, onColor, { onShare(p) }, lifted = lifted)
     }
 }
 
 /** One pack as a card: its switch row, options, Parts, notes, actions. Still: one info row. */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
-private fun PackCard(packs: PacksState, p: PackRow, toasts: StillToasts, hooks: MarketHooks, onRequired: (String) -> Unit, onColor: (String, OptionRow) -> Unit, onShare: () -> Unit, lifted: Boolean = false) {
+private fun PackCard(packs: PacksState, p: PackRow, toasts: StillToasts, hooks: CardHooks, onRequired: (String) -> Unit, onColor: (String, OptionRow) -> Unit, onShare: () -> Unit, lifted: Boolean = false) {
     val th = LocalStill.current
     val view = LocalView.current
     val engine = packs.engine
     val res = LocalContext.current.resources
     val fill = if (lifted) th.c.slotLifted else th.c.text.copy(alpha = th.shape.emptySlotFill)
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(fill)) {
+    val intoView = remember { BringIntoViewRequester() }
+    LaunchedEffect(hooks.back.value) { if (hooks.back.value == p.id) { hooks.back.value = null; withFrameNanos { }; intoView.bringIntoView() } }
+    Column(Modifier.fillMaxWidth().bringIntoViewRequester(intoView).clip(rounded(16.dp)).background(fill)) {
         if (p.id == Look.STILL_ID) {
             InfoRow(StillGlyph.Theme, p.name, p.description.ifBlank { stringResource(R.string.still_packs_still_line) })
             return@Column
         }
         SettingsRow(StillGlyph.Palette, p.name, p.description.ifBlank { null }, onClick = {
-            val now = engine.list().firstOrNull { it.id == p.id }
-            if (!p.on && now?.asked == false) onRequired(p.id) else engine.setOn(p.id, !p.on)
+            if (!p.on && engine.row(p.id)?.asked == false) onRequired(p.id) else engine.setOn(p.id, !p.on)
         }, switch = p.on) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (p.on) for (s in p.swatches) {
@@ -597,14 +532,22 @@ private fun PackCard(packs: PacksState, p: PackRow, toasts: StillToasts, hooks: 
             Column(Modifier.padding(start = 52.dp, end = 16.dp, top = 10.dp, bottom = 10.dp)) {
                 BasicText(lines.joinToString(". ") + ".", style = noteStyle())
                 if (p.left.isNotEmpty()) {
-                    BasicText(stringResource(R.string.still_packs_why), Modifier.padding(top = 6.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { why = !why }.padding(vertical = 4.dp),
+                    BasicText(stringResource(R.string.still_packs_why), Modifier.padding(top = 6.dp).clip(rounded(8.dp)).clickable(role = Role.Button) { why = !why }.padding(vertical = 4.dp),
                         style = th.type.small.copy(color = th.c.text, fontWeight = FontWeight(600)))
                     if (why) for (d in p.left) Row(Modifier.padding(top = 6.dp)) {
                         GlyphIcon(StillGlyph.Alert, th.c.muted, 14.dp, Modifier.padding(top = 2.dp))
                         Spacer(Modifier.width(8.dp))
                         BasicText(androidx.compose.ui.text.buildAnnotatedString {
-                            pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight(600))); append(d.where); pop(); append(" "); append(d.reason)
+                            pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight(600))); append(d.thing); pop(); append(" "); append(d.why)
                         }, style = noteStyle())
+                    }
+                    // Paths and exact reasons, for whoever makes the pack.
+                    if (why) {
+                        var authors by rememberSaveable(p.id) { mutableStateOf(false) }
+                        BasicText(stringResource(R.string.still_packs_authors), Modifier.padding(top = 8.dp).clip(rounded(8.dp)).clickable(role = Role.Button) { authors = !authors }.padding(vertical = 4.dp), style = noteStyle())
+                        if (authors) androidx.compose.foundation.text.selection.SelectionContainer {
+                            Column { for (d in p.left) BasicText("${d.where} ${d.reason}", Modifier.padding(top = 6.dp), style = noteStyle().copy(fontFamily = FontFamily.Monospace)) }
+                        }
                     }
                 }
             }
@@ -623,9 +566,10 @@ private fun PackCard(packs: PacksState, p: PackRow, toasts: StillToasts, hooks: 
                 PillButton(stringResource(R.string.still_packs_remove), {
                     if (engine.remove(p.id)) {
                         Tactile.play(view, Tap.Confirm)
-                        toasts.show(res.getString(R.string.still_packs_removed, p.name), res.getString(R.string.still_undo)) { engine.restore(p.id) }
+                        hooks.onRemoved()
+                        toasts.show(res.getString(R.string.still_packs_removed, p.name), res.getString(R.string.still_undo)) { hooks.onRestore(p.id, p.name) }
                     }
-                }, height = 36.dp, danger = true)
+                }, height = 36.dp, danger = true, enabled = !hooks.closing)
             }
         }
     }
@@ -680,7 +624,7 @@ private fun MarketCard(market: MarketClient, packs: PacksState, e: MarketEntry, 
         else stringResource(R.string.still_packs_works_in, PackText.andList(e.apps.map { Market.appTitle(it) }, engine.words.and))
     val label = stringResource(when { working -> R.string.still_packs_getting; newer -> R.string.still_packs_update; have != null -> R.string.still_packs_got; else -> R.string.still_packs_get })
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.width(64.dp).aspectRatio(8f / 5f).clip(RoundedCornerShape(8.dp)).background(th.c.text.copy(alpha = th.shape.emptySlotFill)), contentAlignment = Alignment.Center) {
+        Box(Modifier.width(64.dp).aspectRatio(8f / 5f).clip(rounded(8.dp)).background(th.c.text.copy(alpha = th.shape.emptySlotFill)), contentAlignment = Alignment.Center) {
             val p = pic
             if (p != null) Image(p, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             else BasicText(e.name.take(1), style = th.type.body.copy(color = th.c.muted, fontWeight = FontWeight(650)))
@@ -712,7 +656,7 @@ private fun MarketCard(market: MarketClient, packs: PacksState, e: MarketEntry, 
 @Composable
 private fun OptionRowView(engine: StillPacks, id: String, o: OptionRow, toasts: StillToasts, openColor: () -> Unit) {
     val note = o.note ?: o.line.ifBlank { null }
-    fun set(v: Any?) { engine.setOption(id, o.key, v)?.let { toasts.show(it) } }
+    fun set(v: Any?) { engine.setOption(id, o.key, v)?.let { toasts.error(it) } }
     when (o.type) {
         "color" -> ColorRow(null, o.title, note, cssColor(o.value as? String) ?: LocalStill.current.c.text, openColor)
         "number" -> {
@@ -724,6 +668,7 @@ private fun OptionRowView(engine: StillPacks, id: String, o: OptionRow, toasts: 
             val cs = o.choices ?: emptyList()
             ChipsRow(null, o.title, note, cs.map { it.title }, cs.indexOfFirst { it.value == o.value }) { set(cs[it].value) }
         }
+        "list" -> ListRow(o.title, note, o.members.orEmpty(), (o.value as? List<*>).orEmpty().filterIsInstance<String>()) { set(it) }
         else -> SwitchRow(null, o.title, note, o.value == true) { set(it) }
     }
 }

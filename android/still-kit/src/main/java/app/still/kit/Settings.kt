@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -93,7 +94,7 @@ fun SettingsGroup(title: String?, line: String? = null, modifier: Modifier = Mod
     Column(modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 20.dp)) {
         if (title != null) SectionTitle(title)
         if (line != null) BasicText(line, Modifier.padding(start = 6.dp, end = 6.dp, bottom = 10.dp).offset(y = (-4).dp), style = th.type.small.copy(color = th.c.muted))
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(th.c.text.copy(alpha = th.shape.emptySlotFill)), content = content)
+        Column(Modifier.fillMaxWidth().clip(rounded(16.dp)).background(th.c.text.copy(alpha = th.shape.emptySlotFill)), content = content)
     }
 }
 
@@ -179,6 +180,7 @@ fun SettingsRow(
                 if (detail != null) { if (shimmer) ShimmerText(detail, note) else BasicText(detail, style = note) }
                 supporting?.invoke(note)
             }
+            LocalOwnNote.current?.let { BasicText(it, style = noteStyle().copy(color = t.c.changed)) }
         }
         val end: (@Composable () -> Unit)? = trailing ?: if (chevron) ({ GlyphIcon(StillGlyph.ChevronRight, t.c.muted, 16.dp) }) else null
         if (end != null) {
@@ -189,6 +191,9 @@ fun SettingsRow(
         }
     }
 }
+
+/** The line a row says about the person's own value, under its words (the Layout and Gestures rows). */
+internal val LocalOwnNote = compositionLocalOf<String?> { null }
 
 /** A switch row: the whole row flips it, and the knob can be grabbed. */
 @Composable
@@ -380,11 +385,11 @@ fun ThemeSwatches(chosen: String, onPick: (String) -> Unit) {
             Row(Modifier.fillMaxWidth()) {
                 themes.forEach { (id, label, colors) ->
                     val on = id == chosen
-                    val grow by animateFloatAsState(if (on) 1.36f else 1f, tween(320, easing = m.easeOvershoot), label = "grow")
-                    val lit by animateFloatAsState(if (on) 1f else 0f, tween(220, easing = m.easeOut), label = "lit")
+                    val grow by animateFloatAsState(if (on) 1.36f else 1f, tween(m.glide(320), easing = m.easeOvershoot), label = "grow")
+                    val lit by animateFloatAsState(if (on) 1f else 0f, tween(m.glide(220), easing = m.easeOut), label = "lit")
                     val description = stringResource(label)
                     Box(
-                        Modifier.width(cell).height(64.dp).clip(RoundedCornerShape(16.dp))
+                        Modifier.width(cell).height(64.dp).clip(rounded(16.dp))
                             .semantics { contentDescription = description; selected = on; role = Role.RadioButton }
                             .clickable(tap = Tap.None) { if (!on) { Tactile.play(view, Tap.Segment); onPick(id) } },
                         contentAlignment = Alignment.Center,
@@ -406,7 +411,7 @@ fun ThemeSwatches(chosen: String, onPick: (String) -> Unit) {
             var nameWidth by remember { mutableIntStateOf(0) }
             val density = LocalDensity.current
             val target = with(density) { (cell * (index + 0.5f)).toPx() - nameWidth / 2f }
-            val x by animateFloatAsState(target, tween(300, easing = m.easeOutStrong), label = "caption")
+            val x by animateFloatAsState(target, tween(m.glide(300), easing = m.easeOutStrong), label = "caption")
             BasicText(name, style = t.type.small.copy(color = t.c.text, fontWeight = FontWeight(600)),
                 modifier = Modifier.padding(top = 2.dp).onSizeChanged { nameWidth = it.width }.graphicsLayer { translationX = x })
         }

@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -45,6 +46,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -159,7 +161,7 @@ fun DevicesGroup(sync: PhoneSync?, toasts: StillToasts, packs: PacksState? = nul
     var connecting by rememberSaveable { mutableStateOf(false) }
     SettingsGroup(title) {
         if (sync == null) {
-            SettingsRow(StillGlyph.Devices, stringResource(R.string.still_sync_connect), stringResource(if (StillPhoneSync.supported) R.string.still_sync_later else R.string.still_sync_needs_13), trailing = { StillSwitch(false) })
+            ConnectUnavailable(stringResource(if (StillPhoneSync.supported) R.string.still_sync_later else R.string.still_sync_needs_13))
             return@SettingsGroup
         }
         val st by sync.status.collectAsState()
@@ -201,12 +203,23 @@ fun DevicesGroup(sync: PhoneSync?, toasts: StillToasts, packs: PacksState? = nul
             }
         }
         for ((_, name) in st.disconnecting) { line(); InfoRow(null, stringResource(R.string.still_sync_disconnecting, name)) }
-        val names = packs?.let { p -> p.version; p.engine.list().associate { it.id to it.name } }.orEmpty()
+        val names = packs?.let { p -> p.version; (p.engine.list() + p.engine.available()).associate { it.id to it.name } }.orEmpty()
         for (id in st.locked) { line(); InfoRow(StillGlyph.Lock, names[id] ?: id, stringResource(R.string.still_sync_locked, names[id] ?: id)) }
         line()
         ActionRow(StillGlyph.Devices, stringResource(R.string.still_sync_connect), stringResource(R.string.still_sync_connect_line)) { connecting = true }
     }
     if (sync != null) ConnectSheet(sync, connecting) { connecting = false }
+}
+
+/** Connect a device while it cannot be used: the same row, its icon and title dimmed, and why. No switch: nothing here is off. */
+@Composable
+private fun ConnectUnavailable(why: String) {
+    val th = LocalStill.current
+    CompositionLocalProvider(LocalStill provides th.copy(c = th.c.copy(text = th.c.text.copy(alpha = 0.4f)))) {
+        Box(Modifier.semantics(mergeDescendants = true) { disabled() }) {
+            SettingsRow({ GlyphIcon(StillGlyph.Devices, th.c.muted.copy(alpha = 0.4f), 20.dp) }, stringResource(R.string.still_sync_connect), why)
+        }
+    }
 }
 
 @Composable
@@ -293,7 +306,7 @@ private fun ConnectSheet(sync: PhoneSync, open: Boolean, onClose: () -> Unit) {
                     // The whole address it was reached at, beside the name it gives itself.
                     if (c.phase != "done") c.host?.let { BasicText(it, Modifier.padding(top = 2.dp), style = noteStyle()) }
                     BasicText(c.code.orEmpty(), Modifier.fillMaxWidth().padding(vertical = 22.dp).semantics { liveRegion = LiveRegionMode.Polite },
-                        style = th.type.heading.copy(color = th.c.text, fontSize = 44.sp, lineHeight = 52.sp, textAlign = TextAlign.Center, fontFeatureSettings = "tnum"))
+                        style = th.type.heading.copy(color = th.c.text, fontSize = 44.sp * th.type.scale, lineHeight = 52.sp * th.type.scale, textAlign = TextAlign.Center, fontFeatureSettings = "tnum"))
                     if (c.phase == "waiting") BasicText(stringResource(R.string.still_sync_waiting_for, who), Modifier.fillMaxWidth(), style = noteStyle().copy(textAlign = TextAlign.Center))
                 }
                 "failed" -> {
@@ -306,7 +319,7 @@ private fun ConnectSheet(sync: PhoneSync, open: Boolean, onClose: () -> Unit) {
                     BasicText(stringResource(R.string.still_sync_connect_what), Modifier.padding(top = 4.dp), style = noteStyle())
                     BasicText(stringResource(R.string.still_sync_name), Modifier.padding(top = 18.dp, bottom = 6.dp), style = noteStyle())
                     val label = stringResource(R.string.still_sync_name)
-                    Box(Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(12.dp)).background(th.c.text.copy(alpha = 0.07f)).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
+                    Box(Modifier.fillMaxWidth().height(46.dp).clip(rounded(12.dp)).background(th.c.text.copy(alpha = 0.07f)).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
                         if (typed.isEmpty()) BasicText(stringResource(R.string.still_sync_name_hint), style = th.type.body.copy(color = th.c.muted))
                         BasicTextField(typed, { typed = it.take(120) }, Modifier.fillMaxWidth().semantics { contentDescription = label }, singleLine = true, enabled = c?.phase != "finding",
                             textStyle = th.type.body.copy(color = th.c.text), cursorBrush = SolidColor(th.c.text),
