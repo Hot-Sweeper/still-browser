@@ -131,7 +131,12 @@ class Updater(private val context: Context, private val store: Store) {
 
     /** Looks for a newer build; true when there is one. */
     suspend fun check(): Boolean {
-        val found = runCatching { withContext(Dispatchers.IO) { store.pairing?.let { fromComputer(it) } ?: (fromReleases() to null) } }
+        // Home first; while it is off or unreachable, Still's public releases.
+        val found = runCatching {
+            withContext(Dispatchers.IO) {
+                store.pairing?.let { runCatching { fromComputer(it) }.getOrNull() } ?: (fromReleases() to null)
+            }
+        }
         checkFailed = found.isFailure
         if (found.isFailure) return available != null
         val (newest, previous) = found.getOrThrow()

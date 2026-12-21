@@ -106,6 +106,8 @@ function publish() {
     const tag = `android-${manifest.versionName}`;
     execFileSync('gh', ['release', 'create', tag, '--repo', 'Hot-Sweeper/still-browser', '--title', `Still for Android ${manifest.versionName}`,
       '--notes', manifest.whatsNew || `Still for Android ${manifest.versionName}`, '--latest=false',
+      // Tag the commit this build came from (pushed), not whatever main is.
+      '--target', git('rev-parse', 'HEAD'),
       path.join(named, 'still-android.apk'), path.join(named, 'still-android.json'), ...extra], { stdio: 'inherit' });
     fs.rmSync(named, { recursive: true, force: true });
     console.log(`Published ${tag} for phones without a computer.`);
