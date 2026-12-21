@@ -24,7 +24,7 @@ async function main() {
     await laptop.run('StillChrome.showSettings();');
     await new Promise(resolve => setTimeout(resolve, 600));
     await laptop.run(`const r=document.querySelector(".phone-rows");
-      [...r.querySelectorAll("button")].find(b=>b.textContent.includes("Join a computer")).click();
+      [...r.querySelectorAll("button")].find(b=>b.textContent.includes("Connect to Home")).click();
       r.scrollIntoView({block:"center",behavior:"instant"});`);
     await new Promise(resolve => setTimeout(resolve, 650));
     if (process.argv[2]) {

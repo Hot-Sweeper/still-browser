@@ -214,14 +214,19 @@ async function main() {
       { type: 'pointerMove', x: first[0], y: first[1] }, { type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }] }] });
     await m.send('WebDriver:ReleaseActions', {});
     await until(m, 'return Services.prefs.getStringPref("still.chat.choice.fake.effort", "") === "low";');
-    // Ultracode: a switch that turns purple.
+    // Ultracode: the shared green switch.
     await m.run('document.querySelector("#still-chat .chat-toggle").click();');
     await until(m, 'return Services.prefs.getStringPref("still.chat.choice.fake.ultracode", "") === "true";');
     await wait(400);
     const ultra = await m.run(`const t = document.querySelector("#still-chat .chat-toggle");
-      return { checked: t.getAttribute("aria-checked"), track: getComputedStyle(t.querySelector(".chat-switch")).backgroundColor, purple: getComputedStyle(document.getElementById("still-chat")).getPropertyValue("--chat-ultracode").trim() };`);
+      const track = t.querySelector(".st-switch");
+      const current = getComputedStyle(track).backgroundColor;
+      track.style.background = "color-mix(in srgb, var(--still-switch-on) 100%, transparent)";
+      const expected = getComputedStyle(track).backgroundColor;
+      track.style.removeProperty("background");
+      return { checked: t.getAttribute("aria-checked"), track: current, expected };`);
     console.log('ultracode', JSON.stringify(ultra));
-    assert.deepEqual([ultra.checked, ultra.track, ultra.purple], ['true', 'rgb(139, 92, 246)', '#8b5cf6'], 'Ultracode on is purple');
+    assert.deepEqual([ultra.checked, ultra.track], ['true', ultra.expected], 'Ultracode on is green');
     // Arrow keys reach the slider and the switch from the rows.
     await m.run('document.querySelector("#still-chat .chat-menu-item").focus(); document.querySelector("#still-chat .chat-menu").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));');
     assert.ok(await m.run('return document.activeElement?.classList.contains("chat-toggle");'), 'arrow up from the first row wraps to the switch');

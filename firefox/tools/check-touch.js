@@ -175,10 +175,10 @@ async function main() {
     [x, y] = await slotCenter(1);
     await touch([[x, y], [x, y, 700], [x, y]]);
     await wait(300);
-    const menu = await m.run('const menu = document.querySelector("menupopup[still-slot-menu], #still-slot-menu") || [...document.querySelectorAll("menupopup")].find((p) => p.stillTab); return menu ? [menu.state, StillChrome.slotTabs().indexOf(menu.stillTab)] : null;');
-    assert.ok(menu && ['open', 'showing'].includes(menu[0]) && menu[1] === 1, `a long press opens the slot's menu (${menu})`);
+    const menu = await m.run('return document.querySelector(".st-menu")?.dataset.slot;');
+    assert.equal(menu, '1', 'a long press opens the second slot menu');
     await capture('long-press-menu');
-    await m.run('for (const p of document.querySelectorAll("menupopup")) if (p.state === "open") p.hidePopup();');
+    await m.run('window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));');
     await wait(300);
     assert.equal((await bar()).slot, 0, 'the long press did not also switch slots');
 

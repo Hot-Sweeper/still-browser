@@ -2399,6 +2399,9 @@ export const StillAgent = {
     }
   },
   // Takes an agent's permission back and ends its connections.
+  restoreAllowed(name) {
+    if (!allowedAgents().includes(name)) setAllowedAgents([...allowedAgents(), name]);
+  },
   forget(name) {
     setAllowedAgents(allowedAgents().filter((each) => each !== name));
     for (const connection of [...bridge.connections]) if (connection.client === name) connection.close();

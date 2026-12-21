@@ -69,9 +69,9 @@ async function main() {
     // The toast's Settings opens the Agents section; the switch asks first.
     await m.run('document.querySelector("#still-toast button").click();');
     await wait(900);
-    await m.run('[...document.querySelectorAll("#still-settings .settings-row")].find((r) => /Let agents use Still/.test(r.textContent)).click();');
+    await m.run('[...document.querySelectorAll("#still-settings .settings-row")].find((r) => /^AgentsLet AI agents/.test(r.textContent)).click();');
     await wait(400);
-    const pending = await m.run(`const row = [...document.querySelectorAll("#still-settings .settings-row")].find((r) => /Let agents use Still/.test(r.textContent));
+    const pending = await m.run(`const row = [...document.querySelectorAll("#still-settings .settings-row")].find((r) => /^AgentsLet AI agents/.test(r.textContent));
       return { checked: row.getAttribute("aria-checked"), consent: !document.querySelector(".agent-consent").hidden, pref: Services.prefs.getBoolPref("still.agent.enabled", false) };`);
     assert.deepEqual(pending, { checked: 'false', consent: true, pref: false }, 'nothing changes before Allow');
     await m.run('document.querySelector(".agent-consent").scrollIntoView({ block: "center" });');
@@ -81,7 +81,7 @@ async function main() {
     await m.run('[...document.querySelectorAll(".agent-consent button")].find((b) => b.textContent === "Not now").click();');
     assert.equal(await m.run('return document.querySelector(".agent-consent").hidden && !Services.prefs.getBoolPref("still.agent.enabled", false);'), true);
     // Allow turns agents on.
-    await m.run('[...document.querySelectorAll("#still-settings .settings-row")].find((r) => /Let agents use Still/.test(r.textContent)).click();');
+    await m.run('[...document.querySelectorAll("#still-settings .settings-row")].find((r) => /^AgentsLet AI agents/.test(r.textContent)).click();');
     await m.run('document.querySelector(".agent-consent .primary").click();');
     assert.equal(await m.run('return Services.prefs.getBoolPref("still.agent.enabled", false);'), true);
     await m.run('document.querySelector("#still-settings .agent-gallery-close").click();');
@@ -117,7 +117,7 @@ async function main() {
     await wait(300);
     assert.deepEqual(JSON.parse(await m.run('return Services.prefs.getStringPref("still.agent.allowed", "[]");')), []);
     // Switching off ends it for everyone.
-    await m.run('[...document.querySelectorAll("#still-settings .settings-row")].find((r) => /Let agents use Still/.test(r.textContent)).click();');
+    await m.run('[...document.querySelectorAll("#still-settings .settings-row")].find((r) => /^AgentsLet AI agents/.test(r.textContent)).click();');
     assert.equal(await m.run('return Services.prefs.getBoolPref("still.agent.enabled", true);'), false);
     console.log('PASS agent consent');
   } finally {

@@ -16,6 +16,15 @@ const ecosystem = process.env.STILL_ECOSYSTEM || path.join(os.homedir(), 'Projec
 const source = path.join(ecosystem, 'ui', 'icons', 'icons.json');
 const target = path.join(__dirname, '..', 'chrome', 'content', 'StillIcons.sys.mjs');
 
+const digest = data => require('node:crypto').createHash('sha256').update(data).digest('hex');
+const lock = path.join(__dirname, 'icons.sha256');
+const checking = process.argv.includes('--check');
+// Standalone builds have the pinned copy, but no sibling ecosystem checkout.
+if (checking && !process.env.STILL_ECOSYSTEM && !fs.existsSync(ecosystem)) {
+  if (digest(fs.readFileSync(target)) !== fs.readFileSync(lock, 'utf8').trim()) throw new Error('Still icons differ from the pinned copy');
+  process.exit(0);
+}
+
 const icons = JSON.parse(fs.readFileSync(source, 'utf8'));
 const data = Object.entries(icons).map(([name, icon]) => {
   const entry = { d: icon.path };
@@ -78,14 +87,15 @@ export function iconNode(doc, spec, { className = "", parts = [], label = "" } =
 }
 `;
 
-if (process.argv.includes('--check')) {
+if (checking) {
   const current = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : '';
-  if (current !== output) {
+  if (current !== output || digest(current) !== fs.readFileSync(lock, 'utf8').trim()) {
     console.error('StillIcons.sys.mjs is stale: run node firefox/tools/sync-icons.js');
     process.exit(1);
   }
   console.log('Still icons are current.');
 } else {
   fs.writeFileSync(target, output);
+  fs.writeFileSync(lock, digest(output) + '\n');
   console.log(`Wrote ${path.relative(process.cwd(), target)} (${Object.keys(icons).length} icons)`);
 }

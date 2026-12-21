@@ -208,7 +208,7 @@ async function main() {
         assert.equal((await meter()).now, 1);
       } else console.log('no reasoning choice for this harness and model');
 
-      // Ultracode: purple when on, the plain switch colour when off.
+      // Ultracode: green when on, the plain switch colour when off.
       const ultra = await m.run('const row = document.querySelector("#still-settings .settings-row.ultracode"); if (!row) return null; row.scrollIntoView({ block: "center" }); return row.getAttribute("aria-checked");');
       if (ultra !== null) {
         await wait(200);
@@ -218,9 +218,14 @@ async function main() {
         await m.run('document.querySelector("#still-settings .settings-row.ultracode").click();');
         await wait(350);
         await shot(`${name}-ultracode-on`, '#still-settings .settings-row.ultracode', 8);
-        const colour = await m.run('return getComputedStyle(document.querySelector("#still-settings .settings-row.ultracode .agent-switch")).backgroundColor;');
+        const colour = await m.run(`const track = document.querySelector("#still-settings .settings-row.ultracode .st-switch");
+          const current = getComputedStyle(track).backgroundColor;
+          track.style.background = "color-mix(in srgb, var(--still-switch-on) 100%, transparent)";
+          const expected = getComputedStyle(track).backgroundColor;
+          track.style.removeProperty("background");
+          return [current, expected];`);
         console.log('ultracode on:', colour);
-        assert.equal(colour, 'rgb(139, 92, 246)');
+        assert.equal(colour[0], colour[1]);
         // Back off, as it was.
         await m.run('document.querySelector("#still-settings .settings-row.ultracode").click();');
       } else console.log('no Ultracode switch for this harness and model');
