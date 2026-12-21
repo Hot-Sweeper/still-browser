@@ -56,6 +56,10 @@ object Protection {
         "datareporting.policy.dataSubmissionEnabled" to false,
         "app.shield.optoutstudies.enabled" to false,
         "app.normandy.enabled" to false,
+        // No passkeys: Android only lets browsers on Google's list use them,
+        // so a passkey prompt would wait forever. Without them Google sign-in
+        // and other sites offer the password, the phone or a code instead.
+        "security.webauth.webauthn" to false,
         // Mozilla's fixes for sites that Strict would break stay on.
         "privacy.trackingprotection.allow_list.baseline.enabled" to true,
         "privacy.trackingprotection.allow_list.convenience.enabled" to true,
