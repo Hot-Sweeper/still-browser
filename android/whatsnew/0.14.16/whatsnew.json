@@ -1,0 +1,38 @@
+{
+  "version": "0.14.16",
+  "date": "2026-12-21",
+  "summary": "Packs change how Still looks, and sign-ins no longer wait for a passkey.",
+  "new": [
+    {
+      "title": "Packs",
+      "line": "Settings, Theme, Packs: pick how Still looks and starts. Base puts the address and your pages at the top, like other browsers. Switches you changed yourself keep your choice.",
+      "de": {
+        "title": "Pakete",
+        "line": "Einstellungen, Design, Pakete: wähle, wie Still aussieht und startet. Base setzt die Adresse und deine Seiten nach oben, wie andere Browser. Schalter, die du selbst geändert hast, behalten deine Wahl."
+      }
+    }
+  ],
+  "changed": [
+    {
+      "title": "Signing in",
+      "was": "Waits for a passkey",
+      "now": "Password, phone or code",
+      "line": "Android only gives passkeys to a few browsers, so Google and other sites now ask for your password, your phone or a code straight away.",
+      "de": {
+        "title": "Anmelden",
+        "was": "Wartet auf einen Passkey",
+        "now": "Passwort, Handy oder Code",
+        "line": "Android gibt Passkeys nur wenigen Browsern, darum fragen Google und andere Seiten jetzt gleich nach deinem Passwort, deinem Handy oder einem Code."
+      }
+    },
+    {
+      "title": "Updates",
+      "line": "When your Home computer is off, Still finds new versions on its own.",
+      "de": {
+        "title": "Updates",
+        "line": "Ist dein Computer zuhause aus, findet Still neue Versionen selbst."
+      }
+    }
+  ],
+  "removed": []
+}
