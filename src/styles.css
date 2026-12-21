@@ -782,7 +782,7 @@ body.new-slot-edge-preview #new-slot-edge:hover {
 .update-section .utility-list-item.action { margin-bottom: 2px; border-bottom: 0; border-radius: 11px; }
 @font-face {
   font-family: "Still Inter";
-  src: url("../firefox/chrome/content/fonts/InterVariable.woff2") format("woff2");
+  src: url("vendor/still/fonts/InterVariable.woff2") format("woff2");
   font-weight: 100 900;
 }
 .update-section .st-update-note { text-wrap: balance; }

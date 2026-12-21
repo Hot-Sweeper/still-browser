@@ -7,6 +7,7 @@
   ],
   "kits": {
     "web": "firefox/chrome/content/ui",
-    "android": "android/still-kit"
+    "android": "android/still-kit",
+    "web:windows": "src/vendor/still"
   }
 }
