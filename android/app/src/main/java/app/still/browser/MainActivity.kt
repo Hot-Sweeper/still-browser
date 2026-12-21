@@ -2,6 +2,8 @@ package app.still.browser
 
 import app.still.kit.*
 import app.still.browser.ui.LocalPacks
+import app.still.browser.ui.Devices
+import app.still.browser.ui.LocalDevices
 import app.still.browser.ui.STILL_PHONE_CONTRACT
 import app.still.browser.ui.applyPackSettings
 
@@ -81,7 +83,9 @@ class MainActivity : ComponentActivity() {
             val packs = rememberStillPacks("still", "Still", "phone", STILL_PHONE_CONTRACT)
             LaunchedEffect(packs.version) { applyPackSettings(packs, app.store) }
             StillThemed(app.store.theme, packs.look, packs.font) {
-              androidx.compose.runtime.CompositionLocalProvider(LocalPacks provides packs) {
+              // Packs and settings with the person's computers (the kit's Devices group).
+              val devices = Devices(rememberPhoneSync("still", "Still", packs), rememberStillToasts())
+              androidx.compose.runtime.CompositionLocalProvider(LocalPacks provides packs, LocalDevices provides devices) {
                 val theme = LocalStill.current
                 // The Haptics switch (shared setting) turns every kit tap off at once.
                 androidx.compose.runtime.SideEffect { Tactile.enabled = app.store.haptics }
@@ -105,6 +109,7 @@ class MainActivity : ComponentActivity() {
                         val ready = slot.empty || slot.progress >= 0.7f || (!slot.loading && slot.url.isNotEmpty())
                         StartupSplash(ready) { starting = false }
                     }
+                    ToastHost(devices.toasts)
                 }
               }
             }

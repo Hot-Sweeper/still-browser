@@ -133,7 +133,16 @@ class StillPacks(
         private set
 
     init {
-        state = (try { store.loadState()?.let { Json.parse(it) } } catch (_: Exception) { null } as? MutableMap<*, *>)?.obj() ?: LinkedHashMap()
+        state = LinkedHashMap()
+        load()
+        resolved = resolveNow()
+    }
+
+    /** state.json and the pack files as the store has them now. */
+    private fun load() {
+        state.clear()
+        bodies.clear()
+        (try { store.loadState()?.let { Json.parse(it) } } catch (_: Exception) { null } as? MutableMap<*, *>)?.obj()?.let { state.putAll(it) }
         state["v"] = 1.0
         if (state["shared"] !is Map<*, *>) state["shared"] = linkedMapOf<String, Any?>("order" to mutableListOf<Any?>(Look.BASE_ID), "packs" to LinkedHashMap<String, Any?>())
         for (k in listOf("apps", "installed")) if (state[k] !is Map<*, *>) state[k] = LinkedHashMap<String, Any?>()
@@ -146,8 +155,13 @@ class StillPacks(
             val b = rec.let { loadBody(it.obj()) }
             if (b == null) installed().remove(id) else bodies[id] = b
         }
-        resolved = resolveNow()
     }
+
+    /**
+     * Read the store again: another writer changed it (sync brought another device's changes,
+     * PhoneSync.onPacks). Listeners hear kind "sync" with what changed.
+     */
+    fun reload() { load(); emit("sync") }
 
     /* ------------------------------------------------------------ state */
     private fun installed() = state["installed"].obj()

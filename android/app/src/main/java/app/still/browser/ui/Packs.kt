@@ -50,6 +50,14 @@ const val STILL_PHONE_CONTRACT = """{"version":1,
 /** The packs in use, for anything under the theme root. */
 val LocalPacks = staticCompositionLocalOf<PacksState?> { null }
 
+/**
+ * The kit's phone sync (packs and settings with the person's computers, still-ecosystem
+ * plans/HOME-SYNC.md) and the toasts its Disconnect undoes in. Separate from Still's own
+ * Home pairing (SyncClient), which keeps tabs, passwords and cookies.
+ */
+class Devices(val sync: app.still.kit.sync.PhoneSync?, val toasts: StillToasts)
+val LocalDevices = staticCompositionLocalOf<Devices?> { null }
+
 /** The Base layout: the address bar at the top with a tab count, no bottom bar. */
 @Composable
 fun baseLayout(): Boolean {

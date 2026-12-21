@@ -204,4 +204,5 @@
     <string name="page_actions">Aktionen für die Seite</string>
     <string name="haptics">Haptik</string>
     <string name="haptics_detail">Bedienelemente antworten in deiner Hand</string>
+    <string name="home_what">Tabs, Passwörter und Cookies mit Still auf deinem Computer</string>
 </resources>

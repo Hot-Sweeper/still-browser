@@ -305,7 +305,7 @@ export const PACKS_STATE = 'packs-state';
 export const REVOKED = 'revoked';
 export const RECORD_TYPES = Object.freeze([PACKS_STATE, 'settings', 'profile', REVOKED]);
 /** Parts that sync. `modules` never does: each device approves modules itself. */
-export const SYNCED_PARTS = Object.freeze(['look', 'layouts', 'settings', 'images', 'sounds']);
+export const SYNCED_PARTS = Object.freeze(['look', 'layouts', 'settings', 'gestures', 'images', 'sounds']);
 /** What pack/<id> carries. The fingerprint, the files and the manifest stay on each device. */
 export const PACK_KEYS = Object.freeze(['file', 'source', 'added']);
 const MAX_VALUE = 16 * 1024;
@@ -339,6 +339,8 @@ function pathOk(type, p) {
     const [a, b, c, d, e] = p;
     if (a === 'apps') return p.length === 3 && isAppId(b) && c === 'follow';
     if (a === 'pack') return p.length === 2 && isPackId(b);
+    if (a === 'user' && b === 'arrange') return p.length === 4 && FORMS.includes(c) && isSettingKey(d);
+    if (a === 'user' && b === 'gesture') return p.length === 3 && isSettingKey(c);
     if (a === 'user') return p.length === 3 && ((b === 'setting' && isSettingKey(c)) || (b === 'layout' && FORMS.includes(c)));
     if (a !== 'list' || !isList(b) || !isPackId(c)) return false;
     if (p.length === 4) return ['place', 'on', 'asked'].includes(d);
@@ -356,8 +358,11 @@ function valueOk(type, p, v) {
     const what = p[0] === 'list' ? p[3] : p[0] === 'apps' ? 'follow' : p[0];
     if (what === 'follow' || what === 'on' || what === 'asked' || what === 'part') return typeof v === 'boolean';
     if (what === 'place') return typeof v === 'number' && Number.isFinite(v);
-    if (what === 'option') return v === null || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && v.length <= 200);
+    const names = (x) => Array.isArray(x) && x.length <= 24 && x.every((m) => typeof m === 'string' && m.length > 0 && m.length <= 64);
+    if (what === 'option') return names(v) || v === null || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && v.length <= 200);
     if (what === 'pack') return onlyKeys(v, PACK_KEYS) && isSha(v.file) && (v.source === undefined || (typeof v.source === 'string' && v.source.length <= 20)) && (v.added === undefined || (typeof v.added === 'number' && Number.isFinite(v.added)));
+    if (what === 'user' && p[1] === 'gesture') return typeof v === 'string' && v.length > 0 && v.length <= 64;
+    if (what === 'user' && p[1] === 'arrange') return names(v) || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && v.length <= 200);
     if (what === 'user') return p[1] === 'layout' ? isObj(v) : true;
     return false;
   }
@@ -390,6 +395,8 @@ export const fieldMessage = (type, k, path, f) => `still-field/${SYNC_PROTOCOL}\
                                        .stillpack, source, added }
      user/setting/<key>                your own settings over every pack
      user/layout/<form>                your own layout for phone or desktop
+     user/arrange/<form>/<option>      your own arrangement: one layout option
+     user/gesture/<trigger>            what you put on a gesture or a key
 
    Never synced: the ten-minute Undo list (removed), module approvals
    (packs/approvals.json, and the modules part), the fingerprint, the
@@ -451,6 +458,10 @@ export function packsValues(state = {}, fields = {}, { local = [] } = {}) {
   const layout = isObj(user.layout) ? user.layout : {};
   for (const k of sortKeys(settings)) if (settings[k] !== undefined && !local.includes(k)) v[key('user', 'setting', k)] = settings[k];
   for (const form of sortKeys(layout)) if (layout[form] !== undefined) v[key('user', 'layout', form)] = layout[form];
+  const arrange = isObj(user.arrange) ? user.arrange : {};
+  for (const form of sortKeys(arrange)) for (const k of sortKeys(isObj(arrange[form]) ? arrange[form] : {})) if (arrange[form][k] !== undefined) v[key('user', 'arrange', form, k)] = arrange[form][k];
+  const gestures = isObj(user.gestures) ? user.gestures : {};
+  for (const t of sortKeys(gestures)) if (gestures[t] !== undefined) v[key('user', 'gesture', t)] = gestures[t];
   return v;
 }
 
@@ -492,9 +503,11 @@ export function diffPacksState(fields = {}, state = {}, at, { pending = [], join
  * what this device found when it checked each file as if dropped
  * (validatePack); a file refused, or holding another pack, is never
  * installed. Given, its fingerprint and modules are kept here, locally.
- * approved: { id: fingerprint }, this device's own module approvals
- * (packs/approvals.json). A pack with modules not approved for its
- * fingerprint is locked: off here, whatever the record says.
+ * approved: { id: fingerprint }, this device's own module approvals. A
+ * pack with modules not approved for its fingerprint is locked: off here,
+ * whatever the record says. lock: false leaves that to the apps (the
+ * desktop service: it never reads packs/approvals.json; the apps keep a
+ * pack that arrived with modules off until it is approved there).
  *
  * A pack this device had that the record removes goes into the Undo list
  * (removed, as the engine's own Remove), at `now`. More than HOLD_REMOVALS
@@ -503,7 +516,7 @@ export function diffPacksState(fields = {}, state = {}, at, { pending = [], join
  *
  * Returns { state, pending, need, removed, held, locked }.
  */
-export function applyPacksState(fields = {}, state = {}, { files = [], whole = false, now = Date.now(), confirm = [], checked = null, approved = {}, local = [] } = {}) {
+export function applyPacksState(fields = {}, state = {}, { files = [], whole = false, now = Date.now(), confirm = [], checked = null, approved = {}, local = [], lock = true } = {}) {
   const have = new Set(files);
   const next = clone(state) || {};
   const paths = sortKeys(fields).filter((p) => fieldOk(PACKS_STATE, '', p, fields[p])).map((p) => [p, splitKey(p), fields[p]]);
@@ -548,7 +561,7 @@ export function applyPacksState(fields = {}, state = {}, { files = [], whole = f
 
   // Modules not approved here: the pack stays off on this device.
   const inst = isObj(next.installed) ? next.installed : {};
-  const locked = sortKeys(inst).filter((id) => isObj(inst[id]) && inst[id].modules === true
+  const locked = !lock ? [] : sortKeys(inst).filter((id) => isObj(inst[id]) && inst[id].modules === true
     && !(own(approved, id) && typeof inst[id].fingerprint === 'string' && approved[id] === inst[id].fingerprint));
 
   // Lists.
@@ -630,15 +643,21 @@ export function applyPacksState(fields = {}, state = {}, { files = [], whole = f
     const user = isObj(next.user) ? next.user : {};
     const settings = {};
     const layout = {};
-    let hasSettings = false, hasLayout = false;
+    const arrange = {};
+    const gestures = {};
+    let hasSettings = false, hasLayout = false, hasArrange = false, hasGestures = false;
     for (const [, p, f] of userPaths) {
       if (p[1] === 'setting') { if (local.includes(p[2])) continue; hasSettings = true; if (live(f)) settings[p[2]] = clone(f.v); }
       if (p[1] === 'layout') { hasLayout = true; if (live(f)) layout[p[2]] = clone(f.v); }
+      if (p[1] === 'arrange') { hasArrange = true; if (live(f)) (arrange[p[2]] ||= {})[p[3]] = clone(f.v); }
+      if (p[1] === 'gesture') { hasGestures = true; if (live(f)) gestures[p[2]] = f.v; }
     }
     const hereSettings = isObj(state.user) && isObj(state.user.settings) ? state.user.settings : {};
     for (const k of local) if (own(hereSettings, k)) settings[k] = clone(hereSettings[k]);
     if (hasSettings || whole) user.settings = settings;
     if (hasLayout || whole) user.layout = layout;
+    if (hasArrange || (whole && isObj(user.arrange))) user.arrange = arrange;
+    if (hasGestures || (whole && isObj(user.gestures))) user.gestures = gestures;
     next.user = user;
   }
 

@@ -1,0 +1,151 @@
+{
+  "note": "A pack keeps its place unless it moved; a moved or new pack gets one between its neighbours.",
+  "assign": [
+    {
+      "name": "a new pack on top",
+      "order": [
+        "ink",
+        "calm",
+        "app.still.base"
+      ],
+      "existing": {
+        "calm": 1,
+        "app.still.base": 2
+      },
+      "expect": {
+        "ink": 0,
+        "calm": 1,
+        "app.still.base": 2
+      }
+    },
+    {
+      "name": "a new pack at the bottom",
+      "order": [
+        "calm",
+        "app.still.base",
+        "ink"
+      ],
+      "existing": {
+        "calm": 1,
+        "app.still.base": 2
+      },
+      "expect": {
+        "calm": 1,
+        "app.still.base": 2,
+        "ink": 3
+      }
+    },
+    {
+      "name": "one pack moved up keeps the others",
+      "order": [
+        "c",
+        "a",
+        "b",
+        "d"
+      ],
+      "existing": {
+        "a": 1,
+        "b": 2,
+        "c": 3,
+        "d": 4
+      },
+      "expect": {
+        "c": 0,
+        "a": 1,
+        "b": 2,
+        "d": 4
+      }
+    },
+    {
+      "name": "two neighbours swapped",
+      "order": [
+        "b",
+        "a",
+        "c"
+      ],
+      "existing": {
+        "a": 1,
+        "b": 2,
+        "c": 3
+      },
+      "expect": {
+        "b": 2,
+        "a": 2.5,
+        "c": 3
+      }
+    },
+    {
+      "name": "new packs in a row between two",
+      "order": [
+        "a",
+        "x",
+        "y",
+        "b"
+      ],
+      "existing": {
+        "a": 1,
+        "b": 2
+      },
+      "expect": {
+        "a": 1,
+        "x": 1.5,
+        "y": 1.75,
+        "b": 2
+      }
+    },
+    {
+      "name": "nothing known yet",
+      "order": [
+        "a",
+        "b",
+        "c"
+      ],
+      "existing": {},
+      "expect": {
+        "a": 1,
+        "b": 2,
+        "c": 3
+      }
+    },
+    {
+      "name": "places too close: every pack gets a new one",
+      "order": [
+        "a",
+        "x",
+        "b"
+      ],
+      "existing": {
+        "a": 1,
+        "b": 1.0000000000000002
+      },
+      "expect": {
+        "a": 1,
+        "x": 2,
+        "b": 3
+      }
+    },
+    {
+      "name": "empty",
+      "order": [],
+      "existing": {},
+      "expect": {}
+    }
+  ],
+  "order": [
+    {
+      "name": "by place, then by id",
+      "places": {
+        "b": 0,
+        "a": 0,
+        "c": -1,
+        "d": 2.5
+      },
+      "expect": [
+        "c",
+        "a",
+        "b",
+        "d"
+      ]
+    }
+  ]
+}

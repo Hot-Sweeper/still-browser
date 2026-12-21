@@ -1328,7 +1328,11 @@ function moduleReview(packs, id, { labels = {}, host, onDone } = {}) {
     host: host || doc.body, label: info.name, onClose: () => { if (!chose) onDone?.(false); },
     build(b, foot, close) {
       const fresh = (line, isNew) => [isNew && !info.new.first ? L.isNew(line) : line, isNew && !info.new.first];
-      const lines = info.modules.map((m) => [icon('file', { cls: 'st-ic' }), ...fresh(slotLine(L, m.slot), info.new.slots.includes(m.slot))]);
+      // Per module: what it replaces, then what that part shows it, in the app's own words (contracts/slots.json, sees).
+      const lines = info.modules.flatMap((m) => [
+        [icon('file', { cls: 'st-ic' }), ...fresh(slotLine(L, m.slot), info.new.slots.includes(m.slot))],
+        ...(m.sees ? [[icon('eye', { cls: 'st-ic' }), m.sees, info.new.slots.includes(m.slot) && !info.new.first]] : []),
+      ]);
       lines.push(info.hosts.length ? [icon('globe', { cls: 'st-ic' }), ...fresh(L.reaches(info.hosts.join(', ')), info.new.hosts.length > 0)] : [icon('globe', { cls: 'st-ic' }), L.reachesNothing, false]);
       if (info.modules.some((m) => m.wasm)) lines.push([icon('alert', { cls: 'st-ic' }), L.wasm, true]);
       b.innerHTML = `<h2>${esc(info.name)}</h2><p class="st-review-by">${esc(L.by(info.author, info.version))}</p>${info.description ? `<p class="st-review-what">${esc(info.description)}</p>` : ''}
@@ -1516,12 +1520,20 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
     addFiles([...e.dataTransfer.files]);
   });
 
+  // On, or first this device's review sheet when the pack arrived from
+  // another device with modules (locked here until approved here).
+  function turnOn(id, refused) {
+    if (!packs.setOn(id, true)?.review) return;
+    refused?.();
+    moduleReview(packs, id, { labels, host: host(), onDone: (ok) => { if (ok) packs.setOn(id, true); } });
+  }
+
   // Before a pack with required options first applies: those options,
   // set to their defaults, and Continue. Closing it any way keeps them.
   function requiredSheet(id, then) {
     const p = packs.list().find((x) => x.id === id);
     reviewSheet({
-      host: host(), label: p.name, onClose: () => { packs.setOn(id, true); then?.(); },
+      host: host(), label: p.name, onClose: () => { turnOn(id); then?.(); },
       build(b, foot, close) {
         b.innerHTML = `<h2>${esc(p.name)}</h2><p class="st-review-by">${esc(L.by(p.author, p.version))}</p>${p.description ? `<p class="st-review-what">${esc(p.description)}</p>` : ''}<p class="st-review-label">${esc(L.required)}</p>`;
         const rows = h('<div class="st-settings-rows" style="margin-top:10px"></div>');
@@ -1554,7 +1566,7 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
     }
     const head = switchRow({ title: p.name, note: p.description, checked: p.on, onChange: (on) => {
       const now = packs.list().find((x) => x.id === p.id);
-      if (on && !now.asked) { head.setAttribute('aria-checked', 'false'); requiredSheet(p.id); } else packs.setOn(p.id, on);
+      if (on && !now.asked) { head.setAttribute('aria-checked', 'false'); requiredSheet(p.id); } else if (!on) packs.setOn(p.id, false); else turnOn(p.id, () => head.setAttribute('aria-checked', 'false'));
     } });
     head.classList.add('st-pack-head');
     head.querySelector('strong').insertAdjacentHTML('beforeend', ` <small>${esc(p.version)}</small>`);
@@ -1831,7 +1843,8 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
    devicesGroup(host, opts) is the settings group { title, rows };
    devices(host, opts) the element alone (refresh(), flush(), stop()). opts: lang,
    labels (any line), sheetHost, home: false where the app already shows
-   its own Home row (Still Music). */
+   its own Home row (Still Music), packs: the engine, so packs with modules
+   that arrived from another device show as off here until approved here. */
 const SYNC_WORDS = {
   en: {
     title: 'Devices',
@@ -1867,7 +1880,7 @@ const SYNC_WORDS = {
     held: (n, by) => `${n} packs were removed on ${by || 'another device'}. Remove them here too?`,
     remove: 'Remove',
     keep: 'Keep',
-    locked: (name) => `${name} has parts that run code. Add it here yourself to turn it on.`,
+    locked: (name) => `${name} has parts that run code. Turn it on under Packs to check them here.`,
     needs: {
       runtime: 'Connecting devices needs Node.js on this computer. Install it, then try again.',
       'tailscale-missing': 'Tailscale is not on this computer. Install it and sign in, then try again.',
@@ -1919,7 +1932,7 @@ const SYNC_WORDS = {
     held: (n, by) => `${n} Packs wurden auf ${by || 'einem anderen Gerät'} entfernt. Hier auch entfernen?`,
     remove: 'Entfernen',
     keep: 'Behalten',
-    locked: (name) => `${name} hat Teile, die Code ausführen. Füg es hier selbst hinzu, um es einzuschalten.`,
+    locked: (name) => `${name} hat Teile, die Code ausführen. Schalte es unter Packs ein, um sie hier zu prüfen.`,
     needs: {
       runtime: 'Zum Verbinden braucht dieser Computer Node.js. Installier es, dann versuch es nochmal.',
       'tailscale-missing': 'Tailscale ist nicht auf diesem Computer. Installier es und melde dich an, dann versuch es nochmal.',
@@ -1958,7 +1971,7 @@ function sinceWords(at, L, now = Date.now()) {
 }
 const reasonWords = (L, why) => L.needs[why] || L.needs.failed;
 
-function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now = () => Date.now(), home: withHome = true } = {}) {
+function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now = () => Date.now(), home: withHome = true, packs = null } = {}) {
   const L = syncWords(lang, labels);
   const el = h('<div class="st-devices"></div>');
   let status = null, timer = 0, stopped = false, sheet = null, asked = null, installFailed = false;
@@ -2010,7 +2023,9 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
     for (const x of running() ? status.disconnecting || [] : []) if (x.failed || x.until <= now()) late.set(x.id, x.name);
     for (const [id, u] of unsent) if (u.until <= now()) late.set(id, u.name);
     for (const [id, name] of late) { const r = infoRow({ title: L.disconnecting(name) }); r.dataset.disconnecting = id; r.classList.add('st-muted'); rows.push(r); }
-    for (const p of running() ? status.locked || [] : []) rows.push(infoRow({ title: p.name || p.id, note: L.locked(p.name || p.id) }));
+    // Packs with modules from another device: the app knows (approvals.json is this device's, sync never reads it).
+    const names = new Map((packs?.list?.() || []).map((x) => [x.id, x.name]));
+    for (const id of running() ? packs?.locked?.() || [] : []) rows.push(infoRow({ title: names.get(id) || id, note: L.locked(names.get(id) || id) }));
     const needs = status && status.running === false && status.runtime === false;
     const connect = actionRow({ title: L.connect, note: needs ? L.needs.runtime : L.connectLine, run: openConnect });
     connect.dataset.row = 'connect';
@@ -2243,7 +2258,7 @@ const frameWindows = new WeakMap(); // contentWindow -> slot controller, kept af
 // frame that takes focus without a press gives it back to there.
 let appFocus = null;
 const isSlotFrame = (t) => t instanceof HTMLIFrameElement && t.classList.contains('st-slot-frame');
-if (doc) doc.addEventListener('focusin', (e) => { const t = e.target; if (t instanceof Element && t !== doc.body && t !== doc.documentElement && !isSlotFrame(t)) appFocus = t; }, true);
+if (doc) doc.addEventListener('focusin', (e) => { const t = e.target; if (t instanceof Element && t !== doc.body && t !== doc.documentElement && !isSlotFrame(t)) { appFocus = t; for (const s of liveSlots) s.appFocused(); } }, true);
 // Messages still on their way when the frame is gone arrive with no source
 // and the opaque origin: those are swallowed too.
 let slotsSeen = false;
@@ -2328,7 +2343,8 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
     // the guard check requests itself. Both ride in the first address, which
     // the guard reads before any module code runs.
     const token = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
-    const c = { key, iframe: f, port: null, timer: 0, packId: pick.id, slot: pick.slot, ready: false, loads: 0, token, touchAt: -1e9, focusOk: 0, steals: 0, win: null };
+    // owned: keyboard focus came in a way the app allows (a press, a Tab, handle.focus()).
+    const c = { key, iframe: f, port: null, timer: 0, packId: pick.id, slot: pick.slot, ready: false, loads: 0, token, touchAt: -1e9, focusOk: 0, steals: 0, owned: false, win: null };
     current = c;
     const allowed = M.rateGate();
     c.timer = setTimeout(() => { if (current === c && !c.ready) stop(['whyTimeout']); }, M.MODULE_LIMITS.ready);
@@ -2352,7 +2368,7 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
         if (m.type === 'ready') { if (!c.ready) { c.ready = true; clearTimeout(c.timer); show('module'); } }
         else if (m.type === 'height') f.style.height = `${Math.max(m.px, c.slot.area.minHeight)}px`;
         else if (m.type === 'act') { try { actions[m.name]?.(m.args); } catch (err) { console.error(err); } }
-        else if (m.type === 'touch') c.touchAt = performance.now();
+        else if (m.type === 'touch') { c.touchAt = performance.now(); if (doc.activeElement === f) c.owned = true; }
         // Only a real Escape gets here; it goes on to the app as Escape alone.
         else if (m.type === 'key') el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
         else if (m.type === 'error') stop(['whyThrew', m.message]);
@@ -2373,17 +2389,21 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
     // Keyboard focus comes in only after a real press inside the frame, a Tab
     // from the app, or handle.focus(). Taken any other way it goes back where
     // it was; the third time the module stops.
+    c.giveBack = () => {
+      const back = focusBack();
+      if (back) back.focus({ preventScroll: true });
+      if (doc.activeElement === f) f.blur();
+      if (++c.steals >= 3) stop(['whyFocus']);
+    };
     c.focusArrived = () => {
       const t = performance.now();
-      if (current !== c || t < c.focusOk || t - tabAt < 600) return;
+      if (current !== c) return;
+      if (t < c.focusOk || t - tabAt < 600) { c.owned = true; return; }
       setTimeout(() => {
-        if (current !== c || Math.abs(c.touchAt - t) < 800) return;
-        if (doc.activeElement === f || doc.activeElement === doc.body || !doc.activeElement) {
-          const back = focusBack();
-          if (back) back.focus({ preventScroll: true });
-          if (doc.activeElement === f) f.blur();
-        }
-        if (++c.steals >= 3) stop(['whyFocus']);
+        if (current !== c) return;
+        if (Math.abs(c.touchAt - t) < 800) { c.owned = true; return; }
+        if (doc.activeElement === f || doc.activeElement === doc.body || !doc.activeElement) c.giveBack();
+        else if (++c.steals >= 3) stop(['whyFocus']);
       }, 100);
     };
     f.addEventListener('focus', c.focusArrived);
@@ -2400,8 +2420,20 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
   // Focus moving into a frame in another process shows here only as the
   // window's blur, with the frame as the active element.
   const onBlur = (e) => { if (e.target === window) setTimeout(() => { if (current && doc.activeElement === current.iframe) current.focusArrived?.(); }, 0); };
+  // A module can take focus while the app's window is in the background,
+  // where no focus event reaches the app. When the window comes back with
+  // the frame focused and no press inside it, focus goes back where it was.
+  const onWinFocus = (e) => {
+    if (e.target !== window) return;
+    setTimeout(() => {
+      const c = current;
+      if (!c || doc.activeElement !== c.iframe || c.owned || performance.now() - c.touchAt < 800) return;
+      c.giveBack?.();
+    }, 120);
+  };
   doc.addEventListener('keydown', onTab, true);
   addEventListener('blur', onBlur, true);
+  addEventListener('focus', onWinFocus, true);
   // What should fill the slot now; a change of pack or fingerprint remounts.
   function refresh() {
     if (gone) return;
@@ -2437,6 +2469,8 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
   const controller = {
     token: () => current?.token || '',
     blocked: (what) => { if (current) stop(blockedWhy(what)); },
+    // The app's own element took focus: the next focus in the frame must come in a way the app allows again.
+    appFocused: () => { if (current) current.owned = false; },
     hostChanged: () => { packs?.moduleHostReady?.(); if (!slotHost && current && !unguarded?.(current.packId)) stop(null, { quiet: true }); refresh(); },
   };
   liveSlots.add(controller);
@@ -2458,7 +2492,7 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
     },
     /** Keyboard focus into the slot: the module's first control, or the app's part. */
     focus() {
-      if (current?.ready) { current.focusOk = performance.now() + 600; current.iframe.focus(); current.port.postMessage({ v: M.MODULE_API, type: 'focus', from: 'start' }); }
+      if (current?.ready) { current.focusOk = performance.now() + 600; current.owned = true; current.iframe.focus(); current.port.postMessage({ v: M.MODULE_API, type: 'focus', from: 'start' }); }
       else (own.querySelector('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])') || own).focus?.();
     },
     /** The app's motion setting, when it has its own. */
@@ -2471,6 +2505,7 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
       reduce.removeEventListener?.('change', onMotion);
       doc.removeEventListener('keydown', onTab, true);
       removeEventListener('blur', onBlur, true);
+      removeEventListener('focus', onWinFocus, true);
       liveSlots.delete(controller);
       stop(null, { quiet: true });
     },

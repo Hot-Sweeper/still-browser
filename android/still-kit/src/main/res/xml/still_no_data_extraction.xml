@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Nothing of a Still app leaves the phone through a backup or a transfer to a new
+     phone. Android 12 and later ignore allowBackup="false" for transfers, so it is said
+     here. A library cannot set this for the app (an app with rules of its own would no
+     longer build), so each app names it in its manifest:
+     android:dataExtractionRules="@xml/still_no_data_extraction".
+     The kit's sync keeps its files in the no backup folder besides, which never moves. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" />
+        <exclude domain="file" />
+        <exclude domain="database" />
+        <exclude domain="sharedpref" />
+        <exclude domain="external" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="root" />
+        <exclude domain="file" />
+        <exclude domain="database" />
+        <exclude domain="sharedpref" />
+        <exclude domain="external" />
+    </device-transfer>
+</data-extraction-rules>

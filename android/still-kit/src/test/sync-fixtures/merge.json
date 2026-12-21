@@ -1,0 +1,301 @@
+{
+  "note": "Per field, the newest stamp wins. Tombstones ({ gone, at }) are fields too.",
+  "merge": [
+    {
+      "name": "newer wins per field, older stays out",
+      "local": {
+        "list/shared/ink/on": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/option/color": {
+          "v": "#ff0000",
+          "at": "019b3faf1f05-0000-aaaaaaaaaaaaaaaa"
+        }
+      },
+      "remote": {
+        "list/shared/ink/on": {
+          "v": false,
+          "at": "019b3faf1f01-0000-bbbbbbbbbbbbbbbb"
+        },
+        "list/shared/ink/option/color": {
+          "v": "#0000ff",
+          "at": "019b3faf1f02-0000-bbbbbbbbbbbbbbbb"
+        }
+      },
+      "expect": {
+        "fields": {
+          "list/shared/ink/on": {
+            "v": false,
+            "at": "019b3faf1f01-0000-bbbbbbbbbbbbbbbb"
+          },
+          "list/shared/ink/option/color": {
+            "v": "#ff0000",
+            "at": "019b3faf1f05-0000-aaaaaaaaaaaaaaaa"
+          }
+        },
+        "changed": [
+          "list/shared/ink/on"
+        ],
+        "refused": []
+      }
+    },
+    {
+      "name": "same wall time: the count, then the device decides",
+      "local": {
+        "user/setting/cover-light": {
+          "v": true,
+          "at": "019b3faf1f00-0001-bbbbbbbbbbbbbbbb"
+        }
+      },
+      "remote": {
+        "user/setting/cover-light": {
+          "v": false,
+          "at": "019b3faf1f00-0001-cccccccccccccccc"
+        }
+      },
+      "expect": {
+        "fields": {
+          "user/setting/cover-light": {
+            "v": false,
+            "at": "019b3faf1f00-0001-cccccccccccccccc"
+          }
+        },
+        "changed": [
+          "user/setting/cover-light"
+        ],
+        "refused": []
+      }
+    },
+    {
+      "name": "a removal wins over an older value and loses to a newer one",
+      "local": {
+        "pack/ink": {
+          "v": {
+            "file": "aa",
+            "source": "drop",
+            "added": 1
+          },
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/calm": {
+          "v": {
+            "file": "bb",
+            "source": "drop",
+            "added": 2
+          },
+          "at": "019b3faf1f09-0000-aaaaaaaaaaaaaaaa"
+        }
+      },
+      "remote": {
+        "pack/ink": {
+          "gone": true,
+          "at": "019b3faf1f03-0000-bbbbbbbbbbbbbbbb"
+        },
+        "pack/calm": {
+          "gone": true,
+          "at": "019b3faf1f03-0000-bbbbbbbbbbbbbbbb"
+        }
+      },
+      "expect": {
+        "fields": {
+          "pack/ink": {
+            "gone": true,
+            "at": "019b3faf1f03-0000-bbbbbbbbbbbbbbbb"
+          },
+          "pack/calm": {
+            "v": {
+              "file": "bb",
+              "source": "drop",
+              "added": 2
+            },
+            "at": "019b3faf1f09-0000-aaaaaaaaaaaaaaaa"
+          }
+        },
+        "changed": [
+          "pack/ink"
+        ],
+        "refused": []
+      }
+    },
+    {
+      "name": "new fields arrive",
+      "local": {},
+      "remote": {
+        "apps/still-music/follow": {
+          "v": false,
+          "at": "019b3faf1f00-0000-bbbbbbbbbbbbbbbb"
+        }
+      },
+      "expect": {
+        "fields": {
+          "apps/still-music/follow": {
+            "v": false,
+            "at": "019b3faf1f00-0000-bbbbbbbbbbbbbbbb"
+          }
+        },
+        "changed": [
+          "apps/still-music/follow"
+        ],
+        "refused": []
+      }
+    },
+    {
+      "name": "the same field again changes nothing",
+      "local": {
+        "apps/still/follow": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        }
+      },
+      "remote": {
+        "apps/still/follow": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        }
+      },
+      "expect": {
+        "fields": {
+          "apps/still/follow": {
+            "v": true,
+            "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+          }
+        },
+        "changed": [],
+        "refused": []
+      }
+    },
+    {
+      "name": "a clock far ahead and broken fields are refused",
+      "notAfter": 1766300600000,
+      "local": {
+        "user/setting/a": {
+          "v": 1,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        }
+      },
+      "remote": {
+        "user/setting/a": {
+          "v": 2,
+          "at": "019b44d57b00-0000-bbbbbbbbbbbbbbbb"
+        },
+        "user/setting/b": {
+          "v": 3,
+          "at": "yesterday"
+        },
+        "user/setting/c": {
+          "at": "019b3faf1f01-0000-bbbbbbbbbbbbbbbb"
+        },
+        "user/setting/d": {
+          "v": 4,
+          "at": "019b3faf1f01-0000-bbbbbbbbbbbbbbbb"
+        }
+      },
+      "expect": {
+        "fields": {
+          "user/setting/a": {
+            "v": 1,
+            "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+          },
+          "user/setting/d": {
+            "v": 4,
+            "at": "019b3faf1f01-0000-bbbbbbbbbbbbbbbb"
+          }
+        },
+        "changed": [
+          "user/setting/d"
+        ],
+        "refused": [
+          "user/setting/a",
+          "user/setting/b",
+          "user/setting/c"
+        ]
+      }
+    },
+    {
+      "name": "equal stamps with different values: the larger value, on every device",
+      "local": {
+        "user/setting/x": {
+          "v": "apple",
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        }
+      },
+      "remote": {
+        "user/setting/x": {
+          "v": "pear",
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        }
+      },
+      "expect": {
+        "fields": {
+          "user/setting/x": {
+            "v": "pear",
+            "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+          }
+        },
+        "changed": [
+          "user/setting/x"
+        ],
+        "refused": []
+      }
+    }
+  ],
+  "prune": [
+    {
+      "name": "tombstones older than 30 days go, values stay",
+      "now": 1766300000000,
+      "fields": {
+        "pack/old": {
+          "gone": true,
+          "at": "019aa009fb00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/new": {
+          "gone": true,
+          "at": "019aaa56b300-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/kept": {
+          "v": {
+            "file": "cc"
+          },
+          "at": "019333bf5f00-0000-aaaaaaaaaaaaaaaa"
+        }
+      },
+      "expect": {
+        "pack/kept": {
+          "v": {
+            "file": "cc"
+          },
+          "at": "019333bf5f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/new": {
+          "gone": true,
+          "at": "019aaa56b300-0000-aaaaaaaaaaaaaaaa"
+        }
+      }
+    }
+  ],
+  "rejoin": [
+    {
+      "name": "back after two months: only what changed since the last sync",
+      "lastSynced": 1761116000000,
+      "fields": {
+        "pack/ink": {
+          "v": {
+            "file": "aa"
+          },
+          "at": "01997032c700-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/on": {
+          "v": false,
+          "at": "019b3faf1b18-0000-aaaaaaaaaaaaaaaa"
+        }
+      },
+      "expect": {
+        "list/shared/ink/on": {
+          "v": false,
+          "at": "019b3faf1b18-0000-aaaaaaaaaaaaaaaa"
+        }
+      }
+    }
+  ]
+}

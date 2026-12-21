@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "id": "org.example.deep",
+  "name": "Deep",
+  "version": "1.0.0",
+  "author": "Example",
+  "options": [
+    { "key": "tabs", "type": "list", "title": { "en": "Tabs", "de": "Tabs" }, "keep": ["home"],
+      "members": [{ "value": "home", "title": "Home" }, { "value": "search", "title": "Search" }, { "value": "settings", "title": "Settings" }],
+      "default": ["search", "home"] },
+    { "key": "warp", "type": "list", "title": "Not offered here", "members": [{ "value": "home", "title": "Home" }, { "value": "warp", "title": "Warp" }], "default": ["warp"] },
+    { "key": "left", "type": "choice", "title": "Swipe left", "choices": [{ "value": "like", "title": "Like" }, { "value": "none", "title": "Nothing" }], "default": "like" }
+  ],
+  "layouts": [
+    { "for": { "apps": ["still-music"], "forms": ["phone"] }, "layout": "base", "options": { "tabs.position": "top", "tabs.shown": { "option": "tabs" }, "mini.style": "floating" } },
+    { "for": { "apps": ["still-music"], "forms": ["desktop"] }, "layout": "still", "options": { "home.sections": ["mixes", "recent", "weather", "mixes"] } },
+    { "for": { "apps": ["still-music"], "forms": ["phone"] }, "layout": "base", "options": { "tabs.shown": { "option": "warp" } } }
+  ],
+  "settings": [{ "for": { "apps": ["still-music"] }, "values": { "player.buttons": ["queue", "next"] } }],
+  "gestures": [
+    { "for": { "apps": ["still-music"], "forms": ["phone"] }, "values": {
+      "row.swipeLeft": { "option": "left" }, "row.swipeRight": "delete", "cover.doubleTap": "like", "mini.swipeDown": "home.disconnect", "mini.swipeUp": "close", "row.wiggle": "like", "back": "close" } },
+    { "values": { "key.escape": "like" } },
+    { "for": { "apps": ["still-maps"] }, "values": { "map.doubleTap": "zoom", "key.meta-l": "zoom" } }
+  ],
+  "images": [
+    { "files": { "icons/heart": "images/heart.svg", "background/home": "images/paper.png" } },
+    { "contexts": ["oled"], "files": { "background/now-playing": "images/paper.png" } },
+    { "contexts": ["midnight"], "files": { "background/library": "images/paper.png" } }
+  ],
+  "sounds": [{ "files": { "tick": "sounds/tick.ogg" } }]
+}

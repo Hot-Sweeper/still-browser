@@ -1,0 +1,72 @@
+{
+  "$comment": "Arrangement, gestures, icons and backgrounds with contract-deep.json, Still Music on the phone, this pack alone above Still. user: the person's own changes, applied after the options.",
+  "app": "still-music",
+  "contract": "contract-deep.json",
+  "form": "phone",
+  "refused": null,
+  "leftOut": [
+    "layouts[2].options.tabs.shown",
+    "option \"warp\"",
+    "layouts[1].options.home.sections",
+    "layouts[1].options.home.sections",
+    "settings[0].values.player.buttons",
+    "gestures[0].values.row.swipeRight",
+    "gestures[0].values.mini.swipeDown",
+    "gestures[0].values.mini.swipeUp",
+    "gestures[0].values.row.wiggle",
+    "gestures[0].values.back",
+    "gestures[1].values.key.escape",
+    "gestures[2].values.key.meta-l",
+    "images[2].contexts",
+    "images[2].files.background/library"
+  ],
+  "notes": [],
+  "resolved": {
+    "layout": "base",
+    "layout.options.tabs.position": "top",
+    "layout.options.tabs.shown": ["search", "home", "settings"],
+    "layout.options.mini.style": "floating",
+    "settings.player.buttons": ["play", "queue", "next"],
+    "gestures.row.swipeLeft": "like",
+    "gestures.row.swipeRight": "next",
+    "gestures.cover.doubleTap": "like",
+    "gestures.mini.swipeDown": "close",
+    "gestures.key.l": null,
+    "gestures.key.escape": null,
+    "images.icons/heart": "images/heart.svg",
+    "images.background/home": "images/paper.png",
+    "backgrounds.home.oled": null,
+    "backgrounds.home.dark": "images/paper.png",
+    "backgrounds.home.light": "images/paper.png",
+    "backgrounds.now-playing.oled": "images/paper.png",
+    "backgrounds.now-playing.dark": null,
+    "sounds.tick": null
+  },
+  "withOptions": { "tabs": ["settings", "home"], "left": "none" },
+  "resolvedWithOptions": {
+    "layout.options.tabs.shown": ["settings", "home"],
+    "gestures.row.swipeLeft": "none"
+  },
+  "user": {
+    "layout": { "tabs.shown": ["radio", "library"], "tabs.position": "bottom" },
+    "gestures": { "row.swipeLeft": "delete", "cover.doubleTap": "none" }
+  },
+  "refusedUser": {
+    "layout": { "tabs.position": "left", "warp": "top" },
+    "gestures": { "row.swipeLeft": "close", "mini.swipeUp": "close", "key.escape": "close" }
+  },
+  "resolvedWithUser": {
+    "layout": "base",
+    "layout.options.tabs.position": "bottom",
+    "layout.options.tabs.shown": ["home", "radio", "library", "settings"],
+    "gestures.row.swipeLeft": "delete",
+    "gestures.cover.doubleTap": "none"
+  },
+  "desktop": {
+    "layout": "still",
+    "layout.options.home.sections": ["mixes", "recent", "settings"],
+    "gestures.cover.doubleTap": "none",
+    "gestures.key.l": "like",
+    "gestures.row.swipeLeft": null
+  }
+}

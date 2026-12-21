@@ -18,19 +18,20 @@
 import { TOKENS } from './still-tokens.js';
 import { STILL_PACK, BASE_PACK } from './packs/builtin.js';
 import * as StillModules from './still-modules.js';
+import * as StillArrange from './still-arrange.js';
 
 export const PACK_FORMAT = 1;
 export const LOOK_CONTRACT = 1;
 export const STILL_ID = 'app.still.still';
 export const BASE_ID = 'app.still.base';
 export const CONTEXTS = ['oled', 'dark', 'light'];
-export const PARTS = ['look', 'layouts', 'settings', 'images', 'sounds', 'modules'];
-const PART_ON = { look: true, layouts: true, settings: true, images: true, sounds: false, modules: false };
+export const PARTS = ['look', 'layouts', 'settings', 'gestures', 'images', 'sounds', 'modules'];
+const PART_ON = { look: true, layouts: true, settings: true, gestures: true, images: true, sounds: false, modules: false };
 const MB = 1024 * 1024;
 export const LIMITS = Object.freeze({ total: 25 * MB, files: 400, image: 4 * MB, imagePx: 4096, sound: 200 * 1024, soundSeconds: 2, font: 2 * MB });
 const KINDS = { json: 'json', svg: 'image', png: 'image', webp: 'image', woff2: 'font', ttf: 'font', otf: 'font', ogg: 'sound', opus: 'sound' };
 const FOLDER = { image: 'images/', font: 'fonts/', sound: 'sounds/' };
-const SOUND_MOMENTS = ['tick', 'toggle-on', 'toggle-off', 'confirm', 'toast', 'error'];
+export const SOUND_MOMENTS = ['tick', 'toggle-on', 'toggle-off', 'confirm', 'toast', 'error'];
 const NEVER_PACKABLE = ['block', 'blocking', 'agent', 'agents', 'plugin', 'plugins', 'home', 'update', 'updates', 'permission', 'permissions', 'trust', 'protection', 'security', 'privacy'];
 const DENSITY = { compact: 0.86, regular: 1, roomy: 1.16 };
 const HAPTICS = ['light', 'normal', 'firm'];
@@ -152,6 +153,12 @@ const fits = (spec, v, W = EN) => {
       return { ok: v };
     case 'choice': return spec.choices.includes(v) ? { ok: v } : { why: W.notOneOf(v, spec.choices) };
     case 'switch': return typeof v === 'boolean' ? { ok: v } : { why: W.notSwitch(v) };
+    // An ordered list: what the app lacks goes, what must stay comes back (still-arrange.js).
+    case 'list': {
+      if (!Array.isArray(v) || v.some((x) => typeof x !== 'string')) return { why: W.notList };
+      const a = StillArrange.arrange(spec, v);
+      return { ok: a.list, fixed: [...a.unknown.map((m) => W.notMember(m)), ...a.added.map((m) => W.mustStay(m)), ...a.cut.map((m) => W.listMax(m, spec.max))] };
+    }
     case 'text': return typeof v === 'string' && v.length <= 200 ? { ok: v } : { why: W.notShortText };
     default: return { why: W.notSettable };
   }
@@ -165,8 +172,14 @@ function optionFits(opt, spec, W = EN) {
     const bad = opt.choices.map((c) => c.value).filter((v) => !spec.choices.includes(v));
     if (bad.length) return W.optionChoices(opt.key, bad, spec.label);
   }
+  if (spec.type === 'list') {
+    const bad = opt.members.map((c) => c.value).filter((v) => !spec.members.includes(v));
+    if (bad.length) return W.optionChoices(opt.key, bad, spec.label);
+  }
   return null;
 }
+/** The spec an option's own values are checked against. */
+const specOfOption = (o) => ({ type: o.type, min: o.min, max: o.max, choices: o.choices?.map((c) => c.value), ...(o.type === 'list' ? { members: o.members.map((c) => c.value), required: o.keep, default: o.default, max: undefined } : {}) });
 
 /* --------------------------------------------------------------- words */
 const ID = /^[a-z0-9]+(?:[.-][a-z0-9]+)*$/;
@@ -196,7 +209,7 @@ const KIND_DE = { image: 'Bilder', font: 'Schriften', sound: 'Klänge' };
 export const PACK_TEXT = Object.freeze({
   en: {
     and: 'and', thisApp: 'this app', nothing: 'Nothing for this app',
-    part: { look: 'Look', layouts: 'Layouts', settings: 'Settings', images: 'Images', sounds: 'Sounds', modules: 'Modules' },
+    part: { look: 'Look', layouts: 'Layouts', settings: 'Settings', gestures: 'Gestures', images: 'Images', sounds: 'Sounds', modules: 'Modules' },
     context: { oled: 'OLED', dark: 'dark', light: 'light' }, // de: whole phrases ("im dunklen Design")
     options: (n) => plural(n, 'option', 'options'),
     leftOut: (n) => `${plural(n, 'value', 'values')} left out`,
@@ -239,6 +252,10 @@ export const PACK_TEXT = Object.freeze({
     outside: (v, min, max) => `${v} is outside ${min} to ${max}`,
     notOneOf: (v, list) => `${q(v)} is not one of ${list.join(', ')}`,
     notSwitch: (v) => `${q(v)} is not on or off`,
+    notList: 'is not a list of names',
+    notMember: (m) => `"${m}" is not a part this app has there`,
+    mustStay: (m) => `"${m}" always stays, so it was put back`,
+    listMax: (m, max) => `"${m}" does not fit, ${max} at most`,
     notShortText: 'not a short text',
     notSettable: 'not a value packs may set',
     optionCannot: (label) => `${label} cannot come from an option`,
@@ -250,12 +267,13 @@ export const PACK_TEXT = Object.freeze({
     spdx: 'is not an SPDX name',
     optionKey: 'needs a key of lower case letters, digits and dots',
     optionTwice: 'is declared twice',
-    optionKind: (t) => `type ${q(t)} is not color, number, choice or switch`,
+    optionKind: (t) => `type ${q(t)} is not color, number, choice, list or switch`,
     optionTitle: 'needs a title of up to 32 letters',
     optionLine: 'its line may be up to 80 letters',
     optionMinMax: 'needs min below max',
     optionStep: 'step must be above 0',
     optionList: 'needs 2 to 6 choices with unique values and titles',
+    optionMembers: 'needs 2 to 24 members with unique values and titles, and keep names some of them',
     optionDefault: (why) => `its default: ${why}`,
     optionNoDefault: 'needs a default, so the pack works untouched',
     undeclared: (key) => `uses option "${key}", which the pack does not declare`,
@@ -282,6 +300,11 @@ export const PACK_TEXT = Object.freeze({
     needsValues: 'needs "values"',
     unsafe: 'a pack can change how an app looks and feels, never how safe it is',
     noSetting: (app, key) => `${app} has no packable setting "${key}"`,
+    gesture: (t) => `gesture ${t}`,
+    notTrigger: (t) => `"${t}" is not a gesture or key Still knows`,
+    neverTrigger: 'Back, Escape and the system\'s own gestures and keys always do what they do',
+    noGesture: (app, t) => `${app} has nothing to choose for "${t}"`,
+    contextsBad: '"contexts" names oled, dark and light',
     needsFiles: 'needs "files"',
     imageName: (name) => `"${name}" is not an image name packs may set`,
     notShown: (app, name) => `${app} does not show "${name}"`,
@@ -312,7 +335,7 @@ export const PACK_TEXT = Object.freeze({
   },
   de: {
     and: 'und', thisApp: 'diese App', nothing: 'Nichts für diese App',
-    part: { look: 'Aussehen', layouts: 'Anordnung', settings: 'Einstellungen', images: 'Bilder', sounds: 'Klänge', modules: 'Module' },
+    part: { look: 'Aussehen', layouts: 'Anordnung', settings: 'Einstellungen', gestures: 'Gesten', images: 'Bilder', sounds: 'Klänge', modules: 'Module' },
     context: { oled: 'im OLED-Design', dark: 'im dunklen Design', light: 'im hellen Design' },
     options: (n) => plural(n, 'Option', 'Optionen'),
     leftOut: (n) => `${plural(n, 'Wert', 'Werte')} ausgelassen`,
@@ -352,6 +375,10 @@ export const PACK_TEXT = Object.freeze({
     outside: (v, min, max) => `${deNum(v)} liegt nicht zwischen ${deNum(min)} und ${deNum(max)}`,
     notOneOf: (v, list) => `${q(v)} ist keine dieser Möglichkeiten: ${list.join(', ')}`,
     notSwitch: (v) => `${q(v)} ist weder an noch aus`,
+    notList: 'ist keine Liste von Namen',
+    notMember: (m) => `"${m}" ist kein Teil, den diese App dort hat`,
+    mustStay: (m) => `"${m}" bleibt immer, also ist es wieder da`,
+    listMax: (m, max) => `"${m}" passt nicht mehr, höchstens ${max} gehen`,
     notShortText: 'kein kurzer Text',
     notSettable: 'kein Wert, den Packs setzen dürfen',
     optionCannot: (label) => `${label} kann nicht aus einer Option kommen`,
@@ -363,12 +390,13 @@ export const PACK_TEXT = Object.freeze({
     spdx: 'ist kein SPDX-Name',
     optionKey: 'braucht einen Schlüssel aus Kleinbuchstaben, Ziffern und Punkten',
     optionTwice: 'ist zweimal angegeben',
-    optionKind: (t) => `Typ ${q(t)} ist nicht color, number, choice oder switch`,
+    optionKind: (t) => `Typ ${q(t)} ist nicht color, number, choice, list oder switch`,
     optionTitle: 'braucht einen Titel mit höchstens 32 Zeichen',
     optionLine: 'seine Zeile darf höchstens 80 Zeichen haben',
     optionMinMax: 'braucht min unter max',
     optionStep: 'step muss über 0 liegen',
     optionList: 'braucht 2 bis 6 Möglichkeiten mit eigenen Werten und Titeln',
+    optionMembers: 'braucht 2 bis 24 Teile (members) mit eigenen Werten und Titeln, und keep nennt einige davon',
     optionDefault: (why) => `sein Standardwert: ${why}`,
     optionNoDefault: 'braucht einen Standardwert, damit das Pack ohne Zutun funktioniert',
     undeclared: (key) => `nutzt die Option "${key}", die das Pack nicht angibt`,
@@ -395,6 +423,11 @@ export const PACK_TEXT = Object.freeze({
     needsValues: 'braucht "values"',
     unsafe: 'ein Pack kann ändern, wie eine App aussieht und sich anfühlt, nie wie sicher sie ist',
     noSetting: (app, key) => `${app} hat keine Einstellung "${key}", die Packs ändern dürfen`,
+    gesture: (t) => `die Geste ${t}`,
+    notTrigger: (t) => `"${t}" ist keine Geste oder Taste, die Still kennt`,
+    neverTrigger: 'Zurück, Escape und die Gesten und Tasten des Systems tun immer, was sie tun',
+    noGesture: (app, t) => `Bei ${app} gibt es für "${t}" nichts zu wählen`,
+    contextsBad: '"contexts" nennt oled, dark und light',
     needsFiles: 'braucht "files"',
     imageName: (name) => `"${name}" ist kein Bildname, den Packs setzen dürfen`,
     notShown: (app, name) => `${app} zeigt "${name}" nicht`,
@@ -666,29 +699,54 @@ export function fontCovers(b) {
    What an app lets packs change besides the Look (its contracts/*.json):
    { version, layouts: [{ name, forms, options: [spec] }],
      settings: [{ key, type, choices?, min?, max?, default, packable }],
-     images: ['logo', 'cover', 'background/home', 'icons/*'] } */
+     actions: [{ name, title }], gestures: [{ trigger, forms, actions: [name], default }],
+     images: ['logo', 'cover', 'background/home', 'icons/*'] }
+   An option or a setting may be a list: { type: 'list', members: [{ value,
+   title }], required: [value], max, default: [value] }. title and line are
+   { en, de } (kit/build-ui.mjs turns strings keys into them); an option of a
+   layout with a title is a row the person can change (arrangement()). */
 const IMAGE_FORMATS = {
   logo: { types: ['svg'], mono: true },
   cover: { types: ['png', 'webp', 'svg'] },
-  'background/home': { types: ['png', 'webp'] },
-  'background/newtab': { types: ['png', 'webp'] },
 };
-const imageFormat = (name) => (name.startsWith('icons/') ? { types: ['svg'], mono: true, grid: 24 } : IMAGE_FORMATS[name]);
+// background/<place>: any page the app names in its contract.
+const BACKGROUND = /^background\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const imageFormat = (name) => (name.startsWith('icons/') ? { types: ['svg'], mono: true, grid: 24 }
+  : BACKGROUND.test(name) ? { types: ['png', 'webp'] } : own(IMAGE_FORMATS, name) ? IMAGE_FORMATS[name] : undefined);
+const BOTH = ['desktop', 'phone'];
+const isNever = (key) => NEVER_PACKABLE.includes(String(key).split('.')[0].toLowerCase());
 export function normaliseContract(contract = {}) {
   const specOf = (o) => {
     if (o.type === 'choice') return { type: 'choice', choices: (o.choices || []).map((c) => (isObj(c) ? c.value : c)), default: o.default };
     if (o.type === 'number') return { type: 'number', min: o.min, max: o.max, default: o.default };
+    if (o.type === 'list') {
+      const members = (o.members || []).map((c) => (isObj(c) ? c.value : c));
+      const spec = { type: 'list', members, required: (o.required || []).filter((m) => members.includes(m)), max: o.max };
+      return { ...spec, default: StillArrange.arrange({ ...spec, default: o.default || members }, o.default || members).list };
+    }
     if (o.type === 'switch' || o.type === 'color' || o.type === 'text') return { type: o.type, default: o.default };
     return { type: 'none' };
   };
+  // What a row says: the app's words, or the shared names of the usual positions.
+  const wordsOf = (o) => ({
+    title: o.title ?? null, line: o.line ?? null,
+    names: Object.fromEntries((o.choices || o.members || []).map((c) => { const v = isObj(c) ? c.value : c; return [v, (isObj(c) && c.title) || StillArrange.PLACES[v] || String(v)]; })),
+  });
   const layouts = (contract.layouts || [{ name: 'still', forms: ['desktop', 'phone'] }]).map((l) => ({
     name: l.name, forms: l.forms || ['desktop', 'phone'],
-    options: Object.fromEntries((l.options || []).map((o) => [o.key, { ...specOf(o), key: o.key }])),
+    options: Object.fromEntries((l.options || []).map((o) => [o.key, { ...specOf(o), ...wordsOf(o), key: o.key }])),
   }));
-  const settings = Object.fromEntries((contract.settings || []).map((s) => [s.key, { ...specOf(s), key: s.key, packable: s.packable !== false && !NEVER_PACKABLE.includes(String(s.key).split('.')[0].toLowerCase()) }]));
+  const settings = Object.fromEntries((contract.settings || []).map((s) => [s.key, { ...specOf(s), key: s.key, packable: s.packable !== false && !isNever(s.key) }]));
+  // Gestures and keys: what the app lets a trigger do. An action about safety
+  // is never one a pack can put on a gesture, and "none" always is.
+  const actions = new Map((contract.actions || []).filter((a) => isObj(a) && typeof a.name === 'string').map((a) => [a.name, { title: a.title ?? a.name, line: a.line ?? null, packable: a.packable !== false && !isNever(a.name) }]));
+  const gestures = (contract.gestures || []).filter((g) => isObj(g) && ['gesture', 'key'].includes(StillArrange.triggerKind(g.trigger))).map((g) => {
+    const names = [...new Set([...(g.actions || [...actions.keys()]), 'none'])].filter((a) => a === 'none' || actions.has(a));
+    return { trigger: g.trigger, forms: g.forms || BOTH, choices: names, packable: names.filter((a) => a === 'none' || actions.get(a).packable), default: names.includes(g.default) ? g.default : 'none', title: g.title ?? null };
+  });
   let slots;
   try { slots = StillModules.normaliseSlots(contract.slots || [], contract.app || null); } catch (e) { console.warn(`packs: contracts/slots.json: ${e.message}`); slots = new Map(); }
-  return { version: contract.version ?? 1, layouts, settings, images: contract.images || ['logo', 'cover', 'icons/*'], iconNames: contract.iconNames || null, slots };
+  return { version: contract.version ?? 1, layouts, settings, images: contract.images || ['logo', 'cover', 'icons/*'], iconNames: contract.iconNames || null, slots, actions, gestures };
 }
 
 /* ------------------------------------------------------------ validate
@@ -734,7 +792,7 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
     const where = `options[${i}]`;
     if (!isObj(o) || typeof o.key !== 'string' || !OPTION_KEY.test(o.key)) { drop(where, W.optionKey); continue; }
     if (optionByKey.has(o.key)) { drop(`option "${o.key}"`, W.optionTwice); continue; }
-    if (!['color', 'number', 'choice', 'switch'].includes(o.type)) { drop(`option "${o.key}"`, W.optionKind(o.type)); continue; }
+    if (!['color', 'number', 'choice', 'switch', 'list'].includes(o.type)) { drop(`option "${o.key}"`, W.optionKind(o.type)); continue; }
     if (!textOk(o.title, 32)) { drop(`option "${o.key}"`, W.optionTitle); continue; }
     if (o.line != null && !textOk(o.line, 80)) { drop(`option "${o.key}"`, W.optionLine); continue; }
     const opt = { key: o.key, type: o.type, title: o.title, line: o.line ?? '', required: o.required === true, more: o.more === true, for: o.for };
@@ -749,8 +807,14 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
       if (cs.length < 2 || cs.length > 6 || vals.some((v) => typeof v !== 'string' || !v) || new Set(vals).size !== vals.length || cs.some((c) => !textOk(c.title, 32))) { drop(`option "${o.key}"`, W.optionList); continue; }
       opt.choices = cs.map((c) => ({ value: c.value, title: c.title }));
     }
-    const ok = fits({ type: o.type, min: opt.min, max: opt.max, choices: opt.choices?.map((c) => c.value) }, o.default, W);
-    if (!own(o, 'default') || ok.why) { drop(`option "${o.key}"`, own(o, 'default') ? W.optionDefault(ok.why) : W.optionNoDefault); continue; }
+    if (o.type === 'list') {
+      const ms = Array.isArray(o.members) ? o.members : [];
+      const vals = ms.map((c) => c?.value), keep = o.keep ?? [];
+      if (ms.length < 2 || ms.length > 24 || vals.some((v) => typeof v !== 'string' || !v) || new Set(vals).size !== vals.length || ms.some((c) => !textOk(c.title, 32)) || !Array.isArray(keep) || keep.some((k) => !vals.includes(k))) { drop(`option "${o.key}"`, W.optionMembers); continue; }
+      Object.assign(opt, { members: ms.map((c) => ({ value: c.value, title: c.title })), keep: [...keep] });
+    }
+    const ok = fits(specOfOption(opt), o.default, W);
+    if (!own(o, 'default') || ok.why || ok.fixed?.length) { drop(`option "${o.key}"`, own(o, 'default') ? W.optionDefault(ok.why || ok.fixed[0]) : W.optionNoDefault); continue; }
     opt.default = o.default;
     options.push(opt);
     optionByKey.set(o.key, opt);
@@ -769,6 +833,7 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
     }
     const r = spec.check ? spec.check(raw) : fits(spec, raw, W);
     if (r.why) { drop(where, r.why); return undefined; }
+    for (const f of r.fixed || []) drop(where, f);
     return r.ok;
   };
   const applies = (entry, where) => {
@@ -782,8 +847,7 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
     if (entry.when != null) {
       const w = entry.when, opt = isObj(w) && optionByKey.get(w.option);
       if (!opt) { drop(where, W.whenBad); return null; }
-      const ok = fits({ type: opt.type, min: opt.min, max: opt.max, choices: opt.choices?.map((c) => c.value) }, w.is, W);
-      if (ok.why) { drop(where, W.whenNever(opt.key)); return null; }
+      if (opt.type === 'list' || fits(specOfOption(opt), w.is, W).why) { drop(where, W.whenNever(opt.key)); return null; }
       e.when = { option: opt.key, is: w.is };
     }
     return e;
@@ -936,6 +1000,29 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
     }
     settings.push(e);
   }
+  const gestures = [];
+  for (const [i, entry] of (Array.isArray(m.gestures) ? m.gestures : []).entries()) {
+    const where = `gestures[${i}]`;
+    if (!isObj(entry) || !isObj(entry.values)) { drop(where, W.needsValues); continue; }
+    const e = applies(entry, where);
+    if (!e) continue;
+    e.values = {};
+    const here = meantHere(e), forms = e.for?.forms || BOTH;
+    for (const [trigger, raw] of Object.entries(entry.values)) {
+      const at = `${where}.values.${trigger}`, kind = StillArrange.triggerKind(trigger);
+      // Back, Escape and the system's own: refused whatever app it is for.
+      if (kind === 'never') { drop(at, W.neverTrigger); continue; }
+      if (!here) continue;
+      if (!kind) { drop(at, W.notTrigger(trigger)); continue; }
+      const offered = C.gestures.filter((g) => g.trigger === trigger && g.forms.some((f) => forms.includes(f)));
+      if (!offered.length) { drop(at, W.noGesture(appName, trigger)); continue; }
+      if (typeof raw === 'string' && isNever(raw)) { drop(at, W.unsafe); continue; }
+      const v = place(at, raw, { type: 'choice', choices: offered[0].packable.filter((a) => offered.every((g) => g.packable.includes(a))), label: W.gesture(trigger) });
+      if (v !== undefined) e.values[trigger] = v;
+    }
+    if (!here) e.elsewhere = true;
+    gestures.push(e);
+  }
   const images = [], sounds = [];
   const offersImage = (name) => C.images.includes(name) || (name.startsWith('icons/') && C.images.includes('icons/*') && (!C.iconNames || C.iconNames.includes(name.slice(6))));
   const cleaned = new Map();
@@ -945,6 +1032,11 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
     const e = applies(entry, where);
     if (!e) continue;
     e.files = {};
+    // Which themes its backgrounds are for. OLED only when it says so: black stays black otherwise.
+    if (entry.contexts != null) {
+      if (Array.isArray(entry.contexts) && entry.contexts.length && entry.contexts.every((c) => CONTEXTS.includes(c))) e.contexts = [...entry.contexts];
+      else drop(`${where}.contexts`, W.contextsBad);
+    }
     const here = meantHere(e);
     for (const [name, path] of Object.entries(entry.files)) {
       const at = `${where}.files.${name}`, fmt = imageFormat(name);
@@ -1003,7 +1095,7 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
     homepage: typeof m.homepage === 'string' && /^https:\/\//.test(m.homepage) ? m.homepage : null,
     license: typeof m.license === 'string' ? m.license : null, updates: typeof m.updates === 'string' && /^https:\/\//.test(m.updates) ? m.updates : null,
     needs, preview, options: keepOptions,
-    look, layouts, settings, images, sounds, modules, builtin,
+    look, layouts, settings, gestures, images, sounds, modules, builtin,
   };
   // Unusable option uses disappear with the option. A refused option stays at
   // its default, so a "when" on it is settled now: the entry applies when the
@@ -1016,7 +1108,7 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
       for (const e of pack[part]) if (e.when && fixed.has(e.when.option)) delete e.when;
     }
     const unuse = (o) => { if (!isObj(o)) return o; for (const [k, v] of Object.entries(o)) { if (isObj(v) && refused.includes(v.option)) delete o[k]; else if (isObj(v)) unuse(v); } return o; };
-    for (const part of ['look', 'layouts', 'settings']) pack[part].forEach(unuse);
+    for (const part of ['look', 'layouts', 'settings', 'gestures']) pack[part].forEach(unuse);
   }
   return { pack, dropped, notes: [...new Set(notes)], summary: summarise(pack, dropped, app, W) };
 }
@@ -1030,7 +1122,7 @@ export function partsHere(pack, app, form) {
 function hasValues(part, e) {
   if (part === 'look') return ['colors', 'motion', 'shape', 'type', 'feel'].some((k) => isObj(e[k]) && Object.keys(e[k]).length);
   if (part === 'layouts') return e.layout !== undefined;
-  if (part === 'settings') return isObj(e.values) && Object.keys(e.values).length > 0;
+  if (part === 'settings' || part === 'gestures') return isObj(e.values) && Object.keys(e.values).length > 0;
   return isObj(e.files) && Object.keys(e.files).length > 0;
 }
 function summarise(pack, dropped, app, W = EN) {
@@ -1049,8 +1141,8 @@ const optionValue = (layer, key) => {
   if (!o) return undefined;
   const v = layer.options?.[key];
   if (v === undefined) return o.default;
-  const ok = fits({ type: o.type, min: o.min, max: o.max, choices: o.choices?.map((c) => c.value) }, v);
-  return ok.why ? o.default : v;
+  const ok = fits(specOfOption(o), v);
+  return ok.why ? o.default : ok.ok;
 };
 const deref = (layer, v) => (isObj(v) && own(v, 'option') ? optionValue(layer, v.option) : v);
 const entryHolds = (layer, e, app, form) => {
@@ -1119,6 +1211,13 @@ export function resolveStack(stack, { app, form = 'desktop', contract, words = E
   }
   if (!layout) layout = { name: C.layouts.find((x) => x.forms.includes(form))?.name || 'still', from: STILL_ID };
   const L = C.layouts.find((x) => x.name === layout.name && x.forms.includes(form));
+  // The person's own arrangement beats every pack, whichever pack picked the layout.
+  for (const l of live) for (const [k, v] of Object.entries((l.user && l.arrange) || {})) {
+    const spec = L?.options[k];
+    if (spec && !fits(spec, v).why) layoutOptions[k] = { value: v, from: 'user' };
+  }
+  // A list always holds what must stay, whoever wrote it.
+  for (const [k, o] of Object.entries(layoutOptions)) if (L?.options[k]?.type === 'list') o.value = StillArrange.arrange(L.options[k], o.value).list;
   for (const [k, spec] of Object.entries(L?.options || {})) if (!own(layoutOptions, k) && spec.default !== undefined) layoutOptions[k] = { value: spec.default, from: STILL_ID };
 
   // Settings defaults; a setting the person changed keeps their value.
@@ -1126,11 +1225,29 @@ export function resolveStack(stack, { app, form = 'desktop', contract, words = E
   for (const [l, e] of entries('settings')) for (const [k, raw] of Object.entries(e.values || {})) if (!own(settings, k)) settings[k] = { value: deref(l, raw), from: l.user ? 'user' : l.pack.id };
   for (const [k, spec] of Object.entries(C.settings)) if (!own(settings, k) && spec.default !== undefined) settings[k] = { value: spec.default, from: STILL_ID };
 
+  for (const [k, o] of Object.entries(settings)) if (C.settings[k]?.type === 'list') o.value = StillArrange.arrange(C.settings[k], o.value).list;
+
+  // Gestures and keys: the person's, then the packs', then the app's own.
+  const gestures = {};
+  for (const g of C.gestures) {
+    if (!g.forms.includes(form) || own(gestures, g.trigger)) continue;
+    const take = (value, from, among) => { if (!own(gestures, g.trigger) && among.includes(value)) gestures[g.trigger] = { value, from }; };
+    for (const l of live) if (l.user && l.gestures) take(l.gestures[g.trigger], 'user', g.choices);
+    for (const [l, e] of entries('gestures')) if (own(e.values || {}, g.trigger)) take(deref(l, e.values[g.trigger]), l.pack.id, g.packable);
+    take(g.default, STILL_ID, g.choices);
+  }
+
   const images = {}, sounds = {};
+  // A background per theme: dark and light, and OLED when the pack asks for it.
+  const backgrounds = Object.fromEntries(C.images.filter((n) => BACKGROUND.test(n)).map((n) => [n.slice(11), Object.fromEntries(CONTEXTS.map((cx) => [cx, null]))]));
+  for (const [l, e] of entries('images')) for (const [k, f] of Object.entries(e.files)) {
+    if (!BACKGROUND.test(k) || !backgrounds[k.slice(11)]) continue;
+    for (const cx of e.contexts || ['dark', 'light']) backgrounds[k.slice(11)][cx] ||= { ...f, from: l.pack.id };
+  }
   for (const [l, e] of entries('images')) for (const [k, f] of Object.entries(e.files)) if (!own(images, k)) images[k] = { ...f, from: l.pack.id };
   for (const [l, e] of entries('sounds')) for (const [k, f] of Object.entries(e.files)) if (!own(sounds, k)) sounds[k] = { ...f, from: l.pack.id };
 
-  return { look: { colors, motion, shape, type, feel }, layout: { ...layout, options: layoutOptions }, settings, images, sounds, notes: Object.fromEntries(notes) };
+  return { look: { colors, motion, shape, type, feel }, layout: { ...layout, options: layoutOptions }, settings, gestures, images, backgrounds, sounds, notes: Object.fromEntries(notes) };
 }
 
 /* The colour guards and the contrast floor, on the stacked result.
@@ -1225,6 +1342,38 @@ function pickColors(cx, cand, report, W = EN) {
   return out;
 }
 
+/* A background (images, background/<place>): the picture, then as much of the
+   canvas over it as Still's text needs. Muted text steps halfway to the text
+   colour there, since a picture is never as even as a canvas. */
+const lookColor = (look, cx, key) => {
+  let v = look.colors[cx][key]?.value;
+  for (let n = 0, m; n < 8 && (m = /^\{([\w-]+)\}$/.exec(v || '')); n++) v = look.colors[cx][m[1]]?.value;
+  return parseColor(v);
+};
+/** Muted text on a picture, as rgb(). */
+export function mutedOnPicture(look, cx) {
+  const canvas = lookColor(look, cx, 'still-canvas');
+  const m = over(lookColor(look, cx, 'still-muted'), canvas), t = over(lookColor(look, cx, 'still-text'), canvas);
+  return `rgb(${[0, 1, 2].map((i) => Math.round((m[i] + t[i]) / 2)).join(', ')})`;
+}
+/** How much of the canvas goes over a picture so every text stays readable on it
+    and on a pill lying on it: 0 (none) to 1, in steps of .05. pixels: [[r, g, b],
+    ...] of the picture made small; look: the resolved look; cx: the theme. The
+    floor is 4.5:1, or the colour's own contrast on the canvas where that is lower. */
+export function scrimFor(look, cx, pixels) {
+  const canvas = lookColor(look, cx, 'still-canvas'), pill = lookColor(look, cx, 'still-pill');
+  const texts = [lookColor(look, cx, 'still-text'), parseColor(mutedOnPicture(look, cx)), lookColor(look, cx, 'still-accent')]
+    .map((c) => [c, Math.min(4.5, contrast(c, canvas), contrast(c, over(pill, canvas)))]);
+  for (let i = 0; i < 20; i++) {
+    const a = i / 20;
+    if (pixels.every((p) => {
+      const bg = over([canvas[0], canvas[1], canvas[2], a], [p[0], p[1], p[2], 1]);
+      return texts.every(([c, floor]) => contrast(c, bg) + 1e-9 >= floor && contrast(c, over(pill, bg)) + 1e-9 >= floor);
+    })) return a;
+  }
+  return 1;
+}
+
 /* ------------------------------------------------------- CSS variables
    The same names and formats as still-tokens.css, so the Still pack alone
    writes exactly today's values (build-tokens.mjs --check proves it). */
@@ -1269,15 +1418,16 @@ export function lookCss(look, { font } = {}) {
 }
 /** The motion values JavaScript animates with, in TOKENS' own names. */
 export function lookForScript(look) {
-  const durations = {}, springs = {};
+  const durations = {}, springs = {}, easings = {};
   for (const [k, kind] of Object.entries(MOTION_KIND)) {
     const v = look.motion[k]?.value;
     if (v == null) continue;
     if (kind === 'duration') durations[k === 'SLIDE_MS' ? 'slide' : k] = v;
+    if (kind === 'easing') easings[easingNames[k] || k] = v;
     if (kind === 'spring') springs[k.replace(/_SPRING$/, '')] = { omega: v.omega, zeta: v.zeta };
   }
   const shape = Object.fromEntries(Object.entries(look.shape).filter(([, x]) => x).map(([k, x]) => [k, x.value]));
-  return { durations, springs, shape, haptics: look.feel.haptics?.value || 'normal', typeScale: look.type.scale?.value ?? 1 };
+  return { durations, springs, easings, shape, haptics: look.feel.haptics?.value || 'normal', typeScale: look.type.scale?.value ?? 1 };
 }
 
 /* --------------------------------------------------------------- stores
@@ -1291,6 +1441,118 @@ export function localStore(key = 'still-packs') {
   return {
     load() { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } },
     save(x) { try { localStorage.setItem(key, JSON.stringify(x)); } catch {} },
+  };
+}
+/* ---------------------------------------------------------- approvals
+   packs/approvals.json: this device's module approvals (PACK-FORMAT.md,
+   Safety), one file every Still app on the computer shares, never synced:
+   { v: 1, packs: { <id>: { fingerprint, at, slots, hosts, off, revoked } } }.
+
+   hostApprovals(host, first) keeps it through the app's shell, like the
+   lists: host.read() -> the file as an object (or null), host.write(changes)
+   -> the file after the write. changes is { <id>: record | null } with only
+   what this app changed, so two apps never undo each other: the host applies
+   them to the file as it is now under packs/.lock (temp file, fsync, rename).
+   Approvals an older kit kept in this page's localStorage move into the file
+   once, then leave the page. The engine takes it as createPacks({ approvals }),
+   and the app calls refresh() when the folder changed. */
+export const APPROVALS_FILE = 'approvals.json';
+const LEGACY_APPROVALS = 'still-packs-approvals';
+const APPROVAL_ID = /^[a-z0-9]+(?:[.-][a-z0-9]+)*$/;
+/** One record as a host keeps it, or null: a pack id and an exact fingerprint. */
+export function approvalRecord(id, rec) {
+  if (typeof id !== 'string' || id.length < 3 || id.length > 64 || !APPROVAL_ID.test(id)) return null;
+  if (!isObj(rec) || typeof rec.fingerprint !== 'string' || !/^[0-9a-f]{64}$/.test(rec.fingerprint)) return null;
+  const out = { fingerprint: rec.fingerprint, at: Number.isFinite(rec.at) ? rec.at : 0 };
+  const strs = (a, max) => (Array.isArray(a) ? a.filter((x) => typeof x === 'string' && x.length <= max).slice(0, 64) : []);
+  out.slots = strs(rec.slots, 80);
+  out.hosts = strs(rec.hosts, 253);
+  if (rec.off === true) out.off = true;
+  if (Number.isFinite(rec.revoked)) out.revoked = rec.revoked;
+  return out;
+}
+export function hostApprovals(host, first = null, { legacyKey = LEGACY_APPROVALS, tell = (e) => console.warn('packs: approvals not saved', e) } = {}) {
+  const tidy = (raw) => {
+    const a = StillModules.approvalsOf(raw);
+    const packs = {};
+    for (const [id, r] of Object.entries(a.packs)) { const ok = approvalRecord(id, r); if (ok) packs[id] = ok; }
+    return { v: 1, packs };
+  };
+  let disk = tidy(first);
+  const queue = []; // changes not yet written, oldest first
+  const listeners = new Set();
+  let running = null;
+  // What the engine sees: the file, then what is still on its way.
+  const view = () => {
+    const v = clone(disk);
+    for (const c of queue) for (const [id, r] of Object.entries(c)) { if (r) v.packs[id] = clone(r); else delete v.packs[id]; }
+    return v;
+  };
+  let seen = null;
+  const tellAll = () => {
+    const v = view();
+    if (seen && sameValue(v, seen)) return;
+    seen = v;
+    for (const fn of listeners) { try { fn(clone(v)); } catch (e) { console.error(e); } }
+  };
+  async function flush() {
+    while (queue.length) {
+      const c = queue[0];
+      try {
+        const after = await host.write(clone(c));
+        if (!isObj(after)) throw new Error('the shell did not write approvals.json');
+        disk = tidy(after);
+        queue.shift();
+      } catch (e) { tell(e); queue.length = 0; disk = tidy(await Promise.resolve(host.read()).catch(() => disk)); }
+      tellAll();
+    }
+    running = null;
+  }
+  const kick = () => { running ||= Promise.resolve().then(flush); return running; };
+  // Once: approvals an older kit kept in this page move into the file, then leave.
+  let legacy = null;
+  try { legacy = typeof localStorage !== 'undefined' ? JSON.parse(localStorage.getItem(legacyKey)) : null; } catch {}
+  const moved = {};
+  for (const [id, r] of Object.entries(StillModules.approvalsOf(legacy).packs)) {
+    const ok = approvalRecord(id, r);
+    if (ok && !disk.packs[id]) moved[id] = ok;
+  }
+  const ready = (async () => {
+    if (legacy == null) return;
+    if (Object.keys(moved).length) {
+      queue.push(moved);
+      await kick();
+      if (Object.entries(moved).some(([id, r]) => disk.packs[id]?.fingerprint !== r.fingerprint)) return; // not written: kept for next time
+    }
+    try { localStorage.removeItem(legacyKey); } catch {}
+  })();
+  seen = view();
+  return {
+    load: () => (seen = view(), clone(seen)),
+    /** The engine's whole object: only what differs from what it last saw is written. */
+    save(next) {
+      const n = tidy(next), was = seen || view();
+      const changes = {};
+      for (const id of new Set([...Object.keys(was.packs), ...Object.keys(n.packs)])) {
+        if (!sameValue(was.packs[id] ?? null, n.packs[id] ?? null)) changes[id] = n.packs[id] ?? null;
+      }
+      seen = n;
+      if (!Object.keys(changes).length) return running || Promise.resolve();
+      queue.push(changes);
+      return kick();
+    },
+    /** fn(approvals) whenever the file changed under the engine (another app, a write that came back different). */
+    changed(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+    /** Read the file again (the shell saw the packs folder change). */
+    async refresh() {
+      if (running) await running;
+      disk = tidy(await host.read());
+      tellAll();
+    },
+    /** Settles once the localStorage approvals are in the file (or none were there). */
+    ready,
+    /** Waits for every write so far. */
+    settled: () => running || Promise.resolve(),
   };
 }
 const b64 = {
@@ -1579,9 +1841,14 @@ export function createPacks({
     fingerprint(body.files).then((fp) => {
       if (bodies.get(id) !== body) return;
       body.checked = true;
-      if (fp !== body.fingerprint) {
-        body.fingerprint = fp;
-        if (approvals.packs[id] && !approvals.packs[id].revoked) changedCode.add(id);
+      if (fp !== body.fingerprint) body.fingerprint = fp;
+      // An approval holds for one fingerprint: other files (changed on disk, or
+      // a new version from another device) revoke it, kept for the next sheet.
+      const r = approvals.packs[id];
+      if (r && !r.revoked && r.fingerprint !== fp) {
+        approvals.packs[id] = { ...r, revoked: Date.now() };
+        saveApprovals();
+        changedCode.add(id);
       }
       if (body.pack.modules?.length) emit('modules', id);
     }, () => { if (bodies.get(id) === body) body.checked = false; });
@@ -1592,8 +1859,16 @@ export function createPacks({
   let approvals = StillModules.approvalsOf(approvalStore.load());
   const stopped = new Map(); // id -> Map(slot -> why)
   const changedCode = new Set();
-  const saveApprovals = () => approvalStore.save(approvals);
+  const saveApprovals = () => { approvalStore.save(approvals); };
   const modulesOn = (id) => bodies.get(id)?.checked === true && StillModules.approvedFor(approvals, id, bodies.get(id).fingerprint);
+  // Approved here for these very files, whether or not the modules part is on.
+  const approvedHere = (id) => { const r = approvals.packs[id]; return !!r && !r.revoked && !!bodies.get(id) && r.fingerprint === bodies.get(id).fingerprint; };
+  // A pack with modules that arrived from another device (sync marks it
+  // arrived) stays off on this device until the person approves it here: the
+  // lock lives with the approvals, which sync never reads (HOME-SYNC.md).
+  const lockedHere = (id) => state.installed[id]?.arrived === true && bodies.get(id)?.pack.modules?.length > 0 && !approvedHere(id);
+  // Another app on this computer changed approvals.json.
+  approvalStore.changed?.((raw) => { approvals = StillModules.approvalsOf(raw); emit('modules'); });
   let resolved = null, form_ = form, fontFace = null, styleEl = null;
   const save = () => store.save(state);
   const mine = () => state.apps[app] ||= { follow: true };
@@ -1612,7 +1887,7 @@ export function createPacks({
   // one when the two merge.
   const entry = (id) => {
     const e = list().packs?.[id] || {};
-    return { ...e, on: e.on ?? id !== BASE_ID, parts: e.parts || {}, options: e.options || {} };
+    return { ...e, on: (e.on ?? id !== BASE_ID) && !lockedHere(id), parts: e.parts || {}, options: e.options || {} };
   };
   const entryW = (id) => {
     const L = list();
@@ -1626,12 +1901,13 @@ export function createPacks({
   const userPack = () => {
     const values = {};
     for (const [k, v] of Object.entries(state.user.settings || {})) if (C.settings[k]) values[k] = v;
+    for (const [k, v] of Object.entries(values)) if (C.settings[k].type === 'list' && !Array.isArray(v)) delete values[k];
     const lay = state.user.layout?.[form_];
     return { id: 'user', builtin: false, options: [], look: [], images: [], sounds: [], modules: [],
-      settings: [{ values }], layouts: lay ? [{ layout: lay.layout, options: lay.options || {} }] : [] };
+      gestures: [], settings: [{ values }], layouts: lay ? [{ layout: lay.layout, options: lay.options || {} }] : [] };
   };
   const stack = () => [
-    { pack: userPack(), on: true, user: true },
+    { pack: userPack(), on: true, user: true, arrange: state.user.arrange?.[form_], gestures: state.user.gestures },
     ...order().map((id) => { const e = entry(id); return { pack: packOf(id), on: e.on, parts: e.parts, options: e.options }; }),
     { pack: still, on: true },
   ];
@@ -1645,7 +1921,8 @@ export function createPacks({
     if (!before || !same(before.look, resolved.look)) changed.push('look');
     if (!before || !same(before.layout, resolved.layout)) changed.push('layout');
     if (!before || !same(before.settings, resolved.settings)) changed.push('settings');
-    if (!before || !same(before.images, resolved.images)) changed.push('images');
+    if (!before || !same(before.gestures, resolved.gestures)) changed.push('gestures');
+    if (!before || !same(before.images, resolved.images) || !same(before.backgrounds, resolved.backgrounds)) changed.push('images');
     if (!before || !same(before.sounds, resolved.sounds)) changed.push('sounds');
     if (kind !== 'option' && kind !== 'start') changed.push('list');
     if (kind === 'option') changed.push('options');
@@ -1709,7 +1986,7 @@ export function createPacks({
         const has = partsHere(p, app, null);
         return {
           id, name: p.name, version: p.version, author: p.author, description: text(p.description, lang),
-          builtin: p.builtin, on: e.on, asked: !!e.asked || !p.options.some((o) => o.required), canRemove: !p.builtin, canMove: true,
+          builtin: p.builtin, on: e.on, locked: lockedHere(id), asked: !!e.asked || !p.options.some((o) => o.required), canRemove: !p.builtin, canMove: true,
           parts: has.map((part) => ({ part, title: W.part[part], on: part === 'modules' ? modulesOn(id) : e.parts[part] ?? PART_ON[part] })),
           usedHere: has.length > 0,
           options: optionsOf(id),
@@ -1756,7 +2033,7 @@ export function createPacks({
         // Option values carry over by key; a changed type goes back to its default.
         for (const k of Object.keys(e.options)) {
           const o = v.pack.options.find((x) => x.key === k);
-          if (!o || fits({ type: o.type, min: o.min, max: o.max, choices: o.choices?.map((c) => c.value) }, e.options[k]).why) delete e.options[k];
+          if (!o || fits(specOfOption(o), e.options[k]).why) delete e.options[k];
         }
         // A pack with required options waits for its small sheet: it turns
         // on when the page calls setOn(id, true) after Continue.
@@ -1846,7 +2123,15 @@ export function createPacks({
       list().order = stored().map((x) => (known(x) ? next[i++] : x));
       commit('order', id);
     },
-    setOn(id, on) { if (!known(id)) return; const e = entryW(id); e.on = !!on; if (on) e.asked = true; commit('on', id); },
+    setOn(id, on) {
+      if (!known(id)) return undefined;
+      // Arrived from another device with modules: this device's review sheet first.
+      if (on && lockedHere(id)) return { review: true };
+      const e = entryW(id); e.on = !!on; if (on) e.asked = true; commit('on', id);
+      return { ok: true };
+    },
+    /** Packs with modules that arrived from another device, off here until approved here. */
+    locked: () => order().filter((id) => lockedHere(id)),
     setPart(id, part, on) {
       if (!known(id) || !PARTS.includes(part)) return undefined;
       if (part === 'modules') {
@@ -1869,17 +2154,18 @@ export function createPacks({
     /** The app's slots (contracts/slots.json): Map id -> slot. */
     slots: C.slots,
     /** What the review sheet shows before a pack's modules may run: { id, name,
-        author, version, description, fingerprint, modules: [{ slot, hosts, wasm }],
-        hosts, new: { slots, hosts, first }, approved } or null. */
+        author, version, description, fingerprint, modules: [{ slot, hosts, wasm, sees }],
+        hosts, new: { slots, hosts, first }, approved, locked } or null. */
     review(id) {
       const b = bodies.get(id);
       if (!b || !b.pack.modules.length) return null;
       const p = b.pack;
       return {
         id, name: p.name, author: p.author, version: p.version, description: text(p.description, lang), fingerprint: b.fingerprint,
-        modules: p.modules.map((m) => ({ slot: m.slot, hosts: m.hosts, wasm: m.wasm.length > 0 })),
+        // sees: what the slot shows the module, in the app's own plain words (contracts/slots.json).
+        modules: p.modules.map((m) => ({ slot: m.slot, hosts: m.hosts, wasm: m.wasm.length > 0, sees: C.slots.has(m.slot) ? text(C.slots.get(m.slot).sees, lang) || null : null })),
         hosts: [...new Set(p.modules.flatMap((m) => m.hosts))],
-        new: StillModules.newSince(approvals.packs[id], p.modules), approved: modulesOn(id),
+        new: StillModules.newSince(approvals.packs[id], p.modules), approved: modulesOn(id), locked: lockedHere(id),
       };
     },
     /** The person's own Add on this device: the modules may run, for this fingerprint only. */
@@ -1949,9 +2235,9 @@ export function createPacks({
     setOption(id, key, value) {
       const o = packOf(id)?.options.find((x) => x.key === key);
       if (!o) return { ok: false, reason: W.noOption };
-      const r = fits({ type: o.type, min: o.min, max: o.max, choices: o.choices?.map((c) => c.value) }, value, W);
+      const r = fits(specOfOption(o), value, W);
       if (r.why) return { ok: false, reason: r.why };
-      entryW(id).options[key] = value;
+      entryW(id).options[key] = r.ok;
       commit('option', id);
       return { ok: true };
     },
@@ -1972,6 +2258,64 @@ export function createPacks({
     setUserSetting(key, value) { if (value === undefined) delete state.user.settings[key]; else state.user.settings[key] = value; commit('user'); },
     setUserLayout(layout, options) { if (!layout) delete state.user.layout[form_]; else state.user.layout[form_] = { layout, options }; commit('user'); },
 
+    /** Your own arrangement: one option of the layout this app is in now (undefined
+        takes it back). It stays yours whichever pack picks the layout. */
+    setLayoutOption(key, value) {
+      const mineNow = (state.user.arrange ||= {})[form_] ||= {};
+      if (value === undefined) delete mineNow[key];
+      else {
+        const spec = layoutNow()?.options[key];
+        if (!spec) return { ok: false, reason: W.noLayoutOption(appName, key) };
+        const r = fits(spec, value, W);
+        if (r.why) return { ok: false, reason: r.why };
+        mineNow[key] = r.ok;
+      }
+      commit('user');
+      return { ok: true };
+    },
+    /** The layout's options as rows: [{ key, type, title, line, choices | members: [{ value,
+        title, required }], min, max, value, usual, from, changed }]. usual: what packs and
+        Still give without your own. Only options the app gave a title. */
+    arrangement() {
+      const L = layoutNow();
+      const rows = Object.values(L?.options || {}).filter((o) => o.title);
+      if (!rows.length) return [];
+      const without = resolveStack(stack().map((l) => (l.user ? { ...l, arrange: null } : l)), { app, form: form_, contract, words: W }).layout.options;
+      return rows.map((o) => ({
+        key: o.key, type: o.type, title: text(o.title, lang), line: text(o.line, lang),
+        ...(o.type === 'choice' ? { choices: o.choices.map((v) => ({ value: v, title: text(o.names[v], lang) })) } : {}),
+        ...(o.type === 'list' ? { members: o.members.map((v) => ({ value: v, title: text(o.names[v], lang), required: o.required.includes(v) })), max: o.max ?? null } : { min: o.min, max: o.max }),
+        value: resolved.layout.options[o.key]?.value, usual: without[o.key]?.value, from: resolved.layout.options[o.key]?.from, changed: own(state.user.arrange?.[form_] || {}, o.key),
+      }));
+    },
+    /** What a trigger does now: the action's name, or null (nothing, or not offered here). */
+    gesture(trigger) { const v = resolved.gestures[trigger]?.value; return v && v !== 'none' ? v : null; },
+    /** Your own choice for a trigger ('none' for nothing, undefined takes it back). */
+    setUserGesture(trigger, action) {
+      const mineNow = state.user.gestures ||= {};
+      if (action === undefined) delete mineNow[trigger];
+      else {
+        const g = C.gestures.find((x) => x.trigger === trigger && x.forms.includes(form_));
+        if (!g) return { ok: false, reason: StillArrange.triggerKind(trigger) === 'never' ? W.neverTrigger : W.noGesture(appName, trigger) };
+        if (!g.choices.includes(action)) return { ok: false, reason: W.notOneOf(action, g.choices) };
+        mineNow[trigger] = action;
+      }
+      commit('user');
+      return { ok: true };
+    },
+    /** The gestures and keys as rows: [{ trigger, title, choices: [{ value, title }], value, usual, from, changed }]. */
+    gestures() {
+      if (!C.gestures.length) return [];
+      const without = resolveStack(stack().map((l) => (l.user ? { ...l, gestures: null } : l)), { app, form: form_, contract, words: W }).gestures;
+      return C.gestures.filter((g) => g.forms.includes(form_)).map((g) => ({
+        trigger: g.trigger, title: g.title ? text(g.title, lang) : StillArrange.triggerTitle(g.trigger, lang),
+        choices: g.choices.map((a) => ({ value: a, title: a === 'none' ? text(StillArrange.PLACES.none, lang) : text(C.actions.get(a).title, lang) })),
+        value: resolved.gestures[g.trigger].value, usual: without[g.trigger].value, from: resolved.gestures[g.trigger].from, changed: own(state.user.gestures || {}, g.trigger),
+      }));
+    },
+    /** An action in the person's words, for a hint under the finger or a tooltip. */
+    actionTitle: (name) => text(C.actions.get(name)?.title, lang),
+
     layout: () => ({ name: resolved.layout.name, from: resolved.layout.from, options: Object.fromEntries(Object.entries(resolved.layout.options).map(([k, v]) => [k, v.value])) }),
     setting: (key) => resolved.settings[key]?.value,
     settings: () => Object.fromEntries(Object.entries(resolved.settings).map(([k, v]) => [k, v.value])),
@@ -1984,6 +2328,16 @@ export function createPacks({
       if (!bytes) return null;
       return { ...(await savedAgain(bytes, r.picture)), from: r.from };
     },
+    /** The picture behind a page (background/<place>) in one theme: { blob, type, w, h, from }
+        or null. In OLED only when a pack brings one for OLED. */
+    async background(place, context) {
+      const r = resolved.backgrounds[place]?.[context];
+      const bytes = r && bodies.get(r.from)?.files.get(r.path);
+      return bytes ? { ...(await savedAgain(bytes, r.picture)), w: r.w, h: r.h, from: r.from } : null;
+    },
+    /** How much canvas goes over that picture (scrimFor). */
+    scrim: (context, pixels) => scrimFor(resolved.look, context, pixels),
+    mutedOnPicture: (context) => mutedOnPicture(resolved.look, context),
     async sound(moment) {
       const r = resolved.sounds[moment];
       const bytes = r && bodies.get(r.from)?.files.get(r.path);
@@ -2024,6 +2378,7 @@ export function createPacks({
     unread: () => [...unread],
   };
 
+  function layoutNow() { return C.layouts.find((x) => x.name === resolved.layout.name && x.forms.includes(form_)); }
   function snapshot(L, id) { return { index: Math.max(0, (L.order || []).indexOf(id)), entry: clone(L.packs?.[id] || { on: true, parts: {}, options: {} }) }; }
   function optionsOf(id) {
     const p = packOf(id), e = entry(id);
@@ -2031,7 +2386,7 @@ export function createPacks({
     const notes = noteMap(id);
     return p.options
       .filter((o) => !o.for || ((!o.for.apps || o.for.apps.includes(app)) && (!o.for.forms || o.for.forms.includes(form_))))
-      .map((o) => ({ ...o, title: text(o.title, lang), line: text(o.line, lang), choices: o.choices?.map((c) => ({ value: c.value, title: text(c.title, lang) })), value: e.options[o.key] ?? o.default, changed: own(e.options, o.key), note: notes.get(o.key) || null }))
+      .map((o) => ({ ...o, title: text(o.title, lang), line: text(o.line, lang), choices: o.choices?.map((c) => ({ value: c.value, title: text(c.title, lang) })), ...(o.type === 'list' ? { members: o.members.map((c) => ({ value: c.value, title: text(c.title, lang), required: o.keep.includes(c.value) })), keep: undefined } : {}), value: e.options[o.key] ?? o.default, changed: own(e.options, o.key), note: notes.get(o.key) || null }))
       .sort((a, b) => (b.required - a.required));
   }
   // A colour an option sets that fell through: "Too faint on dark, using Still's colour".
@@ -2054,7 +2409,8 @@ export function createPacks({
     const p = bodies.get(id)?.pack;
     if (!p?.modules.length) return [];
     const out = [];
-    if (changedCode.has(id)) out.push(W.codeChanged);
+    if (lockedHere(id)) out.push(W.arrivedLocked);
+    else if (changedCode.has(id)) out.push(W.codeChanged);
     if (!modulesOn(id)) return out;
     for (const n of StillModules.slotNotes(p.modules, C.slots, app)) out.push(say(W, n.key, [n.slot, appName]));
     for (const [slot, why] of stopped.get(id) || []) out.push(W.moduleStopped(slot, StillModules.whyWords(W, why)));
@@ -2371,5 +2727,6 @@ async function savedAgain(bytes, type) {
 }
 
 export { STILL_PACK, BASE_PACK };
+export const { arrange, PLACES, GESTURES, GESTURE_PLACES, triggerKind, triggerTitle, keyTrigger } = StillArrange;
 /** Readable source for every module (still-modules.js), for check.mjs and the marketplace. */
 export const moduleSourceProblems = StillModules.moduleSourceProblems;

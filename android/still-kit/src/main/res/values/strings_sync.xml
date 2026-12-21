@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Devices: what a phone says when its connections did not hold (Devices.kt). -->
+<resources>
+    <string name="still_sync_later">This phone cannot open its connections right now. It tries again by itself.</string>
+    <string name="still_sync_moved">Not connected on this phone. Your devices did not come along from the old one. Connect them again to sync.</string>
+    <string name="still_sync_again">Connect again to sync: %1$s</string>
+    <string name="still_sync_others">These need Connect again after that too: %1$s</string>
+</resources>

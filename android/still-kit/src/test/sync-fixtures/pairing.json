@@ -1,0 +1,30 @@
+{
+  "$comment": "Written by ui/sync/test/pairing.test.mjs (STILL_WRITE_FIXTURES=1). I asks, R answers.",
+  "asker": {
+    "xSecret": "AQgPFh0kKzI5QEdOVVxjanF4f4aNlJuiqbC3vsXM09o",
+    "sSeed": "MzpBSE9WXWRrcnmAh46VnKOqsbi_xs3U2-Lp8Pf-BQw",
+    "x": "yP7Kgb4ZbN8sreq_E8SQPXYy3OSVWqaLbl2a3vVOJhY",
+    "s": "tdPse8hXJavPjozHQAVHtvw19OH8rEv4Xi2OaT8kx4w",
+    "id": "45a44cbd6ca205be"
+  },
+  "answerer": {
+    "xSecret": "ZWxzeoGIj5adpKuyucDHztXc4-rx-P8GDRQbIikwNz4",
+    "sSeed": "l56lrLO6wcjP1t3k6_L5AAcOFRwjKjE4P0ZNVFtiaXA",
+    "x": "FbYJk4ZN6W6KASsA1K5bKB-Rfl0Odvak2KuO0_gxqBo",
+    "s": "Kjj2r_xcA-9NVkjac8djBPWmywxaSmu6qWN--Yppkwk",
+    "id": "110e98b76fd106bd"
+  },
+  "nI": "CRAXHiUsMzpBSE9WXWRrcg",
+  "nR": "TVRbYmlwd36FjJOaoaivtg",
+  "commit": "MrnsSGWlvXXtA59ZZrkGpYZka9VvElkUaWdoRlUqmRU",
+  "code": "812 846",
+  "key": "gQ8nGo3BrTIaB-WDfxEEbbU5VVHUdfofHGoC3SDje08",
+  "proofI": "9C6YYTpe9lA56m0k6wR6FrgSnYDfQmZThv5vtxcasGI",
+  "proofR": "0fsbuDXkzsBIANwgjyUchv5R-p7xVFkfJwZuqbZeFAU",
+  "seal": {
+    "seq": 3,
+    "aad": "AAAACXN0aWxsLXJlcQAAAARQT1NUAAAAES9zeW5jL3YxL2V4Y2hhbmdlAAAAA3NpZA",
+    "plain": "eyJzaW5jZSI6MH0",
+    "sealed": "_3N53Wk-eAfEvDjbMdNqzMPeLAjatpRCO-dh"
+  }
+}

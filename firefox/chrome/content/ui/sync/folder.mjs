@@ -7,8 +7,8 @@
 // in apps/<app>.json. The peer speaks the sync records: a pack names its file
 // by the sha256 of the .stillpack as it arrived, and every list sits in one
 // state. So the peer works on a view of its own (sync/view/: state.json,
-// files/<sha256>.stillpack, a copy of approvals.json), and this bridge moves
-// it in and out under the peer's lock:
+// files/<sha256>.stillpack), and this bridge moves it in and out under the
+// peer's lock:
 //
 //   pull()  the apps' folder into the view, before the peer reads it
 //   push()  what the peer changed back into the apps' folder, with the kit's
@@ -17,8 +17,10 @@
 //           merge read, under packs/.lock (compare and swap)
 //
 // A file that arrived by sync reaches the apps' folder only after the peer
-// checked it like a dropped file (validatePack). approvals.json is only ever
-// read here, never written, never synced.
+// checked it like a dropped file (validatePack), marked arrived: an app keeps
+// a pack with modules that arrived off until the person approves it on this
+// device. packs/approvals.json (those approvals) is never read, written or
+// sent by sync.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
@@ -152,9 +154,6 @@ export function createFolderBridge({ packs, view, log = () => {} }) {
     }
     const next = { v: 1, shared: clone(L.shared), apps, installed, removed: [] };
     if (!sameValue(next, before)) await writeAtomic(viewState, text(next), 0o600);
-    const approvals = await bytes(path.join(packs, 'approvals.json'));
-    const had = await bytes(path.join(view, 'approvals.json'));
-    if (!approvals.equals(had)) await writeAtomic(path.join(view, 'approvals.json'), approvals.length ? approvals : '{}\n', 0o600);
     base = read;
     written = next;
   }
@@ -183,7 +182,8 @@ export function createFolderBridge({ packs, view, log = () => {} }) {
       const real = await asReal(r);
       if (!real) continue;
       const had = prev.installed[id];
-      out.installed[id] = isObj(had) && had.fingerprint === real.fingerprint ? { ...clone(had), ...real } : real;
+      // New here, or other files than this device had: it came from another device.
+      out.installed[id] = isObj(had) && had.fingerprint === real.fingerprint ? { ...clone(had), ...real } : { ...real, arrived: true };
     }
     for (const e of Array.isArray(after.removed) ? after.removed : []) {
       if (!isObj(e)) continue;

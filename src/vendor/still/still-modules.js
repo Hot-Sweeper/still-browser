@@ -76,6 +76,7 @@ export const MODULE_TEXT = Object.freeze({
     slotOlder: (slot, app) => `${slot} was made for an older ${app}; the default part shows`,
     moduleStopped: (slot, why) => `${slot} stopped (${why}); the default part shows`,
     codeChanged: 'Its code changed, so its modules stay off until you turn them on again',
+    arrivedLocked: 'Added on another device. It has parts that run code, so it stays off here until you turn it on and check them',
     // Why a module stopped, inside moduleStopped.
     whyTimeout: 'not ready in 2 s',
     whyThrew: (m) => `it failed: ${m}`,
@@ -119,6 +120,7 @@ export const MODULE_TEXT = Object.freeze({
     slotOlder: (slot, app) => `${slot} ist für ein älteres ${app} gebaut; der Standard bleibt`,
     moduleStopped: (slot, why) => `${slot} wurde beendet (${why}); der Standard bleibt`,
     codeChanged: 'Sein Code hat sich geändert, darum bleiben seine Module aus, bis du sie wieder einschaltest',
+    arrivedLocked: 'Auf einem anderen Gerät hinzugefügt. Es hat Teile, die Code ausführen, darum bleibt es hier aus, bis du es einschaltest und sie prüfst',
     whyTimeout: 'nicht in 2 s bereit',
     whyThrew: (m) => `Fehler: ${m}`,
     whyBlocked: (what) => `wollte ${what} erreichen`,
@@ -222,10 +224,11 @@ const jsonSize = (v) => { try { return JSON.stringify(v).length; } catch { retur
 
 /* ---------------------------------------------------------------- slots
    contracts/slots.json: { app, version, slots: [{ id, version, area, state,
-   actions }] }. area: "strip" | "pane" | "row" | "sheet", or
-   { kind, minHeight, maxHeight }. actions: { name: <args schema> }. */
+   actions, sees }] }. area: "strip" | "pane" | "row" | "sheet", or
+   { kind, minHeight, maxHeight }. actions: { name: <args schema> }. sees:
+   what the slot shows a module, in plain words ({ en, de }), for the review sheet. */
 export const AREAS = ['strip', 'pane', 'row', 'sheet'];
-/** The slots of one app: Map id -> { id, version, area, state, actions }. Throws on a bad contract. */
+/** The slots of one app: Map id -> { id, version, area, state, actions, sees }. Throws on a bad contract. */
 export function normaliseSlots(slots = [], app = null) {
   const out = new Map();
   for (const [i, s] of (Array.isArray(slots) ? slots : []).entries()) {
@@ -244,7 +247,13 @@ export function normaliseSlots(slots = [], app = null) {
       if (!ACTION.test(name)) throw new Error(`${where}: action "${name}" must be a short camelCase name`);
       actions[name] = schemaOf(args ?? {}, `${s.id} ${name}`);
     }
-    out.set(s.id, { id: s.id, version: s.version, area, state, actions });
+    // What the slot shows a module, in plain words for the review sheet:
+    // { en, de } (an app's build turns its strings key into this) or one string.
+    const sees = typeof s.sees === 'string' ? { en: s.sees } : isObj(s.sees) ? s.sees : null;
+    if (!sees || typeof sees.en !== 'string' || !sees.en.trim() || Object.values(sees).some((x) => typeof x !== 'string' || x.length > 200)) {
+      throw new Error(`${where}: "sees" must say in plain words what the slot shows a module (strings, at most 200 characters)`);
+    }
+    out.set(s.id, { id: s.id, version: s.version, area, state, actions, sees: { ...sees } });
   }
   return out;
 }

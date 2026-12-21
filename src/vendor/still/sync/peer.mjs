@@ -189,8 +189,9 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
   let lastSync = saved?.lastSync || 0;
   // What this device found checking each pack file as if dropped: sha256 -> { id, fingerprint, modules } or { refused }.
   const checked = saved?.checked || {};
-  // Removals waiting for the person (more than two at once), and packs whose modules are not approved here.
+  // Removals waiting for the person (more than two at once).
   let held = saved?.held || { ids: [], by: null };
+  // Packs an older service locked off here: their on is left alone until the next apply writes the records' on.
   let locked = saved?.locked || [];
   const serial = lock();
   /** One step on the packs folder: the bridge brings it in first and takes it out after. */
@@ -238,7 +239,7 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
 
   /** A pack file, checked exactly as a dropped file is (the validator every app runs). */
   async function checkFile(bytes) {
-    const engine = createPacks({ app: 'still', appName: 'Still', root: null, store: memoryStore(), autoApply: false });
+    const engine = createPacks({ app: 'still', appName: 'Still', root: null, store: memoryStore(), approvals: memoryStore(), autoApply: false });
     try {
       const r = await engine.add(new Uint8Array(bytes), { source: 'sync' });
       return r.ok ? { id: r.id, fingerprint: r.fingerprint, modules: !!r.modules } : { refused: true };
@@ -261,19 +262,6 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
     await writeAtomic(filePath(sha), bytes);
     return true;
   }
-  /**
-   * This device's own module approvals: packs/approvals.json, { packs: { id: { fingerprint } } },
-   * written by the app when the person adds the pack here. Never synced. A file dropped on this
-   * device (not one that arrived by sync) is its own Add already.
-   */
-  async function approvals() {
-    const a = await readJson(path.join(packs, 'approvals.json'), {}).catch(() => ({}));
-    const out = {};
-    for (const c of Object.values(checked)) if (!c.refused && !c.arrived) out[c.id] = c.fingerprint;
-    for (const [id, x] of Object.entries(a?.packs || {})) if (S.isPackId(id) && typeof x?.fingerprint === 'string') out[id] = x.fingerprint;
-    return out;
-  }
-
   /** This device's own changes to packs/state.json into the records. */
   async function refresh() {
     if (!packs) return;
@@ -297,7 +285,11 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
     if (!packs) return;
     const before = await readJson(packsFile, {});
     await checkAll();
-    const r = S.applyPacksState(packsRecord(), before, { files: await haveFiles(), whole, now: now(), confirm, checked, approved: await approvals(), local: localSettings });
+    // Modules are the apps' business: packs/approvals.json is this device's
+    // own and sync never reads it. A pack that arrived with modules is marked
+    // arrived in the folder (folder.mjs), and the apps keep it off until the
+    // person approves it here (still-packs.js).
+    const r = S.applyPacksState(packsRecord(), before, { files: await haveFiles(), whole, now: now(), confirm, checked, local: localSettings, lock: false });
     waiting = { pending: r.pending, need: r.need };
     const tomb = r.held.map((id) => packsRecord()[S.key('pack', id)]).find((f) => f?.gone);
     held = { ids: r.held, by: r.held.length ? S.parseStamp(tomb?.at)?.device || null : null };
@@ -656,11 +648,10 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
     get waiting() { return { ...waiting }; },
     /** Removals held for the person: { ids, by } ("3 packs were removed on Space Station. Remove them here too?"). */
     get held() { return { ids: [...held.ids], by: held.by }; },
-    /** Packs with modules this device has not approved: off here until its own Add. */
-    get locked() { return [...locked]; },
     /** Devices Disconnected anywhere: never synced with again. */
     get revoked() { return [...revoked()].sort(); },
-    peers: () => Object.entries(peers).map(([id, p]) => ({ id, name: p.name, kind: p.kind, lastSync: p.lastSync })),
+    /** reachable: false for a device that only asks (a phone: no address, it never listens). */
+    peers: () => Object.entries(peers).map(([id, p]) => ({ id, name: p.name, kind: p.kind, lastSync: p.lastSync, reachable: !!peerUrl(p.url) })),
 
     /** The person's answer to held removals: remove them here too (with Undo), or keep them (everywhere again). */
     async answerHeld(remove) {

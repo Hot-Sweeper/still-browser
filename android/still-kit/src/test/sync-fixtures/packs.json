@@ -1,0 +1,4348 @@
+{
+  "note": "packs-state: packs/state.json to fields (diff) and back (apply).",
+  "diff": [
+    {
+      "name": "first time: every value",
+      "fields": {},
+      "state": {
+        "v": 1,
+        "shared": {
+          "order": [
+            "ink",
+            "app.still.base"
+          ],
+          "packs": {
+            "ink": {
+              "on": true,
+              "parts": {
+                "sounds": true
+              },
+              "options": {
+                "color": "#e05a47"
+              },
+              "asked": true
+            },
+            "app.still.base": {
+              "on": false,
+              "parts": {},
+              "options": {}
+            }
+          }
+        },
+        "apps": {
+          "still-music": {
+            "follow": true
+          },
+          "still": {
+            "follow": false,
+            "order": [
+              "app.still.base",
+              "ink"
+            ],
+            "packs": {
+              "ink": {
+                "on": false,
+                "parts": {},
+                "options": {}
+              }
+            }
+          }
+        },
+        "installed": {
+          "ink": {
+            "file": "1111111111111111111111111111111111111111111111111111111111111111",
+            "fingerprint": "f1",
+            "source": "drop",
+            "added": 1766200000000,
+            "manifest": {
+              "id": "ink"
+            }
+          }
+        },
+        "removed": [
+          {
+            "id": "old",
+            "at": 1766299990000,
+            "name": "Old"
+          }
+        ],
+        "user": {
+          "settings": {
+            "cover-light": true
+          },
+          "layout": {
+            "phone": {
+              "layout": "base",
+              "options": {
+                "tabs.position": "bottom"
+              }
+            }
+          }
+        }
+      },
+      "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa",
+      "expect": {
+        "apps/still-music/follow": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "apps/still/follow": {
+          "v": false,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/app.still.base/on": {
+          "v": false,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/app.still.base/place": {
+          "v": 2,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/asked": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/on": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/option/color": {
+          "v": "#e05a47",
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/part/sounds": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/place": {
+          "v": 1,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/still/app.still.base/place": {
+          "v": 1,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/still/ink/on": {
+          "v": false,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/still/ink/place": {
+          "v": 2,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/ink": {
+          "v": {
+            "file": "1111111111111111111111111111111111111111111111111111111111111111",
+            "source": "drop",
+            "added": 1766200000000
+          },
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "user/layout/phone": {
+          "v": {
+            "layout": "base",
+            "options": {
+              "tabs.position": "bottom"
+            }
+          },
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "user/setting/cover-light": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        }
+      }
+    },
+    {
+      "name": "nothing changed: nothing to send",
+      "fields": {
+        "apps/still-music/follow": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "apps/still/follow": {
+          "v": false,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/app.still.base/on": {
+          "v": false,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/app.still.base/place": {
+          "v": 2,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/asked": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/on": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/option/color": {
+          "v": "#e05a47",
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/part/sounds": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/place": {
+          "v": 1,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/still/app.still.base/place": {
+          "v": 1,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/still/ink/on": {
+          "v": false,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/still/ink/place": {
+          "v": 2,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/ink": {
+          "v": {
+            "added": 1766200000000,
+            "file": "1111111111111111111111111111111111111111111111111111111111111111",
+            "source": "drop"
+          },
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "user/layout/phone": {
+          "v": {
+            "layout": "base",
+            "options": {
+              "tabs.position": "bottom"
+            }
+          },
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "user/setting/cover-light": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        }
+      },
+      "state": {
+        "v": 1,
+        "shared": {
+          "order": [
+            "ink",
+            "app.still.base"
+          ],
+          "packs": {
+            "ink": {
+              "on": true,
+              "parts": {
+                "sounds": true
+              },
+              "options": {
+                "color": "#e05a47"
+              },
+              "asked": true
+            },
+            "app.still.base": {
+              "on": false,
+              "parts": {},
+              "options": {}
+            }
+          }
+        },
+        "apps": {
+          "still-music": {
+            "follow": true
+          },
+          "still": {
+            "follow": false,
+            "order": [
+              "app.still.base",
+              "ink"
+            ],
+            "packs": {
+              "ink": {
+                "on": false,
+                "parts": {},
+                "options": {}
+              }
+            }
+          }
+        },
+        "installed": {
+          "ink": {
+            "file": "1111111111111111111111111111111111111111111111111111111111111111",
+            "fingerprint": "f1",
+            "source": "drop",
+            "added": 1766200000000,
+            "manifest": {
+              "id": "ink"
+            }
+          }
+        },
+        "removed": [
+          {
+            "id": "old",
+            "at": 1766299990000,
+            "name": "Old"
+          }
+        ],
+        "user": {
+          "settings": {
+            "cover-light": true
+          },
+          "layout": {
+            "phone": {
+              "layout": "base",
+              "options": {
+                "tabs.position": "bottom"
+              }
+            }
+          }
+        }
+      },
+      "at": "019b3faf22e8-0000-aaaaaaaaaaaaaaaa",
+      "expect": {}
+    },
+    {
+      "name": "a move, an option, a setting cleared, an app back to Follow",
+      "fields": {
+        "apps/still-music/follow": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "apps/still/follow": {
+          "v": false,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/app.still.base/on": {
+          "v": false,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/app.still.base/place": {
+          "v": 2,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/asked": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/on": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/option/color": {
+          "v": "#e05a47",
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/part/sounds": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/place": {
+          "v": 1,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/still/app.still.base/place": {
+          "v": 1,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/still/ink/on": {
+          "v": false,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/still/ink/place": {
+          "v": 2,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/ink": {
+          "v": {
+            "added": 1766200000000,
+            "file": "1111111111111111111111111111111111111111111111111111111111111111",
+            "source": "drop"
+          },
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "user/layout/phone": {
+          "v": {
+            "layout": "base",
+            "options": {
+              "tabs.position": "bottom"
+            }
+          },
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "user/setting/cover-light": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        }
+      },
+      "state": {
+        "v": 1,
+        "shared": {
+          "order": [
+            "app.still.base",
+            "ink"
+          ],
+          "packs": {
+            "ink": {
+              "on": true,
+              "parts": {
+                "sounds": true
+              },
+              "options": {
+                "color": "#3a7bd5"
+              },
+              "asked": true
+            },
+            "app.still.base": {
+              "on": false,
+              "parts": {},
+              "options": {}
+            }
+          }
+        },
+        "apps": {
+          "still-music": {
+            "follow": true
+          },
+          "still": {
+            "follow": true
+          }
+        },
+        "installed": {
+          "ink": {
+            "file": "1111111111111111111111111111111111111111111111111111111111111111",
+            "fingerprint": "f1",
+            "source": "drop",
+            "added": 1766200000000,
+            "manifest": {
+              "id": "ink"
+            }
+          }
+        },
+        "removed": [
+          {
+            "id": "old",
+            "at": 1766299990000,
+            "name": "Old"
+          }
+        ],
+        "user": {
+          "settings": {},
+          "layout": {
+            "phone": {
+              "layout": "base",
+              "options": {
+                "tabs.position": "bottom"
+              }
+            }
+          }
+        }
+      },
+      "at": "019b3faf22e8-0000-aaaaaaaaaaaaaaaa",
+      "expect": {
+        "apps/still/follow": {
+          "v": true,
+          "at": "019b3faf22e8-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/option/color": {
+          "v": "#3a7bd5",
+          "at": "019b3faf22e8-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/place": {
+          "v": 3,
+          "at": "019b3faf22e8-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/still/app.still.base/place": {
+          "gone": true,
+          "at": "019b3faf22e8-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/still/ink/on": {
+          "gone": true,
+          "at": "019b3faf22e8-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/still/ink/place": {
+          "gone": true,
+          "at": "019b3faf22e8-0000-aaaaaaaaaaaaaaaa"
+        },
+        "user/setting/cover-light": {
+          "gone": true,
+          "at": "019b3faf22e8-0000-aaaaaaaaaaaaaaaa"
+        }
+      }
+    },
+    {
+      "name": "a pack removed: tombstones",
+      "fields": {
+        "apps/still-music/follow": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "apps/still/follow": {
+          "v": false,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/app.still.base/on": {
+          "v": false,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/app.still.base/place": {
+          "v": 2,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/asked": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/on": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/option/color": {
+          "v": "#e05a47",
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/part/sounds": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/place": {
+          "v": 1,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/still/app.still.base/place": {
+          "v": 1,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/still/ink/on": {
+          "v": false,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/still/ink/place": {
+          "v": 2,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/ink": {
+          "v": {
+            "added": 1766200000000,
+            "file": "1111111111111111111111111111111111111111111111111111111111111111",
+            "source": "drop"
+          },
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "user/layout/phone": {
+          "v": {
+            "layout": "base",
+            "options": {
+              "tabs.position": "bottom"
+            }
+          },
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "user/setting/cover-light": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        }
+      },
+      "state": {
+        "v": 1,
+        "shared": {
+          "order": [
+            "app.still.base"
+          ],
+          "packs": {
+            "app.still.base": {
+              "on": false,
+              "parts": {},
+              "options": {}
+            }
+          }
+        },
+        "apps": {
+          "still-music": {
+            "follow": true
+          },
+          "still": {
+            "follow": false,
+            "order": [
+              "app.still.base"
+            ],
+            "packs": {}
+          }
+        },
+        "installed": {},
+        "removed": [
+          {
+            "id": "old",
+            "at": 1766299990000,
+            "name": "Old"
+          }
+        ],
+        "user": {
+          "settings": {
+            "cover-light": true
+          },
+          "layout": {
+            "phone": {
+              "layout": "base",
+              "options": {
+                "tabs.position": "bottom"
+              }
+            }
+          }
+        }
+      },
+      "at": "019b3faf22e8-0000-aaaaaaaaaaaaaaaa",
+      "expect": {
+        "list/shared/ink/asked": {
+          "gone": true,
+          "at": "019b3faf22e8-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/on": {
+          "gone": true,
+          "at": "019b3faf22e8-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/option/color": {
+          "gone": true,
+          "at": "019b3faf22e8-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/part/sounds": {
+          "gone": true,
+          "at": "019b3faf22e8-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/place": {
+          "gone": true,
+          "at": "019b3faf22e8-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/still/ink/on": {
+          "gone": true,
+          "at": "019b3faf22e8-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/still/ink/place": {
+          "gone": true,
+          "at": "019b3faf22e8-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/ink": {
+          "gone": true,
+          "at": "019b3faf22e8-0000-aaaaaaaaaaaaaaaa"
+        }
+      }
+    },
+    {
+      "name": "a pack still waiting for its file is not a removal",
+      "fields": {
+        "apps/still-music/follow": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "apps/still/follow": {
+          "v": false,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/app.still.base/on": {
+          "v": false,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/app.still.base/place": {
+          "v": 2,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/asked": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/on": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/option/color": {
+          "v": "#e05a47",
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/part/sounds": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/place": {
+          "v": 1,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/still/app.still.base/place": {
+          "v": 1,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/still/ink/on": {
+          "v": false,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/still/ink/place": {
+          "v": 2,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/ink": {
+          "v": {
+            "added": 1766200000000,
+            "file": "1111111111111111111111111111111111111111111111111111111111111111",
+            "source": "drop"
+          },
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "user/layout/phone": {
+          "v": {
+            "layout": "base",
+            "options": {
+              "tabs.position": "bottom"
+            }
+          },
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "user/setting/cover-light": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        }
+      },
+      "state": {
+        "v": 1,
+        "shared": {
+          "order": [
+            "app.still.base"
+          ],
+          "packs": {
+            "app.still.base": {
+              "on": false,
+              "parts": {},
+              "options": {}
+            }
+          }
+        },
+        "apps": {
+          "still-music": {
+            "follow": true
+          },
+          "still": {
+            "follow": false,
+            "order": [
+              "app.still.base"
+            ],
+            "packs": {}
+          }
+        },
+        "installed": {},
+        "removed": [
+          {
+            "id": "old",
+            "at": 1766299990000,
+            "name": "Old"
+          }
+        ],
+        "user": {
+          "settings": {
+            "cover-light": true
+          },
+          "layout": {
+            "phone": {
+              "layout": "base",
+              "options": {
+                "tabs.position": "bottom"
+              }
+            }
+          }
+        }
+      },
+      "at": "019b3faf22e8-0000-aaaaaaaaaaaaaaaa",
+      "pending": [
+        "ink"
+      ],
+      "expect": {}
+    },
+    {
+      "name": "joining: what the others have wins, only new values are added",
+      "fields": {
+        "apps/still-music/follow": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "apps/still/follow": {
+          "v": false,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/app.still.base/on": {
+          "v": false,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/app.still.base/place": {
+          "v": 2,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/asked": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/on": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/option/color": {
+          "v": "#e05a47",
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/part/sounds": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/place": {
+          "v": 1,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/still/app.still.base/place": {
+          "v": 1,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/still/ink/on": {
+          "v": false,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/still/ink/place": {
+          "v": 2,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/ink": {
+          "v": {
+            "added": 1766200000000,
+            "file": "1111111111111111111111111111111111111111111111111111111111111111",
+            "source": "drop"
+          },
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "user/layout/phone": {
+          "v": {
+            "layout": "base",
+            "options": {
+              "tabs.position": "bottom"
+            }
+          },
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "user/setting/cover-light": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        }
+      },
+      "state": {
+        "v": 1,
+        "shared": {
+          "order": [
+            "calm",
+            "app.still.base",
+            "ink"
+          ],
+          "packs": {
+            "app.still.base": {
+              "on": true,
+              "parts": {},
+              "options": {}
+            },
+            "calm": {
+              "on": true,
+              "parts": {},
+              "options": {
+                "tint": 3
+              }
+            }
+          }
+        },
+        "apps": {
+          "still": {
+            "follow": false,
+            "order": [
+              "ink"
+            ],
+            "packs": {
+              "ink": {
+                "on": true,
+                "parts": {},
+                "options": {}
+              }
+            }
+          }
+        },
+        "installed": {
+          "calm": {
+            "file": "2222222222222222222222222222222222222222222222222222222222222222",
+            "source": "drop",
+            "added": 5
+          }
+        },
+        "user": {
+          "settings": {
+            "cover-light": false,
+            "density": "compact"
+          }
+        }
+      },
+      "at": "019b3faf22e8-0000-aaaaaaaaaaaaaaaa",
+      "join": true,
+      "expect": {
+        "list/shared/calm/on": {
+          "v": true,
+          "at": "019b3faf22e8-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/calm/option/tint": {
+          "v": 3,
+          "at": "019b3faf22e8-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/calm/place": {
+          "v": 1,
+          "at": "019b3faf22e8-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/calm": {
+          "v": {
+            "file": "2222222222222222222222222222222222222222222222222222222222222222",
+            "source": "drop",
+            "added": 5
+          },
+          "at": "019b3faf22e8-0000-aaaaaaaaaaaaaaaa"
+        },
+        "user/setting/density": {
+          "v": "compact",
+          "at": "019b3faf22e8-0000-aaaaaaaaaaaaaaaa"
+        }
+      }
+    },
+    {
+      "name": "the modules part and the fingerprint never leave the device",
+      "fields": {},
+      "state": {
+        "v": 1,
+        "shared": {
+          "order": [
+            "ink",
+            "gear",
+            "app.still.base"
+          ],
+          "packs": {
+            "ink": {
+              "on": true,
+              "parts": {},
+              "options": {}
+            },
+            "gear": {
+              "on": true,
+              "parts": {
+                "modules": true
+              },
+              "options": {}
+            }
+          }
+        },
+        "installed": {
+          "ink": {
+            "file": "1111111111111111111111111111111111111111111111111111111111111111",
+            "fingerprint": "f1",
+            "source": "drop",
+            "added": 1
+          }
+        }
+      },
+      "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa",
+      "expect": {
+        "list/shared/app.still.base/place": {
+          "v": 3,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/gear/on": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/gear/place": {
+          "v": 2,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/on": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/place": {
+          "v": 1,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/ink": {
+          "v": {
+            "file": "1111111111111111111111111111111111111111111111111111111111111111",
+            "source": "drop",
+            "added": 1
+          },
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        }
+      }
+    },
+    {
+      "name": "held and locked packs are left alone: no removal, no value, no on",
+      "fields": {
+        "list/shared/app.still.base/place": {
+          "v": 4,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/app.still.base/on": {
+          "v": false,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/ink": {
+          "gone": true,
+          "at": "019b3fae34a5-0000-bbbbbbbbbbbbbbbb"
+        },
+        "list/shared/ink/place": {
+          "gone": true,
+          "at": "019b3fae34a5-0000-bbbbbbbbbbbbbbbb"
+        },
+        "list/shared/ink/on": {
+          "gone": true,
+          "at": "019b3fae34a5-0000-bbbbbbbbbbbbbbbb"
+        },
+        "pack/calm": {
+          "v": {
+            "file": "2222222222222222222222222222222222222222222222222222222222222222",
+            "source": "drop",
+            "added": 2
+          },
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/calm/place": {
+          "v": 2,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/calm/on": {
+          "v": true,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/dusk": {
+          "gone": true,
+          "at": "019b3fae34a5-0000-bbbbbbbbbbbbbbbb"
+        },
+        "list/shared/dusk/place": {
+          "gone": true,
+          "at": "019b3fae34a5-0000-bbbbbbbbbbbbbbbb"
+        },
+        "list/shared/dusk/on": {
+          "gone": true,
+          "at": "019b3fae34a5-0000-bbbbbbbbbbbbbbbb"
+        },
+        "pack/gear": {
+          "v": {
+            "file": "5555555555555555555555555555555555555555555555555555555555555555",
+            "source": "drop",
+            "added": 5
+          },
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/gear/place": {
+          "v": 3,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/gear/on": {
+          "v": true,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        }
+      },
+      "state": {
+        "v": 1,
+        "shared": {
+          "order": [
+            "ink",
+            "calm",
+            "dusk",
+            "gear",
+            "app.still.base"
+          ],
+          "packs": {
+            "ink": {
+              "on": true,
+              "parts": {},
+              "options": {}
+            },
+            "calm": {
+              "on": true,
+              "parts": {},
+              "options": {}
+            },
+            "dusk": {
+              "on": false,
+              "parts": {},
+              "options": {}
+            },
+            "app.still.base": {
+              "on": false,
+              "parts": {},
+              "options": {}
+            },
+            "gear": {
+              "on": false,
+              "parts": {},
+              "options": {}
+            }
+          }
+        },
+        "installed": {
+          "ink": {
+            "file": "1111111111111111111111111111111111111111111111111111111111111111",
+            "fingerprint": "f1",
+            "source": "drop",
+            "added": 1
+          },
+          "calm": {
+            "file": "2222222222222222222222222222222222222222222222222222222222222222",
+            "fingerprint": "f2",
+            "source": "drop",
+            "added": 2
+          },
+          "dusk": {
+            "file": "3333333333333333333333333333333333333333333333333333333333333333",
+            "fingerprint": "f3",
+            "source": "drop",
+            "added": 3
+          },
+          "gear": {
+            "file": "5555555555555555555555555555555555555555555555555555555555555555",
+            "fingerprint": "g1",
+            "modules": true,
+            "source": "drop",
+            "added": 5
+          }
+        },
+        "removed": []
+      },
+      "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa",
+      "held": [
+        "ink",
+        "dusk"
+      ],
+      "locked": [
+        "gear"
+      ],
+      "expect": {}
+    },
+    {
+      "name": "local settings never leave and are never removed",
+      "fields": {
+        "user/setting/volume": {
+          "v": 0.1,
+          "at": "019b3fae34a0-0000-bbbbbbbbbbbbbbbb"
+        }
+      },
+      "state": {
+        "v": 1,
+        "user": {
+          "settings": {
+            "volume": 0.8,
+            "density": "roomy"
+          }
+        }
+      },
+      "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa",
+      "local": [
+        "volume"
+      ],
+      "expect": {
+        "user/setting/density": {
+          "v": "roomy",
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        }
+      }
+    },
+    {
+      "name": "your own arrangement and gestures",
+      "fields": {},
+      "state": {
+        "user": {
+          "settings": {},
+          "layout": {},
+          "arrange": {
+            "phone": {
+              "tabs.shown": [
+                "home",
+                "settings"
+              ],
+              "tabs.position": "top"
+            }
+          },
+          "gestures": {
+            "row.swipeLeft": "like"
+          }
+        }
+      },
+      "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa",
+      "expect": {
+        "user/arrange/phone/tabs.position": {
+          "v": "top",
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "user/arrange/phone/tabs.shown": {
+          "v": [
+            "home",
+            "settings"
+          ],
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "user/gesture/row.swipeLeft": {
+          "v": "like",
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        }
+      }
+    }
+  ],
+  "apply": [
+    {
+      "name": "from nothing: the whole state, local-only parts kept",
+      "fields": {
+        "apps/still-music/follow": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "apps/still/follow": {
+          "v": false,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/app.still.base/on": {
+          "v": false,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/app.still.base/place": {
+          "v": 2,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/asked": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/on": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/option/color": {
+          "v": "#e05a47",
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/part/sounds": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/place": {
+          "v": 1,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/still/app.still.base/place": {
+          "v": 1,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/still/ink/on": {
+          "v": false,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/still/ink/place": {
+          "v": 2,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/ink": {
+          "v": {
+            "added": 1766200000000,
+            "file": "1111111111111111111111111111111111111111111111111111111111111111",
+            "source": "drop"
+          },
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "user/layout/phone": {
+          "v": {
+            "layout": "base",
+            "options": {
+              "tabs.position": "bottom"
+            }
+          },
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "user/setting/cover-light": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        }
+      },
+      "state": {
+        "v": 1,
+        "removed": [
+          {
+            "id": "x",
+            "at": 1,
+            "name": "X"
+          }
+        ]
+      },
+      "files": [
+        "1111111111111111111111111111111111111111111111111111111111111111"
+      ],
+      "expect": {
+        "state": {
+          "v": 1,
+          "removed": [
+            {
+              "id": "x",
+              "at": 1,
+              "name": "X"
+            }
+          ],
+          "installed": {
+            "ink": {
+              "file": "1111111111111111111111111111111111111111111111111111111111111111",
+              "source": "drop",
+              "added": 1766200000000
+            }
+          },
+          "shared": {
+            "order": [
+              "ink",
+              "app.still.base"
+            ],
+            "packs": {
+              "app.still.base": {
+                "on": false,
+                "parts": {},
+                "options": {}
+              },
+              "ink": {
+                "on": true,
+                "parts": {
+                  "sounds": true
+                },
+                "options": {
+                  "color": "#e05a47"
+                },
+                "asked": true
+              }
+            }
+          },
+          "apps": {
+            "still": {
+              "follow": false,
+              "order": [
+                "app.still.base",
+                "ink"
+              ],
+              "packs": {
+                "ink": {
+                  "on": false,
+                  "parts": {},
+                  "options": {}
+                }
+              }
+            },
+            "still-music": {
+              "follow": true
+            }
+          },
+          "user": {
+            "settings": {
+              "cover-light": true
+            },
+            "layout": {
+              "phone": {
+                "layout": "base",
+                "options": {
+                  "tabs.position": "bottom"
+                }
+              }
+            }
+          }
+        },
+        "pending": [],
+        "need": [],
+        "removed": [],
+        "held": [],
+        "locked": []
+      },
+      "now": 1766300000000
+    },
+    {
+      "name": "a pack whose file has not arrived waits",
+      "fields": {
+        "apps/still-music/follow": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "apps/still/follow": {
+          "v": false,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/app.still.base/on": {
+          "v": false,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/app.still.base/place": {
+          "v": 2,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/asked": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/on": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/option/color": {
+          "v": "#e05a47",
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/part/sounds": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/place": {
+          "v": 1,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/still/app.still.base/place": {
+          "v": 1,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/still/ink/on": {
+          "v": false,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/still/ink/place": {
+          "v": 2,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/ink": {
+          "v": {
+            "added": 1766200000000,
+            "file": "1111111111111111111111111111111111111111111111111111111111111111",
+            "source": "drop"
+          },
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "user/layout/phone": {
+          "v": {
+            "layout": "base",
+            "options": {
+              "tabs.position": "bottom"
+            }
+          },
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "user/setting/cover-light": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/calm": {
+          "v": {
+            "file": "2222222222222222222222222222222222222222222222222222222222222222",
+            "source": "marketplace",
+            "added": 1766250000000
+          },
+          "at": "019b3faf20f4-0000-bbbbbbbbbbbbbbbb"
+        },
+        "list/shared/calm/place": {
+          "v": 0,
+          "at": "019b3faf20f4-0000-bbbbbbbbbbbbbbbb"
+        },
+        "list/shared/calm/on": {
+          "v": true,
+          "at": "019b3faf20f4-0000-bbbbbbbbbbbbbbbb"
+        }
+      },
+      "state": {
+        "v": 1,
+        "shared": {
+          "order": [
+            "ink",
+            "app.still.base"
+          ],
+          "packs": {
+            "ink": {
+              "on": true,
+              "parts": {
+                "sounds": true
+              },
+              "options": {
+                "color": "#e05a47"
+              },
+              "asked": true
+            },
+            "app.still.base": {
+              "on": false,
+              "parts": {},
+              "options": {}
+            }
+          }
+        },
+        "apps": {
+          "still-music": {
+            "follow": true
+          },
+          "still": {
+            "follow": false,
+            "order": [
+              "app.still.base",
+              "ink"
+            ],
+            "packs": {
+              "ink": {
+                "on": false,
+                "parts": {},
+                "options": {}
+              }
+            }
+          }
+        },
+        "installed": {
+          "ink": {
+            "file": "1111111111111111111111111111111111111111111111111111111111111111",
+            "fingerprint": "f1",
+            "source": "drop",
+            "added": 1766200000000,
+            "manifest": {
+              "id": "ink"
+            }
+          }
+        },
+        "removed": [
+          {
+            "id": "old",
+            "at": 1766299990000,
+            "name": "Old"
+          }
+        ],
+        "user": {
+          "settings": {
+            "cover-light": true
+          },
+          "layout": {
+            "phone": {
+              "layout": "base",
+              "options": {
+                "tabs.position": "bottom"
+              }
+            }
+          }
+        }
+      },
+      "files": [
+        "1111111111111111111111111111111111111111111111111111111111111111"
+      ],
+      "expect": {
+        "state": {
+          "v": 1,
+          "shared": {
+            "order": [
+              "calm",
+              "ink",
+              "app.still.base"
+            ],
+            "packs": {
+              "app.still.base": {
+                "on": false,
+                "parts": {},
+                "options": {}
+              },
+              "calm": {
+                "on": true,
+                "parts": {},
+                "options": {}
+              },
+              "ink": {
+                "on": true,
+                "parts": {
+                  "sounds": true
+                },
+                "options": {
+                  "color": "#e05a47"
+                },
+                "asked": true
+              }
+            }
+          },
+          "apps": {
+            "still-music": {
+              "follow": true
+            },
+            "still": {
+              "follow": false,
+              "order": [
+                "app.still.base",
+                "ink"
+              ],
+              "packs": {
+                "ink": {
+                  "on": false,
+                  "parts": {},
+                  "options": {}
+                }
+              }
+            }
+          },
+          "installed": {
+            "ink": {
+              "file": "1111111111111111111111111111111111111111111111111111111111111111",
+              "source": "drop",
+              "added": 1766200000000,
+              "fingerprint": "f1",
+              "manifest": {
+                "id": "ink"
+              }
+            }
+          },
+          "removed": [
+            {
+              "id": "old",
+              "at": 1766299990000,
+              "name": "Old"
+            }
+          ],
+          "user": {
+            "settings": {
+              "cover-light": true
+            },
+            "layout": {
+              "phone": {
+                "layout": "base",
+                "options": {
+                  "tabs.position": "bottom"
+                }
+              }
+            }
+          }
+        },
+        "pending": [
+          "calm"
+        ],
+        "need": [
+          "2222222222222222222222222222222222222222222222222222222222222222"
+        ],
+        "removed": [],
+        "held": [],
+        "locked": []
+      },
+      "now": 1766300000000
+    },
+    {
+      "name": "its file arrived",
+      "fields": {
+        "apps/still-music/follow": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "apps/still/follow": {
+          "v": false,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/app.still.base/on": {
+          "v": false,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/app.still.base/place": {
+          "v": 2,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/asked": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/on": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/option/color": {
+          "v": "#e05a47",
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/part/sounds": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/place": {
+          "v": 1,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/still/app.still.base/place": {
+          "v": 1,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/still/ink/on": {
+          "v": false,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/still/ink/place": {
+          "v": 2,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/ink": {
+          "v": {
+            "added": 1766200000000,
+            "file": "1111111111111111111111111111111111111111111111111111111111111111",
+            "source": "drop"
+          },
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "user/layout/phone": {
+          "v": {
+            "layout": "base",
+            "options": {
+              "tabs.position": "bottom"
+            }
+          },
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "user/setting/cover-light": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/calm": {
+          "v": {
+            "file": "2222222222222222222222222222222222222222222222222222222222222222",
+            "source": "marketplace",
+            "added": 1766250000000
+          },
+          "at": "019b3faf20f4-0000-bbbbbbbbbbbbbbbb"
+        },
+        "list/shared/calm/place": {
+          "v": 0,
+          "at": "019b3faf20f4-0000-bbbbbbbbbbbbbbbb"
+        },
+        "list/shared/calm/on": {
+          "v": true,
+          "at": "019b3faf20f4-0000-bbbbbbbbbbbbbbbb"
+        }
+      },
+      "state": {
+        "v": 1,
+        "shared": {
+          "order": [
+            "ink",
+            "app.still.base"
+          ],
+          "packs": {
+            "ink": {
+              "on": true,
+              "parts": {
+                "sounds": true
+              },
+              "options": {
+                "color": "#e05a47"
+              },
+              "asked": true
+            },
+            "app.still.base": {
+              "on": false,
+              "parts": {},
+              "options": {}
+            }
+          }
+        },
+        "apps": {
+          "still-music": {
+            "follow": true
+          },
+          "still": {
+            "follow": false,
+            "order": [
+              "app.still.base",
+              "ink"
+            ],
+            "packs": {
+              "ink": {
+                "on": false,
+                "parts": {},
+                "options": {}
+              }
+            }
+          }
+        },
+        "installed": {
+          "ink": {
+            "file": "1111111111111111111111111111111111111111111111111111111111111111",
+            "fingerprint": "f1",
+            "source": "drop",
+            "added": 1766200000000,
+            "manifest": {
+              "id": "ink"
+            }
+          }
+        },
+        "removed": [
+          {
+            "id": "old",
+            "at": 1766299990000,
+            "name": "Old"
+          }
+        ],
+        "user": {
+          "settings": {
+            "cover-light": true
+          },
+          "layout": {
+            "phone": {
+              "layout": "base",
+              "options": {
+                "tabs.position": "bottom"
+              }
+            }
+          }
+        }
+      },
+      "files": [
+        "1111111111111111111111111111111111111111111111111111111111111111",
+        "2222222222222222222222222222222222222222222222222222222222222222"
+      ],
+      "expect": {
+        "state": {
+          "v": 1,
+          "shared": {
+            "order": [
+              "calm",
+              "ink",
+              "app.still.base"
+            ],
+            "packs": {
+              "app.still.base": {
+                "on": false,
+                "parts": {},
+                "options": {}
+              },
+              "calm": {
+                "on": true,
+                "parts": {},
+                "options": {}
+              },
+              "ink": {
+                "on": true,
+                "parts": {
+                  "sounds": true
+                },
+                "options": {
+                  "color": "#e05a47"
+                },
+                "asked": true
+              }
+            }
+          },
+          "apps": {
+            "still-music": {
+              "follow": true
+            },
+            "still": {
+              "follow": false,
+              "order": [
+                "app.still.base",
+                "ink"
+              ],
+              "packs": {
+                "ink": {
+                  "on": false,
+                  "parts": {},
+                  "options": {}
+                }
+              }
+            }
+          },
+          "installed": {
+            "calm": {
+              "file": "2222222222222222222222222222222222222222222222222222222222222222",
+              "source": "marketplace",
+              "added": 1766250000000
+            },
+            "ink": {
+              "file": "1111111111111111111111111111111111111111111111111111111111111111",
+              "source": "drop",
+              "added": 1766200000000,
+              "fingerprint": "f1",
+              "manifest": {
+                "id": "ink"
+              }
+            }
+          },
+          "removed": [
+            {
+              "id": "old",
+              "at": 1766299990000,
+              "name": "Old"
+            }
+          ],
+          "user": {
+            "settings": {
+              "cover-light": true
+            },
+            "layout": {
+              "phone": {
+                "layout": "base",
+                "options": {
+                  "tabs.position": "bottom"
+                }
+              }
+            }
+          }
+        },
+        "pending": [],
+        "need": [],
+        "removed": [],
+        "held": [],
+        "locked": []
+      },
+      "now": 1766300000000
+    },
+    {
+      "name": "a removal from another device",
+      "fields": {
+        "apps/still-music/follow": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "apps/still/follow": {
+          "v": false,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/app.still.base/on": {
+          "v": false,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/app.still.base/place": {
+          "v": 2,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/asked": {
+          "gone": true,
+          "at": "019b3faf22e8-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/on": {
+          "gone": true,
+          "at": "019b3faf22e8-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/option/color": {
+          "gone": true,
+          "at": "019b3faf22e8-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/part/sounds": {
+          "gone": true,
+          "at": "019b3faf22e8-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/place": {
+          "gone": true,
+          "at": "019b3faf22e8-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/still/app.still.base/place": {
+          "v": 1,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/still/ink/on": {
+          "gone": true,
+          "at": "019b3faf22e8-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/still/ink/place": {
+          "gone": true,
+          "at": "019b3faf22e8-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/ink": {
+          "gone": true,
+          "at": "019b3faf22e8-0000-aaaaaaaaaaaaaaaa"
+        },
+        "user/layout/phone": {
+          "v": {
+            "layout": "base",
+            "options": {
+              "tabs.position": "bottom"
+            }
+          },
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "user/setting/cover-light": {
+          "v": true,
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        }
+      },
+      "state": {
+        "v": 1,
+        "shared": {
+          "order": [
+            "ink",
+            "app.still.base"
+          ],
+          "packs": {
+            "ink": {
+              "on": true,
+              "parts": {
+                "sounds": true
+              },
+              "options": {
+                "color": "#e05a47"
+              },
+              "asked": true
+            },
+            "app.still.base": {
+              "on": false,
+              "parts": {},
+              "options": {}
+            }
+          }
+        },
+        "apps": {
+          "still-music": {
+            "follow": true
+          },
+          "still": {
+            "follow": false,
+            "order": [
+              "app.still.base",
+              "ink"
+            ],
+            "packs": {
+              "ink": {
+                "on": false,
+                "parts": {},
+                "options": {}
+              }
+            }
+          }
+        },
+        "installed": {
+          "ink": {
+            "file": "1111111111111111111111111111111111111111111111111111111111111111",
+            "fingerprint": "f1",
+            "source": "drop",
+            "added": 1766200000000,
+            "manifest": {
+              "id": "ink"
+            }
+          }
+        },
+        "removed": [
+          {
+            "id": "old",
+            "at": 1766299990000,
+            "name": "Old"
+          }
+        ],
+        "user": {
+          "settings": {
+            "cover-light": true
+          },
+          "layout": {
+            "phone": {
+              "layout": "base",
+              "options": {
+                "tabs.position": "bottom"
+              }
+            }
+          }
+        }
+      },
+      "files": [
+        "1111111111111111111111111111111111111111111111111111111111111111"
+      ],
+      "expect": {
+        "state": {
+          "v": 1,
+          "shared": {
+            "order": [
+              "app.still.base"
+            ],
+            "packs": {
+              "app.still.base": {
+                "on": false,
+                "parts": {},
+                "options": {}
+              }
+            }
+          },
+          "apps": {
+            "still-music": {
+              "follow": true
+            },
+            "still": {
+              "follow": false,
+              "order": [
+                "app.still.base"
+              ],
+              "packs": {}
+            }
+          },
+          "installed": {},
+          "removed": [
+            {
+              "id": "old",
+              "at": 1766299990000,
+              "name": "Old"
+            },
+            {
+              "id": "ink",
+              "at": 1766300000000,
+              "installed": {
+                "file": "1111111111111111111111111111111111111111111111111111111111111111",
+                "fingerprint": "f1",
+                "source": "drop",
+                "added": 1766200000000,
+                "manifest": {
+                  "id": "ink"
+                }
+              },
+              "lists": {
+                "shared": {
+                  "index": 0,
+                  "entry": {
+                    "on": true,
+                    "parts": {
+                      "sounds": true
+                    },
+                    "options": {
+                      "color": "#e05a47"
+                    },
+                    "asked": true
+                  }
+                },
+                "still": {
+                  "index": 1,
+                  "entry": {
+                    "on": false,
+                    "parts": {},
+                    "options": {}
+                  }
+                }
+              },
+              "name": "ink",
+              "by": "aaaaaaaaaaaaaaaa"
+            }
+          ],
+          "user": {
+            "settings": {
+              "cover-light": true
+            },
+            "layout": {
+              "phone": {
+                "layout": "base",
+                "options": {
+                  "tabs.position": "bottom"
+                }
+              }
+            }
+          }
+        },
+        "pending": [],
+        "need": [],
+        "removed": [
+          "ink"
+        ],
+        "held": [],
+        "locked": []
+      },
+      "now": 1766300000000
+    },
+    {
+      "name": "whole: back after the window, the record is all there is",
+      "fields": {
+        "list/shared/app.still.base/place": {
+          "v": 1,
+          "at": "019b3faf22e8-0000-aaaaaaaaaaaaaaaa"
+        }
+      },
+      "state": {
+        "v": 1,
+        "shared": {
+          "order": [
+            "ink",
+            "app.still.base"
+          ],
+          "packs": {
+            "ink": {
+              "on": true,
+              "parts": {
+                "sounds": true
+              },
+              "options": {
+                "color": "#e05a47"
+              },
+              "asked": true
+            },
+            "app.still.base": {
+              "on": false,
+              "parts": {},
+              "options": {}
+            }
+          }
+        },
+        "apps": {
+          "still-music": {
+            "follow": true
+          },
+          "still": {
+            "follow": false,
+            "order": [
+              "app.still.base",
+              "ink"
+            ],
+            "packs": {
+              "ink": {
+                "on": false,
+                "parts": {},
+                "options": {}
+              }
+            }
+          }
+        },
+        "installed": {
+          "ink": {
+            "file": "1111111111111111111111111111111111111111111111111111111111111111",
+            "fingerprint": "f1",
+            "source": "drop",
+            "added": 1766200000000,
+            "manifest": {
+              "id": "ink"
+            }
+          }
+        },
+        "removed": [
+          {
+            "id": "old",
+            "at": 1766299990000,
+            "name": "Old"
+          }
+        ],
+        "user": {
+          "settings": {
+            "cover-light": true
+          },
+          "layout": {
+            "phone": {
+              "layout": "base",
+              "options": {
+                "tabs.position": "bottom"
+              }
+            }
+          }
+        }
+      },
+      "files": [
+        "1111111111111111111111111111111111111111111111111111111111111111"
+      ],
+      "whole": true,
+      "expect": {
+        "state": {
+          "v": 1,
+          "shared": {
+            "order": [
+              "app.still.base"
+            ],
+            "packs": {}
+          },
+          "apps": {},
+          "installed": {},
+          "removed": [
+            {
+              "id": "old",
+              "at": 1766299990000,
+              "name": "Old"
+            },
+            {
+              "id": "ink",
+              "at": 1766300000000,
+              "installed": {
+                "file": "1111111111111111111111111111111111111111111111111111111111111111",
+                "fingerprint": "f1",
+                "source": "drop",
+                "added": 1766200000000,
+                "manifest": {
+                  "id": "ink"
+                }
+              },
+              "lists": {
+                "shared": {
+                  "index": 0,
+                  "entry": {
+                    "on": true,
+                    "parts": {
+                      "sounds": true
+                    },
+                    "options": {
+                      "color": "#e05a47"
+                    },
+                    "asked": true
+                  }
+                },
+                "still": {
+                  "index": 1,
+                  "entry": {
+                    "on": false,
+                    "parts": {},
+                    "options": {}
+                  }
+                }
+              },
+              "name": "ink"
+            }
+          ],
+          "user": {
+            "settings": {},
+            "layout": {}
+          }
+        },
+        "pending": [],
+        "need": [],
+        "removed": [
+          "ink"
+        ],
+        "held": [],
+        "locked": []
+      },
+      "now": 1766300000000
+    },
+    {
+      "name": "nothing known about a section keeps it",
+      "fields": {
+        "user/setting/cover-light": {
+          "v": false,
+          "at": "019b3faf22e8-0000-aaaaaaaaaaaaaaaa"
+        }
+      },
+      "state": {
+        "v": 1,
+        "shared": {
+          "order": [
+            "ink",
+            "app.still.base"
+          ],
+          "packs": {
+            "ink": {
+              "on": true,
+              "parts": {
+                "sounds": true
+              },
+              "options": {
+                "color": "#e05a47"
+              },
+              "asked": true
+            },
+            "app.still.base": {
+              "on": false,
+              "parts": {},
+              "options": {}
+            }
+          }
+        },
+        "apps": {
+          "still-music": {
+            "follow": true
+          },
+          "still": {
+            "follow": false,
+            "order": [
+              "app.still.base",
+              "ink"
+            ],
+            "packs": {
+              "ink": {
+                "on": false,
+                "parts": {},
+                "options": {}
+              }
+            }
+          }
+        },
+        "installed": {
+          "ink": {
+            "file": "1111111111111111111111111111111111111111111111111111111111111111",
+            "fingerprint": "f1",
+            "source": "drop",
+            "added": 1766200000000,
+            "manifest": {
+              "id": "ink"
+            }
+          }
+        },
+        "removed": [
+          {
+            "id": "old",
+            "at": 1766299990000,
+            "name": "Old"
+          }
+        ],
+        "user": {
+          "settings": {
+            "cover-light": true
+          },
+          "layout": {
+            "phone": {
+              "layout": "base",
+              "options": {
+                "tabs.position": "bottom"
+              }
+            }
+          }
+        }
+      },
+      "files": [
+        "1111111111111111111111111111111111111111111111111111111111111111"
+      ],
+      "expect": {
+        "state": {
+          "v": 1,
+          "shared": {
+            "order": [
+              "ink",
+              "app.still.base"
+            ],
+            "packs": {
+              "ink": {
+                "on": true,
+                "parts": {
+                  "sounds": true
+                },
+                "options": {
+                  "color": "#e05a47"
+                },
+                "asked": true
+              },
+              "app.still.base": {
+                "on": false,
+                "parts": {},
+                "options": {}
+              }
+            }
+          },
+          "apps": {
+            "still-music": {
+              "follow": true
+            },
+            "still": {
+              "follow": false,
+              "order": [
+                "app.still.base",
+                "ink"
+              ],
+              "packs": {
+                "ink": {
+                  "on": false,
+                  "parts": {},
+                  "options": {}
+                }
+              }
+            }
+          },
+          "installed": {
+            "ink": {
+              "file": "1111111111111111111111111111111111111111111111111111111111111111",
+              "fingerprint": "f1",
+              "source": "drop",
+              "added": 1766200000000,
+              "manifest": {
+                "id": "ink"
+              }
+            }
+          },
+          "removed": [
+            {
+              "id": "old",
+              "at": 1766299990000,
+              "name": "Old"
+            }
+          ],
+          "user": {
+            "settings": {
+              "cover-light": false
+            },
+            "layout": {
+              "phone": {
+                "layout": "base",
+                "options": {
+                  "tabs.position": "bottom"
+                }
+              }
+            }
+          }
+        },
+        "pending": [],
+        "need": [],
+        "removed": [],
+        "held": [],
+        "locked": []
+      },
+      "now": 1766300000000
+    },
+    {
+      "name": "three packs removed at once are held: kept here as they are, nothing in Undo",
+      "fields": {
+        "list/shared/app.still.base/place": {
+          "v": 4,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/app.still.base/on": {
+          "v": false,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/ink": {
+          "gone": true,
+          "at": "019b3fae34a5-0000-bbbbbbbbbbbbbbbb"
+        },
+        "list/shared/ink/place": {
+          "gone": true,
+          "at": "019b3fae34a5-0000-bbbbbbbbbbbbbbbb"
+        },
+        "list/shared/ink/on": {
+          "gone": true,
+          "at": "019b3fae34a5-0000-bbbbbbbbbbbbbbbb"
+        },
+        "pack/calm": {
+          "gone": true,
+          "at": "019b3fae34a5-0000-bbbbbbbbbbbbbbbb"
+        },
+        "list/shared/calm/place": {
+          "gone": true,
+          "at": "019b3fae34a5-0000-bbbbbbbbbbbbbbbb"
+        },
+        "list/shared/calm/on": {
+          "gone": true,
+          "at": "019b3fae34a5-0000-bbbbbbbbbbbbbbbb"
+        },
+        "pack/dusk": {
+          "gone": true,
+          "at": "019b3fae34a5-0000-bbbbbbbbbbbbbbbb"
+        },
+        "list/shared/dusk/place": {
+          "gone": true,
+          "at": "019b3fae34a5-0000-bbbbbbbbbbbbbbbb"
+        },
+        "list/shared/dusk/on": {
+          "gone": true,
+          "at": "019b3fae34a5-0000-bbbbbbbbbbbbbbbb"
+        }
+      },
+      "state": {
+        "v": 1,
+        "shared": {
+          "order": [
+            "ink",
+            "calm",
+            "dusk",
+            "app.still.base"
+          ],
+          "packs": {
+            "ink": {
+              "on": true,
+              "parts": {},
+              "options": {}
+            },
+            "calm": {
+              "on": true,
+              "parts": {},
+              "options": {}
+            },
+            "dusk": {
+              "on": false,
+              "parts": {},
+              "options": {}
+            },
+            "app.still.base": {
+              "on": false,
+              "parts": {},
+              "options": {}
+            }
+          }
+        },
+        "installed": {
+          "ink": {
+            "file": "1111111111111111111111111111111111111111111111111111111111111111",
+            "fingerprint": "f1",
+            "source": "drop",
+            "added": 1
+          },
+          "calm": {
+            "file": "2222222222222222222222222222222222222222222222222222222222222222",
+            "fingerprint": "f2",
+            "source": "drop",
+            "added": 2
+          },
+          "dusk": {
+            "file": "3333333333333333333333333333333333333333333333333333333333333333",
+            "fingerprint": "f3",
+            "source": "drop",
+            "added": 3
+          }
+        },
+        "removed": []
+      },
+      "files": [
+        "1111111111111111111111111111111111111111111111111111111111111111",
+        "2222222222222222222222222222222222222222222222222222222222222222",
+        "3333333333333333333333333333333333333333333333333333333333333333"
+      ],
+      "now": 1766300000000,
+      "expect": {
+        "state": {
+          "v": 1,
+          "shared": {
+            "order": [
+              "ink",
+              "calm",
+              "dusk",
+              "app.still.base"
+            ],
+            "packs": {
+              "app.still.base": {
+                "on": false,
+                "parts": {},
+                "options": {}
+              },
+              "ink": {
+                "on": true,
+                "parts": {},
+                "options": {}
+              },
+              "calm": {
+                "on": true,
+                "parts": {},
+                "options": {}
+              },
+              "dusk": {
+                "on": false,
+                "parts": {},
+                "options": {}
+              }
+            }
+          },
+          "installed": {
+            "calm": {
+              "file": "2222222222222222222222222222222222222222222222222222222222222222",
+              "fingerprint": "f2",
+              "source": "drop",
+              "added": 2
+            },
+            "dusk": {
+              "file": "3333333333333333333333333333333333333333333333333333333333333333",
+              "fingerprint": "f3",
+              "source": "drop",
+              "added": 3
+            },
+            "ink": {
+              "file": "1111111111111111111111111111111111111111111111111111111111111111",
+              "fingerprint": "f1",
+              "source": "drop",
+              "added": 1
+            }
+          },
+          "removed": []
+        },
+        "pending": [],
+        "need": [],
+        "removed": [],
+        "held": [
+          "calm",
+          "dusk",
+          "ink"
+        ],
+        "locked": []
+      }
+    },
+    {
+      "name": "held removals the person agreed to: removed, each into Undo",
+      "fields": {
+        "list/shared/app.still.base/place": {
+          "v": 4,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/app.still.base/on": {
+          "v": false,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/ink": {
+          "gone": true,
+          "at": "019b3fae34a5-0000-bbbbbbbbbbbbbbbb"
+        },
+        "list/shared/ink/place": {
+          "gone": true,
+          "at": "019b3fae34a5-0000-bbbbbbbbbbbbbbbb"
+        },
+        "list/shared/ink/on": {
+          "gone": true,
+          "at": "019b3fae34a5-0000-bbbbbbbbbbbbbbbb"
+        },
+        "pack/calm": {
+          "gone": true,
+          "at": "019b3fae34a5-0000-bbbbbbbbbbbbbbbb"
+        },
+        "list/shared/calm/place": {
+          "gone": true,
+          "at": "019b3fae34a5-0000-bbbbbbbbbbbbbbbb"
+        },
+        "list/shared/calm/on": {
+          "gone": true,
+          "at": "019b3fae34a5-0000-bbbbbbbbbbbbbbbb"
+        },
+        "pack/dusk": {
+          "gone": true,
+          "at": "019b3fae34a5-0000-bbbbbbbbbbbbbbbb"
+        },
+        "list/shared/dusk/place": {
+          "gone": true,
+          "at": "019b3fae34a5-0000-bbbbbbbbbbbbbbbb"
+        },
+        "list/shared/dusk/on": {
+          "gone": true,
+          "at": "019b3fae34a5-0000-bbbbbbbbbbbbbbbb"
+        }
+      },
+      "state": {
+        "v": 1,
+        "shared": {
+          "order": [
+            "ink",
+            "calm",
+            "dusk",
+            "app.still.base"
+          ],
+          "packs": {
+            "ink": {
+              "on": true,
+              "parts": {},
+              "options": {}
+            },
+            "calm": {
+              "on": true,
+              "parts": {},
+              "options": {}
+            },
+            "dusk": {
+              "on": false,
+              "parts": {},
+              "options": {}
+            },
+            "app.still.base": {
+              "on": false,
+              "parts": {},
+              "options": {}
+            }
+          }
+        },
+        "installed": {
+          "ink": {
+            "file": "1111111111111111111111111111111111111111111111111111111111111111",
+            "fingerprint": "f1",
+            "source": "drop",
+            "added": 1
+          },
+          "calm": {
+            "file": "2222222222222222222222222222222222222222222222222222222222222222",
+            "fingerprint": "f2",
+            "source": "drop",
+            "added": 2
+          },
+          "dusk": {
+            "file": "3333333333333333333333333333333333333333333333333333333333333333",
+            "fingerprint": "f3",
+            "source": "drop",
+            "added": 3
+          }
+        },
+        "removed": []
+      },
+      "files": [
+        "1111111111111111111111111111111111111111111111111111111111111111",
+        "2222222222222222222222222222222222222222222222222222222222222222",
+        "3333333333333333333333333333333333333333333333333333333333333333"
+      ],
+      "confirm": [
+        "ink",
+        "calm",
+        "dusk"
+      ],
+      "now": 1766300000000,
+      "expect": {
+        "state": {
+          "v": 1,
+          "shared": {
+            "order": [
+              "app.still.base"
+            ],
+            "packs": {
+              "app.still.base": {
+                "on": false,
+                "parts": {},
+                "options": {}
+              }
+            }
+          },
+          "installed": {},
+          "removed": [
+            {
+              "id": "calm",
+              "at": 1766300000000,
+              "installed": {
+                "file": "2222222222222222222222222222222222222222222222222222222222222222",
+                "fingerprint": "f2",
+                "source": "drop",
+                "added": 2
+              },
+              "lists": {
+                "shared": {
+                  "index": 1,
+                  "entry": {
+                    "on": true,
+                    "parts": {},
+                    "options": {}
+                  }
+                }
+              },
+              "name": "calm",
+              "by": "bbbbbbbbbbbbbbbb"
+            },
+            {
+              "id": "dusk",
+              "at": 1766300000000,
+              "installed": {
+                "file": "3333333333333333333333333333333333333333333333333333333333333333",
+                "fingerprint": "f3",
+                "source": "drop",
+                "added": 3
+              },
+              "lists": {
+                "shared": {
+                  "index": 2,
+                  "entry": {
+                    "on": false,
+                    "parts": {},
+                    "options": {}
+                  }
+                }
+              },
+              "name": "dusk",
+              "by": "bbbbbbbbbbbbbbbb"
+            },
+            {
+              "id": "ink",
+              "at": 1766300000000,
+              "installed": {
+                "file": "1111111111111111111111111111111111111111111111111111111111111111",
+                "fingerprint": "f1",
+                "source": "drop",
+                "added": 1
+              },
+              "lists": {
+                "shared": {
+                  "index": 0,
+                  "entry": {
+                    "on": true,
+                    "parts": {},
+                    "options": {}
+                  }
+                }
+              },
+              "name": "ink",
+              "by": "bbbbbbbbbbbbbbbb"
+            }
+          ]
+        },
+        "pending": [],
+        "need": [],
+        "removed": [
+          "calm",
+          "dusk",
+          "ink"
+        ],
+        "held": [],
+        "locked": []
+      }
+    },
+    {
+      "name": "every pack at once (two) is held too",
+      "fields": {
+        "list/shared/app.still.base/place": {
+          "v": 4,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/app.still.base/on": {
+          "v": false,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/ink": {
+          "gone": true,
+          "at": "019b3fae34a5-0000-bbbbbbbbbbbbbbbb"
+        },
+        "list/shared/ink/place": {
+          "gone": true,
+          "at": "019b3fae34a5-0000-bbbbbbbbbbbbbbbb"
+        },
+        "list/shared/ink/on": {
+          "gone": true,
+          "at": "019b3fae34a5-0000-bbbbbbbbbbbbbbbb"
+        },
+        "pack/calm": {
+          "gone": true,
+          "at": "019b3fae34a5-0000-bbbbbbbbbbbbbbbb"
+        },
+        "list/shared/calm/place": {
+          "gone": true,
+          "at": "019b3fae34a5-0000-bbbbbbbbbbbbbbbb"
+        },
+        "list/shared/calm/on": {
+          "gone": true,
+          "at": "019b3fae34a5-0000-bbbbbbbbbbbbbbbb"
+        }
+      },
+      "state": {
+        "v": 1,
+        "shared": {
+          "order": [
+            "ink",
+            "calm",
+            "app.still.base"
+          ],
+          "packs": {
+            "ink": {
+              "on": true,
+              "parts": {},
+              "options": {}
+            },
+            "calm": {
+              "on": true,
+              "parts": {},
+              "options": {}
+            },
+            "app.still.base": {
+              "on": false,
+              "parts": {},
+              "options": {}
+            }
+          }
+        },
+        "installed": {
+          "ink": {
+            "file": "1111111111111111111111111111111111111111111111111111111111111111",
+            "fingerprint": "f1",
+            "source": "drop",
+            "added": 1
+          },
+          "calm": {
+            "file": "2222222222222222222222222222222222222222222222222222222222222222",
+            "fingerprint": "f2",
+            "source": "drop",
+            "added": 2
+          }
+        },
+        "removed": []
+      },
+      "files": [
+        "1111111111111111111111111111111111111111111111111111111111111111",
+        "2222222222222222222222222222222222222222222222222222222222222222",
+        "3333333333333333333333333333333333333333333333333333333333333333"
+      ],
+      "now": 1766300000000,
+      "expect": {
+        "state": {
+          "v": 1,
+          "shared": {
+            "order": [
+              "ink",
+              "calm",
+              "app.still.base"
+            ],
+            "packs": {
+              "app.still.base": {
+                "on": false,
+                "parts": {},
+                "options": {}
+              },
+              "ink": {
+                "on": true,
+                "parts": {},
+                "options": {}
+              },
+              "calm": {
+                "on": true,
+                "parts": {},
+                "options": {}
+              }
+            }
+          },
+          "installed": {
+            "calm": {
+              "file": "2222222222222222222222222222222222222222222222222222222222222222",
+              "fingerprint": "f2",
+              "source": "drop",
+              "added": 2
+            },
+            "ink": {
+              "file": "1111111111111111111111111111111111111111111111111111111111111111",
+              "fingerprint": "f1",
+              "source": "drop",
+              "added": 1
+            }
+          },
+          "removed": []
+        },
+        "pending": [],
+        "need": [],
+        "removed": [],
+        "held": [
+          "calm",
+          "ink"
+        ],
+        "locked": []
+      }
+    },
+    {
+      "name": "one of three removed: into Undo at once",
+      "fields": {
+        "list/shared/app.still.base/place": {
+          "v": 4,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/app.still.base/on": {
+          "v": false,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/ink": {
+          "v": {
+            "file": "1111111111111111111111111111111111111111111111111111111111111111",
+            "source": "drop",
+            "added": 1
+          },
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/place": {
+          "v": 1,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/on": {
+          "v": true,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/calm": {
+          "v": {
+            "file": "2222222222222222222222222222222222222222222222222222222222222222",
+            "source": "drop",
+            "added": 2
+          },
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/calm/place": {
+          "v": 2,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/calm/on": {
+          "v": true,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/dusk": {
+          "gone": true,
+          "at": "019b3fae34a5-0000-bbbbbbbbbbbbbbbb"
+        },
+        "list/shared/dusk/place": {
+          "gone": true,
+          "at": "019b3fae34a5-0000-bbbbbbbbbbbbbbbb"
+        },
+        "list/shared/dusk/on": {
+          "gone": true,
+          "at": "019b3fae34a5-0000-bbbbbbbbbbbbbbbb"
+        }
+      },
+      "state": {
+        "v": 1,
+        "shared": {
+          "order": [
+            "ink",
+            "calm",
+            "dusk",
+            "app.still.base"
+          ],
+          "packs": {
+            "ink": {
+              "on": true,
+              "parts": {},
+              "options": {}
+            },
+            "calm": {
+              "on": true,
+              "parts": {},
+              "options": {}
+            },
+            "dusk": {
+              "on": false,
+              "parts": {},
+              "options": {}
+            },
+            "app.still.base": {
+              "on": false,
+              "parts": {},
+              "options": {}
+            }
+          }
+        },
+        "installed": {
+          "ink": {
+            "file": "1111111111111111111111111111111111111111111111111111111111111111",
+            "fingerprint": "f1",
+            "source": "drop",
+            "added": 1
+          },
+          "calm": {
+            "file": "2222222222222222222222222222222222222222222222222222222222222222",
+            "fingerprint": "f2",
+            "source": "drop",
+            "added": 2
+          },
+          "dusk": {
+            "file": "3333333333333333333333333333333333333333333333333333333333333333",
+            "fingerprint": "f3",
+            "source": "drop",
+            "added": 3
+          }
+        },
+        "removed": []
+      },
+      "files": [
+        "1111111111111111111111111111111111111111111111111111111111111111",
+        "2222222222222222222222222222222222222222222222222222222222222222",
+        "3333333333333333333333333333333333333333333333333333333333333333"
+      ],
+      "now": 1766300000000,
+      "expect": {
+        "state": {
+          "v": 1,
+          "shared": {
+            "order": [
+              "ink",
+              "calm",
+              "app.still.base"
+            ],
+            "packs": {
+              "app.still.base": {
+                "on": false,
+                "parts": {},
+                "options": {}
+              },
+              "calm": {
+                "on": true,
+                "parts": {},
+                "options": {}
+              },
+              "ink": {
+                "on": true,
+                "parts": {},
+                "options": {}
+              }
+            }
+          },
+          "installed": {
+            "calm": {
+              "file": "2222222222222222222222222222222222222222222222222222222222222222",
+              "source": "drop",
+              "added": 2,
+              "fingerprint": "f2"
+            },
+            "ink": {
+              "file": "1111111111111111111111111111111111111111111111111111111111111111",
+              "source": "drop",
+              "added": 1,
+              "fingerprint": "f1"
+            }
+          },
+          "removed": [
+            {
+              "id": "dusk",
+              "at": 1766300000000,
+              "installed": {
+                "file": "3333333333333333333333333333333333333333333333333333333333333333",
+                "fingerprint": "f3",
+                "source": "drop",
+                "added": 3
+              },
+              "lists": {
+                "shared": {
+                  "index": 2,
+                  "entry": {
+                    "on": false,
+                    "parts": {},
+                    "options": {}
+                  }
+                }
+              },
+              "name": "dusk",
+              "by": "bbbbbbbbbbbbbbbb"
+            }
+          ]
+        },
+        "pending": [],
+        "need": [],
+        "removed": [
+          "dusk"
+        ],
+        "held": [],
+        "locked": []
+      }
+    },
+    {
+      "name": "a pack with modules from another device: values here, but off until approved here; the modules part stays this device's",
+      "fields": {
+        "list/shared/app.still.base/place": {
+          "v": 4,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/app.still.base/on": {
+          "v": false,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/ink": {
+          "v": {
+            "file": "1111111111111111111111111111111111111111111111111111111111111111",
+            "source": "drop",
+            "added": 1
+          },
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/place": {
+          "v": 1,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/on": {
+          "v": true,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/gear": {
+          "v": {
+            "file": "5555555555555555555555555555555555555555555555555555555555555555",
+            "source": "drop",
+            "added": 5
+          },
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/gear/place": {
+          "v": 2,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/gear/on": {
+          "v": true,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/gear/part/look": {
+          "v": true,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        }
+      },
+      "state": {
+        "v": 1,
+        "shared": {
+          "order": [
+            "ink",
+            "gear",
+            "app.still.base"
+          ],
+          "packs": {
+            "ink": {
+              "on": true,
+              "parts": {},
+              "options": {}
+            },
+            "gear": {
+              "on": true,
+              "parts": {
+                "modules": true
+              },
+              "options": {}
+            }
+          }
+        },
+        "installed": {
+          "ink": {
+            "file": "1111111111111111111111111111111111111111111111111111111111111111",
+            "fingerprint": "f1",
+            "source": "drop",
+            "added": 1
+          }
+        }
+      },
+      "files": [
+        "1111111111111111111111111111111111111111111111111111111111111111",
+        "5555555555555555555555555555555555555555555555555555555555555555"
+      ],
+      "checked": {
+        "1111111111111111111111111111111111111111111111111111111111111111": {
+          "id": "ink",
+          "fingerprint": "f1",
+          "modules": false
+        },
+        "5555555555555555555555555555555555555555555555555555555555555555": {
+          "id": "gear",
+          "fingerprint": "g1",
+          "modules": true
+        }
+      },
+      "now": 1766300000000,
+      "expect": {
+        "state": {
+          "v": 1,
+          "shared": {
+            "order": [
+              "ink",
+              "gear",
+              "app.still.base"
+            ],
+            "packs": {
+              "app.still.base": {
+                "on": false,
+                "parts": {},
+                "options": {}
+              },
+              "gear": {
+                "on": false,
+                "parts": {
+                  "look": true,
+                  "modules": true
+                },
+                "options": {}
+              },
+              "ink": {
+                "on": true,
+                "parts": {},
+                "options": {}
+              }
+            }
+          },
+          "installed": {
+            "gear": {
+              "file": "5555555555555555555555555555555555555555555555555555555555555555",
+              "source": "drop",
+              "added": 5,
+              "fingerprint": "g1",
+              "modules": true
+            },
+            "ink": {
+              "file": "1111111111111111111111111111111111111111111111111111111111111111",
+              "source": "drop",
+              "added": 1,
+              "fingerprint": "f1",
+              "modules": false
+            }
+          }
+        },
+        "pending": [],
+        "need": [],
+        "removed": [],
+        "held": [],
+        "locked": [
+          "gear"
+        ]
+      }
+    },
+    {
+      "name": "approved here for this fingerprint: on as the record says",
+      "fields": {
+        "list/shared/app.still.base/place": {
+          "v": 4,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/app.still.base/on": {
+          "v": false,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/ink": {
+          "v": {
+            "file": "1111111111111111111111111111111111111111111111111111111111111111",
+            "source": "drop",
+            "added": 1
+          },
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/place": {
+          "v": 1,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/on": {
+          "v": true,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/gear": {
+          "v": {
+            "file": "5555555555555555555555555555555555555555555555555555555555555555",
+            "source": "drop",
+            "added": 5
+          },
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/gear/place": {
+          "v": 2,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/gear/on": {
+          "v": true,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/gear/part/look": {
+          "v": true,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        }
+      },
+      "state": {
+        "v": 1,
+        "shared": {
+          "order": [
+            "ink",
+            "gear",
+            "app.still.base"
+          ],
+          "packs": {
+            "ink": {
+              "on": true,
+              "parts": {},
+              "options": {}
+            },
+            "gear": {
+              "on": true,
+              "parts": {
+                "modules": true
+              },
+              "options": {}
+            }
+          }
+        },
+        "installed": {
+          "ink": {
+            "file": "1111111111111111111111111111111111111111111111111111111111111111",
+            "fingerprint": "f1",
+            "source": "drop",
+            "added": 1
+          }
+        }
+      },
+      "files": [
+        "1111111111111111111111111111111111111111111111111111111111111111",
+        "5555555555555555555555555555555555555555555555555555555555555555"
+      ],
+      "checked": {
+        "1111111111111111111111111111111111111111111111111111111111111111": {
+          "id": "ink",
+          "fingerprint": "f1",
+          "modules": false
+        },
+        "5555555555555555555555555555555555555555555555555555555555555555": {
+          "id": "gear",
+          "fingerprint": "g1",
+          "modules": true
+        }
+      },
+      "approved": {
+        "gear": "g1"
+      },
+      "now": 1766300000000,
+      "expect": {
+        "state": {
+          "v": 1,
+          "shared": {
+            "order": [
+              "ink",
+              "gear",
+              "app.still.base"
+            ],
+            "packs": {
+              "app.still.base": {
+                "on": false,
+                "parts": {},
+                "options": {}
+              },
+              "gear": {
+                "on": true,
+                "parts": {
+                  "look": true,
+                  "modules": true
+                },
+                "options": {}
+              },
+              "ink": {
+                "on": true,
+                "parts": {},
+                "options": {}
+              }
+            }
+          },
+          "installed": {
+            "gear": {
+              "file": "5555555555555555555555555555555555555555555555555555555555555555",
+              "source": "drop",
+              "added": 5,
+              "fingerprint": "g1",
+              "modules": true
+            },
+            "ink": {
+              "file": "1111111111111111111111111111111111111111111111111111111111111111",
+              "source": "drop",
+              "added": 1,
+              "fingerprint": "f1",
+              "modules": false
+            }
+          }
+        },
+        "pending": [],
+        "need": [],
+        "removed": [],
+        "held": [],
+        "locked": []
+      }
+    },
+    {
+      "name": "approved for another fingerprint (an update): off again",
+      "fields": {
+        "list/shared/app.still.base/place": {
+          "v": 4,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/app.still.base/on": {
+          "v": false,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/ink": {
+          "v": {
+            "file": "1111111111111111111111111111111111111111111111111111111111111111",
+            "source": "drop",
+            "added": 1
+          },
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/place": {
+          "v": 1,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/on": {
+          "v": true,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/gear": {
+          "v": {
+            "file": "5555555555555555555555555555555555555555555555555555555555555555",
+            "source": "drop",
+            "added": 5
+          },
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/gear/place": {
+          "v": 2,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/gear/on": {
+          "v": true,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/gear/part/look": {
+          "v": true,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        }
+      },
+      "state": {
+        "v": 1,
+        "shared": {
+          "order": [
+            "ink",
+            "gear",
+            "app.still.base"
+          ],
+          "packs": {
+            "ink": {
+              "on": true,
+              "parts": {},
+              "options": {}
+            },
+            "gear": {
+              "on": true,
+              "parts": {
+                "modules": true
+              },
+              "options": {}
+            }
+          }
+        },
+        "installed": {
+          "ink": {
+            "file": "1111111111111111111111111111111111111111111111111111111111111111",
+            "fingerprint": "f1",
+            "source": "drop",
+            "added": 1
+          }
+        }
+      },
+      "files": [
+        "1111111111111111111111111111111111111111111111111111111111111111",
+        "5555555555555555555555555555555555555555555555555555555555555555"
+      ],
+      "checked": {
+        "1111111111111111111111111111111111111111111111111111111111111111": {
+          "id": "ink",
+          "fingerprint": "f1",
+          "modules": false
+        },
+        "5555555555555555555555555555555555555555555555555555555555555555": {
+          "id": "gear",
+          "fingerprint": "g1",
+          "modules": true
+        }
+      },
+      "approved": {
+        "gear": "g0"
+      },
+      "now": 1766300000000,
+      "expect": {
+        "state": {
+          "v": 1,
+          "shared": {
+            "order": [
+              "ink",
+              "gear",
+              "app.still.base"
+            ],
+            "packs": {
+              "app.still.base": {
+                "on": false,
+                "parts": {},
+                "options": {}
+              },
+              "gear": {
+                "on": false,
+                "parts": {
+                  "look": true,
+                  "modules": true
+                },
+                "options": {}
+              },
+              "ink": {
+                "on": true,
+                "parts": {},
+                "options": {}
+              }
+            }
+          },
+          "installed": {
+            "gear": {
+              "file": "5555555555555555555555555555555555555555555555555555555555555555",
+              "source": "drop",
+              "added": 5,
+              "fingerprint": "g1",
+              "modules": true
+            },
+            "ink": {
+              "file": "1111111111111111111111111111111111111111111111111111111111111111",
+              "source": "drop",
+              "added": 1,
+              "fingerprint": "f1",
+              "modules": false
+            }
+          }
+        },
+        "pending": [],
+        "need": [],
+        "removed": [],
+        "held": [],
+        "locked": [
+          "gear"
+        ]
+      }
+    },
+    {
+      "name": "a file this device refused, or one holding another pack, is never installed",
+      "fields": {
+        "list/shared/app.still.base/place": {
+          "v": 4,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/app.still.base/on": {
+          "v": false,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/ink": {
+          "v": {
+            "file": "1111111111111111111111111111111111111111111111111111111111111111",
+            "source": "drop",
+            "added": 1
+          },
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/place": {
+          "v": 1,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/on": {
+          "v": true,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/evil": {
+          "v": {
+            "file": "6666666666666666666666666666666666666666666666666666666666666666",
+            "source": "drop",
+            "added": 6
+          },
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/evil/place": {
+          "v": 2,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/evil/on": {
+          "v": true,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/fake": {
+          "v": {
+            "file": "7777777777777777777777777777777777777777777777777777777777777777",
+            "source": "drop",
+            "added": 7
+          },
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/fake/place": {
+          "v": 3,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/fake/on": {
+          "v": true,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        }
+      },
+      "state": {
+        "v": 1,
+        "installed": {}
+      },
+      "files": [
+        "1111111111111111111111111111111111111111111111111111111111111111",
+        "7777777777777777777777777777777777777777777777777777777777777777"
+      ],
+      "checked": {
+        "1111111111111111111111111111111111111111111111111111111111111111": {
+          "id": "ink",
+          "fingerprint": "f1",
+          "modules": false
+        },
+        "6666666666666666666666666666666666666666666666666666666666666666": {
+          "refused": true
+        },
+        "7777777777777777777777777777777777777777777777777777777777777777": {
+          "id": "ink",
+          "fingerprint": "f1",
+          "modules": false
+        }
+      },
+      "now": 1766300000000,
+      "expect": {
+        "state": {
+          "v": 1,
+          "installed": {
+            "ink": {
+              "file": "1111111111111111111111111111111111111111111111111111111111111111",
+              "source": "drop",
+              "added": 1,
+              "fingerprint": "f1",
+              "modules": false
+            }
+          },
+          "shared": {
+            "order": [
+              "ink",
+              "evil",
+              "fake",
+              "app.still.base"
+            ],
+            "packs": {
+              "app.still.base": {
+                "on": false,
+                "parts": {},
+                "options": {}
+              },
+              "evil": {
+                "on": true,
+                "parts": {},
+                "options": {}
+              },
+              "fake": {
+                "on": true,
+                "parts": {},
+                "options": {}
+              },
+              "ink": {
+                "on": true,
+                "parts": {},
+                "options": {}
+              }
+            }
+          }
+        },
+        "pending": [],
+        "need": [],
+        "removed": [],
+        "held": [],
+        "locked": []
+      }
+    },
+    {
+      "name": "broken paths and values are left out: __proto__, constructor, the modules part, a fingerprint",
+      "fields": {
+        "list/shared/app.still.base/place": {
+          "v": 4,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/app.still.base/on": {
+          "v": false,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/ink": {
+          "v": {
+            "file": "1111111111111111111111111111111111111111111111111111111111111111",
+            "source": "drop",
+            "added": 1
+          },
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/place": {
+          "v": 1,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/on": {
+          "v": true,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/__proto__/asked": {
+          "v": true,
+          "at": "019b3fae34a0-0000-bbbbbbbbbbbbbbbb"
+        },
+        "list/shared/constructor/on": {
+          "v": true,
+          "at": "019b3fae34a0-0000-bbbbbbbbbbbbbbbb"
+        },
+        "list/__proto__/ink/on": {
+          "v": true,
+          "at": "019b3fae34a0-0000-bbbbbbbbbbbbbbbb"
+        },
+        "list/shared/ink/part/modules": {
+          "v": true,
+          "at": "019b3fae34a0-0000-bbbbbbbbbbbbbbbb"
+        },
+        "list/shared/ink/option/__proto__": {
+          "v": 1,
+          "at": "019b3fae34a0-0000-bbbbbbbbbbbbbbbb"
+        },
+        "pack/gear": {
+          "v": {
+            "file": "5555555555555555555555555555555555555555555555555555555555555555",
+            "fingerprint": "chosen",
+            "source": "store"
+          },
+          "at": "019b3fae34a0-0000-bbbbbbbbbbbbbbbb"
+        },
+        "apps/__proto__/follow": {
+          "v": true,
+          "at": "019b3fae34a0-0000-bbbbbbbbbbbbbbbb"
+        },
+        "user/setting/__proto__": {
+          "v": 1,
+          "at": "019b3fae34a0-0000-bbbbbbbbbbbbbbbb"
+        },
+        "user/layout/__proto__": {
+          "v": {},
+          "at": "019b3fae34a0-0000-bbbbbbbbbbbbbbbb"
+        }
+      },
+      "state": {
+        "v": 1,
+        "installed": {}
+      },
+      "files": [
+        "1111111111111111111111111111111111111111111111111111111111111111",
+        "5555555555555555555555555555555555555555555555555555555555555555"
+      ],
+      "now": 1766300000000,
+      "expect": {
+        "state": {
+          "v": 1,
+          "installed": {
+            "ink": {
+              "file": "1111111111111111111111111111111111111111111111111111111111111111",
+              "source": "drop",
+              "added": 1
+            }
+          },
+          "shared": {
+            "order": [
+              "ink",
+              "app.still.base"
+            ],
+            "packs": {
+              "app.still.base": {
+                "on": false,
+                "parts": {},
+                "options": {}
+              },
+              "ink": {
+                "on": true,
+                "parts": {},
+                "options": {}
+              }
+            }
+          }
+        },
+        "pending": [],
+        "need": [],
+        "removed": [],
+        "held": [],
+        "locked": []
+      }
+    },
+    {
+      "name": "local settings stay as they are here",
+      "fields": {
+        "user/setting/volume": {
+          "v": 0.1,
+          "at": "019b3fae34a0-0000-bbbbbbbbbbbbbbbb"
+        },
+        "user/setting/density": {
+          "v": "compact",
+          "at": "019b3fae34a0-0000-bbbbbbbbbbbbbbbb"
+        }
+      },
+      "state": {
+        "v": 1,
+        "user": {
+          "settings": {
+            "volume": 0.8
+          }
+        }
+      },
+      "files": [],
+      "local": [
+        "volume"
+      ],
+      "now": 1766300000000,
+      "expect": {
+        "state": {
+          "v": 1,
+          "user": {
+            "settings": {
+              "density": "compact",
+              "volume": 0.8
+            }
+          }
+        },
+        "pending": [],
+        "need": [],
+        "removed": [],
+        "held": [],
+        "locked": []
+      }
+    },
+    {
+      "name": "your own arrangement and gestures arrive, the rest of yours stays",
+      "fields": {
+        "user/arrange/phone/tabs.position": {
+          "v": "top",
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "user/arrange/phone/tabs.shown": {
+          "v": [
+            "home",
+            "settings"
+          ],
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        },
+        "user/gesture/row.swipeLeft": {
+          "v": "like",
+          "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+        }
+      },
+      "state": {
+        "user": {
+          "settings": {
+            "a": 1
+          },
+          "layout": {}
+        }
+      },
+      "files": [],
+      "now": 1766300000000,
+      "expect": {
+        "state": {
+          "user": {
+            "settings": {
+              "a": 1
+            },
+            "layout": {},
+            "arrange": {
+              "phone": {
+                "tabs.shown": [
+                  "home",
+                  "settings"
+                ],
+                "tabs.position": "top"
+              }
+            },
+            "gestures": {
+              "row.swipeLeft": "like"
+            }
+          }
+        },
+        "pending": [],
+        "need": [],
+        "removed": [],
+        "held": [],
+        "locked": []
+      }
+    }
+  ],
+  "converge": [
+    {
+      "name": "two devices apart, then together",
+      "a": {
+        "state": {
+          "v": 1,
+          "shared": {
+            "order": [
+              "app.still.base",
+              "ink"
+            ],
+            "packs": {
+              "ink": {
+                "on": true,
+                "parts": {
+                  "sounds": true
+                },
+                "options": {
+                  "color": "#3a7bd5"
+                },
+                "asked": true
+              },
+              "app.still.base": {
+                "on": false,
+                "parts": {},
+                "options": {}
+              }
+            }
+          },
+          "apps": {
+            "still-music": {
+              "follow": true
+            },
+            "still": {
+              "follow": true
+            }
+          },
+          "installed": {
+            "ink": {
+              "file": "1111111111111111111111111111111111111111111111111111111111111111",
+              "fingerprint": "f1",
+              "source": "drop",
+              "added": 1766200000000,
+              "manifest": {
+                "id": "ink"
+              }
+            }
+          },
+          "removed": [
+            {
+              "id": "old",
+              "at": 1766299990000,
+              "name": "Old"
+            }
+          ],
+          "user": {
+            "settings": {},
+            "layout": {
+              "phone": {
+                "layout": "base",
+                "options": {
+                  "tabs.position": "bottom"
+                }
+              }
+            }
+          }
+        },
+        "fields": {
+          "apps/still-music/follow": {
+            "v": true,
+            "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+          },
+          "apps/still/follow": {
+            "v": false,
+            "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+          },
+          "list/shared/app.still.base/on": {
+            "v": false,
+            "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+          },
+          "list/shared/app.still.base/place": {
+            "v": 2,
+            "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+          },
+          "list/shared/ink/asked": {
+            "v": true,
+            "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+          },
+          "list/shared/ink/on": {
+            "v": true,
+            "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+          },
+          "list/shared/ink/option/color": {
+            "v": "#e05a47",
+            "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+          },
+          "list/shared/ink/part/sounds": {
+            "v": true,
+            "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+          },
+          "list/shared/ink/place": {
+            "v": 1,
+            "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+          },
+          "list/still/app.still.base/place": {
+            "v": 1,
+            "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+          },
+          "list/still/ink/on": {
+            "v": false,
+            "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+          },
+          "list/still/ink/place": {
+            "v": 2,
+            "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+          },
+          "pack/ink": {
+            "v": {
+              "added": 1766200000000,
+              "file": "1111111111111111111111111111111111111111111111111111111111111111",
+              "source": "drop"
+            },
+            "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+          },
+          "user/layout/phone": {
+            "v": {
+              "layout": "base",
+              "options": {
+                "tabs.position": "bottom"
+              }
+            },
+            "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+          },
+          "user/setting/cover-light": {
+            "v": true,
+            "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+          }
+        },
+        "at": "019b3faf26d0-0000-aaaaaaaaaaaaaaaa"
+      },
+      "b": {
+        "state": {
+          "v": 1,
+          "shared": {
+            "order": [
+              "ink",
+              "app.still.base"
+            ],
+            "packs": {
+              "ink": {
+                "on": false,
+                "parts": {
+                  "sounds": true
+                },
+                "options": {
+                  "color": "#e05a47"
+                },
+                "asked": true
+              },
+              "app.still.base": {
+                "on": false,
+                "parts": {},
+                "options": {}
+              }
+            }
+          },
+          "apps": {
+            "still-music": {
+              "follow": true
+            },
+            "still": {
+              "follow": false,
+              "order": [
+                "app.still.base",
+                "ink"
+              ],
+              "packs": {
+                "ink": {
+                  "on": false,
+                  "parts": {},
+                  "options": {}
+                }
+              }
+            }
+          },
+          "installed": {
+            "ink": {
+              "file": "1111111111111111111111111111111111111111111111111111111111111111",
+              "fingerprint": "f1",
+              "source": "drop",
+              "added": 1766200000000,
+              "manifest": {
+                "id": "ink"
+              }
+            }
+          },
+          "removed": [
+            {
+              "id": "old",
+              "at": 1766299990000,
+              "name": "Old"
+            }
+          ],
+          "user": {
+            "settings": {
+              "cover-light": true,
+              "density": "compact"
+            },
+            "layout": {
+              "phone": {
+                "layout": "base",
+                "options": {
+                  "tabs.position": "bottom"
+                }
+              }
+            }
+          }
+        },
+        "fields": {
+          "apps/still-music/follow": {
+            "v": true,
+            "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+          },
+          "apps/still/follow": {
+            "v": false,
+            "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+          },
+          "list/shared/app.still.base/on": {
+            "v": false,
+            "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+          },
+          "list/shared/app.still.base/place": {
+            "v": 2,
+            "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+          },
+          "list/shared/ink/asked": {
+            "v": true,
+            "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+          },
+          "list/shared/ink/on": {
+            "v": true,
+            "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+          },
+          "list/shared/ink/option/color": {
+            "v": "#e05a47",
+            "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+          },
+          "list/shared/ink/part/sounds": {
+            "v": true,
+            "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+          },
+          "list/shared/ink/place": {
+            "v": 1,
+            "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+          },
+          "list/still/app.still.base/place": {
+            "v": 1,
+            "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+          },
+          "list/still/ink/on": {
+            "v": false,
+            "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+          },
+          "list/still/ink/place": {
+            "v": 2,
+            "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+          },
+          "pack/ink": {
+            "v": {
+              "added": 1766200000000,
+              "file": "1111111111111111111111111111111111111111111111111111111111111111",
+              "source": "drop"
+            },
+            "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+          },
+          "user/layout/phone": {
+            "v": {
+              "layout": "base",
+              "options": {
+                "tabs.position": "bottom"
+              }
+            },
+            "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+          },
+          "user/setting/cover-light": {
+            "v": true,
+            "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+          }
+        },
+        "at": "019b3faf2ab8-0000-bbbbbbbbbbbbbbbb"
+      },
+      "files": [
+        "1111111111111111111111111111111111111111111111111111111111111111"
+      ],
+      "expect": {
+        "v": 1,
+        "shared": {
+          "order": [
+            "app.still.base",
+            "ink"
+          ],
+          "packs": {
+            "app.still.base": {
+              "on": false,
+              "parts": {},
+              "options": {}
+            },
+            "ink": {
+              "on": false,
+              "parts": {
+                "sounds": true
+              },
+              "options": {
+                "color": "#3a7bd5"
+              },
+              "asked": true
+            }
+          }
+        },
+        "apps": {
+          "still-music": {
+            "follow": true
+          },
+          "still": {
+            "follow": true
+          }
+        },
+        "installed": {
+          "ink": {
+            "added": 1766200000000,
+            "file": "1111111111111111111111111111111111111111111111111111111111111111",
+            "fingerprint": "f1",
+            "source": "drop",
+            "manifest": {
+              "id": "ink"
+            }
+          }
+        },
+        "removed": [
+          {
+            "id": "old",
+            "at": 1766299990000,
+            "name": "Old"
+          }
+        ],
+        "user": {
+          "settings": {
+            "density": "compact"
+          },
+          "layout": {
+            "phone": {
+              "layout": "base",
+              "options": {
+                "tabs.position": "bottom"
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

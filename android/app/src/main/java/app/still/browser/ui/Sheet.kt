@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -77,6 +78,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
@@ -978,6 +980,10 @@ private fun SettingsList(app: StillApp, onPair: () -> Unit, onPacks: () -> Unit,
         }
         Spacer(Modifier.height(20.dp))
         SectionTitle(stringResource(R.string.computer))
+        // Home is Still on your computer: tabs, passwords and cookies. The kit's Devices
+        // group below is the other link: packs and settings with all your computers.
+        BasicText(stringResource(R.string.home_what), Modifier.padding(start = 6.dp, end = 6.dp, bottom = 10.dp).offset(y = (-4).dp),
+            style = t.type.small.copy(color = t.c.muted))
         val pairing = store.pairing
         Column(group) {
             if (pairing == null) {
@@ -998,6 +1004,16 @@ private fun SettingsList(app: StillApp, onPair: () -> Unit, onPacks: () -> Unit,
                 Hairline()
                 SettingsRow(StillGlyph.Close, stringResource(R.string.unpair), null, onClick = { scope.launch { app.sync.unpair() } })
             }
+        }
+        // The kit's Devices, under Home and without its own Home switch, so one Home shows.
+        // Connect turns it on; its Connect row says what it shares.
+        LocalDevices.current?.let { d ->
+            Box(Modifier.layout { m, c ->
+                // The kit's group pads 16 dp at the sides; this list already has its gutters.
+                val pad = 16.dp.roundToPx()
+                val p = m.measure(c.copy(minWidth = c.minWidth + 2 * pad, maxWidth = c.maxWidth + 2 * pad))
+                layout(c.maxWidth, p.height) { p.place(-pad, 0) }
+            }) { DevicesGroup(d.sync, d.toasts, LocalPacks.current, home = false) }
         }
         // Updates, the last group in every Still app's settings (ecosystem DESIGN.md).
         Spacer(Modifier.height(20.dp))

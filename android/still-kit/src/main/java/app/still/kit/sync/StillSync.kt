@@ -25,7 +25,7 @@ private const val BASE_ID = "app.still.base"
 const val REVOKED = "revoked"
 val RECORD_TYPES = listOf(PACKS_STATE, "settings", "profile", REVOKED)
 /** Parts that sync. modules never does: each device approves modules itself. */
-val SYNCED_PARTS = listOf("look", "layouts", "settings", "images", "sounds")
+val SYNCED_PARTS = listOf("look", "layouts", "settings", "gestures", "images", "sounds")
 /** What pack/<id> carries. The fingerprint, the files and the manifest stay on each device. */
 val PACK_KEYS = listOf("file", "source", "added")
 /** More removals than this in one batch (or every pack, when more than one) wait for the person. */
@@ -167,6 +167,8 @@ private fun pathOk(type: String, p: List<String>): Boolean = when (type) {
         when {
             a == "apps" -> p.size == 3 && isAppId(b) && c == "follow"
             a == "pack" -> p.size == 2 && isPackId(b)
+            a == "user" && b == "arrange" -> p.size == 4 && c in listOf("desktop", "phone") && isSettingKey(d)
+            a == "user" && b == "gesture" -> p.size == 3 && isSettingKey(c)
             a == "user" -> p.size == 3 && ((b == "setting" && isSettingKey(c)) || (b == "layout" && c in listOf("desktop", "phone")))
             a != "list" || b == null || !isList(b) || !isPackId(c) -> false
             p.size == 4 -> d in listOf("place", "on", "asked")
@@ -179,6 +181,9 @@ private fun pathOk(type: String, p: List<String>): Boolean = when (type) {
     else -> false
 }
 
+/** A list value: up to 24 short names. */
+private fun isNames(v: Any?): Boolean = v is List<*> && v.size <= 24 && v.all { it is String && it.isNotEmpty() && it.length <= 64 }
+
 private fun valueOk(type: String, p: List<String>, v: Any?): Boolean {
     if (canonical(v).length > MAX_VALUE) return false
     if (type == PACKS_STATE) {
@@ -186,11 +191,16 @@ private fun valueOk(type: String, p: List<String>, v: Any?): Boolean {
         return when (what) {
             "follow", "on", "asked", "part" -> v is Boolean
             "place" -> finite(v)
-            "option" -> v == null || v is Boolean || finite(v) || (v is String && v.length <= 200)
+            "option" -> isNames(v) || v == null || v is Boolean || finite(v) || (v is String && v.length <= 200)
             "pack" -> onlyKeys(v, PACK_KEYS) && (v as Map<*, *>).let { m ->
                 isSha(m["file"]) && (!m.containsKey("source") || (m["source"] as? String)?.let { it.length <= 20 } == true) && (!m.containsKey("added") || finite(m["added"]))
             }
-            "user" -> if (p[1] == "layout") v is Map<*, *> else true
+            "user" -> when (p[1]) {
+                "layout" -> v is Map<*, *>
+                "gesture" -> v is String && v.isNotEmpty() && v.length <= 64
+                "arrange" -> isNames(v) || v is Boolean || finite(v) || (v is String && v.length <= 200)
+                else -> true
+            }
             else -> false
         }
     }
@@ -387,6 +397,10 @@ object StillSync {
         for (k in sortedKeys(settings)) if (k !in local) v[key("user", "setting", k)] = settings!![k]
         val layout = user?.o("layout")
         for (form in sortedKeys(layout)) v[key("user", "layout", form)] = layout!![form]
+        val arrange = user?.o("arrange")
+        for (form in sortedKeys(arrange)) { val a = arrange!![form] as? Map<*, *>; for (k in sortedKeys(a)) v[key("user", "arrange", form, k)] = a!![k] }
+        val gestures = user?.o("gestures")
+        for (t in sortedKeys(gestures)) v[key("user", "gesture", t)] = gestures!![t]
         return v
     }
 
@@ -578,16 +592,25 @@ object StillSync {
             val user = (next["user"] as? MutableMap<String, Any?>) ?: LinkedHashMap()
             val settings = LinkedHashMap<String, Any?>()
             val layout = LinkedHashMap<String, Any?>()
+            val arrange = LinkedHashMap<String, Any?>()
+            val gestures = LinkedHashMap<String, Any?>()
             var hasSettings = false
             var hasLayout = false
+            var hasArrange = false
+            var hasGestures = false
             for ((_, p, f) in userPaths) {
                 if (p[1] == "setting") { if (p[2] in local) continue; hasSettings = true; if (f.live) settings[p[2]] = copyJson(f.v) }
                 if (p[1] == "layout") { hasLayout = true; if (f.live) layout[p[2]] = copyJson(f.v) }
+                @Suppress("UNCHECKED_CAST")
+                if (p[1] == "arrange") { hasArrange = true; if (f.live) (arrange.getOrPut(p[2]) { LinkedHashMap<String, Any?>() } as MutableMap<String, Any?>)[p[3]] = copyJson(f.v) }
+                if (p[1] == "gesture") { hasGestures = true; if (f.live) gestures[p[2]] = f.v }
             }
             val hereSettings = (state["user"] as? Map<*, *>)?.get("settings") as? Map<*, *>
             for (k in local) if (hereSettings?.containsKey(k) == true) settings[k] = copyJson(hereSettings[k])
             if (hasSettings || whole) user["settings"] = settings
             if (hasLayout || whole) user["layout"] = layout
+            if (hasArrange || (whole && user["arrange"] is Map<*, *>)) user["arrange"] = arrange
+            if (hasGestures || (whole && user["gestures"] is Map<*, *>)) user["gestures"] = gestures
             next["user"] = user
         }
 

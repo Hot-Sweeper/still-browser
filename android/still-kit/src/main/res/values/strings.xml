@@ -109,4 +109,60 @@
     <string name="still_part_sounds">Sounds</string>
     <string name="still_part_modules">Modules</string>
     <string name="still_sync_needs_13">Syncing needs Android 13 or newer on this phone</string>
+    <string name="still_sync_device_name">%1$s on %2$s</string>
+    <string name="still_sync_title">Devices</string>
+    <string name="still_sync_home">Home</string>
+    <string name="still_sync_home_line">Sync and one library through your own home</string>
+    <string name="still_sync_connect">Connect a device</string>
+    <string name="still_sync_connect_line">Your packs and settings the same on your own devices, over Tailscale</string>
+    <string name="still_sync_connect_what">On your computer, open Settings and press Connect a device. Then type its name in Tailscale here.</string>
+    <string name="still_sync_name">Computer name</string>
+    <string name="still_sync_name_hint">like ares</string>
+    <string name="still_sync_finding">Looking for %1$s</string>
+    <string name="still_sync_same_code">Same code on both?</string>
+    <string name="still_sync_on">On %1$s</string>
+    <string name="still_sync_waiting_for">Waiting for %1$s</string>
+    <string name="still_sync_connected">%1$s connected</string>
+    <string name="still_sync_connect_button">Connect</string>
+    <string name="still_sync_try_again">Try again</string>
+    <string name="still_sync_close">Close</string>
+    <string name="still_sync_disconnect">Disconnect</string>
+    <string name="still_sync_disconnected">%1$s disconnected</string>
+    <string name="still_sync_disconnecting">Disconnecting %1$s, not done yet</string>
+    <string name="still_sync_last">Last synced %1$s</string>
+    <string name="still_sync_not_yet">Not synced yet</string>
+    <string name="still_sync_not_reached">Not reached, last synced %1$s</string>
+    <string name="still_sync_not_reached_yet">Not reached yet</string>
+    <string name="still_sync_just_now">just now</string>
+    <plurals name="still_sync_minutes">
+        <item quantity="one">%d min ago</item>
+        <item quantity="other">%d min ago</item>
+    </plurals>
+    <plurals name="still_sync_hours">
+        <item quantity="one">%d h ago</item>
+        <item quantity="other">%d h ago</item>
+    </plurals>
+    <string name="still_sync_yesterday">yesterday</string>
+    <plurals name="still_sync_days">
+        <item quantity="one">%d day ago</item>
+        <item quantity="other">%d days ago</item>
+    </plurals>
+    <plurals name="still_sync_held">
+        <item quantity="one">%1$d pack was removed on %2$s. Remove it here too?</item>
+        <item quantity="other">%1$d packs were removed on %2$s. Remove them here too?</item>
+    </plurals>
+    <string name="still_sync_another_device">another device</string>
+    <string name="still_sync_remove">Remove</string>
+    <string name="still_sync_keep">Keep</string>
+    <string name="still_sync_locked">%1$s has parts that run code. Turn it on under Packs to check them here.</string>
+    <string name="still_sync_this_disconnected">This phone was disconnected on another device. Connect it again to sync.</string>
+    <string name="still_sync_why_busy">The other device is busy connecting. Try again in a moment.</string>
+    <string name="still_sync_why_refused">The other device said no.</string>
+    <string name="still_sync_why_disconnected">This phone was disconnected there. Try again to connect it as a new device.</string>
+    <string name="still_sync_why_not_open">The computer is not showing Connect. Press Connect a device there first.</string>
+    <string name="still_sync_why_time">Time ran out. Try again.</string>
+    <string name="still_sync_why_cancelled">Cancelled on the other device.</string>
+    <string name="still_sync_why_unreachable">The other device does not answer.</string>
+    <string name="still_sync_why_not_found">No computer named %1$s answers. Check that Tailscale is on here, or type its whole name, like ares.tail1234.ts.net.</string>
+    <string name="still_sync_why_failed">That did not work. Try again.</string>
 </resources>

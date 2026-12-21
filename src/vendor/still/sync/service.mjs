@@ -238,6 +238,7 @@ export async function startService({ places: P = places(), name = os.hostname(),
         again = false;
         for (const d of peer.peers()) {
           if (Object.hasOwn(pending, d.id)) continue; // being Disconnected
+          if (!d.reachable) continue; // a phone: it only asks, it syncs when it comes
           try { await peer.sync(d.id); errors.delete(d.id); } catch (e) { errors.set(d.id, e.code || 'failed'); }
         }
         lastRun = now();
@@ -345,7 +346,7 @@ export async function startService({ places: P = places(), name = os.hostname(),
       if (connect?.phase === 'done' && connect.until < now()) connect = null;
       if (connect?.phase === 'waiting' && connect.role === 'answer' && peer.peers().some((p) => p.id === connect.id)) finish(connect);
       const held = peer.held;
-      const named = await bridge.names([...held.ids, ...peer.locked]);
+      const named = await bridge.names(held.ids);
       const devices = peer.peers().filter((d) => !Object.hasOwn(pending, d.id)).map((d) => ({ id: d.id, name: d.name, kind: d.kind, lastSync: d.lastSync || null, ...(errors.has(d.id) ? { error: errors.get(d.id) } : {}) }));
       const byName = held.by ? (devices.find((d) => d.id === held.by)?.name || null) : null;
       return {
@@ -355,7 +356,6 @@ export async function startService({ places: P = places(), name = os.hostname(),
         devices,
         connect: connect && { phase: connect.phase, role: connect.role || null, code: connect.code || null, name: connect.name || null, kind: connect.kind || null, until: connect.until, nearby: connect.nearby || [], reason: connect.reason || null },
         held: held.ids.length ? { ids: held.ids, names: held.ids.map((id) => named[id]), by: byName } : null,
-        locked: peer.locked.map((id) => ({ id, name: named[id] })),
         disconnecting: Object.entries(pending).map(([id, p]) => ({ id, name: p.name, until: p.until, ...(p.tries ? { failed: true } : {}) })),
         tailscale: !shares ? { ok: true } : { ok: net0.ok && (served === true || served === null), reason: !net0.ok ? net0.reason : typeof served === 'string' ? served : null, name: net0.ok && net0.dns ? net0.dns.split('.')[0] : null },
         syncing: !!syncing,
@@ -546,7 +546,7 @@ async function openSocket(file, answer, log) {
 /* ------------------------------------------------------------------ install */
 
 /** What the service needs to run on its own, relative to the kit copy's root. */
-export const SERVICE_FILES = ['still-sync.js', 'still-packs.js', 'still-modules.js', 'still-tokens.js', 'packs/builtin.js', 'sync/crypto.mjs', 'sync/peer.mjs', 'sync/folder.mjs', 'sync/service.mjs', 'sync/client.mjs'];
+export const SERVICE_FILES = ['still-sync.js', 'still-packs.js', 'still-modules.js', 'still-arrange.js', 'still-tokens.js', 'packs/builtin.js', 'sync/crypto.mjs', 'sync/peer.mjs', 'sync/folder.mjs', 'sync/service.mjs', 'sync/client.mjs'];
 const MANIFEST = 'manifest.json';
 
 const unitQuote = (s) => `"${String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/%/g, '%%')}"`;
@@ -736,7 +736,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         const wrong = checkManifest(path.resolve(here, '..'), want);
         if (wrong) throw new Error(`the service copy does not match its manifest: ${wrong}`);
       }
-      const svc = await startService();
+      // --test-loopback: the same test mode as the tests (node's test runner, temp folders
+      // only, startService refuses anything else), for a test in another language that
+      // drives a real service on 127.0.0.1 (the Android kit's PhoneSyncServiceTest). It
+      // prints one line, { url, socket }, once it listens.
+      const test = rest.includes('--test-loopback') ? { loopback: true } : null;
+      const svc = await startService({ test, ...(flag('name') ? { name: flag('name') } : {}) });
+      if (test) out({ url: svc.url, socket: svc.socket, id: svc.peer.id });
       const stop = () => svc.close().finally(() => process.exit(0));
       process.on('SIGTERM', stop);
       process.on('SIGINT', stop);

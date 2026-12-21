@@ -1,0 +1,162 @@
+{
+  "note": "Hybrid logical clock: tick (a local change), receive (a stamp heard), format. Stamps compare as strings.",
+  "tick": [
+    {
+      "name": "wall ahead resets the count",
+      "clock": {
+        "l": 1766300000000,
+        "c": 3
+      },
+      "wall": 1766300000005,
+      "expect": {
+        "l": 1766300000005,
+        "c": 0
+      }
+    },
+    {
+      "name": "same wall counts up",
+      "clock": {
+        "l": 1766300000000,
+        "c": 3
+      },
+      "wall": 1766300000000,
+      "expect": {
+        "l": 1766300000000,
+        "c": 4
+      }
+    },
+    {
+      "name": "wall behind keeps the clock",
+      "clock": {
+        "l": 1766300000000,
+        "c": 3
+      },
+      "wall": 1766299999000,
+      "expect": {
+        "l": 1766300000000,
+        "c": 4
+      }
+    },
+    {
+      "name": "count overflow moves the wall on",
+      "clock": {
+        "l": 1766300000000,
+        "c": 65535
+      },
+      "wall": 1766300000000,
+      "expect": {
+        "l": 1766300000001,
+        "c": 0
+      }
+    }
+  ],
+  "receive": [
+    {
+      "name": "remote ahead",
+      "clock": {
+        "l": 1766300000000,
+        "c": 2
+      },
+      "stamp": "019b3faf1f32-0007-bbbbbbbbbbbbbbbb",
+      "wall": 1766300000010,
+      "expect": {
+        "l": 1766300000050,
+        "c": 8
+      }
+    },
+    {
+      "name": "wall ahead of both",
+      "clock": {
+        "l": 1766300000000,
+        "c": 2
+      },
+      "stamp": "019b3faf1f32-0007-bbbbbbbbbbbbbbbb",
+      "wall": 1766300000100,
+      "expect": {
+        "l": 1766300000100,
+        "c": 0
+      }
+    },
+    {
+      "name": "all equal",
+      "clock": {
+        "l": 1766300000000,
+        "c": 2
+      },
+      "stamp": "019b3faf1f00-0009-bbbbbbbbbbbbbbbb",
+      "wall": 1766300000000,
+      "expect": {
+        "l": 1766300000000,
+        "c": 10
+      }
+    },
+    {
+      "name": "local ahead",
+      "clock": {
+        "l": 1766300000080,
+        "c": 4
+      },
+      "stamp": "019b3faf1f32-0007-bbbbbbbbbbbbbbbb",
+      "wall": 1766300000010,
+      "expect": {
+        "l": 1766300000080,
+        "c": 5
+      }
+    },
+    {
+      "name": "bad stamp leaves the clock",
+      "clock": {
+        "l": 1766300000000,
+        "c": 2
+      },
+      "stamp": "nonsense",
+      "wall": 1766300000010,
+      "expect": {
+        "l": 1766300000000,
+        "c": 2
+      }
+    }
+  ],
+  "format": [
+    {
+      "l": 1766300000000,
+      "c": 0,
+      "device": "aaaaaaaaaaaaaaaa",
+      "expect": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+    },
+    {
+      "l": 0,
+      "c": 1,
+      "device": "bbbbbbbbbbbbbbbb",
+      "expect": "000000000000-0001-bbbbbbbbbbbbbbbb"
+    },
+    {
+      "l": 1766300000001,
+      "c": 65535,
+      "device": "cccccccccccccccc",
+      "expect": "019b3faf1f01-ffff-cccccccccccccccc"
+    }
+  ],
+  "order": [
+    [
+      "019b3faf1f00-0000-aaaaaaaaaaaaaaaa",
+      "019b3faf1f00-0000-bbbbbbbbbbbbbbbb",
+      -1
+    ],
+    [
+      "019b3faf1f00-0001-aaaaaaaaaaaaaaaa",
+      "019b3faf1f00-0000-bbbbbbbbbbbbbbbb",
+      1
+    ],
+    [
+      "019b3faf1f01-0000-aaaaaaaaaaaaaaaa",
+      "019b3faf1f00-0009-cccccccccccccccc",
+      1
+    ],
+    [
+      "019b3faf1f00-0000-aaaaaaaaaaaaaaaa",
+      "019b3faf1f00-0000-aaaaaaaaaaaaaaaa",
+      0
+    ]
+  ]
+}

@@ -7,7 +7,11 @@ could carry what the slot shows to another address, so StillUI.slot runs no
 module until the host declares this guard. The guard:
 
   - refuses every navigation of a child frame, except a slot frame's first
-    load of slot-frame.html (acceptNavigationRequest),
+    load of slot-frame.html (acceptNavigationRequest): the token in that
+    address must name an iframe the app's page made for it
+    (name="still-slot-<token>", set by StillUI.slot before the frame is
+    added) that has not loaded anything yet, so a module cannot bring in
+    a new token, or new hosts, by navigating its own frame,
   - denies every permission a frame other than the app's own page asks for
     (notifications, camera, microphone, clipboard, fonts, ...),
   - blocks requests from sandboxed frames to anything but the hosts the
@@ -131,15 +135,36 @@ class SlotGuardPage(QWebEnginePage):
     def acceptNavigationRequest(self, url: QUrl, nav_type, is_main_frame: bool) -> bool:  # noqa: N802
         if is_main_frame:
             return self.accept_main_frame_navigation(url, nav_type)
-        if url.isLocalFile() and FRAME.search(url.path()):
+        if (url.isLocalFile() or url.scheme() == "qrc") and FRAME.search(url.path()):
             token, hosts = frame_info(url)
-            if token and token not in self._tokens:
+            if token and token not in self._tokens and self._bound(token):
                 self._tokens.add(token)
                 self.slot_interceptor.allow(hosts)
                 return True
         if self._allow_subframe is not None and self._allow_subframe(url):
             return True
         self.report_blocked("", "leave")
+        return False
+
+    def _bound(self, token: str) -> bool:
+        """The page holds a frame StillUI.slot made for this token that has not loaded yet.
+
+        The iframe's name attribute is set by the app's page, never by the
+        frame (htmlName, not window.name); slot frames are not searched, so
+        a frame a module makes inside its own does not count.
+        """
+        main = getattr(self, "mainFrame", None)
+        if main is None:  # Qt before 6.8 cannot list frames: each token once
+            return True
+        want = "still-slot-" + token
+        stack = list(main().children())
+        while stack:
+            f = stack.pop()
+            u = f.url()
+            if f.htmlName() == want and (u.isEmpty() or u.toString() == "about:blank"):
+                return True
+            if not FRAME.search(u.path()):
+                stack.extend(f.children())
         return False
 
     def accept_main_frame_navigation(self, url: QUrl, nav_type) -> bool:

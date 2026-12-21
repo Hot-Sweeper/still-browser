@@ -1,0 +1,53 @@
+{
+  "$comment": "A contract that offers everything a pack may reach (PACK-FORMAT.md): lists, positions, gestures and keys, backgrounds, the whole icon set. An invented app; contract.json is the plain one older apps have.",
+  "app": "still-music",
+  "version": 1,
+  "layouts": [
+    { "name": "still", "forms": ["desktop", "phone"], "options": [
+      { "key": "home.sections", "type": "list", "title": { "en": "Home", "de": "Startseite" }, "line": { "en": "What Home shows, in this order", "de": "Was die Startseite zeigt, in dieser Reihenfolge" },
+        "members": [
+          { "value": "recent", "title": { "en": "Recent", "de": "Zuletzt" } },
+          { "value": "albums", "title": { "en": "Albums", "de": "Alben" } },
+          { "value": "mixes", "title": { "en": "Mixes", "de": "Mixe" } },
+          { "value": "settings", "title": { "en": "Settings", "de": "Einstellungen" } }
+        ],
+        "required": ["settings"], "default": ["recent", "albums", "settings"] }
+    ] },
+    { "name": "base", "forms": ["desktop"], "options": [
+      { "key": "library.side", "type": "choice", "title": { "en": "Library", "de": "Mediathek" }, "choices": ["left", "right", "hidden"], "default": "left" }
+    ] },
+    { "name": "base", "forms": ["phone"], "options": [
+      { "key": "tabs.position", "type": "choice", "title": { "en": "Tabs", "de": "Tabs" }, "line": { "en": "Where the tabs sit", "de": "Wo die Tabs sitzen" }, "choices": ["top", "bottom"], "default": "bottom" },
+      { "key": "tabs.shown", "type": "list", "title": { "en": "Tabs shown", "de": "Gezeigte Tabs" }, "max": 4,
+        "members": [
+          { "value": "home", "title": { "en": "Home", "de": "Start" } },
+          { "value": "library", "title": { "en": "Library", "de": "Mediathek" } },
+          { "value": "search", "title": { "en": "Search", "de": "Suche" } },
+          { "value": "radio", "title": { "en": "Radio", "de": "Radio" } },
+          { "value": "settings", "title": { "en": "Settings", "de": "Einstellungen" } }
+        ],
+        "required": ["home", "settings"], "default": ["home", "library", "search", "settings"] },
+      { "key": "mini.style", "type": "choice", "choices": ["bar", "floating"], "default": "bar" }
+    ] }
+  ],
+  "settings": [
+    { "key": "player.buttons", "type": "list", "members": ["back", "play", "next", "queue"], "required": ["play"], "default": ["back", "play", "next"] }
+  ],
+  "actions": [
+    { "name": "queue", "title": { "en": "Add to queue", "de": "In die Warteschlange" } },
+    { "name": "next", "title": { "en": "Play next", "de": "Als Nächstes" } },
+    { "name": "like", "title": { "en": "Like", "de": "Gefällt mir" } },
+    { "name": "close", "title": { "en": "Close", "de": "Schließen" } },
+    { "name": "delete", "title": { "en": "Delete", "de": "Löschen" }, "packable": false },
+    { "name": "home.disconnect", "title": { "en": "Disconnect", "de": "Trennen" } }
+  ],
+  "gestures": [
+    { "trigger": "row.swipeLeft", "actions": ["queue", "next", "like", "delete"], "default": "queue", "forms": ["phone"] },
+    { "trigger": "row.swipeRight", "actions": ["queue", "next", "like"], "default": "next", "forms": ["phone"] },
+    { "trigger": "cover.doubleTap", "actions": ["like"], "default": "none" },
+    { "trigger": "mini.swipeDown", "actions": ["close", "home.disconnect"], "default": "close", "forms": ["phone"] },
+    { "trigger": "key.l", "actions": ["like"], "default": "like", "forms": ["desktop"] },
+    { "trigger": "key.escape", "actions": ["close"], "default": "close" }
+  ],
+  "images": ["logo", "cover", "background/home", "background/now-playing", "icons/*"]
+}

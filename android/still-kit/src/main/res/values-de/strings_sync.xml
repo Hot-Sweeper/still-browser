@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Devices: what a phone says when its connections did not hold (Devices.kt). -->
+<resources>
+    <string name="still_sync_later">Dieses Handy kommt gerade nicht an seine Verbindungen. Es versucht es von selbst wieder.</string>
+    <string name="still_sync_moved">Auf diesem Handy nicht verbunden. Deine Geräte sind vom alten nicht mitgekommen. Verbinde sie neu, um abzugleichen.</string>
+    <string name="still_sync_again">Zum Abgleichen neu verbinden: %1$s</string>
+    <string name="still_sync_others">Diese musst du danach auch neu verbinden: %1$s</string>
+</resources>
