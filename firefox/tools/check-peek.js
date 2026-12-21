@@ -97,7 +97,7 @@ async function main() {
     await wait(900);
     fs.writeFileSync(path.join(out, 'peek-progress.png'), Buffer.from(await m.screenshot(), 'base64'));
     await m.run('StillChrome.showSettings();');
-    await until(async () => await m.run('return [...document.querySelectorAll(".settings-section h3")].some((h) => h.textContent === "Browsing");'), 'settings show Browsing');
+    await until(async () => await m.run('return [...document.getElementById("still-pages").contentDocument.querySelectorAll(".st-settings-group h3")].some((h) => h.textContent === "Browsing");'), 'settings show Browsing');
     await wait(600);
     fs.writeFileSync(path.join(out, 'peek-settings.png'), Buffer.from(await m.screenshot(), 'base64'));
     await m.run('document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); StillChrome.queueRender();');

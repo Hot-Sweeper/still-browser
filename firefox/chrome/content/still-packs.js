@@ -11,7 +11,7 @@
 // all) keeps Still's own colours and size.
 window.installStillPacks = function (still) {
   const { h, layer, chrome, slotRow, topControls, buttons, icon, localize, address } = still;
-  const { safePicture, pictureUrl, safeSound, setStartLook, giveSettings } = ChromeUtils.importESModule("resource://still/StillPacks.sys.mjs");
+  const { safePicture, pictureUrl, safeSound, setStartLook, joinSettings, mirrorSettings } = ChromeUtils.importESModule("resource://still/StillPacks.sys.mjs");
   const root = document.documentElement;
   const PARTS = ["#still-chrome", "#still-address", "#still-tab-dock", "#still-chat", "#still-toast", "#still-replacement-backdrop",
     "#still-agent-gallery", "#still-settings", "#still-new-slot-edge", ".still-slot-float", "#still-layer > .st-menu"];
@@ -218,25 +218,30 @@ window.installStillPacks = function (still) {
   }, { passive: false });
 
   /* ------------------------------------------------------------ the frame */
-  let given = "";
+  let given = "", leave = null;
   function apply(from, changes, theme) {
     engine = from;
     paint(changes);
     place();
     still.motion(engine.script());
-    giveSettings(engine.settings());
     drawIcons();
     drawStart(changes, theme);
+    leave ??= joinSettings(engine);
     const now = JSON.stringify(engine.settings());
+    if (now !== given) mirrorSettings(engine);
     still.refresh(now !== given);
     given = now;
   }
-  const frame = h("iframe", { id: "still-pages", "aria-label": localize("Settings") });
+  const frame = h("iframe", { id: "still-pages", title: localize("Settings") });
+  const insets = () => {
+    const now = getComputedStyle(root);
+    return Object.fromEntries(["top", "right", "bottom", "left"].map((side) => [side, now.getPropertyValue(`--still-inset-${side}`).trim() || "0px"]));
+  };
   const later = [];
   const pages = () => frame.contentWindow;
   frame.ready = async () => {
     try {
-      await pages().startPages({ ...still.pages, contract: window.StillContract, apply, sound: play,
+      await pages().startPages({ ...still.pages, contract: window.StillContract, apply, insets, sound: play,
         failed: () => still.toast("Could not save your packs", null, 0, "error") });
       frame.dataset.ready = "true";
       for (const one of later.splice(0)) one();
@@ -247,11 +252,11 @@ window.installStillPacks = function (still) {
     }
   };
   frame.src = still.pagesUrl;
+  window.addEventListener("unload", () => leave?.(), { once: true });
 
-  const api = { frame, sync, sound: play, update: () => pages()?.updateTheme?.(),
+  const api = { frame, sync, sound: play, get pages() { return frame.dataset.ready ? pages() : null; }, update: () => pages()?.updateTheme?.(),
     /** Runs when the pages are ready (at once when they are). */
     ready: (then) => { if (frame.dataset.ready || frame.dataset.error) then(); else later.push(then); },
-    description: () => engine?.describe() || "Still",
     addressShown: () => root.hasAttribute("still-address"),
     /** What a double click on a slot does: null for nothing. */
     doubleClick: () => engine ? engine.gesture("tab.doubleClick") : "editAddress",

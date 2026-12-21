@@ -1,7 +1,7 @@
 // Settings' Updates group against a scratch install and a local release
 // source: the version row, a tap that checks (Checking, then Update ready
 // with what is new and Restart to update), Update by itself, the previous
-// version's fold and going back; a source folder says so. Screenshots in
+// version and going back; a source folder says so. Screenshots in
 // OLED, dark and light go to the folder given.
 //   node firefox/tools/check-update-settings.js [screenshots] [scratch]
 const assert = require('node:assert/strict');
@@ -52,12 +52,12 @@ async function main() {
     'still.update.env': JSON.stringify(env)
   } });
   const m = session.marionette;
-  const row = () => m.run(`const row = document.querySelector("#still-settings .update-row");
-    const auto = [...document.querySelectorAll("#still-settings .settings-row")].find((r) => /Update by itself/.test(r.textContent));
-    const fold = document.querySelector("#still-settings .settings-update > .settings-more");
+  const row = () => m.run(`const row = document.getElementById("still-pages").contentDocument.querySelector("[data-row=update]");
+    const auto = document.getElementById("still-pages").contentDocument.querySelector("[data-row=auto]");
+    const back = document.getElementById("still-pages").contentDocument.querySelector("[data-row=back]");
     return { title: row.querySelector("strong").textContent, note: row.querySelector("small").textContent,
       action: row.querySelector(".st-update-action").hidden ? "" : row.querySelector(".st-update-action").textContent,
-      auto: auto && !auto.hidden ? auto.getAttribute("aria-checked") : "hidden", fold: fold.hidden ? "" : fold.textContent };`);
+      auto: auto && !auto.hidden ? auto.getAttribute("aria-checked") : "hidden", back: !back || back.hidden ? "" : back.textContent };`);
   const until = async (test, what) => {
     for (let i = 0; i < 80; i++) { const seen = await row(); if (test(seen)) return seen; await wait(150); }
     throw new Error(`Timed out waiting for ${what}: ${JSON.stringify(await row())}`);
@@ -65,21 +65,21 @@ async function main() {
   const open = async () => {
     await m.run('StillChrome.showSettings({ section: "updates" });');
     await wait(600);
-    await m.run('document.querySelector("#still-settings [data-section=updates]").scrollIntoView({ block: "center" });');
+    await m.run('document.getElementById("still-pages").contentDocument.querySelector("[data-group=updates]").scrollIntoView({ block: "center" });');
   };
   try {
     await m.chrome();
     await wait(1500);
     await open();
     let seen = await until((s) => /^Still 0\.9\.0/.test(s.title), 'the version');
-    assert.deepEqual(seen, { title: 'Still 0.9.0, up to date', note: 'Not checked yet', action: '', auto: 'true', fold: '' });
+    assert.deepEqual(seen, { title: 'Still 0.9.0, up to date', note: 'Not checked yet', action: '', auto: 'true', back: '' });
 
     // A tap checks: Checking first, then the new build with what is new.
-    await m.run('document.querySelector("#still-settings .update-row").click();');
+    await m.run('document.getElementById("still-pages").contentDocument.querySelector("[data-row=update]").click();');
     assert.equal((await row()).note, 'Checking');
     seen = await until((s) => s.title.startsWith('Update ready'), 'the update');
     assert.deepEqual(seen, { title: 'Update ready, 0.9.1', note: 'Pages stay readable in every theme\nHistory shows each site\'s icon\nInstalls when you close Still',
-      action: 'Restart to update', auto: 'true', fold: '' });
+      action: 'Restart to update', auto: 'true', back: '' });
     for (const theme of ['oled', 'dark', 'light']) {
       await m.run('StillChrome.applyTheme(arguments[0]);', [theme]);
       await wait(300);
@@ -88,32 +88,30 @@ async function main() {
     await m.run('StillChrome.applyTheme("oled");');
 
     // Update by itself off: the switch says so and the note drops its line.
-    await m.run('[...document.querySelectorAll("#still-settings .settings-row")].find((r) => /Update by itself/.test(r.textContent)).click();');
+    await m.run('document.getElementById("still-pages").contentDocument.querySelector("[data-row=auto]").click();');
     seen = await until((s) => s.auto === 'false' && !/close Still/.test(s.note), 'update by itself off');
     assert.equal(JSON.parse(run(process.execPath, [path.join(appDir, 'current', 'firefox', 'launcher.js'), 'update', 'status'], env)).auto, false);
 
     // Downloaded, then applied as if Still had closed: 0.9.1 with 0.9.0 kept.
     await m.run('return ChromeUtils.importESModule("resource://still/StillUpdates.sys.mjs").StillUpdates.download().then(() => true);');
     run(process.execPath, [path.join(appDir, 'current', 'firefox', 'launcher.js'), 'update', 'apply'], env);
-    await m.run('document.querySelector("#still-settings .agent-gallery-close, #still-settings [aria-label=Close]")?.click();');
+    await m.run('document.getElementById("still-pages").contentDocument.querySelector(".st-settings-close")?.click();');
     await open();
     seen = await until((s) => /^Still 0\.9\.1/.test(s.title), 'the new version');
-    assert.equal(seen.fold, 'Previous version');
-    await m.run('document.querySelector("#still-settings .settings-update > .settings-more").click();');
+    assert.match(seen.back, /Go back to the previous versionStill 0\.9\.0/);
     await wait(300);
     fs.writeFileSync(path.join(shots, 'updates-previous-oled.png'), Buffer.from(await m.screenshot(), 'base64'));
-    assert.match(await m.run('return [...document.querySelectorAll("#still-settings .settings-update .settings-row")].pop().textContent;'), /Go back to the previous versionStill 0\.9\.0/);
-    await m.run('[...document.querySelectorAll("#still-settings .settings-update .settings-row")].pop().click();');
+    await m.run('document.getElementById("still-pages").contentDocument.querySelector("[data-row=back]").click();');
     seen = await until((s) => s.title.startsWith('Going back'), 'going back');
-    assert.deepEqual([seen.title, seen.note, seen.action, seen.fold], ['Going back to Still 0.9.0', 'When you close Still', 'Restart now', '']);
+    assert.deepEqual([seen.title, seen.note, seen.action, seen.back], ['Going back to Still 0.9.0', 'When you close Still', 'Restart now', '']);
     assert.match(await m.run('return document.querySelector("#still-toast > span:not(.toast-bookmark)").textContent;'), /Still 0\.9\.0 comes back when you close Still/);
 
     // A source folder: its version, and git keeps it current.
     await m.run(`Services.prefs.setStringPref("still.update.args", JSON.stringify([arguments[0]]));`, [path.join(root, 'firefox', 'launcher.js')]);
-    await m.run('document.querySelector("#still-settings .agent-gallery-close, #still-settings [aria-label=Close]")?.click();');
+    await m.run('document.getElementById("still-pages").contentDocument.querySelector(".st-settings-close")?.click();');
     await open();
     seen = await until((s) => /from source/.test(s.title), 'source mode');
-    assert.deepEqual([seen.note, seen.auto, seen.fold], ['Runs from your source folder. Git keeps it current', 'hidden', '']);
+    assert.deepEqual([seen.note, seen.auto, seen.back], ['Runs from your source folder. Git keeps it current', 'hidden', '']);
     console.log('PASS update settings');
   } finally {
     await session.stop();

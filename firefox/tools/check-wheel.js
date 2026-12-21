@@ -16,22 +16,22 @@ async function main() {
   const shot = async (name) => {
     const file = path.join(out, `wheel-${name}.png`);
     fs.writeFileSync(file, Buffer.from(await m.screenshot(), 'base64'));
-    const box = await m.run(`const r = document.querySelector(".wheel-editor").closest(".settings-section").getBoundingClientRect();
+    const box = await m.run(`const r = document.getElementById("still-pages").contentDocument.querySelector(".wheel-editor").closest(".st-settings-group").getBoundingClientRect();
       return { x: r.left, y: r.top, w: r.width, h: r.height, dpr: devicePixelRatio };`);
     const s = box.dpr, pad = 14;
     execFileSync('magick', [file, '-crop', `${Math.round((box.w + pad * 2) * s)}x${Math.round((box.h + pad * 2) * s)}+${Math.round((box.x - pad) * s)}+${Math.round((box.y - pad) * s)}`, '+repage', file]);
     console.log('shot', file);
   };
-  const read = () => m.run(`const modes = (sel) => [...document.querySelectorAll(sel)].map((t) => t.dataset.mode);
+  const read = () => m.run(`const modes = (sel) => [...document.getElementById("still-pages").contentDocument.querySelectorAll(sel)].map((t) => t.dataset.mode);
     return { wheel: modes(".wheel-track:not(.shelf) .wheel-tile"), shelf: modes(".wheel-track.shelf .wheel-tile"),
       pref: Services.prefs.getStringPref("still.utility.modes", ""), current: StillChrome.state.utilityMode,
-      caption: document.querySelector(".wheel-caption").textContent,
-      moving: [...document.querySelectorAll(".wheel-tile")].filter((t) => t.style.translate || t.style.rotate).length };`);
+      caption: document.getElementById("still-pages").contentDocument.querySelector(".wheel-caption").textContent,
+      moving: [...document.getElementById("still-pages").contentDocument.querySelectorAll(".wheel-tile")].filter((t) => t.style.translate || t.style.rotate).length };`);
   // Real mouse input through WebDriver actions (pointer events, clicks).
   const mouse = (steps) => m.send('WebDriver:PerformActions', { actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' },
     actions: steps.map(([type, x, y]) => type === 'mousemove' ? { type: 'pointerMove', x: Math.round(x), y: Math.round(y), origin: 'viewport', duration: 16 }
       : { type: type === 'mousedown' ? 'pointerDown' : 'pointerUp', button: 0 }) }] });
-  const center = (mode, part = '') => m.run(`const t = document.querySelector('.wheel-tile[data-mode="' + arguments[0] + '"]' + arguments[1]);
+  const center = (mode, part = '') => m.run(`const t = document.getElementById("still-pages").contentDocument.querySelector('.wheel-tile[data-mode="' + arguments[0] + '"]' + arguments[1]);
     const r = t.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2];`, [mode, part]);
   const click = async (mode, part = '') => { const [x, y] = await center(mode, part); await mouse([['mousemove', x, y], ['mousedown', x, y], ['mouseup', x, y]]); await wait(500); };
   const drag = async (mode, to, { hold = 0, finish = true } = {}) => {
@@ -47,7 +47,7 @@ async function main() {
     await wait(2500);
     await m.run('StillChrome.showSettings();');
     await wait(700);
-    await m.run('document.querySelector(".wheel-editor").scrollIntoView({ block: "center" });');
+    await m.run('document.getElementById("still-pages").contentDocument.querySelector(".wheel-editor").scrollIntoView({ block: "center" });');
     await wait(400);
 
     let s = await read();
@@ -81,7 +81,7 @@ async function main() {
     assert.notEqual(s.current, 'chat', 'a drag does not count as a click');
 
     // Down onto the shelf: off the wheel.
-    const shelfSpot = await m.run('const r = document.querySelector(".wheel-track.shelf").getBoundingClientRect(); return [r.left + 40, r.top + 30];');
+    const shelfSpot = await m.run('const r = document.getElementById("still-pages").contentDocument.querySelector(".wheel-track.shelf").getBoundingClientRect(); return [r.left + 40, r.top + 30];');
     await drag('history', shelfSpot);
     s = await read();
     assert.equal(s.pref, 'chat,downloads,agents,bookmarks,settings');
@@ -94,9 +94,9 @@ async function main() {
 
     // Escape puts a held tile back.
     const first = await center('chat', ' .wheel-disc');
-    await m.run('document.querySelector(\'.wheel-tile[data-mode="bookmarks"]\').focus();');
+    await m.run('document.getElementById("still-pages").contentDocument.querySelector(\'.wheel-tile[data-mode="bookmarks"]\').focus();');
     await drag('bookmarks', [first[0] - 20, first[1]], { finish: false });
-    await m.run('document.querySelector(\'.wheel-tile[data-mode="bookmarks"]\').dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));');
+    await m.run('document.getElementById("still-pages").contentDocument.querySelector(\'.wheel-tile[data-mode="bookmarks"]\').dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));');
     await mouse([['mouseup', first[0] - 20, first[1]]]);
     await wait(700);
     s = await read();
@@ -115,16 +115,16 @@ async function main() {
     assert.equal(s.pref, 'chat,downloads,bookmarks,settings');
 
     // Keys: Alt+Left moves, Delete takes off, focus stays on the wheel.
-    await m.run(`const t = document.querySelector('.wheel-tile[data-mode="bookmarks"]'); t.focus();
+    await m.run(`const t = document.getElementById("still-pages").contentDocument.querySelector('.wheel-tile[data-mode="bookmarks"]'); t.focus();
       t.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", altKey: true, bubbles: true, cancelable: true }));`);
     await wait(500);
     s = await read();
     assert.equal(s.pref, 'chat,bookmarks,downloads,settings');
-    await m.run(`document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true }));`);
+    await m.run(`document.getElementById("still-pages").contentDocument.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true }));`);
     await wait(500);
     s = await read();
     assert.equal(s.pref, 'chat,downloads,settings');
-    assert.equal(await m.run('return document.activeElement.dataset.mode;'), 'downloads');
+    assert.equal(await m.run('return document.getElementById("still-pages").contentDocument.activeElement.dataset.mode;'), 'downloads');
 
     // A click on a wheel mode puts it on the button now.
     await click('downloads');

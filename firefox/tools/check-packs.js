@@ -21,6 +21,14 @@ const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="n
     await wait(550);
     if (process.argv[2]) fs.writeFileSync(path.join(process.argv[2], name+'.png'), Buffer.from(await m.screenshot(), 'base64'));
   };
+  // Out of Packs, back in Settings, and out of there.
+  const leave = async () => {
+    await run('w.document.querySelector(".st-settings-close").click()');
+    await wait(700);
+    assert(await run('return !!w.document.querySelector("[data-row=packs]")'), 'Packs closes to Settings');
+    await run('w.document.querySelector(".st-settings-close").click()');
+    await wait(300);
+  };
   try {
     await m.chrome();
     await wait(2000);
@@ -33,14 +41,13 @@ const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="n
     await shot('default');
     await run('StillChrome.showSettings()');
     await wait(1500);
-    await run('document.querySelector(".still-packs-row").click()');
+    await run('w.document.querySelector("[data-row=packs]").click()');
     await shot('packs');
     assert(await run('return !!w.document.querySelector(".st-packs input[type=file]")'));
     await run(`w.document.querySelector('[data-id="app.still.base"] .st-pack-head').click();
-      w.document.querySelector(".st-settings-close").click();
-      document.querySelector("#still-settings .agent-gallery-close").click()`);
+      `); await leave();
     await shot('base');
-    assert(await run('return root.hasAttribute("still-base") && f.hidden && gBrowser.selectedBrowser.getBoundingClientRect().top >= 98'));
+    assert(await run('return root.hasAttribute("still-base") && f.parentNode.hidden && gBrowser.selectedBrowser.getBoundingClientRect().top >= 98'));
     await run('StillChrome.beginEdit(gBrowser.selectedTab)');
     assert(await run('return document.activeElement.matches("#still-address .site input")'));
     await run(`const field=document.activeElement;
@@ -50,7 +57,7 @@ const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="n
     assert(await run('return gBrowser.selectedBrowser.currentURI.spec.endsWith("newtab.html#base")'));
     await run('gBrowser.selectedBrowser.focus(); StillChrome.applyTheme("dark"); StillChrome.showSettings()');
     await wait(1200);
-    await run(`document.querySelector(".still-packs-row").click();
+    await run(`w.document.querySelector("[data-row=packs]").click();
       const zip=w.StillUI.packs.writeZip({"still-pack.json": ${JSON.stringify(JSON.stringify(demo))}, "images/tide.svg": ${JSON.stringify(svg)}});
       const dt=new w.DataTransfer();
       dt.items.add(new w.File([zip],"tide.stillpack",{type:"application/zip"}));
@@ -59,7 +66,7 @@ const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="n
       input.dispatchEvent(new w.Event("change"));`);
     await wait(950);
     await shot('options');
-    await run('w.document.querySelector(".st-settings-close").click(); document.querySelector("#still-settings .agent-gallery-close").click()');
+    await leave();
     await shot('demo');
     assert.equal(await run('return getComputedStyle(document.getElementById("still-chrome")).getPropertyValue("--still-canvas").trim()'), '#0a252c');
     // The window itself, and with it every prompt, keeps Still's own colours.

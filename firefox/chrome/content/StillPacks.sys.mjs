@@ -6,7 +6,8 @@
 //                  drawn in a sandboxed content process
 //                  (StillDecodeChild.sys.mjs), never here
 //   safeSound()    a pack's sound as plain samples, from the same process
-//   giveSettings() the few settings a pack may give a new default
+//   joinSettings(), mirrorSettings()  the few settings the packs know of, and
+//                  your own choice for each, kept with them
 //   setStartLook() what the new tab page shows of a pack, handed only to
 //                  Still's own page (StillStartParent.sys.mjs)
 //
@@ -124,6 +125,7 @@ export function packsHost(P, win) {
 
 const MB = 1024 * 1024;
 const PICTURES = ["image/png", "image/webp", "image/svg+xml"];
+const SITE_PICTURES = [...PICTURES, "image/x-icon", "image/vnd.microsoft.icon", "image/jpeg", "image/gif"];
 const EDGE = 3840, ANSWER_MS = 10000, REST_MS = 15000;
 
 // One hidden, empty page in a sandboxed content process does the decoding. It
@@ -179,8 +181,8 @@ function decode(name, data) {
 
 /** { width, height, canvas } of a picture file, drawn in a content process.
     size: whole, inside a square of that many pixels. */
-export async function safePicture(bytes, type, size = 0) {
-  if (!PICTURES.includes(type) || !bytes?.length || bytes.length > 4 * MB) throw new Error("Not a picture Still takes");
+export async function safePicture(bytes, type, size = 0, { site = false } = {}) {
+  if (!(site ? SITE_PICTURES : PICTURES).includes(type) || !bytes?.length || bytes.length > 4 * MB) throw new Error("Not a picture Still takes");
   const answer = await decode("Still:Picture", { bytes: new Uint8Array(bytes), type, size, edge: EDGE });
   // What came back is pixels and nothing else.
   const { width, height, pixels } = answer || {};
@@ -212,36 +214,54 @@ export async function safeSound(bytes) {
   return { rate: RATE, channels: channels.map((one) => Float32Array.from(one, (v) => Number.isFinite(v) ? Math.max(-1, Math.min(1, v)) : 0)) };
 }
 
-/* ------------------------------------------------------ settings of packs */
+/* --------------------------------------------- settings the packs know of */
 
-// A pack's value becomes the preference's default, so a choice of your own
-// stays above it. Firefox forgets a choice that equals the default of that
-// moment, so Still writes down every one you make (still.packs.own).
+// The settings in contracts/settings.json live with the packs: a pack may give
+// them a new default, your own choice wins, and that choice goes along to
+// Still on your other devices (HOME-SYNC.md, Your own in each app). The
+// preferences are what the rest of Still reads, content processes too: each
+// one mirrors its setting, and a preference changed anywhere in Still (the
+// tool button, an agent asked to, a page of settings) is your own choice.
 const PREFS = { pages_follow_theme: "still.darkPages", reading_progress: "still.slots.progress", peek_links: "still.peek.enabled",
   dock_slide: "still.tabdock.slide", tool_button: "still.utility.modes" };
-const OWN_PREF = "still.packs.own";
-const defaults = Services.prefs.getDefaultBranch("");
-const valueOf = (branch, pref) => pref === PREFS.tool_button ? branch.getStringPref(pref, "") : branch.getBoolPref(pref, true);
-const chosen = () => { try { return JSON.parse(Services.prefs.getStringPref(OWN_PREF, "{}")) || {}; } catch { return {}; } };
-let giving = false;
+const JOINED_PREF = "still.packs.joined"; // what you had set before joined the packs' settings
+const isList = (key) => key === "tool_button";
+const readPref = (key) => isList(key) ? Services.prefs.getStringPref(PREFS[key], "downloads,agents,history,bookmarks,settings").split(",").filter(Boolean) : Services.prefs.getBoolPref(PREFS[key], true);
+const engines = new Set(); // one for each window; the first alive keeps a choice
+const waiting = new Map(); // a choice made before the first engine was ready
+let mirroring = false;
+const choose = (key, value) => {
+  const [engine] = engines;
+  if (!engine) waiting.set(key, value);
+  else if (JSON.stringify(engine.setting(key)) !== JSON.stringify(value)) engine.setUserSetting(key, value);
+};
 const choices = { observe(subject, topic, pref) {
-  if (giving) return;
-  const key = Object.keys(PREFS).find((one) => PREFS[one] === pref), own = chosen(), value = valueOf(Services.prefs, pref);
-  if (own[key] !== value) Services.prefs.setStringPref(OWN_PREF, JSON.stringify({ ...own, [key]: value }));
+  if (!mirroring) for (const key of Object.keys(PREFS)) if (PREFS[key] === pref) choose(key, readPref(key));
 } };
 for (const pref of Object.values(PREFS)) Services.prefs.addObserver(pref, choices);
 
-/** values: what the packs say for each setting in contracts/settings.json. */
-export function giveSettings(values) {
-  const own = chosen();
-  giving = true;
+/** A window's engine is ready: what was set before it joins. Returns what lets go of it. */
+export function joinSettings(engine) {
+  engines.add(engine);
+  if (!Services.prefs.getBoolPref(JOINED_PREF, false)) {
+    for (const key of Object.keys(PREFS)) if (Services.prefs.prefHasUserValue(PREFS[key])) waiting.set(key, readPref(key));
+    Services.prefs.setBoolPref(JOINED_PREF, true);
+  }
+  for (const [key, value] of [...waiting]) { waiting.delete(key); choose(key, value); }
+  return () => engines.delete(engine);
+}
+
+/** The preferences follow what the settings say now. */
+export function mirrorSettings(engine) {
+  mirroring = true;
   try {
     for (const [key, pref] of Object.entries(PREFS)) {
-      const said = own[key] ?? values[key], value = Array.isArray(said) ? said.join(",") : said;
-      if (typeof value !== (key === "tool_button" ? "string" : "boolean") || valueOf(defaults, pref) === value) continue;
-      if (key === "tool_button") defaults.setStringPref(pref, value); else defaults.setBoolPref(pref, value);
+      const value = engine.setting(key);
+      if (isList(key) ? !Array.isArray(value) : typeof value !== "boolean") continue;
+      if (JSON.stringify(readPref(key)) === JSON.stringify(value)) continue;
+      if (isList(key)) Services.prefs.setStringPref(pref, value.join(",")); else Services.prefs.setBoolPref(pref, value);
     }
-  } finally { giving = false; }
+  } finally { mirroring = false; }
 }
 
 /* ----------------------------------------------------------- the new tab */

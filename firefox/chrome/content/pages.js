@@ -9,6 +9,7 @@ const main = document.querySelector("main");
 window.startPages = async function (bridge) {
   const { packsHost } = ChromeUtils.importESModule("resource://still/StillPacks.sys.mjs");
   const lang = bridge.language;
+  const settings = window.installStillSettings(window.parent, bridge.settings);
   document.documentElement.lang = lang;
 
   // No slot takes a pack's code here (contracts/slots.json), so there is
@@ -43,8 +44,16 @@ window.startPages = async function (bridge) {
     worn = Object.keys(vars);
     for (const name of worn) root.style.setProperty(name, vars[name]);
     bridge.apply(engine, vars, theme);
+    // Where the window's bars stand now, and its theme on the picker.
+    for (const [side, size] of Object.entries(bridge.insets())) root.style.setProperty(`--page-${side}`, size);
+    if (StillUI.theme.get() !== bridge.choice()) StillUI.theme.set(bridge.choice());
   }
   engine.on(apply);
+  // The theme picker is the kit's; the theme is Still's own setting.
+  document.addEventListener("still-theme", ({ detail }) => {
+    document.documentElement.dataset.stillTheme = bridge.theme();
+    if (detail.choice !== bridge.choice()) bridge.choose(detail.choice);
+  });
 
   /* ----- the Packs page */
   const market = P.createMarket({ fetch: bridge.fetch, lang });
@@ -60,23 +69,51 @@ window.startPages = async function (bridge) {
     } catch { return { ok: false }; }
   };
   const labels = lang === "de" ? { fontLetters: "Schriften aus Packs nutzt Still nicht" } : { fontLetters: "Still does not use fonts from packs" };
-  let page = null;
+  const place = (page) => { main.replaceChildren(page); return page; };
+
+  /* ----- what is on screen: nothing, Settings, or Packs opened from it */
+  let view = "", turn = 0, page = null;
+  async function openSettings({ keyboard = false, section = "", importing = false } = {}) {
+    view = "settings";
+    const mine = ++turn, first = !page;
+    const next = await settings.build({ packs: engine, onPacks: openPacks });
+    if (mine !== turn) return;
+    page = place(next);
+    page.shown();
+    if (importing) page.openImport();
+    const target = section && page.querySelector(`[data-group="${section}"]`);
+    if (target) {
+      target.scrollIntoView({ block: "start", behavior: "instant" });
+      target.querySelector("button")?.focus({ preventScroll: true });
+    } else if (keyboard) page.querySelector(".st-settings-body button")?.focus({ preventScroll: true });
+    if (first && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      page.querySelector(".st-settings-body").animate([{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }],
+        { duration: 320, easing: "cubic-bezier(.16, 1, .3, 1)" });
+    }
+  }
   function openPacks() {
-    page = StillUI.packsPage(engine, { market, labels, onClose: closePacks });
-    main.replaceChildren(page);
+    view = "packs";
+    turn++;
+    settings.close();
+    page = place(StillUI.packsPage(engine, { market, labels, onClose: () => openSettings() }));
+    main.scrollTop = 0;
     page.querySelector(".st-settings-close")?.focus({ preventScroll: true });
   }
-  function closePacks() {
+  function closeSettings() {
+    view = "";
+    turn++;
     page = null;
+    settings.close();
     main.replaceChildren();
-    bridge.close();
   }
 
   // The kit's own moments (a switch, a drag) play the pack's sounds.
   const MOMENT = { tick: "tick", arm: "tick", confirm: "confirm", toggleOn: "toggle-on", toggleOff: "toggle-off" };
   StillUI.setHapticHandler((kind) => bridge.sound(MOMENT[kind]));
 
-  window.openPacks = openPacks;
+  Object.assign(window, { openSettings, closeSettings, openPacks,
+    /** Something Settings shows changed elsewhere: drawn again, in its place. */
+    redrawSettings: () => { if (view === "settings" && page && !settings.choosing()) openSettings().catch(console.error); } });
   window.updateTheme = apply;
   apply();
   // Another Still app changed the shared folder.

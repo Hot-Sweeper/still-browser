@@ -140,9 +140,12 @@ function serveConnection(socket) {
         return socket.end(Buffer.concat([frame('o', data), exitFrame(0)]));
       }
       if (op === 'icon') { setAppIcon(String(request.look)); return socket.end(exitFrame(0)); }
-      if (op !== 'run') return fail('unknown request');
-      const args = Array.isArray(request.args) ? request.args.map(String) : [];
-      const command = allowedCommand(request.command, args);
+      // Settings' Devices group: always this build's own devices.js, which
+      // knows a fixed list of calls to the sync service.
+      const devices = op === 'devices';
+      if (op !== 'run' && !devices) return fail('unknown request');
+      const args = devices ? [path.join(__dirname, 'launcher.js'), 'devices'] : Array.isArray(request.args) ? request.args.map(String) : [];
+      const command = devices ? process.execPath : allowedCommand(request.command, args);
       if (!command) return fail(`not allowed outside the sandbox: ${path.basename(String(request.command || ''))}`);
       // Agents and helpers start in the home folder or Still's chat folder,
       // never anywhere the sandbox names.

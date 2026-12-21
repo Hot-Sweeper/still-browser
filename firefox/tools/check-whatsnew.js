@@ -60,7 +60,8 @@ async function main() {
     assert.equal(state.title, notes.new[0].title);
     assert.equal(state.kicker, "What's new");
     assert.equal(state.summary, notes.new[0].line);
-    assert.equal(state.pictures.length, notes.new.filter((item) => item.media).length, 'every headline picture loads');
+    // A version without a picture of its own shows Still's mark.
+    assert.equal(state.pictures.length, notes.new.filter((item) => item.media).length || 1, 'every headline picture loads');
     // The interactive rail presents three headlines before the extra list.
     const headlineCount = notes.new[0].demo === 'tabs' ? 3 : 1;
     assert.deepEqual(state.groups, [notes.new.length > headlineCount && 'Also new', notes.changed?.length && 'Changed'].filter(Boolean));
@@ -102,9 +103,9 @@ async function main() {
     // Settings, Updates: What's new in <version> opens it again.
     await m.run('StillChrome.showSettings({ section: "updates" });');
     await wait(1500);
-    const row = await m.run(`const row = [...document.querySelectorAll(".settings-row.action")].find((r) => r.textContent.startsWith("What's new"));
-      if (!row || row.hidden) return null; row.click(); return row.querySelector("strong").textContent;`);
-    assert.equal(row, `What's new in ${version}`);
+    const row = await m.run(`const row = document.getElementById("still-pages").contentDocument.querySelector("[data-row=whatsnew]");
+      if (!row || row.hidden) return null; row.click(); return row.textContent;`);
+    assert.equal(row, `What's newWhat changed in ${version}`);
     await waitFor((s) => s.open, 'opened from Settings');
     await close('escape');
 

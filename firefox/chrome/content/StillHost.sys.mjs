@@ -61,6 +61,17 @@ export const StillHost = {
       { stderr: options.stderr });
   },
 
+  // Settings' Devices group (firefox/devices.js), run by the launcher's node.
+  // Only Still's own launcher says where that is.
+  get hasDevices() {
+    return Boolean(Services.env.get("STILL_DEVICES_COMMAND"));
+  },
+  async devices() {
+    if (this.sandboxed) return viaBroker({ op: "devices" });
+    const [command, ...args] = JSON.parse(Services.env.get("STILL_DEVICES_COMMAND"));
+    return lazy.Subprocess.call({ command, arguments: args, environmentAppend: true, environment: {}, stderr: "pipe" });
+  },
+
   async readJSON(path) {
     if (!this.sandboxed) return IOUtils.readJSON(path);
     const { exitCode, out } = await collect(await viaBroker({ op: "read", path }));

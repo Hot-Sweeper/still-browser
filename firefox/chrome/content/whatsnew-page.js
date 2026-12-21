@@ -26,9 +26,13 @@ function withLocalMedia(notes) {
 }
 
 // eslint-disable-next-line no-unused-vars
-function showWhatsNew(notes, theme, onClosed) {
+function showWhatsNew(notes, { theme, lang }, onClosed) {
   if (["light", "dark", "oled"].includes(theme)) document.documentElement.dataset.stillTheme = theme;
-  window.StillUI.whatsNew(withLocalMedia(notes || {}), { phone: false, onClose: onClosed });
+  document.documentElement.lang = lang;
+  // Without a picture of its own the release shows Still's mark.
+  const mark = document.createElement("img");
+  Object.assign(mark, { src: "still-mark.svg", alt: "", width: 72, height: 72 });
+  window.StillUI.whatsNew(withLocalMedia(notes || {}), { phone: false, lang, picture: mark, onClose: onClosed });
 }
 window.showWhatsNew = showWhatsNew;
 window.parent.StillChrome?.whatsNew?.ready(window);

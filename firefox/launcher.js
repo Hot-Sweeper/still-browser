@@ -8,6 +8,7 @@ const { install, runtime: installedRuntime, executableName, dataRoot } = require
 const { browserArgs, browserEnv, setAppIcon, savedLook } = require('./identity');
 const sandbox = require('./sandbox');
 const update = require('./update');
+const devices = require('./devices');
 
 const root = path.resolve(__dirname, '..');
 const prototypeRoot = path.join(path.parse(root).root, 'Still Firefox Prototype');
@@ -58,9 +59,11 @@ async function main() {
   process.on('exit', () => boxed?.cleanup());
   const child = spawn(boxed ? boxed.command : firefox[0], boxed ? [...boxed.args, '--', ...firefox] : firefox.slice(1), {
     cwd: runtime,
-    env: browserEnv(),
+    // How Settings reaches the sync service without a sandbox (StillHost.sys.mjs).
+    env: { ...browserEnv(), STILL_DEVICES_COMMAND: JSON.stringify([process.execPath, __filename, 'devices']) },
     stdio: boxed ? boxed.stdio('inherit') : 'inherit'
   });
+  devices.repairLater();
   let stopping = false;
   const stop = (signal) => {
     if (stopping) return;
@@ -125,6 +128,9 @@ if (mode === 'mcp') {
     process.stdout.write(`${JSON.stringify({ error: error.message || String(error) })}\n`);
     process.exitCode = 1;
   });
+} else if (mode === 'devices') {
+  // `still devices`: Settings' Devices group (devices.js).
+  devices.main().then(() => process.exit(0), () => process.exit(1));
 } else if (mode === 'install') {
   try { update.install({ force: rest.includes('--force') }); } catch (error) { console.error(error.message); process.exitCode = 1; }
 } else if (mode === 'agent') {
