@@ -19,6 +19,7 @@
   const ICON = "resource://still/still-mark.svg";
   const PREF_DOCK_SLIDE = "still.tabdock.slide";
   const PREF_UTILITY = "still.utility.mode";
+  let packs;
   const PREF_THEME = "still.theme";
   const PREF_AGENT_VIEW = "still.agent.liveView";
 
@@ -588,6 +589,7 @@
   function scheduleChromeHide(delay = 300) {
     clearTimeout(state.hideTimer);
     state.hideTimer = setTimeout(() => {
+      if (document.documentElement.hasAttribute("still-base")) return;
       if (state.editingTab || state.draggedTab || chrome.matches(":hover") || !agentPanel.hidden || !settingsPage.hidden) return;
       hideUtilityPanel();
       if (chrome.contains(document.activeElement)) document.activeElement.blur();
@@ -641,6 +643,7 @@
     if (!cursor) return false;
     // The side chat's right-edge check reads the same reading.
     try { window.StillChat?.onCursor?.(cursor); } catch (error) { console.error(error); }
+    if (document.documentElement.hasAttribute("still-base")) return false;
     const scale = window.devicePixelRatio || 1;
     const fromTop = cursor.y / scale;
     const across = cursor.x >= 0 && cursor.x < cursor.width;
@@ -1044,6 +1047,7 @@
   }
 
   function renderSlots() {
+    packs?.sync();
     state.renderQueued = false;
     const tabs = slotTabs();
     const units = slotUnits();
@@ -2916,6 +2920,7 @@
   // like a browser's URL bar. Suggestions drop down from that slot as one
   // surface with it.
   function beginEdit(tab) {
+    if (tab && packs?.edit(tab)) return;
     if (!tab) return;
     // A start page already has a search box; use that instead.
     if (isHomeUrl(tabUrl(tab))) { focusStartPage(tab); return; }
@@ -4769,6 +4774,7 @@
       Services.prefs.setIntPref("layout.css.prefers-color-scheme.content-override", dark ? 0 : 1);
     }
     document.documentElement.setAttribute("still-theme", theme);
+    packs?.update();
     const sheets = Cc["@mozilla.org/content/style-sheet-service;1"].getService(Ci.nsIStyleSheetService);
     const registered = sheets.sheetRegistered(OLED_SHEET, sheets.USER_SHEET);
     if (theme === "oled" && !registered) sheets.loadAndRegisterSheet(OLED_SHEET, sheets.USER_SHEET);
@@ -7180,6 +7186,8 @@
       h("span", { text: localize("More") }), icon("chevron-down", "settings-more-chevron"));
     moreButton.addEventListener("click", () => { more.hidden = !more.hidden; moreButton.setAttribute("aria-expanded", String(!more.hidden)); });
 
+    const packRow = settingAction("Packs", packs.description(), packs.open);
+    packRow.classList.add("still-packs-row");
     settingsBody.replaceChildren(
       settingsGroup(localize("Search"), searchBox),
       settingsGroup(localize("Side chat"), chatBox),
@@ -7196,6 +7204,7 @@
       ((section) => { section.dataset.section = "agents"; return section; })(
         settingsGroup(localize("Agents"), h("div", { class: "settings-rows" }, agentsSwitch, consent.node, ...agentRows()))),
       h("section", { class: "settings-section" }, moreButton, more),
+      h("section", { class: "settings-section settings-rows" }, packRow),
       ((section) => { section.dataset.section = "updates"; return section; })(settingsGroup("Updates", updatesGroup())));
     if (settingsState.openImport) {
       settingsState.openImport = false;
@@ -9850,6 +9859,7 @@
   }
 
   window.StillChrome = {
+    packURL: stillChromeUrl("packs.html"),
     onPageMessage,
     onWheelGesture: handleWheelGesture,
     showToast,
@@ -9886,6 +9896,19 @@
     agent: { ask: askAgent, unask: unaskAgent, refused: agentRefused, update: updateAgent, finished: agentFinished, openTab: openAgentTab, showTab: showAgentTab, tabs: agentTabs, onScreen: agentOnScreen, ownerLeft: agentOwnerLeft, changed: agentChanged }
   };
 
+  packs = window.installStillPacks({
+    h, chrome, layer, localize, theme: resolvedTheme, language: /^de/i.test(locale) ? "de" : "en",
+    addressOf: tab => displayUrl(tabUrl(tab)), navigate: (tab, text) => navigateWithSlide(tab, normalizeInput(text)),
+    refresh(changed) {
+      if (changed) {
+        tellDarkPages();
+        if (!settingsPage.hidden) renderSettings();
+      }
+      queueRender();
+    }
+  });
+  systemDark.addEventListener("change", packs.update);
+  lazy.StillShared.extensionReady.then(packs.update);
   renderSlots();
   runSplash();
   // A window opened for a detached slot arrives: its page settles in and

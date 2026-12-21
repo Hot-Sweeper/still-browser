@@ -4778,3 +4778,68 @@
   #still-layer .st-menu { animation: none; }
   .st-switch, .st-switch-knob { transition: none; }
 }
+
+#still-packs-page:not([hidden]) {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: none;
+  z-index: 2147483001;
+  background: var(--still-canvas);
+  pointer-events: auto;
+}
+#still-packs-page[hidden], #still-base { display: none; }
+:root[still-base]:not([inDOMFullscreen]) {
+  #browser { margin-top: 100px !important; }
+  #still-chrome {
+    --still-toolbar-height: 36px;
+    --still-toolbar-edge: 10px;
+    --still-toolbar-gap: 6px;
+    padding: 8px 12px 54px;
+    background: var(--still-canvas);
+    border-bottom: 1px solid var(--still-line);
+    -moz-window-dragging: drag;
+    pointer-events: auto;
+  }
+  #still-chrome::before { display: none; }
+  #still-chrome :is(.slot-row,.top-controls) { pointer-events: auto; }
+  #still-chrome :is(.slot,.top-control) {
+    opacity: 1;
+    transform: none;
+    translate: none;
+    transition-delay: 0s;
+  }
+  #still-chrome .slot-surface { border-radius: 12px; }
+  #still-chrome .slot.active .slot-surface { background: color-mix(in srgb,var(--still-text) 13%,var(--still-canvas)); }
+  #still-base {
+    position: absolute;
+    inset: auto 14px 8px;
+    display: flex;
+    gap: 9px;
+    height: 36px;
+    align-items: center;
+    font-size: 15px;
+    letter-spacing: -.03em;
+  }
+  .base-mark {
+    width: 24px;
+    height: 24px;
+    background: currentColor;
+    mask: url("resource://still/base-mark.svg") center/contain no-repeat;
+  }
+  #still-base-address {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    margin-inline-start: 7px;
+    background: color-mix(in srgb, var(--still-text) 7%, var(--still-canvas));
+    border: 1px solid transparent;
+    border-radius: 100px;
+    padding: 0 16px;
+    font-size: 14px;
+    -moz-window-dragging: no-drag;
+    outline: none;
+  }
+  #still-base-address:focus { border-color: var(--still-accent); }
+}

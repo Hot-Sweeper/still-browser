@@ -24,6 +24,7 @@ async function launch({ profile, port = 2828 + Math.floor(Math.random() * 500), 
     'user_pref("widget.windows.window_occlusion_tracking.enabled", false);',
     'user_pref("media.autoplay.default", 0);',
     // Test browsers get their own agent socket, never the running Still's.
+    `user_pref("still.packs.testDir", ${JSON.stringify(path.join(profileDir, 'still-packs'))});`,
     `user_pref("still.agent.dir", ${JSON.stringify(path.join(profileDir, 'agent'))});`,
     'user_pref("still.agent.debug", true);',
     // Agents are off by default; test profiles let their own clients in.

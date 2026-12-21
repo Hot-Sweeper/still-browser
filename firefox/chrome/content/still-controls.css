@@ -54,4 +54,4 @@
 .st-menu-item.st-danger:is(:hover, :focus-visible), .st-menu-item.st-danger:is(:hover, :focus-visible) .st-ic { background: var(--still-danger); color: #fff; }
 .st-menu-item.st-danger:active { background: var(--still-danger-press); }
 .st-menu-sep { border: 0; height: 1px; background: var(--st-hairline); margin: 5px 14px; }
-.st-menu-head { font-size: 12px; font-weight: 600; color: var(--still-muted); padding: 7px 12px 4px; }
+.st-menu-head { font-size: calc(12px * var(--st-type)); font-weight: 600; color: var(--still-muted); padding: 7px 12px 4px; }

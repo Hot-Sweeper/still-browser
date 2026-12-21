@@ -21,14 +21,14 @@
   color: var(--still-muted);
 }
 .st-update-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.st-update-title { display: block; font-size: 15px; line-height: 21px; font-weight: 560; }
-.st-update-note { display: block; white-space: pre-line; font-size: 12.5px; line-height: 17px; font-weight: 450; color: var(--still-muted); font-variant-numeric: tabular-nums; }
+.st-update-title { display: block; font-size: calc(15px * var(--st-type)); line-height: 21px; font-weight: 560; }
+.st-update-note { display: block; white-space: pre-line; font-size: calc(12.5px * var(--st-type)); line-height: 17px; font-weight: 450; color: var(--still-muted); font-variant-numeric: tabular-nums; }
 [data-still-theme="light"] .st-update-note { color: var(--still-accent); }
 .st-update .st-update-action {
   box-sizing: border-box; display: inline-flex; align-items: center; gap: 8px;
   flex: none; margin: 0; margin-inline-start: 12px; min-height: 36px; padding: 0 12px;
   border: none; border-radius: 999px; background: var(--still-text); color: var(--still-canvas);
-  font: inherit; font-size: 14px; font-weight: 600; white-space: nowrap; opacity: 1;
+  font: inherit; font-size: calc(14px * var(--st-type)); font-weight: 600; white-space: nowrap; opacity: 1;
   transition: background-color var(--still-dur-hover) var(--still-ease-out), scale var(--still-dur-press-out) var(--still-ease-out-strong);
 }
 .st-update [hidden] { display: none; }
@@ -51,7 +51,7 @@
 .st-update { container: update / inline-size; }
 @container update (max-width: 304px) {
   .st-update > svg { margin-inline: 0 8px; }
-  .st-update .st-update-action { margin-inline-start: 8px; padding-inline: 9px; gap: 5px; font-size: 13px; }
-  .st-update-title { font-size: 14px; }
+  .st-update .st-update-action { margin-inline-start: 8px; padding-inline: 9px; gap: 5px; font-size: calc(13px * var(--st-type)); }
+  .st-update-title { font-size: calc(14px * var(--st-type)); }
 }
 /* End Updates */

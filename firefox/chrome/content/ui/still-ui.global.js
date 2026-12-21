@@ -147,6 +147,8 @@ const TOKENS = Object.freeze({
     "toastWithAction": 6000
   },
   "shape": {
+    "radius": 1,
+    "density": "regular",
     "liftScale": 1.035,
     "pressScale": 0.93,
     "soulReach": 0.83,
@@ -163,6 +165,13 @@ const TOKENS = Object.freeze({
     "swipeCommitFraction": 0.28,
     "swipeCommitVelocity": 0.75,
     "rowSwipeArm": 80
+  },
+  "type": {
+    "font": "inter",
+    "scale": 1
+  },
+  "feel": {
+    "haptics": "normal"
   }
 });
 
@@ -436,15 +445,1710 @@ function setPlayPause(svg, playing) {
 
 const StillIcons = Object.freeze({ icon, iconInner, playPause, setPlayPause, ICONS, ICON_NAMES, ICON_STROKE });
 if (typeof window !== 'undefined') window.StillIcons = StillIcons;
+const STILL_PACK = Object.freeze({
+  "format": 1,
+  "id": "app.still.still",
+  "name": "Still",
+  "version": "1.0.0",
+  "description": {
+    "en": "The look every pack builds on",
+    "de": "Das Aussehen, auf dem jedes Pack aufbaut"
+  },
+  "author": "Still",
+  "license": "MIT",
+  "needs": {
+    "look": 1
+  },
+  "look": [
+    {
+      "colors": {
+        "dark": {
+          "still-pill": "rgba(23, 25, 24, 0.92)",
+          "still-pill-strong": "rgba(28, 30, 29, 0.95)",
+          "still-pill-hover": "rgba(36, 39, 37, 0.95)",
+          "still-text": "#eef0ee",
+          "still-muted": "#969b97",
+          "still-line": "rgba(255, 255, 255, 0.16)",
+          "still-accent": "#c5cac6",
+          "still-agent-rgb": "132, 214, 170",
+          "still-slot-fill": "{still-pill}",
+          "still-slot-fill-hover": "{still-pill-hover}",
+          "still-soul-fill": "rgba(255, 255, 255, .09)",
+          "still-soul-edge": "rgba(255, 255, 255, .2)",
+          "still-title-rest": "rgba(238, 240, 238, .62)",
+          "still-title-lit": "#f1f2f0",
+          "still-slot-edge": "rgba(255, 255, 255, .075)",
+          "still-slot-shadow": "0 0 0 transparent",
+          "still-slot-active-edge": "rgba(255, 255, 255, .17)",
+          "still-slot-lifted": "#2b2e2c",
+          "still-slot-lifted-edge": "rgba(255, 255, 255, .2)",
+          "still-slot-lifted-shadow": "0 12px 30px rgba(0, 0, 0, .55)",
+          "still-canvas": "#050605",
+          "still-switch-on": "#84d6aa",
+          "still-danger": "#c84646",
+          "still-danger-press": "#a93838",
+          "still-changed": "#e3a54a"
+        },
+        "oled": {
+          "still-pill": "rgba(0, 0, 0, 0.96)",
+          "still-pill-strong": "rgba(0, 0, 0, 0.98)",
+          "still-pill-hover": "rgba(16, 16, 16, 0.97)",
+          "still-muted": "#8d8d8d",
+          "still-line": "rgba(255, 255, 255, 0.14)",
+          "still-soul-fill": "rgba(255, 255, 255, .07)",
+          "still-soul-edge": "rgba(255, 255, 255, .28)",
+          "still-slot-edge": "rgba(255, 255, 255, .1)",
+          "still-slot-active-edge": "rgba(255, 255, 255, .24)",
+          "still-slot-lifted": "#141414",
+          "still-slot-lifted-edge": "rgba(255, 255, 255, .3)",
+          "still-slot-lifted-shadow": "0 12px 30px rgba(0, 0, 0, .7)",
+          "still-canvas": "#000",
+          "still-switch-on": "#1fa35c",
+          "still-changed": "#e8a33a"
+        },
+        "light": {
+          "still-pill": "rgba(246, 246, 243, 0.93)",
+          "still-pill-strong": "rgba(250, 250, 247, 0.96)",
+          "still-pill-hover": "rgba(255, 255, 252, 0.97)",
+          "still-text": "#252625",
+          "still-muted": "#777b78",
+          "still-line": "rgba(255, 255, 255, 0.48)",
+          "still-accent": "#555b57",
+          "still-agent-rgb": "52, 128, 92",
+          "still-slot-fill": "rgba(234, 235, 231, .95)",
+          "still-slot-fill-hover": "rgba(243, 243, 240, .97)",
+          "still-soul-fill": "rgba(255, 255, 255, .96)",
+          "still-soul-edge": "transparent",
+          "still-title-rest": "rgba(37, 38, 37, .6)",
+          "still-title-lit": "#1f201f",
+          "still-slot-edge": "transparent",
+          "still-slot-shadow": "0 1px 2px rgba(0, 0, 0, .2), 0 3px 10px rgba(0, 0, 0, .1)",
+          "still-slot-active-edge": "transparent",
+          "still-slot-lifted": "#fff",
+          "still-slot-lifted-edge": "transparent",
+          "still-slot-lifted-shadow": "0 10px 28px rgba(0, 0, 0, .32), 0 2px 6px rgba(0, 0, 0, .18)",
+          "still-canvas": "#f2f2ee",
+          "still-switch-on": "#34805c",
+          "still-danger": "#c84646",
+          "still-danger-press": "#a93838",
+          "still-changed": "#9a5f0c"
+        }
+      },
+      "motion": {
+        "SLIDE_MS": 260,
+        "hover": 130,
+        "pressIn": 70,
+        "pressOut": 220,
+        "barEntrance": 430,
+        "lift": 240,
+        "menu": 190,
+        "segmentSlide": 240,
+        "sendPop": 180,
+        "sendHide": 130,
+        "sheetEnter": 380,
+        "sheetExit": 210,
+        "peekEnter": 320,
+        "peekExit": 160,
+        "confirmLinger": 2600,
+        "toast": 3200,
+        "toastWithAction": 6000,
+        "ROOM_SPRING": {
+          "omega": 30,
+          "zeta": 1
+        },
+        "DROP_SPRING": {
+          "omega": 24,
+          "zeta": 1
+        },
+        "FOLLOW_SPRING": {
+          "omega": 62,
+          "zeta": 1
+        },
+        "TEAR_SPRING": {
+          "omega": 26,
+          "zeta": 0.74
+        },
+        "POINTER_SPRING": {
+          "omega": 21,
+          "zeta": 0.9
+        },
+        "RING_SPRING": {
+          "omega": 19,
+          "zeta": 1
+        },
+        "STRIP_SPRING": {
+          "omega": 22,
+          "zeta": 1
+        },
+        "STRETCH_SPRING": {
+          "omega": 17,
+          "zeta": 1
+        },
+        "still-ease": [
+          0.16,
+          1,
+          0.3,
+          1
+        ],
+        "still-ease-out": [
+          0,
+          0,
+          0.58,
+          1
+        ],
+        "still-ease-out-strong": [
+          0.23,
+          1,
+          0.32,
+          1
+        ],
+        "still-ease-overshoot": [
+          0.34,
+          1.56,
+          0.64,
+          1
+        ],
+        "still-ease-in-out": [
+          0.77,
+          0,
+          0.175,
+          1
+        ],
+        "drawer": [
+          0.32,
+          0.72,
+          0,
+          1
+        ]
+      },
+      "shape": {
+        "radius": 1,
+        "density": "regular",
+        "liftScale": 1.035,
+        "pressScale": 0.93,
+        "soulReach": 0.83,
+        "emptySlotFill": 0.05,
+        "emptySlotOutline": 0.38,
+        "emptySlotText": 0.8,
+        "emptySlotHoverFill": 0.11,
+        "readingFill": 0.06,
+        "darkHoverLift": 0.09,
+        "lightHoverLift": 0.13,
+        "rowPressScale": 0.98,
+        "sheetCloseFraction": 0.35,
+        "sheetCloseVelocity": 900,
+        "swipeCommitFraction": 0.28,
+        "swipeCommitVelocity": 0.75,
+        "rowSwipeArm": 80
+      },
+      "type": {
+        "font": "inter",
+        "scale": 1
+      },
+      "feel": {
+        "haptics": "normal"
+      }
+    }
+  ],
+  "layouts": [
+    {
+      "layout": "still"
+    }
+  ]
+});
+const BASE_PACK = Object.freeze({
+  "format": 1,
+  "id": "app.still.base",
+  "name": "Base",
+  "version": "1.0.0",
+  "description": {
+    "en": "The layout you already know, in Still's own look",
+    "de": "Die Anordnung, die du kennst, in Stills eigenem Aussehen"
+  },
+  "author": "Still",
+  "license": "MIT",
+  "needs": {
+    "look": 1,
+    "still": 1,
+    "still-music": 1,
+    "still-player": 1,
+    "still-storage": 1
+  },
+  "layouts": [
+    {
+      "for": {
+        "apps": [
+          "still"
+        ],
+        "forms": [
+          "desktop"
+        ]
+      },
+      "layout": "base"
+    },
+    {
+      "for": {
+        "apps": [
+          "still-music"
+        ],
+        "forms": [
+          "desktop"
+        ]
+      },
+      "layout": "base"
+    },
+    {
+      "for": {
+        "apps": [
+          "still-music"
+        ],
+        "forms": [
+          "phone"
+        ]
+      },
+      "layout": "base"
+    },
+    {
+      "for": {
+        "apps": [
+          "still-player"
+        ],
+        "forms": [
+          "desktop"
+        ]
+      },
+      "layout": "base"
+    },
+    {
+      "for": {
+        "apps": [
+          "still-storage"
+        ],
+        "forms": [
+          "desktop"
+        ]
+      },
+      "layout": "base"
+    }
+  ]
+});
+
+const StillPacks = (() => {
+/* Still packs: the engine every web Still app reads packs with
+   (plans/PACK-FORMAT.md, phase 1: values only).
+
+   It reads a .stillpack (a zip), an unpacked folder (a map of files) or a
+   manifest object, checks every value against its type and range, keeps
+   the colour guards and the contrast floor, stacks the packs (your own
+   changes, then packs top to bottom, then the built-in Still pack) and
+   hands the app the result: the Look as CSS variables per theme context,
+   the layout, settings defaults, images, sounds and each pack's options,
+   with a change event.
+
+   Nothing from a pack ever runs. A bad value is left out with a reason
+   and the next pack down supplies it; only a broken file is refused, with
+   one plain line. No DOM is needed to validate or resolve (node tests and
+   `node ui/packs/check.mjs` use the same code). */
+
+const PACK_FORMAT = 1;
+const LOOK_CONTRACT = 1;
+const STILL_ID = 'app.still.still';
+const BASE_ID = 'app.still.base';
+const CONTEXTS = ['oled', 'dark', 'light'];
+const PARTS = ['look', 'layouts', 'settings', 'images', 'sounds', 'modules'];
+const PART_ON = { look: true, layouts: true, settings: true, images: true, sounds: false, modules: false };
+const MB = 1024 * 1024;
+const LIMITS = Object.freeze({ total: 25 * MB, files: 400, image: 4 * MB, imagePx: 4096, sound: 200 * 1024, soundSeconds: 2, font: 2 * MB });
+const KINDS = { json: 'json', svg: 'image', png: 'image', webp: 'image', woff2: 'font', ttf: 'font', otf: 'font', ogg: 'sound', opus: 'sound' };
+const FOLDER = { image: 'images/', font: 'fonts/', sound: 'sounds/' };
+const SOUND_MOMENTS = ['tick', 'toggle-on', 'toggle-off', 'confirm', 'toast', 'error'];
+const NEVER_PACKABLE = ['block', 'blocking', 'agent', 'agents', 'plugin', 'plugins', 'home', 'update', 'updates', 'permission', 'permissions', 'trust', 'protection', 'security', 'privacy'];
+const DENSITY = { compact: 0.86, regular: 1, roomy: 1.16 };
+const HAPTICS = ['light', 'normal', 'firm'];
+const UNDO_MS = 10 * 60 * 1000;
+const isObj = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
+const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const clone = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+
+/* ------------------------------------------------------------- colours */
+
+/** [r, g, b, a] with r, g, b 0 to 255 and a 0 to 1, or null. Only the forms
+    the spec allows: #rgb, #rrggbb, rgb(), rgba(), and transparent. */
+function parseColor(input) {
+  if (typeof input !== 'string') return null;
+  const s = input.trim().toLowerCase();
+  if (s === 'transparent') return [0, 0, 0, 0];
+  let m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/.exec(s);
+  if (m) {
+    const x = m[1].length === 3 ? m[1].replace(/./g, '$&$&') : m[1];
+    return [0, 2, 4].map((i) => parseInt(x.slice(i, i + 2), 16)).concat(1);
+  }
+  const n = '(\\d{1,3}(?:\\.\\d+)?|\\.\\d+)';
+  m = new RegExp(`^rgba?\\(\\s*${n}\\s*,\\s*${n}\\s*,\\s*${n}\\s*(?:,\\s*${n}\\s*)?\\)$`).exec(s);
+  if (!m) return null;
+  const c = m.slice(1, 4).map(Number);
+  const a = m[4] == null ? 1 : Number(m[4]);
+  if (c.some((v) => v > 255) || a > 1) return null;
+  return [...c, a];
+}
+const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+const luminance = ([r, g, b]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+/** A colour laid over an opaque one. */
+const over = (fg, bg) => [0, 1, 2].map((i) => fg[i] * fg[3] + bg[i] * (1 - fg[3])).concat(1);
+/** WCAG contrast of a (possibly see-through) colour on an opaque background. */
+function contrast(fg, bg) {
+  const a = luminance(over(fg, bg)), b = luminance(bg);
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+function hueChroma([r, g, b]) {
+  const max = Math.max(r, g, b) / 255, min = Math.min(r, g, b) / 255, c = max - min;
+  if (!c) return { hue: 0, chroma: 0 };
+  const R = r / 255, G = g / 255, B = b / 255;
+  let h = max === R ? ((G - B) / c) % 6 : max === G ? (B - R) / c + 2 : (R - G) / c + 4;
+  h *= 60;
+  return { hue: (h + 360) % 360, chroma: c };
+}
+/** On and danger stay apart: both clearly coloured, 60 degrees of hue between them. */
+function huesApart(a, b) {
+  const x = hueChroma(a), y = hueChroma(b);
+  if (x.chroma < 0.2 || y.chroma < 0.2) return false;
+  const d = Math.abs(x.hue - y.hue);
+  return Math.min(d, 360 - d) >= 60;
+}
+
+/** Splits a CSS list at top level commas. */
+const topSplit = (s) => {
+  const out = []; let depth = 0, cur = '';
+  for (const ch of s) {
+    if (ch === '(') depth++;
+    if (ch === ')') depth--;
+    if (ch === ',' && !depth) { out.push(cur.trim()); cur = ''; } else cur += ch;
+  }
+  out.push(cur.trim());
+  return out;
+};
+/** A box shadow as layers of { x, y, blur, spread, color }, or null. */
+function parseShadow(s) {
+  if (typeof s !== 'string' || /url\(|var\(|gradient|inset/i.test(s)) return null;
+  const layers = [];
+  for (const part of topSplit(s)) {
+    const m = /(rgba?\([^)]*\)|#[0-9a-f]{3,6}\b|transparent)/i.exec(part);
+    if (!m) return null;
+    const color = parseColor(m[1]);
+    const lens = part.replace(m[1], ' ').trim().split(/\s+/).filter(Boolean);
+    if (!color || lens.length < 2 || lens.length > 4) return null;
+    const px = lens.map((l) => (/^-?(\d+(\.\d+)?|\.\d+)(px)?$/.test(l) && (l === '0' || l.endsWith('px') || /^-?0$/.test(l)) ? parseFloat(l) : NaN));
+    if (px.some(Number.isNaN)) return null;
+    layers.push({ x: px[0], y: px[1], blur: px[2] ?? 0, spread: px[3] ?? 0, color });
+  }
+  return layers;
+}
+
+/* ------------------------------------------------------- look contract
+   Built from the Still pack, which build-tokens.mjs makes from tokens.json:
+   every colour, duration, spring, curve and shape key keeps its tokens.json
+   name, so a pack and the tokens speak the same words. */
+const STILL_LOOK = STILL_PACK.look[0];
+const STILL_COLORS = { dark: STILL_LOOK.colors.dark, light: STILL_LOOK.colors.light, oled: { ...STILL_LOOK.colors.dark, ...STILL_LOOK.colors.oled } };
+const COLOR_KEYS = Object.keys(STILL_COLORS.light);
+const NOT_A_COLOR = new Set(['still-agent-rgb']);
+const GUARDED = new Set(['still-switch-on', 'still-danger', 'still-danger-press']);
+const FLOOR_KEYS = ['still-text', 'still-muted', 'still-accent'];
+const springKeys = new Set(Object.keys(TOKENS.springs).map((k) => `${k}_SPRING`));
+const easingNames = { drawer: 'still-ease-drawer' };
+const MOTION_KIND = {};
+for (const [k, v] of Object.entries(STILL_LOOK.motion)) MOTION_KIND[k] = Array.isArray(v) ? 'easing' : isObj(v) ? 'spring' : 'duration';
+const SHAPE_RANGES = { radius: [0, 1.5], pressScale: [0.88, 1], rowPressScale: [0.94, 1], liftScale: [1, 1.08] };
+const LOOK = Object.freeze({
+  version: LOOK_CONTRACT,
+  colors: COLOR_KEYS.filter((k) => !NOT_A_COLOR.has(k)),
+  guarded: [...GUARDED, 'still-canvas (OLED)'],
+  motion: Object.keys(MOTION_KIND),
+  shape: [...Object.keys(SHAPE_RANGES), 'density'],
+  type: ['font', 'scale'],
+  feel: ['haptics'],
+});
+
+/* ------------------------------------------------------------- values
+   check(spec, value) -> { ok: value } or { why }. A spec says what a place
+   takes: { type: 'color' | 'number' | 'choice' | 'switch' | ..., min, max,
+   choices }. Options are checked against the place they stand for. */
+const fits = (spec, v) => {
+  switch (spec.type) {
+    case 'color': return parseColor(v) ? { ok: v } : { why: `${JSON.stringify(v)} is not a colour Still reads (#rgb, #rrggbb, rgb(), rgba())` };
+    case 'number':
+      if (!isNum(v)) return { why: `${JSON.stringify(v)} is not a number` };
+      if (v < spec.min || v > spec.max) return { why: `${v} is outside ${spec.min} to ${spec.max}` };
+      return { ok: v };
+    case 'choice': return spec.choices.includes(v) ? { ok: v } : { why: `${JSON.stringify(v)} is not one of ${spec.choices.join(', ')}` };
+    case 'switch': return typeof v === 'boolean' ? { ok: v } : { why: `${JSON.stringify(v)} is not on or off` };
+    case 'text': return typeof v === 'string' && v.length <= 200 ? { ok: v } : { why: 'not a short text' };
+    default: return { why: 'not a value packs may set' };
+  }
+};
+/** Does an option's whole range fit a place? */
+function optionFits(opt, spec) {
+  if (spec.type === 'shadow' || spec.type === 'easing' || spec.type === 'font') return `${spec.label} cannot come from an option`;
+  if (opt.type !== spec.type) return `option "${opt.key}" is a ${opt.type}, ${spec.label} needs a ${spec.type}`;
+  if (spec.type === 'number' && (opt.min < spec.min || opt.max > spec.max)) return `option "${opt.key}" goes from ${opt.min} to ${opt.max}, ${spec.label} takes ${spec.min} to ${spec.max}`;
+  if (spec.type === 'choice') {
+    const bad = opt.choices.map((c) => c.value).filter((v) => !spec.choices.includes(v));
+    if (bad.length) return `option "${opt.key}" offers ${bad.join(', ')}, which ${spec.label} does not take`;
+  }
+  return null;
+}
+
+/* --------------------------------------------------------------- words */
+const ID = /^[a-z0-9]+(?:[.-][a-z0-9]+)*$/;
+const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9a-z.-]+)?(?:\+[0-9a-z.-]+)?$/i;
+const OPTION_KEY = /^[a-z0-9]+(?:\.[a-z0-9]+)*$/;
+const APP_ID = /^still(?:-[a-z0-9]+)*$/;
+const PATH = /^[a-z0-9._\-/]+$/;
+/** A string or { en, de, ... } in the person's language. */
+function text(v, lang = 'en') {
+  if (typeof v === 'string') return v;
+  if (isObj(v)) return v[lang] ?? v.en ?? Object.values(v).find((x) => typeof x === 'string') ?? '';
+  return '';
+}
+const textOk = (v, max) => (typeof v === 'string' ? v.length > 0 && v.length <= max
+  : isObj(v) && Object.keys(v).length > 0 && Object.entries(v).every(([k, s]) => /^[a-z]{2}(-[a-z]{2})?$/i.test(k) && typeof s === 'string' && s.length > 0 && s.length <= max));
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const AND = { en: 'and', de: 'und' };
+const andList = (xs, lang = 'en') => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} ${AND[lang] || AND.en} ${xs[xs.length - 1]}`);
+
+/* ----------------------------------------------------------------- zip
+   Reads stored and deflated entries. Refuses encrypted entries, links,
+   zips inside and anything that would unpack past the limits. */
+const u16 = (b, o) => b[o] | (b[o + 1] << 8);
+const u32 = (b, o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
+async function inflateRaw(bytes) {
+  const ds = new DecompressionStream('deflate-raw');
+  const out = new Response(new Blob([bytes]).stream().pipeThrough(ds));
+  return new Uint8Array(await out.arrayBuffer());
+}
+class PackError extends Error {}
+const refuse = (line) => { throw new PackError(line); };
+
+async function readZip(input) {
+  const b = input instanceof Uint8Array ? input : new Uint8Array(input);
+  let eocd = -1;
+  for (let i = b.length - 22; i >= Math.max(0, b.length - 65557); i--) if (u32(b, i) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) refuse('This is not a .stillpack file (no zip directory found)');
+  const count = u16(b, eocd + 10), cdOff = u32(b, eocd + 16);
+  if (count === 0xffff || cdOff === 0xffffffff) refuse('Large zip files (zip64) are not used for packs');
+  if (count > LIMITS.files + 64) refuse(`The pack has more than ${LIMITS.files} files`);
+  const files = new Map();
+  let total = 0, p = cdOff;
+  for (let n = 0; n < count; n++) {
+    if (u32(b, p) !== 0x02014b50) refuse('The zip directory is damaged');
+    const flags = u16(b, p + 8), method = u16(b, p + 10);
+    const csize = u32(b, p + 20), usize = u32(b, p + 24);
+    const nlen = u16(b, p + 28), xlen = u16(b, p + 30), clen = u16(b, p + 32);
+    const ext = u32(b, p + 38), local = u32(b, p + 42);
+    const name = new TextDecoder().decode(b.subarray(p + 46, p + 46 + nlen));
+    p += 46 + nlen + xlen + clen;
+    if (name.endsWith('/')) continue;
+    if (flags & 1) refuse(`${name}: encrypted files are not read`);
+    if (((ext >>> 16) & 0o170000) === 0o120000) refuse(`${name}: links are not allowed in a pack`);
+    if (/\.(zip|stillpack|stillplugin|jar|apk)$/i.test(name)) refuse(`${name}: zips inside a pack are not allowed`);
+    if (method !== 0 && method !== 8) refuse(`${name}: packed in a way Still does not read`);
+    total += usize;
+    if (total > LIMITS.total) refuse(`The pack unpacks to more than ${LIMITS.total / MB} MB`);
+    if (u32(b, local) !== 0x04034b50) refuse(`${name}: damaged`);
+    const start = local + 30 + u16(b, local + 26) + u16(b, local + 28);
+    const raw = b.subarray(start, start + csize);
+    const data = method === 0 ? raw.slice() : await inflateRaw(raw);
+    if (data.length !== usize) refuse(`${name}: damaged`);
+    files.set(name, data);
+  }
+  return files;
+}
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = (d) => { let c = 0xffffffff; for (let i = 0; i < d.length; i++) c = CRC[(c ^ d[i]) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+/** A stored (uncompressed) zip of { path: bytes }: Share, and the tests. */
+function writeZip(files) {
+  const enc = new TextEncoder(), parts = [], dir = [];
+  let off = 0;
+  const le = (n, size) => { const a = new Uint8Array(size); for (let i = 0; i < size; i++) a[i] = (n >>> (8 * i)) & 255; return a; };
+  for (const [name, body] of Object.entries(files)) {
+    const data = typeof body === 'string' ? enc.encode(body) : body;
+    const nm = enc.encode(name), crc = crc32(data);
+    const head = [le(0x04034b50, 4), le(20, 2), le(0, 2), le(0, 2), le(0, 4), le(crc, 4), le(data.length, 4), le(data.length, 4), le(nm.length, 2), le(0, 2), nm];
+    dir.push([le(0x02014b50, 4), le(20, 2), le(20, 2), le(0, 2), le(0, 2), le(0, 4), le(crc, 4), le(data.length, 4), le(data.length, 4), le(nm.length, 2), le(0, 2), le(0, 2), le(0, 2), le(0, 2), le(0, 4), le(off, 4), nm]);
+    parts.push(...head, data);
+    off += head.reduce((s, a) => s + a.length, 0) + data.length;
+  }
+  const cd = dir.flat(), cdSize = cd.reduce((s, a) => s + a.length, 0);
+  const end = [le(0x06054b50, 4), le(0, 2), le(0, 2), le(dir.length, 2), le(dir.length, 2), le(cdSize, 4), le(off, 4), le(0, 2)];
+  const all = [...parts, ...cd, ...end], out = new Uint8Array(all.reduce((s, a) => s + a.length, 0));
+  let i = 0; for (const a of all) { out.set(a, i); i += a.length; }
+  return out;
+}
+
+/* -------------------------------------------------------- fingerprint
+   sha256 over every file's path and its own sha256, paths sorted, as for
+   home plugins: a zip and an unpacked copy of the same pack match. */
+const hex = (buf) => [...new Uint8Array(buf)].map((x) => x.toString(16).padStart(2, '0')).join('');
+const sha256 = async (bytes) => hex(await crypto.subtle.digest('SHA-256', bytes));
+async function fingerprint(files) {
+  const lines = [];
+  for (const p of [...files.keys()].sort()) lines.push(`${p}\0${await sha256(files.get(p))}\n`);
+  return sha256(new TextEncoder().encode(lines.join('')));
+}
+/** "3f2a 9c1b 77e0 41d8", the way plugins show theirs. */
+const shortPrint = (fp) => (fp || '').slice(0, 16).replace(/(.{4})(?!$)/g, '$1 ');
+
+/* ---------------------------------------------------------- the files */
+function normaliseFiles(raw) {
+  // One top folder inside is fine, as with .stillplugin.
+  let names = [...raw.keys()];
+  if (!names.includes('still-pack.json')) {
+    const tops = new Set(names.map((n) => n.split('/')[0]));
+    if (tops.size === 1 && names.every((n) => n.includes('/'))) {
+      const top = `${[...tops][0]}/`;
+      raw = new Map([...raw].map(([n, d]) => [n.slice(top.length), d]));
+      names = [...raw.keys()];
+    }
+  }
+  if (!names.includes('still-pack.json')) refuse('still-pack.json is missing');
+  if (names.length > LIMITS.files) refuse(`The pack has ${names.length} files, ${LIMITS.files} at most`);
+  let total = 0;
+  for (const [name, data] of raw) {
+    total += data.length;
+    if (!PATH.test(name) || name.startsWith('/') || name.split('/').some((s) => s === '' || s === '..' || s === '.')) refuse(`${name}: file names use a to z, 0 to 9, dots, dashes and folders only`);
+    const ext = name.split('.').pop();
+    const kind = KINDS[ext];
+    if (!kind) refuse(`${name}: .${ext} files are not allowed in a pack`);
+    if (FOLDER[kind] && !name.startsWith(FOLDER[kind])) refuse(`${name}: ${kind}s belong in ${FOLDER[kind]}`);
+    if (kind === 'image' && data.length > LIMITS.image) refuse(`${name}: an image may be ${LIMITS.image / MB} MB at most`);
+    if (kind === 'font' && data.length > LIMITS.font) refuse(`${name}: a font may be ${LIMITS.font / MB} MB at most`);
+    if (kind === 'sound' && data.length > LIMITS.sound) refuse(`${name}: a sound may be ${LIMITS.sound / 1024} KB at most`);
+  }
+  if (total > LIMITS.total) refuse(`The pack is larger than ${LIMITS.total / MB} MB`);
+  return raw;
+}
+
+/* ---------------------------------------------------------------- SVG
+   Cleaned on install: shapes, paths, groups and gradients only, rebuilt
+   from scratch, so nothing the file carried can survive except those. */
+const SVG_TAGS = new Set(['svg', 'g', 'path', 'circle', 'ellipse', 'rect', 'line', 'polyline', 'polygon', 'defs', 'lineargradient', 'radialgradient', 'stop']);
+const SVG_ATTRS = new Set(['viewbox', 'width', 'height', 'd', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'fx', 'fy', 'points', 'transform', 'fill', 'fill-rule', 'fill-opacity', 'clip-rule', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'stroke-dasharray', 'stroke-dashoffset', 'stroke-opacity', 'opacity', 'id', 'offset', 'stop-color', 'stop-opacity', 'gradientunits', 'gradienttransform', 'spreadmethod', 'vector-effect']);
+const CASE = { viewbox: 'viewBox', lineargradient: 'linearGradient', radialgradient: 'radialGradient', gradientunits: 'gradientUnits', gradienttransform: 'gradientTransform', spreadmethod: 'spreadMethod' };
+/** { svg } (clean markup) or { why }. `mono`: drawn in currentColor only. */
+function cleanSvg(source, { mono = false, grid = null } = {}) {
+  const s = typeof source === 'string' ? source : new TextDecoder().decode(source);
+  if (/<!ENTITY|<!DOCTYPE[^>]*\[/i.test(s)) return { why: 'defines its own entities' };
+  const body = s.replace(/<\?xml[^>]*\?>/i, '').replace(/<!--[\s\S]*?-->/g, '').replace(/<!DOCTYPE[^>]*>/i, '');
+  const out = [], stack = [], ids = new Set(), refs = [];
+  let root = false, why = null;
+  const tagRe = /<\s*(\/)?\s*([a-zA-Z][\w:.-]*)((?:\s+[^\s=>/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*(\/)?\s*>|([^<]+)|(<)/g;
+  let m;
+  while ((m = tagRe.exec(body)) && !why) {
+    if (m[6]) { why = 'is not well formed'; break; }
+    if (m[5] != null) { if (m[5].trim() && stack.length) { /* text inside shapes is dropped */ } continue; }
+    const close = !!m[1], tag = m[2].toLowerCase(), self = !!m[4];
+    if (close) {
+      const top = stack.pop();
+      if (!top || top.tag !== tag) { why = 'is not well formed'; break; }
+      if (top.keep) out.push(`</${CASE[tag] || tag}>`);
+      continue;
+    }
+    const keep = SVG_TAGS.has(tag) && stack.every((x) => x.keep);
+    if (!root) { if (tag !== 'svg') { why = 'does not start with <svg>'; break; } root = true; }
+    if (keep) {
+      const attrs = [];
+      const attrRe = /([^\s=>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
+      let a;
+      while ((a = attrRe.exec(m[3] || ''))) {
+        const name = a[1].toLowerCase(), val = (a[2] ?? a[3] ?? a[4] ?? '').trim();
+        if (!SVG_ATTRS.has(name)) continue;
+        if (/[<>]|javascript:|data:|expression|@import/i.test(val)) continue;
+        if (/url\(/i.test(val)) {
+          const r = /^url\(\s*#([\w-]+)\s*\)$/.exec(val);
+          if (!r || !['fill', 'stroke'].includes(name)) continue;
+          refs.push(r[1]);
+        }
+        if (name === 'id') ids.add(val);
+        if (mono && ['fill', 'stroke', 'stop-color'].includes(name) && !['none', 'currentcolor'].includes(val.toLowerCase())) { why = `uses ${val}; this image is drawn in the text colour (currentColor)`; break; }
+        attrs.push(`${CASE[name] || name}="${val.replace(/&(?!(amp|lt|gt|quot|#\d+);)/g, '&amp;').replace(/"/g, '&quot;')}"`);
+      }
+      if (tag === 'svg' && !stack.length) {
+        const vb = /viewBox="([^"]*)"/.exec(attrs.join(' '));
+        if (grid && (!vb || vb[1].trim().split(/[\s,]+/).map(Number).join(' ') !== `0 0 ${grid} ${grid}`)) { why = `needs viewBox="0 0 ${grid} ${grid}"`; break; }
+        attrs.unshift('xmlns="http://www.w3.org/2000/svg"');
+      }
+      out.push(`<${CASE[tag] || tag}${attrs.length ? ` ${attrs.join(' ')}` : ''}${self ? '/>' : '>'}`);
+      if (!self) stack.push({ tag, keep: true });
+    } else if (!self) stack.push({ tag, keep: false });
+  }
+  if (!why && stack.length) why = 'is not well formed';
+  if (!why && refs.some((r) => !ids.has(r))) why = 'points outside itself';
+  return why ? { why } : { svg: out.join('') };
+}
+
+/* ------------------------------------------------------ pictures, fonts */
+/** Width and height from a PNG or WebP header, without decoding. */
+function pictureSize(b) {
+  if (u32(b, 0) === 0x474e5089) return { w: (b[16] << 24 | b[17] << 16 | b[18] << 8 | b[19]) >>> 0, h: (b[20] << 24 | b[21] << 16 | b[22] << 8 | b[23]) >>> 0, type: 'png' };
+  if (u32(b, 0) === 0x46464952 && u32(b, 8) === 0x50424557) {
+    const chunk = String.fromCharCode(b[12], b[13], b[14], b[15]);
+    if (chunk === 'VP8 ') return { w: u16(b, 26) & 0x3fff, h: u16(b, 28) & 0x3fff, type: 'webp' };
+    if (chunk === 'VP8L') { const v = u32(b, 21); return { w: (v & 0x3fff) + 1, h: ((v >>> 14) & 0x3fff) + 1, type: 'webp' }; }
+    if (chunk === 'VP8X') return { w: 1 + (b[24] | b[25] << 8 | b[26] << 16), h: 1 + (b[27] | b[28] << 8 | b[29] << 16), type: 'webp' };
+  }
+  return null;
+}
+const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzäöüßÄÖÜ';
+/** For .ttf and .otf: does the cmap hold every Latin and German letter?
+    null when the file cannot be read here (woff2 is checked in the page). */
+function fontCovers(b) {
+  const be16 = (o) => (b[o] << 8) | b[o + 1], be32 = (o) => ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0;
+  const tag = be32(0);
+  if (tag !== 0x00010000 && tag !== 0x4f54544f && tag !== 0x74727565) return null;
+  const n = be16(4);
+  let cmap = -1;
+  for (let i = 0; i < n; i++) if (be32(12 + i * 16) === 0x636d6170) cmap = be32(12 + i * 16 + 8);
+  if (cmap < 0) return false;
+  const has = new Set();
+  const subtables = be16(cmap + 2);
+  for (let i = 0; i < subtables; i++) {
+    const off = cmap + be32(cmap + 4 + i * 8 + 4), fmt = be16(off);
+    if (fmt === 4) {
+      const segs = be16(off + 6) / 2, ends = off + 14, starts = ends + segs * 2 + 2;
+      for (let s = 0; s < segs; s++) for (let c = be16(starts + s * 2); c <= be16(ends + s * 2) && c < 0x10000; c++) if (LETTERS.includes(String.fromCharCode(c))) has.add(c);
+    } else if (fmt === 12) {
+      const groups = be32(off + 12);
+      for (let g = 0; g < groups; g++) { const a = be32(off + 16 + g * 12), z = be32(off + 20 + g * 12); for (const ch of LETTERS) { const c = ch.charCodeAt(0); if (c >= a && c <= z) has.add(c); } }
+    }
+  }
+  return [...LETTERS].every((ch) => has.has(ch.charCodeAt(0)));
+}
+
+/* ------------------------------------------------------------ contracts
+   What an app lets packs change besides the Look (its contracts/*.json):
+   { version, layouts: [{ name, forms, options: [spec] }],
+     settings: [{ key, type, choices?, min?, max?, default, packable }],
+     images: ['logo', 'cover', 'background/home', 'icons/*'] } */
+const IMAGE_FORMATS = {
+  logo: { types: ['svg'], mono: true },
+  cover: { types: ['png', 'webp', 'svg'] },
+  'background/home': { types: ['png', 'webp'] },
+  'background/newtab': { types: ['png', 'webp'] },
+};
+const imageFormat = (name) => (name.startsWith('icons/') ? { types: ['svg'], mono: true, grid: 24 } : IMAGE_FORMATS[name]);
+function normaliseContract(contract = {}) {
+  const specOf = (o) => {
+    if (o.type === 'choice') return { type: 'choice', choices: (o.choices || []).map((c) => (isObj(c) ? c.value : c)), default: o.default };
+    if (o.type === 'number') return { type: 'number', min: o.min, max: o.max, default: o.default };
+    if (o.type === 'switch' || o.type === 'color' || o.type === 'text') return { type: o.type, default: o.default };
+    return { type: 'none' };
+  };
+  const layouts = (contract.layouts || [{ name: 'still', forms: ['desktop', 'phone'] }]).map((l) => ({
+    name: l.name, forms: l.forms || ['desktop', 'phone'],
+    options: Object.fromEntries((l.options || []).map((o) => [o.key, { ...specOf(o), key: o.key }])),
+  }));
+  const settings = Object.fromEntries((contract.settings || []).map((s) => [s.key, { ...specOf(s), key: s.key, packable: s.packable !== false && !NEVER_PACKABLE.includes(String(s.key).split('.')[0].toLowerCase()) }]));
+  return { version: contract.version ?? 1, layouts, settings, images: contract.images || ['logo', 'cover', 'icons/*'], iconNames: contract.iconNames || null };
+}
+
+/* ------------------------------------------------------------ validate
+   validatePack(manifest, files, ctx) -> { pack, dropped, summary } or throws
+   PackError with one plain line. ctx: { app, appName, contract, builtin }.
+   `dropped` lists every value left out: { where, reason }. */
+function validatePack(manifest, files = new Map(), ctx = {}) {
+  const C = normaliseContract(ctx.contract);
+  const appName = ctx.appName || 'this app';
+  const builtin = !!ctx.builtin;
+  const dropped = [], notes = [];
+  const drop = (where, reason) => { dropped.push({ where, reason }); };
+  if (!isObj(manifest)) refuse('still-pack.json is not a JSON object');
+  const m = manifest;
+  if (!Number.isInteger(m.format) || m.format < 1) refuse('still-pack.json: "format" must be a whole number, 1 now');
+  if (m.format > PACK_FORMAT) refuse(`Needs a newer ${appName}`);
+  if (typeof m.id !== 'string' || !ID.test(m.id) || m.id.length < 3 || m.id.length > 64) refuse('still-pack.json: "id" must be 3 to 64 lower case letters and digits, joined by dots or dashes');
+  if (m.id.startsWith('app.still.') && !builtin) refuse('still-pack.json: ids starting with app.still. belong to Still\'s own packs');
+  if (typeof m.name !== 'string' || !m.name.trim() || m.name.length > 40) refuse('still-pack.json: "name" must be 1 to 40 letters');
+  if (typeof m.version !== 'string' || !SEMVER.test(m.version)) refuse('still-pack.json: "version" must look like 1.2.0');
+  if (m.description != null && !textOk(m.description, 140)) drop('description', 'must be one line of up to 140 letters');
+  if (typeof m.author !== 'string' || !m.author.trim()) refuse('still-pack.json: "author" says who made it');
+  for (const f of ['homepage', 'updates']) if (m[f] != null && !(typeof m[f] === 'string' && /^https:\/\/[^\s]+$/.test(m[f]))) drop(f, 'must be an https address');
+  if (m.license != null && !(typeof m.license === 'string' && /^[A-Za-z0-9.+\-() ]{1,64}$/.test(m.license))) drop('license', 'is not an SPDX name');
+
+  // Contract versions the pack was made for.
+  const needs = isObj(m.needs) ? m.needs : {};
+  const app = ctx.app;
+  for (const [k, v] of Object.entries(needs)) {
+    if (!Number.isInteger(v)) continue;
+    const have = k === 'look' ? LOOK_CONTRACT : k === app ? C.version : null;
+    if (have == null) continue;
+    if (v > have) notes.push(`Some parts need a newer ${appName}`);
+    else if (v < have) notes.push(`Made for an older ${appName}`);
+  }
+
+  // Options first: parts refer to them.
+  const options = [];
+  const optionByKey = new Map();
+  for (const [i, o] of (Array.isArray(m.options) ? m.options : []).entries()) {
+    const where = `options[${i}]`;
+    if (!isObj(o) || typeof o.key !== 'string' || !OPTION_KEY.test(o.key)) { drop(where, 'needs a key of lower case letters, digits and dots'); continue; }
+    if (optionByKey.has(o.key)) { drop(`option "${o.key}"`, 'is declared twice'); continue; }
+    if (!['color', 'number', 'choice', 'switch'].includes(o.type)) { drop(`option "${o.key}"`, `type ${JSON.stringify(o.type)} is not color, number, choice or switch`); continue; }
+    if (!textOk(o.title, 32)) { drop(`option "${o.key}"`, 'needs a title of up to 32 letters'); continue; }
+    if (o.line != null && !textOk(o.line, 80)) { drop(`option "${o.key}"`, 'its line may be up to 80 letters'); continue; }
+    const opt = { key: o.key, type: o.type, title: o.title, line: o.line ?? '', required: o.required === true, more: o.more === true, for: o.for };
+    if (o.type === 'number') {
+      if (![o.min, o.max].every(isNum) || o.min >= o.max) { drop(`option "${o.key}"`, 'needs min below max'); continue; }
+      if (o.step != null && !(isNum(o.step) && o.step > 0)) { drop(`option "${o.key}"`, 'step must be above 0'); continue; }
+      Object.assign(opt, { min: o.min, max: o.max, step: o.step ?? null, unit: ['px', 'ms', '%'].includes(o.unit) ? o.unit : null });
+    }
+    if (o.type === 'choice') {
+      const cs = Array.isArray(o.choices) ? o.choices : [];
+      const vals = cs.map((c) => c?.value);
+      if (cs.length < 2 || cs.length > 6 || vals.some((v) => typeof v !== 'string' || !v) || new Set(vals).size !== vals.length || cs.some((c) => !textOk(c.title, 32))) { drop(`option "${o.key}"`, 'needs 2 to 6 choices with unique values and titles'); continue; }
+      opt.choices = cs.map((c) => ({ value: c.value, title: c.title }));
+    }
+    const ok = fits({ type: o.type, min: opt.min, max: opt.max, choices: opt.choices?.map((c) => c.value) }, o.default);
+    if (!own(o, 'default') || ok.why) { drop(`option "${o.key}"`, own(o, 'default') ? `its default: ${ok.why}` : 'needs a default, so the pack works untouched'); continue; }
+    opt.default = o.default;
+    options.push(opt);
+    optionByKey.set(o.key, opt);
+  }
+
+  // A value or { option } at a place with a spec. Returns the clean value,
+  // or undefined when it was left out.
+  const badOptions = new Map();
+  const place = (where, raw, spec) => {
+    if (isObj(raw) && own(raw, 'option')) {
+      const opt = optionByKey.get(raw.option);
+      if (!opt) { drop(where, `uses option "${raw.option}", which the pack does not declare`); return undefined; }
+      const why = optionFits(opt, spec);
+      if (why) { badOptions.set(opt.key, why); drop(where, why); return undefined; }
+      return { option: opt.key };
+    }
+    const r = spec.check ? spec.check(raw) : fits(spec, raw);
+    if (r.why) { drop(where, r.why); return undefined; }
+    return r.ok;
+  };
+  const applies = (entry, where) => {
+    // for and when: kept as they are after a check; unknown apps are fine.
+    const e = {};
+    if (entry.for != null) {
+      const f = entry.for;
+      if (!isObj(f) || (f.apps != null && !(Array.isArray(f.apps) && f.apps.every((a) => typeof a === 'string' && APP_ID.test(a)))) || (f.forms != null && !(Array.isArray(f.forms) && f.forms.every((x) => x === 'phone' || x === 'desktop')))) { drop(where, '"for" names apps (still-*) and forms (phone, desktop)'); return null; }
+      e.for = { apps: f.apps ?? null, forms: f.forms ?? null };
+    }
+    if (entry.when != null) {
+      const w = entry.when, opt = isObj(w) && optionByKey.get(w.option);
+      if (!opt) { drop(where, '"when" needs an option the pack declares'); return null; }
+      const ok = fits({ type: opt.type, min: opt.min, max: opt.max, choices: opt.choices?.map((c) => c.value) }, w.is);
+      if (ok.why) { drop(where, `"when" compares option "${opt.key}" with a value it can never have`); return null; }
+      e.when = { option: opt.key, is: w.is };
+    }
+    return e;
+  };
+  const meantHere = (e) => !e.for || !e.for.apps || !app || e.for.apps.includes(app);
+
+  // Look: checked for every app (the look contract is shared).
+  const look = [];
+  const stillShadow = (ctxName, key) => parseShadow(STILL_COLORS[ctxName][key]);
+  for (const [i, entry] of (Array.isArray(m.look) ? m.look : []).entries()) {
+    const where = `look[${i}]`;
+    if (!isObj(entry)) { drop(where, 'is not an object'); continue; }
+    const e = applies(entry, where);
+    if (!e) continue;
+    if (isObj(entry.colors)) {
+      e.colors = {};
+      for (const [cx, values] of Object.entries(entry.colors)) {
+        if (!CONTEXTS.includes(cx)) continue;
+        if (!isObj(values)) { drop(`${where}.colors.${cx}`, 'is not an object'); continue; }
+        e.colors[cx] = {};
+        for (const [key, raw] of Object.entries(values)) {
+          const at = `${where}.colors.${cx}.${key}`;
+          if (!COLOR_KEYS.includes(key)) continue; // unknown names are skipped quietly
+          if (NOT_A_COLOR.has(key) && !builtin) { drop(at, 'is not a colour packs may set'); continue; }
+          if (typeof raw === 'string' && /^\{[\w-]+\}$/.test(raw)) {
+            if (!builtin) { drop(at, 'only Still\'s own packs refer to other tokens'); continue; }
+            e.colors[cx][key] = raw;
+            continue;
+          }
+          if (key.endsWith('-shadow')) {
+            const want = stillShadow(cx, key);
+            const v = place(at, raw, { type: 'shadow', label: key, check: (s) => {
+              const got = parseShadow(s);
+              if (!got) return { why: 'is not a shadow Still reads' };
+              if (builtin) return { ok: s };
+              if (!want || got.length !== want.length || got.some((l, j) => l.x !== want[j].x || l.y !== want[j].y || l.spread !== want[j].spread)) return { why: 'must keep the shape of Still\'s shadow: change only its colour and blur' };
+              if (got.some((l) => l.blur < 0 || l.blur > 40)) return { why: 'blur goes from 0 to 40 px' };
+              return { ok: s };
+            } });
+            if (v !== undefined) e.colors[cx][key] = v;
+            continue;
+          }
+          if (NOT_A_COLOR.has(key)) { e.colors[cx][key] = raw; continue; }
+          const v = place(at, raw, { type: 'color', label: key });
+          if (v === undefined) continue;
+          if (key === 'still-canvas' && typeof v === 'string' && parseColor(v)[3] !== 1) { drop(at, 'the canvas must be solid'); continue; }
+          if (key === 'still-canvas' && cx === 'oled' && typeof v === 'string' && !isBlack(v)) { drop(at, 'OLED keeps a true black canvas; a pack wanting another canvas ships it as its dark context'); continue; }
+          e.colors[cx][key] = v;
+        }
+      }
+    }
+    if (isObj(entry.motion)) {
+      e.motion = {};
+      for (const [key, raw] of Object.entries(entry.motion)) {
+        const kind = MOTION_KIND[key], at = `${where}.motion.${key}`;
+        if (!kind) continue;
+        const still = STILL_LOOK.motion[key];
+        if (kind === 'duration') {
+          const v = place(at, raw, builtin ? { type: 'number', min: 0, max: 1e6, label: key } : { type: 'number', min: still * 0.5, max: still * 2, label: `${key} (ms)` });
+          if (v !== undefined) e.motion[key] = v;
+        } else if (kind === 'spring') {
+          if (!isObj(raw)) { drop(at, 'needs { omega, zeta }'); continue; }
+          const sp = {};
+          const om = place(`${at}.omega`, raw.omega ?? still.omega, builtin ? { type: 'number', min: 0, max: 1e3, label: 'omega' } : { type: 'number', min: 8, max: 40, label: `${key} omega` });
+          const ze = place(`${at}.zeta`, raw.zeta ?? still.zeta, builtin ? { type: 'number', min: 0, max: 10, label: 'zeta' } : { type: 'number', min: 0.6, max: 1.2, label: `${key} zeta` });
+          if (om === undefined || ze === undefined) continue;
+          sp.omega = om; sp.zeta = ze;
+          e.motion[key] = sp;
+        } else {
+          const v = place(at, raw, { type: 'easing', label: key, check: (c) => (Array.isArray(c) && c.length === 4 && c.every(isNum) && c[0] >= 0 && c[0] <= 1 && c[2] >= 0 && c[2] <= 1 && (builtin || (c[1] >= -0.5 && c[1] <= 1.6 && c[3] >= -0.5 && c[3] <= 1.6)) ? { ok: c } : { why: 'a curve is four numbers: x from 0 to 1, y from -0.5 to 1.6' }) });
+          if (v !== undefined) e.motion[key] = v;
+        }
+      }
+    }
+    if (isObj(entry.shape)) {
+      e.shape = {};
+      for (const [key, raw] of Object.entries(entry.shape)) {
+        const at = `${where}.shape.${key}`;
+        if (key === 'density') { const v = place(at, raw, { type: 'choice', choices: Object.keys(DENSITY), label: 'density' }); if (v !== undefined) e.shape.density = v; continue; }
+        const r = SHAPE_RANGES[key];
+        if (!r) { if (builtin && isNum(raw)) e.shape[key] = raw; continue; }
+        const v = place(at, raw, { type: 'number', min: r[0], max: r[1], label: key });
+        if (v !== undefined) e.shape[key] = v;
+      }
+    }
+    if (isObj(entry.type)) {
+      e.type = {};
+      if (own(entry.type, 'scale')) { const v = place(`${where}.type.scale`, entry.type.scale, { type: 'number', min: 0.9, max: 1.2, label: 'type scale' }); if (v !== undefined) e.type.scale = v; }
+      if (own(entry.type, 'font')) {
+        const f = entry.type.font;
+        if (f === 'inter') e.type.font = 'inter';
+        else if (typeof f !== 'string' || !f.startsWith('fonts/') || !files.has(f)) drop(`${where}.type.font`, 'names a file in fonts/ that is not in the pack, or "inter"');
+        else {
+          const covers = fontCovers(files.get(f));
+          if (covers === false) drop(`${where}.type.font`, `${f} lacks some Latin or German letters (äöüß), so Inter stays`);
+          else e.type.font = f;
+          if (covers === null) e.type.fontUnchecked = true;
+        }
+      }
+    }
+    if (isObj(entry.feel) && own(entry.feel, 'haptics')) {
+      e.feel = {};
+      const v = place(`${where}.feel.haptics`, entry.feel.haptics, { type: 'choice', choices: HAPTICS, label: 'haptics' });
+      if (v !== undefined) e.feel.haptics = v;
+    }
+    look.push(e);
+  }
+
+  // Layouts, settings, images, sounds: only the entries meant for this app
+  // are checked against its contract; the rest wait for their own app.
+  const layouts = [];
+  for (const [i, entry] of (Array.isArray(m.layouts) ? m.layouts : []).entries()) {
+    const where = `layouts[${i}]`;
+    if (!isObj(entry)) { drop(where, 'is not an object'); continue; }
+    const e = applies(entry, where);
+    if (!e) continue;
+    if (!meantHere(e)) { e.elsewhere = true; layouts.push(e); continue; }
+    const forms = e.for?.forms || ['desktop', 'phone'];
+    const offered = C.layouts.filter((l) => forms.some((f) => l.forms.includes(f)));
+    const names = [...new Set(offered.map((l) => l.name))];
+    const name = place(`${where}.layout`, entry.layout, { type: 'choice', choices: names, label: `the layout of ${appName}` });
+    if (name === undefined) continue;
+    e.layout = name;
+    e.options = {};
+    // The same layout may offer other options per form: a key must fit every form the entry is for.
+    const Ls = offered.filter((l) => typeof name !== 'string' || l.name === name);
+    for (const [key, raw] of Object.entries(isObj(entry.options) ? entry.options : {})) {
+      const specs = Ls.map((l) => l.options[key]);
+      const spec = specs.every(Boolean) && specs.length ? specs[0] : null;
+      if (!spec) { drop(`${where}.options.${key}`, `${appName} has no layout option "${key}"`); continue; }
+      const v = place(`${where}.options.${key}`, raw, { ...spec, label: `layout option ${key}` });
+      if (v !== undefined) e.options[key] = v;
+    }
+    layouts.push(e);
+  }
+  const settings = [];
+  for (const [i, entry] of (Array.isArray(m.settings) ? m.settings : []).entries()) {
+    const where = `settings[${i}]`;
+    if (!isObj(entry) || !isObj(entry.values)) { drop(where, 'needs "values"'); continue; }
+    const e = applies(entry, where);
+    if (!e) continue;
+    if (!meantHere(e)) { e.elsewhere = true; settings.push(e); continue; }
+    e.values = {};
+    for (const [key, raw] of Object.entries(entry.values)) {
+      const spec = C.settings[key], at = `${where}.values.${key}`;
+      if (NEVER_PACKABLE.includes(key.split('.')[0].toLowerCase()) || (spec && !spec.packable)) { drop(at, 'a pack can change how an app looks and feels, never how safe it is'); continue; }
+      if (!spec) { drop(at, `${appName} has no packable setting "${key}"`); continue; }
+      const v = place(at, raw, { ...spec, label: `setting ${key}` });
+      if (v !== undefined) e.values[key] = v;
+    }
+    settings.push(e);
+  }
+  const images = [], sounds = [];
+  const offersImage = (name) => C.images.includes(name) || (name.startsWith('icons/') && C.images.includes('icons/*') && (!C.iconNames || C.iconNames.includes(name.slice(6))));
+  const cleaned = new Map();
+  for (const [i, entry] of (Array.isArray(m.images) ? m.images : []).entries()) {
+    const where = `images[${i}]`;
+    if (!isObj(entry) || !isObj(entry.files)) { drop(where, 'needs "files"'); continue; }
+    const e = applies(entry, where);
+    if (!e) continue;
+    e.files = {};
+    const here = meantHere(e);
+    for (const [name, path] of Object.entries(entry.files)) {
+      const at = `${where}.files.${name}`, fmt = imageFormat(name);
+      if (!fmt) { drop(at, `"${name}" is not an image name packs may set`); continue; }
+      if (here && !offersImage(name)) { drop(at, `${appName} does not show "${name}"`); continue; }
+      if (typeof path !== 'string' || !files.has(path)) { drop(at, `${path} is not in the pack`); continue; }
+      const ext = path.split('.').pop();
+      if (!fmt.types.includes(ext)) { drop(at, `"${name}" takes ${fmt.types.join(' or ')}`); continue; }
+      if (ext === 'svg') {
+        const key = `${path}|${!!fmt.mono}|${fmt.grid}`;
+        const c = cleaned.get(key) || cleanSvg(files.get(path), fmt);
+        cleaned.set(key, c);
+        if (c.why) { drop(at, `${path} ${c.why}`); continue; }
+        e.files[name] = { path, svg: c.svg };
+      } else {
+        const size = pictureSize(files.get(path));
+        if (!size || size.type !== ext) { drop(at, `${path} is not a ${ext.toUpperCase()} picture`); continue; }
+        if (Math.max(size.w, size.h) > LIMITS.imagePx) { drop(at, `${path} is ${Math.max(size.w, size.h)} px on its long side, ${LIMITS.imagePx} at most`); continue; }
+        e.files[name] = { path, picture: ext, w: size.w, h: size.h };
+      }
+    }
+    images.push(e);
+  }
+  for (const [i, entry] of (Array.isArray(m.sounds) ? m.sounds : []).entries()) {
+    const where = `sounds[${i}]`;
+    if (!isObj(entry) || !isObj(entry.files)) { drop(where, 'needs "files"'); continue; }
+    const e = applies(entry, where);
+    if (!e) continue;
+    e.files = {};
+    for (const [moment, path] of Object.entries(entry.files)) {
+      const at = `${where}.files.${moment}`;
+      if (!SOUND_MOMENTS.includes(moment)) { drop(at, `"${moment}" is not a moment Still plays a sound for`); continue; }
+      if (typeof path !== 'string' || !files.has(path) || !/\.(ogg|opus)$/.test(path)) { drop(at, `${path} is not an .ogg or .opus file in the pack`); continue; }
+      e.files[moment] = { path };
+    }
+    sounds.push(e);
+  }
+  const modules = Array.isArray(m.modules) ? m.modules.filter(isObj).map((x) => ({ slot: String(x.slot || ''), contract: x.contract })) : [];
+
+  // An option whose range does not fit a place it stands for is refused,
+  // and with it every use of it.
+  const refused = [...badOptions.keys()];
+  const keepOptions = options.filter((o) => !refused.includes(o.key));
+  for (const k of refused) drop(`option "${k}"`, `refused: ${badOptions.get(k)}`);
+  const preview = (Array.isArray(m.preview) ? m.preview : []).filter((p) => typeof p === 'string' && files.has(p) && /\.(png|webp|svg)$/.test(p));
+
+  const pack = {
+    format: m.format, id: m.id, name: m.name.trim(), version: m.version,
+    description: textOk(m.description, 140) ? m.description : '', author: m.author.trim(),
+    homepage: typeof m.homepage === 'string' && /^https:\/\//.test(m.homepage) ? m.homepage : null,
+    license: typeof m.license === 'string' ? m.license : null, updates: typeof m.updates === 'string' && /^https:\/\//.test(m.updates) ? m.updates : null,
+    needs, preview, options: keepOptions,
+    look, layouts, settings, images, sounds, modules, builtin,
+  };
+  // Unusable option uses disappear with the option.
+  if (refused.length) {
+    const unuse = (o) => { if (!isObj(o)) return o; for (const [k, v] of Object.entries(o)) { if (isObj(v) && refused.includes(v.option)) delete o[k]; else if (isObj(v)) unuse(v); } return o; };
+    for (const part of ['look', 'layouts', 'settings']) pack[part].forEach(unuse);
+    for (const part of PARTS) if (Array.isArray(pack[part])) pack[part] = pack[part].filter((e) => !(e.when && refused.includes(e.when.option)));
+  }
+  return { pack, dropped, notes: [...new Set(notes)], summary: summarise(pack, dropped, app) };
+}
+const isBlack = (v) => { const c = parseColor(v); return !!c && c[0] === 0 && c[1] === 0 && c[2] === 0 && c[3] === 1; };
+
+/** Which parts a pack has for this app: [part names]. */
+function partsHere(pack, app, form) {
+  const here = (e) => (!e.for || ((!e.for.apps || !app || e.for.apps.includes(app)) && (!e.for.forms || !form || e.for.forms.includes(form)))) && !e.elsewhere;
+  return PARTS.filter((p) => (p === 'modules' ? pack.modules.length > 0 : pack[p].some((e) => here(e) && hasValues(p, e))));
+}
+function hasValues(part, e) {
+  if (part === 'look') return ['colors', 'motion', 'shape', 'type', 'feel'].some((k) => isObj(e[k]) && Object.keys(e[k]).length);
+  if (part === 'layouts') return e.layout !== undefined;
+  if (part === 'settings') return isObj(e.values) && Object.keys(e.values).length > 0;
+  return isObj(e.files) && Object.keys(e.files).length > 0;
+}
+const PART_WORD = { look: 'Look', layouts: 'Layouts', settings: 'Settings', images: 'Images', sounds: 'Sounds', modules: 'Modules' };
+function summarise(pack, dropped, app) {
+  const parts = partsHere(pack, app).map((p) => PART_WORD[p]);
+  const bits = [...parts];
+  if (pack.options.length) bits.push(plural(pack.options.length, 'option', 'options'));
+  let s = bits.length ? andList(bits) : 'Nothing for this app';
+  if (dropped.length) s += `. ${plural(dropped.length, 'value', 'values')} left out`;
+  return s;
+}
+
+/* ------------------------------------------------------------- resolve
+   The stack, top first: [{ pack, on, parts: { look: bool, ... },
+   options: { key: value }, user?: true }], Still last. */
+const optionValue = (layer, key) => {
+  const o = layer.pack.options.find((x) => x.key === key);
+  if (!o) return undefined;
+  const v = layer.options?.[key];
+  if (v === undefined) return o.default;
+  const ok = fits({ type: o.type, min: o.min, max: o.max, choices: o.choices?.map((c) => c.value) }, v);
+  return ok.why ? o.default : v;
+};
+const deref = (layer, v) => (isObj(v) && own(v, 'option') ? optionValue(layer, v.option) : v);
+const entryHolds = (layer, e, app, form) => {
+  if (e.elsewhere) return false;
+  if (e.for?.apps && app && !e.for.apps.includes(app)) return false;
+  if (e.for?.forms && form && !e.for.forms.includes(form)) return false;
+  if (e.when && optionValue(layer, e.when.option) !== e.when.is) return false;
+  return true;
+};
+
+function resolveStack(stack, { app, form = 'desktop', contract } = {}) {
+  const C = normaliseContract(contract);
+  const live = stack.filter((l) => l.on !== false);
+  const notes = new Map();
+  const note = (layer, n) => { const id = layer.pack.id; if (!notes.has(id)) notes.set(id, []); notes.get(id).push(n); };
+  const partOn = (l, p) => l.user || l.pack.builtin && l.pack.id === STILL_ID || (l.parts?.[p] ?? PART_ON[p]);
+  const entries = (part) => {
+    const out = [];
+    for (const l of live) if (partOn(l, part)) for (const e of l.pack[part] || []) if (entryHolds(l, e, app, form)) out.push([l, e]);
+    return out;
+  };
+
+  // Look: colours per context, then motion, shape, type and feel.
+  const lookEntries = entries('look');
+  const colors = {};
+  for (const cx of CONTEXTS) {
+    const cand = {};
+    const push = (key, layer, raw, from) => { (cand[key] ||= []).push({ layer, raw, from, value: deref(layer, raw) }); };
+    for (const l of live) {
+      if (!partOn(l, 'look')) continue;
+      const mine = lookEntries.filter(([x]) => x === l).map(([, e]) => e);
+      const seen = new Set();
+      // Inside one pack, OLED takes what it leaves out from the same pack's dark.
+      const order = cx === 'oled' ? ['oled', 'dark'] : [cx];
+      for (const from of order) for (const e of mine) for (const [k, raw] of Object.entries(e.colors?.[from] || {})) {
+        if (seen.has(k)) continue;
+        seen.add(k);
+        push(k, l, raw, from);
+      }
+    }
+    colors[cx] = pickColors(cx, cand, note);
+  }
+  const firstOf = (group, key) => {
+    for (const [l, e] of lookEntries) if (e[group] && own(e[group], key)) {
+      const v = deref(l, e[group][key]);
+      if (v !== undefined) return { value: group === 'motion' && isObj(v) ? { omega: deref(l, v.omega), zeta: deref(l, v.zeta) } : v, from: l.pack.id };
+    }
+    return null;
+  };
+  const motion = {}, shape = {}, type = {}, feel = {};
+  for (const k of Object.keys(MOTION_KIND)) motion[k] = firstOf('motion', k);
+  for (const k of Object.keys(STILL_LOOK.shape)) shape[k] = firstOf('shape', k);
+  for (const k of ['font', 'scale']) type[k] = firstOf('type', k);
+  feel.haptics = firstOf('feel', 'haptics');
+
+  // Layout: one per app and form.
+  let layout = null;
+  const layoutOptions = {};
+  for (const [l, e] of entries('layouts')) {
+    const name = deref(l, e.layout);
+    const offered = C.layouts.find((x) => x.name === name && x.forms.includes(form));
+    if (!offered) continue;
+    if (!layout) layout = { name, from: l.pack.id };
+    if (layout.name !== name) continue;
+    for (const [k, raw] of Object.entries(e.options || {})) if (!own(layoutOptions, k)) layoutOptions[k] = { value: deref(l, raw), from: l.pack.id };
+  }
+  if (!layout) layout = { name: C.layouts.find((x) => x.forms.includes(form))?.name || 'still', from: STILL_ID };
+  const L = C.layouts.find((x) => x.name === layout.name && x.forms.includes(form));
+  for (const [k, spec] of Object.entries(L?.options || {})) if (!own(layoutOptions, k) && spec.default !== undefined) layoutOptions[k] = { value: spec.default, from: STILL_ID };
+
+  // Settings defaults; a setting the person changed keeps their value.
+  const settings = {};
+  for (const [l, e] of entries('settings')) for (const [k, raw] of Object.entries(e.values || {})) if (!own(settings, k)) settings[k] = { value: deref(l, raw), from: l.user ? 'user' : l.pack.id };
+  for (const [k, spec] of Object.entries(C.settings)) if (!own(settings, k) && spec.default !== undefined) settings[k] = { value: spec.default, from: STILL_ID };
+
+  const images = {}, sounds = {};
+  for (const [l, e] of entries('images')) for (const [k, f] of Object.entries(e.files)) if (!own(images, k)) images[k] = { ...f, from: l.pack.id };
+  for (const [l, e] of entries('sounds')) for (const [k, f] of Object.entries(e.files)) if (!own(sounds, k)) sounds[k] = { ...f, from: l.pack.id };
+
+  return { look: { colors, motion, shape, type, feel }, layout: { ...layout, options: layoutOptions }, settings, images, sounds, notes: Object.fromEntries(notes) };
+}
+
+/* The colour guards and the contrast floor, on the stacked result.
+   Candidates run top to bottom and end with Still's own value, which is
+   always taken: the floor is 4.5:1 (on and danger 3:1), or Still's own
+   contrast where Still itself sits lower, so no pack is held to more
+   than Still is. */
+function pickColors(cx, cand, report) {
+  const out = {};
+  const log = [];
+  const note = (layer, n) => log.push([layer, n]);
+  const still = STILL_COLORS[cx];
+  const where = cx === 'oled' ? 'OLED' : cx;
+  const isStill = (c) => c.layer.pack.id === STILL_ID;
+  const take = (key, ok = () => null, list = cand[key] || []) => {
+    for (const c of list) {
+      if (isStill(c)) return { css: c.raw, value: c.value, from: STILL_ID };
+      const why = ok(c.value);
+      if (!why) return { css: c.value, value: c.value, from: c.layer.pack.id };
+      note(c.layer, { key, context: cx, value: c.value, why });
+    }
+    return { css: still[key], value: still[key], from: STILL_ID };
+  };
+  const real = (v, seen = new Set()) => {
+    const r = /^\{([\w-]+)\}$/.exec(v || '');
+    if (!r) return parseColor(v);
+    if (seen.has(r[1])) return null;
+    seen.add(r[1]);
+    return real(out[r[1]]?.value ?? still[r[1]], seen);
+  };
+  // OLED stays true black: a pack's dark canvas never reaches OLED.
+  if (cx === 'oled' && cand['still-canvas']) cand['still-canvas'] = cand['still-canvas'].filter((c) => isStill(c) || (c.from === 'oled' && isBlack(c.value)));
+  for (const key of Object.keys(cand)) if (!['still-canvas', 'still-pill', ...FLOOR_KEYS, ...GUARDED].includes(key)) out[key] = take(key);
+  const stillCanvas = parseColor(still['still-canvas']);
+  const stillPill = over(parseColor(still['still-pill']), stillCanvas);
+  const lowest = (c, bgs) => Math.min(...bgs.map((b) => contrast(c, b)));
+  // Backgrounds, then what sits on them. When Still's own text would be too
+  // faint on a pack's canvas or pill, those backgrounds step down instead.
+  for (let skip = 0; ; skip++) {
+    const mark = log.length;
+    for (const key of ['still-canvas', 'still-pill']) {
+      const list = (cand[key] || []).filter((c) => isStill(c) || parseColor(c.value));
+      out[key] = take(key, () => null, list.slice(Math.min(skip, Math.max(0, list.length - 1))));
+    }
+    const canvas = real(out['still-canvas'].value);
+    const pill = over(real(out['still-pill'].value), canvas);
+    let fine = true;
+    for (const key of FLOOR_KEYS) {
+      const floor = Math.min(4.5, lowest(parseColor(still[key]), [stillCanvas, stillPill]));
+      out[key] = take(key, (v) => {
+        const low = lowest(parseColor(v), [canvas, pill]);
+        return low + 1e-9 >= floor ? null : `too faint on ${where} (${low.toFixed(1)}:1, needs ${floor.toFixed(1)}:1)`;
+      });
+      if (out[key].from === STILL_ID && lowest(parseColor(still[key]), [canvas, pill]) + 1e-9 < floor) fine = false;
+    }
+    if (fine || (out['still-canvas'].from === STILL_ID && out['still-pill'].from === STILL_ID)) break;
+    log.length = mark;
+    for (const key of ['still-canvas', 'still-pill']) {
+      const c = (cand[key] || []).find((x) => x.layer.pack.id === out[key].from && !isStill(x));
+      if (c) note(c.layer, { key, context: cx, value: c.value, why: `Still's text would be too faint on it on ${where}` });
+    }
+  }
+  // On and danger: visible (3:1 on the canvas) and apart (a hue gap). When
+  // Still's danger would clash with a pack's on, that on steps down.
+  const canvas = real(out['still-canvas'].value);
+  const visible = (key) => (v) => {
+    const floor = Math.min(3, contrast(parseColor(still[key]), stillCanvas));
+    const k = contrast(parseColor(v), canvas);
+    return k + 1e-9 >= floor ? null : `too faint on ${where} (${k.toFixed(1)}:1, needs ${floor.toFixed(1)}:1)`;
+  };
+  const onList = cand['still-switch-on'] || [];
+  for (let skip = 0; ; ) {
+    const mark = log.length;
+    out['still-switch-on'] = take('still-switch-on', visible('still-switch-on'), onList.slice(skip));
+    const on = parseColor(out['still-switch-on'].value);
+    let clash = false;
+    for (const key of ['still-danger', 'still-danger-press']) {
+      out[key] = take(key, (v) => visible(key)(v) || (huesApart(parseColor(v), on) ? null : 'too close to the on colour; on and danger must stay apart'));
+      if (out[key].from === STILL_ID && !huesApart(parseColor(still[key]), on)) clash = true;
+    }
+    if (!clash || out['still-switch-on'].from === STILL_ID) break;
+    log.length = mark;
+    const at = onList.findIndex((x) => x.layer.pack.id === out['still-switch-on'].from);
+    note(onList[at].layer, { key: 'still-switch-on', context: cx, value: onList[at].value, why: 'too close to Still\'s danger red; on and danger must stay apart' });
+    skip = at + 1;
+  }
+  const seen = new Set();
+  for (const [layer, n] of log) {
+    const k = `${layer.pack.id}|${n.key}|${n.value}`;
+    if (!seen.has(k)) { seen.add(k); report(layer, n); }
+  }
+  return out;
+}
+
+/* ------------------------------------------------------- CSS variables
+   The same names and formats as still-tokens.css, so the Still pack alone
+   writes exactly today's values (build-tokens.mjs --check proves it). */
+const kebab = (s) => s.replace(/_MS$/, '').replace(/_SPRING$/, '').replace(/([a-z0-9])([A-Z])/g, '$1-$2').replace(/_/g, '-').toLowerCase();
+const num = (n) => String(n).replace(/^0\./, '.').replace(/^-0\./, '-.');
+const cssColor = (v) => { const r = /^\{([\w-]+)\}$/.exec(v); return r ? `var(--${r[1]})` : v; };
+/** { light: { '--still-text': '#252625', ... }, dark, oled, root } */
+function lookVars(look) {
+  const blocks = {};
+  for (const cx of CONTEXTS) blocks[cx] = Object.fromEntries(Object.entries(look.colors[cx]).map(([k, v]) => [`--${k}`, cssColor(v.css)]));
+  const root = {};
+  const val = (x) => x?.value;
+  for (const [k, kind] of Object.entries(MOTION_KIND)) {
+    const v = val(look.motion[k]);
+    if (v == null) continue;
+    if (kind === 'easing') root[`--${easingNames[k] || k}`] = `cubic-bezier(${v.map(num).join(', ')})`;
+  }
+  for (const [k, kind] of Object.entries(MOTION_KIND)) {
+    const v = val(look.motion[k]);
+    if (v != null && kind === 'duration') root[`--still-dur-${kebab(k)}`] = `${v}ms`;
+  }
+  for (const [k, x] of Object.entries(look.shape)) {
+    if (x == null) continue;
+    if (k === 'density') root['--still-density-scale'] = num(DENSITY[x.value]);
+    else root[`--still-${kebab(k)}`] = num(x.value);
+  }
+  for (const [k, kind] of Object.entries(MOTION_KIND)) {
+    const v = val(look.motion[k]);
+    if (v == null || kind !== 'spring') continue;
+    root[`--still-spring-${kebab(k)}-omega`] = num(v.omega);
+    root[`--still-spring-${kebab(k)}-zeta`] = num(v.zeta);
+  }
+  root['--still-type-scale'] = num(val(look.type.scale) ?? 1);
+  blocks.root = root;
+  return blocks;
+}
+const SELECTOR = { light: ':root,\n[data-still-theme="light"]', dark: '[data-still-theme="dark"]', oled: '[data-still-theme="oled"]', root: ':root' };
+function lookCss(look, { font } = {}) {
+  const v = lookVars(look);
+  if (font) v.root['--st-font'] = `"Still Hyphen", "${font}", "Still Inter", Inter, system-ui, sans-serif`;
+  return ['light', 'dark', 'oled', 'root'].map((b) => `${SELECTOR[b]} {\n${Object.entries(v[b]).map(([k, x]) => `  ${k}: ${x};`).join('\n')}\n}`).join('\n\n');
+}
+/** The motion values JavaScript animates with, in TOKENS' own names. */
+function lookForScript(look) {
+  const durations = {}, springs = {};
+  for (const [k, kind] of Object.entries(MOTION_KIND)) {
+    const v = look.motion[k]?.value;
+    if (v == null) continue;
+    if (kind === 'duration') durations[k === 'SLIDE_MS' ? 'slide' : k] = v;
+    if (kind === 'spring') springs[k.replace(/_SPRING$/, '')] = { omega: v.omega, zeta: v.zeta };
+  }
+  const shape = Object.fromEntries(Object.entries(look.shape).filter(([, x]) => x).map(([k, x]) => [k, x.value]));
+  return { durations, springs, shape, haptics: look.feel.haptics?.value || 'normal', typeScale: look.type.scale?.value ?? 1 };
+}
+
+/* --------------------------------------------------------------- stores
+   Where the list and the packs are kept: { load(), save(state) }. Apps
+   with a packs folder (PACK-FORMAT.md Where packs live) bring their own. */
+function memoryStore(initial = null) {
+  let s = clone(initial);
+  return { load: () => clone(s), save: (x) => { s = clone(x); } };
+}
+function localStore(key = 'still-packs') {
+  return {
+    load() { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } },
+    save(x) { try { localStorage.setItem(key, JSON.stringify(x)); } catch {} },
+  };
+}
+const b64 = {
+  from(bytes) { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); },
+  to(str) { const s = atob(str); const out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out; },
+};
+
+/* --------------------------------------------------------------- engine
+   createPacks({ app, appName, form, contract, store, root, lang, labels })
+   The one object an app talks to. See COMPONENTS.md, Packs. */
+function createPacks({
+  app = 'still', appName = 'this app', form = 'desktop', contract = {}, store = memoryStore(),
+  root = typeof document !== 'undefined' ? document : null, lang = 'en', autoApply = true,
+} = {}) {
+  const C = normaliseContract(contract);
+  const ctx = { app, appName, contract };
+  const still = validatePack(STILL_PACK, new Map(), { ...ctx, builtin: true }).pack;
+  const base = validatePack(BASE_PACK, new Map(), { ...ctx, builtin: true }).pack;
+  const listeners = new Set();
+  let state = store.load() || {};
+  state.v = 1;
+  state.shared ||= { order: [BASE_ID], packs: {} };
+  state.apps ||= {};
+  state.installed ||= {};
+  state.removed ||= [];
+  state.user ||= { settings: {}, layout: {} };
+  const bodies = new Map(); // id -> { pack, files: Map, dropped, notes, summary, fingerprint }
+  for (const [id, rec] of Object.entries(state.installed)) {
+    try {
+      const files = new Map(Object.entries(rec.files || {}).map(([p, s]) => [p, b64.to(s)]));
+      const v = validatePack(rec.manifest, files, ctx);
+      bodies.set(id, { ...v, files, fingerprint: rec.fingerprint });
+    } catch { delete state.installed[id]; }
+  }
+  let resolved = null, form_ = form, fontFace = null, styleEl = null;
+  const save = () => store.save(state);
+  const mine = () => state.apps[app] ||= { follow: true };
+  const list = () => (mine().follow ? state.shared : mine());
+  const known = (id) => id === BASE_ID || bodies.has(id);
+  const order = () => {
+    const L = list();
+    L.order = (L.order || []).filter((id, i, a) => known(id) && a.indexOf(id) === i);
+    for (const id of [BASE_ID, ...bodies.keys()]) if (!L.order.includes(id)) L.order.push(id);
+    L.packs ||= {};
+    return L.order;
+  };
+  const entry = (id) => {
+    const L = list();
+    L.packs ||= {};
+    return L.packs[id] ||= { on: id !== BASE_ID, parts: {}, options: {} };
+  };
+  const packOf = (id) => (id === BASE_ID ? base : id === STILL_ID ? still : bodies.get(id)?.pack);
+  const userPack = () => {
+    const values = {};
+    for (const [k, v] of Object.entries(state.user.settings || {})) if (C.settings[k]) values[k] = v;
+    const lay = state.user.layout?.[form_];
+    return { id: 'user', builtin: false, options: [], look: [], images: [], sounds: [], modules: [],
+      settings: [{ values }], layouts: lay ? [{ layout: lay.layout, options: lay.options || {} }] : [] };
+  };
+  const stack = () => [
+    { pack: userPack(), on: true, user: true },
+    ...order().map((id) => { const e = entry(id); return { pack: packOf(id), on: e.on, parts: e.parts, options: e.options }; }),
+    { pack: still, on: true },
+  ];
+  const resolveNow = () => resolveStack(stack(), { app, form: form_, contract });
+
+  function emit(kind, id) {
+    const before = resolved;
+    resolved = resolveNow();
+    const changed = [];
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    if (!before || !same(before.look, resolved.look)) changed.push('look');
+    if (!before || !same(before.layout, resolved.layout)) changed.push('layout');
+    if (!before || !same(before.settings, resolved.settings)) changed.push('settings');
+    if (!before || !same(before.images, resolved.images)) changed.push('images');
+    if (!before || !same(before.sounds, resolved.sounds)) changed.push('sounds');
+    if (kind !== 'option' && kind !== 'start') changed.push('list');
+    if (kind === 'option') changed.push('options');
+    if (autoApply && changed.includes('look')) api.apply();
+    const detail = { kind, id, changed };
+    for (const fn of listeners) { try { fn(detail); } catch (e) { console.error(e); } }
+    root?.dispatchEvent?.(new CustomEvent('still-packs', { detail }));
+  }
+  const commit = (kind, id) => { save(); emit(kind, id); };
+
+  async function readInput(input) {
+    // A zip (File, Blob, ArrayBuffer, bytes), a folder ({ files } or a Map
+    // or a FileList with relative paths) or a manifest object.
+    if (input instanceof Map) return new Map([...input].map(([k, v]) => [k, typeof v === 'string' ? new TextEncoder().encode(v) : new Uint8Array(v)]));
+    if (typeof FileList !== 'undefined' && input instanceof FileList) {
+      const m = new Map();
+      for (const f of input) m.set(f.webkitRelativePath || f.name, new Uint8Array(await f.arrayBuffer()));
+      return m;
+    }
+    if (isObj(input) && isObj(input.files)) return readInput(new Map(Object.entries(input.files)));
+    if (isObj(input) && own(input, 'format')) return new Map([['still-pack.json', new TextEncoder().encode(JSON.stringify(input))]]);
+    if (typeof Blob !== 'undefined' && input instanceof Blob && /\.json$/i.test(input.name || '')) {
+      return new Map([['still-pack.json', new Uint8Array(await input.arrayBuffer())]]);
+    }
+    if (typeof Blob !== 'undefined' && input instanceof Blob) {
+      if (input.size > LIMITS.total) refuse(`The pack is larger than ${LIMITS.total / MB} MB`);
+      return readZip(new Uint8Array(await input.arrayBuffer()));
+    }
+    if (input instanceof ArrayBuffer || ArrayBuffer.isView(input)) return readZip(input instanceof ArrayBuffer ? new Uint8Array(input) : new Uint8Array(input.buffer, input.byteOffset, input.byteLength));
+    refuse('Not a pack');
+  }
+  async function deepChecks(v, files) {
+    // What only a page can check: fonts in woff2, sound lengths, and that
+    // pictures decode. Pictures are saved again before they are shown.
+    if (typeof document === 'undefined') return;
+    for (const e of v.pack.look) if (e.type?.fontUnchecked) {
+      const ok = await pageFontCovers(files.get(e.type.font)).catch(() => false);
+      if (!ok) { delete e.type.font; v.dropped.push({ where: 'look.type.font', reason: 'the font lacks some Latin or German letters (äöüß), so Inter stays' }); }
+      delete e.type.fontUnchecked;
+    }
+    for (const e of v.pack.sounds) for (const [k, f] of Object.entries(e.files)) {
+      const secs = await soundLength(files.get(f.path)).catch(() => Infinity);
+      if (secs > LIMITS.soundSeconds + 0.05) { delete e.files[k]; v.dropped.push({ where: `sounds.${k}`, reason: `${f.path} is longer than ${LIMITS.soundSeconds} s` }); }
+    }
+  }
+
+  const api = {
+    app, appName, contract: C,
+    get form() { return form_; },
+    /** phone or desktop: follows the layout the app is in. */
+    setForm(f) { if (f !== form_ && (f === 'phone' || f === 'desktop')) { form_ = f; emit('form'); } },
+    get resolved() { return resolved; },
+
+    /** The list as the Packs page shows it, top first, Still last. */
+    list() {
+      const rows = order().map((id) => {
+        const p = packOf(id), e = entry(id), body = bodies.get(id);
+        const has = partsHere(p, app, null);
+        return {
+          id, name: p.name, version: p.version, author: p.author, description: text(p.description, lang),
+          builtin: p.builtin, on: e.on, asked: !!e.asked || !p.options.some((o) => o.required), canRemove: !p.builtin, canMove: true,
+          parts: has.map((part) => ({ part, title: PART_WORD[part], on: e.parts[part] ?? PART_ON[part], later: part === 'modules' })),
+          usedHere: has.length > 0,
+          options: optionsOf(id),
+          left: body ? body.dropped : [],
+          notes: [...(body?.notes || []), ...noteLines(id)],
+          summary: body?.summary || '',
+          fingerprint: body?.fingerprint || null,
+          swatches: swatchesOf(p),
+        };
+      });
+      rows.push({ id: STILL_ID, name: still.name, description: text(still.description, lang), builtin: true, on: true, canRemove: false, canMove: false, parts: [], usedHere: true, options: [], left: [], notes: [], swatches: [] });
+      return rows;
+    },
+    /** "Ember, Calm and Still": what is on, for the Packs row's note. */
+    describe() { return andList([...order().filter((id) => entry(id).on && partsHere(packOf(id), app, form_).length).map((id) => packOf(id).name), still.name], lang); },
+
+    async add(input, { source = 'file' } = {}) {
+      try {
+        const files = normaliseFiles(await readInput(input));
+        let manifest;
+        try { manifest = JSON.parse(new TextDecoder().decode(files.get('still-pack.json'))); } catch { refuse('still-pack.json is not valid JSON'); }
+        const v = validatePack(manifest, files, ctx);
+        await deepChecks(v, files);
+        const fp = await fingerprint(files);
+        const id = v.pack.id, was = bodies.has(id);
+        bodies.set(id, { ...v, files, fingerprint: fp });
+        const keep = state.installed[id]?.added;
+        state.installed[id] = { manifest, files: Object.fromEntries([...files].filter(([p]) => p !== 'still-pack.json').map(([p, d]) => [p, b64.from(d)])), fingerprint: fp, source, added: keep || Date.now() };
+        state.installed[id].files['still-pack.json'] = b64.from(files.get('still-pack.json'));
+        state.removed = state.removed.filter((r) => r.id !== id);
+        const ord = order();
+        if (!was) { ord.splice(ord.indexOf(id), 1); ord.unshift(id); }
+        const e = entry(id);
+        // Option values carry over by key; a changed type goes back to its default.
+        for (const k of Object.keys(e.options)) {
+          const o = v.pack.options.find((x) => x.key === k);
+          if (!o || fits({ type: o.type, min: o.min, max: o.max, choices: o.choices?.map((c) => c.value) }, e.options[k]).why) delete e.options[k];
+        }
+        // A pack with required options waits for its small sheet: it turns
+        // on when the page calls setOn(id, true) after Continue.
+        const required = optionsOf(id).filter((o) => o.required).map((o) => o.key);
+        e.on = !(required.length && !e.asked);
+        if (e.on) e.asked = true;
+        commit(was ? 'update' : 'add', id);
+        return { ok: true, id, name: v.pack.name, updated: was, on: e.on, summary: v.summary, left: v.dropped, notes: v.notes, required: e.on ? [] : required, fingerprint: fp, modules: v.pack.modules.length > 0 };
+      } catch (err) {
+        if (err instanceof PackError) return { ok: false, reason: err.message };
+        throw err;
+      }
+    },
+    /** Remove at once; Undo for ten minutes (undo() or restore(id)). */
+    remove(id) {
+      if (!bodies.has(id)) return { undo() {} };
+      const lists = { shared: snapshot(state.shared, id) };
+      for (const [a, L] of Object.entries(state.apps)) if (L.order) lists[a] = snapshot(L, id);
+      state.removed.push({ id, at: Date.now(), installed: state.installed[id], lists, name: bodies.get(id).pack.name });
+      delete state.installed[id];
+      bodies.delete(id);
+      for (const L of [state.shared, ...Object.values(state.apps)]) { if (L.order) L.order = L.order.filter((x) => x !== id); if (L.packs) delete L.packs[id]; }
+      commit('remove', id);
+      return { undo: () => api.restore(id) };
+    },
+    /** Packs removed in the last ten minutes: [{ id, name, at }]. */
+    removed() {
+      const now = Date.now();
+      const before = state.removed.length;
+      state.removed = state.removed.filter((r) => now - r.at < UNDO_MS);
+      if (state.removed.length !== before) save();
+      return state.removed.map(({ id, name, at }) => ({ id, name, at }));
+    },
+    restore(id) {
+      const r = state.removed.find((x) => x.id === id);
+      if (!r) return false;
+      state.removed = state.removed.filter((x) => x !== r);
+      state.installed[id] = r.installed;
+      const files = new Map(Object.entries(r.installed.files).map(([p, s]) => [p, b64.to(s)]));
+      const v = validatePack(r.installed.manifest, files, ctx);
+      bodies.set(id, { ...v, files, fingerprint: r.installed.fingerprint });
+      for (const [name, snap] of Object.entries(r.lists)) {
+        const L = name === 'shared' ? state.shared : state.apps[name];
+        if (!L) continue;
+        L.order ||= [];
+        L.order.splice(Math.min(snap.index, L.order.length), 0, id);
+        (L.packs ||= {})[id] = snap.entry;
+      }
+      commit('restore', id);
+      return true;
+    },
+    /** Move a pack to a place in the list (0 is the top). Still stays last. */
+    move(id, index) {
+      const ord = order();
+      const from = ord.indexOf(id);
+      if (from < 0) return;
+      const to = Math.max(0, Math.min(ord.length - 1, index));
+      if (to === from) return;
+      ord.splice(from, 1);
+      ord.splice(to, 0, id);
+      commit('order', id);
+    },
+    setOn(id, on) { if (!known(id)) return; const e = entry(id); e.on = !!on; if (on) e.asked = true; commit('on', id); },
+    setPart(id, part, on) {
+      if (!known(id) || !PARTS.includes(part) || part === 'modules') return;
+      entry(id).parts[part] = !!on;
+      commit('part', id);
+    },
+    /** Change an option; an impossible value is refused with a reason. */
+    setOption(id, key, value) {
+      const o = packOf(id)?.options.find((x) => x.key === key);
+      if (!o) return { ok: false, reason: 'No such option' };
+      const r = fits({ type: o.type, min: o.min, max: o.max, choices: o.choices?.map((c) => c.value) }, value);
+      if (r.why) return { ok: false, reason: r.why };
+      entry(id).options[key] = value;
+      commit('option', id);
+      return { ok: true };
+    },
+    resetOption(id, key) { delete entry(id).options[key]; commit('option', id); },
+    options: (id) => optionsOf(id),
+
+    /** Follow shared packs (on by default). Off: this app's own list, a copy. */
+    get follow() { return mine().follow !== false; },
+    set follow(on) {
+      const m = mine();
+      if (!!on === (m.follow !== false)) return;
+      if (on) { delete m.order; delete m.packs; m.follow = true; }
+      else { m.order = [...order()]; m.packs = clone(state.shared.packs || {}); m.follow = false; }
+      commit('follow');
+    },
+
+    /** Your own changes win over every pack. */
+    setUserSetting(key, value) { if (value === undefined) delete state.user.settings[key]; else state.user.settings[key] = value; commit('user'); },
+    setUserLayout(layout, options) { if (!layout) delete state.user.layout[form_]; else state.user.layout[form_] = { layout, options }; commit('user'); },
+
+    layout: () => ({ name: resolved.layout.name, from: resolved.layout.from, options: Object.fromEntries(Object.entries(resolved.layout.options).map(([k, v]) => [k, v.value])) }),
+    setting: (key) => resolved.settings[key]?.value,
+    settings: () => Object.fromEntries(Object.entries(resolved.settings).map(([k, v]) => [k, v.value])),
+    /** { svg } for SVG names, { blob, type } for pictures (saved again first in a page), or null. */
+    async image(name) {
+      const r = resolved.images[name];
+      if (!r) return null;
+      if (r.svg) return { svg: r.svg, from: r.from };
+      const bytes = bodies.get(r.from)?.files.get(r.path);
+      if (!bytes) return null;
+      return { ...(await savedAgain(bytes, r.picture)), from: r.from };
+    },
+    async sound(moment) {
+      const r = resolved.sounds[moment];
+      const bytes = r && bodies.get(r.from)?.files.get(r.path);
+      return bytes ? { blob: new Blob([bytes], { type: r.path.endsWith('.opus') ? 'audio/ogg; codecs=opus' : 'audio/ogg' }), from: r.from } : null;
+    },
+    look: () => resolved.look,
+    script: () => lookForScript(resolved.look),
+    css: () => lookCss(resolved.look, { font: fontFace?.family }),
+
+    /** Writes the look onto the page as CSS variables per theme context. */
+    apply() {
+      const docu = root?.ownerDocument || root;
+      if (!docu?.head) return;
+      const font = resolved.look.type.font;
+      const fontFile = font && font.value !== 'inter' ? bodies.get(font.from)?.files.get(font.value) : null;
+      if (fontFile && typeof FontFace === 'function') {
+        const family = `Still Pack ${font.from}`;
+        if (fontFace?.family !== family) {
+          fontFace = new FontFace(family, fontFile);
+          docu.fonts.add(fontFace);
+          fontFace.load().catch(() => {});
+        }
+      } else fontFace = null;
+      styleEl ||= docu.getElementById('still-packs') || Object.assign(docu.createElement('style'), { id: 'still-packs' });
+      styleEl.textContent = `/* Still packs: ${api.describe()}. */\n${api.css()}\n`;
+      if (styleEl.parentNode !== docu.head || docu.head.lastElementChild !== styleEl) docu.head.append(styleEl);
+    },
+    /** The pack as a .stillpack (zip) to share. */
+    exportPack(id) {
+      const b = bodies.get(id);
+      return b ? writeZip(Object.fromEntries(b.files)) : null;
+    },
+    on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+  };
+
+  function snapshot(L, id) { return { index: Math.max(0, (L.order || []).indexOf(id)), entry: clone(L.packs?.[id] || { on: true, parts: {}, options: {} }) }; }
+  function optionsOf(id) {
+    const p = packOf(id), e = entry(id);
+    if (!p) return [];
+    const notes = noteMap(id);
+    return p.options
+      .filter((o) => !o.for || ((!o.for.apps || o.for.apps.includes(app)) && (!o.for.forms || o.for.forms.includes(form_))))
+      .map((o) => ({ ...o, title: text(o.title, lang), line: text(o.line, lang), choices: o.choices?.map((c) => ({ value: c.value, title: text(c.title, lang) })), value: e.options[o.key] ?? o.default, changed: own(e.options, o.key), note: notes.get(o.key) || null }))
+      .sort((a, b) => (b.required - a.required));
+  }
+  // A colour an option sets that fell through: "Too faint on dark, using Still's colour".
+  function noteMap(id) {
+    const p = packOf(id), out = new Map();
+    const now = typeof document !== 'undefined' ? document.documentElement.dataset.stillTheme : null;
+    const ns = [...(resolved?.notes?.[id] || [])].sort((a, b) => (b.context === now) - (a.context === now));
+    for (const n of ns) {
+      for (const e of p.look) for (const cx of [n.context, n.context === 'oled' ? 'dark' : null]) {
+        const raw = cx && e.colors?.[cx]?.[n.key];
+        if (isObj(raw) && raw.option && !out.has(raw.option)) {
+          const winner = resolved.look.colors[n.context][n.key].from;
+          const whose = winner === STILL_ID ? 'Still\'s' : `${packOf(winner)?.name || 'the next pack'}'s`;
+          out.set(raw.option, `${n.why[0].toUpperCase()}${n.why.slice(1).replace(/ \(.*\)$/, '')}, using ${whose} colour`);
+        }
+      }
+    }
+    return out;
+  }
+  function noteLines(id) {
+    const ns = resolved?.notes?.[id] || [];
+    return ns.length ? [`${plural(ns.length, 'colour', 'colours')} from Still or the next pack, to stay readable`] : [];
+  }
+  function swatchesOf(p) {
+    const cx = typeof document !== 'undefined' ? (document.documentElement.dataset.stillTheme || 'oled') : 'oled';
+    const layer = { pack: p, options: entry(p.id).options };
+    const pick = (key) => {
+      for (const e of p.look) { const v = deref(layer, e.colors?.[cx]?.[key] ?? (cx === 'oled' ? e.colors?.dark?.[key] : undefined)); if (typeof v === 'string' && parseColor(v)) return v; }
+      return null;
+    };
+    return ['still-canvas', 'still-text', 'still-accent'].map(pick).filter(Boolean);
+  }
+
+  resolved = resolveNow();
+  if (autoApply) api.apply();
+  return api;
+}
+
+/* ------------------------------------------------------ page-only checks */
+async function pageFontCovers(bytes) {
+  const family = `still-pack-check-${Math.random().toString(36).slice(2)}`;
+  const face = new FontFace(family, bytes);
+  await face.load();
+  document.fonts.add(face);
+  try {
+    const ctx = document.createElement('canvas').getContext('2d');
+    // A letter the font lacks falls back: monospace and serif then measure differently.
+    return [...LETTERS].every((ch) => {
+      ctx.font = `40px "${family}", monospace`;
+      const a = ctx.measureText(ch).width;
+      ctx.font = `40px "${family}", serif`;
+      return a === ctx.measureText(ch).width;
+    });
+  } finally { document.fonts.delete(face); }
+}
+async function soundLength(bytes) {
+  const Ctx = globalThis.OfflineAudioContext;
+  if (!Ctx) return 0;
+  const ac = new Ctx(1, 1, 44100);
+  const buf = await ac.decodeAudioData(bytes.slice().buffer);
+  return buf.duration;
+}
+async function savedAgain(bytes, type) {
+  const mime = type === 'png' ? 'image/png' : 'image/webp';
+  if (typeof createImageBitmap !== 'function' || typeof document === 'undefined') return { blob: new Blob([bytes], { type: mime }), type: mime };
+  const bmp = await createImageBitmap(new Blob([bytes], { type: mime }));
+  const c = document.createElement('canvas');
+  c.width = bmp.width; c.height = bmp.height;
+  c.getContext('2d').drawImage(bmp, 0, 0);
+  bmp.close?.();
+  const blob = await new Promise((res) => c.toBlob(res, mime, 0.92));
+  return { blob, type: mime };
+}
+
+
+return Object.freeze({ PACK_FORMAT, LOOK_CONTRACT, STILL_ID, BASE_ID, CONTEXTS, PARTS, LIMITS, parseColor, over, contrast, huesApart, parseShadow, LOOK, text, PackError, readZip, writeZip, fingerprint, shortPrint, cleanSvg, pictureSize, fontCovers, normaliseContract, validatePack, partsHere, resolveStack, lookVars, lookCss, lookForScript, memoryStore, localStore, createPacks, STILL_PACK, BASE_PACK });
+})();
 
 const doc = typeof document !== 'undefined' ? document : null;
 const mq = (q) => (typeof matchMedia === 'function' ? matchMedia(q) : { matches: false, addEventListener() {} });
 const reduce = mq('(prefers-reduced-motion: reduce)');
 const SYSTEM_LIGHT = mq('(prefers-color-scheme: light)');
-const DROP = TOKENS.springs.DROP;
-const STRIP = TOKENS.springs.STRIP;
-const D = TOKENS.durations;
-const SHAPE = TOKENS.shape;
+// Live copies: a pack's look (StillUI.packs) retunes them; TOKENS stays Still's.
+const DROP = { ...TOKENS.springs.DROP };
+const STRIP = { ...TOKENS.springs.STRIP };
+const D = { ...TOKENS.durations };
+const SHAPE = { ...TOKENS.shape };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const h = (html) => { const t = doc.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 
@@ -464,11 +2168,25 @@ const ICON = {
    double tap to confirm. */
 let hapticsOn = true;
 let nativeHaptic = null;
+// A pack's feel: light, normal or firm. The system constants stay the same;
+// the strength rides along for native handlers and scales the web buzz.
+let hapticStrength = 'normal';
+const STRENGTH = { light: .6, normal: 1, firm: 1.4 };
 const BUZZ = { tick: 6, arm: 12, confirm: [8, 50, 14], toggleOn: 10, toggleOff: 7 };
 function haptic(kind = 'tick') {
   if (!hapticsOn) return;
-  if (nativeHaptic) { try { nativeHaptic(kind); } catch {} return; }
-  try { navigator.vibrate?.(BUZZ[kind] ?? BUZZ.tick); } catch {}
+  if (nativeHaptic) { try { nativeHaptic(kind, { strength: hapticStrength }); } catch {} return; }
+  const k = STRENGTH[hapticStrength] || 1;
+  const b = BUZZ[kind] ?? BUZZ.tick;
+  try { navigator.vibrate?.(Array.isArray(b) ? b.map((x, i) => (i % 2 ? x : Math.max(1, Math.round(x * k)))) : Math.max(1, Math.round(b * k))); } catch {}
+}
+/** Takes a resolved look's motion and feel (packs.script()) into the live values. */
+function useLook(look) {
+  Object.assign(D, look.durations);
+  if (look.springs.DROP) Object.assign(DROP, look.springs.DROP);
+  if (look.springs.STRIP) Object.assign(STRIP, look.springs.STRIP);
+  Object.assign(SHAPE, look.shape);
+  hapticStrength = look.haptics || 'normal';
 }
 
 /* ----------------------------------------------------------------- spring */
@@ -585,7 +2303,7 @@ function applyTheme(choice = themeChoice(), { persist = false } = {}) {
   const go = () => {
     root.dataset.stillTheme = th;
     const meta = doc.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = TOKENS.colors[th]['still-canvas'];
+    if (meta) meta.content = cssVar('still-canvas') || TOKENS.colors[th]['still-canvas'];
     for (const p of doc.querySelectorAll('.st-theme-picker')) markPicker(p, choice);
     doc.dispatchEvent(new CustomEvent('still-theme', { detail: { choice, theme: th } }));
   };
@@ -1413,6 +3131,525 @@ function segments({ label, items, value, onChange }) {
   return root;
 }
 
+/* ----------------------------------------------------------- choice rows
+   chipsRow({ title, note, choices: [{ value, title }], value, onChange })
+   Two or three choices as chips; more become the segmented control.
+   sliderRow({ title, note, min, max, step, value, defaultValue, unit, format, onChange })
+   ticks on each step, firmer at the ends and at the default.
+   colorRow({ title, note, value, defaultValue, palette, onChange })
+   the swatch at the row's end opens the swatch sheet. Every change applies
+   at once. Each row has setValue(v) and setNote(text). */
+function chipsRow({ title, note, choices = [], value, onChange } = {}) {
+  const row = h(`<div class="st-settings-row st-choice">${copy(title, note)}</div>`);
+  let current = value;
+  if (choices.length > 3) {
+    const seg = segments({ label: title, items: choices.map((c) => ({ value: c.value, label: c.title })), value, onChange: (v) => { current = v; onChange?.(v, row); } });
+    row.append(seg);
+    row.setValue = (v) => { current = v; seg.setValue(v); };
+  } else {
+    const group = h(`<div class="st-chips" role="radiogroup" aria-label="${esc(title)}"></div>`);
+    const buttons = choices.map((c) => {
+      const b = h(`<button class="st-chip" type="button" role="radio" data-value="${esc(c.value)}">${esc(c.title)}</button>`);
+      b.addEventListener('click', () => pick(c.value, true));
+      return b;
+    });
+    group.append(...buttons);
+    group.addEventListener('keydown', (e) => {
+      const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+      if (!d) return;
+      e.preventDefault();
+      const i = (choices.findIndex((c) => c.value === current) + d + choices.length) % choices.length;
+      pick(choices[i].value, true);
+      buttons[i].focus();
+    });
+    const pick = (v, user) => {
+      const changed = v !== current;
+      current = v;
+      buttons.forEach((b, i) => { const on = choices[i].value === v; b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; });
+      if (user && changed) { haptic('tick'); onChange?.(v, row); }
+    };
+    pick(value, false);
+    row.append(group);
+    row.setValue = (v) => pick(v, false);
+  }
+  row.setNote = (t) => { const s = row.querySelector('small'); if (s) s.textContent = t; };
+  return row;
+}
+function sliderRow({ title, note, min = 0, max = 1, step, value, defaultValue, unit, format, onChange } = {}) {
+  const st = step || (max - min) / 100;
+  const show = format || ((v) => `${+v.toFixed(4)}${unit === '%' ? ' %' : unit ? ` ${unit}` : ''}`);
+  const row = h(`<div class="st-settings-row st-slide"><span class="st-slide-head">${copy(title, note)}<output class="st-slide-value"></output></span><input class="st-range" type="range" min="${min}" max="${max}" step="${st}" aria-label="${esc(title)}"></div>`);
+  const input = row.querySelector('input'), out = row.querySelector('output');
+  let last = value;
+  const paint = (v) => {
+    input.value = String(v);
+    input.style.setProperty('--p', `${((v - min) / (max - min)) * 100}%`);
+    out.textContent = show(v);
+  };
+  input.addEventListener('input', () => {
+    const v = Number(input.value);
+    paint(v);
+    if (v === last) return;
+    last = v;
+    const firm = v === min || v === max || (defaultValue != null && Math.abs(v - defaultValue) < st / 2);
+    haptic(firm ? 'arm' : 'tick');
+    onChange?.(v, row);
+  });
+  paint(value);
+  row.setValue = (v) => { last = v; if (doc.activeElement !== input) paint(v); };
+  row.setNote = (t) => { const s = row.querySelector('small'); if (s) s.textContent = t; };
+  return row;
+}
+// Colours a person can pick for a pack's option. Content, not chrome: the
+// pack decides where they go, and the contrast floor checks the result.
+const PALETTE = ['#eef0ee', '#c5cac6', '#f0a45d', '#f2c46b', '#b5d68a', '#84d6aa', '#7fd1d1', '#8cc4f0', '#a9b6f5', '#b9a7ff', '#e0a6f0', '#f2a0b8', '#f29a8a', '#5b45c9', '#2f6f8f', '#9a4f12'];
+function colorRow({ title, note, value, defaultValue, palette = PALETTE, onChange, sheetHost, labels = {} } = {}) {
+  const row = h(`<button class="st-settings-row st-color" type="button" aria-haspopup="dialog">${copy(title, note)}<span class="st-color-swatch" aria-hidden="true"></span></button>`);
+  let current = value;
+  const paint = () => { row.querySelector('.st-color-swatch').style.setProperty('--c', current); row.setAttribute('aria-label', `${title}, ${current}`); };
+  row.addEventListener('click', () => colorSheet({
+    title, note, value: current, defaultValue, palette, labels, host: sheetHost?.() || hostFor(row),
+    onChange: (v) => { current = v; paint(); onChange?.(v, row); },
+  }));
+  paint();
+  row.setValue = (v) => { current = v; paint(); };
+  row.setNote = (t) => { const s = row.querySelector('small'); if (s) s.textContent = t; };
+  return row;
+}
+/* A sheet in the review sheet's style: centred on the desktop, a bottom
+   sheet on phones, Esc or the scrim closes it. Focus returns where it was. */
+function hostFor(el) {
+  const ph = el?.closest?.('.st-phone');
+  return ph && ph !== doc.documentElement ? ph : doc.body;
+}
+function reviewSheet({ host = doc.body, build, label, onClose } = {}) {
+  const ret = doc.activeElement;
+  const scrim = h('<div class="st-scrim" aria-hidden="true"></div>');
+  const el = h(`<div class="st-review st-ui" role="dialog" aria-modal="true" aria-label="${esc(label || '')}"><div class="st-review-body"></div><div class="st-review-foot"></div></div>`);
+  if (host !== doc.body || doc.documentElement.classList.contains('st-phone')) el.classList.add('st-as-sheet');
+  host.append(scrim, el);
+  let open = true;
+  const close = () => {
+    if (!open) return;
+    open = false;
+    el.classList.remove('st-open');
+    scrim.classList.remove('st-show');
+    doc.removeEventListener('keydown', key, true);
+    setTimeout(() => { el.remove(); scrim.remove(); }, reduce.matches ? 0 : D.sheetExit);
+    ret?.focus?.({ preventScroll: true });
+    onClose?.();
+  };
+  const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
+  doc.addEventListener('keydown', key, true);
+  scrim.addEventListener('click', close);
+  build(el.querySelector('.st-review-body'), el.querySelector('.st-review-foot'), close);
+  requestAnimationFrame(() => {
+    el.classList.add('st-open');
+    scrim.classList.add('st-show');
+    (el.querySelector('[aria-checked="true"]') || el.querySelector('button, input'))?.focus({ preventScroll: true });
+  });
+  return { el, close };
+}
+function colorSheet({ title, note, value, defaultValue, palette = PALETTE, onChange, host, labels = {} } = {}) {
+  const L = { done: 'Done', code: 'Colour code', standard: 'The pack’s own', ...labels };
+  let current = value;
+  return reviewSheet({
+    host, label: title,
+    build(body, foot, close) {
+      const list = [...new Set([defaultValue, current, ...palette].filter((c) => StillPacks.parseColor(c)))];
+      body.innerHTML = `<h2>${esc(title)}</h2>${note ? `<p class="st-review-what">${esc(note)}</p>` : ''}
+        <div class="st-color-grid" role="radiogroup" aria-label="${esc(title)}">${list.map((c) => `<button class="st-swatch-pick" type="button" role="radio" data-c="${esc(c)}" aria-label="${esc(c === defaultValue ? `${L.standard}, ${c}` : c)}" title="${esc(c === defaultValue ? `${L.standard}, ${c}` : c)}"><span class="st-swatch" style="--a:${esc(c)};--b:${esc(c)}"></span></button>`).join('')}</div>
+        <label class="st-color-code"><small>${esc(L.code)}</small><input class="st-field" spellcheck="false" autocomplete="off" maxlength="7"></label>`;
+      foot.innerHTML = `<button class="st-pill st-primary" type="button">${esc(L.done)}</button>`;
+      foot.querySelector('button').addEventListener('click', close);
+      const field = body.querySelector('input');
+      const mark = () => {
+        for (const b of body.querySelectorAll('[data-c]')) { const on = b.dataset.c.toLowerCase() === String(current).toLowerCase(); b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; }
+        if (doc.activeElement !== field) field.value = current;
+      };
+      const choose = (c) => { if (c === current) return; current = c; haptic('tick'); mark(); onChange?.(c); };
+      body.querySelector('.st-color-grid').addEventListener('click', (e) => { const b = e.target.closest('[data-c]'); if (b) choose(b.dataset.c); });
+      body.querySelector('.st-color-grid').addEventListener('keydown', (e) => {
+        const bs = [...body.querySelectorAll('[data-c]')];
+        const cols = Math.max(1, Math.round(body.querySelector('.st-color-grid').clientWidth / bs[0].offsetWidth));
+        const d = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols }[e.key];
+        if (!d) return;
+        e.preventDefault();
+        const i = Math.max(0, Math.min(bs.length - 1, bs.findIndex((b) => b.getAttribute('aria-checked') === 'true') + d));
+        choose(bs[i].dataset.c);
+        bs[i].focus();
+      });
+      field.addEventListener('input', () => {
+        const v = field.value.trim();
+        if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(v)) { current = v.toLowerCase(); mark(); onChange?.(current); }
+      });
+      mark();
+    },
+  });
+}
+
+/* ------------------------------------------------------------------ packs
+   StillUI.packs.create(opts) makes the engine (still-packs.js) and keeps
+   the kit's own motion and haptics in step with the stacked look.
+   packsRow(packs, { onOpen }) is the Settings row ("Ember and Still").
+   packsPage(packs, opts) is the Packs page: Follow shared packs, the
+   list (top wins, Still last), Not used here, Add a pack. */
+const PACK_WORDS = {
+  title: 'Packs',
+  note: 'Top wins. What a pack leaves out comes from the next one down.',
+  row: 'Packs',
+  follow: 'Follow shared packs',
+  followLine: 'Uses the packs you chose for every Still app',
+  list: 'Top wins',
+  unused: 'Not used here',
+  add: 'Add a pack',
+  addFile: 'Add from file',
+  addLine: 'Drop a .stillpack here, or choose one',
+  parts: 'Parts',
+  more: 'More',
+  share: 'Share',
+  remove: 'Remove',
+  undo: 'Undo',
+  why: 'Why',
+  continue: 'Continue',
+  close: 'Close',
+  required: 'Set this before it applies. Continue keeps what is chosen.',
+  by: (author, version) => `by ${author} · version ${version}`,
+  added: (name, summary) => `${name} added: ${summary}`,
+  updated: (name, version) => `${name} updated to ${version}`,
+  removed: (name) => `${name} removed`,
+  notAdded: (reason) => `Not added. ${reason}`,
+  leftOut: (n) => `${n} ${n === 1 ? 'value' : 'values'} left out`,
+  moved: (name, i, n) => `${name} moved to place ${i} of ${n}`,
+  modulesLater: 'Its modules wait for a later Still. Its values apply now.',
+  part: { look: 'Look', layouts: 'Layouts', settings: 'Settings', images: 'Images', sounds: 'Sounds', modules: 'Modules' },
+};
+function createPacksUI(opts = {}) {
+  const packs = StillPacks.createPacks(opts);
+  const sync = () => useLook(packs.script());
+  sync();
+  packs.on((d) => { if (d.changed.includes('look')) sync(); });
+  return packs;
+}
+function packsRow(packs, { onOpen, labels = {} } = {}) {
+  const L = { ...PACK_WORDS, ...labels };
+  const row = actionRow({ title: L.row, note: packs.describe(), run: () => onOpen?.(row) });
+  const off = packs.on(() => { if (!row.isConnected && row.dataset.seen) return off(); row.dataset.seen = '1'; row.querySelector('small').textContent = packs.describe(); });
+  return row;
+}
+function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost } = {}) {
+  const L = { ...PACK_WORDS, ...labels, part: { ...PACK_WORDS.part, ...labels.part } };
+  const page = settings({ title: L.title, note: L.note, closeLabel: closeLabel || L.close, onClose, groups: [] });
+  page.classList.add('st-packs');
+  const body = page.querySelector('.st-settings-body');
+  const live = h('<div class="st-packs-live" role="status" aria-live="polite"></div>');
+  page.append(live);
+  const host = () => sheetHost?.() || hostFor(page);
+  const file = h('<input type="file" accept=".stillpack,.zip,.json,application/zip" multiple hidden>');
+  page.append(file);
+  const rowsOf = new Map(); // pack id -> { group, head, options: Map(key -> row), parts, notes }
+  let openNotes = new Set();
+
+  async function addFiles(list) {
+    for (const f of list) {
+      const r = await packs.add(f);
+      if (!r.ok) { toast(L.notAdded(r.reason)); haptic('arm'); continue; }
+      haptic('confirm');
+      const say = () => toast(r.updated ? L.updated(r.name, packs.list().find((x) => x.id === r.id)?.version || '') : L.added(r.name, r.summary), { bold: r.name, action: r.updated ? undefined : L.undo, onAction: () => packs.remove(r.id) });
+      if (r.required.length) requiredSheet(r.id, say);
+      else say();
+    }
+  }
+  file.addEventListener('change', () => { addFiles([...file.files]); file.value = ''; });
+  // The whole page takes a dropped pack; the add row shows it will be taken.
+  let depth = 0;
+  const dropRow = () => page.querySelector('.st-drop');
+  page.addEventListener('dragenter', (e) => { if (!e.dataTransfer?.types.includes('Files')) return; e.preventDefault(); depth++; dropRow()?.classList.add('st-drop-on'); });
+  page.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
+  page.addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; dropRow()?.classList.remove('st-drop-on'); } });
+  page.addEventListener('drop', (e) => {
+    if (!e.dataTransfer?.files.length) return;
+    e.preventDefault();
+    depth = 0;
+    dropRow()?.classList.remove('st-drop-on');
+    addFiles([...e.dataTransfer.files]);
+  });
+
+  // Before a pack with required options first applies: those options,
+  // set to their defaults, and Continue. Closing it any way keeps them.
+  function requiredSheet(id, then) {
+    const p = packs.list().find((x) => x.id === id);
+    reviewSheet({
+      host: host(), label: p.name, onClose: () => { packs.setOn(id, true); then?.(); },
+      build(b, foot, close) {
+        b.innerHTML = `<h2>${esc(p.name)}</h2><p class="st-review-by">${esc(L.by(p.author, p.version))}</p>${p.description ? `<p class="st-review-what">${esc(p.description)}</p>` : ''}<p class="st-review-label">${esc(L.required)}</p>`;
+        const rows = h('<div class="st-settings-rows" style="margin-top:10px"></div>');
+        for (const o of p.options.filter((x) => x.required)) rows.append(optionRow(id, o));
+        b.append(rows);
+        foot.innerHTML = `<button class="st-pill st-primary" type="button">${esc(L.continue)}</button>`;
+        foot.querySelector('button').addEventListener('click', close);
+      },
+    });
+  }
+
+  function optionRow(id, o) {
+    const set = (v) => { const r = packs.setOption(id, o.key, v); if (!r.ok) toast(r.reason); };
+    const note = o.note || o.line;
+    let row;
+    if (o.type === 'color') row = colorRow({ title: o.title, note, value: o.value, defaultValue: o.default, onChange: set, sheetHost: host, labels: L.color });
+    else if (o.type === 'number') row = sliderRow({ title: o.title, note, min: o.min, max: o.max, step: o.step, value: o.value, defaultValue: o.default, unit: o.unit, onChange: set });
+    else if (o.type === 'choice') row = chipsRow({ title: o.title, note, choices: o.choices, value: o.value, onChange: set });
+    else row = switchRow({ title: o.title, note, checked: o.value, onChange: set });
+    row.dataset.option = o.key;
+    return row;
+  }
+
+  function group(p) {
+    const g = h(`<div class="st-pack st-settings-rows" role="group" aria-label="${esc(p.name)}" data-id="${esc(p.id)}"${p.canMove ? ' data-movable=""' : ''}></div>`);
+    if (p.id === StillPacks.STILL_ID) {
+      g.classList.add('st-pack-still');
+      g.append(infoRow({ title: p.name, note: p.description }));
+      return g;
+    }
+    const head = switchRow({ title: p.name, note: p.description, checked: p.on, onChange: (on) => {
+      const now = packs.list().find((x) => x.id === p.id);
+      if (on && !now.asked) { head.setAttribute('aria-checked', 'false'); requiredSheet(p.id); } else packs.setOn(p.id, on);
+    } });
+    head.classList.add('st-pack-head');
+    head.querySelector('strong').insertAdjacentHTML('beforeend', ` <small>${esc(p.version)}</small>`);
+    head.querySelector('.st-switch').before(h('<span class="st-pack-swatches" aria-hidden="true"></span>'));
+    g.append(head);
+    const bodyEl = h('<div class="st-pack-body"></div>');
+    const rows = new Map();
+    const shown = p.options.filter((o) => !o.more), more = p.options.filter((o) => o.more);
+    for (const o of shown) { const r = optionRow(p.id, o); rows.set(o.key, r); bodyEl.append(r); }
+    if (more.length) {
+      const fold = h(`<button class="st-settings-row st-fold" type="button" aria-expanded="false"><span>${esc(L.more)}</span>${ICON.down}</button>`);
+      const box = h('<div class="st-pack-more" hidden></div>');
+      for (const o of more) { const r = optionRow(p.id, o); rows.set(o.key, r); box.append(r); }
+      fold.addEventListener('click', () => { box.hidden = !box.hidden; fold.setAttribute('aria-expanded', String(!box.hidden)); });
+      bodyEl.append(fold, box);
+    }
+    // Parts only when there is a choice: one part off is the pack off.
+    let parts = null;
+    if (p.parts.length > 1) {
+      parts = chipsLike(p);
+      bodyEl.append(parts);
+    }
+    const notes = h('<div class="st-pack-notes" hidden></div>');
+    bodyEl.append(notes);
+    g.append(bodyEl);
+    if (p.canRemove) {
+      const acts = h(`<div class="st-plugin-actions">${p.parts.some((x) => x.part === 'modules') ? `<span class="st-fingerprint">${esc(StillPacks.shortPrint(p.fingerprint))}</span>` : ''}<button class="st-pill st-sm" type="button" data-act="share">${esc(L.share)}</button><button class="st-pill st-sm st-danger" type="button" data-act="remove">${esc(L.remove)}</button></div>`);
+      if (!acts.querySelector('.st-fingerprint')) acts.prepend(h('<span class="st-fingerprint" aria-hidden="true"></span>'));
+      acts.addEventListener('click', (e) => {
+        const act = e.target.closest('[data-act]')?.dataset.act;
+        if (act === 'remove') {
+          const { undo } = packs.remove(p.id);
+          haptic('confirm');
+          toast(L.removed(p.name), { bold: p.name, action: L.undo, onAction: undo });
+        }
+        if (act === 'share') {
+          const zip = packs.exportPack(p.id);
+          const name = `${p.id}-${p.version}.stillpack`;
+          const blob = new Blob([zip], { type: 'application/zip' });
+          if (onShare) onShare(blob, name);
+          else { const a = h(`<a download="${esc(name)}"></a>`); a.href = URL.createObjectURL(blob); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
+        }
+      });
+      g.append(acts);
+    }
+    rowsOf.set(p.id, { group: g, head, rows, parts, notes });
+    return g;
+  }
+  function chipsLike(p) {
+    const row = h(`<div class="st-settings-row st-choice">${copy(L.parts)}<div class="st-chips" role="group" aria-label="${esc(L.parts)}"></div></div>`);
+    const box = row.querySelector('.st-chips');
+    for (const part of p.parts) {
+      const b = h(`<button class="st-chip" type="button" aria-pressed="${part.on}" data-part="${part.part}"${part.later ? ` disabled title="${esc(L.modulesLater)}"` : ''}>${esc(L.part[part.part] || part.title)}</button>`);
+      b.addEventListener('click', () => { const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', String(on)); haptic('tick'); packs.setPart(p.id, part.part, on); });
+      box.append(b);
+    }
+    return row;
+  }
+
+  function render() {
+    const focusId = doc.activeElement?.closest?.('.st-pack')?.dataset.id;
+    rowsOf.clear();
+    body.replaceChildren();
+    const list = packs.list();
+    const used = list.filter((p) => p.usedHere || p.id === StillPacks.STILL_ID);
+    const unused = list.filter((p) => !p.usedHere && p.id !== StillPacks.STILL_ID);
+    const follow = h('<section class="st-settings-group"><div class="st-settings-rows"></div></section>');
+    follow.firstChild.append(switchRow({ title: L.follow, note: L.followLine, checked: packs.follow, onChange: (on) => { packs.follow = on; } }));
+    const main = h(`<section class="st-settings-group"><h3>${esc(L.list)}</h3><div class="st-pack-list"></div></section>`);
+    const listEl = main.querySelector('.st-pack-list');
+    for (const p of used) listEl.append(group(p));
+    reorderable(listEl);
+    body.append(follow, main);
+    if (unused.length) {
+      const sec = h(`<section class="st-settings-group"><button class="st-more" type="button" aria-expanded="false"><span>${esc(`${L.unused} (${unused.length})`)}</span>${ICON.down}</button><div class="st-pack-list" hidden></div></section>`);
+      const box = sec.querySelector('.st-pack-list');
+      for (const p of unused) box.append(group({ ...p, canMove: false }));
+      sec.querySelector('.st-more').addEventListener('click', (e) => { box.hidden = !box.hidden; e.currentTarget.setAttribute('aria-expanded', String(!box.hidden)); });
+      body.append(sec);
+    }
+    const add = h(`<section class="st-settings-group"><h3>${esc(L.add)}</h3><div class="st-settings-rows st-packs-add"></div></section>`);
+    const addRows = add.querySelector('.st-packs-add');
+    const pick = actionRow({ title: L.addFile, note: L.addLine, run: () => file.click() });
+    pick.classList.add('st-drop');
+    pick.querySelector('.st-chevron').replaceWith(h(icon('plus', { cls: 'st-chevron' })));
+    addRows.append(pick);
+    for (const r of packs.removed()) {
+      const row = h(`<div class="st-settings-row st-info" style="grid-template-columns:minmax(0,1fr) auto">${copy(L.removed(r.name))}<button class="st-pill st-sm" type="button">${esc(L.undo)}</button></div>`);
+      row.querySelector('button').addEventListener('click', () => { packs.restore(r.id); haptic('confirm'); });
+      addRows.append(row);
+    }
+    body.append(add);
+    refresh();
+    if (focusId) rowsOf.get(focusId)?.head.focus({ preventScroll: true });
+  }
+
+  // What changes without rebuilding: on and off, parts, option values and
+  // notes, the pack's colours. Keeps a slider or a switch under the finger.
+  function refresh() {
+    for (const p of packs.list()) {
+      const r = rowsOf.get(p.id);
+      if (!r) continue;
+      r.group.classList.toggle('st-off', !p.on);
+      if (r.head.getAttribute('aria-checked') !== String(p.on)) r.head.setAttribute('aria-checked', String(p.on));
+      r.head.querySelector('.st-pack-swatches').innerHTML = p.on ? p.swatches.map((c) => `<span style="--c:${esc(c)}"></span>`).join('') : '';
+      for (const o of p.options) {
+        const row = r.rows.get(o.key);
+        if (!row) continue;
+        row.setValue?.(o.value);
+        row.setNote?.(o.note || o.line);
+      }
+      for (const b of r.parts?.querySelectorAll('[data-part]') || []) b.setAttribute('aria-pressed', String(p.parts.find((x) => x.part === b.dataset.part)?.on));
+      const lines = [...p.notes];
+      if (p.left.length) lines.push(L.leftOut(p.left.length));
+      r.notes.hidden = !lines.length;
+      if (lines.length) {
+        const open = openNotes.has(p.id);
+        r.notes.innerHTML = `${esc(lines.join('. '))}.${p.left.length ? ` <button type="button" aria-expanded="${open}">${esc(L.why)}</button>` : ''}${open ? `<ul class="st-perms">${p.left.map((d) => `<li>${icon('alert', { cls: 'st-ic' })}<span><b>${esc(d.where)}</b> ${esc(d.reason)}</span></li>`).join('')}</ul>` : ''}`;
+        r.notes.querySelector('button')?.addEventListener('click', () => { if (openNotes.has(p.id)) openNotes.delete(p.id); else openNotes.add(p.id); refresh(); });
+      }
+    }
+  }
+
+  /* Reorder: drag a pack's top row (a long press first on touch), or
+     Alt+Up and Alt+Down. The group follows 1:1, the others make room on
+     Still's ease with a tick at each new place, and on release it settles
+     on the DROP spring before the list takes the new order. */
+  function reorderable(listEl) {
+    // Registered once, so the browser knows before a touch starts that a
+    // lifted pack may keep the page from scrolling.
+    let holding = false;
+    listEl.addEventListener('touchmove', (ev) => { if (holding && ev.cancelable) ev.preventDefault(); }, { passive: false });
+    listEl.addEventListener('keydown', (e) => {
+      if (!e.altKey || !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
+      const g = e.target.closest('.st-pack[data-movable]');
+      if (!g) return;
+      e.preventDefault();
+      const movable = [...listEl.querySelectorAll(':scope > .st-pack[data-movable]')];
+      const i = movable.indexOf(g), j = i + (e.key === 'ArrowUp' ? -1 : 1);
+      if (j < 0 || j >= movable.length) return;
+      moveTo(g.dataset.id, movable[j].dataset.id, movable.length, j);
+    });
+    listEl.addEventListener('pointerdown', (e) => {
+      const head = e.target.closest('.st-pack-head');
+      const g = head?.closest('.st-pack[data-movable]');
+      if (!g || e.button !== 0 || e.target.closest('.st-switch') || g.parentElement !== listEl) return;
+      const movable = [...listEl.querySelectorAll(':scope > .st-pack[data-movable]')];
+      if (movable.length < 2) return;
+      const touch = e.pointerType !== 'mouse';
+      const x0 = e.clientX, y0 = e.clientY, i0 = movable.indexOf(g);
+      const tops = movable.map((x) => x.offsetTop), hs = movable.map((x) => x.offsetHeight);
+      const gap = movable.length > 1 ? tops[1] - tops[0] - hs[0] : 10;
+      let lifted = false, held = !touch, target = i0, dy = 0, timer = 0;
+      const pts = [];
+      const lift = () => {
+        lifted = true;
+        holding = true;
+        g.classList.add('st-lifted');
+        movable.forEach((x) => x !== g && x.classList.add('st-shift'));
+        haptic(touch ? 'arm' : 'tick');
+      };
+      if (touch) timer = setTimeout(() => { held = true; lift(); }, 380);
+      const place = () => {
+        const mid = tops[i0] + hs[i0] / 2 + dy;
+        let t = 0;
+        movable.forEach((x, j) => { if (j !== i0 && tops[j] + hs[j] / 2 < mid) t++; });
+        if (t !== target) { target = t; haptic('tick'); }
+        movable.forEach((x, j) => {
+          if (j === i0) return;
+          const s = i0 < target && j > i0 && j <= target ? -(hs[i0] + gap) : target < i0 && j >= target && j < i0 ? hs[i0] + gap : 0;
+          x.style.translate = s ? `0 ${s}px` : '';
+        });
+      };
+      const move = (ev) => {
+        if (ev.pointerId !== e.pointerId) return;
+        const dx = ev.clientX - x0;
+        dy = ev.clientY - y0;
+        pts.push([ev.timeStamp, ev.clientY]);
+        if (pts.length > 8) pts.shift();
+        if (!lifted) {
+          if (Math.hypot(dx, dy) < 6) return;
+          if (!held || Math.abs(dx) > Math.abs(dy)) return stop(false);
+          lift();
+        }
+        if (ev.cancelable) ev.preventDefault();
+        g.style.translate = `0 ${dy}px`;
+        place();
+      };
+      const up = (ev) => { if (ev.pointerId === e.pointerId) stop(ev.type !== 'pointercancel'); };
+      const stop = (commit) => {
+        clearTimeout(timer);
+        removeEventListener('pointermove', move);
+        removeEventListener('pointerup', up);
+        removeEventListener('pointercancel', up);
+        holding = false;
+        if (!lifted) return;
+        swallowUntil = performance.now() + 350;
+        const t = commit ? target : i0;
+        const goal = t > i0 ? tops[t] + hs[t] - tops[i0] - hs[i0] : tops[t] - tops[i0];
+        const [t1, y1] = pts[pts.length - 1] || [0, 0];
+        const old = pts.find(([ts]) => t1 - ts <= 100) || pts[0] || [0, 0];
+        const vy = (y1 - old[1]) / Math.max(8, t1 - old[0]) * 1000;
+        if (!commit) movable.forEach((x) => { x.style.translate = ''; });
+        spring(dy, goal, vy, DROP, (y) => { g.style.translate = `0 ${y}px`; }, () => {
+          g.classList.remove('st-lifted');
+          movable.forEach((x) => { x.classList.remove('st-shift'); x.style.translate = ''; });
+          if (t !== i0) moveTo(g.dataset.id, movable[t].dataset.id, movable.length, t, false);
+        });
+      };
+      addEventListener('pointermove', move, { passive: false });
+      addEventListener('pointerup', up);
+      addEventListener('pointercancel', up);
+    });
+  }
+  function moveTo(id, besideId, count, visual, tick = true) {
+    const order = packs.list().map((x) => x.id).filter((x) => x !== StillPacks.STILL_ID);
+    packs.move(id, order.indexOf(besideId));
+    if (tick) haptic('tick');
+    const name = packs.list().find((x) => x.id === id)?.name;
+    live.textContent = L.moved(name, visual + 1, count);
+    rowsOf.get(id)?.head.focus({ preventScroll: true });
+  }
+
+  // The pack's colours follow the theme on screen.
+  doc.addEventListener('still-theme', () => { if (page.isConnected) refresh(); });
+  const STRUCTURE = ['add', 'update', 'remove', 'restore', 'follow', 'order', 'form'];
+  let seen = false;
+  const off = packs.on((d) => {
+    if (!page.isConnected) { if (seen) off(); return; }
+    seen = true;
+    if (STRUCTURE.includes(d.kind)) render(); else refresh();
+  });
+  render();
+  return page;
+}
+
 /** Reads a token from the live CSS (after an app overrides it) or TOKENS. */
 function cssVar(name, el = doc?.documentElement) {
   return el ? getComputedStyle(el).getPropertyValue(name.startsWith('--') ? name : `--${name}`).trim() : '';
@@ -1425,6 +3662,10 @@ const StillUI = Object.freeze({
   menu,
   contextMenu,
   switchRow,
+  chipsRow,
+  sliderRow,
+  colorRow,
+  colorSheet,
   segments,
   grabSwitch,
   actionRow,
@@ -1455,6 +3696,11 @@ const StillUI = Object.freeze({
   cssVar,
   reducedMotion: () => reduce.matches,
   springs: { DROP, STRIP },
+  /** Still packs: create(opts) is the engine with the kit kept in step;
+      the rest is still-packs.js (validatePack, resolveStack, readZip, ...). */
+  packs: Object.freeze({ ...StillPacks, create: createPacksUI }),
+  packsRow,
+  packsPage,
 });
 if (typeof window !== 'undefined') window.StillUI = StillUI;
 })();

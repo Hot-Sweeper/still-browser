@@ -100,6 +100,7 @@
     "files": [
       "src/**/*",
       "firefox/chrome/content/ui/*.css",
+      "firefox/chrome/content/still-update.css",
       "firefox/chrome/content/ui/still-update.mjs",
       "firefox/chrome/content/StillIcons.sys.mjs",
       "firefox/chrome/content/StillUpdateRow.sys.mjs",

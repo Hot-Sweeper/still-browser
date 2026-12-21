@@ -90,7 +90,8 @@ function main() {
   const release = { app: APP, platform: target, version, build, notes, made: new Date().toISOString(), commit: run('git', ['rev-parse', '--short', 'HEAD']) };
   let folder;
   if (target.startsWith('linux')) {
-    if (!fs.existsSync(path.join(root, 'firefox', 'build', 'manifest.json'))) run(process.execPath, [path.join(root, 'firefox', 'build.js')]);
+    run(process.execPath, [path.join(root, 'firefox', 'tools', 'sync-ui.js'), '--check']);
+    run(process.execPath, [path.join(root, 'firefox', 'build.js')]);
     folder = path.join(staging, 'still');
     // Only this version's What's new goes along.
     const otherNotes = (file) => path.dirname(file) === path.join(root, 'firefox', 'whatsnew') && path.basename(file) !== version;

@@ -1,0 +1,1577 @@
+/* Still UI: behaviour for the shared components (still-ui.css).
+   An ES module exporting StillUI, also set on window.StillUI. Pages opened
+   as files use still-ui.global.js, the classic twin build-tokens.mjs makes
+   from this file. Gestures are ported from still-music/app/gestures.js,
+   which learned them from Still for Android: the finger owns what it
+   touches (1:1), the axis locks after the touch slop, release hands the
+   finger's speed to a critically damped spring, edges stretch. */
+import { createUpdateRow } from './still-update.mjs';
+import { TOKENS } from './still-tokens.js';
+import { icon, iconInner, playPause, setPlayPause, ICONS, ICON_NAMES } from './icons/still-icons.js';
+import * as StillPacks from './still-packs.js';
+
+const doc = typeof document !== 'undefined' ? document : null;
+const mq = (q) => (typeof matchMedia === 'function' ? matchMedia(q) : { matches: false, addEventListener() {} });
+const reduce = mq('(prefers-reduced-motion: reduce)');
+const SYSTEM_LIGHT = mq('(prefers-color-scheme: light)');
+// Live copies: a pack's look (StillUI.packs) retunes them; TOKENS stays Still's.
+const DROP = { ...TOKENS.springs.DROP };
+const STRIP = { ...TOKENS.springs.STRIP };
+const D = { ...TOKENS.durations };
+const SHAPE = { ...TOKENS.shape };
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const h = (html) => { const t = doc.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+
+/* Glyphs come from the shared icon set (icons/icons.json), never inline paths. */
+const ICON = {
+  chevron: icon('chevron-right', { cls: 'st-chevron' }),
+  down: icon('chevron-down', { cls: 'st-chevron' }),
+  close: icon('close'),
+  check: icon('check', { cls: 'st-ic' }),
+  next: icon('play-next', { cls: 'st-ic' }),
+  queue: icon('add-to-queue', { cls: 'st-ic' }),
+  gear: icon('settings'),
+};
+
+/* ---------------------------------------------------------------- haptics
+   A tick when something switches, a firmer tap when a threshold arms, a
+   double tap to confirm. */
+let hapticsOn = true;
+let nativeHaptic = null;
+// A pack's feel: light, normal or firm. The system constants stay the same;
+// the strength rides along for native handlers and scales the web buzz.
+let hapticStrength = 'normal';
+const STRENGTH = { light: .6, normal: 1, firm: 1.4 };
+const BUZZ = { tick: 6, arm: 12, confirm: [8, 50, 14], toggleOn: 10, toggleOff: 7 };
+function haptic(kind = 'tick') {
+  if (!hapticsOn) return;
+  if (nativeHaptic) { try { nativeHaptic(kind, { strength: hapticStrength }); } catch {} return; }
+  const k = STRENGTH[hapticStrength] || 1;
+  const b = BUZZ[kind] ?? BUZZ.tick;
+  try { navigator.vibrate?.(Array.isArray(b) ? b.map((x, i) => (i % 2 ? x : Math.max(1, Math.round(x * k)))) : Math.max(1, Math.round(b * k))); } catch {}
+}
+/** Takes a resolved look's motion and feel (packs.script()) into the live values. */
+function useLook(look) {
+  Object.assign(D, look.durations);
+  if (look.springs.DROP) Object.assign(DROP, look.springs.DROP);
+  if (look.springs.STRIP) Object.assign(STRIP, look.springs.STRIP);
+  Object.assign(SHAPE, look.shape);
+  hapticStrength = look.haptics || 'normal';
+}
+
+/* ----------------------------------------------------------------- spring */
+
+/** Moves a value to `to` like Still's springs, starting at the finger's speed (px/s). */
+function spring(from, to, v0, { omega, zeta }, frame, done) {
+  if (reduce.matches) { frame(to); done?.(); return () => {}; }
+  let x = from, v = v0 || 0, last = performance.now(), raf = 0;
+  const step = (now) => {
+    const dt = Math.min(.064, (now - last) / 1000);
+    last = now;
+    const n = Math.max(1, Math.ceil(dt / .004)), hh = dt / n;
+    for (let i = 0; i < n; i++) {
+      v += (-omega * omega * (x - to) - 2 * zeta * omega * v) * hh;
+      x += v * hh;
+    }
+    if (Math.abs(x - to) < .3 && Math.abs(v) < 12) { frame(to); done?.(); return; }
+    frame(x);
+    raf = requestAnimationFrame(step);
+  };
+  raf = requestAnimationFrame(step);
+  return () => cancelAnimationFrame(raf);
+}
+
+/** Still's edge stretch: past the end a page moves at most 7.5 % of its width. */
+const stretch = (dx, w) => {
+  const d = Math.abs(dx) / w;
+  return Math.sign(dx) * w * .075 * d / (d + .35);
+};
+/** Soft rubber band past a limit. */
+const rubber = (x, limit) => {
+  const a = Math.abs(x);
+  if (a <= limit) return x;
+  return Math.sign(x) * (limit + (a - limit) * .25);
+};
+
+/* ------------------------------------------------------------------ drag */
+
+let swallowUntil = 0;
+doc?.addEventListener('click', (e) => {
+  if (performance.now() < swallowUntil) { e.stopPropagation(); e.preventDefault(); }
+}, true);
+
+/**
+ * One finger, one element. `pick` finds the element under the pointer,
+ * `down` may refuse, `start` runs once the axis is known (return false to
+ * let the browser have it), `move` follows, `end` gets the release speed,
+ * `tap` runs when the finger never moved, `after` always runs last.
+ */
+function drag(root, { pick = () => root, axis = 'both', down, start, move, end, tap, after }) {
+  const onDown = (e) => {
+    if (e.button !== 0 || !e.isPrimary) return;
+    const el = pick(e);
+    if (!el || (down && down(e, el) === false)) return;
+    const g = { el, x0: e.clientX, y0: e.clientY, dx: 0, dy: 0, vx: 0, vy: 0, lock: null, on: false, pts: [[e.timeStamp, e.clientX, e.clientY]] };
+    const mv = (ev) => {
+      if (ev.pointerId !== e.pointerId) return;
+      g.dx = ev.clientX - g.x0;
+      g.dy = ev.clientY - g.y0;
+      g.pts.push([ev.timeStamp, ev.clientX, ev.clientY]);
+      if (g.pts.length > 12) g.pts.shift();
+      if (!g.lock) {
+        if (Math.hypot(g.dx, g.dy) < 8) return;
+        g.lock = Math.abs(g.dx) > Math.abs(g.dy) ? 'x' : 'y';
+        if ((axis !== 'both' && g.lock !== axis) || (start && start(g) === false)) return stop('abandon');
+        try { el.setPointerCapture(e.pointerId); } catch {}
+        g.on = true;
+      }
+      if (ev.cancelable) ev.preventDefault();
+      move(g);
+    };
+    const up = (ev) => { if (ev.pointerId === e.pointerId) stop(ev.type === 'pointercancel' ? 'cancel' : 'up', ev); };
+    const stop = (how, ev) => {
+      removeEventListener('pointermove', mv);
+      removeEventListener('pointerup', up);
+      removeEventListener('pointercancel', up);
+      if (g.on) {
+        const [t1, x1, y1] = g.pts[g.pts.length - 1];
+        const old = g.pts.find(([t]) => t1 - t <= 100) || g.pts[0];
+        const dt = Math.max(8, t1 - old[0]);
+        g.vx = (x1 - old[1]) / dt * 1000;
+        g.vy = (y1 - old[2]) / dt * 1000;
+        g.cancelled = how === 'cancel';
+        swallowUntil = performance.now() + 350;
+        end?.(g);
+      } else if (how === 'up') tap?.(g, ev);
+      after?.(g);
+    };
+    addEventListener('pointermove', mv, { passive: false });
+    addEventListener('pointerup', up);
+    addEventListener('pointercancel', up);
+  };
+  root.addEventListener('pointerdown', onDown);
+  return () => root.removeEventListener('pointerdown', onDown);
+}
+
+/* ------------------------------------------------------------------ theme
+   System, Light, Dark or OLED, kept in localStorage `still-theme`. System
+   follows the computer's light or dark and never means OLED. The theme
+   lands on <html data-still-theme>. */
+const THEMES = ['system', 'light', 'dark', 'oled'];
+const THEME_NAMES = { system: 'System', light: 'Light', dark: 'Dark', oled: 'OLED' };
+const THEME_KEY = 'still-theme';
+const themeChoice = () => {
+  try { const v = localStorage.getItem(THEME_KEY); return THEMES.includes(v) ? v : 'oled'; } catch { return 'oled'; }
+};
+const themeFor = (choice) => (choice === 'system' ? (SYSTEM_LIGHT.matches ? 'light' : 'dark') : choice);
+function applyTheme(choice = themeChoice(), { persist = false } = {}) {
+  if (!THEMES.includes(choice)) choice = 'oled';
+  const th = themeFor(choice);
+  if (persist) { try { localStorage.setItem(THEME_KEY, choice); } catch {} }
+  if (!doc) return th;
+  const root = doc.documentElement;
+  const go = () => {
+    root.dataset.stillTheme = th;
+    const meta = doc.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = cssVar('still-canvas') || TOKENS.colors[th]['still-canvas'];
+    for (const p of doc.querySelectorAll('.st-theme-picker')) markPicker(p, choice);
+    doc.dispatchEvent(new CustomEvent('still-theme', { detail: { choice, theme: th } }));
+  };
+  if (persist && th !== root.dataset.stillTheme && doc.startViewTransition && !reduce.matches) doc.startViewTransition(go);
+  else go();
+  return th;
+}
+const theme = {
+  choices: THEMES,
+  names: THEME_NAMES,
+  /** The choice: system, light, dark or oled. */
+  get: themeChoice,
+  /** What is drawn now: light, dark or oled. */
+  resolved: () => themeFor(themeChoice()),
+  set: (choice) => applyTheme(String(choice).toLowerCase(), { persist: true }),
+};
+if (doc) {
+  applyTheme();
+  SYSTEM_LIGHT.addEventListener('change', () => { if (themeChoice() === 'system') applyTheme('system'); });
+}
+
+/* ---------------------------------------------------------------- toast
+   A true pill at the bottom centre. 3200 ms, 6000 ms with an action. */
+let toastEl = null, toastTimer = 0;
+function toast(message, { action, onAction, bold, duration } = {}) {
+  if (!toastEl) {
+    toastEl = h('<div class="st-toast st-ui" role="status" aria-live="polite"></div>');
+    doc.body.append(toastEl);
+  }
+  let text = esc(message);
+  const name = bold && esc(bold), at = name ? text.indexOf(name) : -1;
+  if (at >= 0) text = `${text.slice(0, at)}<b>${name}</b>${text.slice(at + name.length)}`;
+  toastEl.innerHTML = `<span>${text}</span>${action ? `<button class="st-toast-action" type="button">${esc(action)}</button>` : ''}`;
+  const close = () => { clearTimeout(toastTimer); toastEl.classList.remove('st-show'); };
+  if (action) toastEl.querySelector('button').onclick = () => { close(); haptic('confirm'); onAction?.(); };
+  toastEl.classList.remove('st-show');
+  void toastEl.offsetWidth;
+  toastEl.classList.add('st-show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(close, duration ?? (action ? D.toastWithAction : D.toast));
+  return { close };
+}
+
+/* ----------------------------------------------------------------- menu
+   items: { label, icon (svg markup), run, danger, checked, disabled } |
+   '-' (a line) | { head }. anchor: an element (opens under it), a mouse
+   event or { x, y } (opens at the point, like a right click menu). */
+let menuEl = null, menuClose = null;
+function menu(anchor, items, { align = 'start' } = {}) {
+  // Its own button again: a second press closes it.
+  if (menuEl && anchor instanceof Element && anchor.getAttribute('aria-expanded') === 'true') { menuClose?.(); return () => {}; }
+  menuClose?.();
+  const ret = doc.activeElement;
+  const el = h('<div class="st-menu st-ui" role="menu"></div>');
+  el.innerHTML = items.map((it, i) => (it === '-' ? '<hr class="st-menu-sep">'
+    : it.head ? `<div class="st-menu-head">${esc(it.head)}</div>`
+    : `<button class="st-menu-item${it.danger ? ' st-danger' : ''}" type="button" role="${it.checked != null ? 'menuitemradio' : 'menuitem'}" data-i="${i}"${it.checked != null ? ` aria-checked="${!!it.checked}"` : ''}${it.disabled ? ' disabled' : ''}>${it.icon || ''}<span>${esc(it.label)}</span>${it.checked ? ICON.check : ''}</button>`)).join('');
+  doc.body.append(el);
+  menuEl = el;
+  // Place: under the anchor, or at the point, kept 8 px inside the window.
+  let x, y, up = false;
+  if (anchor instanceof Element) {
+    const r = anchor.getBoundingClientRect();
+    x = align === 'end' ? r.right : r.left;
+    y = r.bottom + 6;
+    if (y + el.offsetHeight > innerHeight - 8) { y = r.top - 6; up = true; }
+  } else ({ x, y } = { x: anchor.clientX ?? anchor.x, y: anchor.clientY ?? anchor.y });
+  const w = el.offsetWidth, hh = el.offsetHeight;
+  if (anchor instanceof Element && align === 'end') x -= w;
+  if (up) y -= hh;
+  const left = Math.max(8, Math.min(x, innerWidth - w - 8));
+  const top = Math.max(8, Math.min(y, innerHeight - hh - 8));
+  Object.assign(el.style, { left: `${left}px`, top: `${top}px`, transformOrigin: `${x - left}px ${up ? hh : y - top}px` });
+  el.classList.add('st-show');
+  if (anchor instanceof Element) anchor.setAttribute('aria-expanded', 'true');
+  const buttons = () => [...el.querySelectorAll('.st-menu-item:not(:disabled)')];
+  buttons()[0]?.focus({ preventScroll: true });
+
+  const close = (refocus = true) => {
+    if (menuEl !== el) return;
+    menuEl = null; menuClose = null;
+    el.remove();
+    if (anchor instanceof Element) anchor.setAttribute('aria-expanded', 'false');
+    doc.removeEventListener('pointerdown', outside, true);
+    removeEventListener('blur', blur);
+    if (refocus) ret?.focus?.({ preventScroll: true });
+  };
+  const outside = (e) => { if (!el.contains(e.target) && !(anchor instanceof Element && anchor.contains(e.target))) close(false); };
+  const blur = () => close(false);
+  el.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-i]');
+    if (!b) return;
+    e.stopPropagation();
+    const it = items[b.dataset.i];
+    close();
+    it.run?.();
+  });
+  el.addEventListener('keydown', (e) => {
+    const bs = buttons();
+    const i = bs.indexOf(doc.activeElement);
+    const go = (k) => { e.preventDefault(); bs[(k + bs.length) % bs.length]?.focus(); };
+    if (e.key === 'ArrowDown') go(i + 1);
+    else if (e.key === 'ArrowUp') go(i - 1);
+    else if (e.key === 'Home') go(0);
+    else if (e.key === 'End') go(bs.length - 1);
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+    else if (e.key === 'Tab') { e.preventDefault(); close(); }
+    else if (e.key.length === 1) {
+      // Type to jump to the next item starting with that letter.
+      const k = e.key.toLowerCase();
+      const n = bs.findIndex((b, j) => j > i && b.textContent.trim().toLowerCase().startsWith(k));
+      const m = n >= 0 ? n : bs.findIndex((b) => b.textContent.trim().toLowerCase().startsWith(k));
+      if (m >= 0) go(m);
+    }
+  });
+  doc.addEventListener('pointerdown', outside, true);
+  addEventListener('blur', blur);
+  menuClose = close;
+  return close;
+}
+/** Right click menus styled like Still's, never the bare system menu. */
+function contextMenu(el, itemsFor) {
+  el.addEventListener('contextmenu', (e) => {
+    const items = itemsFor(e);
+    if (!items?.length) return;
+    e.preventDefault();
+    menu(e, items);
+  });
+}
+
+/* --------------------------------------------------------- settings rows */
+const copy = (title, note) => `<span class="st-settings-copy"><strong>${esc(title)}</strong>${note != null ? `<small>${esc(note)}</small>` : ''}</span>`;
+const SWITCH = '<span class="st-switch" aria-hidden="true"><span class="st-switch-knob"></span></span>';
+
+/** A settings row that is a switch, whole row clickable. */
+function switchRow({ title, note, checked = false, disabled = false, onChange } = {}) {
+  const row = h(`<button class="st-settings-row" type="button" role="switch" aria-checked="${!!checked}"${disabled ? ' aria-disabled="true"' : ''}>${copy(title, note)}${SWITCH}</button>`);
+  const set = (on) => {
+    row.setAttribute('aria-checked', String(on));
+    haptic(on ? 'toggleOn' : 'toggleOff');
+    onChange?.(on, row);
+  };
+  row.addEventListener('click', () => {
+    if (row.getAttribute('aria-disabled') === 'true') return;
+    set(row.getAttribute('aria-checked') !== 'true');
+  });
+  grabSwitch(row.querySelector('.st-switch'), {
+    on: () => row.getAttribute('aria-checked') === 'true',
+    disabled: () => row.getAttribute('aria-disabled') === 'true',
+    set,
+  });
+  row.setNote = (text) => { const s = row.querySelector('small'); if (s) s.textContent = text; };
+  return row;
+}
+/** The knob can be grabbed and slid: it follows the finger 1:1, the track
+    fills green as it goes, a tick marks the middle, and on release it lands
+    on the side it is nearer (or where a flick sends it). A tap still flips.
+    Apps that draw their own switch rows give it the row's `.st-switch` and
+    say how to read and flip it; the click after a slide is swallowed, so
+    `set` must flip the setting itself (one flip per gesture). */
+function grabSwitch(sw, { on, disabled, set }) {
+  if (!sw) return;
+  const travel = () => sw.offsetWidth - sw.offsetHeight;
+  let k = 0, side = false;
+  drag(sw, {
+    axis: 'x',
+    down: () => { if (disabled()) return false; sw.classList.add('st-held'); },
+    start() { k = on() ? 1 : 0; side = k > .5; sw.classList.add('st-dragging'); },
+    move(g) {
+      const t = Math.max(1, travel());
+      k = Math.min(1, Math.max(0, (on() ? 1 : 0) + g.dx / t));
+      sw.style.setProperty('--st-k', String(k));
+      if ((k > .5) !== side) { side = k > .5; haptic('tick'); }
+    },
+    end(g) {
+      sw.classList.remove('st-dragging');
+      sw.style.removeProperty('--st-k');
+      if (g.cancelled) return;
+      const next = Math.abs(g.vx) > 300 ? g.vx > 0 : k > .5;
+      if (next !== on()) set(next);
+    },
+    after() { sw.classList.remove('st-held'); },
+  });
+}
+/** A row that opens or does something (a chevron at the end). */
+function actionRow({ title, note, run } = {}) {
+  const row = h(`<button class="st-settings-row" type="button">${copy(title, note)}${ICON.chevron}</button>`);
+  row.addEventListener('click', () => run?.(row));
+  return row;
+}
+/** A row that only reports. Notes report live state: change it with row.setNote. */
+function infoRow({ title, note } = {}) {
+  const row = h(`<div class="st-settings-row st-info">${copy(title, note)}</div>`);
+  row.setNote = (text) => { const s = row.querySelector('small'); if (s) s.textContent = text; };
+  return row;
+}
+
+/* ---------------------------------------------------------- theme picker */
+// Swatches come from the tokens: each theme's canvas; Dark shows the dark
+// lifted fill (#2b2e2c) since its canvas is nearly black. System is split
+// between light and dark.
+function swatchFor(choice) {
+  const C = TOKENS.colors;
+  const light = C.light['still-canvas'], dark = C.dark['still-slot-lifted'], oled = C.oled['still-canvas'];
+  const [a, b] = { system: [light, dark], light: [light, light], dark: [dark, dark], oled: [oled, oled] }[choice];
+  return `<span class="st-swatch" style="--a:${a};--b:${b}"></span>`;
+}
+function markPicker(picker, choice) {
+  for (const b of picker.querySelectorAll('[data-theme-pick]')) b.setAttribute('aria-checked', String(b.dataset.themePick === choice));
+  placeCaption(picker);
+}
+/** The chosen name glides to sit centred under its swatch. */
+function placeCaption(picker) {
+  requestAnimationFrame(() => {
+    const cap = picker.querySelector('.st-swatch-caption');
+    const marked = picker.querySelector('[data-theme-pick][aria-checked="true"]');
+    if (!cap || !marked) return;
+    const label = cap.firstElementChild;
+    label.textContent = picker.names?.[marked.dataset.themePick] || THEME_NAMES[marked.dataset.themePick];
+    // Layout offsets, not screen boxes: a page still sliding or scaling in would skew those.
+    const center = marked.offsetLeft + marked.offsetWidth / 2 - cap.offsetLeft;
+    const x = Math.max(0, Math.min(center - label.offsetWidth / 2, cap.clientWidth - label.offsetWidth));
+    cap.style.setProperty('--st-caption-x', `${Math.round(x)}px`);
+  });
+}
+function themePicker({ names = THEME_NAMES, label = 'Theme' } = {}) {
+  const now = themeChoice();
+  const picks = THEMES.map((k) => `<button class="st-swatch-pick" type="button" role="radio" data-theme-pick="${k}" aria-checked="${k === now}" aria-label="${esc(names[k])}" title="${esc(names[k])}" tabindex="${k === now ? 0 : -1}">${swatchFor(k)}</button>`).join('');
+  const el = h(`<div class="st-theme-picker"><div class="st-swatches" role="radiogroup" aria-label="${esc(label)}">${picks}</div><div class="st-swatch-caption" aria-hidden="true"><span>${esc(names[now])}</span></div></div>`);
+  el.names = names;
+  // Measure again whenever the picker gets its real size (mounted late, fonts, resize).
+  if (typeof ResizeObserver === 'function') new ResizeObserver(() => placeCaption(el)).observe(el);
+  el.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-theme-pick]');
+    if (!b) return;
+    haptic('tick');
+    theme.set(b.dataset.themePick);
+  });
+  // Radio keys: arrows move and choose.
+  el.addEventListener('keydown', (e) => {
+    const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    const i = (THEMES.indexOf(themeChoice()) + d + THEMES.length) % THEMES.length;
+    theme.set(THEMES[i]);
+    const b = el.querySelector(`[data-theme-pick="${THEMES[i]}"]`);
+    el.querySelectorAll('[data-theme-pick]').forEach((x) => { x.tabIndex = x === b ? 0 : -1; });
+    b.focus();
+  });
+  doc.addEventListener('still-theme', () => el.querySelectorAll('[data-theme-pick]').forEach((x) => { x.tabIndex = x.getAttribute('aria-checked') === 'true' ? 0 : -1; }));
+  if (typeof ResizeObserver === 'function') new ResizeObserver(() => placeCaption(el)).observe(el);
+  placeCaption(el);
+  return el;
+}
+
+/* -------------------------------------------------------------- settings
+   settings({ title, note, closeLabel, onClose, groups: [{ title, rows, more, picker }] })
+   rows: elements, or specs { switch: {...} } | { action: {...} } | { info: {...} }.
+   A group with `more: true` is folded under a "More" button. Esc closes
+   while the page is in the document. */
+function updateRow(spec) {
+  return createUpdateRow(doc, (name) => h(icon(name)), spec);
+}
+function rowFrom(spec) {
+  if (spec instanceof Element) return spec;
+  if (spec.switch) return switchRow(spec.switch);
+  if (spec.action) return actionRow(spec.action);
+  if (spec.update) return updateRow(spec.update);
+  if (spec.info) return infoRow(spec.info);
+  throw new Error('StillUI.settings: unknown row');
+}
+function settings({ title = 'Settings', note, closeLabel = 'Close', moreLabel = 'More', onClose, groups = [] } = {}) {
+  const el = h(`<div class="st-settings st-ui">
+    <header class="st-settings-head"><div><h1 class="st-h1">${esc(title)}</h1>${note ? `<p>${esc(note)}</p>` : ''}</div>
+      <button class="st-settings-close" type="button" aria-label="${esc(closeLabel)}" title="${esc(closeLabel)}">${ICON.close}</button></header>
+    <div class="st-settings-body"></div></div>`);
+  const body = el.querySelector('.st-settings-body');
+  for (const g of groups) {
+    const sec = h('<section class="st-settings-group"></section>');
+    if (g.more) {
+      const btn = h(`<button class="st-more" type="button" aria-expanded="false"><span>${esc(g.title || moreLabel)}</span>${ICON.down}</button>`);
+      const rows = h('<div class="st-settings-rows" hidden></div>');
+      btn.addEventListener('click', () => {
+        const open = rows.hidden;
+        rows.hidden = !open;
+        btn.setAttribute('aria-expanded', String(open));
+      });
+      sec.append(btn, rows);
+      g.rows?.forEach((r) => rows.append(rowFrom(r)));
+    } else {
+      if (g.title) sec.append(h(`<h3>${esc(g.title)}</h3>`));
+      if (g.picker) sec.append(g.picker === true ? themePicker() : g.picker);
+      if (g.rows?.length) {
+        const rows = h('<div class="st-settings-rows"></div>');
+        g.rows.forEach((r) => rows.append(rowFrom(r)));
+        sec.append(rows);
+      }
+    }
+    body.append(sec);
+  }
+  const close = () => onClose?.(el);
+  el.querySelector('.st-settings-close').addEventListener('click', close);
+  const onKey = (e) => {
+    if (!el.isConnected) return doc.removeEventListener('keydown', onKey);
+    if (e.key === 'Escape' && !menuEl && !e.defaultPrevented) { e.preventDefault(); close(); }
+  };
+  doc.addEventListener('keydown', onKey);
+  return el;
+}
+
+/* ------------------------------------------------------------------ seam
+   seam(el, { get, min, max, onResize, onSnap, axis: 'x' | 'y', invert, step })
+   get() returns the size the seam controls now; drag reports get() + the
+   distance (minus with invert, for a pane on the far side). Double-click
+   or Enter snaps. Arrows move 16 px (Shift 64), Home and End go to the
+   limits. Mark it up as <div class="st-seam st-v" tabindex="0"><span></span></div>. */
+function seam(el, { get, min = 0, max = Infinity, onResize, onSnap, axis = 'x', invert = false, step = 16, label } = {}) {
+  el.setAttribute('role', 'separator');
+  el.setAttribute('aria-orientation', axis === 'x' ? 'vertical' : 'horizontal');
+  if (!el.hasAttribute('tabindex')) el.tabIndex = 0;
+  if (label) el.setAttribute('aria-label', label);
+  if (!el.querySelector('span')) el.append(doc.createElement('span'));
+  el.classList.add('st-seam', axis === 'x' ? 'st-v' : 'st-h');
+  const clamp = (v) => Math.round(Math.max(min, Math.min(max, v)));
+  const sync = () => {
+    el.setAttribute('aria-valuemin', min);
+    if (Number.isFinite(max)) el.setAttribute('aria-valuemax', max);
+    if (get) el.setAttribute('aria-valuenow', Math.round(get()));
+  };
+  const resize = (v) => { onResize?.(clamp(v)); sync(); };
+  let d = null;
+  el.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    el.setPointerCapture(e.pointerId);
+    d = { p: axis === 'x' ? e.clientX : e.clientY, v: get ? get() : 0 };
+    el.classList.add('st-dragging');
+    doc.documentElement.classList.add('st-resizing');
+    doc.documentElement.style.cursor = axis === 'x' ? 'col-resize' : 'row-resize';
+  });
+  el.addEventListener('pointermove', (e) => {
+    if (!d) return;
+    const delta = (axis === 'x' ? e.clientX : e.clientY) - d.p;
+    resize(d.v + (invert ? -delta : delta));
+  });
+  const end = () => {
+    if (!d) return;
+    d = null;
+    el.classList.remove('st-dragging');
+    doc.documentElement.classList.remove('st-resizing');
+    doc.documentElement.style.cursor = '';
+  };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('lostpointercapture', end);
+  const snap = () => { onSnap?.(); sync(); };
+  el.addEventListener('dblclick', snap);
+  el.addEventListener('keydown', (e) => {
+    const s = e.shiftKey ? step * 4 : step;
+    const keys = axis === 'x' ? { ArrowLeft: -1, ArrowRight: 1 } : { ArrowUp: -1, ArrowDown: 1 };
+    const dir = keys[e.key];
+    const cur = get ? get() : 0;
+    if (dir) resize(cur + dir * s * (invert ? -1 : 1));
+    else if (e.key === 'Home') resize(min);
+    else if (e.key === 'End' && Number.isFinite(max)) resize(max);
+    else if (e.key === 'Enter') snap();
+    else return;
+    e.preventDefault();
+  });
+  sync();
+  return { sync };
+}
+
+/* ----------------------------------------------------------------- sheet
+   A phone bottom sheet. Opens on the drawer curve (380 ms), leaves in
+   210 ms. Pull it down from the grab handle, or anywhere while its body
+   is scrolled to the top: it follows the finger 1:1, closes past 35 % of
+   its height or on a 900 px/s flick, and otherwise springs back (DROP). */
+function sheet(el, { onClose, onOpen, scrim = true } = {}) {
+  el.classList.add('st-sheet');
+  if (!el.querySelector('.st-sheet-grab')) el.prepend(h('<span class="st-sheet-grab" aria-hidden="true"></span>'));
+  el.setAttribute('role', el.getAttribute('role') || 'dialog');
+  let scrimEl = null;
+  if (scrim) {
+    scrimEl = h('<div class="st-scrim" aria-hidden="true"></div>');
+    el.before(scrimEl);
+    scrimEl.addEventListener('click', () => api.close());
+  }
+  const H = () => el.offsetHeight || innerHeight;
+  let y = 0, anim = null, ret = null;
+  const set = (v) => {
+    y = v;
+    el.style.translate = `0 ${v}px`;
+    if (scrimEl) scrimEl.style.opacity = String(.32 * Math.max(0, 1 - v / H()));
+  };
+  const clear = () => { el.style.translate = ''; el.style.transition = ''; if (scrimEl) { scrimEl.style.opacity = ''; scrimEl.style.transition = ''; } };
+  const api = {
+    get open() { return el.classList.contains('st-open'); },
+    show() {
+      anim?.(); clear();
+      ret = doc.activeElement;
+      el.classList.add('st-open');
+      scrimEl?.classList.add('st-show');
+      onOpen?.();
+    },
+    close(fromDrag = false) {
+      if (!el.classList.contains('st-open')) return;
+      anim?.();
+      if (!fromDrag) clear();
+      el.classList.remove('st-open');
+      scrimEl?.classList.remove('st-show');
+      if (fromDrag) requestAnimationFrame(clear);
+      ret?.focus?.({ preventScroll: true });
+      onClose?.();
+    },
+  };
+  const body = () => el.querySelector('.st-sheet-body');
+  drag(el, {
+    axis: 'y',
+    start(g) {
+      const b = body();
+      const onBody = b && b.contains(g.el === el ? doc.elementFromPoint(g.x0, g.y0) : g.el);
+      if (g.dy < 0 || (onBody && b.scrollTop > 2)) return false;
+      anim?.();
+      el.style.transition = 'none';
+      if (scrimEl) scrimEl.style.transition = 'none';
+      return true;
+    },
+    move(g) { set(Math.max(0, g.dy) || rubber(g.dy, 0) * .12); },
+    end(g) {
+      const close = !g.cancelled && (y / H() > SHAPE.sheetCloseFraction || g.vy > SHAPE.sheetCloseVelocity);
+      if (close) haptic('tick');
+      anim = spring(y, close ? H() : 0, g.vy, DROP, set, () => {
+        if (close) api.close(true);
+        else clear();
+      });
+    },
+  });
+  el.addEventListener('keydown', (e) => { if (e.key === 'Escape' && api.open) { e.preventDefault(); api.close(); } });
+  return api;
+}
+
+/* --------------------------------------------------------------- row swipe
+   rowSwipe(container, { rows: '.st-swipe-row', onRight, onLeft, arm, when })
+   Right plays next, left adds to the queue. The hint grows under the
+   finger and arms at 80 px with a firmer haptic; letting go armed runs the
+   action with the confirm haptic, then the row springs home (DROP).
+   `when()` decides if swipes are on (default: phone layout or touch). */
+function rowSwipe(container, { rows = '.st-swipe-row', onRight, onLeft, arm = SHAPE.rowSwipeArm, when, icons = {} } = {}) {
+  const on = when || ((el) => !!el.closest('.st-phone') || mq('(pointer: coarse)').matches);
+  return drag(container, {
+    axis: 'x',
+    pick: (e) => { const r = e.target.closest(rows); return r && container.contains(r) && on(r) ? r : null; },
+    start: (g) => {
+      g.hint = h('<span class="st-swipe-hint" aria-hidden="true"></span>');
+      g.el.append(g.hint);
+      g.el.classList.add('st-swiping');
+      return true;
+    },
+    move: (g) => {
+      // A one-way action must also disarm when the finger reverses.
+      const available = g.dx > 0 ? onRight : onLeft;
+      const x = available ? rubber(g.dx, arm * 1.35) : 0;
+      g.hint.hidden = !available;
+      g.x = x;
+      g.el.style.translate = `${x}px 0`;
+      const right = x > 0;
+      const kind = right ? 'next' : 'queue';
+      if (g.kind !== kind) {
+        g.kind = kind;
+        g.hint.dataset.kind = kind;
+        g.hint.innerHTML = icons[kind] || ICON[kind];
+      }
+      g.hint.style.width = `${Math.abs(x)}px`;
+      g.hint.style.setProperty('--k', Math.min(1, Math.abs(x) / arm));
+      g.hint.classList.toggle('st-right', right);
+      const armed = Math.abs(x) >= arm;
+      if (armed !== !!g.armed) { g.armed = armed; g.hint.classList.toggle('st-armed', armed); if (armed) haptic('arm'); }
+    },
+    end: (g) => {
+      const row = g.el;
+      if (g.armed && !g.cancelled) {
+        haptic('confirm');
+        if (g.kind === 'next') onRight?.(row);
+        else onLeft?.(row);
+      }
+      spring(g.x || 0, 0, g.x ? g.vx : 0, DROP, (x) => {
+        row.style.translate = `${x}px 0`;
+        if (g.hint) g.hint.style.width = `${Math.abs(x)}px`;
+      }, () => {
+        row.style.translate = '';
+        g.hint?.remove();
+        row.classList.remove('st-swiping');
+      });
+    },
+  });
+}
+
+/* ------------------------------------------------------- window controls
+   windowControls({ utility, utilityLabel, onUtility, onMinimize, onMaximize, onClose, labels })
+   Returns the group; .setMaximized(bool) switches maximize to restore.
+   topBand(el, { onToggleMaximize }) makes a frameless window's top band
+   drag the window (app-region) and double-click maximize. */
+function windowControls({ utility = false, utilityIcon = ICON.gear, onUtility, onMinimize, onMaximize, onClose, labels = {} } = {}) {
+  const L = { utility: 'Settings', minimize: 'Minimize', maximize: 'Maximize', restore: 'Restore', close: 'Close', ...labels };
+  const el = h(`<div class="st-window-controls st-ui">
+    ${utility ? `<button class="st-wc st-wc-utility" type="button" aria-label="${esc(L.utility)}" title="${esc(L.utility)}" aria-expanded="false"><span class="st-wc-stage">${utilityIcon}</span></button>` : ''}
+    <button class="st-wc st-wc-min" type="button" aria-label="${esc(L.minimize)}" title="${esc(L.minimize)}"><svg class="st-wc-icon" viewBox="0 0 24 24" aria-hidden="true">${iconInner('window-minimize')}</svg></button>
+    <button class="st-wc st-wc-max" type="button" aria-label="${esc(L.maximize)}" title="${esc(L.maximize)}"><svg class="st-wc-icon" viewBox="0 0 24 24" aria-hidden="true"><path class="st-wc-back" d="M9.5 6.5h6.3a1.7 1.7 0 0 1 1.7 1.7v6.3"/><path class="st-wc-front" d="${ICONS['window-maximize'].d}"/></svg></button>
+    <button class="st-wc st-wc-close" type="button" aria-label="${esc(L.close)}" title="${esc(L.close)}"><svg class="st-wc-icon" viewBox="0 0 24 24" aria-hidden="true">${iconInner('window-close')}</svg></button>
+  </div>`);
+  const max = el.querySelector('.st-wc-max');
+  el.querySelector('.st-wc-utility')?.addEventListener('click', (e) => onUtility?.(e.currentTarget));
+  el.querySelector('.st-wc-min').addEventListener('click', () => onMinimize?.());
+  max.addEventListener('click', () => onMaximize?.());
+  el.querySelector('.st-wc-close').addEventListener('click', () => onClose?.());
+  el.setMaximized = (on) => {
+    max.classList.toggle('st-restore', !!on);
+    max.setAttribute('aria-label', on ? L.restore : L.maximize);
+    max.title = on ? L.restore : L.maximize;
+  };
+  return el;
+}
+function topBand(el, { onToggleMaximize } = {}) {
+  el.classList.add('st-topband');
+  el.addEventListener('dblclick', (e) => {
+    if (e.target.closest('a, button, input, label, select, textarea, [role="button"], .st-no-drag')) return;
+    onToggleMaximize?.();
+  });
+}
+
+/* ------------------------------------------------------------ what's new
+   whatsNew(notes, { onClose, phone, container, open = true, labels })
+   labels: the words in another language, { kicker, new, more, changed, removed,
+   was, done } (English by default).
+   notes: { app, version, date?, summary?,
+            new:     [{ title, line?, media?, demo?: 'switch' | 'tabs', tab? }],
+            changed: [{ title, was?, now?, line?, media? }],
+            removed: [{ title, line? }] }
+   media: { src, alt, kind: 'image' | 'video' }. The first new item leads.
+   Additional features and changes fold. Removals stay visible. Centred on the desktop, the
+   draggable bottom sheet on phones. Shown once per version: see
+   whatsNew.due(key, version) and whatsNew.seen(key, version). */
+function whatsNew(notes = {}, { onClose, phone, container = doc.body, open = true, labels = {} } = {}) {
+  const L = { kicker: "What's new", new: 'New', more: 'Also new', changed: 'Changed', removed: 'Removed', was: 'was', done: 'Continue', ...labels };
+  const el = (tag, cls, text) => {
+    const n = doc.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = String(text);
+    return n;
+  };
+  let order = 0;
+  const rise = (n) => { n.classList.add('st-wn-in'); n.style.setProperty('--i', String(Math.min(order++, 10))); return n; };
+  const media = (m) => {
+    if (!m?.src) return null;
+    const frame = el('div', 'st-wn-media');
+    if (m.kind === 'video') {
+      const v = el('video');
+      Object.assign(v, { src: m.src, muted: true, loop: true, playsInline: true, autoplay: !reduce.matches });
+      v.setAttribute('aria-label', m.alt || '');
+      v.controls = true;
+      frame.append(v);
+    } else {
+      const img = el('img');
+      Object.assign(img, { src: m.src, alt: m.alt || '', decoding: 'async' });
+      frame.append(img);
+    }
+    frame.firstChild.addEventListener('error', () => frame.remove(), { once: true });
+    return frame;
+  };
+  // The tabs themselves teach the gesture. No remote pages, timers or
+  // simulated browser controls: each tab opens a real release highlight.
+  function chapters(items) {
+    const feature = rise(el('section', 'st-wn-chapters'));
+    const rail = el('div', 'st-wn-rail');
+    rail.setAttribute('role', 'group');
+    rail.setAttribute('aria-label', L.kicker);
+    const marker = el('span', 'st-wn-marker');
+    rail.append(marker);
+    const viewport = el('div', 'st-wn-viewport');
+    const strip = el('div', 'st-wn-strip');
+    viewport.append(strip);
+    let active = 0;
+    const buttons = items.map((item, i) => {
+      const button = el('button', '', item.tab);
+      button.type = 'button';
+      button.onclick = () => select(i);
+      button.onkeydown = event => {
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+        event.preventDefault();
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? 2 : (i + (event.key === 'ArrowRight' ? 1 : 2)) % 3;
+        select(next);
+        buttons[next].focus({ preventScroll: true });
+      };
+      rail.append(button);
+      const page = el('div', 'st-wn-page');
+      const heading = i ? el('h2', '', item.title) : title;
+      page.append(heading, el('p', 'st-wn-sum', item.line));
+      strip.append(page);
+      return button;
+    });
+    function position(index) {
+      marker.style.transform = `translateX(${index * 100}%)`;
+      strip.style.transform = `translateX(${-index * 100}%)`;
+    }
+    function select(index) {
+      active = index;
+      buttons.forEach((button, i) => {
+        button.setAttribute('aria-pressed', String(i === index));
+        strip.children[i].setAttribute('aria-hidden', String(i !== index));
+      });
+      position(index);
+    }
+    let from, current;
+    drag(rail, {
+      axis: 'x',
+      start() { from = current = active; feature.classList.add('st-tracking'); },
+      move(g) {
+        const rect = rail.getBoundingClientRect();
+        const at = Math.max(0, Math.min(2, 3 * (g.x0 + g.dx - rect.left) / rect.width - .5));
+        const next = Math.round(at);
+        if (next !== current) { current = next; select(next); haptic('tick'); }
+        if (!reduce.matches) position(at);
+      },
+      end(g) {
+        feature.classList.remove('st-tracking');
+        select(g.cancelled ? from : current);
+      },
+    });
+    feature.append(rail, viewport);
+    select(0);
+    return feature;
+  }
+  const isPhone = phone ?? doc.documentElement.classList.contains('st-phone');
+  const root = el('div', `st-ui st-whatsnew ${isPhone ? '' : 'st-review'}`.trim());
+  root.setAttribute('role', 'dialog');
+  root.setAttribute('aria-modal', 'true');
+  const body = el('div', isPhone ? 'st-sheet-body' : 'st-review-body');
+  const head = rise(el('header', 'st-wn-head'));
+  const fresh = Array.isArray(notes.new) ? notes.new : [];
+  const lead = fresh[0];
+  const showTabs = lead?.demo === 'tabs' && fresh.length >= 3 && fresh.slice(0, 3).every(item => item.tab && item.line);
+  const rest = fresh.slice(showTabs ? 3 : 1);
+  const version = [notes.app, notes.version].filter(Boolean).join(' ');
+  const byline = el('div', 'st-wn-byline');
+  byline.append(el('span', 'st-wn-kicker', L.kicker), el('span', 'st-wn-version', version));
+  head.append(byline);
+  const title = el('h2', '', lead?.title || notes.summary || L.kicker);
+  title.id = `st-wn-${Math.random().toString(36).slice(2, 8)}`;
+  root.setAttribute('aria-labelledby', title.id);
+  body.append(head);
+  if (showTabs) {
+    byline.id = title.id + '-byline';
+    root.setAttribute('aria-labelledby', byline.id);
+    body.append(chapters(fresh.slice(0, 3)));
+  } else if (lead) {
+    const fig = rise(el('figure', 'st-wn-feature st-wn-new'));
+    // Only local, built-in examples. A note can never change a preference.
+    if (lead.demo === 'switch') {
+      const trial = switchRow({ title: lead.title });
+      trial.classList.add('st-wn-trial');
+      fig.append(trial);
+    } else if (lead.media?.src) fig.append(media(lead.media));
+    const cap = el('figcaption');
+    cap.append(title);
+    if (lead.line || notes.summary) cap.append(el('p', 'st-wn-sum', lead.line || notes.summary));
+    fig.append(cap);
+    body.append(fig);
+  } else head.append(title);
+
+  const groups = { new: rest, changed: notes.changed || [], removed: notes.removed || [] };
+  for (const [kind, items] of Object.entries(groups)) {
+    if (!Array.isArray(items) || !items.length) continue;
+    const fold = kind !== 'removed';
+    const section = rise(el(fold ? 'details' : 'section', `st-wn-group st-wn-${kind}`));
+    const label = el(fold ? 'summary' : 'h3', '');
+    label.append(el('span', 'st-wn-label', kind === 'new' ? L.more : L[kind]));
+    if (fold) label.append(el('span', 'st-wn-count', items.length), h(icon('chevron-down', { cls: 'st-ic' })));
+    section.append(label);
+    const list = el('ul');
+    for (const item of items) {
+      const li = el('li', 'st-wn-item');
+      const copy = el('div', 'st-wn-copy');
+      if (item.title !== item.now || !item.was) copy.append(el('b', '', item.title));
+      if (kind === 'changed' && (item.was || item.now)) {
+        const was = el('span', 'st-wn-was');
+        if (item.was) {
+          const s = el('s', '', item.was);
+          s.setAttribute('aria-label', `${L.was} ${item.was}`);
+          was.append(s);
+        }
+        if (item.was && item.now) was.append(h(icon('arrow-right', { cls: 'st-ic' })));
+        if (item.now) was.append(el('span', '', item.now));
+        copy.append(was);
+      }
+      if (item.line) copy.append(el('span', '', item.line));
+      const m = media(item.media);
+      if (m) copy.append(m);
+      li.append(copy);
+      list.append(li);
+    }
+    section.append(list);
+    body.append(section);
+  }
+  const foot = el('div', 'st-review-foot');
+  const done = el('button', 'st-pill st-primary', L.done);
+  done.type = 'button';
+  foot.append(done);
+  root.append(body, foot);
+  container.append(root);
+
+  let api;
+  if (isPhone) {
+    api = sheet(root, { onOpen: () => done.focus({ preventScroll: true }), onClose: () => { onClose?.(); setTimeout(() => { root.previousElementSibling?.classList.contains('st-scrim') && root.previousElementSibling.remove(); root.remove(); }, 400); } });
+    done.addEventListener('click', () => { haptic('tick'); api.close(); });
+  } else {
+    const scrim = h('<div class="st-scrim" aria-hidden="true"></div>');
+    root.before(scrim);
+    let ret = null;
+    const close = () => {
+      if (!root.classList.contains('st-open')) return;
+      root.classList.remove('st-open');
+      scrim.classList.remove('st-show');
+      ret?.focus?.({ preventScroll: true });
+      onClose?.();
+      setTimeout(() => { scrim.remove(); root.remove(); }, 400);
+    };
+    api = {
+      get open() { return root.classList.contains('st-open'); },
+      show() {
+        ret = doc.activeElement;
+        root.getBoundingClientRect();
+        root.classList.add('st-open');
+        scrim.classList.add('st-show');
+        requestAnimationFrame(() => done.focus({ preventScroll: true }));
+      },
+      close,
+    };
+    scrim.addEventListener('click', close);
+    done.addEventListener('click', close);
+    root.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); close(); }
+    });
+  }
+  body.tabIndex = 0;
+  root.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab') return;
+    const stops = [...root.querySelectorAll('button, summary, video[controls], [tabindex="0"]')].filter(n => n.getClientRects().length);
+    if (e.shiftKey && doc.activeElement === stops[0]) { e.preventDefault(); done.focus(); }
+    else if (!e.shiftKey && doc.activeElement === done) { e.preventDefault(); stops[0].focus(); }
+  });
+  if (open) requestAnimationFrame(() => api.show());
+  return { el: root, show: () => api.show(), close: () => api.close() };
+}
+const seenKey = (key) => `still-whatsnew-${key}`;
+whatsNew.due = (key, version) => { try { return localStorage.getItem(seenKey(key)) !== String(version); } catch { return false; } };
+whatsNew.seen = (key, version) => { try { localStorage.setItem(seenKey(key), String(version)); } catch {} };
+
+/* ------------------------------------------------------------ phone mode
+   autoPhone(): puts .st-phone on <html> while the window is phone wide. */
+function autoPhone(query = '(max-width: 760px)') {
+  const m = mq(query);
+  const set = () => doc.documentElement.classList.toggle('st-phone', m.matches);
+  m.addEventListener('change', set);
+  set();
+  return m;
+}
+
+/** Single-choice view switcher. Drag previews the position and commits once. */
+function segments({ label, items, value, onChange }) {
+  const root = h('<div class="st-segments" role="radiogroup"><span class="st-segment-selection" aria-hidden="true"></span></div>');
+  root.setAttribute('aria-label', label);
+  const marker = root.firstChild, count = items.length;
+  root.style.setProperty('--segments', count);
+  let active = 0, pending = 0;
+  function position(i) {
+    marker.style.transform = 'translateX(' + i * 100 + '%)';
+  }
+  function select(index, notify = false) {
+    const changed = index !== active;
+    active = index;
+    buttons.forEach((b, i) => {
+      b.setAttribute('aria-checked', String(i === index));
+      b.tabIndex = i === index ? 0 : -1;
+    });
+    position(index);
+    if (changed && notify) {
+      if (root.closest('.st-phone')) haptic('tick');
+      onChange?.(items[index].value);
+    }
+  }
+  const buttons = items.map((item, i) => {
+    const b = h('<button type="button" role="radio"></button>');
+    if (item.icon) b.innerHTML = icon(item.icon);
+    b.append(item.label);
+    if (item.title) b.title = item.title;
+    b.onclick = () => select(i, true);
+    b.onkeydown = e => {
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      const next = { ArrowLeft: (i+count-1)%count, ArrowRight: (i+1)%count, Home: 0, End: count-1 }[e.key];
+      if (next == null) return;
+      e.preventDefault();
+      select(next, true);
+      buttons[next].focus({ preventScroll: true });
+    };
+    root.append(b);
+    return b;
+  });
+  root.setValue = key => select(Math.max(0, items.findIndex(item => item.value === key)));
+  root.setValue(value);
+  drag(root, {
+    axis: 'x',
+    start() { pending = active; root.classList.add('st-tracking'); },
+    move(g) {
+      const first = buttons[0].getBoundingClientRect();
+      const at = Math.max(0, Math.min(count-1, (g.x0+g.dx-first.left)/first.width - .5));
+      pending = Math.round(at);
+      position(reduce.matches ? pending : at);
+    },
+    end(g) {
+      root.classList.remove('st-tracking');
+      select(g.cancelled ? active : pending, true);
+      if (root.contains(doc.activeElement)) buttons[active].focus({ preventScroll: true });
+    }
+  });
+  return root;
+}
+
+/* ----------------------------------------------------------- choice rows
+   chipsRow({ title, note, choices: [{ value, title }], value, onChange })
+   Two or three choices as chips; more become the segmented control.
+   sliderRow({ title, note, min, max, step, value, defaultValue, unit, format, onChange })
+   ticks on each step, firmer at the ends and at the default.
+   colorRow({ title, note, value, defaultValue, palette, onChange })
+   the swatch at the row's end opens the swatch sheet. Every change applies
+   at once. Each row has setValue(v) and setNote(text). */
+function chipsRow({ title, note, choices = [], value, onChange } = {}) {
+  const row = h(`<div class="st-settings-row st-choice">${copy(title, note)}</div>`);
+  let current = value;
+  if (choices.length > 3) {
+    const seg = segments({ label: title, items: choices.map((c) => ({ value: c.value, label: c.title })), value, onChange: (v) => { current = v; onChange?.(v, row); } });
+    row.append(seg);
+    row.setValue = (v) => { current = v; seg.setValue(v); };
+  } else {
+    const group = h(`<div class="st-chips" role="radiogroup" aria-label="${esc(title)}"></div>`);
+    const buttons = choices.map((c) => {
+      const b = h(`<button class="st-chip" type="button" role="radio" data-value="${esc(c.value)}">${esc(c.title)}</button>`);
+      b.addEventListener('click', () => pick(c.value, true));
+      return b;
+    });
+    group.append(...buttons);
+    group.addEventListener('keydown', (e) => {
+      const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+      if (!d) return;
+      e.preventDefault();
+      const i = (choices.findIndex((c) => c.value === current) + d + choices.length) % choices.length;
+      pick(choices[i].value, true);
+      buttons[i].focus();
+    });
+    const pick = (v, user) => {
+      const changed = v !== current;
+      current = v;
+      buttons.forEach((b, i) => { const on = choices[i].value === v; b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; });
+      if (user && changed) { haptic('tick'); onChange?.(v, row); }
+    };
+    pick(value, false);
+    row.append(group);
+    row.setValue = (v) => pick(v, false);
+  }
+  row.setNote = (t) => { const s = row.querySelector('small'); if (s) s.textContent = t; };
+  return row;
+}
+function sliderRow({ title, note, min = 0, max = 1, step, value, defaultValue, unit, format, onChange } = {}) {
+  const st = step || (max - min) / 100;
+  const show = format || ((v) => `${+v.toFixed(4)}${unit === '%' ? ' %' : unit ? ` ${unit}` : ''}`);
+  const row = h(`<div class="st-settings-row st-slide"><span class="st-slide-head">${copy(title, note)}<output class="st-slide-value"></output></span><input class="st-range" type="range" min="${min}" max="${max}" step="${st}" aria-label="${esc(title)}"></div>`);
+  const input = row.querySelector('input'), out = row.querySelector('output');
+  let last = value;
+  const paint = (v) => {
+    input.value = String(v);
+    input.style.setProperty('--p', `${((v - min) / (max - min)) * 100}%`);
+    out.textContent = show(v);
+  };
+  input.addEventListener('input', () => {
+    const v = Number(input.value);
+    paint(v);
+    if (v === last) return;
+    last = v;
+    const firm = v === min || v === max || (defaultValue != null && Math.abs(v - defaultValue) < st / 2);
+    haptic(firm ? 'arm' : 'tick');
+    onChange?.(v, row);
+  });
+  paint(value);
+  row.setValue = (v) => { last = v; if (doc.activeElement !== input) paint(v); };
+  row.setNote = (t) => { const s = row.querySelector('small'); if (s) s.textContent = t; };
+  return row;
+}
+// Colours a person can pick for a pack's option. Content, not chrome: the
+// pack decides where they go, and the contrast floor checks the result.
+const PALETTE = ['#eef0ee', '#c5cac6', '#f0a45d', '#f2c46b', '#b5d68a', '#84d6aa', '#7fd1d1', '#8cc4f0', '#a9b6f5', '#b9a7ff', '#e0a6f0', '#f2a0b8', '#f29a8a', '#5b45c9', '#2f6f8f', '#9a4f12'];
+function colorRow({ title, note, value, defaultValue, palette = PALETTE, onChange, sheetHost, labels = {} } = {}) {
+  const row = h(`<button class="st-settings-row st-color" type="button" aria-haspopup="dialog">${copy(title, note)}<span class="st-color-swatch" aria-hidden="true"></span></button>`);
+  let current = value;
+  const paint = () => { row.querySelector('.st-color-swatch').style.setProperty('--c', current); row.setAttribute('aria-label', `${title}, ${current}`); };
+  row.addEventListener('click', () => colorSheet({
+    title, note, value: current, defaultValue, palette, labels, host: sheetHost?.() || hostFor(row),
+    onChange: (v) => { current = v; paint(); onChange?.(v, row); },
+  }));
+  paint();
+  row.setValue = (v) => { current = v; paint(); };
+  row.setNote = (t) => { const s = row.querySelector('small'); if (s) s.textContent = t; };
+  return row;
+}
+/* A sheet in the review sheet's style: centred on the desktop, a bottom
+   sheet on phones, Esc or the scrim closes it. Focus returns where it was. */
+function hostFor(el) {
+  const ph = el?.closest?.('.st-phone');
+  return ph && ph !== doc.documentElement ? ph : doc.body;
+}
+function reviewSheet({ host = doc.body, build, label, onClose } = {}) {
+  const ret = doc.activeElement;
+  const scrim = h('<div class="st-scrim" aria-hidden="true"></div>');
+  const el = h(`<div class="st-review st-ui" role="dialog" aria-modal="true" aria-label="${esc(label || '')}"><div class="st-review-body"></div><div class="st-review-foot"></div></div>`);
+  if (host !== doc.body || doc.documentElement.classList.contains('st-phone')) el.classList.add('st-as-sheet');
+  host.append(scrim, el);
+  let open = true;
+  const close = () => {
+    if (!open) return;
+    open = false;
+    el.classList.remove('st-open');
+    scrim.classList.remove('st-show');
+    doc.removeEventListener('keydown', key, true);
+    setTimeout(() => { el.remove(); scrim.remove(); }, reduce.matches ? 0 : D.sheetExit);
+    ret?.focus?.({ preventScroll: true });
+    onClose?.();
+  };
+  const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
+  doc.addEventListener('keydown', key, true);
+  scrim.addEventListener('click', close);
+  build(el.querySelector('.st-review-body'), el.querySelector('.st-review-foot'), close);
+  requestAnimationFrame(() => {
+    el.classList.add('st-open');
+    scrim.classList.add('st-show');
+    (el.querySelector('[aria-checked="true"]') || el.querySelector('button, input'))?.focus({ preventScroll: true });
+  });
+  return { el, close };
+}
+function colorSheet({ title, note, value, defaultValue, palette = PALETTE, onChange, host, labels = {} } = {}) {
+  const L = { done: 'Done', code: 'Colour code', standard: 'The pack’s own', ...labels };
+  let current = value;
+  return reviewSheet({
+    host, label: title,
+    build(body, foot, close) {
+      const list = [...new Set([defaultValue, current, ...palette].filter((c) => StillPacks.parseColor(c)))];
+      body.innerHTML = `<h2>${esc(title)}</h2>${note ? `<p class="st-review-what">${esc(note)}</p>` : ''}
+        <div class="st-color-grid" role="radiogroup" aria-label="${esc(title)}">${list.map((c) => `<button class="st-swatch-pick" type="button" role="radio" data-c="${esc(c)}" aria-label="${esc(c === defaultValue ? `${L.standard}, ${c}` : c)}" title="${esc(c === defaultValue ? `${L.standard}, ${c}` : c)}"><span class="st-swatch" style="--a:${esc(c)};--b:${esc(c)}"></span></button>`).join('')}</div>
+        <label class="st-color-code"><small>${esc(L.code)}</small><input class="st-field" spellcheck="false" autocomplete="off" maxlength="7"></label>`;
+      foot.innerHTML = `<button class="st-pill st-primary" type="button">${esc(L.done)}</button>`;
+      foot.querySelector('button').addEventListener('click', close);
+      const field = body.querySelector('input');
+      const mark = () => {
+        for (const b of body.querySelectorAll('[data-c]')) { const on = b.dataset.c.toLowerCase() === String(current).toLowerCase(); b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; }
+        if (doc.activeElement !== field) field.value = current;
+      };
+      const choose = (c) => { if (c === current) return; current = c; haptic('tick'); mark(); onChange?.(c); };
+      body.querySelector('.st-color-grid').addEventListener('click', (e) => { const b = e.target.closest('[data-c]'); if (b) choose(b.dataset.c); });
+      body.querySelector('.st-color-grid').addEventListener('keydown', (e) => {
+        const bs = [...body.querySelectorAll('[data-c]')];
+        const cols = Math.max(1, Math.round(body.querySelector('.st-color-grid').clientWidth / bs[0].offsetWidth));
+        const d = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols }[e.key];
+        if (!d) return;
+        e.preventDefault();
+        const i = Math.max(0, Math.min(bs.length - 1, bs.findIndex((b) => b.getAttribute('aria-checked') === 'true') + d));
+        choose(bs[i].dataset.c);
+        bs[i].focus();
+      });
+      field.addEventListener('input', () => {
+        const v = field.value.trim();
+        if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(v)) { current = v.toLowerCase(); mark(); onChange?.(current); }
+      });
+      mark();
+    },
+  });
+}
+
+/* ------------------------------------------------------------------ packs
+   StillUI.packs.create(opts) makes the engine (still-packs.js) and keeps
+   the kit's own motion and haptics in step with the stacked look.
+   packsRow(packs, { onOpen }) is the Settings row ("Ember and Still").
+   packsPage(packs, opts) is the Packs page: Follow shared packs, the
+   list (top wins, Still last), Not used here, Add a pack. */
+const PACK_WORDS = {
+  title: 'Packs',
+  note: 'Top wins. What a pack leaves out comes from the next one down.',
+  row: 'Packs',
+  follow: 'Follow shared packs',
+  followLine: 'Uses the packs you chose for every Still app',
+  list: 'Top wins',
+  unused: 'Not used here',
+  add: 'Add a pack',
+  addFile: 'Add from file',
+  addLine: 'Drop a .stillpack here, or choose one',
+  parts: 'Parts',
+  more: 'More',
+  share: 'Share',
+  remove: 'Remove',
+  undo: 'Undo',
+  why: 'Why',
+  continue: 'Continue',
+  close: 'Close',
+  required: 'Set this before it applies. Continue keeps what is chosen.',
+  by: (author, version) => `by ${author} · version ${version}`,
+  added: (name, summary) => `${name} added: ${summary}`,
+  updated: (name, version) => `${name} updated to ${version}`,
+  removed: (name) => `${name} removed`,
+  notAdded: (reason) => `Not added. ${reason}`,
+  leftOut: (n) => `${n} ${n === 1 ? 'value' : 'values'} left out`,
+  moved: (name, i, n) => `${name} moved to place ${i} of ${n}`,
+  modulesLater: 'Its modules wait for a later Still. Its values apply now.',
+  part: { look: 'Look', layouts: 'Layouts', settings: 'Settings', images: 'Images', sounds: 'Sounds', modules: 'Modules' },
+};
+function createPacksUI(opts = {}) {
+  const packs = StillPacks.createPacks(opts);
+  const sync = () => useLook(packs.script());
+  sync();
+  packs.on((d) => { if (d.changed.includes('look')) sync(); });
+  return packs;
+}
+function packsRow(packs, { onOpen, labels = {} } = {}) {
+  const L = { ...PACK_WORDS, ...labels };
+  const row = actionRow({ title: L.row, note: packs.describe(), run: () => onOpen?.(row) });
+  const off = packs.on(() => { if (!row.isConnected && row.dataset.seen) return off(); row.dataset.seen = '1'; row.querySelector('small').textContent = packs.describe(); });
+  return row;
+}
+function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost } = {}) {
+  const L = { ...PACK_WORDS, ...labels, part: { ...PACK_WORDS.part, ...labels.part } };
+  const page = settings({ title: L.title, note: L.note, closeLabel: closeLabel || L.close, onClose, groups: [] });
+  page.classList.add('st-packs');
+  const body = page.querySelector('.st-settings-body');
+  const live = h('<div class="st-packs-live" role="status" aria-live="polite"></div>');
+  page.append(live);
+  const host = () => sheetHost?.() || hostFor(page);
+  const file = h('<input type="file" accept=".stillpack,.zip,.json,application/zip" multiple hidden>');
+  page.append(file);
+  const rowsOf = new Map(); // pack id -> { group, head, options: Map(key -> row), parts, notes }
+  let openNotes = new Set();
+
+  async function addFiles(list) {
+    for (const f of list) {
+      const r = await packs.add(f);
+      if (!r.ok) { toast(L.notAdded(r.reason)); haptic('arm'); continue; }
+      haptic('confirm');
+      const say = () => toast(r.updated ? L.updated(r.name, packs.list().find((x) => x.id === r.id)?.version || '') : L.added(r.name, r.summary), { bold: r.name, action: r.updated ? undefined : L.undo, onAction: () => packs.remove(r.id) });
+      if (r.required.length) requiredSheet(r.id, say);
+      else say();
+    }
+  }
+  file.addEventListener('change', () => { addFiles([...file.files]); file.value = ''; });
+  // The whole page takes a dropped pack; the add row shows it will be taken.
+  let depth = 0;
+  const dropRow = () => page.querySelector('.st-drop');
+  page.addEventListener('dragenter', (e) => { if (!e.dataTransfer?.types.includes('Files')) return; e.preventDefault(); depth++; dropRow()?.classList.add('st-drop-on'); });
+  page.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
+  page.addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; dropRow()?.classList.remove('st-drop-on'); } });
+  page.addEventListener('drop', (e) => {
+    if (!e.dataTransfer?.files.length) return;
+    e.preventDefault();
+    depth = 0;
+    dropRow()?.classList.remove('st-drop-on');
+    addFiles([...e.dataTransfer.files]);
+  });
+
+  // Before a pack with required options first applies: those options,
+  // set to their defaults, and Continue. Closing it any way keeps them.
+  function requiredSheet(id, then) {
+    const p = packs.list().find((x) => x.id === id);
+    reviewSheet({
+      host: host(), label: p.name, onClose: () => { packs.setOn(id, true); then?.(); },
+      build(b, foot, close) {
+        b.innerHTML = `<h2>${esc(p.name)}</h2><p class="st-review-by">${esc(L.by(p.author, p.version))}</p>${p.description ? `<p class="st-review-what">${esc(p.description)}</p>` : ''}<p class="st-review-label">${esc(L.required)}</p>`;
+        const rows = h('<div class="st-settings-rows" style="margin-top:10px"></div>');
+        for (const o of p.options.filter((x) => x.required)) rows.append(optionRow(id, o));
+        b.append(rows);
+        foot.innerHTML = `<button class="st-pill st-primary" type="button">${esc(L.continue)}</button>`;
+        foot.querySelector('button').addEventListener('click', close);
+      },
+    });
+  }
+
+  function optionRow(id, o) {
+    const set = (v) => { const r = packs.setOption(id, o.key, v); if (!r.ok) toast(r.reason); };
+    const note = o.note || o.line;
+    let row;
+    if (o.type === 'color') row = colorRow({ title: o.title, note, value: o.value, defaultValue: o.default, onChange: set, sheetHost: host, labels: L.color });
+    else if (o.type === 'number') row = sliderRow({ title: o.title, note, min: o.min, max: o.max, step: o.step, value: o.value, defaultValue: o.default, unit: o.unit, onChange: set });
+    else if (o.type === 'choice') row = chipsRow({ title: o.title, note, choices: o.choices, value: o.value, onChange: set });
+    else row = switchRow({ title: o.title, note, checked: o.value, onChange: set });
+    row.dataset.option = o.key;
+    return row;
+  }
+
+  function group(p) {
+    const g = h(`<div class="st-pack st-settings-rows" role="group" aria-label="${esc(p.name)}" data-id="${esc(p.id)}"${p.canMove ? ' data-movable=""' : ''}></div>`);
+    if (p.id === StillPacks.STILL_ID) {
+      g.classList.add('st-pack-still');
+      g.append(infoRow({ title: p.name, note: p.description }));
+      return g;
+    }
+    const head = switchRow({ title: p.name, note: p.description, checked: p.on, onChange: (on) => {
+      const now = packs.list().find((x) => x.id === p.id);
+      if (on && !now.asked) { head.setAttribute('aria-checked', 'false'); requiredSheet(p.id); } else packs.setOn(p.id, on);
+    } });
+    head.classList.add('st-pack-head');
+    head.querySelector('strong').insertAdjacentHTML('beforeend', ` <small>${esc(p.version)}</small>`);
+    head.querySelector('.st-switch').before(h('<span class="st-pack-swatches" aria-hidden="true"></span>'));
+    g.append(head);
+    const bodyEl = h('<div class="st-pack-body"></div>');
+    const rows = new Map();
+    const shown = p.options.filter((o) => !o.more), more = p.options.filter((o) => o.more);
+    for (const o of shown) { const r = optionRow(p.id, o); rows.set(o.key, r); bodyEl.append(r); }
+    if (more.length) {
+      const fold = h(`<button class="st-settings-row st-fold" type="button" aria-expanded="false"><span>${esc(L.more)}</span>${ICON.down}</button>`);
+      const box = h('<div class="st-pack-more" hidden></div>');
+      for (const o of more) { const r = optionRow(p.id, o); rows.set(o.key, r); box.append(r); }
+      fold.addEventListener('click', () => { box.hidden = !box.hidden; fold.setAttribute('aria-expanded', String(!box.hidden)); });
+      bodyEl.append(fold, box);
+    }
+    // Parts only when there is a choice: one part off is the pack off.
+    let parts = null;
+    if (p.parts.length > 1) {
+      parts = chipsLike(p);
+      bodyEl.append(parts);
+    }
+    const notes = h('<div class="st-pack-notes" hidden></div>');
+    bodyEl.append(notes);
+    g.append(bodyEl);
+    if (p.canRemove) {
+      const acts = h(`<div class="st-plugin-actions">${p.parts.some((x) => x.part === 'modules') ? `<span class="st-fingerprint">${esc(StillPacks.shortPrint(p.fingerprint))}</span>` : ''}<button class="st-pill st-sm" type="button" data-act="share">${esc(L.share)}</button><button class="st-pill st-sm st-danger" type="button" data-act="remove">${esc(L.remove)}</button></div>`);
+      if (!acts.querySelector('.st-fingerprint')) acts.prepend(h('<span class="st-fingerprint" aria-hidden="true"></span>'));
+      acts.addEventListener('click', (e) => {
+        const act = e.target.closest('[data-act]')?.dataset.act;
+        if (act === 'remove') {
+          const { undo } = packs.remove(p.id);
+          haptic('confirm');
+          toast(L.removed(p.name), { bold: p.name, action: L.undo, onAction: undo });
+        }
+        if (act === 'share') {
+          const zip = packs.exportPack(p.id);
+          const name = `${p.id}-${p.version}.stillpack`;
+          const blob = new Blob([zip], { type: 'application/zip' });
+          if (onShare) onShare(blob, name);
+          else { const a = h(`<a download="${esc(name)}"></a>`); a.href = URL.createObjectURL(blob); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
+        }
+      });
+      g.append(acts);
+    }
+    rowsOf.set(p.id, { group: g, head, rows, parts, notes });
+    return g;
+  }
+  function chipsLike(p) {
+    const row = h(`<div class="st-settings-row st-choice">${copy(L.parts)}<div class="st-chips" role="group" aria-label="${esc(L.parts)}"></div></div>`);
+    const box = row.querySelector('.st-chips');
+    for (const part of p.parts) {
+      const b = h(`<button class="st-chip" type="button" aria-pressed="${part.on}" data-part="${part.part}"${part.later ? ` disabled title="${esc(L.modulesLater)}"` : ''}>${esc(L.part[part.part] || part.title)}</button>`);
+      b.addEventListener('click', () => { const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', String(on)); haptic('tick'); packs.setPart(p.id, part.part, on); });
+      box.append(b);
+    }
+    return row;
+  }
+
+  function render() {
+    const focusId = doc.activeElement?.closest?.('.st-pack')?.dataset.id;
+    rowsOf.clear();
+    body.replaceChildren();
+    const list = packs.list();
+    const used = list.filter((p) => p.usedHere || p.id === StillPacks.STILL_ID);
+    const unused = list.filter((p) => !p.usedHere && p.id !== StillPacks.STILL_ID);
+    const follow = h('<section class="st-settings-group"><div class="st-settings-rows"></div></section>');
+    follow.firstChild.append(switchRow({ title: L.follow, note: L.followLine, checked: packs.follow, onChange: (on) => { packs.follow = on; } }));
+    const main = h(`<section class="st-settings-group"><h3>${esc(L.list)}</h3><div class="st-pack-list"></div></section>`);
+    const listEl = main.querySelector('.st-pack-list');
+    for (const p of used) listEl.append(group(p));
+    reorderable(listEl);
+    body.append(follow, main);
+    if (unused.length) {
+      const sec = h(`<section class="st-settings-group"><button class="st-more" type="button" aria-expanded="false"><span>${esc(`${L.unused} (${unused.length})`)}</span>${ICON.down}</button><div class="st-pack-list" hidden></div></section>`);
+      const box = sec.querySelector('.st-pack-list');
+      for (const p of unused) box.append(group({ ...p, canMove: false }));
+      sec.querySelector('.st-more').addEventListener('click', (e) => { box.hidden = !box.hidden; e.currentTarget.setAttribute('aria-expanded', String(!box.hidden)); });
+      body.append(sec);
+    }
+    const add = h(`<section class="st-settings-group"><h3>${esc(L.add)}</h3><div class="st-settings-rows st-packs-add"></div></section>`);
+    const addRows = add.querySelector('.st-packs-add');
+    const pick = actionRow({ title: L.addFile, note: L.addLine, run: () => file.click() });
+    pick.classList.add('st-drop');
+    pick.querySelector('.st-chevron').replaceWith(h(icon('plus', { cls: 'st-chevron' })));
+    addRows.append(pick);
+    for (const r of packs.removed()) {
+      const row = h(`<div class="st-settings-row st-info" style="grid-template-columns:minmax(0,1fr) auto">${copy(L.removed(r.name))}<button class="st-pill st-sm" type="button">${esc(L.undo)}</button></div>`);
+      row.querySelector('button').addEventListener('click', () => { packs.restore(r.id); haptic('confirm'); });
+      addRows.append(row);
+    }
+    body.append(add);
+    refresh();
+    if (focusId) rowsOf.get(focusId)?.head.focus({ preventScroll: true });
+  }
+
+  // What changes without rebuilding: on and off, parts, option values and
+  // notes, the pack's colours. Keeps a slider or a switch under the finger.
+  function refresh() {
+    for (const p of packs.list()) {
+      const r = rowsOf.get(p.id);
+      if (!r) continue;
+      r.group.classList.toggle('st-off', !p.on);
+      if (r.head.getAttribute('aria-checked') !== String(p.on)) r.head.setAttribute('aria-checked', String(p.on));
+      r.head.querySelector('.st-pack-swatches').innerHTML = p.on ? p.swatches.map((c) => `<span style="--c:${esc(c)}"></span>`).join('') : '';
+      for (const o of p.options) {
+        const row = r.rows.get(o.key);
+        if (!row) continue;
+        row.setValue?.(o.value);
+        row.setNote?.(o.note || o.line);
+      }
+      for (const b of r.parts?.querySelectorAll('[data-part]') || []) b.setAttribute('aria-pressed', String(p.parts.find((x) => x.part === b.dataset.part)?.on));
+      const lines = [...p.notes];
+      if (p.left.length) lines.push(L.leftOut(p.left.length));
+      r.notes.hidden = !lines.length;
+      if (lines.length) {
+        const open = openNotes.has(p.id);
+        r.notes.innerHTML = `${esc(lines.join('. '))}.${p.left.length ? ` <button type="button" aria-expanded="${open}">${esc(L.why)}</button>` : ''}${open ? `<ul class="st-perms">${p.left.map((d) => `<li>${icon('alert', { cls: 'st-ic' })}<span><b>${esc(d.where)}</b> ${esc(d.reason)}</span></li>`).join('')}</ul>` : ''}`;
+        r.notes.querySelector('button')?.addEventListener('click', () => { if (openNotes.has(p.id)) openNotes.delete(p.id); else openNotes.add(p.id); refresh(); });
+      }
+    }
+  }
+
+  /* Reorder: drag a pack's top row (a long press first on touch), or
+     Alt+Up and Alt+Down. The group follows 1:1, the others make room on
+     Still's ease with a tick at each new place, and on release it settles
+     on the DROP spring before the list takes the new order. */
+  function reorderable(listEl) {
+    // Registered once, so the browser knows before a touch starts that a
+    // lifted pack may keep the page from scrolling.
+    let holding = false;
+    listEl.addEventListener('touchmove', (ev) => { if (holding && ev.cancelable) ev.preventDefault(); }, { passive: false });
+    listEl.addEventListener('keydown', (e) => {
+      if (!e.altKey || !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
+      const g = e.target.closest('.st-pack[data-movable]');
+      if (!g) return;
+      e.preventDefault();
+      const movable = [...listEl.querySelectorAll(':scope > .st-pack[data-movable]')];
+      const i = movable.indexOf(g), j = i + (e.key === 'ArrowUp' ? -1 : 1);
+      if (j < 0 || j >= movable.length) return;
+      moveTo(g.dataset.id, movable[j].dataset.id, movable.length, j);
+    });
+    listEl.addEventListener('pointerdown', (e) => {
+      const head = e.target.closest('.st-pack-head');
+      const g = head?.closest('.st-pack[data-movable]');
+      if (!g || e.button !== 0 || e.target.closest('.st-switch') || g.parentElement !== listEl) return;
+      const movable = [...listEl.querySelectorAll(':scope > .st-pack[data-movable]')];
+      if (movable.length < 2) return;
+      const touch = e.pointerType !== 'mouse';
+      const x0 = e.clientX, y0 = e.clientY, i0 = movable.indexOf(g);
+      const tops = movable.map((x) => x.offsetTop), hs = movable.map((x) => x.offsetHeight);
+      const gap = movable.length > 1 ? tops[1] - tops[0] - hs[0] : 10;
+      let lifted = false, held = !touch, target = i0, dy = 0, timer = 0;
+      const pts = [];
+      const lift = () => {
+        lifted = true;
+        holding = true;
+        g.classList.add('st-lifted');
+        movable.forEach((x) => x !== g && x.classList.add('st-shift'));
+        haptic(touch ? 'arm' : 'tick');
+      };
+      if (touch) timer = setTimeout(() => { held = true; lift(); }, 380);
+      const place = () => {
+        const mid = tops[i0] + hs[i0] / 2 + dy;
+        let t = 0;
+        movable.forEach((x, j) => { if (j !== i0 && tops[j] + hs[j] / 2 < mid) t++; });
+        if (t !== target) { target = t; haptic('tick'); }
+        movable.forEach((x, j) => {
+          if (j === i0) return;
+          const s = i0 < target && j > i0 && j <= target ? -(hs[i0] + gap) : target < i0 && j >= target && j < i0 ? hs[i0] + gap : 0;
+          x.style.translate = s ? `0 ${s}px` : '';
+        });
+      };
+      const move = (ev) => {
+        if (ev.pointerId !== e.pointerId) return;
+        const dx = ev.clientX - x0;
+        dy = ev.clientY - y0;
+        pts.push([ev.timeStamp, ev.clientY]);
+        if (pts.length > 8) pts.shift();
+        if (!lifted) {
+          if (Math.hypot(dx, dy) < 6) return;
+          if (!held || Math.abs(dx) > Math.abs(dy)) return stop(false);
+          lift();
+        }
+        if (ev.cancelable) ev.preventDefault();
+        g.style.translate = `0 ${dy}px`;
+        place();
+      };
+      const up = (ev) => { if (ev.pointerId === e.pointerId) stop(ev.type !== 'pointercancel'); };
+      const stop = (commit) => {
+        clearTimeout(timer);
+        removeEventListener('pointermove', move);
+        removeEventListener('pointerup', up);
+        removeEventListener('pointercancel', up);
+        holding = false;
+        if (!lifted) return;
+        swallowUntil = performance.now() + 350;
+        const t = commit ? target : i0;
+        const goal = t > i0 ? tops[t] + hs[t] - tops[i0] - hs[i0] : tops[t] - tops[i0];
+        const [t1, y1] = pts[pts.length - 1] || [0, 0];
+        const old = pts.find(([ts]) => t1 - ts <= 100) || pts[0] || [0, 0];
+        const vy = (y1 - old[1]) / Math.max(8, t1 - old[0]) * 1000;
+        if (!commit) movable.forEach((x) => { x.style.translate = ''; });
+        spring(dy, goal, vy, DROP, (y) => { g.style.translate = `0 ${y}px`; }, () => {
+          g.classList.remove('st-lifted');
+          movable.forEach((x) => { x.classList.remove('st-shift'); x.style.translate = ''; });
+          if (t !== i0) moveTo(g.dataset.id, movable[t].dataset.id, movable.length, t, false);
+        });
+      };
+      addEventListener('pointermove', move, { passive: false });
+      addEventListener('pointerup', up);
+      addEventListener('pointercancel', up);
+    });
+  }
+  function moveTo(id, besideId, count, visual, tick = true) {
+    const order = packs.list().map((x) => x.id).filter((x) => x !== StillPacks.STILL_ID);
+    packs.move(id, order.indexOf(besideId));
+    if (tick) haptic('tick');
+    const name = packs.list().find((x) => x.id === id)?.name;
+    live.textContent = L.moved(name, visual + 1, count);
+    rowsOf.get(id)?.head.focus({ preventScroll: true });
+  }
+
+  // The pack's colours follow the theme on screen.
+  doc.addEventListener('still-theme', () => { if (page.isConnected) refresh(); });
+  const STRUCTURE = ['add', 'update', 'remove', 'restore', 'follow', 'order', 'form'];
+  let seen = false;
+  const off = packs.on((d) => {
+    if (!page.isConnected) { if (seen) off(); return; }
+    seen = true;
+    if (STRUCTURE.includes(d.kind)) render(); else refresh();
+  });
+  render();
+  return page;
+}
+
+/** Reads a token from the live CSS (after an app overrides it) or TOKENS. */
+function cssVar(name, el = doc?.documentElement) {
+  return el ? getComputedStyle(el).getPropertyValue(name.startsWith('--') ? name : `--${name}`).trim() : '';
+}
+
+export const StillUI = Object.freeze({
+  TOKENS,
+  theme,
+  toast,
+  menu,
+  contextMenu,
+  switchRow,
+  chipsRow,
+  sliderRow,
+  colorRow,
+  colorSheet,
+  segments,
+  grabSwitch,
+  actionRow,
+  infoRow,
+  updateRow,
+  themePicker,
+  settings,
+  seam,
+  sheet,
+  whatsNew,
+  rowSwipe,
+  windowControls,
+  topBand,
+  icon,
+  iconInner,
+  playPause,
+  setPlayPause,
+  ICONS,
+  ICON_NAMES,
+  autoPhone,
+  haptic,
+  setHaptics: (on) => { hapticsOn = !!on; },
+  setHapticHandler: (fn) => { nativeHaptic = typeof fn === 'function' ? fn : null; },
+  spring,
+  stretch,
+  rubber,
+  drag,
+  cssVar,
+  reducedMotion: () => reduce.matches,
+  springs: { DROP, STRIP },
+  /** Still packs: create(opts) is the engine with the kit kept in step;
+      the rest is still-packs.js (validatePack, resolveStack, readZip, ...). */
+  packs: Object.freeze({ ...StillPacks, create: createPacksUI }),
+  packsRow,
+  packsPage,
+});
+if (typeof window !== 'undefined') window.StillUI = StillUI;
+export { TOKENS, icon, iconInner, playPause, setPlayPause, ICONS, ICON_NAMES };
+export default StillUI;

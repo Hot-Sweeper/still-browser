@@ -278,6 +278,9 @@ function bwrapArgs({ runtime, profile, dataRoot, bus, broker, docs, extraBinds =
   // Still's own data: the profile, side chat folder and app icons. The
   // Firefox runtime is read only, so nothing inside can change Still itself.
   for (const name of ['chat', 'icons']) fs.mkdirSync(path.join(dataRoot, name), { recursive: true });
+  const packs = path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local/share'), 'still/packs');
+  fs.mkdirSync(packs, { recursive: true });
+  rw(packs);
   rw(path.join(dataRoot, 'chat'));
   rw(path.join(dataRoot, 'icons'));
   // The phone app that sync offers for download.

@@ -1,0 +1,6 @@
+{
+  "id": "still",
+  "name": "Still",
+  "forms": ["desktop", "phone"],
+  "kits": { "web": "firefox/chrome/content/ui" }
+}

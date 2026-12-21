@@ -4,6 +4,8 @@ const vm = require('node:vm');
 
 require('node:child_process').execFileSync(process.execPath, [path.join(__dirname, 'tools/sync-icons.js'), '--check'], { stdio: 'inherit' });
 
+require('node:child_process').execFileSync(process.execPath, [path.join(__dirname, 'tools/sync-ui.js'), '--build'], { stdio: 'inherit' });
+
 const root = path.resolve(__dirname, '..');
 const source = path.join(__dirname, 'extension');
 const output = path.join(__dirname, 'build');
@@ -45,7 +47,7 @@ for (const name of ['editor.html', 'editor.css', 'editor.js', 'timer.html', 'tim
   const page = fs.readFileSync(path.join(root, 'src', name), 'utf8');
   fs.writeFileSync(path.join(output, name), page.replaceAll('../firefox/chrome/content/', ''));
 }
-for (const name of ['ui/still-ui.css', 'ui/still-tokens.css', 'fonts/InterVariable.woff2']) {
+for (const name of ['ui/still-ui.css', 'ui/still-tokens.css', 'fonts/InterVariable.woff2', 'ui/fonts/InterVariable.woff2']) {
   fs.mkdirSync(path.dirname(path.join(output, name)), { recursive: true });
   fs.copyFileSync(path.join(__dirname, 'chrome/content', name), path.join(output, name));
 }

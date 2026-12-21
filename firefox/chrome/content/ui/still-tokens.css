@@ -113,6 +113,8 @@
   --still-dur-confirm-linger: 2600ms;
   --still-dur-toast: 3200ms;
   --still-dur-toast-with-action: 6000ms;
+  --still-radius: 1;
+  --still-density-scale: 1;
   --still-lift-scale: 1.035;
   --still-press-scale: .93;
   --still-soul-reach: .83;
@@ -145,4 +147,5 @@
   --still-spring-strip-zeta: 1;
   --still-spring-stretch-omega: 17;
   --still-spring-stretch-zeta: 1;
+  --still-type-scale: 1;
 }
