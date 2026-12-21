@@ -479,7 +479,7 @@
 
 #still-passkey-sheet {
   position: absolute;
-  top: 10px;
+  top: calc(var(--still-inset-top) + 10px);
   left: 50%;
   width: max-content;
   max-width: calc(100vw - 24px);
@@ -660,7 +660,7 @@
   transition: background-color 130ms var(--still-ease-out), color 130ms var(--still-ease-out), scale 160ms var(--still-ease-out-strong), opacity 160ms var(--still-ease-out);
 }
 #still-passkey-sheet .passkey-button:hover { color: var(--still-text); background: var(--still-prompt-button); }
-#still-passkey-sheet .passkey-button:active { scale: .93; }
+#still-passkey-sheet .passkey-button:active { scale: var(--still-press-scale, .93); }
 #still-passkey-sheet .passkey-button.primary { color: var(--still-prompt-bg); background: var(--still-text); }
 #still-passkey-sheet .passkey-button.primary:hover { background: color-mix(in srgb, var(--still-text) 86%, var(--still-prompt-bg)); }
 #still-passkey-sheet .passkey-button:disabled { opacity: .55; cursor: progress; }
@@ -948,7 +948,7 @@
   inset: 0 0 auto 0;
   --still-toolbar-edge: 16px;
   --still-toolbar-gap: 8px;
-  --still-toolbar-height: 43px;
+  --still-toolbar-height: calc(43px * var(--still-bar-density, 1));
   --slot-control: 30px;
   --slot-motion: 215ms var(--still-ease-out-strong);
   display: flex;
@@ -1051,7 +1051,7 @@
   align-items: center;
   gap: 9px;
   padding: 0 5px;
-  border-radius: 999px;
+  border-radius: calc((var(--still-toolbar-height) / 2 + 1px) * var(--still-radius, 1));
   cursor: pointer;
   user-select: none;
 }
@@ -1157,7 +1157,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: calc(13px * var(--still-type-scale, 1));
 }
 
 /* The two round controls share the same inset and center line. */
@@ -1187,7 +1187,7 @@
   transition-delay: 0s, 65ms, 0s, 0s, 140ms;
 }
 #still-chrome .slot-close:is(:hover, :focus-visible) { background: var(--still-prompt-button-hover); }
-#still-chrome .slot-close:active { transform: scale(.93); background: color-mix(in srgb, var(--still-text) 20%, transparent); }
+#still-chrome .slot-close:active { transform: scale(var(--still-press-scale, .93)); background: color-mix(in srgb, var(--still-text) 20%, transparent); }
 @media (hover: none) {
   #still-chrome .slot:not(.group, .empty) { --slot-inset: 0px; }
   #still-chrome .slot-close { opacity: 1; pointer-events: auto; }
@@ -1275,7 +1275,7 @@
   place-items: center;
   padding: 0;
   /* Round: every control, the agent dock too, is a circle. */
-  border-radius: calc(var(--still-toolbar-height) / 2);
+  border-radius: calc(var(--still-toolbar-height) / 2 * var(--still-radius, 1));
   cursor: pointer;
 }
 
@@ -1288,13 +1288,13 @@
 #still-chrome .top-control {
   scale: 1;
   transition:
-    transform 430ms var(--still-ease),
+    transform var(--still-dur-bar-entrance, 430ms) var(--still-ease),
     opacity 210ms var(--still-ease-out),
-    scale 220ms var(--still-ease-out-strong),
-    background-color 130ms var(--still-ease-out),
-    border-color 130ms var(--still-ease-out),
-    color 130ms var(--still-ease-out),
-    box-shadow 130ms var(--still-ease-out),
+    scale var(--still-dur-press-out, 220ms) var(--still-ease-out-strong),
+    background-color var(--still-dur-hover, 130ms) var(--still-ease-out),
+    border-color var(--still-dur-hover, 130ms) var(--still-ease-out),
+    color var(--still-dur-hover, 130ms) var(--still-ease-out),
+    box-shadow var(--still-dur-hover, 130ms) var(--still-ease-out),
     translate 180ms var(--still-ease-out);
 }
 /* The entrance stagger delays only the slide in, never hover, press or the lean. */
@@ -1312,9 +1312,9 @@
   border-color: color-mix(in srgb, var(--still-text) 22%, var(--still-line));
 }
 #still-chrome .top-control:active {
-  scale: .93;
+  scale: var(--still-press-scale, .93);
   --still-glass-tint: color-mix(in srgb, var(--still-text) calc(var(--still-control-lift) + 7%), var(--still-pill-hover));
-  transition-duration: 430ms, 210ms, 70ms, 70ms, 70ms, 70ms, 70ms, 180ms;
+  transition-duration: var(--still-dur-bar-entrance, 430ms), 210ms, var(--still-dur-press-in, 70ms), var(--still-dur-press-in, 70ms), var(--still-dur-press-in, 70ms), var(--still-dur-press-in, 70ms), var(--still-dur-press-in, 70ms), 180ms;
 }
 #still-chrome .top-control.danger:is(:hover, :focus-visible) {
   --still-glass-tint: var(--still-danger);
@@ -1328,7 +1328,7 @@
 .top-control .control-icon * {
   transform-box: fill-box;
   transform-origin: center;
-  transition: transform 220ms var(--still-ease-out-strong), opacity 160ms var(--still-ease-out);
+  transition: transform var(--still-dur-press-out, 220ms) var(--still-ease-out-strong), opacity 160ms var(--still-ease-out);
 }
 .minimize-control:hover .control-icon { transform: translateY(1.5px); }
 .close-control:hover .control-icon { transform: rotate(90deg); }
@@ -1340,7 +1340,7 @@
 .maximize-control.restore:hover .maximize-front { transform: translate(-2px, 2px) scale(.82); }
 .maximize-control.restore:hover .restore-back { transform: translate(.7px, -.7px); }
 .utility-button:hover .utility-icon-stage { transform: scale(1.08); }
-.utility-icon-stage { transition: transform 220ms var(--still-ease-out-strong); }
+.utility-icon-stage { transition: transform var(--still-dur-press-out, 220ms) var(--still-ease-out-strong); }
 
 @media (prefers-reduced-motion: reduce) {
   #still-chrome .top-control:active { scale: 1; }
@@ -1394,7 +1394,7 @@
   scrollbar-color: color-mix(in srgb, var(--still-muted) 45%, transparent) transparent;
   background: var(--still-pill-strong);
   border: 1px solid var(--still-line);
-  border-radius: 17px;
+  border-radius: calc(17px * var(--still-radius, 1));
   box-shadow: inset 0 1px 0 var(--still-glass-highlight), 0 22px 58px rgba(0, 0, 0, .30), var(--still-shadow);
   pointer-events: auto;
   -moz-window-dragging: no-drag;
@@ -1598,7 +1598,7 @@
   z-index: 38;
   inset-inline: 0;
   margin-inline: auto;
-  bottom: 16px;
+  bottom: calc(var(--still-inset-bottom) + 16px);
   width: max-content;
   max-width: min(560px, calc(100vw - 32px));
   min-height: calc(var(--toast-control) + 2 * var(--toast-inset) + 2px);
@@ -1617,7 +1617,7 @@
   translate: 0 8px;
   transition: opacity 160ms var(--still-ease-out), translate 210ms var(--still-ease-out-strong), visibility 0s 210ms;
 }
-#still-toast:has(~ #still-agent-narration:is(.visible, .connecting, .expanded)) { bottom: 66px; }
+#still-toast:has(~ #still-agent-narration:is(.visible, .connecting, .expanded)) { bottom: calc(var(--still-inset-bottom) + 66px); }
 #still-toast.show { opacity: 1; visibility: visible; translate: 0; transition-delay: 0s; }
 #still-toast > :is(button, .toast-bookmark)[hidden] { display: none; }
 #still-toast > span { overflow-wrap: anywhere; }
@@ -1790,7 +1790,7 @@
 .replacement-action { color: var(--still-muted); font-size: 11px; }
 
 @media (max-width: 920px) {
-  #still-chrome { --still-toolbar-height: 39px; --slot-control: 26px; }
+  #still-chrome { --still-toolbar-height: calc(39px * var(--still-bar-density, 1)); --slot-control: 26px; }
   #still-chrome .slot { gap: 6px; }
 }
 @container slot (max-width: 87px) {
@@ -2190,7 +2190,7 @@
 .dl-button:hover { background: color-mix(in srgb, var(--still-text) 13%, transparent); }
 .dl-button.primary { color: var(--still-download-bg); background: var(--still-text); }
 .dl-button.primary:hover { background: color-mix(in srgb, var(--still-text) 86%, var(--still-download-bg)); }
-.dl-button:active { transform: scale(.93); }
+.dl-button:active { transform: scale(var(--still-press-scale, .93)); }
 .dl-button:focus-visible { outline: 2px solid var(--still-text); outline-offset: 2px; }
 
 .dl-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -2607,7 +2607,7 @@
   position: absolute;
   inset-inline: 0;
   margin-inline: auto;
-  bottom: 16px;
+  bottom: calc(var(--still-inset-bottom) + 16px);
   z-index: 38;
   width: max-content;
   max-width: min(420px, calc(100vw - 32px));
@@ -2777,7 +2777,7 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  --read-fill: color-mix(in srgb, var(--still-text) 6%, transparent);
+  --read-fill: color-mix(in srgb, var(--still-text) calc(var(--still-reading-fill, .06) * 100%), transparent);
   background: linear-gradient(90deg, var(--read-fill) calc(var(--read) * (100% + 28px) - 28px), transparent calc(var(--read) * (100% + 28px)));
   transition: --read 520ms var(--still-ease-out);
   pointer-events: none;
@@ -2890,7 +2890,7 @@
   position: absolute;
   inset-inline: 0;
   margin-inline: auto;
-  bottom: 16px;
+  bottom: calc(var(--still-inset-bottom) + 16px);
   z-index: 41;
   box-sizing: border-box;
   width: max-content;
@@ -3022,7 +3022,7 @@
 #still-layer .agent-view-close svg { width: 16px; height: 16px; transition: rotate 220ms var(--still-ease-out-strong); }
 #still-layer .agent-view-close:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--still-text) 9%, var(--still-prompt-bg)); }
 #still-layer .agent-view-close:hover svg { rotate: 90deg; }
-#still-layer .agent-view-close:active { scale: .93; transition-duration: 70ms; }
+#still-layer .agent-view-close:active { scale: var(--still-press-scale, .93); transition-duration: 70ms; }
 
 /* The caption: the pill itself, and the card's last line once open, where
    Stop joins it at the end (the notice's own button). */
@@ -3085,7 +3085,7 @@
 }
 #still-agent-view.open .agent-view-stop { display: block; }
 #still-layer .agent-view-stop:is(:hover, :focus-visible) { background: var(--still-prompt-button-hover); }
-#still-layer .agent-view-stop:active { scale: .93; transition-duration: 70ms; }
+#still-layer .agent-view-stop:active { scale: var(--still-press-scale, .93); transition-duration: 70ms; }
 
 /* Sweep just the action text. Keep names and idle connection status steady. */
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
@@ -3151,7 +3151,7 @@
 /* Starts under the bar, so nothing scrolls behind the slots. */
 .agent-gallery-scroll {
   position: absolute;
-  inset: 70px 0 0;
+  inset: max(70px, var(--still-inset-top)) var(--still-inset-right) var(--still-inset-bottom) var(--still-inset-left);
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -3198,7 +3198,7 @@
 #still-layer :is(.agent-gallery-action, .agent-gallery-switch, .agent-gallery-close):is(:hover, :focus-visible) {
   background: color-mix(in srgb, var(--still-text) 13%, transparent);
 }
-#still-layer :is(.agent-gallery-action, .agent-gallery-switch, .agent-gallery-close):active { scale: .93; }
+#still-layer :is(.agent-gallery-action, .agent-gallery-switch, .agent-gallery-close):active { scale: var(--still-press-scale, .93); }
 #still-layer .agent-gallery-action[hidden] { display: none; }
 #still-layer .agent-gallery-action.danger:is(:hover, :focus-visible) { color: #fff; background: var(--still-danger); }
 #still-layer .agent-gallery-switch { padding-left: 8px; background: transparent; }
@@ -3234,7 +3234,7 @@
 }
 #still-layer .agent-gallery-close:focus-visible { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--still-text) 14%, transparent), 0 0 0 2px var(--still-download-bg), 0 0 0 4px color-mix(in srgb, var(--still-text) 55%, transparent); }
 #still-layer .agent-gallery-close:active {
-  scale: .93;
+  scale: var(--still-press-scale, .93);
   background: color-mix(in srgb, var(--still-text) calc(var(--close-lift) + 7%), var(--still-download-bg));
   transition-duration: 70ms;
 }
@@ -3382,7 +3382,7 @@
 }
 .agent-tile:is(:hover, :focus-within) .agent-tile-close { opacity: 1; }
 #still-layer .agent-tile-close:is(:hover, :focus-visible) { background: var(--still-danger); }
-#still-layer .agent-tile-close:active { scale: .93; }
+#still-layer .agent-tile-close:active { scale: var(--still-press-scale, .93); }
 
 @media (prefers-reduced-motion: reduce) {
   .agent-tile-open:hover .agent-tile-canvas { scale: 1; }
@@ -3853,7 +3853,7 @@
   box-shadow: inset 0 0 0 1px transparent;
 }
 #still-layer .import-kind[aria-checked="true"]:hover { background: color-mix(in srgb, var(--still-text) 15%, transparent); }
-#still-layer .import-kind:active { scale: .93; transition-duration: 130ms, 130ms, 130ms, 70ms; }
+#still-layer .import-kind:active { scale: var(--still-press-scale, .93); transition-duration: 130ms, 130ms, 130ms, 70ms; }
 #still-layer :is(.import-kind, .import-run, .import-other):focus-visible { outline: 2px solid color-mix(in srgb, var(--still-text) 55%, transparent); outline-offset: 2px; }
 #still-layer .import-kind-check {
   width: 15px;
@@ -3900,7 +3900,7 @@
   transition: opacity 130ms var(--still-ease-out), scale 220ms var(--still-ease-out-strong);
 }
 #still-layer .import-run:hover { opacity: .86; }
-#still-layer .import-run:active { scale: .93; transition-duration: 130ms, 70ms; }
+#still-layer .import-run:active { scale: var(--still-press-scale, .93); transition-duration: 130ms, 70ms; }
 #still-layer .import-run:disabled { opacity: .4; cursor: default; scale: 1; }
 #still-layer .import-run.pending { opacity: .7; cursor: progress; }
 #still-layer .import-result { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 13px; line-height: 1.45; }
@@ -4056,7 +4056,7 @@
 
 #still-peek {
   position: absolute;
-  inset: 0;
+  inset: var(--still-inset-top) var(--still-inset-right) var(--still-inset-bottom) var(--still-inset-left);
   display: grid;
   place-items: center;
   padding: 40px 48px 32px;
@@ -4121,7 +4121,7 @@
 }
 #still-layer .peek-close { width: 30px; padding: 0; background: transparent; }
 #still-layer :is(.peek-open, .peek-close):hover { background: color-mix(in srgb, var(--still-text) 13%, transparent); }
-#still-layer :is(.peek-open, .peek-close):active { scale: .93; }
+#still-layer :is(.peek-open, .peek-close):active { scale: var(--still-press-scale, .93); }
 #still-layer :is(.peek-open, .peek-close) .control-icon { width: 17px; height: 17px; }
 #still-layer .peek-close .control-icon { width: 14px; height: 14px; stroke-width: 2.2; }
 
@@ -4628,7 +4628,7 @@
   transition: scale 220ms var(--still-ease-out-strong), background-color 130ms var(--still-ease-out);
 }
 #still-layer .settings-pill:hover { background: color-mix(in srgb, var(--still-text) 9%, var(--still-pill-hover)); }
-#still-layer .settings-pill:active { scale: .93; transition-duration: 70ms; }
+#still-layer .settings-pill:active { scale: var(--still-press-scale, .93); transition-duration: 70ms; }
 #still-layer .settings-pill.primary { color: var(--still-canvas); background: var(--still-text); box-shadow: none; }
 #still-layer .settings-pill.primary:hover { background: color-mix(in srgb, var(--still-text) 88%, var(--still-canvas)); }
 #still-layer .settings-pill:focus-visible { outline: 2px solid color-mix(in srgb, var(--still-accent) 70%, transparent); outline-offset: 2px; }
@@ -4654,7 +4654,7 @@
   z-index: 39;
   inset-inline: 0;
   margin-inline: auto;
-  bottom: 16px;
+  bottom: calc(var(--still-inset-bottom) + 16px);
   width: max-content;
   max-width: min(560px, calc(100vw - 32px));
   display: flex;
@@ -4691,10 +4691,10 @@
   transition: background-color 130ms var(--still-ease-out), scale 220ms var(--still-ease-out-strong);
 }
 #still-agent-ask button:is(:hover, :focus-visible) { background: var(--still-prompt-button-hover); }
-#still-agent-ask button:active { scale: .93; transition-duration: 70ms; }
+#still-agent-ask button:active { scale: var(--still-press-scale, .93); transition-duration: 70ms; }
 #still-agent-ask button.primary { color: var(--still-prompt-bg); background: var(--still-text); }
 #still-agent-ask button.primary:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--still-text) 88%, var(--still-prompt-bg)); }
-#still-toast:has(~ #still-agent-ask.show) { bottom: 66px; }
+#still-toast:has(~ #still-agent-ask.show) { bottom: calc(var(--still-inset-bottom) + 66px); }
 @media (prefers-reduced-motion: reduce) {
   #still-agent-ask { transition: opacity 150ms linear, visibility 0s 150ms; translate: 0; }
 }
@@ -4779,7 +4779,8 @@
   .st-switch, .st-switch-knob { transition: none; }
 }
 
-#still-packs-page:not([hidden]) {
+/* Settings and Packs: the shared kit's pages in a frame of their own (pages.html). */
+#still-pages:not([hidden]) {
   position: fixed;
   inset: 0;
   width: 100%;
@@ -4789,57 +4790,208 @@
   background: var(--still-canvas);
   pointer-events: auto;
 }
-#still-packs-page[hidden], #still-base { display: none; }
-:root[still-base]:not([inDOMFullscreen]) {
-  #browser { margin-top: 100px !important; }
-  #still-chrome {
-    --still-toolbar-height: 36px;
-    --still-toolbar-edge: 10px;
-    --still-toolbar-gap: 6px;
-    padding: 8px 12px 54px;
-    background: var(--still-canvas);
-    border-bottom: 1px solid var(--still-line);
-    -moz-window-dragging: drag;
-    pointer-events: auto;
+#still-pages[hidden], #still-address, .slide-nav:empty { display: none; }
+.slide-nav, .address-nav { display: flex; flex: none; gap: var(--still-toolbar-gap, 6px); }
+#still-chrome .top-control:disabled { color: color-mix(in srgb, var(--still-text) 34%, transparent); pointer-events: none; }
+/* Extra buttons step aside in a small window: the tool button has them all. */
+@media (max-width: 920px) { #still-chrome .mode-control { display: none; } }
+
+/* ----------------------------------------------- bars that stay on screen
+   Base and packs may keep the slots in view (a row at the top, a column at
+   a side) and add an address bar (top or bottom). still-packs.js sets
+   still-tabs and still-address on the root; without them nothing here
+   applies. The --still-inset-* say how much of the window the bars take, so
+   the page, notices, panels and Firefox's prompts keep clear of them. */
+:root[still] {
+  --still-inset-top: 0px;
+  --still-inset-right: 0px;
+  --still-inset-bottom: 0px;
+  --still-inset-left: 0px;
+  --still-tab-height: calc(36px * var(--still-bar-density, 1));
+  --still-column: 232px;
+}
+:root[still]:not([inDOMFullscreen]) {
+  &[still-tabs="top"] { --still-inset-top: calc(var(--still-tab-height) + 17px); }
+  &[still-address="top"] { --still-inset-top: 53px; }
+  &[still-tabs="top"][still-address="top"] { --still-inset-top: calc(var(--still-tab-height) + 63px); }
+  &[still-address="bottom"] { --still-inset-bottom: 53px; }
+  &[still-tabs="left"] { --still-inset-left: var(--still-column); }
+  &[still-tabs="right"] { --still-inset-right: var(--still-column); }
+  &:is([still-tabs], [still-address]) #browser {
+    margin: var(--still-inset-top) var(--still-inset-right) var(--still-inset-bottom) var(--still-inset-left) !important;
   }
-  #still-chrome::before { display: none; }
-  #still-chrome :is(.slot-row,.top-controls) { pointer-events: auto; }
-  #still-chrome :is(.slot,.top-control) {
+}
+:root[still] #still-prompt-anchor { top: calc(var(--still-inset-top) + 10px); }
+
+:root[still-tabs] #still-chrome {
+  --still-toolbar-height: var(--still-tab-height);
+  --still-toolbar-edge: 10px;
+  --still-toolbar-gap: 6px;
+  background: var(--still-canvas);
+  -moz-window-dragging: drag;
+  pointer-events: auto;
+  &::before { display: none; }
+  & :is(.slot-row, .top-controls) { pointer-events: auto; }
+  & :is(.slot, .top-control) {
     opacity: 1;
     transform: none;
     translate: none;
     transition-delay: 0s;
   }
-  #still-chrome .slot-surface { border-radius: 12px; }
-  #still-chrome .slot.active .slot-surface { background: color-mix(in srgb,var(--still-text) 13%,var(--still-canvas)); }
-  #still-base {
-    position: absolute;
-    inset: auto 14px 8px;
+}
+:root[still-tabs="top"] #still-chrome { padding: 8px 12px; border-bottom: 1px solid var(--still-line); }
+:root[still-tabs="top"][still-address="top"] #still-chrome { padding-bottom: 10px; border-bottom: none; }
+:root[still-tabs="top"] .utility-panel { top: calc(var(--still-inset-top) + 8px); }
+
+:root:is([still-tabs="left"], [still-tabs="right"]) #still-chrome {
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  align-items: stretch;
+  gap: 10px;
+  width: var(--still-column);
+  padding: 10px;
+  & .top-controls { flex-wrap: wrap; }
+  & .slide-nav { flex-wrap: wrap; order: 1; }
+  & .slot-row { flex: 0 1 auto; grid-template-columns: minmax(0, 1fr); }
+  & .slot.carried { z-index: 5; }
+  & .slot-drop-hint { display: none; }
+  & .utility-panel { top: calc(var(--still-inset-top) + 8px); }
+}
+:root[still-tabs="left"] #still-chrome {
+  inset: 0 auto 0 0;
+  border-right: 1px solid var(--still-line);
+  & .utility-panel { right: auto; left: calc(100% + 8px); transform-origin: 20px top; }
+}
+:root[still-tabs="right"] #still-chrome {
+  inset: 0 0 0 auto;
+  border-left: 1px solid var(--still-line);
+  & .utility-panel { right: calc(100% + 8px); }
+}
+
+/* The slots slide out from under an address bar at the top. */
+:root[still-address="top"]:not([still-tabs]) :is(#still-chrome, #still-reveal) { top: var(--still-inset-top); }
+
+:root[still-address] #still-address {
+  position: absolute;
+  z-index: 57;
+  left: var(--still-inset-left);
+  right: var(--still-inset-right);
+  height: 53px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--still-canvas);
+  pointer-events: auto;
+  -moz-window-dragging: drag;
+  --still-toolbar-gap: 2px;
+}
+:root[still-address="top"] #still-address { top: 0; border-bottom: 1px solid var(--still-line); }
+:root[still-address="bottom"] #still-address { bottom: 0; border-top: 1px solid var(--still-line); }
+:root[still-tabs="top"][still-address="top"] #still-address { top: calc(var(--still-tab-height) + 18px); height: 45px; padding-top: 0; }
+#still-layer #still-address .nav-control {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+  -moz-window-dragging: no-drag;
+  transition: background-color var(--still-dur-hover, 130ms) var(--still-ease-out), scale var(--still-dur-press-out, 220ms) var(--still-ease-out-strong);
+}
+#still-layer #still-address .nav-control:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--still-text) 9%, transparent); }
+#still-layer #still-address .nav-control:active { scale: var(--still-press-scale, .93); transition-duration: 70ms; }
+#still-layer #still-address .nav-control:disabled { color: color-mix(in srgb, var(--still-text) 34%, transparent); background: transparent; cursor: default; }
+
+/* The site: its connection and its address. Always Still's own colours and
+   size, on a ground of its own (OWN in still-packs.js). */
+#still-address .site {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  color: var(--still-text);
+  background: color-mix(in srgb, var(--still-text) 7%, var(--still-canvas));
+  border-radius: 18px;
+  font-size: 14px;
+  cursor: text;
+  -moz-window-dragging: no-drag;
+}
+#still-address .site.editing { position: relative; z-index: 61; }
+#still-address .site.editing.open { background: transparent; }
+#still-address .slot-inline { padding-inline-end: 14px; }
+#still-layer #still-address .slot-inline input { font-size: 14px; }
+#still-layer .site-lock {
+  flex: none;
+  height: 30px;
+  min-width: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-inline: 3px 2px;
+  padding: 0 8px;
+  background: transparent;
+  border: none;
+  border-radius: 15px;
+  cursor: pointer;
+}
+#still-layer .site-lock:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--still-text) 9%, transparent); }
+.site-lock svg { width: 16px; height: 16px; flex: none; }
+.site-lock span { white-space: nowrap; font-weight: 560; }
+.site-lock[data-state="insecure"] { color: var(--still-danger); }
+.site-lock[data-state="plain"] { color: var(--still-muted); }
+#still-layer .site-address {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  padding: 0 14px 0 0;
+  background: transparent;
+  border: none;
+  border-radius: 18px;
+  cursor: text;
+  text-align: start;
+  white-space: nowrap;
+}
+/* The end of the name says whose site it is: what does not fit is cut from
+   the path first, then from the front of the name, never from its end. */
+.site-host { flex: 0 1 auto; min-width: 0; display: flex; justify-content: flex-end; overflow: hidden; }
+.site-sub { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--still-muted); }
+.site-base { flex: none; font-weight: 560; }
+.site-rest { flex: 0 99999 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--still-muted); }
+.site-hint { color: var(--still-muted); }
+.address-sheet.up { display: flex; flex-direction: column; justify-content: flex-end; border-radius: 19px; }
+.address-sheet.up[hidden] { display: none; }
+.address-sheet.up::before { top: auto; bottom: var(--field-height, 0px); }
+:root[still-address] #still-chrome .utility-panel[data-at="site"] { position: fixed; right: auto; left: calc(var(--still-inset-left) + 12px); top: calc(var(--still-inset-top) + 8px); transform-origin: 20px top; }
+:root[still-address="bottom"] #still-chrome .utility-panel[data-at="site"] { top: auto; bottom: calc(var(--still-inset-bottom) + 8px); transform-origin: 20px bottom; }
+
+/* Base's own look: squarer tabs, and Still's name before the address. */
+.base-brand { display: none; }
+:root[still-base] {
+  & #still-chrome :is(.slot-surface, .slot.empty) { border-radius: calc(12px * var(--still-radius, 1)); }
+  & #still-chrome .slot.active .slot-surface { background: color-mix(in srgb, var(--still-text) 13%, var(--still-canvas)); }
+  & .base-brand {
     display: flex;
-    gap: 9px;
-    height: 36px;
     align-items: center;
+    gap: 9px;
+    margin-inline-end: 6px;
     font-size: 15px;
     letter-spacing: -.03em;
   }
-  .base-mark {
+  & .base-mark {
     width: 24px;
     height: 24px;
     background: currentColor;
-    mask: url("resource://still/base-mark.svg") center/contain no-repeat;
+    mask: url("resource://still/base-mark.svg") center / contain no-repeat;
   }
-  #still-base-address {
-    flex: 1;
-    min-width: 0;
-    height: 100%;
-    margin-inline-start: 7px;
-    background: color-mix(in srgb, var(--still-text) 7%, var(--still-canvas));
-    border: 1px solid transparent;
-    border-radius: 100px;
-    padding: 0 16px;
-    font-size: 14px;
-    -moz-window-dragging: no-drag;
-    outline: none;
-  }
-  #still-base-address:focus { border-color: var(--still-accent); }
 }
+@media (max-width: 720px) { :root[still-base] .base-brand strong { display: none; } }
+:root[inDOMFullscreen] #still-address { display: none; }

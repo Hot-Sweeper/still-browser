@@ -1,0 +1,49 @@
+{
+  "$comment": "Pictures and sounds a pack may bring. iconNames leaves out every icon that says something about safety or a permission (lock, shield, key, camera and so on): those are always Still’s own.",
+  "app": "still",
+  "version": 1,
+  "images": [
+    "logo",
+    "icons/*",
+    "background/newtab"
+  ],
+  "iconNames": [
+    "arrow-right",
+    "back",
+    "check",
+    "chevron-down",
+    "chevron-right",
+    "chevrons-up-down",
+    "chat",
+    "close",
+    "copy",
+    "dock",
+    "download",
+    "forward",
+    "history",
+    "home",
+    "new-tab",
+    "open-external",
+    "palette",
+    "plus",
+    "reload",
+    "search",
+    "settings",
+    "star",
+    "star-filled",
+    "theme",
+    "trash",
+    "window-close",
+    "window-maximize",
+    "window-minimize",
+    "window-restore"
+  ],
+  "sounds": [
+    "tick",
+    "toggle-on",
+    "toggle-off",
+    "confirm",
+    "toast",
+    "error"
+  ]
+}

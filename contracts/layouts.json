@@ -1,0 +1,484 @@
+{
+  "$comment": "The layouts Still offers packs. Desktop: firefox/chrome/content/still-packs.js puts the options on the window as attributes. Phone: android/ reads the same ids.",
+  "app": "still",
+  "version": 1,
+  "layouts": [
+    {
+      "name": "still",
+      "forms": [
+        "desktop"
+      ],
+      "line": {
+        "en": "Five slots that slide in at the top, the page fills the window",
+        "de": "Fünf Slots gleiten oben ein, die Seite füllt das Fenster"
+      },
+      "options": [
+        {
+          "key": "tabs.position",
+          "type": "choice",
+          "title": {
+            "en": "Tabs",
+            "de": "Tabs"
+          },
+          "line": {
+            "en": "Where your slots are",
+            "de": "Wo deine Slots sind"
+          },
+          "choices": [
+            {
+              "value": "slides",
+              "title": {
+                "en": "Slide in",
+                "de": "Gleiten ein"
+              }
+            },
+            "top",
+            "left",
+            "right"
+          ],
+          "default": "slides"
+        },
+        {
+          "key": "address.position",
+          "type": "choice",
+          "title": {
+            "en": "Address bar",
+            "de": "Adressleiste"
+          },
+          "line": {
+            "en": "Slides in: type in the slot itself",
+            "de": "Gleitet ein: Du tippst direkt im Slot"
+          },
+          "choices": [
+            "slides",
+            "top",
+            "bottom"
+          ],
+          "default": "slides"
+        },
+        {
+          "key": "bar.buttons",
+          "type": "list",
+          "title": {
+            "en": "Buttons in the bar",
+            "de": "Tasten in der Leiste"
+          },
+          "line": {
+            "en": "Settings is always on the tool button",
+            "de": "Einstellungen sind immer auf der Werkzeugtaste"
+          },
+          "members": [
+            {
+              "value": "back",
+              "title": {
+                "en": "Back",
+                "de": "Zurück"
+              }
+            },
+            {
+              "value": "forward",
+              "title": {
+                "en": "Forward",
+                "de": "Vor"
+              }
+            },
+            {
+              "value": "reload",
+              "title": {
+                "en": "Reload",
+                "de": "Neu laden"
+              }
+            },
+            {
+              "value": "bookmarks",
+              "title": {
+                "en": "Bookmarks",
+                "de": "Lesezeichen"
+              }
+            },
+            {
+              "value": "history",
+              "title": {
+                "en": "History",
+                "de": "Verlauf"
+              }
+            },
+            {
+              "value": "downloads",
+              "title": {
+                "en": "Downloads",
+                "de": "Downloads"
+              }
+            },
+            {
+              "value": "chat",
+              "title": {
+                "en": "Side chat",
+                "de": "Seitenchat"
+              }
+            },
+            {
+              "value": "settings",
+              "title": {
+                "en": "Settings",
+                "de": "Einstellungen"
+              }
+            },
+            {
+              "value": "tool",
+              "title": {
+                "en": "Tool button",
+                "de": "Werkzeugtaste"
+              }
+            },
+            {
+              "value": "minimize",
+              "title": {
+                "en": "Minimize",
+                "de": "Minimieren"
+              }
+            },
+            {
+              "value": "maximize",
+              "title": {
+                "en": "Maximize",
+                "de": "Maximieren"
+              }
+            },
+            {
+              "value": "close",
+              "title": {
+                "en": "Close",
+                "de": "Schließen"
+              }
+            }
+          ],
+          "required": [
+            "tool",
+            "close"
+          ],
+          "default": [
+            "tool",
+            "minimize",
+            "maximize",
+            "close"
+          ]
+        },
+        {
+          "key": "newtab.sections",
+          "type": "list",
+          "title": {
+            "en": "New tab page",
+            "de": "Neuer Tab"
+          },
+          "line": {
+            "en": "What it shows, in this order",
+            "de": "Was er zeigt, in dieser Reihenfolge"
+          },
+          "members": [
+            {
+              "value": "brand",
+              "title": {
+                "en": "Name",
+                "de": "Name"
+              }
+            },
+            {
+              "value": "search",
+              "title": {
+                "en": "Search",
+                "de": "Suche"
+              }
+            },
+            {
+              "value": "sites",
+              "title": {
+                "en": "Often visited",
+                "de": "Oft besucht"
+              }
+            },
+            {
+              "value": "bookmarks",
+              "title": {
+                "en": "Bookmarks",
+                "de": "Lesezeichen"
+              }
+            }
+          ],
+          "required": [
+            "search"
+          ],
+          "default": [
+            "brand",
+            "search"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "base",
+      "forms": [
+        "desktop"
+      ],
+      "line": {
+        "en": "A row of tabs and the address bar under it, always there",
+        "de": "Eine Reihe Tabs und darunter die Adressleiste, immer da"
+      },
+      "options": [
+        {
+          "key": "tabs.position",
+          "type": "choice",
+          "title": {
+            "en": "Tabs",
+            "de": "Tabs"
+          },
+          "line": {
+            "en": "Where your slots are",
+            "de": "Wo deine Slots sind"
+          },
+          "choices": [
+            {
+              "value": "slides",
+              "title": {
+                "en": "Slide in",
+                "de": "Gleiten ein"
+              }
+            },
+            "top",
+            "left",
+            "right"
+          ],
+          "default": "top"
+        },
+        {
+          "key": "address.position",
+          "type": "choice",
+          "title": {
+            "en": "Address bar",
+            "de": "Adressleiste"
+          },
+          "line": {
+            "en": "Slides in: type in the slot itself",
+            "de": "Gleitet ein: Du tippst direkt im Slot"
+          },
+          "choices": [
+            "slides",
+            "top",
+            "bottom"
+          ],
+          "default": "top"
+        },
+        {
+          "key": "bar.buttons",
+          "type": "list",
+          "title": {
+            "en": "Buttons in the bar",
+            "de": "Tasten in der Leiste"
+          },
+          "line": {
+            "en": "Settings is always on the tool button",
+            "de": "Einstellungen sind immer auf der Werkzeugtaste"
+          },
+          "members": [
+            {
+              "value": "back",
+              "title": {
+                "en": "Back",
+                "de": "Zurück"
+              }
+            },
+            {
+              "value": "forward",
+              "title": {
+                "en": "Forward",
+                "de": "Vor"
+              }
+            },
+            {
+              "value": "reload",
+              "title": {
+                "en": "Reload",
+                "de": "Neu laden"
+              }
+            },
+            {
+              "value": "bookmarks",
+              "title": {
+                "en": "Bookmarks",
+                "de": "Lesezeichen"
+              }
+            },
+            {
+              "value": "history",
+              "title": {
+                "en": "History",
+                "de": "Verlauf"
+              }
+            },
+            {
+              "value": "downloads",
+              "title": {
+                "en": "Downloads",
+                "de": "Downloads"
+              }
+            },
+            {
+              "value": "chat",
+              "title": {
+                "en": "Side chat",
+                "de": "Seitenchat"
+              }
+            },
+            {
+              "value": "settings",
+              "title": {
+                "en": "Settings",
+                "de": "Einstellungen"
+              }
+            },
+            {
+              "value": "tool",
+              "title": {
+                "en": "Tool button",
+                "de": "Werkzeugtaste"
+              }
+            },
+            {
+              "value": "minimize",
+              "title": {
+                "en": "Minimize",
+                "de": "Minimieren"
+              }
+            },
+            {
+              "value": "maximize",
+              "title": {
+                "en": "Maximize",
+                "de": "Maximieren"
+              }
+            },
+            {
+              "value": "close",
+              "title": {
+                "en": "Close",
+                "de": "Schließen"
+              }
+            }
+          ],
+          "required": [
+            "tool",
+            "close"
+          ],
+          "default": [
+            "back",
+            "forward",
+            "reload",
+            "tool",
+            "minimize",
+            "maximize",
+            "close"
+          ]
+        },
+        {
+          "key": "newtab.sections",
+          "type": "list",
+          "title": {
+            "en": "New tab page",
+            "de": "Neuer Tab"
+          },
+          "line": {
+            "en": "What it shows, in this order",
+            "de": "Was er zeigt, in dieser Reihenfolge"
+          },
+          "members": [
+            {
+              "value": "brand",
+              "title": {
+                "en": "Name",
+                "de": "Name"
+              }
+            },
+            {
+              "value": "search",
+              "title": {
+                "en": "Search",
+                "de": "Suche"
+              }
+            },
+            {
+              "value": "sites",
+              "title": {
+                "en": "Often visited",
+                "de": "Oft besucht"
+              }
+            },
+            {
+              "value": "bookmarks",
+              "title": {
+                "en": "Bookmarks",
+                "de": "Lesezeichen"
+              }
+            }
+          ],
+          "required": [
+            "search"
+          ],
+          "default": [
+            "brand",
+            "search"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "still",
+      "forms": [
+        "phone"
+      ],
+      "line": {
+        "en": "The bar floats at the bottom",
+        "de": "Die Leiste schwebt unten"
+      },
+      "options": [
+        {
+          "key": "address.position",
+          "type": "choice",
+          "title": {
+            "en": "Address bar",
+            "de": "Adressleiste"
+          },
+          "choices": [
+            "top",
+            "bottom"
+          ],
+          "default": "bottom"
+        }
+      ]
+    },
+    {
+      "name": "base",
+      "forms": [
+        "phone"
+      ],
+      "line": {
+        "en": "The address bar stays at the top",
+        "de": "Die Adressleiste bleibt oben"
+      },
+      "options": [
+        {
+          "key": "address.position",
+          "type": "choice",
+          "title": {
+            "en": "Address bar",
+            "de": "Adressleiste"
+          },
+          "choices": [
+            "top",
+            "bottom"
+          ],
+          "default": "top"
+        }
+      ]
+    }
+  ]
+}

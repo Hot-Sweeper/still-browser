@@ -52,7 +52,7 @@
 #still-chat :focus-visible { outline: 2px solid color-mix(in srgb, var(--still-accent) 70%, transparent); outline-offset: 2px; }
 
 /* Leaving: out of the page's way at once, over it until gone. */
-#still-chat.floating { position: fixed; inset: 0 0 0 auto; z-index: 3; }
+#still-chat.floating { position: fixed; inset: var(--still-inset-top) var(--still-inset-right) var(--still-inset-bottom) auto; z-index: 3; }
 #still-chat.resizing { user-select: none; }
 
 .chat-resizer {

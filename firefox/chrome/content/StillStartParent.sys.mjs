@@ -1,0 +1,56 @@
+// Still's own pages (new tab, timer, editor) and what a pack changes on them.
+// The actor exists only in the extension process (still.cfg), and this side
+// answers only Still's own pages: no website and no other extension gets
+// anything.
+import { startLook, startPages } from "resource://still/StillPacks.sys.mjs";
+
+const lazy = {};
+ChromeUtils.defineESModuleGetters(lazy, {
+  PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs"
+});
+const PAGES = 8;
+
+async function sites() {
+  const db = await lazy.PlacesUtils.promiseDBConnection();
+  const rows = await db.executeCached(`SELECT url, title FROM moz_places WHERE hidden = 0 AND visit_count > 0
+    AND (url LIKE 'https://%' OR url LIKE 'http://%') ORDER BY frecency DESC LIMIT 80`);
+  const seen = new Set(), list = [];
+  for (const row of rows) {
+    const url = row.getResultByName("url");
+    let parsed;
+    try { parsed = new URL(url); } catch { continue; }
+    const host = parsed.host.replace(/^www\./, "");
+    if (seen.has(host)) continue;
+    seen.add(host);
+    list.push({ url: `${parsed.origin}/`, title: host });
+    if (list.length === PAGES) break;
+  }
+  return list;
+}
+async function bookmarks() {
+  const list = [];
+  for (const mark of await lazy.PlacesUtils.bookmarks.getRecent(PAGES)) {
+    if (/^https?:$/.test(mark.url.protocol)) list.push({ url: mark.url.href, title: mark.title || mark.url.host });
+  }
+  return list;
+}
+
+export class StillStartParent extends JSWindowActorParent {
+  get own() {
+    return this.manager?.documentPrincipal?.addonId === "still-prototype@tim.local";
+  }
+  async receiveMessage({ name }) {
+    if (!this.own) return null;
+    if (name === "Still:StartLook") { startPages.add(this); return startLook(); }
+    if (name === "Still:StartPages" && this.manager.documentURI?.filePath === "/newtab.html") {
+      const { sections } = startLook();
+      const [often, marked] = await Promise.all([sections.includes("sites") ? sites() : [], sections.includes("bookmarks") ? bookmarks() : []]);
+      return { sites: often, bookmarks: marked };
+    }
+    return null;
+  }
+  look() {
+    try { if (this.own) this.sendAsyncMessage("Still:StartLook", startLook()); } catch { startPages.delete(this); }
+  }
+  didDestroy() { startPages.delete(this); }
+}

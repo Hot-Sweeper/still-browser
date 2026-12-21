@@ -6,6 +6,8 @@ require('node:child_process').execFileSync(process.execPath, [path.join(__dirnam
 
 require('node:child_process').execFileSync(process.execPath, [path.join(__dirname, 'tools/sync-ui.js'), '--build'], { stdio: 'inherit' });
 
+require('node:child_process').execFileSync(process.execPath, [path.join(__dirname, 'tools/build-contract.js'), '--check'], { stdio: 'inherit' });
+
 const root = path.resolve(__dirname, '..');
 const source = path.join(__dirname, 'extension');
 const output = path.join(__dirname, 'build');
@@ -38,6 +40,18 @@ localConfig.then(({ language }) => {
   for (const tab of document.querySelectorAll('#tabs [data-category]')) tab.textContent = translate(tab.textContent);
 });
 `);
+// Which sections the start page shows is a desktop choice so far: Android
+// copies newtab.html as it is.
+const startPage = path.join(output, 'newtab.html');
+let markup = fs.readFileSync(startPage, 'utf8');
+for (const [line, extra] of [
+  ['<link rel="stylesheet" href="newtab.css">', '<link rel="stylesheet" href="newtab-sections.css">'],
+  ['<script src="newtab.js"></script>', '<script src="newtab-sections.js"></script>']
+]) {
+  if (!markup.includes(line)) throw new Error(`newtab.html has no ${line}`);
+  markup = markup.replace(line, `${line}\n  ${extra}`);
+}
+fs.writeFileSync(startPage, markup);
 for (const name of ['youtube-filter.js', 'youtube-home.js', 'youtube-ui.js']) {
   fs.copyFileSync(path.join(root, 'src', name), path.join(output, name));
 }

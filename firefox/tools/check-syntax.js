@@ -6,7 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const dir = path.join(__dirname, '..', 'chrome');
-for (const file of ['still.cfg', 'still-autoconfig.js', 'content/packs-controls.js', 'content/packs-page.js', 'content/still-packs.js', 'content/still-strings.js', 'content/still-window.js', 'content/still-chat.js', 'content/still-logins.js']) {
+for (const file of ['still.cfg', 'still-autoconfig.js', 'content/pages-kit.js', 'content/pages.js', 'content/still-address.js', 'content/still-contract.js', 'content/still-packs.js', 'content/still-strings.js', 'content/still-window.js', 'content/still-chat.js', 'content/still-logins.js']) {
   new vm.Script(fs.readFileSync(path.join(dir, file), 'utf8'), { filename: file });
 }
 for (const file of fs.readdirSync(path.join(dir, 'content')).filter((name) => name.endsWith('.mjs'))) {

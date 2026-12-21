@@ -1,0 +1,80 @@
+{
+  "$comment": "Settings a pack may give a new default. Your own choice wins. Everything about safety, privacy, agents, updates and Home is left out on purpose.",
+  "app": "still",
+  "version": 1,
+  "settings": [
+    {
+      "key": "pages_follow_theme",
+      "type": "switch",
+      "title": {
+        "en": "Pages follow your theme",
+        "de": "Seiten folgen deinem Design"
+      },
+      "default": true
+    },
+    {
+      "key": "reading_progress",
+      "type": "switch",
+      "title": {
+        "en": "Reading progress",
+        "de": "Lesefortschritt"
+      },
+      "default": true
+    },
+    {
+      "key": "peek_links",
+      "type": "switch",
+      "title": {
+        "en": "Peek at links",
+        "de": "Links in der Vorschau"
+      },
+      "default": true
+    },
+    {
+      "key": "dock_slide",
+      "type": "switch",
+      "title": {
+        "en": "Dock slide",
+        "de": "Gleiten aus dem Dock"
+      },
+      "forms": [
+        "desktop"
+      ],
+      "default": true
+    },
+    {
+      "key": "tool_button",
+      "type": "list",
+      "title": {
+        "en": "Tool button",
+        "de": "Werkzeugtaste"
+      },
+      "forms": [
+        "desktop"
+      ],
+      "members": [
+        "downloads",
+        "agents",
+        "history",
+        "bookmarks",
+        "settings",
+        "chat",
+        "permissions",
+        "browser",
+        "theme",
+        "original",
+        "tabdock"
+      ],
+      "required": [
+        "settings"
+      ],
+      "default": [
+        "downloads",
+        "agents",
+        "history",
+        "bookmarks",
+        "settings"
+      ]
+    }
+  ]
+}

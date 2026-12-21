@@ -10,9 +10,8 @@
   const HTML = "http://www.w3.org/1999/xhtml";
   const SVG = "http://www.w3.org/2000/svg";
   const SLOT_COUNT = 5;
-  const SLIDE_MS = 260;
   const VERTICAL_MS = 240;
-  const EASE = "cubic-bezier(.16, 1, .3, 1)";
+  let EASE = "cubic-bezier(.16, 1, .3, 1)"; // a pack may bring its own (followMotion)
   const SEARCH_BASE = "http://127.0.0.1:48230/";
   const EXTENSION_ID = "still-prototype@tim.local";
   const NEW_SLOT_CONFIRM_MS = 1050;
@@ -89,7 +88,10 @@
   // parts names each stroke, to style or move it on its own.
   const { iconNode } = ChromeUtils.importESModule("resource://still/StillIcons.sys.mjs");
   function icon(name, className = "", parts = []) {
-    return iconNode(document, name, { className, parts });
+    const node = iconNode(document, name, { className, parts });
+    // Its name, so a pack's own drawing can take its place (still-packs.js).
+    if (typeof name === "string") node.dataset.icon = name;
+    return node;
   }
 
   // Every mode the utility button can have. Its wheel (the modes scrolling
@@ -534,6 +536,12 @@
 
   // ------------------------------------------------------------ chrome bar
 
+  // The slots stay on screen (a row or a column) instead of sliding in:
+  // Base and packs may ask for it (still-packs.js, place).
+  const slotsStay = () => document.documentElement.hasAttribute("still-tabs");
+  const slotsStacked = () => /^(left|right)$/.test(document.documentElement.getAttribute("still-tabs"));
+  const barShown = () => slotsStay() || chrome.classList.contains("open");
+
   // The bar's places and their centres as it last opened (for the lean toward the cursor).
   let nearItems = [];
   let leaning = false;
@@ -589,7 +597,7 @@
   function scheduleChromeHide(delay = 300) {
     clearTimeout(state.hideTimer);
     state.hideTimer = setTimeout(() => {
-      if (document.documentElement.hasAttribute("still-base")) return;
+      if (slotsStay()) return;
       if (state.editingTab || state.draggedTab || chrome.matches(":hover") || !agentPanel.hidden || !settingsPage.hidden) return;
       hideUtilityPanel();
       if (chrome.contains(document.activeElement)) document.activeElement.blur();
@@ -643,7 +651,7 @@
     if (!cursor) return false;
     // The side chat's right-edge check reads the same reading.
     try { window.StillChat?.onCursor?.(cursor); } catch (error) { console.error(error); }
-    if (document.documentElement.hasAttribute("still-base")) return false;
+    if (slotsStay()) return false;
     const scale = window.devicePixelRatio || 1;
     const fromTop = cursor.y / scale;
     const across = cursor.x >= 0 && cursor.x < cursor.width;
@@ -798,7 +806,7 @@
       // A tiled slot: double click breaks its split apart, every page back
       // in its own slot. Otherwise it edits the address as before.
       if (pill.stillTab?.splitview) unsplit(pill.stillTab);
-      else beginEdit(pill.stillTab);
+      else barActions[packs.doubleClick()]?.(pill.stillTab);
     });
     pill.addEventListener("keydown", (event) => {
       if (event.target !== pill) return;
@@ -1061,7 +1069,7 @@
     let before = null;
     let previous = null;
     let visual = null;
-    if (regroup && animationsAllowed() && chrome.classList.contains("open")) {
+    if (regroup && animationsAllowed() && barShown() && !slotsStacked()) {
       before = new Map();
       previous = new Map();
       for (const tab of tabs) {
@@ -1109,8 +1117,9 @@
     // Slots come and go elastically when the bar is in view (not while a
     // slot is carried or dropped, which move the row themselves).
     const elastic = changed && !before && !regroup && !reorder?.active && !dropPreview
-      && animationsAllowed() && chrome.classList.contains("open");
+      && animationsAllowed() && barShown() && !slotsStacked();
     const was = elastic ? elasticBefore(shown) : null;
+    const tops = changed && slotsStacked() ? new Map(shown.map((node) => [node, node.offsetTop])) : null;
     slotRow.style.setProperty("--slot-cells", String(cells));
     nodes.forEach((node, index) => {
       if (slotRow.children[index] !== node) slotRow.insertBefore(node, slotRow.children[index] || null);
@@ -1118,6 +1127,7 @@
     while (slotRow.children.length > cells) slotRow.lastElementChild.remove();
     if (before) playRegroup(before, previous, visual);
     if (was) playElastic(was, nodes);
+    if (tops) glideColumn(tops);
     // Nothing is being dragged: every slot heads home. One that was moved
     // (the row closed up behind a slot that left) keeps its place on screen
     // and springs from there, so no slot stays shifted off its place.
@@ -1446,10 +1456,56 @@
     return slotTabs().length >= 2 || stillWindows().length > 0;
   }
 
+  // ---- slots in a column: they glide to their new places on the same
+  // curve, and one is moved by carrying it up or down (it stays in this
+  // window; tearing off belongs to the row).
+  function glideColumn(tops) {
+    if (!animationsAllowed()) return;
+    for (const node of slotRow.children) {
+      const from = tops.get(node), by = from === undefined ? 0 : from - node.offsetTop;
+      if (by && !node.classList.contains("carried")) node.animate([{ translate: `0 ${by}px` }, { translate: "0 0" }], { duration: 240, easing: EASE });
+    }
+  }
+  function carryInColumn(pill, down) {
+    const grab = down.clientY - pill.offsetTop;
+    let carried = false;
+    const move = (event) => {
+      if (event.pointerId !== down.pointerId) return;
+      if (!carried && Math.abs(event.clientY - down.clientY) < 6) return;
+      if (!carried) {
+        carried = true;
+        state.draggedTab = pill.stillTab;
+        pill.classList.add("carried", "lifted");
+        pill.setPointerCapture(down.pointerId);
+      }
+      const y = event.clientY - grab, index = cellIndex(pill.stillTab), step = pill.offsetHeight + (parseFloat(getComputedStyle(slotRow).rowGap) || 0);
+      const by = Math.round((y - pill.offsetTop) / step);
+      if (by) moveSlot(pill.stillTab, index + by);
+      pill.style.translate = `0 ${y - pill.offsetTop}px`;
+    };
+    const end = (event) => {
+      if (event.pointerId !== down.pointerId) return;
+      for (const type of ["pointermove", "pointerup", "pointercancel"]) window.removeEventListener(type, type === "pointermove" ? move : end, true);
+      if (!carried) return;
+      state.draggedTab = null;
+      const from = pill.style.translate;
+      pill.classList.remove("carried", "lifted");
+      pill.style.removeProperty("translate");
+      if (animationsAllowed()) pill.animate([{ translate: from }, { translate: "0 0" }], { duration: 240, easing: EASE });
+      // The click that ends a carry does not open the slot.
+      window.addEventListener("click", (click) => { if (pill.contains(click.target)) { click.stopPropagation(); click.preventDefault(); } }, { capture: true, once: true });
+    };
+    for (const type of ["pointermove", "pointerup", "pointercancel"]) window.addEventListener(type, type === "pointermove" ? move : end, true);
+  }
+
   function attachReorder(pill) {
     pill.setAttribute("draggable", "true");
     pill.addEventListener("pointerdown", (event) => {
       pendingDrag = null;
+      if (slotsStacked()) {
+        if (event.button === 0 && event.isPrimary && !event.target.closest("button, input, form") && slotUnits().length > 1) carryInColumn(pill, event);
+        return;
+      }
       if (event.button !== 0 || reorder || dropPreview || event.target.closest("button, input, form")
           || state.editingTab === pill.stillTab || (state.editingTab && pill.stillTabs?.includes(state.editingTab))) return;
       // A finger slides the pages along the bar instead (touch section).
@@ -1840,7 +1896,7 @@
       showZones(zone, tab);
     } else {
       hideZones();
-      setDropPreview(dropPlan("slot", dropIndexAt(event.clientX), event.clientX));
+      setDropPreview(dropPlan("slot", dropIndexAt(event.clientX, event.clientY), event.clientX));
     }
   }
 
@@ -1891,7 +1947,7 @@
     const tab = draggedSlotTab();
     floatGhost.classList.remove("visible");
     if (!tab) { clearDropPreview(); return; }
-    const plan = dropPreview?.kind === "slot" ? dropPreview : dropPlan("slot", dropIndexAt(event.clientX), event.clientX);
+    const plan = dropPreview?.kind === "slot" ? dropPreview : dropPlan("slot", dropIndexAt(event.clientX, event.clientY), event.clientX);
     const tabs = slotTabs();
     const before = cellFirstTab(plan.index);
     const tabIndex = before ? tabPos(before) : tabs.length ? tabPos(tabs[tabs.length - 1]) + 1 : 0;
@@ -2649,7 +2705,12 @@
 
   // Which slot the pointer is over, by the row's layout (not by the slots'
   // current, possibly shifted, positions), so the preview never flickers.
-  function dropIndexAt(clientX) {
+  function dropIndexAt(clientX, clientY) {
+    if (slotsStacked()) {
+      const nodes = [...slotRow.children];
+      const at = nodes.findIndex((node) => clientY < node.getBoundingClientRect().bottom + 3);
+      return at < 0 ? nodes.length - 1 : at;
+    }
     const row = slotRow.getBoundingClientRect();
     const x = clientX - row.left;
     const nodes = [...slotRow.children];
@@ -2700,7 +2761,7 @@
     occupied.forEach((pill, index) => {
       const m = motionOf(pill);
       m.left = pill.offsetLeft;
-      m.target = plan?.mode === "insert" && index >= plan.index ? pill.offsetWidth + gapOf() : 0;
+      m.target = plan?.mode === "insert" && index >= plan.index && !slotsStacked() ? pill.offsetWidth + gapOf() : 0;
       m.spring = ROOM_SPRING;
     });
     if (plan?.mode === "insert") {
@@ -2752,7 +2813,7 @@
     clearTimeout(state.hideTimer);
     if (!chrome.classList.contains("open")) showChrome(event.clientX / window.innerWidth);
     event.dataTransfer.dropEffect = kind === "agent" ? "move" : "link";
-    setDropPreview(dropPlan(kind, dropIndexAt(event.clientX), event.clientX));
+    setDropPreview(dropPlan(kind, dropIndexAt(event.clientX, event.clientY), event.clientX));
   }
 
   slotRow.addEventListener("dragenter", onDragOver);
@@ -2767,7 +2828,7 @@
     if (!kind) return;
     event.preventDefault();
     event.stopPropagation();
-    const plan = dropPlan(kind, dropIndexAt(event.clientX), event.clientX);
+    const plan = dropPlan(kind, dropIndexAt(event.clientX, event.clientY), event.clientX);
     if (kind === "agent") {
       const id = Number(event.dataTransfer.getData(AGENT_TAB_TYPE));
       const tab = gBrowser.tabs.find((candidate) => candidate.linkedBrowser?.browserId === id);
@@ -2919,23 +2980,25 @@
   // Double-click (or Ctrl+L) turns the slot itself into the address field,
   // like a browser's URL bar. Suggestions drop down from that slot as one
   // surface with it.
+  // With an address bar that stays, that bar is the field instead.
   function beginEdit(tab) {
-    if (tab && packs?.edit(tab)) return;
     if (!tab) return;
+    const inBar = packs?.addressShown();
     // A start page already has a search box; use that instead.
-    if (isHomeUrl(tabUrl(tab))) { focusStartPage(tab); return; }
+    if (!inBar && isHomeUrl(tabUrl(tab))) { focusStartPage(tab); return; }
     if (tab !== gBrowser.selectedTab) activate(tab, 0);
     renderSlots();
-    const pill = pills.get(tab);
+    const pill = inBar ? address.site : pills.get(tab);
     if (!pill) return;
     finishEdit({ animate: false });
     state.editingTab = tab;
-    showChrome();
+    state.editingHost = pill;
+    if (!inBar) showChrome();
     pill.classList.add("editing");
     const { field, sheet } = buildEditor(tab, pill);
-    const title = (pill.stillParts?.get(tab) || pill).querySelector(".slot-title");
+    const title = pill.stillText || (pill.stillParts?.get(tab) || pill).querySelector(".slot-title");
     if (title) title.replaceWith(field);
-    chrome.append(sheet);
+    (inBar ? address.element : chrome).append(sheet);
     placeSheet(sheet, pill);
     const input = field.querySelector("input");
     input.focus();
@@ -2950,6 +3013,7 @@
   // the window. Layout coordinates, so it lines up even while the bar slides.
   // Returns the clip that shows only the slot, to grow from or fold back to.
   function placeSheet(sheet, pill) {
+    if (pill.stillText) return placeBarSheet(sheet, pill);
     const box = { x: pill.offsetLeft + slotRow.offsetLeft - 1, y: pill.offsetTop + slotRow.offsetTop - 1, width: pill.offsetWidth + 2, height: pill.offsetHeight + 2 };
     const inset = parseFloat(getComputedStyle(chrome).getPropertyValue("--still-toolbar-edge")) || 16;
     const width = Math.min(Math.max(box.width, 520), chrome.clientWidth - 2 * inset);
@@ -2966,17 +3030,34 @@
     };
   }
 
+  // The same card for the address bar: as wide as the field, and at the
+  // bottom of the window it grows upward.
+  function placeBarSheet(sheet, site) {
+    const up = document.documentElement.getAttribute("still-address") === "bottom";
+    const height = site.offsetHeight;
+    sheet.classList.toggle("up", up);
+    sheet.style.left = `${site.offsetLeft - 1}px`;
+    sheet.style.width = `${site.offsetWidth + 2}px`;
+    sheet.style[up ? "bottom" : "top"] = `${(up ? address.element.clientHeight - site.offsetTop - height : site.offsetTop) - 1}px`;
+    sheet.style[up ? "paddingBottom" : "paddingTop"] = `${height}px`;
+    sheet.style.setProperty("--field-height", `${height}px`);
+    return () => {
+      const rest = Math.max(0, sheet.offsetHeight - height - 2);
+      return `inset(${up ? rest : 0}px 0 ${up ? 0 : rest}px 0 round ${height / 2 + 1}px)`;
+    };
+  }
+
   function finishEdit({ hide = false, animate = true } = {}) {
     const tab = state.editingTab;
     if (!tab) return;
     state.editingTab = null;
-    const pill = pills.get(tab);
+    const pill = state.editingHost;
     if (pill) {
       pill.classList.remove("editing", "open");
       const field = (pill.stillParts?.get(tab) || pill).querySelector(".slot-inline");
-      if (field) field.replaceWith(h("span", { class: "slot-title", text: slotTitle(tab) }));
+      if (field) field.replaceWith(pill.stillText || h("span", { class: "slot-title", text: slotTitle(tab) }));
     }
-    const sheet = chrome.querySelector(".address-sheet");
+    const sheet = layer.querySelector(".address-sheet");
     if (sheet) {
       if (animate && animationsAllowed() && !sheet.hidden && sheet.stillSlotClip) {
         // Folds back into the slot it grew from.
@@ -3130,7 +3211,8 @@
       // the rest of your history scrolls up inside it.
       const anchor = list.querySelector(".address-row:not(.page)");
       const fit = anchor ? anchor.offsetTop - list.offsetTop + anchor.offsetHeight + 6 : Infinity;
-      const room = Math.floor(window.innerHeight - list.getBoundingClientRect().top - 24);
+      const room = Math.floor(sheet.classList.contains("up") ? pill.getBoundingClientRect().top - 24
+        : window.innerHeight - list.getBoundingClientRect().top - 24);
       list.style.maxHeight = Number.isFinite(fit) ? `${Math.max(120, Math.min(fit, room))}px` : "";
       // Grows out of the slot: the slot's shape opens into the card.
       if (opening && animationsAllowed()) {
@@ -4199,6 +4281,7 @@
 
   function openPanel(mode) {
     utilityPanel.dataset.mode = mode;
+    delete utilityPanel.dataset.at;
     utilityPanel.replaceChildren(h("div", { class: "utility-panel-heading", text: utilityMeta[mode].label }));
     utilityPanel.hidden = false;
     utilityButton.classList.add("panel-open");
@@ -4660,8 +4743,10 @@
     return rows;
   }
 
-  function renderPermissions() {
+  // at "site": opened from the lock in the address bar, so it hangs there.
+  function renderPermissions({ at = utilityPanel.dataset.at } = {}) {
     openPanel("permissions");
+    if (at === "site") utilityPanel.dataset.at = at;
     const browser = gBrowser.selectedBrowser;
     const principal = browser.contentPrincipal;
     if (!principal || !/^https?:/i.test(principal.URI?.spec || "")) {
@@ -4795,8 +4880,7 @@
     if (Services.prefs.getStringPref(PREF_THEME, "oled") === "system") applyAppIconLook();
   });
 
-  function runUtility(event) {
-    const mode = state.utilityMode;
+  function runUtility(event, mode = state.utilityMode) {
     if (!utilityPanel.hidden && utilityPanel.dataset.mode === mode) { hideUtilityPanel(); return; }
     hideUtilityPanel();
     const failed = (what) => (error) => {
@@ -4825,7 +4909,20 @@
     } else if (mode === "original") toggleOriginal(gBrowser.selectedTab);
   }
 
-  utilityButton.addEventListener("click", runUtility);
+  utilityButton.addEventListener("click", (event) => runUtility(event));
+
+  // What clicks, keys and the wheel on the bar can do (contracts/gestures.json).
+  const barActions = {
+    editAddress: beginEdit,
+    newTab: () => openNewSlot({ edit: true }),
+    closeTab: closeSlot,
+    reload: (tab) => tab?.linkedBrowser.reload(),
+    back: () => gBrowser.canGoBack && gBrowser.goBack(),
+    forward: () => gBrowser.canGoForward && gBrowser.goForward(),
+    nextTab: () => handleWheelGesture("slots", 1),
+    previousTab: () => handleWheelGesture("slots", -1),
+    ...Object.fromEntries(["bookmarks", "history", "downloads", "chat", "settings"].map((mode) => [mode, (tab, event) => runUtility(event, mode)]))
+  };
   utilityButton.addEventListener("wheel", (event) => {
     event.preventDefault();
     event.stopPropagation();
@@ -4857,7 +4954,8 @@
   // time to reach it. `hold` is only for progress notes that wait on work.
   const TOAST_MS = 3200;
   const TOAST_ACTION_MS = 6000;
-  function showToast(message, action = null, hold = 0) {
+  function showToast(message, action = null, hold = 0, moment = "toast") {
+    packs?.sound(moment);
     clearTimeout(state.toastTimer);
     toastMessage.textContent = localize(message);
     toastBookmark.hidden = !action?.bookmark;
@@ -7186,7 +7284,7 @@
       h("span", { text: localize("More") }), icon("chevron-down", "settings-more-chevron"));
     moreButton.addEventListener("click", () => { more.hidden = !more.hidden; moreButton.setAttribute("aria-expanded", String(!more.hidden)); });
 
-    const packRow = settingAction("Packs", packs.description(), packs.open);
+    const packRow = settingAction("Packs", packs.description(), openPacks);
     packRow.classList.add("still-packs-row");
     settingsBody.replaceChildren(
       settingsGroup(localize("Search"), searchBox),
@@ -9440,7 +9538,7 @@
       if (touchBar.opened && chrome.classList.contains("open")) hideBarByTouch();
       return;
     }
-    if (!chrome.classList.contains("open") || touchBar.press || reorder) return;
+    if (!barShown() || slotsStacked() || touchBar.press || reorder) return;
     const target = event.target;
     if (!chrome.contains(target) || target.closest?.("input, textarea, form, .utility-panel, .slot.editing")) return;
     let node = target;
@@ -9527,7 +9625,7 @@
 
   // ---- two fingers on a touchpad over the open bar
   window.addEventListener("wheel", (event) => {
-    if (event.ctrlKey || event.metaKey || event.altKey || event.deltaMode !== 0 || !chrome.classList.contains("open")) return;
+    if (event.ctrlKey || event.metaKey || event.altKey || event.deltaMode !== 0 || !barShown() || slotsStacked()) return;
     if (!chrome.contains(event.target) || event.target.closest?.(".utility-panel, input, textarea")) return;
     if (Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;
     event.preventDefault();
@@ -9545,7 +9643,7 @@
   }
 
   document.addEventListener("pointerdown", (event) => {
-    if (!event.target.closest?.(".utility-button, .utility-panel:not(.agent-panel)")) hideUtilityPanel();
+    if (!event.target.closest?.(".utility-button, .mode-control, .site-lock, .utility-panel:not(.agent-panel)")) hideUtilityPanel();
     // The agent gallery is a page, not a popup: clicks inside it never close
     // it. Picking a slot on the bar does, to show that slot.
     if (event.target.closest?.("#still-chrome .slot")) { hideAgentPanel(); hideSettings(); }
@@ -9859,7 +9957,6 @@
   }
 
   window.StillChrome = {
-    packURL: stillChromeUrl("packs.html"),
     onPageMessage,
     onWheelGesture: handleWheelGesture,
     showToast,
@@ -9896,17 +9993,61 @@
     agent: { ask: askAgent, unask: unaskAgent, refused: agentRefused, update: updateAgent, finished: agentFinished, openTab: openAgentTab, showTab: showAgentTab, tabs: agentTabs, onScreen: agentOnScreen, ownerLeft: agentOwnerLeft, changed: agentChanged }
   };
 
+  const address = window.installStillAddress({ h, icon, localize, tabUrl, savedTabUrl, displayUrl, isHomeUrl, edit: beginEdit,
+    permissions(from) {
+      if (!utilityPanel.hidden && utilityPanel.dataset.at) hideUtilityPanel();
+      else renderPermissions(from);
+    } });
+  layer.append(address.element);
+  // A pack's motion: the springs and curves this file animates with.
+  function followMotion({ springs, easings }) {
+    for (const [name, spring] of Object.entries({ ROOM: ROOM_SPRING, DROP: DROP_SPRING, FOLLOW: FOLLOW_SPRING, TEAR: TEAR_SPRING,
+      STRIP: STRIP_SPRING, STRETCH: STRETCH_SPRING, POINTER: POINTER_SPRING, RING: RING_SPRING })) {
+      // The strip's two springs are worked out for no overshoot: speed only.
+      if (springs[name]) Object.assign(spring, "zeta" in spring ? springs[name] : { omega: springs[name].omega });
+    }
+    const ease = easings["still-ease"];
+    if (ease) EASE = Array.isArray(ease) ? `cubic-bezier(${ease.join(", ")})` : ease;
+  }
   packs = window.installStillPacks({
-    h, chrome, layer, localize, theme: resolvedTheme, language: /^de/i.test(locale) ? "de" : "en",
-    addressOf: tab => displayUrl(tabUrl(tab)), navigate: (tab, text) => navigateWithSlide(tab, normalizeInput(text)),
+    h, chrome, layer, slotRow, topControls, icon, localize, address, motion: followMotion, actions: barActions, openMode: runUtility, toast: showToast,
+    buttons: { agent: agentButton, tool: utilityButton, minimize: minimizeButton, maximize: maximizeButton, close: closeButton },
+    pagesUrl: stillChromeUrl("pages.html"),
+    pages: { language: /^de/i.test(locale) ? "de" : "en", theme: resolvedTheme, close: hidePacks, fetch: (url, init) => window.fetch(url, { ...init, credentials: "omit" }) },
+    // The slots moved to another place: they are drawn there at once.
+    placed() {
+      finishEdit({ animate: false });
+      hideUtilityPanel();
+      finishSlide();
+      slotMotion.clear();
+      for (const gone of chrome.querySelectorAll(".slot.leaving")) gone.remove();
+      for (const pill of slotRow.children) for (const name of ["translate", "width", "filter"]) pill.style.removeProperty(name);
+      if (slotsStay()) showChrome(); else scheduleChromeHide(900);
+      queueRender();
+    },
     refresh(changed) {
       if (changed) {
         tellDarkPages();
+        if (!activeUtilityModes().includes(state.utilityMode)) state.utilityMode = activeUtilityModes()[0];
+        renderUtilityButton();
         if (!settingsPage.hidden) renderSettings();
       }
       queueRender();
     }
   });
+  layer.append(packs.frame);
+  packs.frame.hidden = true;
+  function openPacks() {
+    packs.ready(() => {
+      if (packs.frame.dataset.error) { showToast("Could not load packs", null, 0, "error"); return; }
+      packs.frame.hidden = false;
+      packs.frame.contentWindow.openPacks();
+    });
+  }
+  function hidePacks() {
+    packs.frame.hidden = true;
+    document.querySelector(".still-packs-row")?.focus({ preventScroll: true });
+  }
   systemDark.addEventListener("change", packs.update);
   lazy.StillShared.extensionReady.then(packs.update);
   renderSlots();

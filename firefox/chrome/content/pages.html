@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en" still="" still-page="" data-still-theme="oled">
+<head>
+  <meta charset="utf-8">
+  <!-- Nothing here reaches the internet by itself: the marketplace is asked by the window (still-packs.js). -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src chrome: resource:; style-src chrome: resource: 'unsafe-inline'; font-src chrome: resource:; img-src chrome: resource: data: blob: page-icon:; connect-src 'none'">
+  <title>Still</title>
+  <link rel="stylesheet" href="ui/still-tokens.css">
+  <link rel="stylesheet" href="ui/still-ui.css">
+  <style>
+    body { margin: 0; background: var(--still-canvas); color: var(--still-text); }
+    main { padding: 28px 16px 70px; }
+    .st-settings { font: 14px/1.45 var(--st-font, Inter, sans-serif); }
+  </style>
+  <script defer src="pages-kit.js"></script>
+  <script defer src="ui/still-ui.global.js"></script>
+  <script defer src="pages.js"></script>
+</head>
+<body><main></main></body>
+</html>

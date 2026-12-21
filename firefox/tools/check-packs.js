@@ -16,7 +16,7 @@ const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="n
 (async () => {
   const session = await launch({ headless: true, extension: true, args: ['--width','1200','--height','760'], prefs: { 'still.language': 'en' } });
   const m = session.marionette;
-  const run = script => m.run(`const f=document.getElementById("still-packs-page"), w=f?.contentWindow, e=w?.engine, root=document.documentElement; ${script}`);
+  const run = script => m.run(`const f=document.getElementById("still-pages"), w=f?.contentWindow, e=w?.engine, root=document.documentElement; ${script}`);
   const shot = async name => {
     await wait(550);
     if (process.argv[2]) fs.writeFileSync(path.join(process.argv[2], name+'.png'), Buffer.from(await m.screenshot(), 'base64'));
@@ -42,7 +42,7 @@ const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="n
     await shot('base');
     assert(await run('return root.hasAttribute("still-base") && f.hidden && gBrowser.selectedBrowser.getBoundingClientRect().top >= 98'));
     await run('StillChrome.beginEdit(gBrowser.selectedTab)');
-    assert.equal(await run('return document.activeElement.id'), 'still-base-address');
+    assert(await run('return document.activeElement.matches("#still-address .site input")'));
     await run(`const field=document.activeElement;
       field.value=WebExtensionPolicy.getByID("still-prototype@tim.local").getURL("newtab.html#base");
       field.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}))`);
@@ -61,7 +61,9 @@ const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="n
     await shot('options');
     await run('w.document.querySelector(".st-settings-close").click(); document.querySelector("#still-settings .agent-gallery-close").click()');
     await shot('demo');
-    assert.equal(await run('return root.style.getPropertyValue("--still-canvas")'), '#0a252c');
+    assert.equal(await run('return getComputedStyle(document.getElementById("still-chrome")).getPropertyValue("--still-canvas").trim()'), '#0a252c');
+    // The window itself, and with it every prompt, keeps Still's own colours.
+    assert.notEqual(await run('return getComputedStyle(root).getPropertyValue("--still-canvas").trim()'), '#0a252c');
     await m.content();
     assert.equal(await m.run('return getComputedStyle(document.documentElement).getPropertyValue("--still-canvas").trim()'), '#0a252c');
     await m.chrome();
@@ -74,7 +76,9 @@ const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="n
     if (process.argv[2]) fs.copyFileSync(archive, path.join(process.argv[2], 'Tide-1.0.0.stillpack'));
     await run('e.setPart("org.example.tide","settings",false); e.move("org.example.tide",1); e.setOption("org.example.tide","accent","#99ffff")');
     assert.equal(await run('return Services.prefs.getBoolPref("still.peek.enabled",true)'), true);
-    await run(`w.document.querySelector('[data-id="org.example.tide"] [data-act="remove"]').click()`);
+    await run(`w.openPacks(); const row='[data-id="org.example.tide"]';
+      if(!w.document.querySelector(row+' [data-act="remove"]')) w.document.querySelector(row+' .st-pack-head').click();
+      w.document.querySelector(row+' [data-act="remove"]').click()`);
     assert(await run('return !e.resolved.images.logo'));
     await run('w.document.querySelector(".st-toast-action").click(); return w.flushed()');
     assert(await run('return !!e.resolved.images.logo'));
