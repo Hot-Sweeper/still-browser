@@ -71,10 +71,17 @@ export const MODULE_TEXT = Object.freeze({
     srcEscapes: 'hides text in escapes',
     srcScriptEnd: 'contains </script or <!--, which ends inline code; write \'<\' + \'/script\'',
     // Notes on the Packs page.
-    slotMissing: (slot, app) => `${app} has no ${slot}, so that module waits`,
+    // slot: its title from the app's contract, quoted (slotTitle).
+    slotMissing: (slot, app) => `${app} has no part called ${slot}, so that code waits`,
     slotNewer: (slot, app) => `${slot} needs a newer ${app}; the default part shows`,
     slotOlder: (slot, app) => `${slot} was made for an older ${app}; the default part shows`,
     moduleStopped: (slot, why) => `${slot} stopped (${why}); the default part shows`,
+    slotShows: (slot, where) => `${slot} shows ${where}`,
+    shows: (where) => `Shows ${where}`,
+    showsIn: { phone: 'in the phone layout', desktop: 'in the wide window' },
+    slotQuote: (title) => `"${title}"`,
+    slotTitles: { tabs: 'Tabs', player: 'Player', controls: 'Player controls', overview: 'Overview', today: 'Today', library: 'Library', toast: 'Toasts', sheet: 'Sheets', 'settings.rows': 'Settings rows' },
+    codeOff: 'Its code is off on this device. Turn on Modules to use it',
     codeChanged: 'Its code changed, so its modules stay off until you turn them on again',
     arrivedLocked: 'Added on another device. It has parts that run code, so it stays off here until you turn it on and check them',
     // Why a module stopped, inside moduleStopped.
@@ -115,10 +122,16 @@ export const MODULE_TEXT = Object.freeze({
     srcPacked: 'ist gepackter Code',
     srcEscapes: 'versteckt Text in Escapes',
     srcScriptEnd: 'enthält </script oder <!--, das beendet eingebetteten Code; schreib \'<\' + \'/script\'',
-    slotMissing: (slot, app) => `${app} hat kein ${slot}, darum wartet dieses Modul`,
+    slotMissing: (slot, app) => `${app} hat keinen Teil namens ${slot}, darum wartet dieser Code`,
     slotNewer: (slot, app) => `${slot} braucht ein neueres ${app}; der Standard bleibt`,
     slotOlder: (slot, app) => `${slot} ist für ein älteres ${app} gebaut; der Standard bleibt`,
     moduleStopped: (slot, why) => `${slot} wurde beendet (${why}); der Standard bleibt`,
+    slotShows: (slot, where) => `${slot} ist ${where} zu sehen`,
+    shows: (where) => `Zu sehen ${where}`,
+    showsIn: { phone: 'in der Telefon-Ansicht', desktop: 'im breiten Fenster' },
+    slotQuote: (title) => `„${title}“`,
+    slotTitles: { tabs: 'Tabs', player: 'Player', controls: 'Player-Steuerung', overview: 'Übersicht', today: 'Heute', library: 'Mediathek', toast: 'Hinweise', sheet: 'Blätter', 'settings.rows': 'Zeilen der Einstellungen' },
+    codeOff: 'Sein Code ist auf diesem Gerät aus. Schalte Module ein, um ihn zu nutzen',
     codeChanged: 'Sein Code hat sich geändert, darum bleiben seine Module aus, bis du sie wieder einschaltest',
     arrivedLocked: 'Auf einem anderen Gerät hinzugefügt. Es hat Teile, die Code ausführen, darum bleibt es hier aus, bis du es einschaltest und sie prüfst',
     whyTimeout: 'nicht in 2 s bereit',
@@ -224,9 +237,12 @@ const jsonSize = (v) => { try { return JSON.stringify(v).length; } catch { retur
 
 /* ---------------------------------------------------------------- slots
    contracts/slots.json: { app, version, slots: [{ id, version, area, state,
-   actions, sees }] }. area: "strip" | "pane" | "row" | "sheet", or
+   actions, sees, title, forms, shows }] }. area: "strip" | "pane" | "row" | "sheet", or
    { kind, minHeight, maxHeight }. actions: { name: <args schema> }. sees:
-   what the slot shows a module, in plain words ({ en, de }), for the review sheet. */
+   what the slot shows a module, in plain words ({ en, de }), for the review sheet.
+   title: its name for a person ("Section tabs"), in every message. forms: where the
+   app shows it, when not everywhere (["phone"]), and shows: that place in words that
+   follow "Shows" ("on the phone's tab bar"). */
 export const AREAS = ['strip', 'pane', 'row', 'sheet'];
 /** The slots of one app: Map id -> { id, version, area, state, actions, sees }. Throws on a bad contract. */
 export function normaliseSlots(slots = [], app = null) {
@@ -253,7 +269,10 @@ export function normaliseSlots(slots = [], app = null) {
     if (!sees || typeof sees.en !== 'string' || !sees.en.trim() || Object.values(sees).some((x) => typeof x !== 'string' || x.length > 200)) {
       throw new Error(`${where}: "sees" must say in plain words what the slot shows a module (strings, at most 200 characters)`);
     }
-    out.set(s.id, { id: s.id, version: s.version, area, state, actions, sees: { ...sees } });
+    // Its name and where it shows, in the app's words; an older contract has neither.
+    const words = (v) => (typeof v === 'string' && v.trim() ? { en: v } : isObj(v) && typeof v.en === 'string' && v.en.trim() ? { ...v } : null);
+    const forms = Array.isArray(s.forms) && s.forms.length && s.forms.every((f) => f === 'phone' || f === 'desktop') ? [...s.forms] : ['desktop', 'phone'];
+    out.set(s.id, { id: s.id, version: s.version, area, state, actions, sees: { ...sees }, title: words(s.title), forms, shows: words(s.shows) });
   }
   return out;
 }
@@ -424,8 +443,20 @@ export function slotNotes(modules, slots, app) {
   }
   return out;
 }
-/** "the tabs" style name of a slot, for notes: the part after the app. */
-export const slotName = (slot) => slotPart(slot) || slot;
+const inLang = (v, lang) => v?.[lang] || v?.en || null;
+/** What a person calls a slot: its title in the app's contract, a usual name, or its id made readable. Never the id itself. */
+export function slotTitle(slots, id, W = MODULE_TEXT.en, lang = 'en') {
+  const part = slotPart(id) || id;
+  const plain = part.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[._-]+/g, ' ').toLowerCase();
+  return inLang(slots?.get(id)?.title, lang) || W.slotTitles?.[part] || plain.charAt(0).toUpperCase() + plain.slice(1);
+}
+/** Where a module shows when it is not in this form: "on the phone's tab bar", or null when it shows here. */
+export function slotElsewhere(slot, module, form, W = MODULE_TEXT.en, lang = 'en') {
+  if (!slot || !form) return null;
+  const own = module?.for?.forms, forms = slot.forms.filter((f) => !own || own.includes(f));
+  if (forms.includes(form) || !forms.length) return null;
+  return (forms.length === slot.forms.length && inLang(slot.shows, lang)) || W.showsIn[forms[0]];
+}
 
 /* ------------------------------------------------------------ approvals
    packs/approvals.json, per device, never synced:

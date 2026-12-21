@@ -10,7 +10,10 @@
 // socket only this user can open, $XDG_RUNTIME_DIR/still/sync.sock (0600).
 //
 // It is a systemd user unit, installed by the first Still app where the person
-// presses Connect (`node service.mjs install`), and absent until then.
+// presses Connect (`node service.mjs install`), and absent until then. With no
+// device connected and nobody connecting it switches itself off again after a
+// minute (its unit disabled, its share off the tailnet); the next Connect
+// starts it.
 //
 //   node service.mjs run          the service (what the unit starts)
 //   node service.mjs install      copy itself beside the keys, write the unit, start it
@@ -49,6 +52,7 @@ const SETTLE_MS = 3000;
 const DONE_MS = 15 * 1000;
 const MAX_LINE = 64 * 1024;
 const UNDO_MAX_MS = 30 * 1000;
+const ALONE_MS = 60 * 1000;
 const RETRY_MS = [1000, 2000, 5000, 15000, 60000];
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -144,8 +148,12 @@ async function serveOff(run, port) {
  * computer find and reach each other on 127.0.0.1 without Tailscale. It is
  * refused unless this process runs under node's test runner and every folder
  * is a temp folder, so no installed service can ever drop the Tailscale gate.
+ *
+ * onAlone(still): no device is connected, nobody is connecting and nothing
+ * waits, for aloneMs. It switches the service off for good and answers true;
+ * still() says whether that holds after it. The caller then closes it.
  */
-export async function startService({ places: P = places(), name = os.hostname(), kind = 'computer', port = PORT, run = runCommand, log = (...a) => console.error('still-sync:', ...a), now = Date.now, test = null } = {}) {
+export async function startService({ places: P = places(), name = os.hostname(), kind = 'computer', port = PORT, run = runCommand, log = (...a) => console.error('still-sync:', ...a), now = Date.now, test = null, onAlone = null, aloneMs = ALONE_MS } = {}) {
   if (test) {
     const tmp = os.tmpdir();
     // Checked before anything is made: a refused folder is never created.
@@ -162,6 +170,8 @@ export async function startService({ places: P = places(), name = os.hostname(),
   let settings = {};
   try { settings = JSON.parse(await fsp.readFile(settingsFile, 'utf8')) || {}; } catch {}
   const saveSettings = () => writeAtomic(settingsFile, `${JSON.stringify(settings)}\n`, 0o600);
+  // Started again after it switched itself off.
+  if (settings.off) { delete settings.off; await saveSettings(); }
 
   // The tailnet: who may knock (the owner's own login), the names it uses, the address others keep.
   let net0 = test?.loopback ? { ok: true, test: true } : await tailnet(run);
@@ -315,6 +325,7 @@ export async function startService({ places: P = places(), name = os.hostname(),
         await savePending().catch((e) => log('pending', e.message));
         soon(); // the revocation goes to every other device at once
         await offTailnetIfAlone().catch(() => {});
+        restSoon();
       } catch (e) {
         p.tries = (p.tries || 0) + 1;
         p.next = now() + RETRY_MS[Math.min(p.tries, RETRY_MS.length) - 1];
@@ -339,6 +350,27 @@ export async function startService({ places: P = places(), name = os.hostname(),
   }
   let closed = false;
   plan(); // Disconnects a quit left behind: their window may be over already
+
+  // With nothing to keep in step the service is not needed: off for good, until the next Connect.
+  const alone = () => !closed && !peer.peers().length && !connecting() && !Object.keys(pending).length && !committing.size;
+  let resting = null;
+  function restSoon() {
+    clearTimeout(resting);
+    if (!onAlone || closed || peer.peers().length) return;
+    resting = setTimeout(() => rest().catch((e) => { log('off', e.message); restSoon(); }), aloneMs);
+    resting.unref?.();
+  }
+  async function rest() {
+    // A Connect nobody ended (its app closed): its time is over.
+    if (connecting() && connect.until < now()) fail('time');
+    if (!alone()) return restSoon();
+    await offTailnetIfAlone();
+    // Never off while its share is still on the tailnet.
+    if (Number.isInteger(settings.share) || !alone() || !(await onAlone(alone))) return restSoon();
+    settings.off = true;
+    await saveSettings();
+  }
+  restSoon();
 
   const calls = {
     async status() {
@@ -416,6 +448,7 @@ export async function startService({ places: P = places(), name = os.hostname(),
       peer.closePairing();
       connect = null;
       await offTailnetIfAlone();
+      restSoon();
       return calls.status();
     },
     // Kept as pending at once (on disk), done when its Undo window ends.
@@ -480,6 +513,7 @@ export async function startService({ places: P = places(), name = os.hostname(),
     async close() {
       closed = true;
       clearTimeout(planned);
+      clearTimeout(resting);
       await Promise.allSettled([...committing.values()]);
       clearInterval(timer);
       clearTimeout(settle);
@@ -686,13 +720,15 @@ export async function install({ places: P = places(), runtime = process.execPath
 /**
  * At an app's start: a unit whose runtime is gone (node updated or moved
  * away) is written again with this one, quietly, and restarted. Nothing
- * happens when there is no unit, or its runtime is still there.
+ * happens when there is no unit, its runtime is still there, or the service
+ * switched itself off (the next Connect writes the unit anyway).
  */
 export async function repair({ places: P = places(), runtime = process.execPath, electron = !!process.versions.electron, run = runCommand } = {}) {
   const old = await fsp.readFile(P.unit, 'utf8').catch(() => null);
   if (old === null) return { repaired: false, installed: false };
   const was = unitRuntime(old);
   if (was && fs.existsSync(was)) return { repaired: false, installed: true };
+  if ((await readJsonFile(path.join(P.sync, 'settings.json'))).off) return { repaired: false, installed: true };
   runtime = realRuntime(runtime);
   if (!runtime) return { repaired: false, installed: true, runtime: false };
   const script = path.join(P.service, 'sync', 'service.mjs');
@@ -741,9 +777,17 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       // drives a real service on 127.0.0.1 (the Android kit's PhoneSyncServiceTest). It
       // prints one line, { url, socket }, once it listens.
       const test = rest.includes('--test-loopback') ? { loopback: true } : null;
-      const svc = await startService({ test, ...(flag('name') ? { name: flag('name') } : {}) });
-      if (test) out({ url: svc.url, socket: svc.socket, id: svc.peer.id });
+      let svc = null;
       const stop = () => svc.close().finally(() => process.exit(0));
+      // Only its own unit (systemd gives it an invocation id): one started by hand stays until it is stopped.
+      const onAlone = test || !process.env.INVOCATION_ID ? null : async (still) => {
+        await runCommand('systemctl', ['--user', 'disable', UNIT]);
+        if (!still()) { await runCommand('systemctl', ['--user', 'enable', UNIT]); return false; }
+        setTimeout(stop, 500);
+        return true;
+      };
+      svc = await startService({ test, onAlone, ...(flag('name') ? { name: flag('name') } : {}) });
+      if (test) out({ url: svc.url, socket: svc.socket, id: svc.peer.id });
       process.on('SIGTERM', stop);
       process.on('SIGINT', stop);
       return;

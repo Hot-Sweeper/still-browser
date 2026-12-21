@@ -1224,9 +1224,11 @@ function hasValues(part, e) {
   if (part === 'settings' || part === 'gestures') return isObj(e.values) && Object.keys(e.values).length > 0;
   return isObj(e.files) && Object.keys(e.files).length > 0;
 }
-function summarise(pack, dropped, app, W = EN) {
-  const bits = partsHere(pack, app).map((p) => W.part[p]);
+/** code: false leaves its modules out, for a pack whose code was not allowed; null when nothing else is in it. */
+function summarise(pack, dropped, app, W = EN, code = true) {
+  const bits = partsHere(pack, app).filter((p) => code || p !== 'modules').map((p) => W.part[p]);
   if (pack.options.length) bits.push(W.options(pack.options.length));
+  if (!code && !bits.length && !dropped.length) return null;
   let s = bits.length ? andList(bits, W.and) : W.nothing;
   if (dropped.length) s += `. ${W.leftOut(dropped.length)}`;
   return s;
@@ -2159,7 +2161,7 @@ export function createPacks({
           list().packs[id] = before;
           commit('on', id);
         };
-        return { ok: true, id, name: v.pack.name, undo, same, updated: was && !fresh, on: e.on, summary: v.summary, left: v.dropped, notes: v.notes, required: e.on ? [] : required, fingerprint: fp, modules: v.pack.modules.length > 0, revoked: changedCode.has(id) };
+        return { ok: true, id, name: v.pack.name, undo, same, updated: was && !fresh, on: e.on, summary: v.summary, summaryNoCode: summarise(v.pack, v.dropped, app, W, false), left: v.dropped, notes: v.notes, required: e.on ? [] : required, fingerprint: fp, modules: v.pack.modules.length > 0, revoked: changedCode.has(id) };
       } catch (err) {
         if (err instanceof PackError) return { ok: false, reason: err.say(W) };
         throw err;
@@ -2290,11 +2292,14 @@ export function createPacks({
       return {
         id, name: p.name, author: p.author, version: p.version, description: text(p.description, lang), fingerprint: b.fingerprint,
         // sees: what the slot shows the module, in the app's own plain words (contracts/slots.json).
-        modules: p.modules.map((m) => ({ slot: m.slot, hosts: m.hosts, wasm: m.wasm.length > 0, sees: C.slots.has(m.slot) ? text(C.slots.get(m.slot).sees, lang) || null : null })),
+        // title: what the app calls it; shows: where, when it is not in this form.
+        modules: p.modules.map((m) => ({ slot: m.slot, title: StillModules.slotTitle(C.slots, m.slot, W, lang), hosts: m.hosts, wasm: m.wasm.length > 0, sees: C.slots.has(m.slot) ? text(C.slots.get(m.slot).sees, lang) || null : null, shows: StillModules.slotElsewhere(C.slots.get(m.slot), m, form_, W, lang) })),
         hosts: [...new Set(p.modules.flatMap((m) => m.hosts))],
         new: StillModules.newSince(approvals.packs[id], p.modules), approved: modulesOn(id), locked: lockedHere(id),
       };
     },
+    /** Its code has a place in this app and was not allowed on this device yet: the page asks, right after adding. */
+    asks: (id) => codeHere(id) && !approvedHere(id),
     /** The person's own Add on this device: the modules may run, for this fingerprint only. */
     approve(id) {
       const b = bodies.get(id);
@@ -2551,15 +2556,24 @@ export function createPacks({
     }
     return out;
   }
+  const slotNamed = (slot) => W.slotQuote(StillModules.slotTitle(C.slots, slot, W, lang));
+  /** This app has a place for some of its code, in the version it was made for. */
+  const codeHere = (id) => !!bodies.get(id)?.pack.modules.some((m) => m.web && C.slots.get(m.slot)?.version === m.contract);
   function moduleNotes(id) {
     const p = bodies.get(id)?.pack;
     if (!p?.modules.length) return [];
     const out = [];
     if (lockedHere(id)) out.push(W.arrivedLocked);
     else if (changedCode.has(id)) out.push(W.codeChanged);
+    else if (codeHere(id) && !modulesOn(id)) out.push(W.codeOff);
+    // What waits for another version of the app is worth knowing before it is turned on, too.
+    for (const n of StillModules.slotNotes(p.modules, C.slots, app)) out.push(say(W, n.key, [slotNamed(n.slot), appName]));
     if (!modulesOn(id)) return out;
-    for (const n of StillModules.slotNotes(p.modules, C.slots, app)) out.push(say(W, n.key, [n.slot, appName]));
-    for (const [slot, why] of stopped.get(id) || []) out.push(W.moduleStopped(slot, StillModules.whyWords(W, why)));
+    for (const m of p.modules) {
+      const where = m.web && !stopped.get(id)?.has(m.slot) && StillModules.slotElsewhere(C.slots.get(m.slot), m, form_, W, lang);
+      if (where) out.push(W.slotShows(slotNamed(m.slot), where));
+    }
+    for (const [slot, why] of stopped.get(id) || []) out.push(W.moduleStopped(slotNamed(slot), StillModules.whyWords(W, why)));
     return out;
   }
   function noteLines(id) {

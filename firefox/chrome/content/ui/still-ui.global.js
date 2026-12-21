@@ -592,10 +592,17 @@ const MODULE_TEXT = Object.freeze({
     srcEscapes: 'hides text in escapes',
     srcScriptEnd: 'contains </script or <!--, which ends inline code; write \'<\' + \'/script\'',
     // Notes on the Packs page.
-    slotMissing: (slot, app) => `${app} has no ${slot}, so that module waits`,
+    // slot: its title from the app's contract, quoted (slotTitle).
+    slotMissing: (slot, app) => `${app} has no part called ${slot}, so that code waits`,
     slotNewer: (slot, app) => `${slot} needs a newer ${app}; the default part shows`,
     slotOlder: (slot, app) => `${slot} was made for an older ${app}; the default part shows`,
     moduleStopped: (slot, why) => `${slot} stopped (${why}); the default part shows`,
+    slotShows: (slot, where) => `${slot} shows ${where}`,
+    shows: (where) => `Shows ${where}`,
+    showsIn: { phone: 'in the phone layout', desktop: 'in the wide window' },
+    slotQuote: (title) => `"${title}"`,
+    slotTitles: { tabs: 'Tabs', player: 'Player', controls: 'Player controls', overview: 'Overview', today: 'Today', library: 'Library', toast: 'Toasts', sheet: 'Sheets', 'settings.rows': 'Settings rows' },
+    codeOff: 'Its code is off on this device. Turn on Modules to use it',
     codeChanged: 'Its code changed, so its modules stay off until you turn them on again',
     arrivedLocked: 'Added on another device. It has parts that run code, so it stays off here until you turn it on and check them',
     // Why a module stopped, inside moduleStopped.
@@ -636,10 +643,16 @@ const MODULE_TEXT = Object.freeze({
     srcPacked: 'ist gepackter Code',
     srcEscapes: 'versteckt Text in Escapes',
     srcScriptEnd: 'enthält </script oder <!--, das beendet eingebetteten Code; schreib \'<\' + \'/script\'',
-    slotMissing: (slot, app) => `${app} hat kein ${slot}, darum wartet dieses Modul`,
+    slotMissing: (slot, app) => `${app} hat keinen Teil namens ${slot}, darum wartet dieser Code`,
     slotNewer: (slot, app) => `${slot} braucht ein neueres ${app}; der Standard bleibt`,
     slotOlder: (slot, app) => `${slot} ist für ein älteres ${app} gebaut; der Standard bleibt`,
     moduleStopped: (slot, why) => `${slot} wurde beendet (${why}); der Standard bleibt`,
+    slotShows: (slot, where) => `${slot} ist ${where} zu sehen`,
+    shows: (where) => `Zu sehen ${where}`,
+    showsIn: { phone: 'in der Telefon-Ansicht', desktop: 'im breiten Fenster' },
+    slotQuote: (title) => `„${title}“`,
+    slotTitles: { tabs: 'Tabs', player: 'Player', controls: 'Player-Steuerung', overview: 'Übersicht', today: 'Heute', library: 'Mediathek', toast: 'Hinweise', sheet: 'Blätter', 'settings.rows': 'Zeilen der Einstellungen' },
+    codeOff: 'Sein Code ist auf diesem Gerät aus. Schalte Module ein, um ihn zu nutzen',
     codeChanged: 'Sein Code hat sich geändert, darum bleiben seine Module aus, bis du sie wieder einschaltest',
     arrivedLocked: 'Auf einem anderen Gerät hinzugefügt. Es hat Teile, die Code ausführen, darum bleibt es hier aus, bis du es einschaltest und sie prüfst',
     whyTimeout: 'nicht in 2 s bereit',
@@ -745,9 +758,12 @@ const jsonSize = (v) => { try { return JSON.stringify(v).length; } catch { retur
 
 /* ---------------------------------------------------------------- slots
    contracts/slots.json: { app, version, slots: [{ id, version, area, state,
-   actions, sees }] }. area: "strip" | "pane" | "row" | "sheet", or
+   actions, sees, title, forms, shows }] }. area: "strip" | "pane" | "row" | "sheet", or
    { kind, minHeight, maxHeight }. actions: { name: <args schema> }. sees:
-   what the slot shows a module, in plain words ({ en, de }), for the review sheet. */
+   what the slot shows a module, in plain words ({ en, de }), for the review sheet.
+   title: its name for a person ("Section tabs"), in every message. forms: where the
+   app shows it, when not everywhere (["phone"]), and shows: that place in words that
+   follow "Shows" ("on the phone's tab bar"). */
 const AREAS = ['strip', 'pane', 'row', 'sheet'];
 /** The slots of one app: Map id -> { id, version, area, state, actions, sees }. Throws on a bad contract. */
 function normaliseSlots(slots = [], app = null) {
@@ -774,7 +790,10 @@ function normaliseSlots(slots = [], app = null) {
     if (!sees || typeof sees.en !== 'string' || !sees.en.trim() || Object.values(sees).some((x) => typeof x !== 'string' || x.length > 200)) {
       throw new Error(`${where}: "sees" must say in plain words what the slot shows a module (strings, at most 200 characters)`);
     }
-    out.set(s.id, { id: s.id, version: s.version, area, state, actions, sees: { ...sees } });
+    // Its name and where it shows, in the app's words; an older contract has neither.
+    const words = (v) => (typeof v === 'string' && v.trim() ? { en: v } : isObj(v) && typeof v.en === 'string' && v.en.trim() ? { ...v } : null);
+    const forms = Array.isArray(s.forms) && s.forms.length && s.forms.every((f) => f === 'phone' || f === 'desktop') ? [...s.forms] : ['desktop', 'phone'];
+    out.set(s.id, { id: s.id, version: s.version, area, state, actions, sees: { ...sees }, title: words(s.title), forms, shows: words(s.shows) });
   }
   return out;
 }
@@ -945,8 +964,20 @@ function slotNotes(modules, slots, app) {
   }
   return out;
 }
-/** "the tabs" style name of a slot, for notes: the part after the app. */
-const slotName = (slot) => slotPart(slot) || slot;
+const inLang = (v, lang) => v?.[lang] || v?.en || null;
+/** What a person calls a slot: its title in the app's contract, a usual name, or its id made readable. Never the id itself. */
+function slotTitle(slots, id, W = MODULE_TEXT.en, lang = 'en') {
+  const part = slotPart(id) || id;
+  const plain = part.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[._-]+/g, ' ').toLowerCase();
+  return inLang(slots?.get(id)?.title, lang) || W.slotTitles?.[part] || plain.charAt(0).toUpperCase() + plain.slice(1);
+}
+/** Where a module shows when it is not in this form: "on the phone's tab bar", or null when it shows here. */
+function slotElsewhere(slot, module, form, W = MODULE_TEXT.en, lang = 'en') {
+  if (!slot || !form) return null;
+  const own = module?.for?.forms, forms = slot.forms.filter((f) => !own || own.includes(f));
+  if (forms.includes(form) || !forms.length) return null;
+  return (forms.length === slot.forms.length && inLang(slot.shows, lang)) || W.showsIn[forms[0]];
+}
 
 /* ------------------------------------------------------------ approvals
    packs/approvals.json, per device, never synced:
@@ -1082,7 +1113,7 @@ async function policyHash(text) {
 function whyWords(W, why) { return sayIn(W, why[0], why.slice(1)); }
 const moduleSay = sayIn;
 
-return Object.freeze({ MODULE_API, MODULE_LIMITS, MODULE_FILES, MODULE_TEXT, schemaOf, checkValue, AREAS, normaliseSlots, sourceProblem, moduleFileProblem, checkModules, undeclaredWasm, moduleSourceProblems, resolveSlot, slotNotes, slotName, approvalsOf, approvedFor, newSince, FRAME_SANDBOX, FRAME_DENY, FRAME_ALLOW, modulePolicy, checkFromModule, checkState, rateGate, policyHash, whyWords, moduleSay });
+return Object.freeze({ MODULE_API, MODULE_LIMITS, MODULE_FILES, MODULE_TEXT, schemaOf, checkValue, AREAS, normaliseSlots, sourceProblem, moduleFileProblem, checkModules, undeclaredWasm, moduleSourceProblems, resolveSlot, slotNotes, slotTitle, slotElsewhere, approvalsOf, approvedFor, newSince, FRAME_SANDBOX, FRAME_DENY, FRAME_ALLOW, modulePolicy, checkFromModule, checkState, rateGate, policyHash, whyWords, moduleSay });
 })();
 const StillArrange = (() => {
 /* Still packs: arrangement, gestures and keys (plans/PACK-FORMAT.md, Layouts
@@ -2743,9 +2774,11 @@ function hasValues(part, e) {
   if (part === 'settings' || part === 'gestures') return isObj(e.values) && Object.keys(e.values).length > 0;
   return isObj(e.files) && Object.keys(e.files).length > 0;
 }
-function summarise(pack, dropped, app, W = EN) {
-  const bits = partsHere(pack, app).map((p) => W.part[p]);
+/** code: false leaves its modules out, for a pack whose code was not allowed; null when nothing else is in it. */
+function summarise(pack, dropped, app, W = EN, code = true) {
+  const bits = partsHere(pack, app).filter((p) => code || p !== 'modules').map((p) => W.part[p]);
   if (pack.options.length) bits.push(W.options(pack.options.length));
+  if (!code && !bits.length && !dropped.length) return null;
   let s = bits.length ? andList(bits, W.and) : W.nothing;
   if (dropped.length) s += `. ${W.leftOut(dropped.length)}`;
   return s;
@@ -3678,7 +3711,7 @@ function createPacks({
           list().packs[id] = before;
           commit('on', id);
         };
-        return { ok: true, id, name: v.pack.name, undo, same, updated: was && !fresh, on: e.on, summary: v.summary, left: v.dropped, notes: v.notes, required: e.on ? [] : required, fingerprint: fp, modules: v.pack.modules.length > 0, revoked: changedCode.has(id) };
+        return { ok: true, id, name: v.pack.name, undo, same, updated: was && !fresh, on: e.on, summary: v.summary, summaryNoCode: summarise(v.pack, v.dropped, app, W, false), left: v.dropped, notes: v.notes, required: e.on ? [] : required, fingerprint: fp, modules: v.pack.modules.length > 0, revoked: changedCode.has(id) };
       } catch (err) {
         if (err instanceof PackError) return { ok: false, reason: err.say(W) };
         throw err;
@@ -3809,11 +3842,14 @@ function createPacks({
       return {
         id, name: p.name, author: p.author, version: p.version, description: text(p.description, lang), fingerprint: b.fingerprint,
         // sees: what the slot shows the module, in the app's own plain words (contracts/slots.json).
-        modules: p.modules.map((m) => ({ slot: m.slot, hosts: m.hosts, wasm: m.wasm.length > 0, sees: C.slots.has(m.slot) ? text(C.slots.get(m.slot).sees, lang) || null : null })),
+        // title: what the app calls it; shows: where, when it is not in this form.
+        modules: p.modules.map((m) => ({ slot: m.slot, title: StillModules.slotTitle(C.slots, m.slot, W, lang), hosts: m.hosts, wasm: m.wasm.length > 0, sees: C.slots.has(m.slot) ? text(C.slots.get(m.slot).sees, lang) || null : null, shows: StillModules.slotElsewhere(C.slots.get(m.slot), m, form_, W, lang) })),
         hosts: [...new Set(p.modules.flatMap((m) => m.hosts))],
         new: StillModules.newSince(approvals.packs[id], p.modules), approved: modulesOn(id), locked: lockedHere(id),
       };
     },
+    /** Its code has a place in this app and was not allowed on this device yet: the page asks, right after adding. */
+    asks: (id) => codeHere(id) && !approvedHere(id),
     /** The person's own Add on this device: the modules may run, for this fingerprint only. */
     approve(id) {
       const b = bodies.get(id);
@@ -4070,15 +4106,24 @@ function createPacks({
     }
     return out;
   }
+  const slotNamed = (slot) => W.slotQuote(StillModules.slotTitle(C.slots, slot, W, lang));
+  /** This app has a place for some of its code, in the version it was made for. */
+  const codeHere = (id) => !!bodies.get(id)?.pack.modules.some((m) => m.web && C.slots.get(m.slot)?.version === m.contract);
   function moduleNotes(id) {
     const p = bodies.get(id)?.pack;
     if (!p?.modules.length) return [];
     const out = [];
     if (lockedHere(id)) out.push(W.arrivedLocked);
     else if (changedCode.has(id)) out.push(W.codeChanged);
+    else if (codeHere(id) && !modulesOn(id)) out.push(W.codeOff);
+    // What waits for another version of the app is worth knowing before it is turned on, too.
+    for (const n of StillModules.slotNotes(p.modules, C.slots, app)) out.push(say(W, n.key, [slotNamed(n.slot), appName]));
     if (!modulesOn(id)) return out;
-    for (const n of StillModules.slotNotes(p.modules, C.slots, app)) out.push(say(W, n.key, [n.slot, appName]));
-    for (const [slot, why] of stopped.get(id) || []) out.push(W.moduleStopped(slot, StillModules.whyWords(W, why)));
+    for (const m of p.modules) {
+      const where = m.web && !stopped.get(id)?.has(m.slot) && StillModules.slotElsewhere(C.slots.get(m.slot), m, form_, W, lang);
+      if (where) out.push(W.slotShows(slotNamed(m.slot), where));
+    }
+    for (const [slot, why] of stopped.get(id) || []) out.push(W.moduleStopped(slotNamed(slot), StillModules.whyWords(W, why)));
     return out;
   }
   function noteLines(id) {
@@ -4628,20 +4673,24 @@ const themeChoice = () => {
   try { const v = localStorage.getItem(THEME_KEY); return THEMES.includes(v) ? v : 'oled'; } catch { return 'oled'; }
 };
 const themeFor = (choice) => (choice === 'system' ? (SYSTEM_LIGHT.matches ? 'light' : 'dark') : choice);
+let themeTurn = 0;
 function applyTheme(choice = themeChoice(), { persist = false } = {}) {
   if (!THEMES.includes(choice)) choice = 'oled';
   const th = themeFor(choice);
   if (persist) { try { localStorage.setItem(THEME_KEY, choice); } catch {} }
   if (!doc) return th;
   const root = doc.documentElement;
+  // The cross-fade draws a moment later: when two choices come fast, only the last one lands.
+  const turn = ++themeTurn;
   const go = () => {
+    if (turn !== themeTurn) return;
     root.dataset.stillTheme = th;
     const meta = doc.querySelector('meta[name="theme-color"]');
     if (meta) meta.content = cssVar('still-canvas') || TOKENS.colors[th]['still-canvas'];
     for (const p of doc.querySelectorAll('.st-theme-picker')) markPicker(p, choice);
     doc.dispatchEvent(new CustomEvent('still-theme', { detail: { choice, theme: th } }));
   };
-  if (persist && th !== root.dataset.stillTheme && doc.startViewTransition && !reduce.matches) doc.startViewTransition(go);
+  if (persist && th !== root.dataset.stillTheme && doc.startViewTransition && !reduce.matches) { const t = doc.startViewTransition(go); for (const x of [t.ready, t.finished]) x?.catch?.(() => {}); }
   else go();
   return th;
 }
@@ -4665,14 +4714,15 @@ if (doc) {
    toastInset(what): what the app keeps at the bottom (a playing bar, player
    controls, a tab bar), said once: an element or a list of them, a number of
    px, or a function giving px. Every toast then stands clear above it, also
-   when that part grows, moves or goes. null: nothing there. */
+   when that part grows, moves or goes. null: nothing there. A tab bar (.st-tabbar)
+   at the bottom of the window is seen by itself. */
 let toastEl = null, toastTimer = 0, inset = null;
 function placeToast() {
   if (!toastEl) return;
   const v = typeof inset === 'function' ? inset() : inset;
-  let px = 0;
-  if (typeof v === 'number') px = v;
-  else for (const el of [v].flat()) {
+  let px = typeof v === 'number' ? v : 0;
+  const tabs = [...doc.querySelectorAll('.st-tabbar')].filter((el) => { const r = el.getBoundingClientRect(); return r.bottom > innerHeight - 24 && r.width > innerWidth / 2; });
+  for (const el of [typeof v === 'number' ? null : v, tabs].flat()) {
     const r = el?.isConnected && el.getBoundingClientRect();
     // Only what stands at the bottom now: not a bar slid out of the window or a tall side.
     if (r && r.height && r.top < innerHeight && r.bottom > innerHeight - 160 && r.height < innerHeight / 2) px = Math.max(px, innerHeight - r.top);
@@ -4919,7 +4969,36 @@ function themePicker({ names = THEME_NAMES, label = 'Theme' } = {}) {
    settings({ title, note, closeLabel, onClose, groups: [{ title, rows, more, picker }] })
    rows: elements, or specs { switch: {...} } | { action: {...} } | { info: {...} }.
    A group with `more: true` is folded under a "More" button. Esc closes
-   while the page is in the document. */
+   while the page is in the document. A row that opens a page of its own (Packs,
+   Language) and comes back finds Settings as it was: the same row under the
+   eye and in focus, More still open. So does a page built again over the one
+   on screen (another language, the phone layout). Closing Settings forgets it. */
+let settingsAt = null; // { row, index, top, more, focus }: where the person was
+let settingsOn = null; // the last page built with remember
+const shownNow = (el) => !!el?.isConnected && el.getClientRects().length > 0;
+const pressables = (el) => [...el.querySelectorAll('button, input, [tabindex]')];
+/** Where the person is on the page now: the row in focus, else the first one in sight. */
+function placeOn(el) {
+  const rows = [...el.querySelectorAll('.st-settings-row')];
+  const at = el.contains(doc.activeElement) ? doc.activeElement : null;
+  const box = scrollerOf(el), top = !box || box === doc.scrollingElement ? 0 : box.getBoundingClientRect().top;
+  const row = at?.closest('.st-settings-row') || rows.find((r) => r.getClientRects().length && r.getBoundingClientRect().top >= top) || rows[0];
+  if (!row) return null;
+  return { row: rowKey(row), index: rows.indexOf(row), top: row.getBoundingClientRect().top, more: !!el.querySelector('.st-more[aria-expanded="true"]'), focus: at ? pressables(el).indexOf(at) : -1 };
+}
+const rowKey = (el) => el.dataset.row || el.querySelector('strong')?.textContent || '';
+const scrollerOf = (el) => { for (let x = el.parentElement; x; x = x.parentElement) if (/(auto|scroll)/.test(getComputedStyle(x).overflowY) && x.scrollHeight > x.clientHeight) return x; return doc.scrollingElement; };
+function comeBack(el) {
+  const at = settingsAt;
+  if (!at) return;
+  settingsAt = null;
+  const row = [...el.querySelectorAll('.st-settings-row')].find((r) => rowKey(r) === at.row || (at.index != null && r === el.querySelectorAll('.st-settings-row')[at.index]));
+  if (!row) return;
+  const box = scrollerOf(row);
+  if (box) box.scrollTop += row.getBoundingClientRect().top - at.top;
+  if (at.focus != null) { if (at.focus >= 0) pressables(el)[at.focus]?.focus({ preventScroll: true }); return; }
+  (row.matches('button, [tabindex]') ? row : row.querySelector('[aria-checked="true"], button'))?.focus({ preventScroll: true });
+}
 function updateRow(spec) {
   return createUpdateRow(doc, (name) => h(icon(name)), spec);
 }
@@ -4931,7 +5010,8 @@ function rowFrom(spec) {
   if (spec.info) return infoRow(spec.info);
   throw new Error('StillUI.settings: unknown row');
 }
-function settings({ title = 'Settings', note, closeLabel = 'Close', moreLabel = 'More', onClose, groups = [] } = {}) {
+function settings({ title = 'Settings', note, closeLabel = 'Close', moreLabel = 'More', onClose, groups = [], remember = false } = {}) {
+  if (remember && !settingsAt && shownNow(settingsOn)) settingsAt = placeOn(settingsOn);
   const el = h(`<div class="st-settings st-ui">
     <header class="st-settings-head"><div><h1 class="st-h1">${esc(title)}</h1>${note ? `<p>${esc(note)}</p>` : ''}</div>
       <button class="st-settings-close" type="button" aria-label="${esc(closeLabel)}" title="${esc(closeLabel)}">${ICON.close}</button></header>
@@ -4939,9 +5019,11 @@ function settings({ title = 'Settings', note, closeLabel = 'Close', moreLabel = 
   const body = el.querySelector('.st-settings-body');
   for (const g of groups.filter(Boolean)) {
     const sec = h('<section class="st-settings-group"></section>');
+    if (g.id) sec.dataset.group = g.id;
     if (g.more) {
       const btn = h(`<button class="st-more" type="button" aria-expanded="false"><span>${esc(g.title || moreLabel)}</span>${ICON.down}</button>`);
       const rows = h('<div class="st-settings-rows" hidden></div>');
+      if (remember && settingsAt?.more) { rows.hidden = false; btn.setAttribute('aria-expanded', 'true'); }
       btn.addEventListener('click', () => {
         const open = rows.hidden;
         rows.hidden = !open;
@@ -4960,14 +5042,124 @@ function settings({ title = 'Settings', note, closeLabel = 'Close', moreLabel = 
     }
     body.append(sec);
   }
-  const close = () => onClose?.(el);
+  const close = () => { if (remember) settingsAt = null; onClose?.(el); };
   el.querySelector('.st-settings-close').addEventListener('click', close);
+  if (remember) {
+    // Before the row's own handler: it may take this page off at once.
+    el.addEventListener('click', (e) => {
+      const row = e.target.closest('.st-settings-row');
+      if (!row || row.getAttribute('role') === 'switch') return;
+      const at = settingsAt = { row: rowKey(row), index: [...el.querySelectorAll('.st-settings-row')].indexOf(row), top: row.getBoundingClientRect().top, more: !!el.querySelector('.st-more[aria-expanded="true"]') };
+      // Still on this page: the row opened no page of its own.
+      setTimeout(() => { if (settingsAt === at && el.getClientRects().length) settingsAt = null; }, 600);
+      // Settings hidden from the page that row opened (the gear, a tab): forgotten too.
+      const host = el.parentElement;
+      if (host && typeof ResizeObserver === 'function') {
+        const seen = new ResizeObserver(() => {
+          if (settingsAt !== at) return seen.disconnect();
+          if (host.isConnected && !host.getClientRects().length) { settingsAt = null; seen.disconnect(); }
+        });
+        seen.observe(host);
+      }
+    }, true);
+    settingsOn = el;
+    el.comeBack = () => comeBack(el);
+    if (settingsAt) requestAnimationFrame(() => { if (el.isConnected) comeBack(el); });
+  }
   const onKey = (e) => {
     if (!el.isConnected) return doc.removeEventListener('keydown', onKey);
-    if (e.key === 'Escape' && !menuEl && !e.defaultPrevented) { e.preventDefault(); close(); }
+    // A page that is hidden (another view in front, Settings closed) leaves the key alone.
+    if (e.key === 'Escape' && !menuEl && !e.defaultPrevented && el.getClientRects().length) { e.preventDefault(); close(); }
   };
   doc.addEventListener('keydown', onKey);
   return el;
+}
+
+/* --------------------------------------------------------- settings page
+   settingsPage(spec): the one Settings page of every Still app (DESIGN.md,
+   Settings page). The app gives what is its own; the kit names, words and
+   orders everything shared, in English and German, and leaves out a row that
+   could not do anything here.
+
+   { lang, app: { name, version }, onClose, labels,
+     groups:   [{ title, rows }]            the app's own, first
+     packs, onPacks,                         the engine, and what opens its page
+     theme:    { rows }                      the app's own rows under Theme
+     haptics:  { on, onChange }              phones only
+     agents:   { on, onChange }              asks before it turns on
+     devices:  { host, home, packs, ... }    home: false | 'library' | { en, de } | true
+     more:     [rows], language: { value: 'system' | 'en' | 'de', onChange }
+     updates:  { row, auto: { on, onChange }, onWhatsNew, back: { version, run } } }
+   updates.row: the update row's state (updateRow), or none without a release
+   source: then the version and one line say so, and neither Update by itself
+   nor Go back is shown. Returns the page, with .updateRow and .devices. */
+const SETTINGS_WORDS = {
+  en: {
+    title: 'Settings', close: 'Close', more: 'More', theme: 'Theme', themes: { system: 'System', light: 'Light', dark: 'Dark', oled: 'OLED' },
+    haptics: 'Haptics', hapticsLine: 'Controls answer in your hand',
+    agents: 'Agents', agentsLine: 'Let AI agents use this app as you, after a warning',
+    agentsAsk: (app) => `Let agents use ${app}?`, agentsWhat: (app) => `An agent on this device can then do what you can do in ${app}. Turn it off here at any time.`, turnOn: 'Turn on', cancel: 'Cancel',
+    language: 'Language', languageLine: 'Follows your system unless you choose one', languages: { system: 'System', en: 'English', de: 'Deutsch' },
+    updates: 'Updates', noSource: 'No release source yet. A new version comes as a new copy of the app.',
+    auto: 'Update by itself', autoLine: 'Installs while you are away, never mid use',
+    whatsNew: "What's new", whatsNewLine: (v) => `What changed in ${v}`,
+    back: 'Go back to the previous version', backLine: (v) => `${v} is kept on this device`,
+  },
+  de: {
+    title: 'Einstellungen', close: 'Schließen', more: 'Mehr', theme: 'Design', themes: { system: 'System', light: 'Hell', dark: 'Dunkel', oled: 'OLED' },
+    haptics: 'Haptik', hapticsLine: 'Bedienelemente antworten in deiner Hand',
+    agents: 'Agenten', agentsLine: 'Lass KI-Agenten diese App als du nutzen, nach einer Warnung',
+    agentsAsk: (app) => `Agenten ${app} nutzen lassen?`, agentsWhat: (app) => `Ein Agent auf diesem Gerät kann dann tun, was du in ${app} tun kannst. Hier jederzeit ausschalten.`, turnOn: 'Einschalten', cancel: 'Abbrechen',
+    language: 'Sprache', languageLine: 'Folgt deinem System, außer du wählst eine', languages: { system: 'System', en: 'English', de: 'Deutsch' },
+    updates: 'Updates', noSource: 'Noch keine Quelle für Updates. Eine neue Version kommt als neue Kopie der App.',
+    auto: 'Von selbst aktualisieren', autoLine: 'Installiert, während du weg bist, nie mittendrin',
+    whatsNew: 'Was ist neu', whatsNewLine: (v) => `Was sich in ${v} geändert hat`,
+    back: 'Zur vorherigen Version zurück', backLine: (v) => `${v} ist auf diesem Gerät aufgehoben`,
+  },
+};
+/** The page's words in a language, with the app's own lines over them. */
+const settingsWords = (lang = 'en', labels = {}) => ({ ...SETTINGS_WORDS.en, ...SETTINGS_WORDS[lang], ...labels });
+function settingsPage({ lang = 'en', app = {}, onClose, labels = {}, groups = [], packs, onPacks, packLabels, theme: look = {}, haptics, agents, devices: dev, more = [], language, updates = {}, sheetHost } = {}) {
+  const L = settingsWords(lang, labels);
+  const named = (row, name) => { row.dataset.row = name; return row; };
+  let page;
+  const shared = [];
+  shared.push({ id: 'theme', title: L.theme, picker: themePicker({ names: L.themes, label: L.theme }), rows: [...(packs && onPacks ? [named(packsRow(packs, { onOpen: onPacks, labels: packLabels }), 'packs')] : []), ...(look.rows || [])] });
+  if (haptics) shared.push({ id: 'haptics', title: L.haptics, rows: [named(switchRow({ title: L.haptics, note: L.hapticsLine, checked: haptics.on, onChange: haptics.onChange }), 'haptics')] });
+  if (agents) {
+    const row = switchRow({
+      title: L.agents, note: L.agentsLine, checked: agents.on,
+      onChange: (on) => {
+        if (!on) { agents.onChange?.(false); return; }
+        // On only after the warning was read; closing it any other way leaves it off.
+        let yes = false;
+        reviewSheet({
+          host: sheetHost?.() || hostFor(page), label: L.agentsAsk(app.name), onClose: () => { if (yes) agents.onChange?.(true); else row.setAttribute('aria-checked', 'false'); },
+          build(body, foot, close) {
+            body.innerHTML = `<h2>${esc(L.agentsAsk(app.name))}</h2><p class="st-review-what">${esc(L.agentsWhat(app.name))}</p>`;
+            foot.innerHTML = `<button class="st-pill" type="button">${esc(L.cancel)}</button><button class="st-pill st-primary" type="button" data-act="on">${esc(L.turnOn)}</button>`;
+            foot.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { yes = b.dataset.act === 'on'; close(); } });
+          },
+        });
+      },
+    });
+    shared.push({ id: 'agents', title: L.agents, rows: [named(row, 'agents')] });
+  }
+  const near = dev?.host ? devicesGroup(dev.host, { lang, packs, sheetHost, ...dev }) : null;
+  if (near) shared.push({ ...near, id: 'devices' });
+  const rare = [...(language ? [named(chipsRow({ title: L.language, note: L.languageLine, value: language.value || 'system', choices: ['system', 'en', 'de'].map((value) => ({ value, title: L.languages[value] })), onChange: language.onChange }), 'language')] : []), ...more];
+  if (rare.length) shared.push({ id: 'more', more: true, title: L.more, rows: rare });
+  const row = updateRow(updates.row || { title: [app.name, app.version].filter(Boolean).join(' '), note: L.noSource });
+  shared.push({ id: 'updates', title: L.updates, rows: [
+    named(row, 'update'),
+    ...(updates.row && updates.auto ? [named(switchRow({ title: L.auto, note: L.autoLine, checked: updates.auto.on, onChange: updates.auto.onChange }), 'auto')] : []),
+    ...(updates.onWhatsNew ? [named(actionRow({ title: L.whatsNew, note: L.whatsNewLine(app.version), run: updates.onWhatsNew }), 'whatsnew')] : []),
+    ...(updates.row && updates.back ? [named(actionRow({ title: L.back, note: L.backLine(updates.back.version), run: updates.back.run }), 'back')] : []),
+  ] });
+  page = settings({ title: L.title, closeLabel: L.close, moreLabel: L.more, onClose, remember: true, groups: [...groups.filter(Boolean).map((g) => ({ id: 'own', ...g })), ...shared] });
+  page.updateRow = row;
+  page.devices = near?.devices || null;
+  return page;
 }
 
 /* ------------------------------------------------------------------ seam
@@ -5166,23 +5358,27 @@ function rowSwipe(container, { rows = '.st-swipe-row', onRight, onLeft, arm: arm
 
 /* ------------------------------------------------------- window controls
    windowControls({ utility, utilityLabel, onUtility, onMinimize, onMaximize, onClose, labels })
-   Returns the group; .setMaximized(bool) switches maximize to restore.
+   Returns the group; .setMaximized(bool) switches maximize to restore. A
+   desktop window has them at every width, also in the phone layout. window:
+   false: a page without a window of its own (a phone's browser), so the
+   utility button stands alone.
    topBand(el, { onToggleMaximize }) makes a frameless window's top band
    drag the window (app-region) and double-click maximize. */
-function windowControls({ utility = false, utilityIcon = ICON.gear, onUtility, onMinimize, onMaximize, onClose, labels = {} } = {}) {
+function windowControls({ window: own = true, utility = false, utilityIcon = ICON.gear, onUtility, onMinimize, onMaximize, onClose, labels = {} } = {}) {
   const L = { utility: 'Settings', minimize: 'Minimize', maximize: 'Maximize', restore: 'Restore', close: 'Close', ...labels };
   const el = h(`<div class="st-window-controls st-ui">
-    ${utility ? `<button class="st-wc st-wc-utility" type="button" aria-label="${esc(L.utility)}" title="${esc(L.utility)}" aria-expanded="false"><span class="st-wc-stage">${utilityIcon}</span></button>` : ''}
+    ${utility ? `<button class="st-wc st-wc-utility" type="button" aria-label="${esc(L.utility)}" title="${esc(L.utility)}" aria-expanded="false"><span class="st-wc-stage">${utilityIcon}</span></button>` : ''}${own ? `
     <button class="st-wc st-wc-min" type="button" aria-label="${esc(L.minimize)}" title="${esc(L.minimize)}"><svg class="st-wc-icon" viewBox="0 0 24 24" aria-hidden="true">${iconInner('window-minimize')}</svg></button>
     <button class="st-wc st-wc-max" type="button" aria-label="${esc(L.maximize)}" title="${esc(L.maximize)}"><svg class="st-wc-icon" viewBox="0 0 24 24" aria-hidden="true"><path class="st-wc-back" d="M9.5 6.5h6.3a1.7 1.7 0 0 1 1.7 1.7v6.3"/><g class="st-wc-front">${iconInner('window-maximize')}</g></svg></button>
-    <button class="st-wc st-wc-close" type="button" aria-label="${esc(L.close)}" title="${esc(L.close)}"><svg class="st-wc-icon" viewBox="0 0 24 24" aria-hidden="true">${iconInner('window-close')}</svg></button>
+    <button class="st-wc st-wc-close" type="button" aria-label="${esc(L.close)}" title="${esc(L.close)}"><svg class="st-wc-icon" viewBox="0 0 24 24" aria-hidden="true">${iconInner('window-close')}</svg></button>` : ''}
   </div>`);
   const max = el.querySelector('.st-wc-max');
   el.querySelector('.st-wc-utility')?.addEventListener('click', (e) => onUtility?.(e.currentTarget));
-  el.querySelector('.st-wc-min').addEventListener('click', () => onMinimize?.());
-  max.addEventListener('click', () => onMaximize?.());
-  el.querySelector('.st-wc-close').addEventListener('click', () => onClose?.());
+  el.querySelector('.st-wc-min')?.addEventListener('click', () => onMinimize?.());
+  max?.addEventListener('click', () => onMaximize?.());
+  el.querySelector('.st-wc-close')?.addEventListener('click', () => onClose?.());
   el.setMaximized = (on) => {
+    if (!max) return;
     max.classList.toggle('st-restore', !!on);
     max.setAttribute('aria-label', on ? L.restore : L.maximize);
     max.title = on ? L.restore : L.maximize;
@@ -5199,8 +5395,10 @@ function topBand(el, { onToggleMaximize } = {}) {
 
 /* ------------------------------------------------------------ what's new
    whatsNew(notes, { onClose, phone, container, open = true, labels })
-   labels: the words in another language, { kicker, new, more, changed, removed,
-   was, done } (English by default).
+   lang: 'en' or 'de'; labels: an app's own words over them, { kicker, new, more,
+   changed, removed, was, done }. picture: what stands on top when the first new
+   feature brings neither media nor a demo: { src, alt } or an element (the
+   app's own drawing); without one the words lead.
    notes: { app, version, date?, summary?,
             new:     [{ title, line?, media?, demo?: 'switch' | 'tabs', tab? }],
             changed: [{ title, was?, now?, line?, media? }],
@@ -5209,8 +5407,12 @@ function topBand(el, { onToggleMaximize } = {}) {
    Additional features and changes fold. Removals stay visible. Centred on the desktop, the
    draggable bottom sheet on phones. Shown once per version: see
    whatsNew.due(key, version) and whatsNew.seen(key, version). */
-function whatsNew(notes = {}, { onClose, phone, container = doc.body, open = true, labels = {} } = {}) {
-  const L = { kicker: "What's new", new: 'New', more: 'Also new', changed: 'Changed', removed: 'Removed', was: 'was', done: 'Continue', ...labels };
+const WHATSNEW_WORDS = {
+  en: { kicker: "What's new", new: 'New', more: 'Also new', changed: 'Changed', removed: 'Removed', was: 'was', done: 'Continue' },
+  de: { kicker: 'Was ist neu', new: 'Neu', more: 'Außerdem neu', changed: 'Geändert', removed: 'Entfernt', was: 'vorher', done: 'Weiter' },
+};
+function whatsNew(notes = {}, { onClose, phone, container = doc.body, open = true, lang = 'en', labels = {}, picture } = {}) {
+  const L = { ...WHATSNEW_WORDS.en, ...WHATSNEW_WORDS[lang], ...labels };
   const el = (tag, cls, text) => {
     const n = doc.createElement(tag);
     if (cls) n.className = cls;
@@ -5329,6 +5531,8 @@ function whatsNew(notes = {}, { onClose, phone, container = doc.body, open = tru
       trial.classList.add('st-wn-trial');
       fig.append(trial);
     } else if (lead.media?.src) fig.append(media(lead.media));
+    else if (picture instanceof Element) { const frame = el('div', 'st-wn-media'); frame.append(picture); fig.append(frame); }
+    else if (picture?.src) fig.append(media(picture));
     const cap = el('figcaption');
     cap.append(title);
     if (lead.line || notes.summary) cap.append(el('p', 'st-wn-sum', lead.line || notes.summary));
@@ -5421,7 +5625,11 @@ function whatsNew(notes = {}, { onClose, phone, container = doc.body, open = tru
   return { el: root, show: () => api.show(), close: () => api.close() };
 }
 const seenKey = (key) => `still-whatsnew-${key}`;
-whatsNew.due = (key, version) => { try { return localStorage.getItem(seenKey(key)) !== String(version); } catch { return false; } };
+/** Is it time to show it by itself: only after a real update, never on a fresh install
+    (nothing seen before) and never after going back. seen: the version last opened here. */
+whatsNew.after = (seen, version) => !!seen && !!version && StillPacks.compareVersions(String(version), String(seen)) > 0;
+/** The same, kept in this page's own storage. A first start is remembered, and says no. */
+whatsNew.due = (key, version) => { try { const seen = localStorage.getItem(seenKey(key)); if (seen == null) { whatsNew.seen(key, version); return false; } return whatsNew.after(seen, version); } catch { return false; } };
 whatsNew.seen = (key, version) => { try { localStorage.setItem(seenKey(key), String(version)); } catch {} };
 
 /* ------------------------------------------------------------ phone mode
@@ -5434,8 +5642,44 @@ function autoPhone(query = '(max-width: 760px)') {
   return m;
 }
 
-/** Single-choice view switcher. Drag previews the position and commits once. */
-function segments({ label, items, value, onChange }) {
+/* --------------------------------------------------------------- views
+   views({ label, items: [{ value, label, icon, disabled }], value, onChange, at })
+   The app's views, the same list in three places: at 'top' the compact
+   selector in the top band, 'side' a list down the left edge (Base), 'bottom'
+   tabs across a narrow window. onChange(value) also comes when the view that is
+   lit already is pressed again, so an app that shows Settings leaves them for
+   it. Returns the element with setValue(value); for another place build it
+   again. Toasts stand clear of the tabs by themselves. */
+function views({ label, items, value, onChange, at = 'top' } = {}) {
+  if (at === 'top') return segments({ label, items, value, onChange, onAgain: onChange });
+  const side = at === 'side';
+  const el = h(`<div class="${side ? 'st-side' : 'st-tabbar'}" role="group"></div>`);
+  el.setAttribute('aria-label', label || '');
+  const buttons = items.map((item) => {
+    const b = h(`<button class="${side ? 'st-row' : 'st-tab'}" type="button">${item.icon ? icon(item.icon, { cls: 'st-ic' }) : ''}</button>`);
+    b.append(item.label);
+    b.dataset.value = item.value;
+    b.disabled = !!item.disabled;
+    b.addEventListener('click', () => { if (!side) haptic('tick'); el.setValue(item.value); onChange?.(item.value); });
+    return b;
+  });
+  el.append(...buttons);
+  el.addEventListener('keydown', (e) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const on = buttons.filter((b) => !b.disabled), i = on.indexOf(doc.activeElement);
+    const next = { [side ? 'ArrowUp' : 'ArrowLeft']: i - 1, [side ? 'ArrowDown' : 'ArrowRight']: i + 1, Home: 0, End: on.length - 1 }[e.key];
+    if (next == null || i < 0) return;
+    e.preventDefault();
+    on[(next + on.length) % on.length].focus();
+  });
+  el.setValue = (v) => { for (const b of buttons) if (b.dataset.value === String(v)) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); };
+  el.setValue(value);
+  return el;
+}
+
+/** Single-choice view switcher. Drag previews the position and commits once.
+    onAgain(value): the chosen one was pressed again. */
+function segments({ label, items, value, onChange, onAgain }) {
   const root = h('<div class="st-segments" role="radiogroup"><span class="st-segment-selection" aria-hidden="true"></span></div>');
   root.setAttribute('aria-label', label);
   const marker = root.firstChild, count = items.length;
@@ -5462,7 +5706,7 @@ function segments({ label, items, value, onChange }) {
     if (item.icon) b.innerHTML = icon(item.icon);
     b.append(item.label);
     if (item.title) b.title = item.title;
-    b.onclick = () => select(i, true);
+    b.onclick = () => { if (i === active) onAgain?.(item.value); else select(i, true); };
     b.onkeydown = e => {
       if (e.altKey || e.ctrlKey || e.metaKey) return;
       const next = { ArrowLeft: (i+count-1)%count, ArrowRight: (i+1)%count, Home: 0, End: count-1 }[e.key];
@@ -5494,6 +5738,11 @@ function segments({ label, items, value, onChange }) {
   return root;
 }
 
+/** A number as the page's language writes it: 1.25, 1,25. lang: the page's (or the packs engine's) by default. */
+function num(v, { digits = 4, lang } = {}) {
+  const s = String(+Number(v).toFixed(digits));
+  return /^de/i.test(lang || pagePacks?.lang || doc?.documentElement.lang || 'en') ? s.replace('.', ',') : s;
+}
 /* ----------------------------------------------------------- choice rows
    chipsRow({ title, note, choices: [{ value, title }], value, onChange })
    Two or three choices as chips; more become the segmented control.
@@ -5538,9 +5787,9 @@ function chipsRow({ title, note, choices = [], value, onChange } = {}) {
   row.setNote = (t) => { const s = row.querySelector('small'); if (s) s.textContent = t; };
   return row;
 }
-function sliderRow({ title, note, min = 0, max = 1, step, value, defaultValue, unit, format, onChange } = {}) {
+function sliderRow({ title, note, min = 0, max = 1, step, value, defaultValue, unit, format, lang, onChange } = {}) {
   const st = step || (max - min) / 100;
-  const show = format || ((v) => `${+v.toFixed(4)}${unit === '%' ? ' %' : unit ? ` ${unit}` : ''}`);
+  const show = format || ((v) => `${num(v, { lang })}${unit === '%' ? ' %' : unit ? ` ${unit}` : ''}`);
   const row = h(`<div class="st-settings-row st-slide"><span class="st-slide-head">${copy(title, note)}<output class="st-slide-value"></output></span><input class="st-range" type="range" min="${min}" max="${max}" step="${st}" aria-label="${esc(title)}"></div>`);
   const input = row.querySelector('input'), out = row.querySelector('output');
   let last = value;
@@ -5864,6 +6113,7 @@ const PACK_WORDS = {
   required: 'Set this before it applies.',
   by: (author, version) => `by ${author} · version ${version}`,
   added: (name, summary) => `${name} added: ${summary}`,
+  addedOnly: (name) => `${name} added`,
   addedOff: (name) => `${name} added, off for now`,
   same: (name, version) => `${name} ${version} is already here`,
   updated: (name, version) => `${name} updated to ${version}`,
@@ -5888,11 +6138,11 @@ const PACK_WORDS = {
   hasCode: 'Has code',
   code: 'Has code',
   replaces: (thing) => `Replaces ${thing}`,
-  slot: { tabs: 'the tabs', player: 'the player', library: 'the library', toast: 'the toasts', sheet: 'the sheets', 'settings.rows': 'settings rows' },
   slotIn: (thing, app) => `${thing} in ${app}`,
   reachesNothing: 'Reaches nothing on the internet',
   reaches: (hosts) => `Reaches ${hosts}`,
-  codeStaysOff: 'Its code stays off until you turn Modules on under it. Its values apply now.',
+  codeStaysOff: 'Cancel leaves its code off; the rest applies. You can turn Modules on later.',
+  codeOff: 'Its code stays off',
   // Turning Modules on: the review sheet (PACK-FORMAT.md, Packs with modules).
   turnOn: 'Turn on',
   wasm: 'Runs compiled code (WebAssembly)',
@@ -5938,6 +6188,7 @@ const PACK_WORDS_DE = {
   required: 'Leg das fest, bevor es gilt.',
   by: (author, version) => `von ${author} · Version ${version}`,
   added: (name, summary) => `${name} hinzugefügt: ${summary}`,
+  addedOnly: (name) => `${name} hinzugefügt`,
   addedOff: (name) => `${name} hinzugefügt, noch aus`,
   same: (name, version) => `${name} ${version} ist schon da`,
   updated: (name, version) => `${name} auf ${version} aktualisiert`,
@@ -5961,11 +6212,11 @@ const PACK_WORDS_DE = {
   hasCode: 'Enthält Code',
   code: 'Enthält Code',
   replaces: (thing) => `Ersetzt ${thing}`,
-  slot: { tabs: 'die Tabs', player: 'den Player', library: 'die Mediathek', toast: 'die Hinweise', sheet: 'die Blätter', 'settings.rows': 'Zeilen der Einstellungen' },
   slotIn: (thing, app) => `${thing} in ${app}`,
   reachesNothing: 'Erreicht nichts im Internet',
   reaches: (hosts) => `Erreicht ${hosts}`,
-  codeStaysOff: 'Sein Code bleibt aus, bis du darunter Module einschaltest. Seine Werte gelten jetzt.',
+  codeStaysOff: 'Mit Abbrechen bleibt der Code aus, der Rest gilt. Module kannst du später einschalten.',
+  codeOff: 'Der Code bleibt aus',
   turnOn: 'Einschalten',
   wasm: 'Führt kompilierten Code aus (WebAssembly)',
   sealed: (hosts) => `Es läuft abgeschottet: Es sieht nur, was dieser Teil zeigt, und nutzt nur, was dieser Teil anbietet${hosts ? ', und erreicht nur die Hosts oben' : ''}.`,
@@ -5989,7 +6240,7 @@ function packWordsFor(packs, labels = {}) {
   return {
     ...PACK_WORDS, ...lang, ...labels,
     part: { ...PACK_WORDS.part, ...packs?.words?.part, ...labels.part },
-    slot: { ...PACK_WORDS.slot, ...lang.slot, ...labels.slot },
+    slot: { ...labels.slot }, // an app's own words for a part; its contract's title otherwise
     color: { ...lang.color, ...labels.color },
   };
 }
@@ -6335,17 +6586,23 @@ function packsRow(packs, { onOpen, labels = {} } = {}) {
   const off = packs.on(() => { if (!row.isConnected && row.dataset.seen) return off(); row.dataset.seen = '1'; row.querySelector('small').textContent = packs.describe(); });
   return row;
 }
-/** "Replaces the tabs in Still Music". */
-function slotLine(L, slotId) {
-  const [app, ...rest] = slotId.split('.');
-  const part = rest.join('.');
-  return L.replaces(L.slotIn(L.slot[part] || part || slotId, StillPacks.appTitle(app)));
+/** 'Replaces "Section tabs" in Still Music', with the app's own name for it. */
+function slotLine(L, m, packs) {
+  const [app, ...rest] = m.slot.split('.');
+  return L.replaces(L.slotIn(L.slot[rest.join('.')] || packs.words.slotQuote(m.title), StillPacks.appTitle(app)));
 }
 /* moduleReview(packs, id, { labels, host }): the review sheet before a pack's
    modules run on this device (PACK-FORMAT.md, Packs with modules): who made
    it, what it replaces, what it may reach, its fingerprint. On an update
-   only what is new is marked. Turn on approves it for this fingerprint. */
-function moduleReview(packs, id, { labels = {}, host, onDone } = {}) {
+   only what is new is marked. Turn on approves it for this fingerprint.
+   added: right after adding it, where Cancel only leaves the code off and
+   the page says the rest (no toast here); market: it came from there. */
+/** "Strip: modules on", and where to find it when that is not here. */
+function modulesOnLine(L, packs, info) {
+  const where = info.modules.map((m) => m.shows).find(Boolean);
+  return `${L.modulesOn(info.name)}${where ? `. ${packs.words.shows(where)}` : ''}`;
+}
+function moduleReview(packs, id, { labels = {}, host, onDone, added = false, market = false } = {}) {
   const L = packWordsFor(packs, labels);
   const info = packs.review(id);
   if (!info) return null;
@@ -6356,14 +6613,15 @@ function moduleReview(packs, id, { labels = {}, host, onDone } = {}) {
       const fresh = (line, isNew) => [isNew && !info.new.first ? L.isNew(line) : line, isNew && !info.new.first];
       // Per module: what it replaces, then what that part shows it, in the app's own words (contracts/slots.json, sees).
       const lines = info.modules.flatMap((m) => [
-        [icon('file', { cls: 'st-ic' }), ...fresh(slotLine(L, m.slot), info.new.slots.includes(m.slot))],
+        [icon('file', { cls: 'st-ic' }), ...fresh(slotLine(L, m, packs), info.new.slots.includes(m.slot))],
+        ...(m.shows ? [[icon('devices', { cls: 'st-ic' }), packs.words.shows(m.shows), false]] : []),
         ...(m.sees ? [[icon('eye', { cls: 'st-ic' }), m.sees, info.new.slots.includes(m.slot) && !info.new.first]] : []),
       ]);
       lines.push(info.hosts.length ? [icon('globe', { cls: 'st-ic' }), ...fresh(L.reaches(info.hosts.join(', ')), info.new.hosts.length > 0)] : [icon('globe', { cls: 'st-ic' }), L.reachesNothing, false]);
       if (info.modules.some((m) => m.wasm)) lines.push([icon('alert', { cls: 'st-ic' }), L.wasm, true]);
       b.innerHTML = `<h2>${esc(info.name)}</h2><p class="st-review-by">${esc(L.by(info.author, info.version))}</p>${info.description ? `<p class="st-review-what">${esc(info.description)}</p>` : ''}
         <p class="st-review-label">${esc(L.code)}</p><ul class="st-perms">${lines.map(([ic, t, mark]) => `<li${mark ? ' class="st-new"' : ''}>${ic}<span>${esc(t)}</span></li>`).join('')}</ul>
-        <p class="st-review-note">${esc(L.sealed(info.hosts.length > 0))}</p><p class="st-review-note">${esc(L.perDevice)}</p>`;
+        <p class="st-review-note">${esc(L.sealed(info.hosts.length > 0))}</p><p class="st-review-note">${esc(added ? `${L.perDevice} ${L.codeStaysOff}` : L.perDevice)}</p>${market ? `<p class="st-review-note">${esc(L.from)}</p>` : ''}`;
       foot.innerHTML = `<span class="st-fingerprint">${esc(StillPacks.shortPrint(info.fingerprint))}</span><button class="st-pill" type="button" data-act="cancel">${esc(L.cancel)}</button><button class="st-pill st-primary" type="button" data-act="on">${esc(L.turnOn)}</button>`;
       foot.addEventListener('click', (ev) => {
         const act = ev.target.closest('[data-act]')?.dataset.act;
@@ -6371,7 +6629,8 @@ function moduleReview(packs, id, { labels = {}, host, onDone } = {}) {
         chose = true;
         close();
         const ok = act === 'on' && packs.approve(id);
-        if (ok) { haptic('confirm'); toast(L.modulesOn(info.name), { bold: info.name }); }
+        if (ok) haptic('confirm');
+        if (ok && !added) toast(modulesOnLine(L, packs, info), { bold: info.name });
         onDone?.(!!ok);
       });
     },
@@ -6401,19 +6660,32 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
   const busy = new Set(); // entry ids being downloaded
   const pictures = new Map(); // entry id -> object URL of its preview
 
-  // After any add: the refusal, or the toast with Undo (after the required sheet).
-  function added(r) {
-    if (!r.ok) { toast(L.notAdded(r.reason), { error: true }); haptic('arm', null); return; }
+  // After any add: the refusal, or what still needs an answer (the options it
+  // cannot do without, then whether its code may run), then the toast with Undo.
+  // One pack at a time: the next one waits for this one's answers.
+  function added(r, { market = false } = {}) {
+    if (!r.ok) { toast(L.notAdded(r.reason), { error: true }); haptic('arm', null); return Promise.resolve(); }
     haptic('confirm');
-    const say = (on = true) => {
-      const version = packs.row(r.id)?.version || '';
-      toast(r.updated ? (r.same ? L.same : L.updated)(r.name, version) : on ? L.added(r.name, r.summary) : L.addedOff(r.name), { bold: r.name, action: r.updated ? undefined : L.undo, onAction: r.undo });
-    };
-    if (r.required.length) requiredSheet(r.id, say);
-    else say();
+    return new Promise((done) => {
+      const say = (on, code = '') => {
+        const version = packs.row(r.id)?.version || '';
+        const line = r.updated ? (r.same ? L.same : L.updated)(r.name, version) : !on ? L.addedOff(r.name) : code !== L.codeOff ? L.added(r.name, r.summary) : r.summaryNoCode ? L.added(r.name, r.summaryNoCode) : L.addedOnly(r.name);
+        toast(`${line}${code && `. ${code}`}`, { bold: r.name, action: r.updated ? undefined : L.undo, onAction: r.undo });
+        done();
+      };
+      const code = (on) => askCode(r.id, on && !r.same, { market }, (yes, info) => say(on, yes == null ? '' : yes ? (info.modules.some((m) => m.shows) ? packs.words.shows(info.modules.find((m) => m.shows).shows) : '') : L.codeOff));
+      if (r.required.length) requiredSheet(r.id, code);
+      else code(packs.row(r.id)?.on === true);
+    });
+  }
+  // Whether a pack's code may run here, asked once, when it has a place in this app: then(true | false | null when there is nothing to ask).
+  function askCode(id, on, { market } = {}, then) {
+    if (!on || !packs.asks(id)) { then(null); return; }
+    const info = packs.review(id);
+    moduleReview(packs, id, { labels, host: host(), added: true, market, onDone: (ok) => then(ok, info) });
   }
   async function addFiles(list) {
-    for (const f of list) added(await packs.add(f));
+    for (const f of list) await added(await packs.add(f));
   }
 
   /* ----- the marketplace */
@@ -6438,8 +6710,7 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
     for (const u of StillPacks.marketUpdates(got.packs || [], installed())) updates.set(u.id, u);
     if (page.isConnected) render();
   }
-  // Download, check against the index, then the normal add. A pack with code
-  // shows the review sheet first.
+  // Download, check against the index, then the normal add, which asks about code.
   async function fromMarket(e) {
     if (busy.has(e.id)) return;
     busy.add(e.id);
@@ -6447,40 +6718,11 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
     const done = () => { busy.delete(e.id); paintMarket(); };
     const d = await shop.download(e);
     if (!d.ok) { done(); toast(L.notAdded(d.reason), { error: true }); haptic('arm', null); return; }
-    const info = await packs.inspect(d.bytes);
-    if (!info.ok) { done(); toast(L.notAdded(info.reason), { error: true }); haptic('arm', null); return; }
-    const go = async () => {
-      const r = await packs.add(d.bytes, { source: 'market' });
-      if (r.ok) updates.delete(r.id);
-      busy.delete(e.id);
-      added(r);
-      render();
-    };
-    if (info.modules.length || e.modules) codeSheet(info, go, done, info.installed ? L.update : L.get);
-    else await go();
-  }
-  const replacesLine = (slotId) => slotLine(L, slotId);
-  function codeSheet(info, onAdd, onCancel, action) {
-    let chose = false;
-    reviewSheet({
-      host: host(), label: info.name, onClose: () => { if (!chose) onCancel(); },
-      build(b, foot, close) {
-        const lines = info.modules.map((m) => [icon('file', { cls: 'st-ic' }), replacesLine(m.slot)]);
-        const hosts = [...new Set(info.modules.flatMap((m) => m.hosts))];
-        lines.push([icon('globe', { cls: 'st-ic' }), hosts.length ? L.reaches(hosts.join(', ')) : L.reachesNothing]);
-        b.innerHTML = `<h2>${esc(info.name)}</h2><p class="st-review-by">${esc(L.by(info.author, info.version))}</p>${info.description ? `<p class="st-review-what">${esc(info.description)}</p>` : ''}
-          <p class="st-review-label">${esc(L.code)}</p><ul class="st-perms">${lines.map(([ic, t]) => `<li>${ic}<span>${esc(t)}</span></li>`).join('')}</ul>
-          <p class="st-review-note">${esc(L.codeStaysOff)}</p><p class="st-review-note">${esc(L.from)}</p>`;
-        foot.innerHTML = `<span class="st-fingerprint">${esc(StillPacks.shortPrint(info.fingerprint))}</span><button class="st-pill" type="button" data-act="cancel">${esc(L.cancel)}</button><button class="st-pill st-primary" type="button" data-act="add">${esc(action)}</button>`;
-        foot.addEventListener('click', (ev) => {
-          const act = ev.target.closest('[data-act]')?.dataset.act;
-          if (!act) return;
-          if (act === 'add') chose = true;
-          close();
-          if (act === 'add') onAdd();
-        });
-      },
-    });
+    const r = await packs.add(d.bytes, { source: 'market' });
+    if (r.ok) updates.delete(r.id);
+    busy.delete(e.id);
+    render();
+    added(r, { market: true });
   }
   function marketSection() {
     const sec = h(`<section class="st-settings-group st-market" aria-label="${esc(L.browse)}"><div class="st-settings-rows st-market-list" aria-busy="${!!listing?.loading}"></div></section>`);
@@ -6553,7 +6795,12 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
   // On, or first this device's review sheet when the pack arrived from
   // another device with modules (locked here until approved here).
   function turnOn(id, refused) {
-    if (!packs.setOn(id, true)?.review) return;
+    const fresh = packs.row(id)?.available;
+    if (!packs.setOn(id, true)?.review) {
+      // Taken into this list just now: its code asks, as after adding it.
+      if (fresh) askCode(id, true, {}, () => {});
+      return;
+    }
     refused?.();
     moduleReview(packs, id, { labels, host: host(), onDone: (ok) => { if (ok) packs.setOn(id, true); } });
   }
@@ -6859,10 +7106,15 @@ const SYNC_WORDS = {
   en: {
     title: 'Devices',
     home: 'Home',
-    homeLine: 'Sync and one library through your own home',
+    homeLine: 'Your packs and settings the same, through your own home',
+    homeLibrary: 'Sync and one library through your own home',
     connect: 'Connect a device',
     connectLine: 'Your packs and settings the same on your own devices, over Tailscale',
     connectTitle: 'Connect a device',
+    startWhat: 'Continue starts a small sync service on this computer. It keeps your packs and settings the same on your own devices, also while no Still app is open.',
+    startNet: 'Only you can reach it, over your own Tailscale network.',
+    startOff: 'To turn it off, disconnect every device here. With none left, it stops by itself.',
+    goOn: 'Continue',
     connectWhat: 'Open Settings on the other device and press Connect a device there too. Then pick it here, or there.',
     looking: 'Looking for your devices',
     nobody: 'No other device is showing Connect yet.',
@@ -6911,10 +7163,15 @@ const SYNC_WORDS = {
   de: {
     title: 'Geräte',
     home: 'Zuhause',
-    homeLine: 'Abgleich und eine Mediathek über dein eigenes Zuhause',
+    homeLine: 'Deine Packs und Einstellungen gleich, über dein eigenes Zuhause',
+    homeLibrary: 'Abgleich und eine Mediathek über dein eigenes Zuhause',
     connect: 'Gerät verbinden',
     connectLine: 'Deine Packs und Einstellungen gleich auf deinen eigenen Geräten, über Tailscale',
     connectTitle: 'Gerät verbinden',
+    startWhat: 'Weiter startet einen kleinen Dienst für den Abgleich auf diesem Computer. Er hält deine Packs und Einstellungen auf deinen eigenen Geräten gleich, auch wenn keine Still-App offen ist.',
+    startNet: 'Nur du erreichst ihn, über dein eigenes Tailscale-Netz.',
+    startOff: 'Zum Ausschalten trenn hier alle Geräte. Ist keins mehr da, hört er von selbst auf.',
+    goOn: 'Weiter',
     connectWhat: 'Öffne die Einstellungen auf dem anderen Gerät und drück dort auch Gerät verbinden. Dann wähl es hier aus, oder dort.',
     looking: 'Suche deine Geräte',
     nobody: 'Noch zeigt kein anderes Gerät Verbinden.',
@@ -7008,13 +7265,14 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
     const list = shown();
     const home = switchRow({
       title: L.home,
-      note: L.homeLine,
-      checked: running() && status.home && list.length > 0,
-      disabled: !running() || !list.length,
+      // Only what this app really syncs: 'library' where there is one, or the app's own { en, de }.
+      note: withHome === 'library' ? L.homeLibrary : typeof withHome === 'object' ? StillPacks.text(withHome, lang) : L.homeLine,
+      checked: running() && status.home,
       onChange: (on) => ask('home.set', { on }),
     });
     home.dataset.row = 'home';
-    if (withHome) rows.push(home);
+    // With no device connected it could not do anything, so it is not there yet.
+    if (withHome && list.length) rows.push(home);
     if (running() && status.held?.ids?.length) {
       const held = h(`<div class="st-settings-row st-info st-devices-held" role="group"><span class="st-settings-copy"><strong>${esc(L.held(status.held.ids.length, status.held.by))}</strong><small>${esc(status.held.names.filter(Boolean).join(', '))}</small></span><span class="st-devices-ask"><button class="st-pill st-sm" type="button" data-keep>${esc(L.keep)}</button><button class="st-pill st-sm st-danger" type="button" data-remove>${esc(L.remove)}</button></span></div>`);
       held.querySelector('[data-keep]').addEventListener('click', () => { haptic('tick'); ask('held.answer', { remove: false }); });
@@ -7093,25 +7351,36 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
   const shrink = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { if (!el.getClientRects().length) flush(); }) : null;
   shrink?.observe(el);
 
+  /** The Connect sheet. With no device connected yet its first step says what will run here; until
+      Continue nothing was started, asked or changed. With one connected the service runs already. */
   function openConnect() {
     if (status && status.running === false && status.runtime === false) return;
     haptic('tick');
-    let shownDone = false;
+    let shownDone = false, begun = !!(running() && status.devices.length), starting = false, drawn = '';
     const s = reviewSheet({
       host: sheetHost?.() || hostFor(el), label: L.connectTitle,
       onClose: () => {
         sheet = null;
-        if (running() && status.connect && status.connect.phase !== 'done') ask('connect.cancel');
+        if (begun && running() && status.connect && status.connect.phase !== 'done') ask('connect.cancel');
         poll();
       },
       build(body, foot, close) {
         sheet = {
           render() {
             const c = running() ? status.connect : null;
-            const phase = c?.phase || (status?.running === false && (status.runtime === false || installFailed) ? 'failed' : 'starting');
+            const phase = !begun ? 'intro' : c?.phase || (starting ? 'starting' : installFailed || status?.runtime === false ? 'failed' : running() ? 'starting' : 'intro');
             const who = c?.name || '';
+            // Only when something changed: the button in focus stays the one in focus.
+            const key = JSON.stringify([phase, who, c?.code, c?.nearby, c?.reason, asked, status?.runtime]);
+            if (key === drawn) return;
+            const held = drawn && [body, foot].some((x) => x.contains(doc.activeElement));
+            drawn = key;
             body.dataset.phase = phase;
-            if (phase === 'code' || phase === 'waiting') {
+            if (phase === 'intro') {
+              body.innerHTML = `<h2>${esc(L.connectTitle)}</h2><p class="st-review-what">${esc(L.startWhat)}</p><p class="st-review-what">${esc(L.startNet)}</p><p class="st-review-what st-muted">${esc(L.startOff)}</p>`;
+              foot.innerHTML = `<button class="st-pill" type="button" data-cancel>${esc(L.cancel)}</button><button class="st-pill st-primary" type="button" data-go>${esc(L.goOn)}</button>`;
+              foot.querySelector('[data-go]').addEventListener('click', () => { haptic('tick'); begun = true; start(); });
+            } else if (phase === 'code' || phase === 'waiting') {
               body.innerHTML = `<h2>${esc(L.sameCode)}</h2><p class="st-review-by">${esc(L.on(who))}</p><p class="st-connect-code" aria-live="polite">${esc(c.code)}</p>${phase === 'waiting' ? `<p class="st-review-what st-muted">${esc(L.waitingFor(who))}</p>` : ''}`;
               foot.innerHTML = `<button class="st-pill" type="button" data-cancel>${esc(L.cancel)}</button><button class="st-pill st-primary" type="button" data-confirm${phase === 'waiting' ? ' disabled' : ''}>${esc(L.connectBtn)}</button>`;
               foot.querySelector('[data-confirm]').addEventListener('click', () => { haptic('confirm'); ask('connect.confirm'); });
@@ -7139,6 +7408,8 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
               foot.innerHTML = `<button class="st-pill" type="button" data-cancel>${esc(L.cancel)}</button>`;
             }
             foot.querySelector('[data-cancel]')?.addEventListener('click', close);
+            // The step changed under the keyboard: Cancel, never the button that goes on.
+            if (held && doc.activeElement === doc.body) foot.querySelector('button')?.focus({ preventScroll: true });
           },
         };
         sheet.render();
@@ -7146,13 +7417,21 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
     });
     const start = async () => {
       installFailed = false;
-      if (!running()) {
-        await ask('install');
-        if (!running()) { installFailed = true; sheet?.render(); return; }
+      starting = true;
+      sheet?.render();
+      // Twice: the service may just have switched itself off.
+      for (let i = 0; i < 2 && sheet; i++) {
+        if (!running()) await ask('install');
+        if (!running()) { installFailed = true; break; }
+        await ask('connect.start');
+        if (running()) break;
       }
-      await ask('connect.start');
+      starting = false;
+      // Closed meanwhile: nobody is connecting.
+      if (!sheet) { if (running() && status.connect) ask('connect.cancel'); return; }
+      sheet.render();
     };
-    start();
+    if (begun) start();
     poll();
     return s;
   }
@@ -7360,7 +7639,7 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
     f.setAttribute('referrerpolicy', 'no-referrer');
     f.setAttribute('credentialless', '');
     f.className = 'st-slot-frame';
-    f.title = `${pick.name}: ${M.slotName(id)}`;
+    f.title = `${pick.name}: ${M.slotTitle(new Map([[id, pick.slot]]), id, packs.words, packs.lang)}`;
     f.style.height = `${Math.max(pick.slot.area.minHeight, 0)}px`;
     // The token names this frame in the host guard's reports; the hosts let
     // the guard check requests itself. Both ride in the first address, which
@@ -7557,12 +7836,16 @@ const StillUI = Object.freeze({
   pickRow,
   reorder,
   segments,
+  views,
   grabSwitch,
   actionRow,
   infoRow,
   updateRow,
   themePicker,
   settings,
+  settingsPage,
+  settingsWords,
+  num,
   seam,
   sheet,
   whatsNew,
