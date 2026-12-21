@@ -317,8 +317,16 @@ const isOptionKey = rule(/^[a-z0-9]+(?:\.[a-z0-9]+)*$/, 1, 64);
 const isSettingKey = rule(/^[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*$/, 1, 64);
 const isEntry = rule(/^[A-Za-z0-9][A-Za-z0-9._:-]*$/, 1, 128);
 const isProfileName = rule(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 1, 40);
+/** The profile name kept for a person's own layout, arrangement, gestures and keys (profile|<app>/own). */
+export const OWN = 'own';
+const isOwn = (type, k) => type === 'profile' && k.split('/')[1] === OWN;
 const isSha = (s) => typeof s === 'string' && /^[0-9a-f]{64}$/.test(s);
 const isList = (s) => s === 'shared' || isAppId(s);
+const names = (x, max) => Array.isArray(x) && x.length <= max && x.every((m) => typeof m === 'string' && m.length > 0 && m.length <= 64);
+/** A setting or a layout option: on or off, a number, a short text, or a list of names. */
+const plain = (v, max = 256) => names(v, max) || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && v.length <= 200);
+const isLayout = (v) => onlyKeys(v, ['layout', 'options']) && typeof v.layout === 'string' && v.layout.length > 0 && v.layout.length <= 64
+  && (v.options === undefined || (isObj(v.options) && Object.keys(v.options).length <= 64 && Object.entries(v.options).every(([k, x]) => isSettingKey(k) && plain(x))));
 const small = (v) => canonical(v).length <= MAX_VALUE;
 const onlyKeys = (o, keys) => isObj(o) && Object.keys(o).every((k) => keys.includes(k));
 
@@ -333,7 +341,7 @@ export function recordOk(type, k) {
   return false;
 }
 
-function pathOk(type, p) {
+function pathOk(type, k, p) {
   if (type === PACKS_STATE) {
     const [a, b, c, d, e] = p;
     if (a === 'apps') return p.length === 3 && isAppId(b) && c === 'follow';
@@ -346,25 +354,31 @@ function pathOk(type, p) {
     return p.length === 5 && ((d === 'part' && SYNCED_PARTS.includes(e)) || (d === 'option' && isOptionKey(e)));
   }
   if (type === 'settings') return p.length === 1 && isSettingKey(p[0]);
+  if (isOwn(type, k)) {
+    if (p[0] === 'layout') return p.length === 2 && FORMS.includes(p[1]);
+    if (p[0] === 'arrange') return p.length === 3 && FORMS.includes(p[1]) && isSettingKey(p[2]);
+    return p[0] === 'gesture' && p.length === 2 && isSettingKey(p[1]);
+  }
   if (type === 'profile') return p.length >= 1 && p.length <= 4 && p.every(isEntry);
   if (type === REVOKED) return p.length === 2 && p[0] === 'device' && isDeviceId(p[1]);
   return false;
 }
 
-function valueOk(type, p, v) {
+function valueOk(type, k, p, v) {
   if (!small(v)) return false;
   if (type === PACKS_STATE) {
     const what = p[0] === 'list' ? p[3] : p[0] === 'apps' ? 'follow' : p[0];
     if (what === 'follow' || what === 'on' || what === 'asked' || what === 'part') return typeof v === 'boolean';
     if (what === 'place') return typeof v === 'number' && Number.isFinite(v);
-    const names = (x) => Array.isArray(x) && x.length <= 24 && x.every((m) => typeof m === 'string' && m.length > 0 && m.length <= 64);
-    if (what === 'option') return names(v) || v === null || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && v.length <= 200);
+    if (what === 'option') return v === null || plain(v, 24);
     if (what === 'pack') return onlyKeys(v, PACK_KEYS) && isSha(v.file) && (v.source === undefined || (typeof v.source === 'string' && v.source.length <= 20)) && (v.added === undefined || (typeof v.added === 'number' && Number.isFinite(v.added)));
     if (what === 'user' && p[1] === 'gesture') return typeof v === 'string' && v.length > 0 && v.length <= 64;
-    if (what === 'user' && p[1] === 'arrange') return names(v) || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && v.length <= 200);
+    if (what === 'user' && p[1] === 'arrange') return plain(v, 24);
     if (what === 'user') return p[1] === 'layout' ? isObj(v) : true;
     return false;
   }
+  if (type === 'settings') return plain(v);
+  if (isOwn(type, k)) return p[0] === 'layout' ? isLayout(v) : p[0] === 'arrange' ? plain(v) : typeof v === 'string' && v.length > 0 && v.length <= 64;
   if (type === REVOKED) return onlyKeys(v, ['name']) && (v.name === undefined || (typeof v.name === 'string' && v.name.length <= 80));
   return true;
 }
@@ -373,9 +387,9 @@ function valueOk(type, p, v) {
 export function fieldOk(type, k, path, f) {
   if (!recordOk(type, k) || !safePath(path) || !validField(f)) return false;
   const p = splitKey(path);
-  if (!pathOk(type, p)) return false;
+  if (!pathOk(type, k, p)) return false;
   if (f.gone) return type !== REVOKED;
-  return valueOk(type, p, f.v);
+  return valueOk(type, k, p, f.v);
 }
 
 /** What a field's signature covers: the record, the path, the stamp and the value (or the removal). */
@@ -392,15 +406,15 @@ export const fieldMessage = (type, k, path, f) => `still-field/${SYNC_PROTOCOL}\
      list/<list>/<pack>/option/<key>   an option value
      pack/<pack>                       the installed pack: { file: sha256 of the
                                        .stillpack, source, added }
-     user/setting/<key>                your own settings over every pack
-     user/layout/<form>                your own layout for phone or desktop
-     user/arrange/<form>/<option>      your own arrangement: one layout option
-     user/gesture/<trigger>            what you put on a gesture or a key
+     user/...                          your own settings, layouts and gestures as a
+                                       kit before 2026-12-22 sent them, one set for
+                                       every app: passed on as they are, never read,
+                                       written or removed here (settings and own, below)
 
    Never synced: the ten-minute Undo list (removed), module approvals
    (packs/approvals.json, and the modules part), the fingerprint, the
-   embedded files and manifest a web store keeps, settings a contract marks
-   local, anything this view does not name. */
+   embedded files and manifest a web store keeps, anything this view does
+   not name. */
 
 /** More removals than this in one batch (or every pack, when more than one) wait for the person. */
 export const HOLD_REMOVALS = 2;
@@ -416,8 +430,8 @@ function listsOf(state) {
   return out;
 }
 
-/** packs/state.json as flat values. Places keep what the record already has where they can. local: setting keys that stay on this device. */
-export function packsValues(state = {}, fields = {}, { local = [] } = {}) {
+/** packs/state.json as flat values. Places keep what the record already has where they can. */
+export function packsValues(state = {}, fields = {}) {
   const v = {};
   const apps = isObj(state.apps) ? state.apps : {};
   for (const app of sortKeys(apps)) {
@@ -452,15 +466,6 @@ export function packsValues(state = {}, fields = {}, { local = [] } = {}) {
     for (const k of PACK_KEYS) if (rec[k] !== undefined) kept[k] = clone(rec[k]);
     v[key('pack', id)] = kept;
   }
-  const user = isObj(state.user) ? state.user : {};
-  const settings = isObj(user.settings) ? user.settings : {};
-  const layout = isObj(user.layout) ? user.layout : {};
-  for (const k of sortKeys(settings)) if (settings[k] !== undefined && !local.includes(k)) v[key('user', 'setting', k)] = settings[k];
-  for (const form of sortKeys(layout)) if (layout[form] !== undefined) v[key('user', 'layout', form)] = layout[form];
-  const arrange = isObj(user.arrange) ? user.arrange : {};
-  for (const form of sortKeys(arrange)) for (const k of sortKeys(isObj(arrange[form]) ? arrange[form] : {})) if (arrange[form][k] !== undefined) v[key('user', 'arrange', form, k)] = arrange[form][k];
-  const gestures = isObj(user.gestures) ? user.gestures : {};
-  for (const t of sortKeys(gestures)) if (gestures[t] !== undefined) v[key('user', 'gesture', t)] = gestures[t];
   return v;
 }
 
@@ -472,20 +477,19 @@ export function packOfPath(path) {
   return null;
 }
 const isOnPath = (path) => { const p = splitKey(path); return p[0] === 'list' && p.length === 4 && p[3] === 'on'; };
-const settingOf = (path) => { const p = splitKey(path); return p[0] === 'user' && p[1] === 'setting' && p.length === 3 ? p[2] : null; };
 
 /**
  * This device's changes to packs/state.json since the record last saw it,
  * all stamped `at`. Left alone, neither sent nor turned into removals:
  * pending (packs whose file has not arrived, left out of the state on
  * purpose), held (removals waiting for the person), the on of locked packs
- * (modules not approved here, so off here only), local setting keys.
+ * (modules not approved here, so off here only), and user/ of an older kit.
  */
-export function diffPacksState(fields = {}, state = {}, at, { pending = [], join = false, held = [], locked = [], local = [] } = {}) {
+export function diffPacksState(fields = {}, state = {}, at, { pending = [], join = false, held = [], locked = [] } = {}) {
   const wait = new Set([...pending, ...held]);
   const lock = new Set(locked);
-  const leave = (path) => wait.has(packOfPath(path)) || (lock.has(packOfPath(path)) && isOnPath(path)) || local.includes(settingOf(path));
-  const values = packsValues(state, fields, { local });
+  const leave = (path) => wait.has(packOfPath(path)) || (lock.has(packOfPath(path)) && isOnPath(path)) || path.startsWith('user/');
+  const values = packsValues(state, fields);
   for (const path of Object.keys(values)) if (leave(path)) delete values[path];
   return diffValues(fields, values, at, { keep: leave, join });
 }
@@ -515,7 +519,7 @@ export function diffPacksState(fields = {}, state = {}, at, { pending = [], join
  *
  * Returns { state, pending, need, removed, held, locked }.
  */
-export function applyPacksState(fields = {}, state = {}, { files = [], whole = false, now = Date.now(), confirm = [], checked = null, approved = {}, local = [], lock = true } = {}) {
+export function applyPacksState(fields = {}, state = {}, { files = [], whole = false, now = Date.now(), confirm = [], checked = null, approved = {}, lock = true } = {}) {
   const have = new Set(files);
   const next = clone(state) || {};
   const paths = sortKeys(fields).filter((p) => fieldOk(PACKS_STATE, '', p, fields[p])).map((p) => [p, splitKey(p), fields[p]]);
@@ -637,30 +641,6 @@ export function applyPacksState(fields = {}, state = {}, { files = [], whole = f
     for (const id of locked) if (own(L.packs, id) && isObj(L.packs[id])) L.packs[id].on = false;
   }
 
-  // Your own settings and layouts.
-  const userPaths = paths.filter(([, p]) => p[0] === 'user');
-  if (userPaths.length || whole) {
-    const user = isObj(next.user) ? next.user : {};
-    const settings = {};
-    const layout = {};
-    const arrange = {};
-    const gestures = {};
-    let hasSettings = false, hasLayout = false, hasArrange = false, hasGestures = false;
-    for (const [, p, f] of userPaths) {
-      if (p[1] === 'setting') { if (local.includes(p[2])) continue; hasSettings = true; if (live(f)) settings[p[2]] = clone(f.v); }
-      if (p[1] === 'layout') { hasLayout = true; if (live(f)) layout[p[2]] = clone(f.v); }
-      if (p[1] === 'arrange') { hasArrange = true; if (live(f)) (arrange[p[2]] ||= {})[p[3]] = clone(f.v); }
-      if (p[1] === 'gesture') { hasGestures = true; if (live(f)) gestures[p[2]] = f.v; }
-    }
-    const hereSettings = isObj(state.user) && isObj(state.user.settings) ? state.user.settings : {};
-    for (const k of local) if (own(hereSettings, k)) settings[k] = clone(hereSettings[k]);
-    if (hasSettings || whole) user.settings = settings;
-    if (hasLayout || whole) user.layout = layout;
-    if (hasArrange || (whole && isObj(user.arrange))) user.arrange = arrange;
-    if (hasGestures || (whole && isObj(user.gestures))) user.gestures = gestures;
-    next.user = user;
-  }
-
   // The Undo list, as the engine's own Remove writes it.
   if (removed.length) {
     let undo = Array.isArray(next.removed) ? next.removed : [];
@@ -683,25 +663,157 @@ export function applyPacksState(fields = {}, state = {}, { files = [], whole = f
   return { state: next, pending, need, removed, held, locked };
 }
 
-/* ------------------------------------------------------------ settings, profile
-   settings|<app>: one field per setting key the app's contract has, except
-   those marked local: true (volume, window size): they never leave the
-   device. profile|<app>/<name>: one field per entry (a liked song:
-   likes/<id> = true; unliking is a tombstone). Both are plain values: */
+/* ------------------------------------------------------------ settings and own
+   What a person set in one app, for that app on their other devices, as the
+   apps keep it ({ settings, layout, arrange, gestures }, PACK-FORMAT.md):
+
+     settings|<app>      <key>                      a setting
+     profile|<app>/own   layout/<form>              the layout they picked: { layout, options }
+                         arrange/<form>/<option>    one layout option
+                         gesture/<trigger>          what they put on a gesture or a key
+
+   Here one path names either: setting/<key>, or the own path as it is.
+
+   Only what the app's contract on this device offers takes part (own:
+   ownOf(contract) in still-packs.js: { paths, check }), checked before it
+   goes out and again before it comes in: settings marked local, keys and
+   values the contract does not have stay where they are, on both sides.
+
+   What changed here is told against base, the values as this device last
+   left them ({ path: { v } }, or { path: {} } for none), not against the
+   record: a value another device's newer app knows and this one does not is
+   no removal here. A path seen for the first time is fresh: the first sync
+   after it joins (what the others have wins, the rest is added), unless the
+   person changes it before that. */
+
+/** The record and its path a value of a person's own sits in: [type, key, path]. */
+export const ownRecord = (app, path) => (path.startsWith('setting/') ? ['settings', app, path.slice(8)] : ['profile', `${app}/${OWN}`, path]);
+
+/** One app's own fields from the store, by path. */
+export function ownFields(store, app) {
+  const of = (type, k) => { const id = recordId(type, k); return own(store.records, id) ? store.records[id].fields : {}; };
+  const out = Object.create(null);
+  for (const [p, f] of Object.entries(of('settings', app))) out[`setting/${p}`] = f;
+  for (const [p, f] of Object.entries(of('profile', `${app}/${OWN}`))) out[p] = f;
+  return out;
+}
+
+const OWN_PLACE = { setting: 'settings', layout: 'layout', arrange: 'arrange', gesture: 'gestures' };
+const ownPlace = (path) => { const [what, ...rest] = splitKey(path); return own(OWN_PLACE, what) ? [OWN_PLACE[what], ...rest] : null; };
+/** The value at a path of a person's own ({ settings, layout, arrange, gestures }), or undefined. */
+export function ownGet(user, path) {
+  let v = user;
+  for (const k of ownPlace(path) || ['']) { if (!isObj(v) || !own(v, k)) return undefined; v = v[k]; }
+  return v;
+}
+/** Sets it in place (undefined takes it away). */
+export function ownSet(user, path, value) {
+  const place = ownPlace(path);
+  if (!place || place.some((k) => FORBIDDEN.has(k))) return;
+  const last = place.pop();
+  let o = user;
+  for (const k of place) {
+    if (!own(o, k) || !isObj(o[k])) { if (value === undefined) return; o[k] = {}; }
+    o = o[k];
+  }
+  if (value === undefined) delete o[last]; else o[last] = clone(value);
+}
+/** Every path a person's own has a value at, whatever the contract says. */
+export function ownPaths(user) {
+  const of = (what, o) => sortKeys(isObj(o) ? o : {}).map((k) => key(what, k));
+  const u = isObj(user) ? user : {};
+  return [...of('setting', u.settings), ...of('layout', u.layout), ...of('gesture', u.gestures),
+    ...sortKeys(isObj(u.arrange) ? u.arrange : {}).flatMap((form) => sortKeys(isObj(u.arrange[form]) ? u.arrange[form] : {}).map((k) => key('arrange', form, k)))].sort();
+}
+
+const absent = (v) => v === undefined;
+const sameRaw = (a, b) => (absent(a) || absent(b) ? absent(a) && absent(b) : same(a, b));
+const checkedOwn = (contract, path, v) => {
+  const r = absent(v) ? null : contract.check(path, v);
+  return r && own(r, 'ok') ? r.ok : undefined;
+};
+/** What another device sent, with what of a layout stays on this device (an option marked local) as it was here. */
+const withHere = (contract, path, raw, value) => {
+  if (!path.startsWith('layout/') || !isObj(raw) || raw.layout !== value.layout || !isObj(raw.options)) return value;
+  const taken = checkedOwn(contract, path, raw)?.options || {};
+  const stays = Object.entries(raw.options).filter(([k]) => !own(taken, k) && !FORBIDDEN.has(k));
+  return stays.length ? { ...value, options: { ...Object.fromEntries(stays), ...value.options } } : value;
+};
+const ownScope = (contract) => contract.paths.filter((p) => { const [type, k, path] = ownRecord('still', p); return pathOk(type, k, splitKey(path)); }).sort();
+
+/**
+ * What the person changed in one app since base, stamped `at`: { changes, base }.
+ * join: right after hearing from another device, fresh values the record has
+ * never seen are added. When nothing is left of more than HOLD_REMOVALS
+ * values at once, the app lost its data: that is no removal, all is fresh again.
+ */
+export function diffOwn(fields, user, base, at, { own: contract, join = false }) {
+  const changes = {};
+  const next = {};
+  const paths = ownScope(contract);
+  const before = isObj(base) ? base : {};
+  const had = paths.filter((p) => own(before, p) && own(before[p], 'v') && !before[p].fresh);
+  const lost = had.length > HOLD_REMOVALS && had.every((p) => absent(ownGet(user, p)));
+  for (const path of paths) {
+    const raw = ownGet(user, path);
+    const value = checkedOwn(contract, path, raw);
+    if (!absent(raw) && absent(value)) continue; // not a value of this contract: it stays here, and is no removal
+    const was = !lost && own(before, path) && isObj(before[path]) ? before[path] : null;
+    const moved = !!was && !sameRaw(was.v, raw) && !(was.fresh && absent(raw));
+    const f = fields[path];
+    next[path] = absent(raw) ? {} : { v: clone(raw) };
+    if (moved) {
+      if (absent(raw)) { if (live(f)) changes[path] = { gone: true, at }; } else if (!live(f) || !same(f.v, value)) changes[path] = { v: clone(value), at };
+    } else if (!was || was.fresh) {
+      if (!join) next[path].fresh = true;
+      else if (!f && !absent(value)) changes[path] = { v: clone(value), at };
+    }
+  }
+  return { changes, base: next };
+}
+
+/**
+ * The record into a person's own, for one app: { user, base }. A value this
+ * contract does not take leaves what is here; whole (back after the tombstone
+ * window): what the record does not have goes.
+ */
+export function applyOwn(fields, user, { own: contract, whole = false }) {
+  const next = clone(isObj(user) ? user : {});
+  const base = {};
+  for (const path of ownScope(contract)) {
+    const f = fields[path];
+    const here = checkedOwn(contract, path, ownGet(next, path));
+    if (live(f)) {
+      const value = checkedOwn(contract, path, f.v);
+      if (!absent(value) && !sameRaw(here, value)) ownSet(next, path, withHere(contract, path, ownGet(next, path), value));
+    } else if (f || whole) ownSet(next, path, undefined);
+    const raw = ownGet(next, path);
+    if (absent(raw)) base[path] = {};
+    else if (!absent(checkedOwn(contract, path, raw))) base[path] = { v: clone(raw) };
+  }
+  return { user: next, base };
+}
+
+/**
+ * Two changes to one person's own at the same time: mine (what sync brought)
+ * goes onto theirs (what the app wrote meanwhile) where the app left the
+ * value alone. Where it did not, the app's is the newer one and stays.
+ */
+export function mergeOwn(base, mine, theirs) {
+  const out = clone(isObj(theirs) ? theirs : {});
+  for (const path of new Set([...ownPaths(base), ...ownPaths(mine)])) {
+    const b = ownGet(base, path);
+    const m = ownGet(mine, path);
+    if (!sameRaw(b, m) && sameRaw(b, ownGet(theirs, path))) ownSet(out, path, m);
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------ profile
+   profile|<app>/<name>: one field per entry (a liked song: likes/<id> =
+   true; unliking is a tombstone). The name "own" is taken, above. */
 
 /** An object of synced values as flat values, one level: { key: value }. */
 export const flatValues = (obj = {}) => Object.fromEntries(sortKeys(obj).filter((k) => obj[k] !== undefined).map((k) => [seg(k), clone(obj[k])]));
 /** The object back from a record's fields. */
 export const objectOf = (fields = {}) => Object.fromEntries(Object.entries(valuesOf(fields)).map(([k, v]) => [unseg(k), v]));
-
-/** Setting keys a contract keeps on the device: { settings: [{ key, local: true }] }. */
-export const localSettings = (contract = {}) => (Array.isArray(contract?.settings) ? contract.settings : [])
-  .filter((s) => isObj(s) && s.local === true && typeof s.key === 'string').map((s) => s.key).sort();
-
-/** The settings that sync, as flat values: the contract's keys, without the local ones. */
-export function syncedSettings(contract = {}, values = {}) {
-  const keys = new Set((Array.isArray(contract?.settings) ? contract.settings : []).filter((s) => isObj(s) && typeof s.key === 'string' && s.local !== true).map((s) => s.key));
-  const out = {};
-  for (const k of sortKeys(isObj(values) ? values : {})) if (keys.has(k) && isSettingKey(k) && values[k] !== undefined) out[k] = values[k];
-  return flatValues(out);
-}

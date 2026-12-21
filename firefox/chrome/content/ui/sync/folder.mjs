@@ -4,9 +4,10 @@
 //
 // The apps keep packs by fingerprint (files/<fingerprint>.stillpack,
 // installed: { id: { fingerprint, source, added } }) and each app's own list
-// in apps/<app>.json. The peer speaks the sync records: a pack names its file
+// in apps/<app>.json, with what the person set in that app beside it (user).
+// The peer speaks the sync records: a pack names its file
 // by the sha256 of the .stillpack as it arrived, and every list sits in one
-// state. So the peer works on a view of its own (sync/view/: state.json,
+// state, each app's user under own. So the peer works on a view of its own (sync/view/: state.json,
 // files/<sha256>.stillpack), and this bridge moves it in and out under the
 // peer's lock:
 //
@@ -26,6 +27,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { mergeState, sameValue, readZip, fingerprint, BASE_ID } from '../still-packs.js';
+import { mergeOwn } from '../still-sync.js';
 
 const FP = /^[0-9a-f]{64}$/;
 const APP_FILE = /^(still(?:-[a-z0-9]+)*)\.json$/;
@@ -152,11 +154,9 @@ export function createFolderBridge({ packs, view, log = () => {} }) {
       for (const k of ['follow', 'order', 'packs']) if (list[k] !== undefined) a[k] = clone(list[k]);
       apps[app] = a;
     }
-    const next = { v: 1, shared: clone(L.shared), apps, installed, removed: [] };
-    // The person's own settings from another device: the folder has no place for them (each app here
-    // keeps its own in apps/<app>.json), so the view holds them. Leaving them out would read as a
-    // removal and take them off the device they came from.
-    if (isObj(before.user)) next.user = clone(before.user);
+    // What the person set in each app here, with the contract the app wrote beside it.
+    const own = Object.fromEntries(Object.entries(L.appRest).filter(([, r]) => isObj(r.user) && isObj(r.user.contract)).map(([app, r]) => [app, clone(r.user)]));
+    const next = { v: 1, shared: clone(L.shared), apps, installed, removed: [], own };
     if (!sameValue(next, before)) await writeAtomic(viewState, text(next), 0o600);
     base = read;
     written = next;
@@ -164,7 +164,11 @@ export function createFolderBridge({ packs, view, log = () => {} }) {
 
   /** The view's state as the apps' folder keeps it, from what the folder had (prev). */
   async function translate(after, prev) {
-    const out = { shared: clone(after.shared ?? prev.shared), installed: {}, removed: clone(prev.removed), apps: {}, rest: clone(prev.rest), appRest: prev.appRest };
+    const out = { shared: clone(after.shared ?? prev.shared), installed: {}, removed: clone(prev.removed), apps: {}, rest: clone(prev.rest), appRest: { ...prev.appRest } };
+    for (const [app, user] of Object.entries(isObj(after.own) ? after.own : {})) {
+      const had = prev.appRest[app];
+      if (isObj(user) && isObj(had?.user) && !sameValue(user, had.user)) out.appRest[app] = { ...had, user: clone(user) };
+    }
     const asReal = async (r) => {
       if (!isObj(r) || typeof r.file !== 'string' || !FP.test(r.file)) return null;
       let fp = typeof r.fingerprint === 'string' && FP.test(r.fingerprint) ? r.fingerprint : null;
@@ -233,7 +237,11 @@ export function createFolderBridge({ packs, view, log = () => {} }) {
           // An app wrote meanwhile: the kit's merge, then the same compare and swap.
           const merged = mergeState(mergeable(base.lists), mergeable(mine), mergeable(theirs.lists));
           out = listsOf(merged, theirs.lists);
-          for (const app of Object.keys(out.apps)) out.appRest[app] = theirs.lists.appRest[app] || mine.appRest[app] || {};
+          out.appRest = {};
+          for (const app of Object.keys(out.apps)) {
+            const t = theirs.lists.appRest[app], m = mine.appRest[app];
+            out.appRest[app] = !t ? m || {} : m && isObj(t.user) ? { ...t, user: mergeOwn(base.lists.appRest[app]?.user, m.user, t.user) } : t;
+          }
         }
         await writeLists(out, theirs);
         dirty = false;

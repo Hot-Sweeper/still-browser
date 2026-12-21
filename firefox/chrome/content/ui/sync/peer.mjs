@@ -24,7 +24,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import * as S from '../still-sync.js';
 import * as C from './crypto.mjs';
-import { createPacks, memoryStore } from '../still-packs.js';
+import { createPacks, memoryStore, ownOf } from '../still-packs.js';
 
 export const PAIR_MS = 2 * 60 * 1000;
 /** An asker whose code is not on screen yet holds a place in the Connect window this long. */
@@ -159,11 +159,14 @@ function lock() {
  * advertise: the address other devices keep for this one (its tailnet name
  * behind `tailscale serve`), or a function giving it; this listener's own
  * address when not given.
- * folder: { pull(), push() } around every step that reads or writes the packs
- * folder, under the peer's own lock (sync/folder.mjs bridges the apps' shared
- * folder this way).
+ * folder: { pull(), push(), dirty } around every step that reads or writes the
+ * packs folder, under the peer's own lock (sync/folder.mjs bridges the apps'
+ * shared folder this way).
+ *
+ * state.json may hold own: { app: { settings, layout, arrange, gestures, contract } },
+ * what the person set in each app and what that app's contract takes of it.
  */
-export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', now = Date.now, allow = gates.loopback, localSettings = [], hosts = [], advertise = null, folder = null } = {}) {
+export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', now = Date.now, allow = gates.loopback, hosts = [], advertise = null, folder = null } = {}) {
   if (!dir) throw new Error('openPeer needs a folder for its key and records');
   await fsp.mkdir(dir, { recursive: true, mode: 0o700 });
   const files = { device: path.join(dir, 'device.json'), peers: path.join(dir, 'peers.json'), store: path.join(dir, 'store.json') };
@@ -193,15 +196,24 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
   let held = saved?.held || { ids: [], by: null };
   // Packs an older service locked off here: their on is left alone until the next apply writes the records' on.
   let locked = saved?.locked || [];
+  // Each app's own values as this device last left them (ui/still-sync.js, diffOwn): app -> base.
+  let ownBase = isObj(saved?.own) ? saved.own : {};
+  // The same after what is being applied now: it counts once that reached the folder.
+  let ownNext = null;
   const serial = lock();
   /** One step on the packs folder: the bridge brings it in first and takes it out after. */
   const onFolder = (fn) => serial(async () => {
     await folder?.pull?.();
+    ownNext = null;
     const out = await fn();
     await folder?.push?.();
+    if (ownNext) ownBase = ownNext;
+    // Only now, with the folder written: kept earlier, a stop in between would read the folder's
+    // old values as the person's newest change. A folder that stayed busy is tried again first.
+    if (!folder?.dirty) { await saveStore(); await savePeers(); }
     return out;
   });
-  const saveStore = () => writeJson(files.store, { v: 2, seq: store.seq, clock: clock.state, lastSync, pending: waiting.pending, need: waiting.need, checked, held, locked, keys, records: store.records }, 0o600);
+  const saveStore = () => writeJson(files.store, { v: 2, seq: store.seq, clock: clock.state, lastSync, pending: waiting.pending, need: waiting.need, checked, held, locked, own: ownBase, keys, records: store.records }, 0o600);
   const savePeers = () => writeJson(files.peers, peers, 0o600);
 
   /** Each field change signed by this device: the others check it wherever it travels. */
@@ -235,7 +247,7 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
     try { return (await fsp.readdir(filesDir)).map((f) => /^([0-9a-f]{64})\.stillpack$/.exec(f)?.[1]).filter(Boolean); } catch { return []; }
   }
   const packsRecord = () => store.records[S.recordId(S.PACKS_STATE)]?.fields || {};
-  const leftAlone = () => ({ pending: waiting.pending, held: held.ids, locked, local: localSettings });
+  const leftAlone = () => ({ pending: waiting.pending, held: held.ids, locked });
 
   /** A pack file, checked exactly as a dropped file is (the validator every app runs). */
   async function checkFile(bytes) {
@@ -269,6 +281,29 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
     if (!state) return;
     const changes = S.diffPacksState(packsRecord(), state, clock.stamp(), leftAlone());
     if (Object.keys(changes).length) S.storeMerge(store, S.PACKS_STATE, '', signed(S.PACKS_STATE, '', changes));
+    refreshOwn(state);
+  }
+
+  /** The apps here whose own values take part: [app, what the person set, ownOf(its contract)]. */
+  const ownApps = (state) => Object.entries(isObj(state?.own) ? state.own : {})
+    .filter(([app, user]) => S.isAppId(app) && isObj(user) && isObj(user.contract))
+    .map(([app, user]) => [app, user, ownOf(user.contract)]).filter(([, , takes]) => takes);
+
+  /** What the person set in each app since the last time, into the records. join: true when that added something. */
+  function refreshOwn(state, { join = false } = {}) {
+    const next = {};
+    let added = false;
+    for (const [app, user, takes] of ownApps(state)) {
+      const { changes, base } = S.diffOwn(S.ownFields(store, app), user, ownBase[app], clock.stamp(), { own: takes, join });
+      next[app] = base;
+      for (const [path, f] of Object.entries(changes)) {
+        const [type, k, p] = S.ownRecord(app, path);
+        S.storeMerge(store, type, k, signed(type, k, { [p]: f }));
+        added = true;
+      }
+    }
+    ownBase = next; // an app that is gone, or says no contract, is fresh when it comes back
+    return added;
   }
 
   /** A device syncing for the first time: what the others have wins; only what is new here is added. */
@@ -280,21 +315,31 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
     if (Object.keys(changes).length) S.storeMerge(store, S.PACKS_STATE, '', signed(S.PACKS_STATE, '', changes));
   }
 
-  /** The records back into packs/state.json, written only when something changed. */
-  async function applyPacks({ whole = false, confirm = [] } = {}) {
-    if (!packs) return;
+  /** The records back into packs/state.json, written only when something changed. heard: right after take(). True when own values here were new to the records. */
+  async function applyPacks({ whole = false, confirm = [], heard = false } = {}) {
+    if (!packs) return false;
     const before = await readJson(packsFile, {});
     await checkAll();
     // Modules are the apps' business: packs/approvals.json is this device's
     // own and sync never reads it. A pack that arrived with modules is marked
     // arrived in the folder (folder.mjs), and the apps keep it off until the
     // person approves it here (still-packs.js).
-    const r = S.applyPacksState(packsRecord(), before, { files: await haveFiles(), whole, now: now(), confirm, checked, local: localSettings, lock: false });
+    const r = S.applyPacksState(packsRecord(), before, { files: await haveFiles(), whole, now: now(), confirm, checked, lock: false });
     waiting = { pending: r.pending, need: r.need };
     const tomb = r.held.map((id) => packsRecord()[S.key('pack', id)]).find((f) => f?.gone);
     held = { ids: r.held, by: r.held.length ? S.parseStamp(tomb?.at)?.device || null : null };
     locked = r.locked;
+    // Each app's own values, only right after another device spoke: what is fresh here joins first.
+    const added = heard && refreshOwn(before, { join: true });
+    const left = { ...ownBase };
+    if (heard) for (const [app, user, takes] of ownApps(before)) {
+      const o = S.applyOwn(S.ownFields(store, app), user, { own: takes, whole });
+      r.state.own[app] = o.user;
+      left[app] = o.base;
+    }
     if (S.canonical(r.state) !== S.canonical(before)) await writeJson(packsFile, { v: 1, ...r.state });
+    if (heard) ownNext = left;
+    return added;
   }
 
   /**
@@ -492,10 +537,11 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
     const first = !lastSync;
     // Away longer than the tombstone window: keep only what changed here since, ask for everything.
     const away = !first && now() - lastSync > S.TOMBSTONE_DAYS * S.DAY_MS;
+    const cut = () => Object.fromEntries(Object.entries(store.records).map(([k, rec]) => [k, { ...rec, fields: S.rejoin(rec.fields, lastSync) }]));
     const out = await onFolder(async () => {
       if (!first) await refresh();
-      if (away) for (const rec of Object.values(store.records)) rec.fields = S.rejoin(rec.fields, lastSync);
-      const records = first ? [] : S.changesSince(store, away ? 0 : peers[id].mine);
+      // The records themselves are cut down once the other side answered: an exchange that fails changes nothing here.
+      const records = first ? [] : away ? S.changesSince({ records: cut() }) : S.changesSince(store, peers[id].mine);
       return { mine: store.seq, records, since: first || away ? 0 : peers[id].theirs };
     });
     // The lock is never held across the network: two peers syncing each other at once would wait forever.
@@ -503,26 +549,25 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
     if (r.status !== 200) throw new PeerError(r.status, r.body?.error || 'exchange');
     const res = r.body;
     const sent = out.records.reduce((n, x) => n + Object.keys(x.fields).length, 0);
+    let more = false;
     const received = await onFolder(async () => {
       // What an app here changed while this waited for the network, before the records are applied over it.
-      // Not after a long time away: the records were just cut down, so all else here would look new.
-      if (!first && !away) await refresh();
+      if (!first) await refresh();
+      if (away) store.records = cut();
       const got = take(exchangeBody(res).records, res.keys);
       const theirSeq = Number(res.seq) || 0;
       const mineNow = first ? store.seq : out.mine;
       if (first) await join();
       S.storePrune(store, now());
-      await applyPacks({ whole: away });
+      more = await applyPacks({ whole: away, heard: true }) || first;
       if (own(peers, id)) peers[id] = { ...peers[id], theirs: theirSeq, mine: mineNow, lastSync: now() };
       lastSync = now();
-      await saveStore();
-      await savePeers();
       return got.changed;
     });
     if (!own(peers, id)) return { sent, received, files: { got: 0, gave: 0 } }; // revoked in this very exchange
-    if (first) {
-      const more = await sync(id);
-      return { ...more, received: received + more.received };
+    if (more) { // what was only added after hearing from it goes out now
+      const then = await sync(id);
+      return { ...then, sent: sent + then.sent, received: received + then.received };
     }
     // Files: fetch what this device lacks, hand over what the peer asked for.
     let got = 0, gave = 0;
@@ -537,7 +582,7 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
       const r2 = await call(id, `file/put/${sha}`, bytes);
       if (r2.status === 200) gave++;
     }
-    if (got) await onFolder(async () => { await refresh(); await applyPacks(); await saveStore(); });
+    if (got) await onFolder(async () => { await refresh(); await applyPacks(); });
     return { sent, received, files: { got, gave } };
   }
 
@@ -547,13 +592,11 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
       await refresh();
       take(ex.records, ex.keys);
       S.storePrune(store, now());
-      await applyPacks();
+      await applyPacks({ heard: true });
       const sentHere = new Set(ex.records.flatMap((r) => Object.entries(r.fields).map(([p, f]) => `${r.type}|${r.key}|${p}|${f?.at}`)));
       const out = S.changesSince(store, ex.since, { skip: (type, k, p, f) => sentHere.has(`${type}|${k}|${p}|${f.at}`) });
       lastSync = now();
       if (own(peers, from)) peers[from] = { ...peers[from], lastSync: now() };
-      await saveStore();
-      await savePeers();
       return { records: out, keys: keysFor(out), seq: store.seq, want: [...waiting.need] };
     });
   }
@@ -567,7 +610,7 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
     if (!waiting.need.includes(sha)) throw new PeerError(409, 'not-needed');
     if (sha256(bytes).toString('hex') !== sha) throw bad('wrong-bytes');
     const kept = await keepFile(sha, bytes);
-    await onFolder(async () => { await refresh(); await applyPacks(); await saveStore(); });
+    await onFolder(async () => { await refresh(); await applyPacks(); });
     if (!kept) throw new PeerError(422, 'not-a-pack');
     return { ok: true };
   }
@@ -663,7 +706,6 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
         if (!ids.length) return false;
         if (remove) await applyPacks({ confirm: ids });
         else { held = { ids: [], by: null }; await refresh(); }
-        await saveStore();
         return true;
       });
     },

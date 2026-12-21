@@ -780,6 +780,79 @@ export function normaliseContract(contract = {}) {
   return { version: contract.version ?? 1, layouts, settings, images: contract.images || ['logo', 'cover', 'icons/*'], iconNames: contract.iconNames || null, slots, actions, gestures };
 }
 
+/* ------------------------------------------------- your own, on other devices
+   What of a person's own choices ({ settings, layout, arrange, gestures })
+   goes to their other devices: only what the app's contract offers, and only
+   values it takes. Never what the contract marks local: true (volume, window
+   size), and never what is about safety (NEVER_PACKABLE): each device keeps
+   those. Sync (ui/still-sync.js, diffOwn and applyOwn) asks this before a
+   value goes out and again before one comes in. Kotlin: packs/Own.kt. */
+
+/** An app's contract with only that in it: no words, nothing that stays on the device. */
+export function declaredContract(contract = {}) {
+  const c = isObj(contract) ? contract : {};
+  const list = (v) => (Array.isArray(v) ? v : []).filter((x) => isObj(x) && x.local !== true);
+  const value = (v) => (isObj(v) ? v.value : v);
+  const bare = (o) => ({
+    key: String(o.key), type: o.type,
+    ...(isNum(o.min) ? { min: o.min } : {}), ...(isNum(o.max) ? { max: o.max } : {}),
+    ...(Array.isArray(o.choices) ? { choices: o.choices.map(value) } : {}),
+    ...(Array.isArray(o.members) ? { members: o.members.map(value) } : {}),
+    ...(Array.isArray(o.required) ? { required: o.required } : {}),
+    ...(o.type === 'list' && Array.isArray(o.default) ? { default: o.default } : {}),
+  });
+  // A key the contract names twice (an option of two layouts) is local when one of them is.
+  const here = (v) => new Set((Array.isArray(v) ? v : []).filter((x) => isObj(x) && x.local === true).map((x) => String(x.key)));
+  const mine = here(c.settings);
+  const placed = here((Array.isArray(c.layouts) ? c.layouts : []).flatMap((l) => (isObj(l) && Array.isArray(l.options) ? l.options : [])));
+  const forms = (o) => (Array.isArray(o.forms) ? { forms: o.forms } : {});
+  return {
+    ...(Array.isArray(c.layouts) ? { layouts: list(c.layouts).map((l) => ({ name: l.name, ...forms(l), ...(Array.isArray(l.options) ? { options: list(l.options).filter((o) => !placed.has(String(o.key))).map(bare) } : {}) })) } : {}),
+    settings: list(c.settings).filter((s) => !isNever(s.key) && !mine.has(String(s.key))).map(bare),
+    actions: list(c.actions).filter((a) => typeof a.name === 'string' && !isNever(a.name)).map((a) => ({ name: a.name })),
+    gestures: list(c.gestures).map((g) => ({ trigger: g.trigger, ...forms(g), ...(Array.isArray(g.actions) ? { actions: g.actions } : {}) })),
+  };
+}
+
+/**
+ * What takes part, from a contract: { paths, check(path, value) }. A path is
+ * setting/<key>, layout/<form>, arrange/<form>/<option> or gesture/<trigger>.
+ * check gives { ok: the value as this app takes it } or { why }. null when
+ * the contract cannot be read.
+ */
+export function ownOf(contract) {
+  let C;
+  try { C = normaliseContract(declaredContract(contract)); } catch { return null; }
+  const at = new Map(); // path -> the specs it may fit
+  const add = (path, spec) => { if (!at.has(path)) at.set(path, []); at.get(path).push(spec); };
+  for (const [k, spec] of Object.entries(C.settings)) if (spec.type !== 'none') add(`setting/${k}`, spec);
+  for (const form of BOTH) {
+    const offered = C.layouts.filter((l) => Array.isArray(l.forms) && l.forms.includes(form));
+    if (offered.length) add(`layout/${form}`, { layouts: offered });
+    for (const l of offered) for (const [k, spec] of Object.entries(l.options)) if (spec.type !== 'none') add(`arrange/${form}/${k}`, spec);
+  }
+  for (const g of C.gestures) add(`gesture/${g.trigger}`, { type: 'choice', choices: g.choices });
+  const one = (spec, v) => {
+    if (!spec.layouts) return fits(spec, v);
+    const l = isObj(v) ? spec.layouts.find((x) => x.name === v.layout) : null;
+    if (!l) return { why: EN.notSettable };
+    const options = {};
+    for (const [k, raw] of Object.entries(isObj(v.options) ? v.options : {})) {
+      const r = own(l.options, k) ? fits(l.options[k], raw) : { why: EN.notSettable };
+      if (!r.why) options[k] = r.ok;
+    }
+    return { ok: { layout: l.name, ...(isObj(v.options) ? { options } : {}) } };
+  };
+  return {
+    paths: [...at.keys()].sort(),
+    check(path, v) {
+      let last = { why: EN.notSettable };
+      for (const spec of at.get(path) || []) { last = one(spec, v); if (!last.why) return { ok: last.ok }; }
+      return { why: last.why };
+    },
+  };
+}
+
 /* ------------------------------------------------------------ left out
    What a value left out is called and why, for whoever uses the pack: no
    path, no key where the app or the pack has a name for it. The path and the
@@ -1730,6 +1803,7 @@ function merge3(base, mine, theirs, at) {
     return Object.values(out || {}).sort((a, b) => (a.at || 0) - (b.at || 0));
   }
   if (at[0] === 'removed:map' && at.length === 2) return clone(mine);
+  if (at[0] === 'user' && at[1] === 'contract') return clone(mine);
   if (key === 'order' && Array.isArray(mine) && Array.isArray(theirs)) return mergeIds(Array.isArray(base) ? base : [], mine, theirs);
   if (isObj(mine) && isObj(theirs)) {
     const b = isObj(base) ? base : {};
@@ -1827,7 +1901,9 @@ export function sharedStore(host, first = {}, { tries = 6, tell = (e) => console
    state.json        { v: 1, shared: { order, packs }, installed: { id: { fingerprint,
                      source, added } }, removed: [{ id, at, name, lists,
                      installed: { fingerprint, source, added } }] }
-   apps/<app>.json   { v: 1, list: { follow, order, packs }, user: { settings, layout } }
+   apps/<app>.json   { v: 1, list: { follow, order, packs }, user: { settings, layout,
+                     arrange, gestures, contract } } (contract: what the app takes of
+                     them, declaredContract, for the sync service)
 
    A pack whose file is missing, unreadable or not what its fingerprint says
    stays in the state as the folder has it (no manifest, no files), so it is
@@ -2017,8 +2093,7 @@ export function createPacks({
   const packOf = (id) => (id === BASE_ID ? base : id === STILL_ID ? still : bodies.get(id)?.pack);
   const userPack = () => {
     const values = {};
-    for (const [k, v] of Object.entries(state.user.settings || {})) if (C.settings[k]) values[k] = v;
-    for (const [k, v] of Object.entries(values)) if (C.settings[k].type === 'list' && !Array.isArray(v)) delete values[k];
+    for (const [k, v] of Object.entries(state.user.settings || {})) if (own(C.settings, k) && !fits(C.settings[k], v).why) values[k] = v;
     const lay = state.user.layout?.[form_];
     return { id: 'user', builtin: false, options: [], look: [], images: [], sounds: [], modules: [],
       gestures: [], settings: [{ values }], layouts: lay ? [{ layout: lay.layout, options: lay.options || {} }] : [] };
@@ -2593,6 +2668,12 @@ export function createPacks({
   resolved = resolveNow();
   if (autoApply) api.apply();
   store.attach?.({ state: () => state, reload: (next) => api.reload(next) });
+  // The shared folder also says what this app takes, so the sync service, which
+  // knows no app, can check what a person set here and what another device sends.
+  if (store.attach && Object.keys(contract).length) {
+    const declared = declaredContract(contract);
+    if (!sameValue(state.user.contract, declared)) { state.user.contract = declared; save(); }
+  }
   return api;
 }
 
