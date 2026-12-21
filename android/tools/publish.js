@@ -4,10 +4,10 @@
 // Run after `./gradlew :app:assembleRelease`: npm run android:publish
 //
 // The short note under "Update ready" comes from `--notes "..."`, else the
-// What's new summary, else the commit named "Android <version>: <what changed>". `--github` also puts the build on
+// What's new summary, else the commit named "Android <version>: <what changed>". The build also goes on
 // Still's public GitHub releases (tag android-<version>), the source phones
-// use when no computer is paired. That upload is public, so it never runs
-// without the flag.
+// use when no computer is paired or Home is off (Tim approved this, 2026-12-21;
+// `--no-github` skips it). Push the commit first: the tag points at it.
 //
 // What's new (the sheet a phone shows once after updating) comes from
 // android/whatsnew/<version>/whatsnew.json and the pictures beside it, written
@@ -88,7 +88,7 @@ function publish() {
   for (const file of ['still-back.json', 'still-back.apk']) fs.rmSync(path.join(dir, file), { force: true });
   console.log(`Still for Android ${manifest.versionName} (${manifest.versionCode}) is ready for paired phones.`);
 
-  if (args.includes('--github')) {
+  if (!args.includes('--no-github')) {
     // Phones read still-android.json and still-android.apk from the newest android-* release.
     const named = path.join(dir, 'github');
     fs.rmSync(named, { recursive: true, force: true });
@@ -104,12 +104,17 @@ function publish() {
       }
     }
     const tag = `android-${manifest.versionName}`;
+    if (!git('branch', '-r', '--contains', 'HEAD')) throw new Error(`Push ${git('rev-parse', '--short', 'HEAD')} first: ${tag} is tagged at it.`);
     execFileSync('gh', ['release', 'create', tag, '--repo', 'Hot-Sweeper/still-browser', '--title', `Still for Android ${manifest.versionName}`,
       '--notes', manifest.whatsNew || `Still for Android ${manifest.versionName}`, '--latest=false',
       // Tag the commit this build came from (pushed), not whatever main is.
       '--target', git('rev-parse', 'HEAD'),
       path.join(named, 'still-android.apk'), path.join(named, 'still-android.json'), ...extra], { stdio: 'inherit' });
     fs.rmSync(named, { recursive: true, force: true });
+    // gh can leave a release as a draft (0.14.15 did); phones never see drafts.
+    const draft = () => execFileSync('gh', ['release', 'view', tag, '--repo', 'Hot-Sweeper/still-browser', '--json', 'isDraft', '-q', '.isDraft'], { encoding: 'utf8' }).trim() === 'true';
+    if (draft()) execFileSync('gh', ['release', 'edit', tag, '--repo', 'Hot-Sweeper/still-browser', '--draft=false', '--latest=false'], { stdio: 'inherit' });
+    if (draft()) throw new Error(`${tag} is still a draft on GitHub; phones away from Home will not see it.`);
     console.log(`Published ${tag} for phones without a computer.`);
   }
   // A reminder, never a block: the engine's security fixes only reach phones when its version moves.

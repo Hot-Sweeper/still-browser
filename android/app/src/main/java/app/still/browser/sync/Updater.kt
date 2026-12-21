@@ -386,29 +386,31 @@ class Updater(private val context: Context, private val store: Store) {
         notes
     }
 
+    private fun notesFromComputer(pairing: Pairing): Pair<JSONObject, (String) -> HttpURLConnection?>? {
+        val auth = "${pairing.deviceId}.${pairing.secret}"
+        val connection = open(pairing.host, pairing.port, "/v1/app/whatsnew", auth)
+        val json = try {
+            if (connection.responseCode != 200) return null
+            JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+        } finally { connection.disconnect() }
+        return json to { name -> open(pairing.host, pairing.port, "/v1/app/whatsnew/" + Uri.encode(name), auth) }
+    }
+
+    private fun notesFromReleases(): Pair<JSONObject, (String) -> HttpURLConnection?>? {
+        val releases = JSONArray(fetch(RELEASES, "application/vnd.github+json"))
+        val release = (0 until releases.length()).map { releases.getJSONObject(it) }
+            .firstOrNull { it.optString("tag_name") == "android-${BuildConfig.VERSION_NAME}" } ?: return null
+        val assets = release.optJSONArray("assets") ?: return null
+        val named = (0 until assets.length()).map { assets.getJSONObject(it) }.associateBy { it.optString("name") }
+        val note = named["still-android-whatsnew.json"] ?: return null
+        val json = JSONObject(fetch(note.getString("browser_download_url"), "application/json"))
+        return json to { name -> named["whatsnew-$name"]?.let { public(it.getString("browser_download_url")) } }
+    }
+
     private fun fetchNotes() {
         val dir = notesDir().apply { mkdirs() }
-        val pairing = store.pairing
-        val json: JSONObject
-        val mediaUrl: (String) -> HttpURLConnection?
-        if (pairing != null) {
-            val auth = "${pairing.deviceId}.${pairing.secret}"
-            val connection = open(pairing.host, pairing.port, "/v1/app/whatsnew", auth)
-            try {
-                if (connection.responseCode != 200) return
-                json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-            } finally { connection.disconnect() }
-            mediaUrl = { name -> open(pairing.host, pairing.port, "/v1/app/whatsnew/" + Uri.encode(name), auth) }
-        } else {
-            val releases = JSONArray(fetch(RELEASES, "application/vnd.github+json"))
-            val release = (0 until releases.length()).map { releases.getJSONObject(it) }
-                .firstOrNull { it.optString("tag_name") == "android-${BuildConfig.VERSION_NAME}" } ?: return
-            val assets = release.optJSONArray("assets") ?: return
-            val named = (0 until assets.length()).map { assets.getJSONObject(it) }.associateBy { it.optString("name") }
-            val note = named["still-android-whatsnew.json"] ?: return
-            json = JSONObject(fetch(note.getString("browser_download_url"), "application/json"))
-            mediaUrl = { name -> named["whatsnew-$name"]?.let { public(it.getString("browser_download_url")) } }
-        }
+        // Home first; while it is off or unreachable, Still's public releases.
+        val (json, mediaUrl) = store.pairing?.let { runCatching { notesFromComputer(it) }.getOrNull() } ?: notesFromReleases() ?: return
         // Only the notes for the version that runs here.
         if (json.optString("versionName", json.optString("version")) != BuildConfig.VERSION_NAME) return
         for (list in listOf("new", "changed")) {
