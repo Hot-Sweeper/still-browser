@@ -28,6 +28,19 @@
   --st-gap: 8px;
   --st-edge-pad: 16px;
   --st-font: "Still Hyphen", "Still Inter", Inter, system-ui, sans-serif;
+  --st-switch-w: 34px;
+  --st-switch-h: 20px;
+  /* Packs (PACK-FORMAT.md Look, Shape and Type): corners, spacing and type
+     scale from the stacked look. 1 is today's Still; menus, pills and
+     circles keep their own geometry, so concentric corners stay concentric. */
+  --st-r: var(--still-radius, 1);
+  --st-density: var(--still-density-scale, 1);
+  --st-type: var(--still-type-scale, 1);
+}
+/* The colours made from the theme, worked out again wherever a theme is set,
+   so a page that themes body (Still Player: still-window.css pins html's
+   values) gets dark fills and toasts in Dark, not the light ones. */
+:root, [data-still-theme] {
   /* Fills made from the text colour (still-window.css settings rows). */
   --st-fill-hover: color-mix(in srgb, var(--still-text) 7%, transparent);
   --st-fill-press: color-mix(in srgb, var(--still-text) 10%, transparent);
@@ -38,14 +51,6 @@
   --st-field-ring: color-mix(in srgb, var(--still-accent) 55%, transparent);
   /* Menus and toasts: the pill made solid, its edge, its shadow. */
   --st-surface: rgb(from var(--still-pill-strong) r g b / 1);
-  --st-switch-w: 34px;
-  --st-switch-h: 20px;
-  /* Packs (PACK-FORMAT.md Look, Shape and Type): corners, spacing and type
-     scale from the stacked look. 1 is today's Still; menus, pills and
-     circles keep their own geometry, so concentric corners stay concentric. */
-  --st-r: var(--still-radius, 1);
-  --st-density: var(--still-density-scale, 1);
-  --st-type: var(--still-type-scale, 1);
 }
 :root, [data-still-theme="light"] { --st-lift: calc(var(--still-light-hover-lift) * 100%); }
 [data-still-theme="dark"], [data-still-theme="oled"] { --st-lift: calc(var(--still-dark-hover-lift) * 100%); }

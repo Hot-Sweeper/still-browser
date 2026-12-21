@@ -1,5 +1,7 @@
 package app.still.browser.sync
 
+import app.still.kit.*
+
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -59,12 +61,6 @@ import java.util.concurrent.TimeUnit
  * public releases; without it the paired computer serves the file.
  */
 data class Release(val versionCode: Int, val versionName: String, val size: Long, val sha256: String, val whatsNew: String = "", val apkUrl: String? = null, val path: String = "/v1/app.apk")
-
-/** What changed in a version, as `whatsnew.json` carries it (ecosystem DESIGN.md, What's new). */
-data class WhatsNewNotes(val version: String, val summary: String, val new: List<WhatsNewItem>, val changed: List<WhatsNewItem>, val removed: List<WhatsNewItem>)
-data class WhatsNewItem(val title: String, val line: String, val was: String = "", val now: String = "", val media: WhatsNewMedia? = null, val demo: String = "")
-/** A picture or short silent loop, kept on the phone so it shows offline. */
-data class WhatsNewMedia(val file: File, val alt: String, val video: Boolean)
 
 /**
  * Still keeps itself current, as in every Still app (ecosystem DESIGN.md, Updates).
@@ -380,7 +376,7 @@ class Updater(private val context: Context, private val store: Store) {
      */
     suspend fun notes(): WhatsNewNotes? = withContext(Dispatchers.IO) {
         if (!notesFile().exists()) runCatching { fetchNotes() }.onFailure { notesDir().deleteRecursively() }
-        val notes = runCatching { parseNotes(JSONObject(notesFile().readText())) }.getOrNull()
+        val notes = runCatching { WhatsNewNotes.parse(notesFile().readText(), notesDir(), context.resources.configuration.locales[0].language) }.getOrNull()
         withContext(Dispatchers.Main) { hasNotes = notes != null }
         notes
     }
@@ -426,21 +422,6 @@ class Updater(private val context: Context, private val store: Store) {
         notesDir().parentFile?.listFiles()?.filter { it.name != BuildConfig.VERSION_NAME }?.forEach { it.deleteRecursively() }
     }
 
-    private fun parseNotes(json: JSONObject): WhatsNewNotes {
-        fun items(key: String) = json.optJSONArray(key)?.let { list ->
-            (0 until list.length()).map { list.getJSONObject(it) }.map { o ->
-                val media = o.optJSONObject("media")?.let { m ->
-                    File(notesDir(), m.optString("src")).takeIf { m.optString("src").isNotBlank() && it.exists() }?.let {
-                        WhatsNewMedia(it, m.optString("alt"), m.optString("kind") == "video")
-                    }
-                }
-                val localized = o.optJSONObject(context.resources.configuration.locales[0].language)
-                fun word(key: String) = localized?.optString(key, o.optString(key)) ?: o.optString(key)
-                WhatsNewItem(word("title"), word("line"), word("was"), word("now"), media, o.optString("demo"))
-            }.filter { it.title.isNotBlank() }
-        }.orEmpty()
-        return WhatsNewNotes(json.optString("version", BuildConfig.VERSION_NAME), json.optString("summary"), items("new"), items("changed"), items("removed"))
-    }
 
     // ------------------------------------------------------------ going back
 

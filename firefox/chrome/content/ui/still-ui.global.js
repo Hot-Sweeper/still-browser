@@ -689,6 +689,17 @@ const BASE_PACK = Object.freeze({
     {
       "for": {
         "apps": [
+          "still"
+        ],
+        "forms": [
+          "phone"
+        ]
+      },
+      "layout": "base"
+    },
+    {
+      "for": {
+        "apps": [
           "still-music"
         ],
         "forms": [
@@ -874,27 +885,27 @@ const LOOK = Object.freeze({
    check(spec, value) -> { ok: value } or { why }. A spec says what a place
    takes: { type: 'color' | 'number' | 'choice' | 'switch' | ..., min, max,
    choices }. Options are checked against the place they stand for. */
-const fits = (spec, v) => {
+const fits = (spec, v, W = EN) => {
   switch (spec.type) {
-    case 'color': return parseColor(v) ? { ok: v } : { why: `${JSON.stringify(v)} is not a colour Still reads (#rgb, #rrggbb, rgb(), rgba())` };
+    case 'color': return parseColor(v) ? { ok: v } : { why: W.notColor(v) };
     case 'number':
-      if (!isNum(v)) return { why: `${JSON.stringify(v)} is not a number` };
-      if (v < spec.min || v > spec.max) return { why: `${v} is outside ${spec.min} to ${spec.max}` };
+      if (!isNum(v)) return { why: W.notNumber(v) };
+      if (v < spec.min || v > spec.max) return { why: W.outside(v, spec.min, spec.max) };
       return { ok: v };
-    case 'choice': return spec.choices.includes(v) ? { ok: v } : { why: `${JSON.stringify(v)} is not one of ${spec.choices.join(', ')}` };
-    case 'switch': return typeof v === 'boolean' ? { ok: v } : { why: `${JSON.stringify(v)} is not on or off` };
-    case 'text': return typeof v === 'string' && v.length <= 200 ? { ok: v } : { why: 'not a short text' };
-    default: return { why: 'not a value packs may set' };
+    case 'choice': return spec.choices.includes(v) ? { ok: v } : { why: W.notOneOf(v, spec.choices) };
+    case 'switch': return typeof v === 'boolean' ? { ok: v } : { why: W.notSwitch(v) };
+    case 'text': return typeof v === 'string' && v.length <= 200 ? { ok: v } : { why: W.notShortText };
+    default: return { why: W.notSettable };
   }
 };
 /** Does an option's whole range fit a place? */
-function optionFits(opt, spec) {
-  if (spec.type === 'shadow' || spec.type === 'easing' || spec.type === 'font') return `${spec.label} cannot come from an option`;
-  if (opt.type !== spec.type) return `option "${opt.key}" is a ${opt.type}, ${spec.label} needs a ${spec.type}`;
-  if (spec.type === 'number' && (opt.min < spec.min || opt.max > spec.max)) return `option "${opt.key}" goes from ${opt.min} to ${opt.max}, ${spec.label} takes ${spec.min} to ${spec.max}`;
+function optionFits(opt, spec, W = EN) {
+  if (spec.type === 'shadow' || spec.type === 'easing' || spec.type === 'font') return W.optionCannot(spec.label);
+  if (opt.type !== spec.type) return W.optionType(opt.key, opt.type, spec.label, spec.type);
+  if (spec.type === 'number' && (opt.min < spec.min || opt.max > spec.max)) return W.optionRange(opt.key, opt.min, opt.max, spec.label, spec.min, spec.max);
   if (spec.type === 'choice') {
     const bad = opt.choices.map((c) => c.value).filter((v) => !spec.choices.includes(v));
-    if (bad.length) return `option "${opt.key}" offers ${bad.join(', ')}, which ${spec.label} does not take`;
+    if (bad.length) return W.optionChoices(opt.key, bad, spec.label);
   }
   return null;
 }
@@ -914,8 +925,256 @@ function text(v, lang = 'en') {
 const textOk = (v, max) => (typeof v === 'string' ? v.length > 0 && v.length <= max
   : isObj(v) && Object.keys(v).length > 0 && Object.entries(v).every(([k, s]) => /^[a-z]{2}(-[a-z]{2})?$/i.test(k) && typeof s === 'string' && s.length > 0 && s.length <= max));
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-const AND = { en: 'and', de: 'und' };
-const andList = (xs, lang = 'en') => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} ${AND[lang] || AND.en} ${xs[xs.length - 1]}`);
+const andList = (xs, and = 'and') => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} ${and} ${xs[xs.length - 1]}`);
+
+/* The engine's own sentences: refusals, values left out, the add summary
+   and the colour notes, in English and German (DESIGN.md, Words). The
+   language is createPacks' `lang`; an app changes any line with
+   createPacks({ labels }) or brings another language the same way. What a
+   pack says about itself comes from the pack. */
+const q = JSON.stringify;
+const deNum = (n) => String(n).replace('.', ',');
+const KIND_DE = { image: 'Bilder', font: 'Schriften', sound: 'Klänge' };
+const PACK_TEXT = Object.freeze({
+  en: {
+    and: 'and', thisApp: 'this app', nothing: 'Nothing for this app',
+    part: { look: 'Look', layouts: 'Layouts', settings: 'Settings', images: 'Images', sounds: 'Sounds', modules: 'Modules' },
+    context: { oled: 'OLED', dark: 'dark', light: 'light' }, // de: whole phrases ("im dunklen Design")
+    options: (n) => plural(n, 'option', 'options'),
+    leftOut: (n) => `${plural(n, 'value', 'values')} left out`,
+    // Refused, one plain line.
+    notZip: 'This is not a .stillpack file (no zip directory found)',
+    zip64: 'Large zip files (zip64) are not used for packs',
+    tooManyFiles: (max) => `The pack has more than ${max} files`,
+    zipDamaged: 'The zip directory is damaged',
+    encrypted: (name) => `${name}: encrypted files are not read`,
+    link: (name) => `${name}: links are not allowed in a pack`,
+    zipInside: (name) => `${name}: zips inside a pack are not allowed`,
+    packedOdd: (name) => `${name}: packed in a way Still does not read`,
+    unpacksBig: (mb) => `The pack unpacks to more than ${mb} MB`,
+    damaged: (name) => `${name}: damaged`,
+    noManifest: 'still-pack.json is missing',
+    fileCount: (n, max) => `The pack has ${n} files, ${max} at most`,
+    fileName: (name) => `${name}: file names use a to z, 0 to 9, dots, dashes and folders only`,
+    fileType: (name, ext) => `${name}: .${ext} files are not allowed in a pack`,
+    folder: (name, kind, dir) => `${name}: ${kind}s belong in ${dir}`,
+    imageBig: (name, mb) => `${name}: an image may be ${mb} MB at most`,
+    fontBig: (name, mb) => `${name}: a font may be ${mb} MB at most`,
+    soundBig: (name, kb) => `${name}: a sound may be ${kb} KB at most`,
+    packBig: (mb) => `The pack is larger than ${mb} MB`,
+    notPack: 'Not a pack',
+    badJson: 'still-pack.json is not valid JSON',
+    notJsonObject: 'still-pack.json is not a JSON object',
+    format: 'still-pack.json: "format" must be a whole number, 1 now',
+    newerApp: (app) => `Needs a newer ${app}`,
+    id: 'still-pack.json: "id" must be 3 to 64 lower case letters and digits, joined by dots or dashes',
+    reservedId: 'still-pack.json: ids starting with app.still. belong to Still\'s own packs',
+    name: 'still-pack.json: "name" must be 1 to 40 letters',
+    version: 'still-pack.json: "version" must look like 1.2.0',
+    author: 'still-pack.json: "author" says who made it',
+    // Notes on the pack.
+    someNewer: (app) => `Some parts need a newer ${app}`,
+    older: (app) => `Made for an older ${app}`,
+    // Values left out: shown after where they were, in lower case.
+    notColor: (v) => `${q(v)} is not a colour Still reads (#rgb, #rrggbb, rgb(), rgba())`,
+    notNumber: (v) => `${q(v)} is not a number`,
+    outside: (v, min, max) => `${v} is outside ${min} to ${max}`,
+    notOneOf: (v, list) => `${q(v)} is not one of ${list.join(', ')}`,
+    notSwitch: (v) => `${q(v)} is not on or off`,
+    notShortText: 'not a short text',
+    notSettable: 'not a value packs may set',
+    optionCannot: (label) => `${label} cannot come from an option`,
+    optionType: (key, type, label, need) => `option "${key}" is a ${type}, ${label} needs a ${need}`,
+    optionRange: (key, omin, omax, label, min, max) => `option "${key}" goes from ${omin} to ${omax}, ${label} takes ${min} to ${max}`,
+    optionChoices: (key, bad, label) => `option "${key}" offers ${bad.join(', ')}, which ${label} does not take`,
+    description: 'must be one line of up to 140 letters',
+    https: 'must be an https address',
+    spdx: 'is not an SPDX name',
+    optionKey: 'needs a key of lower case letters, digits and dots',
+    optionTwice: 'is declared twice',
+    optionKind: (t) => `type ${q(t)} is not color, number, choice or switch`,
+    optionTitle: 'needs a title of up to 32 letters',
+    optionLine: 'its line may be up to 80 letters',
+    optionMinMax: 'needs min below max',
+    optionStep: 'step must be above 0',
+    optionList: 'needs 2 to 6 choices with unique values and titles',
+    optionDefault: (why) => `its default: ${why}`,
+    optionNoDefault: 'needs a default, so the pack works untouched',
+    undeclared: (key) => `uses option "${key}", which the pack does not declare`,
+    forBad: '"for" names apps (still-*) and forms (phone, desktop)',
+    whenBad: '"when" needs an option the pack declares',
+    whenNever: (key) => `"when" compares option "${key}" with a value it can never have`,
+    notObject: 'is not an object',
+    notPackColor: 'is not a colour packs may set',
+    tokenRef: 'only Still\'s own packs refer to other tokens',
+    notShadow: 'is not a shadow Still reads',
+    shadowShape: 'must keep the shape of Still\'s shadow: change only its colour and blur',
+    blur: 'blur goes from 0 to 40 px',
+    canvasSolid: 'the canvas must be solid',
+    oledBlack: 'OLED keeps a true black canvas; a pack wanting another canvas ships it as its dark context',
+    spring: 'needs { omega, zeta }',
+    curve: 'a curve is four numbers: x from 0 to 1, y from -0.5 to 1.6',
+    fontFile: 'names a file in fonts/ that is not in the pack, or "inter"',
+    fontLetters: (file) => `${file || 'the font'} lacks some Latin or German letters (äöüß), so Inter stays`,
+    layoutOf: (app) => `the layout of ${app}`,
+    layoutOption: (key) => `layout option ${key}`,
+    noLayoutOption: (app, key) => `${app} has no layout option "${key}"`,
+    setting: (key) => `setting ${key}`,
+    typeScale: 'type scale',
+    needsValues: 'needs "values"',
+    unsafe: 'a pack can change how an app looks and feels, never how safe it is',
+    noSetting: (app, key) => `${app} has no packable setting "${key}"`,
+    needsFiles: 'needs "files"',
+    imageName: (name) => `"${name}" is not an image name packs may set`,
+    notShown: (app, name) => `${app} does not show "${name}"`,
+    notInPack: (path) => `${path} is not in the pack`,
+    takes: (name, types) => `"${name}" takes ${types.join(' or ')}`,
+    notPicture: (path, ext) => `${path} is not a ${ext.toUpperCase()} picture`,
+    pixels: (path, px, max) => `${path} is ${px} px on its long side, ${max} at most`,
+    soundMoment: (m) => `"${m}" is not a moment Still plays a sound for`,
+    soundFile: (path) => `${path} is not an .ogg or .opus file in the pack`,
+    soundLong: (path, s) => `${path} is longer than ${s} s`,
+    refused: (why) => `refused: ${why}`,
+    noOption: 'No such option',
+    // A cleaned SVG: after its file name.
+    svgEntities: 'defines its own entities',
+    svgBroken: 'is not well formed',
+    svgStart: 'does not start with <svg>',
+    svgColour: (val) => `uses ${val}; this image is drawn in the text colour (currentColor)`,
+    svgGrid: (grid) => `needs viewBox="0 0 ${grid} ${grid}"`,
+    svgOutside: 'points outside itself',
+    // The colour guards and the contrast floor (`where` is a context word).
+    faint: (where, low, floor) => `too faint on ${where} (${low.toFixed(1)}:1, needs ${floor.toFixed(1)}:1)`,
+    textFaint: (where) => `Still's text would be too faint on it on ${where}`,
+    nearOn: 'too close to the on colour; on and danger must stay apart',
+    nearDanger: 'too close to Still\'s danger red; on and danger must stay apart',
+    // An option's colour that fell through. who: { still } or { name } or {}.
+    fell: (n, who) => `${n.why[0].toUpperCase()}${n.why.slice(1).replace(/ \(.*\)$/, '')}, using ${who.still ? 'Still\'s' : `${who.name || 'the next pack'}'s`} colour`,
+    readable: (n) => `${plural(n, 'colour', 'colours')} from Still or the next pack, to stay readable`,
+  },
+  de: {
+    and: 'und', thisApp: 'diese App', nothing: 'Nichts für diese App',
+    part: { look: 'Aussehen', layouts: 'Anordnung', settings: 'Einstellungen', images: 'Bilder', sounds: 'Klänge', modules: 'Module' },
+    context: { oled: 'im OLED-Design', dark: 'im dunklen Design', light: 'im hellen Design' },
+    options: (n) => plural(n, 'Option', 'Optionen'),
+    leftOut: (n) => `${plural(n, 'Wert', 'Werte')} ausgelassen`,
+    notZip: 'Das ist keine .stillpack-Datei (kein Zip-Verzeichnis gefunden)',
+    zip64: 'Große Zip-Dateien (zip64) werden für Packs nicht genutzt',
+    tooManyFiles: (max) => `Das Pack hat mehr als ${max} Dateien`,
+    zipDamaged: 'Das Zip-Verzeichnis ist beschädigt',
+    encrypted: (name) => `${name}: verschlüsselte Dateien werden nicht gelesen`,
+    link: (name) => `${name}: Verknüpfungen sind in einem Pack nicht erlaubt`,
+    zipInside: (name) => `${name}: Zips in einem Pack sind nicht erlaubt`,
+    packedOdd: (name) => `${name}: so gepackt, dass Still es nicht lesen kann`,
+    unpacksBig: (mb) => `Das Pack ist entpackt größer als ${mb} MB`,
+    damaged: (name) => `${name}: beschädigt`,
+    noManifest: 'still-pack.json fehlt',
+    fileCount: (n, max) => `Das Pack hat ${n} Dateien, höchstens ${max} gehen`,
+    fileName: (name) => `${name}: Dateinamen nutzen nur a bis z, 0 bis 9, Punkte, Bindestriche und Ordner`,
+    fileType: (name, ext) => `${name}: .${ext}-Dateien sind in einem Pack nicht erlaubt`,
+    folder: (name, kind, dir) => `${name}: ${KIND_DE[kind] || kind} gehören nach ${dir}`,
+    imageBig: (name, mb) => `${name}: ein Bild darf höchstens ${deNum(mb)} MB groß sein`,
+    fontBig: (name, mb) => `${name}: eine Schrift darf höchstens ${deNum(mb)} MB groß sein`,
+    soundBig: (name, kb) => `${name}: ein Klang darf höchstens ${deNum(kb)} KB groß sein`,
+    packBig: (mb) => `Das Pack ist größer als ${deNum(mb)} MB`,
+    notPack: 'Das ist kein Pack',
+    badJson: 'still-pack.json ist kein gültiges JSON',
+    notJsonObject: 'still-pack.json ist kein JSON-Objekt',
+    format: 'still-pack.json: "format" muss eine ganze Zahl sein, derzeit 1',
+    newerApp: (app) => `Braucht eine neuere Version von ${app}`,
+    id: 'still-pack.json: "id" muss aus 3 bis 64 Kleinbuchstaben und Ziffern bestehen, verbunden mit Punkten oder Bindestrichen',
+    reservedId: 'still-pack.json: IDs, die mit app.still. beginnen, gehören zu Stills eigenen Packs',
+    name: 'still-pack.json: "name" muss 1 bis 40 Zeichen lang sein',
+    version: 'still-pack.json: "version" muss wie 1.2.0 aussehen',
+    author: 'still-pack.json: "author" muss sagen, wer es gemacht hat',
+    someNewer: (app) => `Manche Teile brauchen eine neuere Version von ${app}`,
+    older: (app) => `Für eine ältere Version von ${app} gemacht`,
+    notColor: (v) => `${q(v)} ist keine Farbe, die Still liest (#rgb, #rrggbb, rgb(), rgba())`,
+    notNumber: (v) => `${q(v)} ist keine Zahl`,
+    outside: (v, min, max) => `${deNum(v)} liegt nicht zwischen ${deNum(min)} und ${deNum(max)}`,
+    notOneOf: (v, list) => `${q(v)} ist keine dieser Möglichkeiten: ${list.join(', ')}`,
+    notSwitch: (v) => `${q(v)} ist weder an noch aus`,
+    notShortText: 'kein kurzer Text',
+    notSettable: 'kein Wert, den Packs setzen dürfen',
+    optionCannot: (label) => `${label} kann nicht aus einer Option kommen`,
+    optionType: (key, type, label, need) => `Option "${key}" ist vom Typ ${type}, ${label} braucht ${need}`,
+    optionRange: (key, omin, omax, label, min, max) => `Option "${key}" reicht von ${deNum(omin)} bis ${deNum(omax)}, ${label} nimmt ${deNum(min)} bis ${deNum(max)}`,
+    optionChoices: (key, bad, label) => `Option "${key}" bietet ${bad.join(', ')}, was ${label} nicht nimmt`,
+    description: 'muss eine Zeile mit höchstens 140 Zeichen sein',
+    https: 'muss eine https-Adresse sein',
+    spdx: 'ist kein SPDX-Name',
+    optionKey: 'braucht einen Schlüssel aus Kleinbuchstaben, Ziffern und Punkten',
+    optionTwice: 'ist zweimal angegeben',
+    optionKind: (t) => `Typ ${q(t)} ist nicht color, number, choice oder switch`,
+    optionTitle: 'braucht einen Titel mit höchstens 32 Zeichen',
+    optionLine: 'seine Zeile darf höchstens 80 Zeichen haben',
+    optionMinMax: 'braucht min unter max',
+    optionStep: 'step muss über 0 liegen',
+    optionList: 'braucht 2 bis 6 Möglichkeiten mit eigenen Werten und Titeln',
+    optionDefault: (why) => `sein Standardwert: ${why}`,
+    optionNoDefault: 'braucht einen Standardwert, damit das Pack ohne Zutun funktioniert',
+    undeclared: (key) => `nutzt die Option "${key}", die das Pack nicht angibt`,
+    forBad: '"for" nennt Apps (still-*) und Formen (phone, desktop)',
+    whenBad: '"when" braucht eine Option, die das Pack angibt',
+    whenNever: (key) => `"when" vergleicht die Option "${key}" mit einem Wert, den sie nie haben kann`,
+    notObject: 'ist kein Objekt',
+    notPackColor: 'ist keine Farbe, die Packs setzen dürfen',
+    tokenRef: 'nur Stills eigene Packs verweisen auf andere Tokens',
+    notShadow: 'ist kein Schatten, den Still liest',
+    shadowShape: 'muss die Form von Stills Schatten behalten: nur Farbe und Unschärfe ändern',
+    blur: 'die Unschärfe reicht von 0 bis 40 px',
+    canvasSolid: 'der Hintergrund muss deckend sein',
+    oledBlack: 'OLED behält einen echt schwarzen Hintergrund; ein Pack mit anderem Hintergrund bringt ihn für Dunkel mit',
+    spring: 'braucht { omega, zeta }',
+    curve: 'eine Kurve sind vier Zahlen: x von 0 bis 1, y von -0,5 bis 1,6',
+    fontFile: 'nennt weder eine Datei in fonts/ dieses Packs noch "inter"',
+    fontLetters: (file) => `${file ? `${file} fehlen` : 'der Schrift fehlen'} einige lateinische oder deutsche Buchstaben (äöüß), also bleibt Inter`,
+    layoutOf: (app) => `die Anordnung von ${app}`,
+    layoutOption: (key) => `die Anordnungsoption ${key}`,
+    noLayoutOption: (app, key) => `${app} hat keine Anordnungsoption "${key}"`,
+    setting: (key) => `die Einstellung ${key}`,
+    typeScale: 'die Schriftgröße',
+    needsValues: 'braucht "values"',
+    unsafe: 'ein Pack kann ändern, wie eine App aussieht und sich anfühlt, nie wie sicher sie ist',
+    noSetting: (app, key) => `${app} hat keine Einstellung "${key}", die Packs ändern dürfen`,
+    needsFiles: 'braucht "files"',
+    imageName: (name) => `"${name}" ist kein Bildname, den Packs setzen dürfen`,
+    notShown: (app, name) => `${app} zeigt "${name}" nicht`,
+    notInPack: (path) => `${path} ist nicht im Pack`,
+    takes: (name, types) => `"${name}" nimmt ${types.join(' oder ')}`,
+    notPicture: (path, ext) => `${path} ist kein ${ext.toUpperCase()}-Bild`,
+    pixels: (path, px, max) => `${path} hat ${px} px an der langen Seite, höchstens ${max} gehen`,
+    soundMoment: (m) => `"${m}" ist kein Moment, für den Still einen Klang spielt`,
+    soundFile: (path) => `${path} ist keine .ogg- oder .opus-Datei im Pack`,
+    soundLong: (path, s) => `${path} ist länger als ${deNum(s)} s`,
+    refused: (why) => `abgelehnt: ${why}`,
+    noOption: 'Diese Option gibt es nicht',
+    svgEntities: 'legt eigene Entities fest',
+    svgBroken: 'ist nicht sauber aufgebaut',
+    svgStart: 'beginnt nicht mit <svg>',
+    svgColour: (val) => `nutzt ${val}; dieses Bild wird in der Textfarbe gezeichnet (currentColor)`,
+    svgGrid: (grid) => `braucht viewBox="0 0 ${grid} ${grid}"`,
+    svgOutside: 'verweist auf etwas außerhalb',
+    faint: (where, low, floor) => `zu blass ${where} (${deNum(low.toFixed(1))}:1, braucht ${deNum(floor.toFixed(1))}:1)`,
+    textFaint: (where) => `Stills Text wäre darauf ${where} zu blass`,
+    nearOn: 'zu nah an der Farbe für An; An und Gefahr müssen sich klar unterscheiden',
+    nearDanger: 'zu nah an Stills Rot für Gefahr; An und Gefahr müssen sich klar unterscheiden',
+    fell: (n, who) => {
+      const von = who.still ? 'von Still' : who.name ? `von ${who.name}` : 'vom nächsten Pack';
+      if (n.kind === 'nearOn') return `Zu nah an der Farbe für An, nimmt die Farbe ${von}`;
+      if (n.kind === 'nearDanger') return `Zu nah am Rot für Gefahr, nimmt die Farbe ${von}`;
+      return `Zu blass zum Lesen, nimmt die Farbe ${von}`;
+    },
+    readable: (n) => `${plural(n, 'Farbe', 'Farben')} von Still oder dem nächsten Pack, damit alles lesbar bleibt`,
+  },
+});
+/** The engine's words in a language, with an app's own lines on top. */
+function packWords(lang = 'en', labels = {}) {
+  const base = PACK_TEXT[lang] || {};
+  return { ...PACK_TEXT.en, ...base, ...labels, part: { ...PACK_TEXT.en.part, ...base.part, ...labels.part }, context: { ...PACK_TEXT.en.context, ...base.context, ...labels.context } };
+}
+const EN = packWords('en');
+const say = (W, key, args = []) => { const v = W[key] ?? PACK_TEXT.en[key]; return typeof v === 'function' ? v(...args) : v ?? key; };
 
 /* ----------------------------------------------------------------- zip
    Reads stored and deflated entries. Refuses encrypted entries, links,
@@ -927,21 +1186,27 @@ async function inflateRaw(bytes) {
   const out = new Response(new Blob([bytes]).stream().pipeThrough(ds));
   return new Uint8Array(await out.arrayBuffer());
 }
-class PackError extends Error {}
-const refuse = (line) => { throw new PackError(line); };
+/** A refusal: one plain line. `key` and `args` say it again in the
+    person's language (PACK_TEXT); the message is the English line. */
+class PackError extends Error {
+  constructor(key, args = []) { super(say(EN, key, args)); this.key = key; this.args = args; }
+  /** The line in words from packWords(). */
+  say(W) { return this.key ? say(W, this.key, this.args) : this.message; }
+}
+const refuse = (key, ...args) => { throw new PackError(key, args); };
 
 async function readZip(input) {
   const b = input instanceof Uint8Array ? input : new Uint8Array(input);
   let eocd = -1;
   for (let i = b.length - 22; i >= Math.max(0, b.length - 65557); i--) if (u32(b, i) === 0x06054b50) { eocd = i; break; }
-  if (eocd < 0) refuse('This is not a .stillpack file (no zip directory found)');
+  if (eocd < 0) refuse('notZip');
   const count = u16(b, eocd + 10), cdOff = u32(b, eocd + 16);
-  if (count === 0xffff || cdOff === 0xffffffff) refuse('Large zip files (zip64) are not used for packs');
-  if (count > LIMITS.files + 64) refuse(`The pack has more than ${LIMITS.files} files`);
+  if (count === 0xffff || cdOff === 0xffffffff) refuse('zip64');
+  if (count > LIMITS.files + 64) refuse('tooManyFiles', LIMITS.files);
   const files = new Map();
   let total = 0, p = cdOff;
   for (let n = 0; n < count; n++) {
-    if (u32(b, p) !== 0x02014b50) refuse('The zip directory is damaged');
+    if (u32(b, p) !== 0x02014b50) refuse('zipDamaged');
     const flags = u16(b, p + 8), method = u16(b, p + 10);
     const csize = u32(b, p + 20), usize = u32(b, p + 24);
     const nlen = u16(b, p + 28), xlen = u16(b, p + 30), clen = u16(b, p + 32);
@@ -949,17 +1214,17 @@ async function readZip(input) {
     const name = new TextDecoder().decode(b.subarray(p + 46, p + 46 + nlen));
     p += 46 + nlen + xlen + clen;
     if (name.endsWith('/')) continue;
-    if (flags & 1) refuse(`${name}: encrypted files are not read`);
-    if (((ext >>> 16) & 0o170000) === 0o120000) refuse(`${name}: links are not allowed in a pack`);
-    if (/\.(zip|stillpack|stillplugin|jar|apk)$/i.test(name)) refuse(`${name}: zips inside a pack are not allowed`);
-    if (method !== 0 && method !== 8) refuse(`${name}: packed in a way Still does not read`);
+    if (flags & 1) refuse('encrypted', name);
+    if (((ext >>> 16) & 0o170000) === 0o120000) refuse('link', name);
+    if (/\.(zip|stillpack|stillplugin|jar|apk)$/i.test(name)) refuse('zipInside', name);
+    if (method !== 0 && method !== 8) refuse('packedOdd', name);
     total += usize;
-    if (total > LIMITS.total) refuse(`The pack unpacks to more than ${LIMITS.total / MB} MB`);
-    if (u32(b, local) !== 0x04034b50) refuse(`${name}: damaged`);
+    if (total > LIMITS.total) refuse('unpacksBig', LIMITS.total / MB);
+    if (u32(b, local) !== 0x04034b50) refuse('damaged', name);
     const start = local + 30 + u16(b, local + 26) + u16(b, local + 28);
     const raw = b.subarray(start, start + csize);
     const data = method === 0 ? raw.slice() : await inflateRaw(raw);
-    if (data.length !== usize) refuse(`${name}: damaged`);
+    if (data.length !== usize) refuse('damaged', name);
     files.set(name, data);
   }
   return files;
@@ -1011,21 +1276,21 @@ function normaliseFiles(raw) {
       names = [...raw.keys()];
     }
   }
-  if (!names.includes('still-pack.json')) refuse('still-pack.json is missing');
-  if (names.length > LIMITS.files) refuse(`The pack has ${names.length} files, ${LIMITS.files} at most`);
+  if (!names.includes('still-pack.json')) refuse('noManifest');
+  if (names.length > LIMITS.files) refuse('fileCount', names.length, LIMITS.files);
   let total = 0;
   for (const [name, data] of raw) {
     total += data.length;
-    if (!PATH.test(name) || name.startsWith('/') || name.split('/').some((s) => s === '' || s === '..' || s === '.')) refuse(`${name}: file names use a to z, 0 to 9, dots, dashes and folders only`);
+    if (!PATH.test(name) || name.startsWith('/') || name.split('/').some((s) => s === '' || s === '..' || s === '.')) refuse('fileName', name);
     const ext = name.split('.').pop();
     const kind = KINDS[ext];
-    if (!kind) refuse(`${name}: .${ext} files are not allowed in a pack`);
-    if (FOLDER[kind] && !name.startsWith(FOLDER[kind])) refuse(`${name}: ${kind}s belong in ${FOLDER[kind]}`);
-    if (kind === 'image' && data.length > LIMITS.image) refuse(`${name}: an image may be ${LIMITS.image / MB} MB at most`);
-    if (kind === 'font' && data.length > LIMITS.font) refuse(`${name}: a font may be ${LIMITS.font / MB} MB at most`);
-    if (kind === 'sound' && data.length > LIMITS.sound) refuse(`${name}: a sound may be ${LIMITS.sound / 1024} KB at most`);
+    if (!kind) refuse('fileType', name, ext);
+    if (FOLDER[kind] && !name.startsWith(FOLDER[kind])) refuse('folder', name, kind, FOLDER[kind]);
+    if (kind === 'image' && data.length > LIMITS.image) refuse('imageBig', name, LIMITS.image / MB);
+    if (kind === 'font' && data.length > LIMITS.font) refuse('fontBig', name, LIMITS.font / MB);
+    if (kind === 'sound' && data.length > LIMITS.sound) refuse('soundBig', name, LIMITS.sound / 1024);
   }
-  if (total > LIMITS.total) refuse(`The pack is larger than ${LIMITS.total / MB} MB`);
+  if (total > LIMITS.total) refuse('packBig', LIMITS.total / MB);
   return raw;
 }
 
@@ -1036,26 +1301,26 @@ const SVG_TAGS = new Set(['svg', 'g', 'path', 'circle', 'ellipse', 'rect', 'line
 const SVG_ATTRS = new Set(['viewbox', 'width', 'height', 'd', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'fx', 'fy', 'points', 'transform', 'fill', 'fill-rule', 'fill-opacity', 'clip-rule', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'stroke-dasharray', 'stroke-dashoffset', 'stroke-opacity', 'opacity', 'id', 'offset', 'stop-color', 'stop-opacity', 'gradientunits', 'gradienttransform', 'spreadmethod', 'vector-effect']);
 const CASE = { viewbox: 'viewBox', lineargradient: 'linearGradient', radialgradient: 'radialGradient', gradientunits: 'gradientUnits', gradienttransform: 'gradientTransform', spreadmethod: 'spreadMethod' };
 /** { svg } (clean markup) or { why }. `mono`: drawn in currentColor only. */
-function cleanSvg(source, { mono = false, grid = null } = {}) {
+function cleanSvg(source, { mono = false, grid = null } = {}, W = EN) {
   const s = typeof source === 'string' ? source : new TextDecoder().decode(source);
-  if (/<!ENTITY|<!DOCTYPE[^>]*\[/i.test(s)) return { why: 'defines its own entities' };
+  if (/<!ENTITY|<!DOCTYPE[^>]*\[/i.test(s)) return { why: W.svgEntities };
   const body = s.replace(/<\?xml[^>]*\?>/i, '').replace(/<!--[\s\S]*?-->/g, '').replace(/<!DOCTYPE[^>]*>/i, '');
   const out = [], stack = [], ids = new Set(), refs = [];
   let root = false, why = null;
   const tagRe = /<\s*(\/)?\s*([a-zA-Z][\w:.-]*)((?:\s+[^\s=>/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*(\/)?\s*>|([^<]+)|(<)/g;
   let m;
   while ((m = tagRe.exec(body)) && !why) {
-    if (m[6]) { why = 'is not well formed'; break; }
+    if (m[6]) { why = W.svgBroken; break; }
     if (m[5] != null) { if (m[5].trim() && stack.length) { /* text inside shapes is dropped */ } continue; }
     const close = !!m[1], tag = m[2].toLowerCase(), self = !!m[4];
     if (close) {
       const top = stack.pop();
-      if (!top || top.tag !== tag) { why = 'is not well formed'; break; }
+      if (!top || top.tag !== tag) { why = W.svgBroken; break; }
       if (top.keep) out.push(`</${CASE[tag] || tag}>`);
       continue;
     }
     const keep = SVG_TAGS.has(tag) && stack.every((x) => x.keep);
-    if (!root) { if (tag !== 'svg') { why = 'does not start with <svg>'; break; } root = true; }
+    if (!root) { if (tag !== 'svg') { why = W.svgStart; break; } root = true; }
     if (keep) {
       const attrs = [];
       const attrRe = /([^\s=>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
@@ -1070,20 +1335,20 @@ function cleanSvg(source, { mono = false, grid = null } = {}) {
           refs.push(r[1]);
         }
         if (name === 'id') ids.add(val);
-        if (mono && ['fill', 'stroke', 'stop-color'].includes(name) && !['none', 'currentcolor'].includes(val.toLowerCase())) { why = `uses ${val}; this image is drawn in the text colour (currentColor)`; break; }
+        if (mono && ['fill', 'stroke', 'stop-color'].includes(name) && !['none', 'currentcolor'].includes(val.toLowerCase())) { why = W.svgColour(val); break; }
         attrs.push(`${CASE[name] || name}="${val.replace(/&(?!(amp|lt|gt|quot|#\d+);)/g, '&amp;').replace(/"/g, '&quot;')}"`);
       }
       if (tag === 'svg' && !stack.length) {
         const vb = /viewBox="([^"]*)"/.exec(attrs.join(' '));
-        if (grid && (!vb || vb[1].trim().split(/[\s,]+/).map(Number).join(' ') !== `0 0 ${grid} ${grid}`)) { why = `needs viewBox="0 0 ${grid} ${grid}"`; break; }
+        if (grid && (!vb || vb[1].trim().split(/[\s,]+/).map(Number).join(' ') !== `0 0 ${grid} ${grid}`)) { why = W.svgGrid(grid); break; }
         attrs.unshift('xmlns="http://www.w3.org/2000/svg"');
       }
       out.push(`<${CASE[tag] || tag}${attrs.length ? ` ${attrs.join(' ')}` : ''}${self ? '/>' : '>'}`);
       if (!self) stack.push({ tag, keep: true });
     } else if (!self) stack.push({ tag, keep: false });
   }
-  if (!why && stack.length) why = 'is not well formed';
-  if (!why && refs.some((r) => !ids.has(r))) why = 'points outside itself';
+  if (!why && stack.length) why = W.svgBroken;
+  if (!why && refs.some((r) => !ids.has(r))) why = W.svgOutside;
   return why ? { why } : { svg: out.join('') };
 }
 
@@ -1154,26 +1419,28 @@ function normaliseContract(contract = {}) {
 
 /* ------------------------------------------------------------ validate
    validatePack(manifest, files, ctx) -> { pack, dropped, summary } or throws
-   PackError with one plain line. ctx: { app, appName, contract, builtin }.
+   PackError with one plain line. ctx: { app, appName, contract, builtin,
+   lang, labels } (lang and labels: the words, see packWords).
    `dropped` lists every value left out: { where, reason }. */
 function validatePack(manifest, files = new Map(), ctx = {}) {
   const C = normaliseContract(ctx.contract);
-  const appName = ctx.appName || 'this app';
+  const W = ctx.words || packWords(ctx.lang, ctx.labels);
+  const appName = ctx.appName || W.thisApp;
   const builtin = !!ctx.builtin;
   const dropped = [], notes = [];
   const drop = (where, reason) => { dropped.push({ where, reason }); };
-  if (!isObj(manifest)) refuse('still-pack.json is not a JSON object');
+  if (!isObj(manifest)) refuse('notJsonObject');
   const m = manifest;
-  if (!Number.isInteger(m.format) || m.format < 1) refuse('still-pack.json: "format" must be a whole number, 1 now');
-  if (m.format > PACK_FORMAT) refuse(`Needs a newer ${appName}`);
-  if (typeof m.id !== 'string' || !ID.test(m.id) || m.id.length < 3 || m.id.length > 64) refuse('still-pack.json: "id" must be 3 to 64 lower case letters and digits, joined by dots or dashes');
-  if (m.id.startsWith('app.still.') && !builtin) refuse('still-pack.json: ids starting with app.still. belong to Still\'s own packs');
-  if (typeof m.name !== 'string' || !m.name.trim() || m.name.length > 40) refuse('still-pack.json: "name" must be 1 to 40 letters');
-  if (typeof m.version !== 'string' || !SEMVER.test(m.version)) refuse('still-pack.json: "version" must look like 1.2.0');
-  if (m.description != null && !textOk(m.description, 140)) drop('description', 'must be one line of up to 140 letters');
-  if (typeof m.author !== 'string' || !m.author.trim()) refuse('still-pack.json: "author" says who made it');
-  for (const f of ['homepage', 'updates']) if (m[f] != null && !(typeof m[f] === 'string' && /^https:\/\/[^\s]+$/.test(m[f]))) drop(f, 'must be an https address');
-  if (m.license != null && !(typeof m.license === 'string' && /^[A-Za-z0-9.+\-() ]{1,64}$/.test(m.license))) drop('license', 'is not an SPDX name');
+  if (!Number.isInteger(m.format) || m.format < 1) refuse('format');
+  if (m.format > PACK_FORMAT) refuse('newerApp', appName);
+  if (typeof m.id !== 'string' || !ID.test(m.id) || m.id.length < 3 || m.id.length > 64) refuse('id');
+  if (m.id.startsWith('app.still.') && !builtin) refuse('reservedId');
+  if (typeof m.name !== 'string' || !m.name.trim() || m.name.length > 40) refuse('name');
+  if (typeof m.version !== 'string' || !SEMVER.test(m.version)) refuse('version');
+  if (m.description != null && !textOk(m.description, 140)) drop('description', W.description);
+  if (typeof m.author !== 'string' || !m.author.trim()) refuse('author');
+  for (const f of ['homepage', 'updates']) if (m[f] != null && !(typeof m[f] === 'string' && /^https:\/\/[^\s]+$/.test(m[f]))) drop(f, W.https);
+  if (m.license != null && !(typeof m.license === 'string' && /^[A-Za-z0-9.+\-() ]{1,64}$/.test(m.license))) drop('license', W.spdx);
 
   // Contract versions the pack was made for.
   const needs = isObj(m.needs) ? m.needs : {};
@@ -1182,8 +1449,8 @@ function validatePack(manifest, files = new Map(), ctx = {}) {
     if (!Number.isInteger(v)) continue;
     const have = k === 'look' ? LOOK_CONTRACT : k === app ? C.version : null;
     if (have == null) continue;
-    if (v > have) notes.push(`Some parts need a newer ${appName}`);
-    else if (v < have) notes.push(`Made for an older ${appName}`);
+    if (v > have) notes.push(W.someNewer(appName));
+    else if (v < have) notes.push(W.older(appName));
   }
 
   // Options first: parts refer to them.
@@ -1191,25 +1458,25 @@ function validatePack(manifest, files = new Map(), ctx = {}) {
   const optionByKey = new Map();
   for (const [i, o] of (Array.isArray(m.options) ? m.options : []).entries()) {
     const where = `options[${i}]`;
-    if (!isObj(o) || typeof o.key !== 'string' || !OPTION_KEY.test(o.key)) { drop(where, 'needs a key of lower case letters, digits and dots'); continue; }
-    if (optionByKey.has(o.key)) { drop(`option "${o.key}"`, 'is declared twice'); continue; }
-    if (!['color', 'number', 'choice', 'switch'].includes(o.type)) { drop(`option "${o.key}"`, `type ${JSON.stringify(o.type)} is not color, number, choice or switch`); continue; }
-    if (!textOk(o.title, 32)) { drop(`option "${o.key}"`, 'needs a title of up to 32 letters'); continue; }
-    if (o.line != null && !textOk(o.line, 80)) { drop(`option "${o.key}"`, 'its line may be up to 80 letters'); continue; }
+    if (!isObj(o) || typeof o.key !== 'string' || !OPTION_KEY.test(o.key)) { drop(where, W.optionKey); continue; }
+    if (optionByKey.has(o.key)) { drop(`option "${o.key}"`, W.optionTwice); continue; }
+    if (!['color', 'number', 'choice', 'switch'].includes(o.type)) { drop(`option "${o.key}"`, W.optionKind(o.type)); continue; }
+    if (!textOk(o.title, 32)) { drop(`option "${o.key}"`, W.optionTitle); continue; }
+    if (o.line != null && !textOk(o.line, 80)) { drop(`option "${o.key}"`, W.optionLine); continue; }
     const opt = { key: o.key, type: o.type, title: o.title, line: o.line ?? '', required: o.required === true, more: o.more === true, for: o.for };
     if (o.type === 'number') {
-      if (![o.min, o.max].every(isNum) || o.min >= o.max) { drop(`option "${o.key}"`, 'needs min below max'); continue; }
-      if (o.step != null && !(isNum(o.step) && o.step > 0)) { drop(`option "${o.key}"`, 'step must be above 0'); continue; }
+      if (![o.min, o.max].every(isNum) || o.min >= o.max) { drop(`option "${o.key}"`, W.optionMinMax); continue; }
+      if (o.step != null && !(isNum(o.step) && o.step > 0)) { drop(`option "${o.key}"`, W.optionStep); continue; }
       Object.assign(opt, { min: o.min, max: o.max, step: o.step ?? null, unit: ['px', 'ms', '%'].includes(o.unit) ? o.unit : null });
     }
     if (o.type === 'choice') {
       const cs = Array.isArray(o.choices) ? o.choices : [];
       const vals = cs.map((c) => c?.value);
-      if (cs.length < 2 || cs.length > 6 || vals.some((v) => typeof v !== 'string' || !v) || new Set(vals).size !== vals.length || cs.some((c) => !textOk(c.title, 32))) { drop(`option "${o.key}"`, 'needs 2 to 6 choices with unique values and titles'); continue; }
+      if (cs.length < 2 || cs.length > 6 || vals.some((v) => typeof v !== 'string' || !v) || new Set(vals).size !== vals.length || cs.some((c) => !textOk(c.title, 32))) { drop(`option "${o.key}"`, W.optionList); continue; }
       opt.choices = cs.map((c) => ({ value: c.value, title: c.title }));
     }
-    const ok = fits({ type: o.type, min: opt.min, max: opt.max, choices: opt.choices?.map((c) => c.value) }, o.default);
-    if (!own(o, 'default') || ok.why) { drop(`option "${o.key}"`, own(o, 'default') ? `its default: ${ok.why}` : 'needs a default, so the pack works untouched'); continue; }
+    const ok = fits({ type: o.type, min: opt.min, max: opt.max, choices: opt.choices?.map((c) => c.value) }, o.default, W);
+    if (!own(o, 'default') || ok.why) { drop(`option "${o.key}"`, own(o, 'default') ? W.optionDefault(ok.why) : W.optionNoDefault); continue; }
     opt.default = o.default;
     options.push(opt);
     optionByKey.set(o.key, opt);
@@ -1221,12 +1488,12 @@ function validatePack(manifest, files = new Map(), ctx = {}) {
   const place = (where, raw, spec) => {
     if (isObj(raw) && own(raw, 'option')) {
       const opt = optionByKey.get(raw.option);
-      if (!opt) { drop(where, `uses option "${raw.option}", which the pack does not declare`); return undefined; }
-      const why = optionFits(opt, spec);
+      if (!opt) { drop(where, W.undeclared(raw.option)); return undefined; }
+      const why = optionFits(opt, spec, W);
       if (why) { badOptions.set(opt.key, why); drop(where, why); return undefined; }
       return { option: opt.key };
     }
-    const r = spec.check ? spec.check(raw) : fits(spec, raw);
+    const r = spec.check ? spec.check(raw) : fits(spec, raw, W);
     if (r.why) { drop(where, r.why); return undefined; }
     return r.ok;
   };
@@ -1235,14 +1502,14 @@ function validatePack(manifest, files = new Map(), ctx = {}) {
     const e = {};
     if (entry.for != null) {
       const f = entry.for;
-      if (!isObj(f) || (f.apps != null && !(Array.isArray(f.apps) && f.apps.every((a) => typeof a === 'string' && APP_ID.test(a)))) || (f.forms != null && !(Array.isArray(f.forms) && f.forms.every((x) => x === 'phone' || x === 'desktop')))) { drop(where, '"for" names apps (still-*) and forms (phone, desktop)'); return null; }
+      if (!isObj(f) || (f.apps != null && !(Array.isArray(f.apps) && f.apps.every((a) => typeof a === 'string' && APP_ID.test(a)))) || (f.forms != null && !(Array.isArray(f.forms) && f.forms.every((x) => x === 'phone' || x === 'desktop')))) { drop(where, W.forBad); return null; }
       e.for = { apps: f.apps ?? null, forms: f.forms ?? null };
     }
     if (entry.when != null) {
       const w = entry.when, opt = isObj(w) && optionByKey.get(w.option);
-      if (!opt) { drop(where, '"when" needs an option the pack declares'); return null; }
-      const ok = fits({ type: opt.type, min: opt.min, max: opt.max, choices: opt.choices?.map((c) => c.value) }, w.is);
-      if (ok.why) { drop(where, `"when" compares option "${opt.key}" with a value it can never have`); return null; }
+      if (!opt) { drop(where, W.whenBad); return null; }
+      const ok = fits({ type: opt.type, min: opt.min, max: opt.max, choices: opt.choices?.map((c) => c.value) }, w.is, W);
+      if (ok.why) { drop(where, W.whenNever(opt.key)); return null; }
       e.when = { option: opt.key, is: w.is };
     }
     return e;
@@ -1254,21 +1521,21 @@ function validatePack(manifest, files = new Map(), ctx = {}) {
   const stillShadow = (ctxName, key) => parseShadow(STILL_COLORS[ctxName][key]);
   for (const [i, entry] of (Array.isArray(m.look) ? m.look : []).entries()) {
     const where = `look[${i}]`;
-    if (!isObj(entry)) { drop(where, 'is not an object'); continue; }
+    if (!isObj(entry)) { drop(where, W.notObject); continue; }
     const e = applies(entry, where);
     if (!e) continue;
     if (isObj(entry.colors)) {
       e.colors = {};
       for (const [cx, values] of Object.entries(entry.colors)) {
         if (!CONTEXTS.includes(cx)) continue;
-        if (!isObj(values)) { drop(`${where}.colors.${cx}`, 'is not an object'); continue; }
+        if (!isObj(values)) { drop(`${where}.colors.${cx}`, W.notObject); continue; }
         e.colors[cx] = {};
         for (const [key, raw] of Object.entries(values)) {
           const at = `${where}.colors.${cx}.${key}`;
           if (!COLOR_KEYS.includes(key)) continue; // unknown names are skipped quietly
-          if (NOT_A_COLOR.has(key) && !builtin) { drop(at, 'is not a colour packs may set'); continue; }
+          if (NOT_A_COLOR.has(key) && !builtin) { drop(at, W.notPackColor); continue; }
           if (typeof raw === 'string' && /^\{[\w-]+\}$/.test(raw)) {
-            if (!builtin) { drop(at, 'only Still\'s own packs refer to other tokens'); continue; }
+            if (!builtin) { drop(at, W.tokenRef); continue; }
             e.colors[cx][key] = raw;
             continue;
           }
@@ -1276,10 +1543,10 @@ function validatePack(manifest, files = new Map(), ctx = {}) {
             const want = stillShadow(cx, key);
             const v = place(at, raw, { type: 'shadow', label: key, check: (s) => {
               const got = parseShadow(s);
-              if (!got) return { why: 'is not a shadow Still reads' };
+              if (!got) return { why: W.notShadow };
               if (builtin) return { ok: s };
-              if (!want || got.length !== want.length || got.some((l, j) => l.x !== want[j].x || l.y !== want[j].y || l.spread !== want[j].spread)) return { why: 'must keep the shape of Still\'s shadow: change only its colour and blur' };
-              if (got.some((l) => l.blur < 0 || l.blur > 40)) return { why: 'blur goes from 0 to 40 px' };
+              if (!want || got.length !== want.length || got.some((l, j) => l.x !== want[j].x || l.y !== want[j].y || l.spread !== want[j].spread)) return { why: W.shadowShape };
+              if (got.some((l) => l.blur < 0 || l.blur > 40)) return { why: W.blur };
               return { ok: s };
             } });
             if (v !== undefined) e.colors[cx][key] = v;
@@ -1288,8 +1555,8 @@ function validatePack(manifest, files = new Map(), ctx = {}) {
           if (NOT_A_COLOR.has(key)) { e.colors[cx][key] = raw; continue; }
           const v = place(at, raw, { type: 'color', label: key });
           if (v === undefined) continue;
-          if (key === 'still-canvas' && typeof v === 'string' && parseColor(v)[3] !== 1) { drop(at, 'the canvas must be solid'); continue; }
-          if (key === 'still-canvas' && cx === 'oled' && typeof v === 'string' && !isBlack(v)) { drop(at, 'OLED keeps a true black canvas; a pack wanting another canvas ships it as its dark context'); continue; }
+          if (key === 'still-canvas' && typeof v === 'string' && parseColor(v)[3] !== 1) { drop(at, W.canvasSolid); continue; }
+          if (key === 'still-canvas' && cx === 'oled' && typeof v === 'string' && !isBlack(v)) { drop(at, W.oledBlack); continue; }
           e.colors[cx][key] = v;
         }
       }
@@ -1304,7 +1571,7 @@ function validatePack(manifest, files = new Map(), ctx = {}) {
           const v = place(at, raw, builtin ? { type: 'number', min: 0, max: 1e6, label: key } : { type: 'number', min: still * 0.5, max: still * 2, label: `${key} (ms)` });
           if (v !== undefined) e.motion[key] = v;
         } else if (kind === 'spring') {
-          if (!isObj(raw)) { drop(at, 'needs { omega, zeta }'); continue; }
+          if (!isObj(raw)) { drop(at, W.spring); continue; }
           const sp = {};
           const om = place(`${at}.omega`, raw.omega ?? still.omega, builtin ? { type: 'number', min: 0, max: 1e3, label: 'omega' } : { type: 'number', min: 8, max: 40, label: `${key} omega` });
           const ze = place(`${at}.zeta`, raw.zeta ?? still.zeta, builtin ? { type: 'number', min: 0, max: 10, label: 'zeta' } : { type: 'number', min: 0.6, max: 1.2, label: `${key} zeta` });
@@ -1312,7 +1579,7 @@ function validatePack(manifest, files = new Map(), ctx = {}) {
           sp.omega = om; sp.zeta = ze;
           e.motion[key] = sp;
         } else {
-          const v = place(at, raw, { type: 'easing', label: key, check: (c) => (Array.isArray(c) && c.length === 4 && c.every(isNum) && c[0] >= 0 && c[0] <= 1 && c[2] >= 0 && c[2] <= 1 && (builtin || (c[1] >= -0.5 && c[1] <= 1.6 && c[3] >= -0.5 && c[3] <= 1.6)) ? { ok: c } : { why: 'a curve is four numbers: x from 0 to 1, y from -0.5 to 1.6' }) });
+          const v = place(at, raw, { type: 'easing', label: key, check: (c) => (Array.isArray(c) && c.length === 4 && c.every(isNum) && c[0] >= 0 && c[0] <= 1 && c[2] >= 0 && c[2] <= 1 && (builtin || (c[1] >= -0.5 && c[1] <= 1.6 && c[3] >= -0.5 && c[3] <= 1.6)) ? { ok: c } : { why: W.curve }) });
           if (v !== undefined) e.motion[key] = v;
         }
       }
@@ -1330,14 +1597,14 @@ function validatePack(manifest, files = new Map(), ctx = {}) {
     }
     if (isObj(entry.type)) {
       e.type = {};
-      if (own(entry.type, 'scale')) { const v = place(`${where}.type.scale`, entry.type.scale, { type: 'number', min: 0.9, max: 1.2, label: 'type scale' }); if (v !== undefined) e.type.scale = v; }
+      if (own(entry.type, 'scale')) { const v = place(`${where}.type.scale`, entry.type.scale, { type: 'number', min: 0.9, max: 1.2, label: W.typeScale }); if (v !== undefined) e.type.scale = v; }
       if (own(entry.type, 'font')) {
         const f = entry.type.font;
         if (f === 'inter') e.type.font = 'inter';
-        else if (typeof f !== 'string' || !f.startsWith('fonts/') || !files.has(f)) drop(`${where}.type.font`, 'names a file in fonts/ that is not in the pack, or "inter"');
+        else if (typeof f !== 'string' || !f.startsWith('fonts/') || !files.has(f)) drop(`${where}.type.font`, W.fontFile);
         else {
           const covers = fontCovers(files.get(f));
-          if (covers === false) drop(`${where}.type.font`, `${f} lacks some Latin or German letters (äöüß), so Inter stays`);
+          if (covers === false) drop(`${where}.type.font`, W.fontLetters(f));
           else e.type.font = f;
           if (covers === null) e.type.fontUnchecked = true;
         }
@@ -1356,14 +1623,14 @@ function validatePack(manifest, files = new Map(), ctx = {}) {
   const layouts = [];
   for (const [i, entry] of (Array.isArray(m.layouts) ? m.layouts : []).entries()) {
     const where = `layouts[${i}]`;
-    if (!isObj(entry)) { drop(where, 'is not an object'); continue; }
+    if (!isObj(entry)) { drop(where, W.notObject); continue; }
     const e = applies(entry, where);
     if (!e) continue;
     if (!meantHere(e)) { e.elsewhere = true; layouts.push(e); continue; }
     const forms = e.for?.forms || ['desktop', 'phone'];
     const offered = C.layouts.filter((l) => forms.some((f) => l.forms.includes(f)));
     const names = [...new Set(offered.map((l) => l.name))];
-    const name = place(`${where}.layout`, entry.layout, { type: 'choice', choices: names, label: `the layout of ${appName}` });
+    const name = place(`${where}.layout`, entry.layout, { type: 'choice', choices: names, label: W.layoutOf(appName) });
     if (name === undefined) continue;
     e.layout = name;
     e.options = {};
@@ -1372,8 +1639,8 @@ function validatePack(manifest, files = new Map(), ctx = {}) {
     for (const [key, raw] of Object.entries(isObj(entry.options) ? entry.options : {})) {
       const specs = Ls.map((l) => l.options[key]);
       const spec = specs.every(Boolean) && specs.length ? specs[0] : null;
-      if (!spec) { drop(`${where}.options.${key}`, `${appName} has no layout option "${key}"`); continue; }
-      const v = place(`${where}.options.${key}`, raw, { ...spec, label: `layout option ${key}` });
+      if (!spec) { drop(`${where}.options.${key}`, W.noLayoutOption(appName, key)); continue; }
+      const v = place(`${where}.options.${key}`, raw, { ...spec, label: W.layoutOption(key) });
       if (v !== undefined) e.options[key] = v;
     }
     layouts.push(e);
@@ -1381,16 +1648,16 @@ function validatePack(manifest, files = new Map(), ctx = {}) {
   const settings = [];
   for (const [i, entry] of (Array.isArray(m.settings) ? m.settings : []).entries()) {
     const where = `settings[${i}]`;
-    if (!isObj(entry) || !isObj(entry.values)) { drop(where, 'needs "values"'); continue; }
+    if (!isObj(entry) || !isObj(entry.values)) { drop(where, W.needsValues); continue; }
     const e = applies(entry, where);
     if (!e) continue;
     if (!meantHere(e)) { e.elsewhere = true; settings.push(e); continue; }
     e.values = {};
     for (const [key, raw] of Object.entries(entry.values)) {
       const spec = C.settings[key], at = `${where}.values.${key}`;
-      if (NEVER_PACKABLE.includes(key.split('.')[0].toLowerCase()) || (spec && !spec.packable)) { drop(at, 'a pack can change how an app looks and feels, never how safe it is'); continue; }
-      if (!spec) { drop(at, `${appName} has no packable setting "${key}"`); continue; }
-      const v = place(at, raw, { ...spec, label: `setting ${key}` });
+      if (NEVER_PACKABLE.includes(key.split('.')[0].toLowerCase()) || (spec && !spec.packable)) { drop(at, W.unsafe); continue; }
+      if (!spec) { drop(at, W.noSetting(appName, key)); continue; }
+      const v = place(at, raw, { ...spec, label: W.setting(key) });
       if (v !== undefined) e.values[key] = v;
     }
     settings.push(e);
@@ -1400,28 +1667,28 @@ function validatePack(manifest, files = new Map(), ctx = {}) {
   const cleaned = new Map();
   for (const [i, entry] of (Array.isArray(m.images) ? m.images : []).entries()) {
     const where = `images[${i}]`;
-    if (!isObj(entry) || !isObj(entry.files)) { drop(where, 'needs "files"'); continue; }
+    if (!isObj(entry) || !isObj(entry.files)) { drop(where, W.needsFiles); continue; }
     const e = applies(entry, where);
     if (!e) continue;
     e.files = {};
     const here = meantHere(e);
     for (const [name, path] of Object.entries(entry.files)) {
       const at = `${where}.files.${name}`, fmt = imageFormat(name);
-      if (!fmt) { drop(at, `"${name}" is not an image name packs may set`); continue; }
-      if (here && !offersImage(name)) { drop(at, `${appName} does not show "${name}"`); continue; }
-      if (typeof path !== 'string' || !files.has(path)) { drop(at, `${path} is not in the pack`); continue; }
+      if (!fmt) { drop(at, W.imageName(name)); continue; }
+      if (here && !offersImage(name)) { drop(at, W.notShown(appName, name)); continue; }
+      if (typeof path !== 'string' || !files.has(path)) { drop(at, W.notInPack(path)); continue; }
       const ext = path.split('.').pop();
-      if (!fmt.types.includes(ext)) { drop(at, `"${name}" takes ${fmt.types.join(' or ')}`); continue; }
+      if (!fmt.types.includes(ext)) { drop(at, W.takes(name, fmt.types)); continue; }
       if (ext === 'svg') {
         const key = `${path}|${!!fmt.mono}|${fmt.grid}`;
-        const c = cleaned.get(key) || cleanSvg(files.get(path), fmt);
+        const c = cleaned.get(key) || cleanSvg(files.get(path), fmt, W);
         cleaned.set(key, c);
         if (c.why) { drop(at, `${path} ${c.why}`); continue; }
         e.files[name] = { path, svg: c.svg };
       } else {
         const size = pictureSize(files.get(path));
-        if (!size || size.type !== ext) { drop(at, `${path} is not a ${ext.toUpperCase()} picture`); continue; }
-        if (Math.max(size.w, size.h) > LIMITS.imagePx) { drop(at, `${path} is ${Math.max(size.w, size.h)} px on its long side, ${LIMITS.imagePx} at most`); continue; }
+        if (!size || size.type !== ext) { drop(at, W.notPicture(path, ext)); continue; }
+        if (Math.max(size.w, size.h) > LIMITS.imagePx) { drop(at, W.pixels(path, Math.max(size.w, size.h), LIMITS.imagePx)); continue; }
         e.files[name] = { path, picture: ext, w: size.w, h: size.h };
       }
     }
@@ -1429,14 +1696,14 @@ function validatePack(manifest, files = new Map(), ctx = {}) {
   }
   for (const [i, entry] of (Array.isArray(m.sounds) ? m.sounds : []).entries()) {
     const where = `sounds[${i}]`;
-    if (!isObj(entry) || !isObj(entry.files)) { drop(where, 'needs "files"'); continue; }
+    if (!isObj(entry) || !isObj(entry.files)) { drop(where, W.needsFiles); continue; }
     const e = applies(entry, where);
     if (!e) continue;
     e.files = {};
     for (const [moment, path] of Object.entries(entry.files)) {
       const at = `${where}.files.${moment}`;
-      if (!SOUND_MOMENTS.includes(moment)) { drop(at, `"${moment}" is not a moment Still plays a sound for`); continue; }
-      if (typeof path !== 'string' || !files.has(path) || !/\.(ogg|opus)$/.test(path)) { drop(at, `${path} is not an .ogg or .opus file in the pack`); continue; }
+      if (!SOUND_MOMENTS.includes(moment)) { drop(at, W.soundMoment(moment)); continue; }
+      if (typeof path !== 'string' || !files.has(path) || !/\.(ogg|opus)$/.test(path)) { drop(at, W.soundFile(path)); continue; }
       e.files[moment] = { path };
     }
     sounds.push(e);
@@ -1447,7 +1714,7 @@ function validatePack(manifest, files = new Map(), ctx = {}) {
   // and with it every use of it.
   const refused = [...badOptions.keys()];
   const keepOptions = options.filter((o) => !refused.includes(o.key));
-  for (const k of refused) drop(`option "${k}"`, `refused: ${badOptions.get(k)}`);
+  for (const k of refused) drop(`option "${k}"`, W.refused(badOptions.get(k)));
   const preview = (Array.isArray(m.preview) ? m.preview : []).filter((p) => typeof p === 'string' && files.has(p) && /\.(png|webp|svg)$/.test(p));
 
   const pack = {
@@ -1458,13 +1725,20 @@ function validatePack(manifest, files = new Map(), ctx = {}) {
     needs, preview, options: keepOptions,
     look, layouts, settings, images, sounds, modules, builtin,
   };
-  // Unusable option uses disappear with the option.
+  // Unusable option uses disappear with the option. A refused option stays at
+  // its default, so a "when" on it is settled now: the entry applies when the
+  // default matches, and is dropped otherwise; never made unconditional by accident.
   if (refused.length) {
+    const fixed = new Map(options.filter((o) => refused.includes(o.key)).map((o) => [o.key, o.default]));
+    for (const part of PARTS) {
+      if (!Array.isArray(pack[part])) continue;
+      pack[part] = pack[part].filter((e) => !(e.when && fixed.has(e.when.option)) || fixed.get(e.when.option) === e.when.is);
+      for (const e of pack[part]) if (e.when && fixed.has(e.when.option)) delete e.when;
+    }
     const unuse = (o) => { if (!isObj(o)) return o; for (const [k, v] of Object.entries(o)) { if (isObj(v) && refused.includes(v.option)) delete o[k]; else if (isObj(v)) unuse(v); } return o; };
     for (const part of ['look', 'layouts', 'settings']) pack[part].forEach(unuse);
-    for (const part of PARTS) if (Array.isArray(pack[part])) pack[part] = pack[part].filter((e) => !(e.when && refused.includes(e.when.option)));
   }
-  return { pack, dropped, notes: [...new Set(notes)], summary: summarise(pack, dropped, app) };
+  return { pack, dropped, notes: [...new Set(notes)], summary: summarise(pack, dropped, app, W) };
 }
 const isBlack = (v) => { const c = parseColor(v); return !!c && c[0] === 0 && c[1] === 0 && c[2] === 0 && c[3] === 1; };
 
@@ -1479,13 +1753,11 @@ function hasValues(part, e) {
   if (part === 'settings') return isObj(e.values) && Object.keys(e.values).length > 0;
   return isObj(e.files) && Object.keys(e.files).length > 0;
 }
-const PART_WORD = { look: 'Look', layouts: 'Layouts', settings: 'Settings', images: 'Images', sounds: 'Sounds', modules: 'Modules' };
-function summarise(pack, dropped, app) {
-  const parts = partsHere(pack, app).map((p) => PART_WORD[p]);
-  const bits = [...parts];
-  if (pack.options.length) bits.push(plural(pack.options.length, 'option', 'options'));
-  let s = bits.length ? andList(bits) : 'Nothing for this app';
-  if (dropped.length) s += `. ${plural(dropped.length, 'value', 'values')} left out`;
+function summarise(pack, dropped, app, W = EN) {
+  const bits = partsHere(pack, app).map((p) => W.part[p]);
+  if (pack.options.length) bits.push(W.options(pack.options.length));
+  let s = bits.length ? andList(bits, W.and) : W.nothing;
+  if (dropped.length) s += `. ${W.leftOut(dropped.length)}`;
   return s;
 }
 
@@ -1509,7 +1781,7 @@ const entryHolds = (layer, e, app, form) => {
   return true;
 };
 
-function resolveStack(stack, { app, form = 'desktop', contract } = {}) {
+function resolveStack(stack, { app, form = 'desktop', contract, words = EN } = {}) {
   const C = normaliseContract(contract);
   const live = stack.filter((l) => l.on !== false);
   const notes = new Map();
@@ -1539,7 +1811,7 @@ function resolveStack(stack, { app, form = 'desktop', contract } = {}) {
         push(k, l, raw, from);
       }
     }
-    colors[cx] = pickColors(cx, cand, note);
+    colors[cx] = pickColors(cx, cand, note, words);
   }
   const firstOf = (group, key) => {
     for (const [l, e] of lookEntries) if (e[group] && own(e[group], key)) {
@@ -1586,19 +1858,19 @@ function resolveStack(stack, { app, form = 'desktop', contract } = {}) {
    always taken: the floor is 4.5:1 (on and danger 3:1), or Still's own
    contrast where Still itself sits lower, so no pack is held to more
    than Still is. */
-function pickColors(cx, cand, report) {
+function pickColors(cx, cand, report, W = EN) {
   const out = {};
   const log = [];
   const note = (layer, n) => log.push([layer, n]);
   const still = STILL_COLORS[cx];
-  const where = cx === 'oled' ? 'OLED' : cx;
+  const where = W.context[cx];
   const isStill = (c) => c.layer.pack.id === STILL_ID;
   const take = (key, ok = () => null, list = cand[key] || []) => {
     for (const c of list) {
       if (isStill(c)) return { css: c.raw, value: c.value, from: STILL_ID };
       const why = ok(c.value);
       if (!why) return { css: c.value, value: c.value, from: c.layer.pack.id };
-      note(c.layer, { key, context: cx, value: c.value, why });
+      note(c.layer, { key, context: cx, value: c.value, kind: 'faint', why, ...(typeof why === 'object' ? why : {}) });
     }
     return { css: still[key], value: still[key], from: STILL_ID };
   };
@@ -1630,7 +1902,7 @@ function pickColors(cx, cand, report) {
       const floor = Math.min(4.5, lowest(parseColor(still[key]), [stillCanvas, stillPill]));
       out[key] = take(key, (v) => {
         const low = lowest(parseColor(v), [canvas, pill]);
-        return low + 1e-9 >= floor ? null : `too faint on ${where} (${low.toFixed(1)}:1, needs ${floor.toFixed(1)}:1)`;
+        return low + 1e-9 >= floor ? null : W.faint(where, low, floor);
       });
       if (out[key].from === STILL_ID && lowest(parseColor(still[key]), [canvas, pill]) + 1e-9 < floor) fine = false;
     }
@@ -1638,7 +1910,7 @@ function pickColors(cx, cand, report) {
     log.length = mark;
     for (const key of ['still-canvas', 'still-pill']) {
       const c = (cand[key] || []).find((x) => x.layer.pack.id === out[key].from && !isStill(x));
-      if (c) note(c.layer, { key, context: cx, value: c.value, why: `Still's text would be too faint on it on ${where}` });
+      if (c) note(c.layer, { key, context: cx, value: c.value, kind: 'text', why: W.textFaint(where) });
     }
   }
   // On and danger: visible (3:1 on the canvas) and apart (a hue gap). When
@@ -1647,7 +1919,7 @@ function pickColors(cx, cand, report) {
   const visible = (key) => (v) => {
     const floor = Math.min(3, contrast(parseColor(still[key]), stillCanvas));
     const k = contrast(parseColor(v), canvas);
-    return k + 1e-9 >= floor ? null : `too faint on ${where} (${k.toFixed(1)}:1, needs ${floor.toFixed(1)}:1)`;
+    return k + 1e-9 >= floor ? null : W.faint(where, k, floor);
   };
   const onList = cand['still-switch-on'] || [];
   for (let skip = 0; ; ) {
@@ -1656,13 +1928,13 @@ function pickColors(cx, cand, report) {
     const on = parseColor(out['still-switch-on'].value);
     let clash = false;
     for (const key of ['still-danger', 'still-danger-press']) {
-      out[key] = take(key, (v) => visible(key)(v) || (huesApart(parseColor(v), on) ? null : 'too close to the on colour; on and danger must stay apart'));
+      out[key] = take(key, (v) => visible(key)(v) || (huesApart(parseColor(v), on) ? null : { kind: 'nearOn', why: W.nearOn }));
       if (out[key].from === STILL_ID && !huesApart(parseColor(still[key]), on)) clash = true;
     }
     if (!clash || out['still-switch-on'].from === STILL_ID) break;
     log.length = mark;
     const at = onList.findIndex((x) => x.layer.pack.id === out['still-switch-on'].from);
-    note(onList[at].layer, { key: 'still-switch-on', context: cx, value: onList[at].value, why: 'too close to Still\'s danger red; on and danger must stay apart' });
+    note(onList[at].layer, { key: 'still-switch-on', context: cx, value: onList[at].value, kind: 'nearDanger', why: W.nearDanger });
     skip = at + 1;
   }
   const seen = new Set();
@@ -1748,13 +2020,15 @@ const b64 = {
 
 /* --------------------------------------------------------------- engine
    createPacks({ app, appName, form, contract, store, root, lang, labels })
-   The one object an app talks to. See COMPONENTS.md, Packs. */
+   The one object an app talks to. See COMPONENTS.md, Packs. lang picks
+   the engine's words (PACK_TEXT); labels changes any of them. */
 function createPacks({
   app = 'still', appName = 'this app', form = 'desktop', contract = {}, store = memoryStore(),
-  root = typeof document !== 'undefined' ? document : null, lang = 'en', autoApply = true,
+  root = typeof document !== 'undefined' ? document : null, lang = 'en', labels = {}, autoApply = true,
 } = {}) {
   const C = normaliseContract(contract);
-  const ctx = { app, appName, contract };
+  const W = packWords(lang, labels);
+  const ctx = { app, appName, contract, words: W };
   const still = validatePack(STILL_PACK, new Map(), { ...ctx, builtin: true }).pack;
   const base = validatePack(BASE_PACK, new Map(), { ...ctx, builtin: true }).pack;
   const listeners = new Set();
@@ -1803,7 +2077,7 @@ function createPacks({
     ...order().map((id) => { const e = entry(id); return { pack: packOf(id), on: e.on, parts: e.parts, options: e.options }; }),
     { pack: still, on: true },
   ];
-  const resolveNow = () => resolveStack(stack(), { app, form: form_, contract });
+  const resolveNow = () => resolveStack(stack(), { app, form: form_, contract, words: W });
 
   function emit(kind, id) {
     const before = resolved;
@@ -1839,11 +2113,11 @@ function createPacks({
       return new Map([['still-pack.json', new Uint8Array(await input.arrayBuffer())]]);
     }
     if (typeof Blob !== 'undefined' && input instanceof Blob) {
-      if (input.size > LIMITS.total) refuse(`The pack is larger than ${LIMITS.total / MB} MB`);
+      if (input.size > LIMITS.total) refuse('packBig', LIMITS.total / MB);
       return readZip(new Uint8Array(await input.arrayBuffer()));
     }
     if (input instanceof ArrayBuffer || ArrayBuffer.isView(input)) return readZip(input instanceof ArrayBuffer ? new Uint8Array(input) : new Uint8Array(input.buffer, input.byteOffset, input.byteLength));
-    refuse('Not a pack');
+    refuse('notPack');
   }
   async function deepChecks(v, files) {
     // What only a page can check: fonts in woff2, sound lengths, and that
@@ -1851,17 +2125,19 @@ function createPacks({
     if (typeof document === 'undefined') return;
     for (const e of v.pack.look) if (e.type?.fontUnchecked) {
       const ok = await pageFontCovers(files.get(e.type.font)).catch(() => false);
-      if (!ok) { delete e.type.font; v.dropped.push({ where: 'look.type.font', reason: 'the font lacks some Latin or German letters (äöüß), so Inter stays' }); }
+      if (!ok) { delete e.type.font; v.dropped.push({ where: 'look.type.font', reason: W.fontLetters(null) }); }
       delete e.type.fontUnchecked;
     }
     for (const e of v.pack.sounds) for (const [k, f] of Object.entries(e.files)) {
       const secs = await soundLength(files.get(f.path)).catch(() => Infinity);
-      if (secs > LIMITS.soundSeconds + 0.05) { delete e.files[k]; v.dropped.push({ where: `sounds.${k}`, reason: `${f.path} is longer than ${LIMITS.soundSeconds} s` }); }
+      if (secs > LIMITS.soundSeconds + 0.05) { delete e.files[k]; v.dropped.push({ where: `sounds.${k}`, reason: W.soundLong(f.path, LIMITS.soundSeconds) }); }
     }
   }
 
   const api = {
-    app, appName, contract: C,
+    app, appName, lang, contract: C,
+    /** The engine's words in this app's language (packWords). */
+    words: W,
     get form() { return form_; },
     /** phone or desktop: follows the layout the app is in. */
     setForm(f) { if (f !== form_ && (f === 'phone' || f === 'desktop')) { form_ = f; emit('form'); } },
@@ -1875,7 +2151,7 @@ function createPacks({
         return {
           id, name: p.name, version: p.version, author: p.author, description: text(p.description, lang),
           builtin: p.builtin, on: e.on, asked: !!e.asked || !p.options.some((o) => o.required), canRemove: !p.builtin, canMove: true,
-          parts: has.map((part) => ({ part, title: PART_WORD[part], on: e.parts[part] ?? PART_ON[part], later: part === 'modules' })),
+          parts: has.map((part) => ({ part, title: W.part[part], on: e.parts[part] ?? PART_ON[part], later: part === 'modules' })),
           usedHere: has.length > 0,
           options: optionsOf(id),
           left: body ? body.dropped : [],
@@ -1889,13 +2165,13 @@ function createPacks({
       return rows;
     },
     /** "Ember, Calm and Still": what is on, for the Packs row's note. */
-    describe() { return andList([...order().filter((id) => entry(id).on && partsHere(packOf(id), app, form_).length).map((id) => packOf(id).name), still.name], lang); },
+    describe() { return andList([...order().filter((id) => entry(id).on && partsHere(packOf(id), app, form_).length).map((id) => packOf(id).name), still.name], W.and); },
 
     async add(input, { source = 'file' } = {}) {
       try {
         const files = normaliseFiles(await readInput(input));
         let manifest;
-        try { manifest = JSON.parse(new TextDecoder().decode(files.get('still-pack.json'))); } catch { refuse('still-pack.json is not valid JSON'); }
+        try { manifest = JSON.parse(new TextDecoder().decode(files.get('still-pack.json'))); } catch { refuse('badJson'); }
         const v = validatePack(manifest, files, ctx);
         await deepChecks(v, files);
         const fp = await fingerprint(files);
@@ -1921,7 +2197,7 @@ function createPacks({
         commit(was ? 'update' : 'add', id);
         return { ok: true, id, name: v.pack.name, updated: was, on: e.on, summary: v.summary, left: v.dropped, notes: v.notes, required: e.on ? [] : required, fingerprint: fp, modules: v.pack.modules.length > 0 };
       } catch (err) {
-        if (err instanceof PackError) return { ok: false, reason: err.message };
+        if (err instanceof PackError) return { ok: false, reason: err.say(W) };
         throw err;
       }
     },
@@ -1983,8 +2259,8 @@ function createPacks({
     /** Change an option; an impossible value is refused with a reason. */
     setOption(id, key, value) {
       const o = packOf(id)?.options.find((x) => x.key === key);
-      if (!o) return { ok: false, reason: 'No such option' };
-      const r = fits({ type: o.type, min: o.min, max: o.max, choices: o.choices?.map((c) => c.value) }, value);
+      if (!o) return { ok: false, reason: W.noOption };
+      const r = fits({ type: o.type, min: o.min, max: o.max, choices: o.choices?.map((c) => c.value) }, value, W);
       if (r.why) return { ok: false, reason: r.why };
       entry(id).options[key] = value;
       commit('option', id);
@@ -2074,8 +2350,7 @@ function createPacks({
         const raw = cx && e.colors?.[cx]?.[n.key];
         if (isObj(raw) && raw.option && !out.has(raw.option)) {
           const winner = resolved.look.colors[n.context][n.key].from;
-          const whose = winner === STILL_ID ? 'Still\'s' : `${packOf(winner)?.name || 'the next pack'}'s`;
-          out.set(raw.option, `${n.why[0].toUpperCase()}${n.why.slice(1).replace(/ \(.*\)$/, '')}, using ${whose} colour`);
+          out.set(raw.option, W.fell(n, winner === STILL_ID ? { still: true } : { name: packOf(winner)?.name }));
         }
       }
     }
@@ -2083,7 +2358,7 @@ function createPacks({
   }
   function noteLines(id) {
     const ns = resolved?.notes?.[id] || [];
-    return ns.length ? [`${plural(ns.length, 'colour', 'colours')} from Still or the next pack, to stay readable`] : [];
+    return ns.length ? [W.readable(ns.length)] : [];
   }
   function swatchesOf(p) {
     const cx = typeof document !== 'undefined' ? (document.documentElement.dataset.stillTheme || 'oled') : 'oled';
@@ -2137,7 +2412,7 @@ async function savedAgain(bytes, type) {
 }
 
 
-return Object.freeze({ PACK_FORMAT, LOOK_CONTRACT, STILL_ID, BASE_ID, CONTEXTS, PARTS, LIMITS, parseColor, over, contrast, huesApart, parseShadow, LOOK, text, PackError, readZip, writeZip, fingerprint, shortPrint, cleanSvg, pictureSize, fontCovers, normaliseContract, validatePack, partsHere, resolveStack, lookVars, lookCss, lookForScript, memoryStore, localStore, createPacks, STILL_PACK, BASE_PACK });
+return Object.freeze({ PACK_FORMAT, LOOK_CONTRACT, STILL_ID, BASE_ID, CONTEXTS, PARTS, LIMITS, parseColor, over, contrast, huesApart, parseShadow, LOOK, text, PACK_TEXT, packWords, PackError, readZip, writeZip, fingerprint, shortPrint, cleanSvg, pictureSize, fontCovers, normaliseContract, validatePack, partsHere, resolveStack, lookVars, lookCss, lookForScript, memoryStore, localStore, createPacks, STILL_PACK, BASE_PACK });
 })();
 
 const doc = typeof document !== 'undefined' ? document : null;
@@ -3324,6 +3599,48 @@ const PACK_WORDS = {
   modulesLater: 'Its modules wait for a later Still. Its values apply now.',
   part: { look: 'Look', layouts: 'Layouts', settings: 'Settings', images: 'Images', sounds: 'Sounds', modules: 'Modules' },
 };
+// The same words in German, taken when the engine was made with lang 'de'.
+// An app's labels still win over both.
+const PACK_WORDS_DE = {
+  title: 'Packs',
+  note: 'Oben gewinnt. Was ein Pack auslässt, kommt vom nächsten darunter.',
+  row: 'Packs',
+  follow: 'Gemeinsamen Packs folgen',
+  followLine: 'Nutzt die Packs, die du für alle Still Apps gewählt hast',
+  list: 'Oben gewinnt',
+  unused: 'Hier nicht genutzt',
+  add: 'Pack hinzufügen',
+  addFile: 'Aus Datei hinzufügen',
+  addLine: 'Lege eine .stillpack hier ab oder wähle eine',
+  parts: 'Teile',
+  more: 'Mehr',
+  share: 'Teilen',
+  remove: 'Entfernen',
+  undo: 'Rückgängig',
+  why: 'Warum',
+  continue: 'Weiter',
+  close: 'Schließen',
+  required: 'Leg das fest, bevor es gilt. Weiter behält, was gewählt ist.',
+  by: (author, version) => `von ${author} · Version ${version}`,
+  added: (name, summary) => `${name} hinzugefügt: ${summary}`,
+  updated: (name, version) => `${name} auf ${version} aktualisiert`,
+  removed: (name) => `${name} entfernt`,
+  notAdded: (reason) => `Nicht hinzugefügt. ${reason}`,
+  leftOut: (n) => `${n} ${n === 1 ? 'Wert' : 'Werte'} ausgelassen`,
+  moved: (name, i, n) => `${name} ist jetzt an Stelle ${i} von ${n}`,
+  modulesLater: 'Seine Module warten auf ein späteres Still. Seine Werte gelten jetzt.',
+  color: { done: 'Fertig', code: 'Farbcode', standard: 'Die des Packs' },
+};
+const PACK_WORDS_BY = { de: PACK_WORDS_DE };
+/** The Packs page's words: the engine's language, then the app's labels. */
+function packWordsFor(packs, labels = {}) {
+  const lang = PACK_WORDS_BY[packs?.lang] || {};
+  return {
+    ...PACK_WORDS, ...lang, ...labels,
+    part: { ...PACK_WORDS.part, ...packs?.words?.part, ...labels.part },
+    color: { ...lang.color, ...labels.color },
+  };
+}
 function createPacksUI(opts = {}) {
   const packs = StillPacks.createPacks(opts);
   const sync = () => useLook(packs.script());
@@ -3332,13 +3649,13 @@ function createPacksUI(opts = {}) {
   return packs;
 }
 function packsRow(packs, { onOpen, labels = {} } = {}) {
-  const L = { ...PACK_WORDS, ...labels };
+  const L = packWordsFor(packs, labels);
   const row = actionRow({ title: L.row, note: packs.describe(), run: () => onOpen?.(row) });
   const off = packs.on(() => { if (!row.isConnected && row.dataset.seen) return off(); row.dataset.seen = '1'; row.querySelector('small').textContent = packs.describe(); });
   return row;
 }
 function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost } = {}) {
-  const L = { ...PACK_WORDS, ...labels, part: { ...PACK_WORDS.part, ...labels.part } };
+  const L = packWordsFor(packs, labels);
   const page = settings({ title: L.title, note: L.note, closeLabel: closeLabel || L.close, onClose, groups: [] });
   page.classList.add('st-packs');
   const body = page.querySelector('.st-settings-body');

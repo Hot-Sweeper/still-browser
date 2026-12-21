@@ -1,5 +1,7 @@
 package app.still.browser.ui
 
+import app.still.kit.*
+
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -306,11 +308,11 @@ fun SlotBar(
                         onTap = {
                             when {
                                 // Opening the sheet or an open place: a light tap.
-                                slot.empty -> { Haptic.tap(barView); onOpenEmpty(slot.index) }
-                                slot.index == current -> { Haptic.tap(barView); onOpenCurrent() }
+                                slot.empty -> { Tactile.play(barView, Tap.Press); onOpenEmpty(slot.index) }
+                                slot.index == current -> { Tactile.play(barView, Tap.Press); onOpenCurrent() }
                                 else -> {
                                     onSelect(slot.index)
-                                    Haptic.segment(barView)
+                                    Tactile.play(barView, Tap.Segment)
                                 }
                             }
                         },
@@ -351,7 +353,7 @@ fun SlotBar(
                 onMoveBy = { step -> val to = (place + step).coerceIn(0, lastPage); if (to != place && !slot.empty) { feel.tick(); onMove(place, to) } },
                 onClose = {
                     if (!enabled) return@SlotPill
-                    Haptic.confirm(barView)
+                    Tactile.play(barView, Tap.Confirm)
                     onCloseSlot(slot.index)
                 },
             )
@@ -558,7 +560,7 @@ private fun BoxScope.FilledSlot(slot: Slot, look: SlotLook, light: Float, isCurr
                     .clickable(onClick = onClose),
                 contentAlignment = Alignment.Center,
             ) {
-                GlyphIcon(Glyph.Close, titleColor.copy(alpha = titleColor.alpha * 0.75f), 14.dp)
+                GlyphIcon(StillGlyph.Close, titleColor.copy(alpha = titleColor.alpha * 0.75f), 14.dp)
             }
         }
         }

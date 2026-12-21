@@ -2,7 +2,7 @@ package app.still.browser.web
 
 import app.still.browser.ui.Smooth
 import app.still.browser.R
-import app.still.browser.ui.theme as stillTheme
+import app.still.kit.theme as stillTheme
 import app.still.browser.CrashLog
 import android.net.Uri
 import androidx.compose.runtime.getValue

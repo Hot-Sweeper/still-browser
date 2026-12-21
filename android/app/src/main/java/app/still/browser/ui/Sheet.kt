@@ -2,6 +2,8 @@
 
 package app.still.browser.ui
 
+import app.still.kit.*
+
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -136,6 +138,8 @@ fun AddressSheet(
     /** Close this slot (the caller offers Undo). */
     onCloseSlot: (Int) -> Unit,
     onPair: () -> Unit,
+    /** Open the Packs page. */
+    onPacks: () -> Unit = {},
     /** Find the words on the page instead of going anywhere. */
     onFind: ((String) -> Unit)? = null,
     /** The page's site protection: tracking protection and the ad blocker. */
@@ -227,24 +231,24 @@ fun AddressSheet(
     val copyText = stringResource(R.string.copy_address)
     val closeText = stringResource(R.string.close_page)
     val actions = if (!page) emptyList() else buildList {
-        add(HoldAction(Glyph.Share, shareText) {
+        add(HoldAction(StillGlyph.Share, shareText) {
             context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, slot.url), null))
         })
-        if (canProtect) add(HoldAction(Glyph.Shield, protectText) { onProtection?.invoke() })
-        add(HoldAction(Glyph.Copy, copyText) {
+        if (canProtect) add(HoldAction(StillGlyph.Shield, protectText) { onProtection?.invoke() })
+        add(HoldAction(StillGlyph.Copy, copyText) {
             val clip = context.getSystemService(android.content.ClipboardManager::class.java)
             clip?.setPrimaryClip(android.content.ClipData.newPlainText(slot.title, slot.url))
             // Android 13 and later show their own line for the clipboard.
             if (android.os.Build.VERSION.SDK_INT < 33) onNotice(Notice(app.getString(R.string.address_copied)))
         })
         // Closing is the only red, and only here: one deliberate hold away.
-        add(HoldAction(Glyph.ClosePage, closeText, danger = true) { onCloseSlot(slot.index) })
+        add(HoldAction(StillGlyph.ClosePage, closeText, danger = true) { onCloseSlot(slot.index) })
     }
     fun hideHold() { holdOpen = false; hot = -1 }
     fun pick(i: Int) {
         val action = actions.getOrNull(i) ?: return
         hideHold()
-        if (!action.danger) Haptic.tap(view)
+        if (!action.danger) Tactile.play(view, Tap.Press)
         action.run()
     }
     fun learnt() { if (store.barHolds < 3) { store.barHolds++; store.changed() } }
@@ -321,7 +325,7 @@ fun AddressSheet(
                     settledTarget,
                     { i -> slideToPage(i) },
                     Modifier.fillMaxWidth().onGloballyPositioned { tabsAt[0] = it.boundsInWindow() },
-                    glyphs = listOf(Glyph.Star, Glyph.History, Glyph.Settings),
+                    glyphs = listOf(StillGlyph.Star, StillGlyph.History, StillGlyph.Settings),
                     follow = pages.currentPage + pages.currentPageOffsetFraction,
                 )
                 Spacer(Modifier.height(10.dp))
@@ -432,7 +436,7 @@ fun AddressSheet(
                         when (tab) {
                             0 -> BookmarkList(app, onOpen, bookmarksScroll)
                             1 -> HistoryList(app, onOpen, historyScroll)
-                            else -> SettingsList(app, onPair, settingsScroll, updatesJump)
+                            else -> SettingsList(app, onPair, onPacks, settingsScroll, updatesJump)
                         }
                     }
                 }
@@ -509,7 +513,7 @@ fun AddressSheet(
                             barSlideJob?.cancel()
                             barSlideJob = pageScope.launch {
                                 if (go && target != null) {
-                                    Haptic.segment(view)
+                                    Tactile.play(view, Tap.Segment)
                                     hideHold()
                                     if (animated) {
                                         barPendingCommit = target.index
@@ -599,7 +603,7 @@ fun AddressSheet(
                         },
                         onHoldMove = { at ->
                             val now = hotAt(at, holdRects, actions.size, with(density) { 40.dp.toPx() })
-                            if (now != hot) { if (now >= 0) Haptic.segment(view); hot = now }
+                            if (now != hot) { if (now >= 0) Tactile.play(view, Tap.Segment); hot = now }
                         },
                         onHoldEnd = { at ->
                             val now = at?.let { hotAt(it, holdRects, actions.size, with(density) { 40.dp.toPx() }) } ?: -1
@@ -661,7 +665,7 @@ fun AddressSheet(
                     scaleX = s
                     scaleY = s
                     alpha = 1f - 0.8f * k * k
-                }) { GlyphIcon(Glyph.StarFilled, t.c.text, 16.dp) }
+                }) { GlyphIcon(StillGlyph.StarFilled, t.c.text, 16.dp) }
             }
             if (landed.value > 0f) BasicText(
                 "+1",
@@ -696,7 +700,7 @@ private fun Row42(title: String, detail: String, device: String? = null, deviceK
         if (device != null) {
             Spacer(Modifier.width(8.dp))
             Box(Modifier.semanticsDescription(stringResource(R.string.opened_on, device))) {
-                GlyphIcon(if (deviceKind == "phone") Glyph.Phone else Glyph.Desktop, t.c.muted, 16.dp)
+                GlyphIcon(if (deviceKind == "phone") StillGlyph.Phone else StillGlyph.Computer, t.c.muted, 16.dp)
             }
         }
     }
@@ -849,10 +853,10 @@ private fun SuggestionRow(
         if (device != null) {
             Spacer(Modifier.width(8.dp))
             Box(Modifier.semanticsDescription(stringResource(R.string.opened_on, device))) {
-                GlyphIcon(if (deviceKind == "phone") Glyph.Phone else Glyph.Desktop, t.c.muted, 16.dp)
+                GlyphIcon(if (deviceKind == "phone") StillGlyph.Phone else StillGlyph.Computer, t.c.muted, 16.dp)
             }
         }
-        if (strong) GlyphIcon(Glyph.Chevron, t.c.muted, 16.dp)
+        if (strong) GlyphIcon(StillGlyph.ChevronRight, t.c.muted, 16.dp)
     }
 }
 
@@ -869,7 +873,7 @@ private fun FindRow(query: String, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).background(t.c.text.copy(alpha = 0.07f)), contentAlignment = Alignment.Center) {
-            GlyphIcon(Glyph.Search, t.c.text, 16.dp)
+            GlyphIcon(StillGlyph.Search, t.c.text, 16.dp)
         }
         Spacer(Modifier.width(12.dp))
         BasicText(stringResource(R.string.find_on_page, query), style = Type.body.copy(color = t.c.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -909,9 +913,9 @@ private fun DefaultBrowserRow() {
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
     ) { held = roles.isRoleHeld(android.app.role.RoleManager.ROLE_BROWSER) }
     if (held) {
-        SettingsRow(Glyph.Link, stringResource(R.string.default_browser_on), stringResource(R.string.default_browser_on_detail))
+        SettingsRow(StillGlyph.Link, stringResource(R.string.default_browser_on), stringResource(R.string.default_browser_on_detail))
     } else {
-        SettingsRow(Glyph.Link, stringResource(R.string.default_browser), stringResource(R.string.default_browser_detail), onClick = {
+        SettingsRow(StillGlyph.Link, stringResource(R.string.default_browser), stringResource(R.string.default_browser_detail), onClick = {
             // After two refusals Android stops asking; its own list of default apps still works.
             runCatching { ask.launch(roles.createRequestRoleIntent(android.app.role.RoleManager.ROLE_BROWSER)) }.onFailure {
                 runCatching { ask.launch(android.content.Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }
@@ -922,7 +926,7 @@ private fun DefaultBrowserRow() {
 }
 
 @Composable
-private fun SettingsList(app: StillApp, onPair: () -> Unit, scroll: androidx.compose.foundation.ScrollState, updatesJump: Int = 0) {
+private fun SettingsList(app: StillApp, onPair: () -> Unit, onPacks: () -> Unit, scroll: androidx.compose.foundation.ScrollState, updatesJump: Int = 0) {
     val t = LocalStill.current
     val store = app.store
     val scope = rememberCoroutineScope()
@@ -939,21 +943,26 @@ private fun SettingsList(app: StillApp, onPair: () -> Unit, scroll: androidx.com
         SectionTitle(stringResource(R.string.theme))
         ThemeSwatches(store.theme) { store.theme = it; store.changed() }
         val group = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(t.c.text.copy(alpha = 0.05f))
+        // Packs, in the Theme group: what a pack changes, and which are on.
+        LocalPacks.current?.let { packs ->
+            Spacer(Modifier.height(12.dp))
+            Column(group) { PacksRow(packs, onPacks) }
+        }
         Spacer(Modifier.height(20.dp))
         SearchSettings(app, group)
         Spacer(Modifier.height(20.dp))
         SectionTitle(stringResource(R.string.browsing))
         Column(group) {
             DefaultBrowserRow()
-            SwitchRow(Glyph.Eye, stringResource(R.string.reading_progress), stringResource(R.string.reading_progress_detail), store.readingProgress) {
-                store.readingProgress = it; store.changed()
+            SwitchRow(StillGlyph.Eye, stringResource(R.string.reading_progress), stringResource(R.string.reading_progress_detail), store.readingProgress) {
+                store.readingProgress = it; store.chosen += "reading_progress"; store.changed()
             }
             Hairline()
-            SwitchRow(Glyph.Palette, stringResource(R.string.dark_pages), stringResource(R.string.dark_pages_detail), store.darkPages) {
-                store.darkPages = it; store.changed()
+            SwitchRow(StillGlyph.Palette, stringResource(R.string.dark_pages), stringResource(R.string.dark_pages_detail), store.darkPages) {
+                store.darkPages = it; store.chosen += "pages_follow_theme"; store.changed()
             }
             Hairline()
-            SwitchRow(Glyph.Bell, stringResource(R.string.site_notifications_setting), stringResource(R.string.site_notifications_detail), store.siteNotifications) {
+            SwitchRow(StillGlyph.Bell, stringResource(R.string.site_notifications_setting), stringResource(R.string.site_notifications_detail), store.siteNotifications) {
                 store.siteNotifications = it; store.changed()
             }
         }
@@ -962,7 +971,7 @@ private fun SettingsList(app: StillApp, onPair: () -> Unit, scroll: androidx.com
         val pairing = store.pairing
         Column(group) {
             if (pairing == null) {
-                SettingsRow(Glyph.Desktop, stringResource(R.string.pair_computer), null, onClick = onPair)
+                SettingsRow(StillGlyph.Computer, stringResource(R.string.pair_computer), null, onClick = onPair)
             } else {
                 val synced = when {
                     app.sync.syncing -> stringResource(R.string.syncing)
@@ -971,13 +980,13 @@ private fun SettingsList(app: StillApp, onPair: () -> Unit, scroll: androidx.com
                     System.currentTimeMillis() - store.lastSync < 45000 -> stringResource(R.string.synced_just_now)
                     else -> stringResource(R.string.synced_at, DateUtils.getRelativeTimeSpanString(store.lastSync).toString().replaceFirstChar { it.lowercase() })
                 }
-                SettingsRow(Glyph.Desktop, stringResource(R.string.home_named, pairing.desktopName), synced, shimmer = app.sync.syncing) {
+                SettingsRow(StillGlyph.Computer, stringResource(R.string.home_named, pairing.desktopName), synced, shimmer = app.sync.syncing) {
                     PillButton(stringResource(R.string.sync_now), { scope.launch { app.sync.sync() } }, height = 34.dp, enabled = !app.sync.syncing)
                 }
                 Hairline()
-                SettingsRow(Glyph.Key, stringResource(R.string.passwords), stringResource(R.string.passwords_count, store.logins.size))
+                SettingsRow(StillGlyph.Key, stringResource(R.string.passwords), stringResource(R.string.passwords_count, store.logins.size))
                 Hairline()
-                SettingsRow(Glyph.Close, stringResource(R.string.unpair), null, onClick = { scope.launch { app.sync.unpair() } })
+                SettingsRow(StillGlyph.Close, stringResource(R.string.unpair), null, onClick = { scope.launch { app.sync.unpair() } })
             }
         }
         // Updates, the last group in every Still app's settings (ecosystem DESIGN.md).
@@ -1001,21 +1010,38 @@ private fun UpdateSettings(app: StillApp, group: Modifier) {
     Column(group) {
         // A download for going back shows in the fold, not here.
         val updating = updater.chosen == null || updater.chosen == release
-        UpdateRow(
-            BuildConfig.VERSION_NAME, release, updater.checking, updater.checkFailed,
-            updater.progress.takeIf { updating } ?: updater.quietProgress,
-            updater.problem.takeIf { updating }, updater.ready == release && store.autoUpdate,
-            check = { scope.launch { updater.checkNow() } }, install = { updater.install() },
-            quiet = updater.quietProgress != null && updater.progress == null,
+        // The kit's version row or Update ready row, fed from Still's own updater.
+        val progress = updater.progress.takeIf { updating } ?: updater.quietProgress
+        val problem = updater.problem.takeIf { updating }
+        val info = UpdateInfo(
+            appName = "Still",
+            version = BuildConfig.VERSION_NAME,
+            checking = updater.checking,
+            unreachable = !updater.checking && updater.checkFailed,
+            offer = release?.let { r -> UpdateOffer(r.versionName, r.whatsNew.lines().map { it.trim() }.filter { it.isNotEmpty() }) },
+            progress = progress,
+            installing = progress != null && progress >= 1f && updater.quietProgress == null,
+            allow = problem == "allow",
+            waits = updater.ready == release,
+            problem = when {
+                problem == null || problem == "allow" || progress != null -> null
+                problem == "download" -> stringResource(R.string.update_download_failed)
+                else -> stringResource(R.string.update_install_failed)
+            },
+            auto = store.autoUpdate,
+            whatsNew = updater.hasNotes,
         )
+        val offer = info.offer
+        if (offer == null || updater.checking) VersionRow(info) { scope.launch { updater.checkNow() } }
+        else UpdateReadyRow(info, offer) { updater.install() }
         LaunchedEffect(Unit) { updater.notes() }
         if (updater.hasNotes) {
             Hairline()
-            SettingsRow(Glyph.Star, stringResource(R.string.whats_new), null,
+            SettingsRow(StillGlyph.Star, stringResource(R.string.whats_new), null,
                 onClick = { scope.launch { updater.notes()?.let { updater.showing = it } } })
         }
         Hairline()
-        SwitchRow(Glyph.Sync, stringResource(R.string.update_auto), stringResource(R.string.update_auto_detail), store.autoUpdate) {
+        SwitchRow(StillGlyph.Sync, stringResource(R.string.update_auto), stringResource(R.string.update_auto_detail), store.autoUpdate) {
             store.autoUpdate = it; store.changed()
         }
         // Going back: from the computer as an ordinary update when it has
@@ -1028,8 +1054,8 @@ private fun UpdateSettings(app: StillApp, group: Modifier) {
             var saved by remember { mutableStateOf<String?>(null) }
             var tried by remember { mutableStateOf(false) }
             val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, tween(StillTokens.peekEnterMs, easing = StillTokens.easeOutStrong), label = "fold")
-            SettingsRow(Glyph.History, stringResource(R.string.update_back), null, onClick = { open = !open }) {
-                GlyphIcon(Glyph.Down, t.c.muted, 16.dp, Modifier.graphicsLayer { rotationZ = turn })
+            SettingsRow(StillGlyph.History, stringResource(R.string.update_back), null, onClick = { open = !open }) {
+                GlyphIcon(StillGlyph.ChevronDown, t.c.muted, 16.dp, Modifier.graphicsLayer { rotationZ = turn })
             }
             androidx.compose.animation.AnimatedVisibility(open,
                 enter = androidx.compose.animation.fadeIn(tween(StillTokens.peekEnterMs, easing = StillTokens.easeOutStrong)) + androidx.compose.animation.expandVertically(tween(StillTokens.peekEnterMs, easing = StillTokens.easeOutStrong), expandFrom = Alignment.Top),
@@ -1106,7 +1132,7 @@ private fun SearchSettings(app: StillApp, group: Modifier) {
     }
     Column(group) {
         SwitchRow(
-            Glyph.Search, stringResource(R.string.ai_summaries),
+            StillGlyph.Search, stringResource(R.string.ai_summaries),
             when {
                 !store.searchAi -> stringResource(R.string.ai_summaries_off)
                 endpoint.isBlank() && store.gemmaDownload < 0 && OnDeviceModel.ready(app) -> stringResource(R.string.ai_summaries_phone)
@@ -1120,7 +1146,7 @@ private fun SearchSettings(app: StillApp, group: Modifier) {
             var draft by remember { mutableStateOf(store.searchEndpoint) }
             val computer = runCatching { org.json.JSONObject(store.searchConfig).optString("aiEndpoint") }.getOrDefault("")
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { GlyphIcon(Glyph.Link, t.c.muted, 20.dp) }
+                Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { GlyphIcon(StillGlyph.Link, t.c.muted, 20.dp) }
                 Spacer(Modifier.width(14.dp))
                 Box(Modifier.weight(1f)) {
                     if (draft.isEmpty()) BasicText(computer.ifBlank { "https://your-server/" }, style = Type.body.copy(color = t.c.muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1173,7 +1199,7 @@ private fun PhoneModel(app: StillApp) {
         is OnDeviceModel.Status.Failed -> stringResource(if (now.reason == "space") R.string.gemma_failed_space else R.string.gemma_failed)
     }
     val refresh = { status = model.status(app) }
-    SettingsRow(Glyph.Phone, stringResource(R.string.gemma_title, variant.label), detail, shimmer = now is OnDeviceModel.Status.Downloading) {
+    SettingsRow(StillGlyph.Phone, stringResource(R.string.gemma_title, variant.label), detail, shimmer = now is OnDeviceModel.Status.Downloading) {
         when (now) {
             is OnDeviceModel.Status.Missing, is OnDeviceModel.Status.Failed ->
                 PillButton(stringResource(R.string.gemma_download), { model.download(app); refresh() }, height = 34.dp)
@@ -1200,7 +1226,7 @@ private fun PhoneModel(app: StillApp) {
     )
     if (now is OnDeviceModel.Status.Ready) {
         Hairline()
-        SwitchRow(Glyph.Phone, stringResource(R.string.gemma_first), stringResource(if (store.gemmaFirst) R.string.gemma_first_on else R.string.gemma_first_off), store.gemmaFirst) {
+        SwitchRow(StillGlyph.Phone, stringResource(R.string.gemma_first), stringResource(if (store.gemmaFirst) R.string.gemma_first_on else R.string.gemma_first_off), store.gemmaFirst) {
             store.gemmaFirst = it; store.changed()
         }
     }
@@ -1319,226 +1345,5 @@ private fun EnginePicker(engines: List<StillSearch.Engine>, chosen: String, deta
         androidx.compose.animation.Crossfade(detail, animationSpec = tween(220), label = "engine detail") { shown ->
             if (shown != null) BasicText(shown, style = Type.small.copy(color = t.c.muted), modifier = Modifier.padding(start = 6.dp, top = 6.dp))
         }
-    }
-}
-
-/**
- * The theme as four round swatches, as on desktop: System is split
- * diagonally into light and dark. The chosen one is whole and ringed, the
- * others step back; its name sits under the row.
- */
-/**
- * The shared theme picker (.st-theme-picker): four bare swatches, System
- * split diagonally, Light, Dark, OLED. The chosen one grows 1.36 on the
- * overshoot curve with a tight 1.5 dp ring; the others rest at 55 %. Its
- * name glides along to sit centred under it.
- */
-@Composable
-private fun ThemeSwatches(chosen: String, onPick: (String) -> Unit) {
-    val t = LocalStill.current
-    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val themes = listOf(
-        Triple("system", R.string.theme_system, Color(0xFFF3F3F0) to Color(0xFF161716)),
-        Triple("light", R.string.theme_light, Color(0xFFF3F3F0) to Color(0xFFF3F3F0)),
-        Triple("dark", R.string.theme_dark, Color(0xFF2A2C2B) to Color(0xFF2A2C2B)),
-        Triple("oled", R.string.theme_oled, Color.Black to Color.Black),
-    )
-    val index = themes.indexOfFirst { it.first == chosen }.coerceAtLeast(0)
-    val name = stringResource(themes[index].second)
-    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val cell = maxWidth / themes.size
-        Column(Modifier.fillMaxWidth()) {
-            Row(Modifier.fillMaxWidth()) {
-                themes.forEach { (id, label, colors) ->
-                    val on = id == chosen
-                    val grow by androidx.compose.animation.core.animateFloatAsState(if (on) 1.36f else 1f, tween(320, easing = StillTokens.easeOvershoot), label = "grow")
-                    val lit by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, tween(220, easing = StillTokens.easeOut), label = "lit")
-                    val description = stringResource(label)
-                    Box(
-                        Modifier
-                            .width(cell)
-                            .height(64.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .semantics { contentDescription = description; selected = on; role = Role.RadioButton }
-                            .clickable { if (!on) { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick); onPick(id) } },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Canvas(Modifier.size(34.dp).graphicsLayer { scaleX = grow; scaleY = grow; alpha = 0.55f + 0.45f * lit }) {
-                            // Inset, so the ring stays inside the layer: a faded layer is drawn offscreen
-                            // and clipped to its square, which cut the ring down to its corners.
-                            val r = size.width / 2f - 2.dp.toPx()
-                            val swatch = androidx.compose.ui.graphics.Path().apply { addOval(androidx.compose.ui.geometry.Rect(center, r)) }
-                            clipPath(swatch) {
-                                drawRect(colors.first)
-                                drawPath(androidx.compose.ui.graphics.Path().apply {
-                                    moveTo(size.width, 0f); lineTo(size.width, size.height); lineTo(0f, size.height); close()
-                                }, colors.second)
-                            }
-                            // At rest a 1 dp edge at 30 %; chosen, a tight 1.5 dp ring in the text colour.
-                            val edge = (1f + 0.5f * lit).dp.toPx() / grow
-                            drawCircle(androidx.compose.ui.graphics.lerp(t.c.text.copy(alpha = 0.3f), t.c.text, lit), r + edge / 2f, center, style = Stroke(edge))
-                        }
-                    }
-                }
-            }
-            // The name glides to sit under the chosen swatch.
-            var nameWidth by remember { mutableIntStateOf(0) }
-            val density = androidx.compose.ui.platform.LocalDensity.current
-            val target = with(density) { (cell * (index + 0.5f)).toPx() - nameWidth / 2f }
-            val x by androidx.compose.animation.core.animateFloatAsState(target, tween(300, easing = StillTokens.easeOutStrong), label = "caption")
-            BasicText(
-                name,
-                style = Type.small.copy(color = t.c.text, fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight(600)),
-                modifier = Modifier
-                    .padding(top = 2.dp)
-                    .onSizeChanged { nameWidth = it.width }
-                    .graphicsLayer { translationX = x },
-            )
-        }
-    }
-}
-
-@Composable
-internal fun SwitchRow(glyph: Glyph, title: String, detail: String?, on: Boolean, onChange: (Boolean) -> Unit) {
-    // A switch answers each flip with Android's toggle feel (not the row's press tap).
-    val view = androidx.compose.ui.platform.LocalView.current
-    val flip = { next: Boolean -> Haptic.toggle(view, next); onChange(next) }
-    SettingsRow(glyph, title, detail, tap = false, onClick = { flip(!on) }) { StillSwitch(on, flip) }
-}
-
-/**
- * Desktop's switch: a pill track, green when on, a white knob. A tap on the
- * row flips it; the knob can also be held and slid (ecosystem DESIGN.md,
- * "Switches you can grab"): held, it widens 6 dp toward the middle; dragged,
- * it follows the finger 1:1 while the track turns green with it; crossing
- * the middle ticks; on release it lands on the nearer side, or where a
- * 300 dp/s flick sends it, on the overshoot curve. One flip per gesture at
- * most, and a gesture that starts vertical is the list's scroll.
- */
-@Composable
-internal fun StillSwitch(on: Boolean, onChange: ((Boolean) -> Unit)? = null) {
-    val t = LocalStill.current
-    val view = androidx.compose.ui.platform.LocalView.current
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val scope = rememberCoroutineScope()
-    val k = remember { androidx.compose.animation.core.Animatable(if (on) 1f else 0f) }
-    var dragging by remember { mutableStateOf(false) }
-    var held by remember { mutableStateOf(false) }
-    LaunchedEffect(on) {
-        if (!dragging) k.animateTo(if (on) 1f else 0f, tween(StillTokens.liftMs, easing = StillTokens.easeOvershoot))
-    }
-    val grow by androidx.compose.animation.core.animateDpAsState(if (held) 6.dp else 0.dp,
-        tween(if (held) StillTokens.pressInMs else StillTokens.pressOutMs, easing = StillTokens.easeOut), label = "knob")
-    val current by androidx.compose.runtime.rememberUpdatedState(on)
-    val onFlip by androidx.compose.runtime.rememberUpdatedState(onChange)
-    // Desktop's settings switch: off is the text at 18%, on is still-switch-on.
-    val track = androidx.compose.ui.graphics.lerp(t.c.text.copy(alpha = 0.18f), t.c.switchOn, k.value.coerceIn(0f, 1f))
-    Box(
-        Modifier.width(44.dp).height(26.dp).clip(RoundedCornerShape(13.dp)).background(track).padding(3.dp)
-            .then(if (onChange == null) Modifier else Modifier.pointerInput(Unit) {
-                val travel = 18.dp.toPx()
-                val flick = 300.dp.toPx()
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    held = true
-                    val start = if (current) 1f else 0f
-                    val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
-                    tracker.addPosition(down.uptimeMillis, down.position)
-                    var dx = 0f
-                    var dy = 0f
-                    var side = start > 0.5f
-                    var sliding = false
-                    try {
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) {
-                                if (sliding) {
-                                    change.consume()
-                                    val vx = tracker.calculateVelocity().x
-                                    val next = if (kotlin.math.abs(vx) > flick) vx > 0f else k.value > 0.5f
-                                    dragging = false
-                                    if (next != current) onFlip?.invoke(next)
-                                    else scope.launch { k.animateTo(if (next) 1f else 0f, tween(StillTokens.liftMs, easing = StillTokens.easeOvershoot)) }
-                                }
-                                break
-                            }
-                            if (change.isConsumed && !sliding) break
-                            tracker.addPosition(change.uptimeMillis, change.position)
-                            val delta = change.positionChange()
-                            dx += delta.x
-                            dy += delta.y
-                            if (!sliding) {
-                                // A gesture that starts vertical belongs to the list.
-                                if (kotlin.math.abs(dy) > viewConfiguration.touchSlop && kotlin.math.abs(dy) > kotlin.math.abs(dx)) break
-                                if (kotlin.math.abs(dx) > viewConfiguration.touchSlop / 2f) { sliding = true; dragging = true }
-                            }
-                            if (sliding) {
-                                change.consume()
-                                val now = (start + dx / travel).coerceIn(0f, 1f)
-                                scope.launch { k.snapTo(now) }
-                                if ((now > 0.5f) != side) { side = now > 0.5f; Haptic.segment(view) }
-                            }
-                        }
-                    } finally {
-                        held = false
-                        if (dragging) {
-                            dragging = false
-                            scope.launch { k.animateTo(if (current) 1f else 0f, tween(StillTokens.liftMs, easing = StillTokens.easeOvershoot)) }
-                        }
-                    }
-                }
-            }),
-    ) {
-        val extra = with(density) { grow.toPx() }
-        Box(
-            Modifier
-                .graphicsLayer { translationX = (18.dp.toPx() - extra) * k.value }
-                .shadow(2.dp, androidx.compose.foundation.shape.CircleShape)
-                .width(20.dp + grow)
-                .height(20.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(androidx.compose.ui.graphics.Color.White)
-        )
-    }
-}
-
-@Composable
-fun SectionTitle(text: String) {
-    val t = LocalStill.current
-    BasicText(text, style = Type.section.copy(color = t.c.muted), modifier = Modifier.padding(start = 6.dp, bottom = 8.dp))
-}
-
-@Composable
-internal fun Hairline() {
-    val t = LocalStill.current
-    Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(1.dp).background(t.c.text.copy(alpha = 0.07f)))
-}
-
-@Composable
-internal fun SettingsRow(glyph: Glyph, title: String, detail: String?, shimmer: Boolean = false, tap: Boolean = true, detailLines: Int = Int.MAX_VALUE, onClick: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null) {
-    val t = LocalStill.current
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .then(if (onClick != null) Modifier.pressRow(androidx.compose.ui.graphics.RectangleShape, tap = tap, onClick = onClick) else Modifier)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { GlyphIcon(glyph, t.c.muted, 20.dp) }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            BasicText(title, style = Type.body.copy(color = t.c.text, fontWeight = androidx.compose.ui.text.font.FontWeight(560)))
-            if (detail != null) {
-                // Balanced lines: a two-line note splits evenly, never one word alone below.
-                val note = Type.small.copy(color = t.c.muted, lineBreak = androidx.compose.ui.text.style.LineBreak.Heading)
-                if (shimmer) ShimmerText(detail, note)
-                else BasicText(detail, style = note, maxLines = detailLines, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            }
-        }
-        // Air between the words and the switch or chevron, so they never touch.
-        if (trailing != null) { Spacer(Modifier.width(12.dp)); trailing() }
-        else if (onClick != null) { Spacer(Modifier.width(12.dp)); GlyphIcon(Glyph.Chevron, t.c.muted, 16.dp) }
     }
 }

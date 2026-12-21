@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The kit's own words (app.still.kit). Wording from Still Music and the web kit (ui/still-ui.js). -->
+<resources>
+    <string name="still_more">More</string>
+    <string name="still_fold_open">Open</string>
+    <string name="still_fold_closed">Closed</string>
+    <string name="still_theme_system">System</string>
+    <string name="still_theme_light">Light</string>
+    <string name="still_theme_dark">Dark</string>
+    <string name="still_theme_oled">OLED</string>
+    <string name="still_continue">Continue</string>
+    <string name="still_done">Done</string>
+    <string name="still_undo">Undo</string>
+    <string name="still_color_standard">The pack’s own</string>
+    <string name="still_color_code">Colour code</string>
+
+    <!-- What's new (DESIGN.md, What's new). -->
+    <string name="still_wn_kicker">What\'s new</string>
+    <string name="still_wn_new_more">Also new</string>
+    <string name="still_wn_changed">Changed</string>
+    <string name="still_wn_removed">Removed</string>
+    <string name="still_wn_was">was %s</string>
+
+    <!-- Updates: the same group in every Still app (DESIGN.md, Updates). %1$s app name, %2$s version. -->
+    <string name="still_updates">Updates</string>
+    <string name="still_app_version">%1$s %2$s</string>
+    <string name="still_app_up_to_date">%1$s %2$s, up to date</string>
+    <string name="still_update_checking">Checking</string>
+    <string name="still_update_unreachable">Updates not reachable. Tap to try again.</string>
+    <string name="still_update_ready">Update ready, %s</string>
+    <string name="still_update_install">Install</string>
+    <string name="still_update_getting">Downloading, %d %%</string>
+    <string name="still_update_installing">Installing</string>
+    <string name="still_update_allow">Allow %s to install apps, then tap Install again.</string>
+    <string name="still_update_waits">Checked. It installs when you leave the app.</string>
+    <string name="still_update_whatsnew">What\'s new in %s</string>
+    <string name="still_update_whatsnew_note">What this version brought</string>
+    <string name="still_update_auto">Update by itself</string>
+    <string name="still_update_auto_note">Installs while you are away, never mid use</string>
+    <string name="still_update_back">Go back to the previous version</string>
+    <string name="still_update_back_kept">%1$s %2$s is kept on this phone</string>
+    <string name="still_update_back_android">Android installs only newer versions, so %1$s cannot put %2$s back in place. To go back, the previous build is published again with a higher number and arrives here as a normal update. Nothing on this phone is wiped.</string>
+
+    <!-- Packs (DESIGN.md, Packs; the web's PACK_WORDS). -->
+    <string name="still_packs">Packs</string>
+    <string name="still_packs_note">Top wins. What a pack leaves out comes from the next one down.</string>
+    <string name="still_packs_follow">Follow shared packs</string>
+    <string name="still_packs_follow_line">Uses the packs from your other devices</string>
+    <string name="still_packs_list">Top wins</string>
+    <string name="still_packs_unused">Not used here (%d)</string>
+    <string name="still_packs_add">Add a pack</string>
+    <string name="still_packs_add_file">Add from file</string>
+    <string name="still_packs_add_line">Choose a .stillpack</string>
+    <string name="still_packs_parts">Parts</string>
+    <string name="still_packs_share">Share</string>
+    <string name="still_packs_remove">Remove</string>
+    <string name="still_packs_why">Why</string>
+    <string name="still_packs_required">Set this before it applies. Continue keeps what is chosen.</string>
+    <string name="still_packs_by">by %1$s · version %2$s</string>
+    <string name="still_packs_added">%1$s added: %2$s</string>
+    <string name="still_packs_updated">%1$s updated to %2$s</string>
+    <string name="still_packs_removed">%s removed</string>
+    <string name="still_packs_not_added">Not added. %s</string>
+    <string name="still_packs_moved">%1$s moved to place %2$d of %3$d</string>
+    <string name="still_packs_move_up">Move up</string>
+    <string name="still_packs_move_down">Move down</string>
+    <string name="still_packs_modules_later">Its modules wait for a later Still. Its values apply now.</string>
+    <string name="still_packs_nothing">Nothing for this app</string>
+    <string name="still_packs_still_line">The look every pack builds on</string>
+    <plurals name="still_packs_options">
+        <item quantity="one">%d option</item>
+        <item quantity="other">%d options</item>
+    </plurals>
+    <plurals name="still_packs_left_out">
+        <item quantity="one">%d value left out</item>
+        <item quantity="other">%d values left out</item>
+    </plurals>
+    <string name="still_part_look">Look</string>
+    <string name="still_part_layouts">Layouts</string>
+    <string name="still_part_settings">Settings</string>
+    <string name="still_part_images">Images</string>
+    <string name="still_part_sounds">Sounds</string>
+    <string name="still_part_modules">Modules</string>
+</resources>

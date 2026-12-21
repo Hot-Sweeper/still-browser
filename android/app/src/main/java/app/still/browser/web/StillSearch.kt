@@ -3,7 +3,7 @@ package app.still.browser.web
 import android.net.Uri
 import app.still.browser.CrashLog
 import app.still.browser.StillApp
-import app.still.browser.ui.theme as stillTheme
+import app.still.kit.theme as stillTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob

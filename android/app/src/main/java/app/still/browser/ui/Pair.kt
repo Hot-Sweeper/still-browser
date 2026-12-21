@@ -1,5 +1,7 @@
 package app.still.browser.ui
 
+import app.still.kit.*
+
 import android.app.KeyguardManager
 import android.content.Context
 import android.net.Uri

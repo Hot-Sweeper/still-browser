@@ -1,5 +1,7 @@
 package app.still.browser.ui
 
+import app.still.kit.*
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -67,21 +69,21 @@ fun AskLine(prompts: Prompts, modifier: Modifier = Modifier, mediaClearance: and
         null -> Unit
         is Ask.SaveLogin -> {
             val template = stringResource(R.string.save_password, "\uE000")
-            Line(ask, Glyph.Key, bolded(template, ask.host), modifier, onClose = { prompts.dismiss() }, stringResource(R.string.save)) {
+            Line(ask, StillGlyph.Key, bolded(template, ask.host), modifier, onClose = { prompts.dismiss() }, stringResource(R.string.save)) {
                 ask.request.options.firstOrNull()?.let { prompts.answer(ask.request.confirm(it)) } ?: prompts.dismiss()
             }
         }
         is Ask.Permission -> {
             val (glyph, words) = when (ask.asked) {
-                Asked.Location -> Glyph.Location to R.string.ask_location
-                Asked.Notifications -> Glyph.Bell to R.string.ask_notifications
-                Asked.Camera -> Glyph.Camera to R.string.ask_camera
-                Asked.Microphone -> Glyph.Mic to R.string.ask_microphone
-                Asked.CameraAndMicrophone -> Glyph.Camera to R.string.ask_camera_microphone
-                Asked.Storage -> Glyph.Storage to R.string.ask_storage
-                Asked.ProtectedMedia -> Glyph.Play to R.string.ask_drm
-                Asked.LocalNetwork -> Glyph.Network to R.string.ask_local_network
-                Asked.StorageAccess -> Glyph.Cookie to R.string.ask_storage_access
+                Asked.Location -> StillGlyph.Location to R.string.ask_location
+                Asked.Notifications -> StillGlyph.Bell to R.string.ask_notifications
+                Asked.Camera -> StillGlyph.Camera to R.string.ask_camera
+                Asked.Microphone -> StillGlyph.Mic to R.string.ask_microphone
+                Asked.CameraAndMicrophone -> StillGlyph.Camera to R.string.ask_camera_microphone
+                Asked.Storage -> StillGlyph.Storage to R.string.ask_storage
+                Asked.ProtectedMedia -> StillGlyph.Play to R.string.ask_drm
+                Asked.LocalNetwork -> StillGlyph.Wifi to R.string.ask_local_network
+                Asked.StorageAccess -> StillGlyph.Cookie to R.string.ask_storage_access
             }
             if (ask.asked == Asked.Camera || ask.asked == Asked.Microphone || ask.asked == Asked.CameraAndMicrophone) {
                 key(ask) {
@@ -100,11 +102,11 @@ fun AskLine(prompts: Prompts, modifier: Modifier = Modifier, mediaClearance: and
 
 /** Let long origins wrap without competing with the two actions for width. */
 @Composable
-private fun MediaPermission(prompts: Prompts, ask: Ask.Permission, glyph: Glyph, message: String, modifier: Modifier) {
+private fun MediaPermission(prompts: Prompts, ask: Ask.Permission, glyph: StillGlyph, message: String, modifier: Modifier) {
     val t = LocalStill.current
     val view = LocalView.current
     var persist by remember { mutableStateOf(false) }
-    val flip = { next: Boolean -> Haptic.toggle(view, next); persist = next }
+    val flip = { next: Boolean -> Tactile.play(view, Tactile.flip(next)); persist = next }
     val shape = RoundedCornerShape(36.dp)
     val no = stringResource(R.string.not_now)
     val yes = stringResource(R.string.allow)
@@ -176,7 +178,7 @@ private fun MediaPermission(prompts: Prompts, ask: Ask.Permission, glyph: Glyph,
  */
 @Composable
 fun Line(
-    key: Any, glyph: Glyph, text: AnnotatedString, modifier: Modifier, onClose: (() -> Unit)?,
+    key: Any, glyph: StillGlyph, text: AnnotatedString, modifier: Modifier, onClose: (() -> Unit)?,
     button: String? = null, progress: Float? = null, onButton: () -> Unit = {},
 ) {
     val t = LocalStill.current
@@ -215,7 +217,7 @@ fun Line(
         }
         Spacer(Modifier.width(10.dp))
         BasicText(text, style = Type.small.copy(color = t.c.text), modifier = Modifier.weight(1f), maxLines = 3, overflow = TextOverflow.Ellipsis)
-        if (onClose != null) RoundButton(Glyph.Close, stringResource(R.string.not_now), onClose, size = 40.dp, fill = androidx.compose.ui.graphics.Color.Transparent, tint = t.c.muted)
+        if (onClose != null) RoundButton(StillGlyph.Close, stringResource(R.string.not_now), onClose, size = 40.dp, fill = androidx.compose.ui.graphics.Color.Transparent, tint = t.c.muted)
         if (button != null) PillButton(button, onButton, filled = true, height = 40.dp)
     }
 }
@@ -276,7 +278,7 @@ private fun AskCard(prompts: Prompts, ask: Ask, modifier: Modifier) {
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             BasicText(choice.label, style = Type.body.copy(color = t.c.text.copy(alpha = if (choice.disabled) 0.4f else 1f)), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (choice.selected) GlyphIcon(Glyph.Check, t.c.text, 18.dp)
+                            if (choice.selected) GlyphIcon(StillGlyph.Check, t.c.text, 18.dp)
                         }
                     }
                 }
@@ -333,7 +335,7 @@ private fun ColourCard(prompts: Prompts, ask: Ask.Colour) {
             Box(
                 Modifier.size(40.dp).clip(CircleShape).background(colour)
                     .border(if (value == hex) 3.dp else 1.dp, if (value == hex) t.c.text else t.c.line, CircleShape)
-                    .clickable { if (hex != value) Haptic.segment(swatchView); hex = value },
+                    .clickable { if (hex != value) Tactile.play(swatchView, Tap.Segment); hex = value },
             )
         }
     }

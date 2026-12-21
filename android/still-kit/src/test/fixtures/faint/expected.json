@@ -1,0 +1,31 @@
+{
+  "$comment": "Colours too faint to read fall through to Still; a red 'on' would clash with danger and falls through too.",
+  "app": "still-music",
+  "form": "desktop",
+  "refused": null,
+  "leftOut": [],
+  "notes": [],
+  "fellThrough": [
+    "oled.still-text",
+    "oled.still-muted",
+    "oled.still-accent",
+    "oled.still-switch-on",
+    "dark.still-text",
+    "dark.still-muted",
+    "dark.still-accent",
+    "dark.still-switch-on",
+    "light.still-canvas",
+    "light.still-text"
+  ],
+  "optionNotes": {
+    "accent": "Too faint on OLED, using Still's colour"
+  },
+  "resolved": {
+    "colors.dark.still-text": "#eef0ee",
+    "colors.dark.still-accent": "#c5cac6",
+    "colors.dark.still-switch-on": "#84d6aa",
+    "colors.dark.still-danger": "#c84646",
+    "colors.light.still-canvas": "#f2f2ee",
+    "colors.light.still-text": "#252625"
+  }
+}

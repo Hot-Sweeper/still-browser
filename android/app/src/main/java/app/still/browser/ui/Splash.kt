@@ -1,5 +1,7 @@
 package app.still.browser.ui
 
+import app.still.kit.*
+
 import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing

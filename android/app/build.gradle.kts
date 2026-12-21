@@ -65,6 +65,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":still-kit"))
     implementation("org.mozilla.geckoview:geckoview:162.0.20261214154921")
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.ui:ui")

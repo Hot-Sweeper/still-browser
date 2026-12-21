@@ -1,5 +1,8 @@
 package app.still.browser.ui
 
+import app.still.kit.*
+import app.still.kit.clickable as stillClickable
+
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -93,7 +96,7 @@ class BarMorph(
 }
 
 /** One of the page's actions that rise above the bar when it is held. */
-class HoldAction(val glyph: Glyph, val label: String, val danger: Boolean = false, val run: () -> Unit)
+class HoldAction(val glyph: StillGlyph, val label: String, val danger: Boolean = false, val run: () -> Unit)
 
 /**
  * The bar's place: lays the bar out at the slot's size and position while
@@ -171,7 +174,7 @@ internal fun PageBar(
         site = if (!page) null else ({
             Box(
                 Modifier.size(36.dp).clip(CircleShape)
-                    .then(if (!focused) Modifier.tapClick { onIconTap() } else Modifier)
+                    .then(if (!focused) Modifier.stillClickable(null, null) { onIconTap() } else Modifier)
                     .semantics { contentDescription = pressDescription },
                 contentAlignment = Alignment.Center,
             ) { SiteIcon(slot.host, slot.url, t.c.text) }
@@ -243,12 +246,12 @@ internal fun PageBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (focused) {
-                if (field.text.isNotEmpty()) BarIcon(Glyph.Clear, androidx.compose.ui.res.stringResource(app.still.browser.R.string.cancel), t.c.muted) {
+                if (field.text.isNotEmpty()) BarIcon(StillGlyph.Close, androidx.compose.ui.res.stringResource(app.still.browser.R.string.cancel), t.c.muted) {
                     onField(TextFieldValue(""))
                 }
             } else if (page) {
                 BarIcon(
-                    if (starred) Glyph.StarFilled else Glyph.Star,
+                    if (starred) StillGlyph.StarFilled else StillGlyph.Star,
                     androidx.compose.ui.res.stringResource(if (starred) app.still.browser.R.string.bookmarked else app.still.browser.R.string.bookmark),
                     t.c.titleLit,
                     Modifier
@@ -262,9 +265,9 @@ internal fun PageBar(
                     }
                     onStar(Offset(starCentre[0], starCentre[1]))
                 }
-                if (slot.loading) BarIcon(Glyph.Stop, androidx.compose.ui.res.stringResource(app.still.browser.R.string.stop), t.c.titleLit) {
+                if (slot.loading) BarIcon(StillGlyph.Close, androidx.compose.ui.res.stringResource(app.still.browser.R.string.stop), t.c.titleLit) {
                     slot.session?.stop()
-                } else BarIcon(Glyph.Reload, androidx.compose.ui.res.stringResource(app.still.browser.R.string.reload), t.c.titleLit, Modifier.graphicsLayer { rotationZ = spin.value }) {
+                } else BarIcon(StillGlyph.Reload, androidx.compose.ui.res.stringResource(app.still.browser.R.string.reload), t.c.titleLit, Modifier.graphicsLayer { rotationZ = spin.value }) {
                     scope.launch { spin.snapTo(0f); spin.animateTo(360f, tween(600, easing = StillTokens.ease)) }
                     onReload()
                 }
@@ -296,10 +299,10 @@ internal fun PageBarPreview(slot: Slot, shownUrl: String, starred: Boolean) {
         }
         if (page) Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                GlyphIcon(if (starred) Glyph.StarFilled else Glyph.Star, t.c.titleLit, 20.dp)
+                GlyphIcon(if (starred) StillGlyph.StarFilled else StillGlyph.Star, t.c.titleLit, 20.dp)
             }
             Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                GlyphIcon(if (slot.loading) Glyph.Stop else Glyph.Reload, t.c.titleLit, 20.dp)
+                GlyphIcon(if (slot.loading) StillGlyph.Close else StillGlyph.Reload, t.c.titleLit, 20.dp)
             }
         }
     }
@@ -314,12 +317,12 @@ private fun addressLine(url: String, strong: Color, quiet: Color) = buildAnnotat
 }
 
 @Composable
-private fun BarIcon(glyph: Glyph, description: String, tint: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun BarIcon(glyph: StillGlyph, description: String, tint: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
         Modifier
             .size(40.dp)
             .clip(CircleShape)
-            .tapClick(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+            .stillClickable(null, null, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {

@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="still_more">Mehr</string>
+    <string name="still_fold_open">Offen</string>
+    <string name="still_fold_closed">Zu</string>
+    <string name="still_theme_system">System</string>
+    <string name="still_theme_light">Hell</string>
+    <string name="still_theme_dark">Dunkel</string>
+    <string name="still_theme_oled">OLED</string>
+    <string name="still_continue">Weiter</string>
+    <string name="still_done">Fertig</string>
+    <string name="still_undo">Rückgängig</string>
+    <string name="still_color_standard">Die des Packs</string>
+    <string name="still_color_code">Farbcode</string>
+
+    <string name="still_wn_kicker">Was ist neu</string>
+    <string name="still_wn_new_more">Außerdem neu</string>
+    <string name="still_wn_changed">Geändert</string>
+    <string name="still_wn_removed">Entfernt</string>
+    <string name="still_wn_was">vorher %s</string>
+
+    <string name="still_updates">Updates</string>
+    <string name="still_app_version">%1$s %2$s</string>
+    <string name="still_app_up_to_date">%1$s %2$s, aktuell</string>
+    <string name="still_update_checking">Wird geprüft</string>
+    <string name="still_update_unreachable">Updates nicht erreichbar. Tippen, um es nochmal zu versuchen.</string>
+    <string name="still_update_ready">Update bereit, %s</string>
+    <string name="still_update_install">Installieren</string>
+    <string name="still_update_getting">Wird geladen, %d %%</string>
+    <string name="still_update_installing">Wird installiert</string>
+    <string name="still_update_allow">Erlaube %s, Apps zu installieren, und tippe dann noch einmal auf Installieren.</string>
+    <string name="still_update_waits">Geprüft. Es wird installiert, wenn du die App verlässt.</string>
+    <string name="still_update_whatsnew">Neu in %s</string>
+    <string name="still_update_whatsnew_note">Was diese Version mitgebracht hat</string>
+    <string name="still_update_auto">Von selbst aktualisieren</string>
+    <string name="still_update_auto_note">Installiert, während du weg bist, nie mittendrin</string>
+    <string name="still_update_back">Zur vorherigen Version zurück</string>
+    <string name="still_update_back_kept">%1$s %2$s bleibt auf diesem Handy</string>
+    <string name="still_update_back_android">Android installiert nur neuere Versionen, daher kann %1$s %2$s nicht einfach zurückholen. Um zurückzugehen, wird die vorherige Version mit einer höheren Nummer neu veröffentlicht und kommt hier als normales Update an. Auf diesem Handy wird nichts gelöscht.</string>
+
+    <string name="still_packs">Packs</string>
+    <string name="still_packs_note">Oben gewinnt. Was ein Pack auslässt, kommt vom nächsten darunter.</string>
+    <string name="still_packs_follow">Gemeinsamen Packs folgen</string>
+    <string name="still_packs_follow_line">Nutzt die Packs von deinen anderen Geräten</string>
+    <string name="still_packs_list">Oben gewinnt</string>
+    <string name="still_packs_unused">Hier nicht genutzt (%d)</string>
+    <string name="still_packs_add">Pack hinzufügen</string>
+    <string name="still_packs_add_file">Aus Datei hinzufügen</string>
+    <string name="still_packs_add_line">Wähle eine .stillpack</string>
+    <string name="still_packs_parts">Teile</string>
+    <string name="still_packs_share">Teilen</string>
+    <string name="still_packs_remove">Entfernen</string>
+    <string name="still_packs_why">Warum</string>
+    <string name="still_packs_required">Leg das fest, bevor es gilt. Weiter behält, was gewählt ist.</string>
+    <string name="still_packs_by">von %1$s · Version %2$s</string>
+    <string name="still_packs_added">%1$s hinzugefügt: %2$s</string>
+    <string name="still_packs_updated">%1$s auf %2$s aktualisiert</string>
+    <string name="still_packs_removed">%s entfernt</string>
+    <string name="still_packs_not_added">Nicht hinzugefügt. %s</string>
+    <string name="still_packs_moved">%1$s ist jetzt an Stelle %2$d von %3$d</string>
+    <string name="still_packs_move_up">Nach oben</string>
+    <string name="still_packs_move_down">Nach unten</string>
+    <string name="still_packs_modules_later">Seine Module warten auf ein späteres Still. Seine Werte gelten jetzt.</string>
+    <string name="still_packs_nothing">Nichts für diese App</string>
+    <string name="still_packs_still_line">Das Aussehen, auf dem jedes Pack aufbaut</string>
+    <plurals name="still_packs_options">
+        <item quantity="one">%d Option</item>
+        <item quantity="other">%d Optionen</item>
+    </plurals>
+    <plurals name="still_packs_left_out">
+        <item quantity="one">%d Wert ausgelassen</item>
+        <item quantity="other">%d Werte ausgelassen</item>
+    </plurals>
+    <string name="still_part_look">Aussehen</string>
+    <string name="still_part_layouts">Anordnung</string>
+    <string name="still_part_settings">Einstellungen</string>
+    <string name="still_part_images">Bilder</string>
+    <string name="still_part_sounds">Klänge</string>
+    <string name="still_part_modules">Module</string>
+</resources>

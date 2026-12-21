@@ -2,8 +2,8 @@
 // Still icons for Compose, drawn exactly like Still Music's MusicIcon: a
 // 24-unit grid, round 1.8 strokes, round caps and joins, fill only where the
 // glyph says so (filled heart and star, the skip triangles, the More dots).
-// Copy this file into an app and change the package line to the app's own.
-package app.still.browser.ui
+// The Android kit's copy (ui/build-tokens.mjs); apps get it with the kit.
+package app.still.kit
 
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -55,6 +55,10 @@ enum class StillGlyph(val id: String, val path: String, val fill: Boolean = fals
     Heart("heart", "M12 19.6s-7.6-4.5-7.6-10.1A4.3 4.3 0 0 1 12 7.1a4.3 4.3 0 0 1 7.6 2.4c0 5.6-7.6 10.1-7.6 10.1Z"),
     /** Liked */
     HeartFilled("heart-filled", "M12 19.6s-7.6-4.5-7.6-10.1A4.3 4.3 0 0 1 12 7.1a4.3 4.3 0 0 1 7.6 2.4c0 5.6-7.6 10.1-7.6 10.1Z", fill = true),
+    /** Keep (Still Music’s like: a gem instead of a heart) */
+    Gem("gem", "M7.3 4.8h9.4l3.8 4.9L12 19.4 3.5 9.7Z M3.5 9.7h17 M9.7 4.8 8.5 9.7 M14.3 4.8l1.2 4.9"),
+    /** Kept */
+    GemFilled("gem-filled", "M7.3 4.8h9.4l3.8 4.9L12 19.4 3.5 9.7Z", fill = true),
     /** More actions */
     More("more", "M5.5 13.7a1.7 1.7 0 1 0 0-3.4 1.7 1.7 0 0 0 0 3.4Z M12 13.7a1.7 1.7 0 1 0 0-3.4 1.7 1.7 0 0 0 0 3.4Z M18.5 13.7a1.7 1.7 0 1 0 0-3.4 1.7 1.7 0 0 0 0 3.4Z", fill = true, stroke = 0f),
     /** Radio, endless similar songs */
@@ -75,6 +79,8 @@ enum class StillGlyph(val id: String, val path: String, val fill: Boolean = fals
     Home("home", "M4 10.5 12 4l8 6.5V19a1.5 1.5 0 0 1-1.5 1.5H15v-5.5H9v5.5H5.5A1.5 1.5 0 0 1 4 19Z"),
     /** Library */
     Library("library", "M5 4v16 M9.5 4v16 M14 4.6l5 15"),
+    /** Less like this */
+    LessLikeThis("less-like-this", "M9 17V5.8l8-1.6v4 M9 17a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z M17 11v9 M13.5 16.5 17 20l3.5-3.5"),
     /** Songs, a song */
     Note("note", "M9 17.5V6.2l10-2v11.3 M9 17.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z M19 15.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z"),
     /** Album */
@@ -215,6 +221,8 @@ enum class StillGlyph(val id: String, val path: String, val fill: Boolean = fals
     Calendar("calendar", "M5.5 5h13A1.5 1.5 0 0 1 20 6.5v12a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5v-12A1.5 1.5 0 0 1 5.5 5Z M4 10h16 M8.5 3v4 M15.5 3v4"),
     /** Phone */
     Phone("phone", "M9.75 2.75h4.5a2.75 2.75 0 0 1 2.75 2.75v13a2.75 2.75 0 0 1-2.75 2.75h-4.5a2.75 2.75 0 0 1-2.75-2.75v-13a2.75 2.75 0 0 1 2.75-2.75Z M10.75 18h2.5"),
+    /** Watch, wristwatch */
+    Watch("watch", "M18.5 12a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0Z M7.5 7.3l.7-3.6a1.5 1.5 0 0 1 1.5-1.2h4.6a1.5 1.5 0 0 1 1.5 1.2l.7 3.6 M7.5 16.7l.7 3.6a1.5 1.5 0 0 0 1.5 1.2h4.6a1.5 1.5 0 0 0 1.5-1.2l.7-3.6 M12 9v3l2 1.25"),
     /** Computer, screen */
     Computer("computer", "M6 4.5h12a2.5 2.5 0 0 1 2.5 2.5v6.5a2.5 2.5 0 0 1-2.5 2.5h-12a2.5 2.5 0 0 1-2.5-2.5v-6.5a2.5 2.5 0 0 1 2.5-2.5Z M9 20h6"),
     /** Devices, play on */
@@ -235,6 +243,36 @@ enum class StillGlyph(val id: String, val path: String, val fill: Boolean = fals
     Enter("enter", "M19.5 5.5v7a2.5 2.5 0 0 1-2.5 2.5H5 M9 11l-4 4 4 4"),
     /** Security key */
     SecurityKey("security-key", "M9.5 3.5h5V9h-5Z M8.5 9h7a1.5 1.5 0 0 1 1.5 1.5V17a3.5 3.5 0 0 1-3.5 3.5h-3A3.5 3.5 0 0 1 7 17v-6.5A1.5 1.5 0 0 1 8.5 9Z M12 13.5v3"),
+    /** All songs: a solid double note, as heavy as the filled gem */
+    Songs("songs", "M7 14.7a2.5 2.5 0 1 1 0 5a2.5 2.5 0 1 1 0 -5Z M17 12.7a2.5 2.5 0 1 1 0 5a2.5 2.5 0 1 1 0 -5Z M8.9 6.4H9.5V17.2H8.9Z M18.9 4.4H19.5V15.2H18.9Z M8.9 6.2L19.5 4.1V5.9L8.9 8Z", fill = true),
+    /** Missing songs: a heavy question mark */
+    Missing("missing", "M8.2 8.4a3.8 3.8 0 1 1 5.8 3.2c-1.3.8-2 1.6-2 3v.5 M12 19.6h.01", stroke = 3f),
+    /** Tablet */
+    Tablet("tablet", "M7.5 3h9A2.5 2.5 0 0 1 19 5.5v13a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 5 18.5v-13A2.5 2.5 0 0 1 7.5 3Z M11 18h2"),
+    /** Laptop */
+    Laptop("laptop", "M7 5h10a2 2 0 0 1 2 2v8H5V7a2 2 0 0 1 2-2Z M2.5 18.5h19"),
+    /** Desktop computer, a monitor on a stand */
+    Desktop("desktop", "M6 4h12a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.5 0 0 1 18 16H6a2.5 2.5 0 0 1-2.5-2.5v-7A2.5 2.5 0 0 1 6 4Z M12 16v4 M8.5 20h7"),
+    /** Earbuds with stems (AirPods style) */
+    Airpods("airpods", "M8 4a3 3 0 1 1 0 6 3 3 0 0 1 0-6Z M7.6 10v8.3a1.2 1.2 0 0 0 2.4 0V9.2 M16 4a3 3 0 1 1 0 6 3 3 0 0 1 0-6Z M16.4 10v8.3a1.2 1.2 0 0 1-2.4 0V9.2"),
+    /** Over-ear headphones with a canopy band (AirPods Max style) */
+    AirpodsMax("airpods-max", "M5 12.5V11a7 7 0 0 1 14 0v1.5 M8 10.5a4 4 0 0 1 8 0 M6 12a2 2 0 0 1 2 2v4a2 2 0 0 1-4 0v-4a2 2 0 0 1 2-2Z M18 12a2 2 0 0 1 2 2v4a2 2 0 0 1-4 0v-4a2 2 0 0 1 2-2Z"),
+    /** Earbuds without stems */
+    Earbuds("earbuds", "M7.5 10.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7Z M6.3 10.7V8.7a1.2 1.2 0 0 1 2.4 0v2 M16.5 10.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7Z M15.3 10.7V8.7a1.2 1.2 0 0 1 2.4 0v2"),
+    /** Over-ear headphones, wireless */
+    Headphones("headphones", "M4 15v-3a8 8 0 0 1 16 0v3 M5.5 13.5h2v7h-2A1.5 1.5 0 0 1 4 19v-4a1.5 1.5 0 0 1 1.5-1.5Z M18.5 13.5h-2v7h2A1.5 1.5 0 0 0 20 19v-4a1.5 1.5 0 0 0-1.5-1.5Z"),
+    /** Over-ear headphones with a cable */
+    HeadphonesWired("headphones-wired", "M4 14v-2a8 8 0 0 1 16 0v2 M5.5 12.5h2v6h-2A1.5 1.5 0 0 1 4 17v-3a1.5 1.5 0 0 1 1.5-1.5Z M18.5 12.5h-2v6h2A1.5 1.5 0 0 0 20 17v-3a1.5 1.5 0 0 0-1.5-1.5Z M17.5 18.5v.5a2.5 2.5 0 0 1-2.5 2.5h-2.5 M12.5 20.2v2.6"),
+    /** Bluetooth speaker */
+    SpeakerBluetooth("speaker-bluetooth", "M10 3h4a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3h-4a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3Z M12 11a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z M12 6.6a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8Z"),
+    /** This device's own speaker */
+    Speaker("speaker", "M4.5 9.5v5h3.2L12 18.5v-13L7.7 9.5Z M15.5 9a4.2 4.2 0 0 1 0 6 M18 7.5a6.8 6.8 0 0 1 0 9"),
+    /** Car */
+    Car("car", "M6.5 6.8 5 12h14l-1.5-5.2a2 2 0 0 0-1.9-1.3H8.4a2 2 0 0 0-1.9 1.3Z M4.5 12h15a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1Z M6 18v1.5 M18 18v1.5 M7 15h1.5 M15.5 15H17"),
+    /** Hearing aid */
+    HearingAid("hearing-aid", "M8 9a5 5 0 0 1 10 0c0 2.6-1.8 3.6-2.6 5.4-.8 1.8-1 4.1-3.4 4.1a2.8 2.8 0 0 1-2.8-2.5 M10.5 9.5a2.5 2.5 0 0 1 5 0c0 1.2-.8 1.8-1.5 2.4 M18.6 5.2c1 1 1.4 2.3 1.4 3.8"),
+    /** TV or HDMI output */
+    Tv("tv", "M5 6h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z M8.5 2.5 12 5.5l3.5-3 M8 21.5h8"),
     ;
 
     companion object {

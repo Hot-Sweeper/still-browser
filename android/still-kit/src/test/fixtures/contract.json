@@ -1,0 +1,23 @@
+{
+  "$comment": "A sample contract for the fixtures: what Still Music offers packs (layouts.json, settings.json and its images in one file). Apps keep theirs in contracts/.",
+  "app": "still-music",
+  "version": 1,
+  "layouts": [
+    { "name": "still", "forms": ["desktop", "phone"] },
+    { "name": "base", "forms": ["desktop"], "options": [
+      { "key": "library.view", "type": "choice", "choices": ["list", "grid"], "default": "list" }
+    ] },
+    { "name": "base", "forms": ["phone"], "options": [
+      { "key": "tabs.position", "type": "choice", "choices": ["top", "bottom"], "default": "bottom" },
+      { "key": "player.open", "type": "choice", "choices": ["sheet", "full"], "default": "sheet" }
+    ] }
+  ],
+  "settings": [
+    { "key": "rows.swipeLeft", "type": "choice", "choices": ["queue", "next", "like"], "default": "queue" },
+    { "key": "player.coverLight", "type": "choice", "choices": ["glow", "off"], "default": "glow" },
+    { "key": "player.bounce", "type": "number", "min": 0, "max": 1, "default": 0.5 },
+    { "key": "plugins.autoUpdate", "type": "switch", "default": true },
+    { "key": "home.address", "type": "text", "default": "", "packable": false }
+  ],
+  "images": ["logo", "cover", "background/home", "icons/*"]
+}

@@ -1,0 +1,97 @@
+// The shared fixtures (ui/packs/fixtures), as ui/packs/test/packs.test.mjs runs them: the
+// Kotlin engine must give what every resolver gives.
+package app.still.kit.packs
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+internal object Fx {
+    val dir = File(System.getProperty("still.fixtures") ?: "../ui/packs/fixtures")
+    val contract: Map<String, Any?> by lazy { Json.parse(File(dir, "contract.json").readText()).obj() }
+
+    fun folder(name: String): Map<String, ByteArray> {
+        val root = File(dir, name)
+        val out = LinkedHashMap<String, ByteArray>()
+        root.walkTopDown().filter { it.isFile && it.name != "expected.json" }.sortedBy { it.path }.forEach { out[it.relativeTo(root).invariantSeparatorsPath] = it.readBytes() }
+        return out
+    }
+
+    fun engine(form: String = "desktop", store: PackStore = MemoryPackStore(), now: () -> Long = System::currentTimeMillis, lang: String = "en", words: PackWords = PackWords.of(lang)) =
+        StillPacks(app = "still-music", appName = "Still Music", form = form, contract = contract, store = store, now = now, lang = lang, words = words)
+
+    /** The value at a fixture's key: colors.dark.still-accent, layout.options.tabs.position, images.logo, motion.sheetEnter. */
+    fun at(r: Resolved, key: String): Any? {
+        val parts = key.split('.')
+        val group = parts[0]
+        val rest = parts.drop(1)
+        return when (group) {
+            "colors" -> r.look.colors[rest[0]]?.get(rest.drop(1).joinToString("."))?.value
+            "layout" -> if (rest.isNotEmpty()) r.layout.options[rest.drop(1).joinToString(".")]?.value else r.layout.name
+            "settings" -> r.settings[rest.joinToString(".")]?.value
+            "images" -> r.images[rest.joinToString(".")]?.path
+            "sounds" -> r.sounds[rest.joinToString(".")]?.path
+            "motion" -> r.look.motion[rest.joinToString(".")]?.value
+            "shape" -> r.look.shape[rest.joinToString(".")]?.value
+            "type" -> r.look.type[rest.joinToString(".")]?.value
+            "feel" -> r.look.feel[rest.joinToString(".")]?.value
+            else -> error("no group $group")
+        }
+    }
+
+    fun pack(vararg extra: Pair<String, Any?>): Map<String, Any?> =
+        linkedMapOf<String, Any?>("format" to 1.0, "id" to "org.test.pack", "name" to "Test", "version" to "1.0.0", "author" to "Test").apply { extra.forEach { (k, v) -> put(k, v) } }
+
+    /** JSON written in a test, as a manifest map. */
+    fun json(s: String): Map<String, Any?> = Json.parse(s).obj()
+}
+
+internal fun assertJson(want: Any?, got: Any?, what: String) = assertEquals(what, Json.stringify(want), Json.stringify(got))
+
+class PackFixturesTest {
+    private fun run(name: String) {
+        val want = Json.parse(File(Fx.dir, "$name/expected.json").readText()).obj()
+        val packs = Fx.engine(form = want["form"] as? String ?: "desktop")
+        val r = packs.addFolder(Fx.folder(name))
+        assertTrue(r.reason ?: "", r.ok)
+        val id = r.id!!
+        // A pack with required options waits for its sheet, then turns on.
+        (want["required"] as? List<*>)?.let { req ->
+            assertFalse(r.on)
+            assertJson(req, r.required, "required")
+            packs.setOn(id, true)
+        }
+        assertEquals(((want["leftOut"] as List<*>).map { it as String }).sorted(), r.left.map { it.where }.sorted())
+        assertJson(want["notes"], r.notes, "notes")
+        for ((k, v) in want["resolved"].obj()) assertJson(v, Fx.at(packs.resolved, k), k)
+        (want["fellThrough"] as? List<*>)?.let { ft ->
+            val got = (packs.resolved.notes[id] ?: emptyList()).map { "${it.context}.${it.key}" }.sorted()
+            assertEquals(ft.map { it as String }.sorted(), got)
+        }
+        (want["optionNotes"] as? Map<*, *>)?.forEach { (k, v) -> assertEquals(v, packs.options(id).first { it.key == k }.note) }
+        (want["withOptions"] as? Map<*, *>)?.let { wo ->
+            for ((k, v) in wo) assertNull(k.toString(), packs.setOption(id, k.toString(), v))
+            for ((k, v) in want["resolvedWithOptions"].obj()) assertJson(v, Fx.at(packs.resolved, k), k)
+        }
+    }
+
+    @Test fun full() = run("full")
+    @Test fun broken() = run("broken")
+    @Test fun faint() = run("faint")
+    @Test fun older() = run("older")
+    @Test fun refused() = run("refused")
+
+    @Test fun zipAndFolderHaveTheSameFingerprint() {
+        val files = Fx.folder("full")
+        val ra = Fx.engine().add(PackZip.write(files))
+        val rb = Fx.engine().addFolder(files)
+        assertTrue(ra.reason ?: "", ra.ok)
+        assertEquals(ra.fingerprint, rb.fingerprint)
+        // The web engine's fingerprint of the same folder (node, ui/still-packs.js).
+        assertEquals("9dc8458eea902a72aa9569d74cd5e335becba1f397d59d60c5f9566e348d01b4", rb.fingerprint)
+        assertTrue(Regex("^[0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4}$").matches(PackZip.shortPrint(ra.fingerprint)))
+    }
+}

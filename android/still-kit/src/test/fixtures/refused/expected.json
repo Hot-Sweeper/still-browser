@@ -1,0 +1,18 @@
+{
+  "$comment": "An option refused at install (its range does not fit radius) stays at its default: entries whose when needs another value never apply, entries whose when matches the default do.",
+  "app": "still-music",
+  "form": "desktop",
+  "refused": null,
+  "leftOut": [
+    "look[0].shape.radius",
+    "option \"big\""
+  ],
+  "notes": [],
+  "resolved": {
+    "colors.dark.still-accent": "#c5cac6",
+    "motion.sheetEnter": 300,
+    "layout": "still",
+    "settings.rows.swipeLeft": "queue",
+    "settings.player.coverLight": "off"
+  }
+}

@@ -115,6 +115,9 @@ class Store(context: Context) {
     // How often the page bar has been held for its actions: the hint under
     // it goes once the hold has been learnt.
     var barHolds by mutableIntStateOf(0)
+    // The packable settings you set yourself (pages_follow_theme, reading_progress): a pack
+    // only changes the defaults of the others (still-ecosystem PACK-FORMAT.md, Settings).
+    val chosen: MutableSet<String> = mutableSetOf()
 
     /** Bumped by changes worth syncing soon (bookmarks, passwords). */
     var syncDirty by mutableIntStateOf(0)
@@ -281,6 +284,7 @@ class Store(context: Context) {
         put("siteNotifications", siteNotifications)
         put("autoUpdate", autoUpdate)
         put("barHolds", barHolds)
+        put("chosen", org.json.JSONArray(chosen.toList()))
         put("slots", JSONArray().apply {
             slots.forEach { s ->
                 put(if (s == null) JSONObject.NULL else JSONObject().put("url", s.url).put("title", s.title).put("sessionState", s.sessionState ?: JSONObject.NULL))
@@ -323,6 +327,7 @@ class Store(context: Context) {
             siteNotifications = o.optBoolean("siteNotifications", true)
             autoUpdate = o.optBoolean("autoUpdate", true)
             barHolds = o.optInt("barHolds", 0)
+            o.optJSONArray("chosen")?.let { a -> chosen.clear(); for (i in 0 until a.length()) chosen += a.getString(i) }
             o.optJSONArray("slots")?.let { a ->
                 for (i in 0 until minOf(5, a.length())) {
                     val s = a.optJSONObject(i) ?: continue

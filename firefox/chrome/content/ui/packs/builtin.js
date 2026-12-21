@@ -244,6 +244,17 @@ export const BASE_PACK = Object.freeze({
     {
       "for": {
         "apps": [
+          "still"
+        ],
+        "forms": [
+          "phone"
+        ]
+      },
+      "layout": "base"
+    },
+    {
+      "for": {
+        "apps": [
           "still-music"
         ],
         "forms": [

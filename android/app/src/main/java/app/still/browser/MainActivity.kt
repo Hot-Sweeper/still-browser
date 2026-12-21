@@ -1,5 +1,10 @@
 package app.still.browser
 
+import app.still.kit.*
+import app.still.browser.ui.LocalPacks
+import app.still.browser.ui.STILL_PHONE_CONTRACT
+import app.still.browser.ui.applyPackSettings
+
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -11,10 +16,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.still.browser.ui.BrowserScreen
-import app.still.browser.ui.LocalStill
 import app.still.browser.ui.PairLink
 import app.still.browser.ui.StartupSplash
-import app.still.browser.ui.StillThemed
 import app.still.browser.ui.Smooth
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -73,7 +76,12 @@ class MainActivity : ComponentActivity() {
         // was started with again: it was opened then, not now.
         if (savedInstanceState == null && (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0 && firstTime(intent)) handle(intent)
         setContent {
-            StillThemed(app.store.theme) {
+            // Packs (still-ecosystem plans/PACK-FORMAT.md): the look is read at runtime, so a
+            // pack recolours Still without a rebuild; its defaults and layout follow too.
+            val packs = rememberStillPacks("still", "Still", "phone", STILL_PHONE_CONTRACT)
+            LaunchedEffect(packs.version) { applyPackSettings(packs, app.store) }
+            StillThemed(app.store.theme, packs.look, packs.font) {
+              androidx.compose.runtime.CompositionLocalProvider(LocalPacks provides packs) {
                 val theme = LocalStill.current
                 // Bright sites turn dark with Still (dark pages, assets/still-ext/dark-phone.js).
                 LaunchedEffect(theme.dark, theme.name, app.store.darkPages) {
@@ -96,6 +104,7 @@ class MainActivity : ComponentActivity() {
                         StartupSplash(ready) { starting = false }
                     }
                 }
+              }
             }
         }
     }

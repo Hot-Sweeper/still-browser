@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "id": "org.example.older",
+  "name": "Older",
+  "version": "2.0.0",
+  "description": "Made for look contract 0 and a future Still Music",
+  "author": "Example",
+  "needs": { "look": 0, "still-music": 7 },
+  "look": [{ "colors": { "dark": { "still-accent": "#9fd3c7" } }, "motion": { "sheetEnter": 300 } }],
+  "layouts": [{ "for": { "apps": ["still-music"], "forms": ["phone"] }, "layout": "base" }]
+}

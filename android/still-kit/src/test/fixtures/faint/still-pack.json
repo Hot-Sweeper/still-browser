@@ -1,0 +1,26 @@
+{
+  "format": 1,
+  "id": "org.example.faint",
+  "name": "Faint",
+  "version": "1.0.0",
+  "description": "Grey on black, too faint to read, and a red that wants to be on",
+  "author": "Example",
+  "options": [
+    { "key": "accent", "type": "color", "default": "#222222", "title": "Accent", "line": "Too dark on black" }
+  ],
+  "look": [{
+    "colors": {
+      "dark": {
+        "still-text": "#2a2a2a",
+        "still-muted": "#444444",
+        "still-accent": { "option": "accent" },
+        "still-switch-on": "#d23c3c",
+        "still-danger": "#c84646"
+      },
+      "light": {
+        "still-canvas": "#1a1a1a",
+        "still-text": "#f0f0f0"
+      }
+    }
+  }]
+}

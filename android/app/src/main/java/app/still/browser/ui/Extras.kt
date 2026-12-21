@@ -1,5 +1,7 @@
 package app.still.browser.ui
 
+import app.still.kit.*
+
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -157,20 +159,20 @@ fun PressMenu(
     }
     fun then(block: () -> Unit): () -> Unit = { block(); closing = true }
 
-    val rows = buildList<Triple<Glyph, Int, () -> Unit>> {
+    val rows = buildList<Triple<StillGlyph, Int, () -> Unit>> {
         if (link != null) {
-            add(Triple(Glyph.Eye, R.string.menu_peek, then { onPeek(link) }))
-            add(Triple(Glyph.NewSlot, R.string.menu_new_slot, then { onNewSlot(link) }))
-            add(Triple(Glyph.Copy, R.string.menu_copy_link, then { copy(link) }))
-            add(Triple(Glyph.Share, R.string.menu_share_link, then { share(link) }))
+            add(Triple(StillGlyph.Eye, R.string.menu_peek, then { onPeek(link) }))
+            add(Triple(StillGlyph.NewTab, R.string.menu_new_slot, then { onNewSlot(link) }))
+            add(Triple(StillGlyph.Copy, R.string.menu_copy_link, then { copy(link) }))
+            add(Triple(StillGlyph.Share, R.string.menu_share_link, then { share(link) }))
         }
         if (media != null && element.type == GeckoSession.ContentDelegate.ContextElement.TYPE_IMAGE) {
-            add(Triple(Glyph.Download, R.string.menu_save_image, then { onSave(media) }))
-            add(Triple(Glyph.Image, R.string.menu_open_image, then { onNewSlot(media) }))
-            add(Triple(Glyph.Copy, R.string.menu_copy_image, then { copy(media) }))
+            add(Triple(StillGlyph.Download, R.string.menu_save_image, then { onSave(media) }))
+            add(Triple(StillGlyph.Image, R.string.menu_open_image, then { onNewSlot(media) }))
+            add(Triple(StillGlyph.Copy, R.string.menu_copy_image, then { copy(media) }))
         } else if (media != null && !media.startsWith("blob:")) {
-            add(Triple(Glyph.Download, R.string.menu_save_media, then { onSave(media) }))
-            add(Triple(Glyph.Copy, R.string.menu_copy_link, then { copy(media) }))
+            add(Triple(StillGlyph.Download, R.string.menu_save_media, then { onSave(media) }))
+            add(Triple(StillGlyph.Copy, R.string.menu_copy_link, then { copy(media) }))
         }
     }
     if (rows.isEmpty()) { LaunchedEffect(Unit) { onClose() }; return }
@@ -303,7 +305,7 @@ fun Peek(app: StillApp, url: String, onOpen: (String) -> Unit, onClose: () -> Un
                     }
                 }, filled = true, height = 38.dp)
                 Spacer(Modifier.width(6.dp))
-                RoundButton(Glyph.Close, stringResource(R.string.close_peek), { closing = true }, size = 38.dp)
+                RoundButton(StillGlyph.Close, stringResource(R.string.close_peek), { closing = true }, size = 38.dp)
             }
             // A hairline of progress while the page loads.
             Box(Modifier.fillMaxWidth().height(2.dp)) {
@@ -346,7 +348,7 @@ fun SlotChooser(slots: List<Slot>, url: String, onPick: (Int) -> Unit, onClose: 
                     Spacer(Modifier.height(4.dp))
                     BasicText(bolded(stringResource(R.string.chooser_body, "\uE000"), hostOf(url)), style = Type.small.copy(color = t.c.muted))
                 }
-                RoundButton(Glyph.Close, stringResource(R.string.cancel), { closing = true }, size = 40.dp, fill = Color.Transparent, tint = t.c.muted)
+                RoundButton(StillGlyph.Close, stringResource(R.string.cancel), { closing = true }, size = 40.dp, fill = Color.Transparent, tint = t.c.muted)
             }
             slots.forEach { slot ->
                 Row(
@@ -405,7 +407,7 @@ fun FindBar(session: GeckoSession?, start: String, modifier: Modifier, onClose: 
             .padding(start = 16.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        GlyphIcon(Glyph.Search, t.c.muted, 18.dp)
+        GlyphIcon(StillGlyph.Search, t.c.muted, 18.dp)
         Spacer(Modifier.width(10.dp))
         Box(Modifier.weight(1f)) {
             BasicTextField(
@@ -423,9 +425,9 @@ fun FindBar(session: GeckoSession?, start: String, modifier: Modifier, onClose: 
                 modifier = Modifier.padding(horizontal = 6.dp),
             )
         }
-        RoundButton(Glyph.Up, stringResource(R.string.find_previous), { finder?.find(null, GeckoSession.FINDER_FIND_BACKWARDS)?.accept({ show(it) }, { }) }, size = 38.dp, fill = Color.Transparent, enabled = total > 0)
-        RoundButton(Glyph.Down, stringResource(R.string.find_next), { finder?.find(null, 0)?.accept({ show(it) }, { }) }, size = 38.dp, fill = Color.Transparent, enabled = total > 0)
-        RoundButton(Glyph.Close, stringResource(R.string.find_close), onClose, size = 38.dp, fill = Color.Transparent, tint = t.c.muted)
+        RoundButton(StillGlyph.ChevronUp, stringResource(R.string.find_previous), { finder?.find(null, GeckoSession.FINDER_FIND_BACKWARDS)?.accept({ show(it) }, { }) }, size = 38.dp, fill = Color.Transparent, enabled = total > 0)
+        RoundButton(StillGlyph.ChevronDown, stringResource(R.string.find_next), { finder?.find(null, 0)?.accept({ show(it) }, { }) }, size = 38.dp, fill = Color.Transparent, enabled = total > 0)
+        RoundButton(StillGlyph.Close, stringResource(R.string.find_close), onClose, size = 38.dp, fill = Color.Transparent, tint = t.c.muted)
     }
 }
 
@@ -450,7 +452,7 @@ fun DownloadLine(downloads: Downloads, modifier: Modifier) {
         append(words)
     }
     Line(
-        key = item, glyph = if (done) Glyph.Check else Glyph.Download, text = text, modifier = modifier,
+        key = item, glyph = if (done) StillGlyph.Check else StillGlyph.Download, text = text, modifier = modifier,
         onClose = { downloads.shown = null },
         button = if (done) stringResource(R.string.open) else null,
         progress = if (!done && !item.failed && item.total > 0) item.received.toFloat() / item.total else null,
@@ -535,13 +537,13 @@ fun SiteProtection(app: StillApp, slot: Slot, onClose: () -> Unit) {
                     Spacer(Modifier.height(2.dp))
                     BasicText(slot.host, style = Type.small.copy(color = t.c.muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                RoundButton(Glyph.Close, stringResource(R.string.close), { closing = true }, size = 40.dp, fill = Color.Transparent, tint = t.c.muted)
+                RoundButton(StillGlyph.Close, stringResource(R.string.close), { closing = true }, size = 40.dp, fill = Color.Transparent, tint = t.c.muted)
             }
             Spacer(Modifier.height(4.dp))
             // The rows sit on the card itself: no card inside the card.
             Column(Modifier.fillMaxWidth()) {
                 SwitchRow(
-                    Glyph.Shield,
+                    StillGlyph.Shield,
                     stringResource(R.string.tracking_protection),
                     stringResource(if (off) R.string.tracking_protection_off else R.string.tracking_protection_on, slot.host),
                     on = !off && permission != null,
@@ -553,7 +555,7 @@ fun SiteProtection(app: StillApp, slot: Slot, onClose: () -> Unit) {
                 }
                 Hairline()
                 SettingsRow(
-                    Glyph.Blocker,
+                    StillGlyph.Blocker,
                     stringResource(R.string.ad_blocker),
                     stringResource(if (blocker != null) R.string.ad_blocker_on else R.string.ad_blocker_coming),
                     onClick = if (blocker != null) ({ Protection.openAdBlocker(slot.session); closing = true }) else null,
@@ -591,7 +593,7 @@ fun AdBlockerPanel(session: GeckoSession, onClose: () -> Unit) {
         ) {
             Row(Modifier.fillMaxWidth().height(56.dp).padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 BasicText(stringResource(R.string.ad_blocker), style = Type.sheetTitle.copy(color = t.c.text), modifier = Modifier.weight(1f))
-                RoundButton(Glyph.Close, stringResource(R.string.close), { closing = true }, size = 38.dp)
+                RoundButton(StillGlyph.Close, stringResource(R.string.close), { closing = true }, size = 38.dp)
             }
             AndroidView(
                 factory = { context -> GeckoView(context).apply { setViewBackend(GeckoView.BACKEND_TEXTURE_VIEW); setSession(session); Protection.notATab(session) } },

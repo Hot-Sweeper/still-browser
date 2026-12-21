@@ -1,5 +1,7 @@
 package app.still.browser.web
 
+import app.still.kit.*
+
 import android.app.Activity
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
@@ -24,7 +26,7 @@ object DateTimePicker {
     fun show(activity: Activity, prompt: DateTimePrompt, done: (String?) -> Unit) {
         var answered = false
         fun answer(value: String?) { if (!answered) { answered = true; done(value) } }
-        val dark = app.still.browser.ui.theme(app.still.browser.StillApp.instance.store.theme,
+        val dark = app.still.kit.theme(app.still.browser.StillApp.instance.store.theme,
             (activity.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES).dark
         val style = if (dark) android.R.style.Theme_DeviceDefault_Dialog_Alert else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
         val value = prompt.defaultValue.orEmpty()

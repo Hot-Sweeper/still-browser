@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "id": "org.example.refused",
+  "name": "Refused",
+  "version": "1.0.0",
+  "description": "An option refused at install: entries with a when on it follow its default",
+  "author": "Example",
+  "options": [
+    { "key": "big", "type": "number", "min": 0, "max": 3, "default": 1, "title": "Corners", "line": "Too wide for radius" }
+  ],
+  "look": [
+    { "shape": { "radius": { "option": "big" } } },
+    { "when": { "option": "big", "is": 2 }, "colors": { "dark": { "still-accent": "#9fd3c7" } } },
+    { "when": { "option": "big", "is": 1 }, "motion": { "sheetEnter": 300 } }
+  ],
+  "layouts": [
+    { "when": { "option": "big", "is": 2 }, "layout": "base" }
+  ],
+  "settings": [
+    { "when": { "option": "big", "is": 2 }, "values": { "rows.swipeLeft": "like" } },
+    { "when": { "option": "big", "is": 1 }, "values": { "player.coverLight": "off" } }
+  ]
+}

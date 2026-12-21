@@ -1,0 +1,48 @@
+{
+  "$comment": "What every resolver (web, Android) must give for this fixture with contract.json, Still Music on the phone, this pack alone above Still.",
+  "app": "still-music",
+  "form": "phone",
+  "refused": null,
+  "leftOut": [],
+  "notes": [],
+  "required": [
+    "accent"
+  ],
+  "resolved": {
+    "colors.oled.still-accent": "#b9a7ff",
+    "colors.dark.still-accent": "#b9a7ff",
+    "colors.dark.still-text": "#ece8ff",
+    "colors.oled.still-text": "#ece8ff",
+    "colors.oled.still-canvas": "#000",
+    "colors.light.still-canvas": "#f4f2fb",
+    "colors.light.still-accent": "#5b45c9",
+    "colors.oled.still-slot-lifted-shadow": "0 12px 24px rgba(20, 10, 60, .6)",
+    "motion.sheetEnter": 440,
+    "motion.DROP_SPRING": {
+      "omega": 20,
+      "zeta": 1
+    },
+    "motion.hover": 130,
+    "shape.radius": 1.25,
+    "feel.haptics": "light",
+    "layout": "base",
+    "layout.options.tabs.position": "bottom",
+    "settings.rows.swipeLeft": "like",
+    "settings.player.coverLight": "glow",
+    "images.logo": "images/ink-mark.svg",
+    "images.cover": "images/paper.png",
+    "sounds.toggle-on": null
+  },
+  "withOptions": {
+    "accent": "#ffd27a",
+    "roundness": 0.75,
+    "tabs": "top",
+    "mark": false
+  },
+  "resolvedWithOptions": {
+    "colors.dark.still-accent": "#ffd27a",
+    "shape.radius": 0.75,
+    "layout.options.tabs.position": "top",
+    "images.logo": null
+  }
+}

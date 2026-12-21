@@ -1,5 +1,7 @@
 package app.still.browser.ui
 
+import app.still.kit.*
+
 import android.app.Activity
 import android.os.Build
 import android.os.Handler

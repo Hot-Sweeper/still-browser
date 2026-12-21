@@ -1,0 +1,165 @@
+// What a pack may set: the look contract (built from the Still pack, so a pack and
+// tokens.json speak the same words) and an app's own contract (its layouts, settings
+// and images, contracts/*.json in the app). Mirrors ui/still-packs.js.
+package app.still.kit.packs
+
+/** A pack's reference to one of its options, in place of a value. */
+data class OptionRef(val option: String)
+
+object Look {
+    const val PACK_FORMAT = 1
+    const val CONTRACT = 1
+    const val STILL_ID = "app.still.still"
+    const val BASE_ID = "app.still.base"
+    val CONTEXTS = listOf("oled", "dark", "light")
+    val PARTS = listOf("look", "layouts", "settings", "images", "sounds", "modules")
+    internal val PART_ON = mapOf("look" to true, "layouts" to true, "settings" to true, "images" to true, "sounds" to false, "modules" to false)
+    internal val SOUND_MOMENTS = listOf("tick", "toggle-on", "toggle-off", "confirm", "toast", "error")
+    internal val NEVER_PACKABLE = listOf("block", "blocking", "agent", "agents", "plugin", "plugins", "home", "update", "updates", "permission", "permissions", "trust", "protection", "security", "privacy")
+    val DENSITY = mapOf("compact" to 0.86, "regular" to 1.0, "roomy" to 1.16)
+    val HAPTICS = listOf("light", "normal", "firm")
+    internal const val UNDO_MS = 10L * 60 * 1000
+
+    /** The built-in packs' manifests, as JSON values. */
+    val STILL_PACK: Map<String, Any?> by lazy { Json.parse(BuiltinPacks.STILL).obj() }
+    val BASE_PACK: Map<String, Any?> by lazy { Json.parse(BuiltinPacks.BASE).obj() }
+
+    internal val STILL_LOOK: Map<String, Any?> by lazy { (STILL_PACK["look"] as List<*>)[0].obj() }
+    /** Still's colours per context; OLED takes what it leaves out from dark. */
+    val STILL_COLORS: Map<String, Map<String, Any?>> by lazy {
+        val c = STILL_LOOK["colors"].obj()
+        mapOf("dark" to c["dark"].obj(), "light" to c["light"].obj(), "oled" to LinkedHashMap(c["dark"].obj()).apply { putAll(c["oled"].obj()) })
+    }
+    internal val COLOR_KEYS: List<String> by lazy { STILL_COLORS.getValue("light").keys.toList() }
+    internal val NOT_A_COLOR = setOf("still-agent-rgb")
+    internal val GUARDED = listOf("still-switch-on", "still-danger", "still-danger-press")
+    internal val FLOOR_KEYS = listOf("still-text", "still-muted", "still-accent")
+    /** Every motion key with its kind: duration, spring or easing. */
+    internal val MOTION_KIND: Map<String, String> by lazy {
+        STILL_LOOK["motion"].obj().mapValues { (_, v) -> if (v is List<*>) "easing" else if (v is Map<*, *>) "spring" else "duration" }
+    }
+    internal val SHAPE_RANGES = mapOf("radius" to (0.0 to 1.5), "pressScale" to (0.88 to 1.0), "rowPressScale" to (0.94 to 1.0), "liftScale" to (1.0 to 1.08))
+
+    /** What look contract 1 lets a pack set, by group. */
+    val colors: List<String> get() = COLOR_KEYS.filter { it !in NOT_A_COLOR }
+    val motion: List<String> get() = MOTION_KIND.keys.toList()
+}
+
+/** One place a value can go: its type and range. */
+class Spec(
+    val type: String,
+    val min: Double? = null,
+    val max: Double? = null,
+    val choices: List<Any?>? = null,
+    /** Undefined when the app gives none. */
+    val default: Any? = Undefined,
+    val key: String? = null,
+    val packable: Boolean = true,
+    val label: String = "",
+    val check: ((Any?) -> Fit)? = null,
+) {
+    fun copy(label: String) = Spec(type, min, max, choices, default, key, packable, label, check)
+}
+
+/** A value that fits its place, or why it does not. */
+sealed class Fit {
+    class Ok(val value: Any?) : Fit()
+    class Why(val why: String) : Fit()
+}
+
+class LayoutSpec(val name: String, val forms: List<String>, val options: Map<String, Spec>)
+
+/** An app's contract, normalised. */
+class Contract(
+    val version: Double,
+    val layouts: List<LayoutSpec>,
+    val settings: Map<String, Spec>,
+    val images: List<String>,
+    val iconNames: List<String>?,
+) {
+    companion object {
+        /** [json]: the app's contract as JSON (layouts, settings, images); null for the defaults. */
+        fun of(json: Map<String, Any?>?): Contract {
+            val c = json ?: emptyMap()
+            fun specOf(o: Map<*, *>): Spec {
+                val dflt = o.at("default")
+                return when (o["type"]) {
+                    "choice" -> Spec("choice", choices = (o["choices"] as? List<*> ?: emptyList<Any?>()).map { if (it is Map<*, *>) it.at("value") else it }, default = dflt)
+                    "number" -> Spec("number", min = (o["min"] as? Number)?.toDouble(), max = (o["max"] as? Number)?.toDouble(), default = dflt)
+                    "switch", "color", "text" -> Spec(o["type"] as String, default = dflt)
+                    else -> Spec("none")
+                }
+            }
+            val layouts = ((c["layouts"] as? List<*>) ?: listOf(mapOf("name" to "still", "forms" to listOf("desktop", "phone")))).filterIsInstance<Map<*, *>>().map { l ->
+                LayoutSpec(
+                    l["name"].toString(),
+                    (l["forms"] as? List<*>)?.map { it.toString() } ?: listOf("desktop", "phone"),
+                    ((l["options"] as? List<*>) ?: emptyList<Any?>()).filterIsInstance<Map<*, *>>().associate { o -> o["key"].toString() to specOf(o).let { s -> Spec(s.type, s.min, s.max, s.choices, s.default, o["key"].toString()) } },
+                )
+            }
+            val settings = LinkedHashMap<String, Spec>()
+            for (s in ((c["settings"] as? List<*>) ?: emptyList<Any?>()).filterIsInstance<Map<*, *>>()) {
+                val key = s["key"].toString()
+                val base = specOf(s)
+                val packable = s["packable"] != false && key.substringBefore('.').lowercase() !in Look.NEVER_PACKABLE
+                settings[key] = Spec(base.type, base.min, base.max, base.choices, base.default, key, packable)
+            }
+            val images = (c["images"] as? List<*>)?.map { it.toString() } ?: listOf("logo", "cover", "icons/*")
+            val icons = (c["iconNames"] as? List<*>)?.map { it.toString() }
+            return Contract((c["version"] as? Number)?.toDouble() ?: 1.0, layouts, settings, images, icons)
+        }
+
+        fun parse(json: String): Contract = of(Json.parse(json).obj())
+    }
+}
+
+/* ------------------------------------------------------------- values */
+
+internal fun fits(spec: Spec, v: Any?, w: PackWords = PackWords.EN): Fit = when (spec.type) {
+    "color" -> if (PackColors.parse(v) != null) Fit.Ok(v) else Fit.Why(w.notColor(v))
+    "number" -> when {
+        !isNum(v) -> Fit.Why(w.notNumber(v))
+        (spec.min != null && asDouble(v) < spec.min) || (spec.max != null && asDouble(v) > spec.max) -> Fit.Why(w.outside(tpl(v), tpl(spec.min ?: Undefined), tpl(spec.max ?: Undefined)))
+        else -> Fit.Ok(v)
+    }
+    "choice" -> if (spec.choices.orEmpty().any { same(it, v) }) Fit.Ok(v) else Fit.Why(w.notOneOf(v, spec.choices.orEmpty().joinToString(", ") { tpl(it) }))
+    "switch" -> if (v is Boolean) Fit.Ok(v) else Fit.Why(w.notSwitch(v))
+    "text" -> if (v is String && v.length <= 200) Fit.Ok(v) else Fit.Why(w.notShortText)
+    else -> Fit.Why(w.notSettable)
+}
+
+/** Does an option's whole range fit a place? null when it does. */
+internal fun optionFits(opt: PackOption, spec: Spec, w: PackWords = PackWords.EN): String? {
+    if (spec.type == "shadow" || spec.type == "easing" || spec.type == "font") return w.optionCannot(spec.label)
+    if (opt.type != spec.type) return w.optionType(opt.key, opt.type, spec.label, spec.type)
+    if (spec.type == "number" && ((spec.min != null && opt.min!! < spec.min) || (spec.max != null && opt.max!! > spec.max)))
+        return w.optionRange(opt.key, tpl(opt.min), tpl(opt.max), spec.label, tpl(spec.min ?: Undefined), tpl(spec.max ?: Undefined))
+    if (spec.type == "choice") {
+        val bad = opt.choices.orEmpty().map { it.value }.filter { v -> spec.choices.orEmpty().none { same(it, v) } }
+        if (bad.isNotEmpty()) return w.optionChoices(opt.key, bad.joinToString(", "), spec.label)
+    }
+    return null
+}
+
+/* -------------------------------------------------------------- words */
+
+object PackText {
+    /** A string or { en, de, ... } in the person's language. */
+    fun of(v: Any?, lang: String = "en"): String = when (v) {
+        is String -> v
+        is Map<*, *> -> (v[lang] as? String) ?: (v["en"] as? String) ?: v.values.firstOrNull { it is String } as? String ?: ""
+        else -> ""
+    }
+
+    private val LANG = Regex("^[a-z]{2}(-[a-z]{2})?$", RegexOption.IGNORE_CASE)
+    internal fun ok(v: Any?, max: Int): Boolean = when (v) {
+        is String -> v.isNotEmpty() && v.length <= max
+        is Map<*, *> -> v.isNotEmpty() && v.all { (k, s) -> LANG.matches(k.toString()) && s is String && s.isNotEmpty() && s.length <= max }
+        else -> false
+    }
+
+    internal fun plural(n: Int, one: String, many: String) = "$n ${if (n == 1) one else many}"
+    /** "A, B and C"; [and] in the person's words (PackWords.and). */
+    fun andList(xs: List<String>, and: String = "and"): String =
+        if (xs.size < 2) xs.joinToString("") else "${xs.dropLast(1).joinToString(", ")} $and ${xs.last()}"
+}

@@ -1,5 +1,8 @@
 package app.still.browser.ui
 
+import app.still.kit.*
+import app.still.kit.clickable as stillClickable
+
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.unit.sp
@@ -198,6 +201,11 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     var notice by remember { mutableStateOf<Notice?>(null) }
     // An open place's start page is searching (its box risen to the top).
     var startSearch by remember { mutableStateOf(false) }
+    // The Packs page, over everything (Settings, Theme, Packs).
+    var packsOpen by remember { mutableStateOf(false) }
+    // The Base layout (a pack): the bar at the top with a tab count, the strip of pages it opens.
+    val base = baseLayout()
+    var tabsOpen by remember { mutableStateOf(false) }
 
     fun pictureOf(index: Int): ImageBitmap? = picture?.takeIf { it.slot == index }?.image ?: slots.all[index].shot
 
@@ -294,7 +302,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         val v = velocityY / sheetPx
         val open = v < -0.7f || (v < 0.7f && rise.value < 0.7f)
         if (open) {
-            Haptic.threshold(hapticView)
+            Tactile.play(hapticView, Tap.Arm)
             scope.launch {
                 rise.animateTo(0f, StillTokens.dropSpring.spec(), initialVelocity = v)
                 sheetByHand = false
@@ -396,7 +404,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         val go = target != null && (stripX.value > reach || (v > 0.75f && stripX.value > 0.04f))
         runStrip {
             if (go && target != null) {
-                Haptic.segment(hapticView)
+                Tactile.play(hapticView, Tap.Segment)
                 if (newSlot) showBar(true)
                 land(target, v.coerceAtLeast(0f))
             } else {
@@ -464,12 +472,12 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
             }
             override fun onNoRoom(url: String) { noRoom = url }
             // Already open: the row shows the light gliding to that slot.
-            override fun onAlreadyOpen(index: Int) { Haptic.segment(hapticView); showBar(true) }
+            override fun onAlreadyOpen(index: Int) { Tactile.play(hapticView, Tap.Segment); showBar(true) }
             override fun onHaptic(kind: String) {
                 when (kind) {
-                    "arm" -> Haptic.threshold(hapticView)
-                    "disarm" -> Haptic.disarm(hapticView)
-                    "segment" -> Haptic.segment(hapticView)
+                    "arm" -> Tactile.play(hapticView, Tap.Arm)
+                    "disarm" -> Tactile.play(hapticView, Tap.Disarm)
+                    "segment" -> Tactile.play(hapticView, Tap.Segment)
                 }
             }
         }
@@ -670,6 +678,39 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     LaunchedEffect(slots.current, current.empty) { if (!current.empty) startSearch = false }
     BackHandler(enabled = slots.prompts.ask != null) { slots.prompts.dismiss() }
 
+    // The slot row: Still's own at the bottom, or the Base layout's strip under its bar.
+    val slotRow: @Composable (rowFollow: () -> Float?, rowReveal: () -> Float, rowEnabled: Boolean) -> Unit = { rowFollow, rowReveal, rowEnabled ->
+        SlotBar(
+            slots = slots.all,
+            current = slots.current,
+            follow = rowFollow,
+            reach = reach,
+            reveal = rowReveal,
+            onSelect = { slideTo(it) },
+            onOpenCurrent = { openSheet(slots.current) },
+            onOpenEmpty = { index ->
+                // The open place's own box lifts into the search while
+                // the slide is still settling: one motion, not two.
+                if (index == slots.current) startSearch = true
+                else {
+                    slideTo(index)
+                    val sliding = stripJob
+                    scope.launch {
+                        withTimeoutOrNull(OVERLAP_MS) { sliding?.join() }
+                        if (slots.current == index) startSearch = true
+                    }
+                }
+            },
+            onMove = { from, to ->
+                slots.move(from, to)
+                // The picture in hand belonged to a place, not a page.
+                picture = null
+            },
+            onCloseSlot = { closeSlot(it) },
+            enabled = rowEnabled,
+            shows = { slots.shows(it) },
+        )
+    }
     // Where the screen ends in the window, for the sheet's rest.
     val rootBottom = remember { floatArrayOf(0f) }
     Box(Modifier.fillMaxSize().background(t.canvas).onGloballyPositioned { rootBottom[0] = it.positionInWindow().y + it.size.height }) {
@@ -679,11 +720,18 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
             // Tapping the status bar takes the page back to its top.
             if (!fullScreen) Spacer(
                 Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(tintBrush)
-                    .tapClick {
+                    .stillClickable(null, null) {
                         current.session?.panZoomController?.scrollToTop()
                         showBar(true)
                     }
             )
+            if (base && !fullScreen) BaseBar(
+                address = current.takeIf { !it.empty }?.let { it.host.ifBlank { it.url } },
+                count = slots.all.count { !it.empty && !it.closing },
+                tabsOpen = tabsOpen,
+                onAddress = { tabsOpen = false; if (current.empty) startSearch = true else openSheet(slots.current) },
+                onCount = { tabsOpen = !tabsOpen },
+            ) { slotRow({ null }, { 1f }, true) }
             Box(
                 Modifier
                     .fillMaxSize()
@@ -727,11 +775,11 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                         }
                     }
                     // The bottom edge, while the bar is gone (when it is there it takes its own touches).
-                    .pointerInput(navBottom, homeBar) {
+                    .pointerInput(navBottom, homeBar, base) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
                             val zone = 56.dp.toPx() + navBottom
-                            if (down.position.y < size.height - zone || down.position.y > size.height - homeBar || sheet != null || fullScreen || stripOn) return@awaitEachGesture
+                            if (base || down.position.y < size.height - zone || down.position.y > size.height - homeBar || sheet != null || fullScreen || stripOn) return@awaitEachGesture
                             // A picture of the page now, as the bar takes one, so a slide starts from it.
                             if (freshPicture() == null) scope.launch { capture() }
                             // A plain tap is the page's (a site's own bottom bar keeps
@@ -878,7 +926,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         // Read by the bar itself, so a slide redraws the bar and not the whole screen.
         val follow: () -> Float? = { if (stripOn) stripTo?.let { stripFrom + (it - stripFrom) * stripX.value } ?: stripFrom.toFloat() else null }
         // Gone, it is not there at all, so the page's own bottom takes every touch.
-        if (!fullScreen && !barGone) Box(
+        if (!fullScreen && !barGone && !base) Box(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
@@ -961,36 +1009,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                     // 5 dp, and each slot keeps 3 dp of air either side (none once it is gone).
                     .padding(start = 5.dp, end = 5.dp, top = 14.dp, bottom = 6.dp)
             ) {
-                SlotBar(
-                    slots = slots.all,
-                    current = slots.current,
-                    follow = follow,
-                    reach = reach,
-                    reveal = { 1f - compact.value },
-                    onSelect = { slideTo(it) },
-                    onOpenCurrent = { openSheet(slots.current) },
-                    onOpenEmpty = { index ->
-                        // The open place's own box lifts into the search while
-                        // the slide is still settling: one motion, not two.
-                        if (index == slots.current) startSearch = true
-                        else {
-                            slideTo(index)
-                            val sliding = stripJob
-                            scope.launch {
-                                withTimeoutOrNull(OVERLAP_MS) { sliding?.join() }
-                                if (slots.current == index) startSearch = true
-                            }
-                        }
-                    },
-                    onMove = { from, to ->
-                        slots.move(from, to)
-                        // The picture in hand belonged to a place, not a page.
-                        picture = null
-                    },
-                    onCloseSlot = { closeSlot(it) },
-                    enabled = c < 0.5f,
-                    shows = { slots.shows(it) },
-                )
+                slotRow(follow, { 1f - compact.value }, c < 0.5f)
             }
         }
 
@@ -1086,8 +1105,9 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                     onOpen = { url -> slots.go(if (slot.empty) open.slot else slots.current, url); sheet = null },
                     onClose = { closeSheet() },
                     // Closing a slot is a confirmed action: a confirm in the hand.
-                    onCloseSlot = { index -> Haptic.confirm(view); sheet = null; closeSlot(index) },
+                    onCloseSlot = { index -> Tactile.play(view, Tap.Confirm); sheet = null; closeSlot(index) },
                     onPair = { sheet = null; onPairOpen(true) },
+                    onPacks = { packsOpen = true },
                     onFind = { words -> finding = words; closeSheet() },
                     onNotice = { notice = it },
                     morph = BarMorph(
@@ -1154,9 +1174,9 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         }
 
         // What's new, over the page and any sheet.
-        app.updater.showing?.let { notes ->
-            key(notes) { WhatsNewSheet(notes) { if (app.updater.showing === notes) app.updater.showing = null } }
-        }
+        // What's new: the kit's sheet, open while the updater shows notes.
+        WhatsNewSheet(app.updater.showing) { app.updater.showing = null }
+        if (packsOpen) LocalPacks.current?.let { packs -> PacksScreen(packs) { packsOpen = false } }
 
         // Toast: Still's shared toast, a true pill above the bar with at most
         // one action, over everything (sheets too) so it is never hidden.
@@ -1386,7 +1406,7 @@ private fun StartPage(
         val p = (1f - down.coerceAtLeast(0f) / travel[0]).coerceIn(0f, 1f)
         scope.launch { lift.snapTo(p) }
         val past = p < lineDown
-        if (past != drag.past) { drag.past = past; if (past) feel.click() else feel.release() }
+        if (past != drag.past) { drag.past = past; if (past) feel.arm() else feel.disarm() }
         // Brought all the way down by hand: it has settled, whether or not the
         // finger's release ever reaches us (a list under the finger can let go
         // of the drag without a fling).
@@ -1403,7 +1423,7 @@ private fun StartPage(
 
     fun endSettle(velocity: Float) {
         // A quick flick can settle before the line was crossed by hand: it still clicks.
-        if (lift.value < lineDown || velocity > 900f) { if (!drag.past) feel.click(); settle() }
+        if (lift.value < lineDown || velocity > 900f) { if (!drag.past) feel.arm(); settle() }
         else scope.launch { lift.animateTo(1f, StillTokens.dropSpring.spec(), initialVelocity = -velocity / travel[0]) }
     }
 
@@ -1459,7 +1479,7 @@ private fun StartPage(
                             val p = if (raw <= 1f) raw else 1f + (raw - 1f) * 0.15f
                             scope.launch { lift.snapTo(p) }
                             val past = raw > lineUp
-                            if (past != drag.past) { drag.past = past; if (past) feel.click() else feel.release() }
+                            if (past != drag.past) { drag.past = past; if (past) feel.arm() else feel.disarm() }
                         } else {
                             // Down from rest: the page gives on an elastic.
                             scope.launch { lift.snapTo(0f) }
@@ -1473,7 +1493,7 @@ private fun StartPage(
                             lifting -> endSettle(v)
                             drag.moved < 0f -> {
                                 if (lift.value > lineUp || v < -900f) {
-                                    if (!drag.past) feel.click()
+                                    if (!drag.past) feel.arm()
                                     onSearching(true)
                                 } else scope.launch { lift.animateTo(0f, StillTokens.roomSpring.spec(), initialVelocity = -v / travel[0]) }
                             }
@@ -1515,7 +1535,7 @@ private fun StartPage(
         SearchPill(
             Modifier.align(Alignment.TopCenter).offset(y = top)
                 .padding(horizontal = 16.dp).widthIn(max = SearchWidth).fillMaxWidth().height(SearchHeight)
-                .then(if (searching || standIn) Modifier else Modifier.tapClick {
+                .then(if (searching || standIn) Modifier else Modifier.stillClickable(null, null) {
                     onSearching(true)
                 }),
             focused = searching,
@@ -1535,7 +1555,7 @@ private fun StartPage(
                 )
             }
             if (searching) RoundButton(
-                Glyph.Clear, stringResource(R.string.cancel),
+                StillGlyph.Close, stringResource(R.string.cancel),
                 { if (field.text.isNotEmpty()) { field = TextFieldValue(""); focus.requestFocus() } else settle() },
                 size = 36.dp, fill = Color.Transparent, tint = t.c.muted,
             )

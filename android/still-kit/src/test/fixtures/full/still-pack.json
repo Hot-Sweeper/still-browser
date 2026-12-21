@@ -1,0 +1,61 @@
+{
+  "format": 1,
+  "id": "org.example.ink",
+  "name": "Ink",
+  "version": "1.3.0",
+  "description": { "en": "Violet ink on black, softer corners, calmer sheets", "de": "Violette Tinte auf Schwarz, weichere Ecken, ruhigere Blätter" },
+  "author": "Example",
+  "homepage": "https://example.org/ink",
+  "license": "CC-BY-4.0",
+  "needs": { "look": 1, "still": 1, "still-music": 1 },
+  "updates": "https://example.org/ink/latest.json",
+  "preview": ["images/paper.png"],
+  "options": [
+    { "key": "accent", "type": "color", "required": true, "default": "#b9a7ff",
+      "title": { "en": "Ink colour", "de": "Tintenfarbe" },
+      "line": { "en": "Focus rings, links and the playing row", "de": "Fokusrahmen, Links und der laufende Song" } },
+    { "key": "roundness", "type": "number", "min": 0.5, "max": 1.5, "step": 0.25, "default": 1.25,
+      "title": { "en": "Corners", "de": "Ecken" },
+      "line": { "en": "How round pills and cards are", "de": "Wie rund Pillen und Karten sind" } },
+    { "key": "tabs", "type": "choice", "default": "bottom", "for": { "apps": ["still-music"], "forms": ["phone"] },
+      "choices": [{ "value": "bottom", "title": "Bottom" }, { "value": "top", "title": "Top" }],
+      "title": { "en": "Tabs", "de": "Tabs" },
+      "line": { "en": "Where the tabs sit", "de": "Wo die Tabs sitzen" } },
+    { "key": "mark", "type": "switch", "default": true, "more": true,
+      "title": { "en": "Ink mark", "de": "Ink-Zeichen" },
+      "line": { "en": "Shows the pack's mark on Home", "de": "Zeigt das Zeichen des Packs auf der Startseite" } }
+  ],
+  "look": [
+    {
+      "colors": {
+        "dark": {
+          "still-text": "#ece8ff", "still-muted": "#9a94b8",
+          "still-accent": { "option": "accent" },
+          "still-soul-edge": "rgba(185, 167, 255, .35)",
+          "still-slot-lifted-shadow": "0 12px 24px rgba(20, 10, 60, .6)"
+        },
+        "light": { "still-canvas": "#f4f2fb", "still-text": "#221d3a", "still-muted": "#5d5875", "still-accent": "#5b45c9" }
+      },
+      "motion": { "sheetEnter": 440, "DROP_SPRING": { "omega": 20, "zeta": 1 } },
+      "shape": { "radius": { "option": "roundness" } },
+      "type": { "font": "inter" }
+    },
+    { "for": { "forms": ["phone"] }, "feel": { "haptics": "light" } }
+  ],
+  "layouts": [
+    { "for": { "apps": ["still-music"], "forms": ["desktop"] }, "layout": "base" },
+    { "for": { "apps": ["still-music"], "forms": ["phone"] }, "layout": "base",
+      "options": { "tabs.position": { "option": "tabs" } } }
+  ],
+  "settings": [
+    { "for": { "apps": ["still-music"] }, "values": { "player.coverLight": "glow", "rows.swipeLeft": "like" } }
+  ],
+  "images": [
+    { "when": { "option": "mark", "is": true }, "files": { "logo": "images/ink-mark.svg" } },
+    { "for": { "apps": ["still"] }, "files": { "background/newtab": "images/paper.png" } },
+    { "files": { "cover": "images/paper.png" } }
+  ],
+  "sounds": [
+    { "files": { "toggle-on": "sounds/on.ogg", "toggle-off": "sounds/off.ogg" } }
+  ]
+}

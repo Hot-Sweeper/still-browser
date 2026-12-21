@@ -15,3 +15,5 @@ dependencyResolutionManagement {
 }
 rootProject.name = "Still"
 include(":app")
+// Still's shared Android kit (still-ecosystem/android-kit), synced by kit/sync.mjs.
+include(":still-kit")

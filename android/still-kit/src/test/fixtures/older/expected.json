@@ -1,0 +1,16 @@
+{
+  "$comment": "Made for an older look contract and a newer Still Music: what matches applies, with notes.",
+  "app": "still-music",
+  "form": "phone",
+  "refused": null,
+  "leftOut": [],
+  "notes": [
+    "Made for an older Still Music",
+    "Some parts need a newer Still Music"
+  ],
+  "resolved": {
+    "colors.dark.still-accent": "#9fd3c7",
+    "motion.sheetEnter": 300,
+    "layout": "base"
+  }
+}

@@ -1,5 +1,7 @@
 package app.still.browser.ui
 
+import app.still.kit.*
+
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -52,7 +54,7 @@ internal fun SearchBrand(modifier: Modifier) {
     val ink = LocalStill.current.c.text
     val density = LocalDensity.current
     Row(modifier.height(52.dp), verticalAlignment = Alignment.CenterVertically) {
-        StillBars(31)
+        StillLogo(31)
         Spacer(Modifier.width(12.dp))
         BasicText(
             stringResource(R.string.app_name), Modifier.semantics { heading() }, maxLines = 1,
@@ -117,7 +119,7 @@ internal fun SearchPill(
     ) {
         // The 36 dp site button keeps its hit area. Its 20 dp glyph starts at 18 dp, the words at 50 dp.
         Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
-            if (site != null) site() else GlyphIcon(Glyph.Search, if (focused) t.c.text else t.c.muted, 20.dp)
+            if (site != null) site() else GlyphIcon(StillGlyph.Search, if (focused) t.c.text else t.c.muted, 20.dp)
         }
         Spacer(Modifier.width(4.dp))
         content()

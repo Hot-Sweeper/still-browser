@@ -1,0 +1,518 @@
+// validatePack, as in ui/still-packs.js: every value checked against its type and range.
+// A bad value is left out with a reason (the next pack down supplies it); only a broken
+// manifest is refused, with one plain line. Part entries stay JSON-shaped maps, as on the
+// web, so the resolver reads them the same way.
+package app.still.kit.packs
+
+/** A choice of a choice option. */
+class PackChoice(val value: String, val title: Any?)
+
+/** An option a pack lets the person adjust. */
+class PackOption(
+    val key: String,
+    val type: String,
+    val title: Any?,
+    val line: Any?,
+    val required: Boolean,
+    val more: Boolean,
+    /** The raw "for": which apps and forms show it. */
+    val forWhom: Any?,
+    val min: Double? = null,
+    val max: Double? = null,
+    val step: Double? = null,
+    val unit: String? = null,
+    val choices: List<PackChoice>? = null,
+    val default: Any? = null,
+) {
+    internal val spec get() = Spec(type, min, max, choices?.map { it.value })
+}
+
+/** One value left out, and why. */
+data class LeftOut(val where: String, val reason: String)
+
+/** A checked pack. Part entries are maps with for, when, elsewhere and the part's values. */
+class Pack(
+    val format: Int,
+    val id: String,
+    val name: String,
+    val version: String,
+    val description: Any?,
+    val author: String,
+    val homepage: String?,
+    val license: String?,
+    val updates: String?,
+    val needs: Map<String, Any?>,
+    val preview: List<String>,
+    val options: List<PackOption>,
+    val look: List<MutableMap<String, Any?>>,
+    val layouts: List<MutableMap<String, Any?>>,
+    val settings: List<MutableMap<String, Any?>>,
+    val images: List<MutableMap<String, Any?>>,
+    val sounds: List<MutableMap<String, Any?>>,
+    val modules: List<Map<String, Any?>>,
+    val builtin: Boolean,
+) {
+    fun part(name: String): List<Map<String, Any?>> = when (name) {
+        "look" -> look; "layouts" -> layouts; "settings" -> settings; "images" -> images; "sounds" -> sounds; "modules" -> modules
+        else -> emptyList()
+    }
+}
+
+class Validated(val pack: Pack, val dropped: MutableList<LeftOut>, val notes: List<String>, val summary: String)
+
+/** Who is reading: [app] and its name for the words, its contract, and whether this is a built-in pack. */
+class PackContext(
+    val app: String? = null,
+    appName: String? = null,
+    val contract: Map<String, Any?>? = null,
+    val builtin: Boolean = false,
+    /** The engine's words (PackWords.of(lang), or an app's own). */
+    val words: PackWords = PackWords.EN,
+) {
+    val appName: String = appName ?: words.thisApp
+    internal val normal: Contract by lazy { Contract.of(contract) }
+}
+
+object PackValidator {
+    private val ID = Regex("^[a-z0-9]+(?:[.-][a-z0-9]+)*$")
+    private val SEMVER = Regex("^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-[0-9a-z.-]+)?(?:\\+[0-9a-z.-]+)?$", RegexOption.IGNORE_CASE)
+    private val OPTION_KEY = Regex("^[a-z0-9]+(?:\\.[a-z0-9]+)*$")
+    private val APP_ID = Regex("^still(?:-[a-z0-9]+)*$")
+    private val HTTPS_STRICT = Regex("^https://\\S+$")
+    private val SPDX = Regex("^[A-Za-z0-9.+\\-() ]{1,64}$")
+    private val REF = Regex("^\\{[\\w-]+\\}$")
+    private val SOUND = Regex("\\.(ogg|opus)$")
+    private val PREVIEW = Regex("\\.(png|webp|svg)$")
+
+    private class ImageFormat(val types: List<String>, val mono: Boolean = false, val grid: Int? = null)
+    private val IMAGE_FORMATS = mapOf(
+        "logo" to ImageFormat(listOf("svg"), mono = true),
+        "cover" to ImageFormat(listOf("png", "webp", "svg")),
+        "background/home" to ImageFormat(listOf("png", "webp")),
+        "background/newtab" to ImageFormat(listOf("png", "webp")),
+    )
+    private fun imageFormat(name: String) = if (name.startsWith("icons/")) ImageFormat(listOf("svg"), mono = true, grid = 24) else IMAGE_FORMATS[name]
+
+    /** Throws [PackError] with one plain line when the manifest cannot be used at all. */
+    fun validate(manifest: Any?, files: Map<String, ByteArray> = emptyMap(), ctx: PackContext = PackContext()): Validated {
+        val c = ctx.normal
+        val appName = ctx.appName
+        val W = ctx.words
+        val builtin = ctx.builtin
+        val dropped = ArrayList<LeftOut>()
+        val notes = ArrayList<String>()
+        fun drop(where: String, reason: String) { dropped += LeftOut(where, reason) }
+        if (manifest !is Map<*, *>) refuse { it.notJsonObject }
+        val m = manifest
+        val format = m.at("format")
+        if (!isInteger(format) || asDouble(format) < 1) refuse { it.format }
+        if (asDouble(format) > Look.PACK_FORMAT) refuse { it.newerApp(appName) }
+        val id = m["id"]
+        if (id !is String || !ID.matches(id) || id.length < 3 || id.length > 64) refuse { it.id }
+        if (id.startsWith("app.still.") && !builtin) refuse { it.reservedId }
+        val name = m["name"]
+        if (name !is String || name.trim().isEmpty() || name.length > 40) refuse { it.name }
+        val version = m["version"]
+        if (version !is String || !SEMVER.matches(version)) refuse { it.version }
+        if (m["description"] != null && m.has("description") && !PackText.ok(m["description"], 140)) drop("description", W.description)
+        val author = m["author"]
+        if (author !is String || author.trim().isEmpty()) refuse { it.author }
+        for (f in listOf("homepage", "updates")) if (m[f] != null && !(m[f] is String && HTTPS_STRICT.matches(m[f] as String))) drop(f, W.https)
+        if (m["license"] != null && !(m["license"] is String && SPDX.matches(m["license"] as String))) drop("license", W.spdx)
+
+        // Contract versions the pack was made for.
+        val needs: Map<String, Any?> = (m["needs"] as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value } ?: emptyMap()
+        val app = ctx.app
+        for ((k, v) in needs) {
+            if (!isInteger(v)) continue
+            val have = if (k == "look") Look.CONTRACT.toDouble() else if (k == app) c.version else null
+            if (have == null) continue
+            if (asDouble(v) > have) notes += W.someNewer(appName)
+            else if (asDouble(v) < have) notes += W.older(appName)
+        }
+
+        // Options first: parts refer to them.
+        val options = ArrayList<PackOption>()
+        val optionByKey = LinkedHashMap<String, PackOption>()
+        for ((i, o) in ((m["options"] as? List<*>) ?: emptyList<Any?>()).withIndex()) {
+            val where = "options[$i]"
+            if (o !is Map<*, *> || o["key"] !is String || !OPTION_KEY.matches(o["key"] as String)) { drop(where, W.optionKey); continue }
+            val key = o["key"] as String
+            if (optionByKey.containsKey(key)) { drop("option \"$key\"", W.optionTwice); continue }
+            val type = o.at("type")
+            if (type !in listOf("color", "number", "choice", "switch")) { drop("option \"$key\"", W.optionKind(type)); continue }
+            if (!PackText.ok(o["title"], 32)) { drop("option \"$key\"", W.optionTitle); continue }
+            if (o["line"] != null && !PackText.ok(o["line"], 80)) { drop("option \"$key\"", W.optionLine); continue }
+            var min: Double? = null; var max: Double? = null; var step: Double? = null; var unit: String? = null
+            var choices: List<PackChoice>? = null
+            if (type == "number") {
+                if (!isNum(o["min"]) || !isNum(o["max"]) || asDouble(o["min"]) >= asDouble(o["max"])) { drop("option \"$key\"", W.optionMinMax); continue }
+                if (o["step"] != null && !(isNum(o["step"]) && asDouble(o["step"]) > 0)) { drop("option \"$key\"", W.optionStep); continue }
+                min = asDouble(o["min"]); max = asDouble(o["max"]); step = (o["step"] as? Number)?.toDouble()
+                unit = (o["unit"] as? String)?.takeIf { it in listOf("px", "ms", "%") }
+            }
+            if (type == "choice") {
+                val cs = (o["choices"] as? List<*>) ?: emptyList<Any?>()
+                val vals = cs.map { (it as? Map<*, *>)?.at("value") ?: Undefined }
+                if (cs.size < 2 || cs.size > 6 || vals.any { it !is String || it.isEmpty() } || vals.toSet().size != vals.size || cs.any { !PackText.ok((it as Map<*, *>)["title"], 32) }) {
+                    drop("option \"$key\"", W.optionList); continue
+                }
+                choices = cs.map { PackChoice((it as Map<*, *>)["value"] as String, it["title"]) }
+            }
+            val opt0 = PackOption(key, type as String, o["title"], if (o["line"] == null) "" else o["line"], o["required"] == true, o["more"] == true, o.at("for").takeIf { it !== Undefined }, min, max, step, unit, choices)
+            val dflt = o.at("default")
+            val ok = fits(opt0.spec, dflt, W)
+            if (dflt === Undefined || ok is Fit.Why) {
+                drop("option \"$key\"", if (dflt !== Undefined) W.optionDefault((ok as Fit.Why).why) else W.optionNoDefault); continue
+            }
+            val opt = PackOption(opt0.key, opt0.type, opt0.title, opt0.line, opt0.required, opt0.more, opt0.forWhom, min, max, step, unit, choices, dflt)
+            options += opt
+            optionByKey[key] = opt
+        }
+
+        // A value or { option } at a place with a spec: the clean value, or Undefined when left out.
+        val badOptions = LinkedHashMap<String, String>()
+        fun place(where: String, raw: Any?, spec: Spec): Any? {
+            if (raw is Map<*, *> && raw.has("option")) {
+                val opt = optionByKey[raw["option"] as? String ?: "\u0000${tpl(raw["option"])}"]
+                if (opt == null) { drop(where, W.undeclared(tpl(raw.at("option")))); return Undefined }
+                val why = optionFits(opt, spec, W)
+                if (why != null) { badOptions[opt.key] = why; drop(where, why); return Undefined }
+                return OptionRef(opt.key)
+            }
+            return when (val r = spec.check?.invoke(raw) ?: fits(spec, raw, W)) {
+                is Fit.Why -> { drop(where, r.why); Undefined }
+                is Fit.Ok -> r.value
+            }
+        }
+        // for and when: kept as they are after a check; unknown apps are fine.
+        fun applies(entry: Map<*, *>, where: String): MutableMap<String, Any?>? {
+            val e = LinkedHashMap<String, Any?>()
+            if (entry["for"] != null) {
+                val f = entry["for"]
+                val badApps = f is Map<*, *> && f["apps"] != null && !(f["apps"] is List<*> && (f["apps"] as List<*>).all { it is String && APP_ID.matches(it) })
+                val badForms = f is Map<*, *> && f["forms"] != null && !(f["forms"] is List<*> && (f["forms"] as List<*>).all { it == "phone" || it == "desktop" })
+                if (f !is Map<*, *> || badApps || badForms) { drop(where, W.forBad); return null }
+                e["for"] = linkedMapOf("apps" to (f["apps"] as? List<*>)?.map { it as String }, "forms" to (f["forms"] as? List<*>)?.map { it as String })
+            }
+            if (entry["when"] != null) {
+                val w = entry["when"]
+                val opt = (w as? Map<*, *>)?.let { optionByKey[it["option"] as? String ?: ""] }
+                if (opt == null) { drop(where, W.whenBad); return null }
+                if (fits(opt.spec, (w as Map<*, *>).at("is"), W) is Fit.Why) { drop(where, W.whenNever(opt.key)); return null }
+                e["when"] = linkedMapOf("option" to opt.key, "is" to w["is"])
+            }
+            return e
+        }
+        fun meantHere(e: Map<String, Any?>): Boolean {
+            val apps = (e["for"] as? Map<*, *>)?.get("apps") as? List<*>
+            return apps == null || app == null || app in apps
+        }
+
+        // Look: checked for every app (the look contract is shared).
+        val look = ArrayList<MutableMap<String, Any?>>()
+        for ((i, entry) in ((m["look"] as? List<*>) ?: emptyList<Any?>()).withIndex()) {
+            val where = "look[$i]"
+            if (entry !is Map<*, *>) { drop(where, W.notObject); continue }
+            val e = applies(entry, where) ?: continue
+            val colorsIn = entry["colors"]
+            if (colorsIn is Map<*, *>) {
+                val colors = LinkedHashMap<String, Any?>()
+                e["colors"] = colors
+                for ((cx0, values) in colorsIn) {
+                    val cx = cx0.toString()
+                    if (cx !in Look.CONTEXTS) continue
+                    if (values !is Map<*, *>) { drop("$where.colors.$cx", W.notObject); continue }
+                    val out = LinkedHashMap<String, Any?>()
+                    colors[cx] = out
+                    for ((k0, raw) in values) {
+                        val key = k0.toString()
+                        val at = "$where.colors.$cx.$key"
+                        if (key !in Look.COLOR_KEYS) continue // unknown names are skipped quietly
+                        if (key in Look.NOT_A_COLOR && !builtin) { drop(at, W.notPackColor); continue }
+                        if (raw is String && REF.matches(raw)) {
+                            if (!builtin) { drop(at, W.tokenRef); continue }
+                            out[key] = raw
+                            continue
+                        }
+                        if (key.endsWith("-shadow")) {
+                            val want = PackColors.parseShadow(Look.STILL_COLORS.getValue(cx)[key])
+                            val v = place(at, raw, Spec("shadow", label = key, check = { s ->
+                                val got = PackColors.parseShadow(s)
+                                when {
+                                    got == null -> Fit.Why(W.notShadow)
+                                    builtin -> Fit.Ok(s)
+                                    want == null || got.size != want.size || got.indices.any { j -> got[j].x != want[j].x || got[j].y != want[j].y || got[j].spread != want[j].spread } ->
+                                        Fit.Why(W.shadowShape)
+                                    got.any { it.blur < 0 || it.blur > 40 } -> Fit.Why(W.blur)
+                                    else -> Fit.Ok(s)
+                                }
+                            }))
+                            if (v !== Undefined) out[key] = v
+                            continue
+                        }
+                        if (key in Look.NOT_A_COLOR) { out[key] = raw; continue }
+                        val v = place(at, raw, Spec("color", label = key))
+                        if (v === Undefined) continue
+                        if (key == "still-canvas" && v is String && PackColors.parse(v)!![3] != 1.0) { drop(at, W.canvasSolid); continue }
+                        if (key == "still-canvas" && cx == "oled" && v is String && !PackColors.isBlack(v)) { drop(at, W.oledBlack); continue }
+                        out[key] = v
+                    }
+                }
+            }
+            val motionIn = entry["motion"]
+            if (motionIn is Map<*, *>) {
+                val motion = LinkedHashMap<String, Any?>()
+                e["motion"] = motion
+                for ((k0, raw) in motionIn) {
+                    val key = k0.toString()
+                    val kind = Look.MOTION_KIND[key] ?: continue
+                    val at = "$where.motion.$key"
+                    val still = Look.STILL_LOOK["motion"].obj()[key]
+                    when (kind) {
+                        "duration" -> {
+                            val s = asDouble(still)
+                            val v = place(at, raw, if (builtin) Spec("number", 0.0, 1e6, label = key) else Spec("number", s * 0.5, s * 2, label = "$key (ms)"))
+                            if (v !== Undefined) motion[key] = v
+                        }
+                        "spring" -> {
+                            if (raw !is Map<*, *>) { drop(at, W.spring); continue }
+                            val sp = still.obj()
+                            val om = place("$at.omega", raw["omega"] ?: sp["omega"], if (builtin) Spec("number", 0.0, 1e3, label = "omega") else Spec("number", 8.0, 40.0, label = "$key omega"))
+                            val ze = place("$at.zeta", raw["zeta"] ?: sp["zeta"], if (builtin) Spec("number", 0.0, 10.0, label = "zeta") else Spec("number", 0.6, 1.2, label = "$key zeta"))
+                            if (om === Undefined || ze === Undefined) continue
+                            motion[key] = linkedMapOf<String, Any?>("omega" to om, "zeta" to ze)
+                        }
+                        else -> {
+                            val v = place(at, raw, Spec("easing", label = key, check = { c ->
+                                val ok = c is List<*> && c.size == 4 && c.all { isNum(it) } && c.map { asDouble(it) }.let { n ->
+                                    n[0] in 0.0..1.0 && n[2] in 0.0..1.0 && (builtin || (n[1] in -0.5..1.6 && n[3] in -0.5..1.6))
+                                }
+                                if (ok) Fit.Ok(c) else Fit.Why(W.curve)
+                            }))
+                            if (v !== Undefined) motion[key] = v
+                        }
+                    }
+                }
+            }
+            val shapeIn = entry["shape"]
+            if (shapeIn is Map<*, *>) {
+                val shape = LinkedHashMap<String, Any?>()
+                e["shape"] = shape
+                for ((k0, raw) in shapeIn) {
+                    val key = k0.toString()
+                    val at = "$where.shape.$key"
+                    if (key == "density") {
+                        val v = place(at, raw, Spec("choice", choices = Look.DENSITY.keys.toList(), label = "density"))
+                        if (v !== Undefined) shape["density"] = v
+                        continue
+                    }
+                    val r = Look.SHAPE_RANGES[key]
+                    if (r == null) { if (builtin && isNum(raw)) shape[key] = raw; continue }
+                    val v = place(at, raw, Spec("number", r.first, r.second, label = key))
+                    if (v !== Undefined) shape[key] = v
+                }
+            }
+            val typeIn = entry["type"]
+            if (typeIn is Map<*, *>) {
+                val type = LinkedHashMap<String, Any?>()
+                e["type"] = type
+                if (typeIn.containsKey("scale")) {
+                    val v = place("$where.type.scale", typeIn["scale"], Spec("number", 0.9, 1.2, label = W.typeScale))
+                    if (v !== Undefined) type["scale"] = v
+                }
+                if (typeIn.containsKey("font")) {
+                    val f = typeIn["font"]
+                    if (f == "inter") type["font"] = "inter"
+                    else if (f !is String || !f.startsWith("fonts/") || !files.containsKey(f)) drop("$where.type.font", W.fontFile)
+                    else {
+                        val covers = PackZip.fontCovers(files.getValue(f))
+                        if (covers == false) drop("$where.type.font", W.fontLetters(f))
+                        else type["font"] = f
+                        if (covers == null) type["fontUnchecked"] = true
+                    }
+                }
+            }
+            val feelIn = entry["feel"]
+            if (feelIn is Map<*, *> && feelIn.containsKey("haptics")) {
+                val feel = LinkedHashMap<String, Any?>()
+                e["feel"] = feel
+                val v = place("$where.feel.haptics", feelIn["haptics"], Spec("choice", choices = Look.HAPTICS, label = "haptics"))
+                if (v !== Undefined) feel["haptics"] = v
+            }
+            look += e
+        }
+
+        // Layouts, settings, images, sounds: only the entries meant for this app are checked
+        // against its contract; the rest wait for their own app.
+        val layouts = ArrayList<MutableMap<String, Any?>>()
+        for ((i, entry) in ((m["layouts"] as? List<*>) ?: emptyList<Any?>()).withIndex()) {
+            val where = "layouts[$i]"
+            if (entry !is Map<*, *>) { drop(where, W.notObject); continue }
+            val e = applies(entry, where) ?: continue
+            if (!meantHere(e)) { e["elsewhere"] = true; layouts += e; continue }
+            val forms = ((e["for"] as? Map<*, *>)?.get("forms") as? List<*>) ?: listOf("desktop", "phone")
+            val offered = c.layouts.filter { l -> forms.any { it in l.forms } }
+            val names = offered.map { it.name }.distinct()
+            val nm = place("$where.layout", entry.at("layout"), Spec("choice", choices = names, label = W.layoutOf(appName)))
+            if (nm === Undefined) continue
+            e["layout"] = nm
+            val opts = LinkedHashMap<String, Any?>()
+            e["options"] = opts
+            // The same layout may offer other options per form: a key must fit every form the entry is for.
+            val ls = offered.filter { nm !is String || it.name == nm }
+            for ((k0, raw) in (entry["options"] as? Map<*, *>) ?: emptyMap<Any?, Any?>()) {
+                val key = k0.toString()
+                val specs = ls.map { it.options[key] }
+                val spec = if (specs.isNotEmpty() && specs.all { it != null }) specs[0] else null
+                if (spec == null) { drop("$where.options.$key", W.noLayoutOption(appName, key)); continue }
+                val v = place("$where.options.$key", raw, spec.copy(W.layoutOption(key)))
+                if (v !== Undefined) opts[key] = v
+            }
+            layouts += e
+        }
+        val settings = ArrayList<MutableMap<String, Any?>>()
+        for ((i, entry) in ((m["settings"] as? List<*>) ?: emptyList<Any?>()).withIndex()) {
+            val where = "settings[$i]"
+            if (entry !is Map<*, *> || entry["values"] !is Map<*, *>) { drop(where, W.needsValues); continue }
+            val e = applies(entry, where) ?: continue
+            if (!meantHere(e)) { e["elsewhere"] = true; settings += e; continue }
+            val values = LinkedHashMap<String, Any?>()
+            e["values"] = values
+            for ((k0, raw) in entry["values"] as Map<*, *>) {
+                val key = k0.toString()
+                val spec = c.settings[key]
+                val at = "$where.values.$key"
+                if (key.substringBefore('.').lowercase() in Look.NEVER_PACKABLE || (spec != null && !spec.packable)) { drop(at, W.unsafe); continue }
+                if (spec == null) { drop(at, W.noSetting(appName, key)); continue }
+                val v = place(at, raw, spec.copy(W.setting(key)))
+                if (v !== Undefined) values[key] = v
+            }
+            settings += e
+        }
+        val images = ArrayList<MutableMap<String, Any?>>()
+        val sounds = ArrayList<MutableMap<String, Any?>>()
+        fun offersImage(n: String) = n in c.images || (n.startsWith("icons/") && "icons/*" in c.images && (c.iconNames == null || n.substring(6) in c.iconNames))
+        val cleaned = HashMap<String, PackSvg.Result>()
+        for ((i, entry) in ((m["images"] as? List<*>) ?: emptyList<Any?>()).withIndex()) {
+            val where = "images[$i]"
+            if (entry !is Map<*, *> || entry["files"] !is Map<*, *>) { drop(where, W.needsFiles); continue }
+            val e = applies(entry, where) ?: continue
+            val out = LinkedHashMap<String, Any?>()
+            e["files"] = out
+            val here = meantHere(e)
+            for ((n0, path) in entry["files"] as Map<*, *>) {
+                val nm = n0.toString()
+                val at = "$where.files.$nm"
+                val fmt = imageFormat(nm)
+                if (fmt == null) { drop(at, W.imageName(nm)); continue }
+                if (here && !offersImage(nm)) { drop(at, W.notShown(appName, nm)); continue }
+                if (path !is String || !files.containsKey(path)) { drop(at, W.notInPack(tpl(path))); continue }
+                val ext = path.substringAfterLast('.')
+                if (ext !in fmt.types) { drop(at, W.takes(nm, fmt.types)); continue }
+                if (ext == "svg") {
+                    val key = "$path|${fmt.mono}|${fmt.grid}"
+                    val r = cleaned.getOrPut(key) { PackSvg.clean(files.getValue(path), fmt.mono, fmt.grid, W) }
+                    if (r is PackSvg.Result.Refused) { drop(at, "$path ${r.why}"); continue }
+                    out[nm] = linkedMapOf("path" to path, "svg" to (r as PackSvg.Result.Clean).svg)
+                } else {
+                    val size = PackZip.pictureSize(files.getValue(path))
+                    if (size == null || size.third != ext) { drop(at, W.notPicture(path, ext)); continue }
+                    val long = maxOf(size.first, size.second)
+                    if (long > PackLimits.IMAGE_PX) { drop(at, W.pixels(path, long, PackLimits.IMAGE_PX)); continue }
+                    out[nm] = linkedMapOf("path" to path, "picture" to ext, "w" to size.first.toDouble(), "h" to size.second.toDouble())
+                }
+            }
+            images += e
+        }
+        for ((i, entry) in ((m["sounds"] as? List<*>) ?: emptyList<Any?>()).withIndex()) {
+            val where = "sounds[$i]"
+            if (entry !is Map<*, *> || entry["files"] !is Map<*, *>) { drop(where, W.needsFiles); continue }
+            val e = applies(entry, where) ?: continue
+            val out = LinkedHashMap<String, Any?>()
+            e["files"] = out
+            for ((m0, path) in entry["files"] as Map<*, *>) {
+                val moment = m0.toString()
+                val at = "$where.files.$moment"
+                if (moment !in Look.SOUND_MOMENTS) { drop(at, W.soundMoment(moment)); continue }
+                if (path !is String || !files.containsKey(path) || !SOUND.containsMatchIn(path)) { drop(at, W.soundFile(tpl(path))); continue }
+                out[moment] = linkedMapOf("path" to path)
+            }
+            sounds += e
+        }
+        val modules = ((m["modules"] as? List<*>) ?: emptyList<Any?>()).filterIsInstance<Map<*, *>>()
+            .map { x -> linkedMapOf<String, Any?>("slot" to (x["slot"]?.takeIf { it != "" && it != false && it != 0.0 }?.let { tpl(it) } ?: ""), "contract" to x["contract"]) }
+
+        // An option whose range does not fit a place it stands for is refused, and with it every use of it.
+        val refused = badOptions.keys.toList()
+        val keep = options.filter { it.key !in refused }
+        for (k in refused) drop("option \"$k\"", W.refused(badOptions[k]))
+        val preview = ((m["preview"] as? List<*>) ?: emptyList<Any?>()).filter { it is String && files.containsKey(it) && PREVIEW.containsMatchIn(it) }.map { it as String }
+
+        var lookOut: List<MutableMap<String, Any?>> = look
+        var layoutsOut: List<MutableMap<String, Any?>> = layouts
+        var settingsOut: List<MutableMap<String, Any?>> = settings
+        var imagesOut: List<MutableMap<String, Any?>> = images
+        var soundsOut: List<MutableMap<String, Any?>> = sounds
+        if (refused.isNotEmpty()) {
+            // A refused option stays at its default, so a "when" on it is settled now: the entry
+            // applies when the default matches, and is dropped otherwise (as ui/still-packs.js).
+            val fixed = options.filter { it.key in refused }.associate { it.key to it.default }
+            fun settle(list: List<MutableMap<String, Any?>>) = list.filter { e ->
+                val w = e["when"] as? Map<*, *>
+                val k = w?.get("option") as? String
+                if (w == null || k == null || !fixed.containsKey(k)) return@filter true
+                if (!same(fixed[k], w["is"])) return@filter false
+                e.remove("when")
+                true
+            }
+            lookOut = settle(look); layoutsOut = settle(layouts); settingsOut = settle(settings); imagesOut = settle(images); soundsOut = settle(sounds)
+            // Unusable option uses disappear with the option (the web engine's unuse).
+            fun unuse(o: MutableMap<String, Any?>) {
+                for (k in o.keys.toList()) {
+                    val v = o[k]
+                    if ((v is OptionRef && v.option in refused) || (v is Map<*, *> && v["option"] in refused)) o.remove(k)
+                    else if (v is MutableMap<*, *>) unuse(v.obj())
+                }
+            }
+            for (part in listOf(lookOut, layoutsOut, settingsOut)) part.forEach { unuse(it) }
+        }
+
+        val pack = Pack(
+            format = asDouble(format).toInt(), id = id, name = name.trim(), version = version,
+            description = if (PackText.ok(m["description"], 140)) m["description"] else "", author = author.trim(),
+            homepage = (m["homepage"] as? String)?.takeIf { it.startsWith("https://") },
+            license = m["license"] as? String,
+            updates = (m["updates"] as? String)?.takeIf { it.startsWith("https://") },
+            needs = needs, preview = preview, options = keep,
+            look = lookOut, layouts = layoutsOut, settings = settingsOut, images = imagesOut, sounds = soundsOut, modules = modules, builtin = builtin,
+        )
+        return Validated(pack, dropped, notes.distinct(), summarise(pack, dropped, app, W))
+    }
+
+    /** Which parts a pack has for this app (and form, when given). */
+    fun partsHere(pack: Pack, app: String?, form: String?): List<String> {
+        fun here(e: Map<String, Any?>): Boolean {
+            val f = e["for"] as? Map<*, *>
+            val apps = f?.get("apps") as? List<*>
+            val forms = f?.get("forms") as? List<*>
+            return (f == null || ((apps == null || app == null || app in apps) && (forms == null || form == null || form in forms))) && e["elsewhere"] != true
+        }
+        return Look.PARTS.filter { p -> if (p == "modules") pack.modules.isNotEmpty() else pack.part(p).any { here(it) && hasValues(p, it) } }
+    }
+
+    private fun hasValues(part: String, e: Map<String, Any?>): Boolean = when (part) {
+        "look" -> listOf("colors", "motion", "shape", "type", "feel").any { (e[it] as? Map<*, *>)?.isNotEmpty() == true }
+        "layouts" -> e.containsKey("layout")
+        "settings" -> (e["values"] as? Map<*, *>)?.isNotEmpty() == true
+        else -> (e["files"] as? Map<*, *>)?.isNotEmpty() == true
+    }
+
+    private fun summarise(pack: Pack, dropped: List<LeftOut>, app: String?, W: PackWords): String {
+        val bits = partsHere(pack, app, null).map { W.part.getValue(it) }.toMutableList()
+        if (pack.options.isNotEmpty()) bits += W.options(pack.options.size)
+        var s = if (bits.isNotEmpty()) PackText.andList(bits, W.and) else W.nothing
+        if (dropped.isNotEmpty()) s += ". ${W.leftOut(dropped.size)}"
+        return s
+    }
+}

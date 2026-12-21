@@ -6,6 +6,7 @@
     <string name="slot_page">%1$s, Platz %2$d</string>
     <string name="slot_move_left">Nach links schieben</string>
     <string name="slot_move_right">Nach rechts schieben</string>
+    <string name="base_pages">%1$d Seiten offen</string>
     <string name="search_hint">Suchen oder Adresse eingeben</string>
     <string name="go">Los</string>
     <string name="reload">Neu laden</string>

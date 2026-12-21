@@ -1194,6 +1194,48 @@ const PACK_WORDS = {
   modulesLater: 'Its modules wait for a later Still. Its values apply now.',
   part: { look: 'Look', layouts: 'Layouts', settings: 'Settings', images: 'Images', sounds: 'Sounds', modules: 'Modules' },
 };
+// The same words in German, taken when the engine was made with lang 'de'.
+// An app's labels still win over both.
+const PACK_WORDS_DE = {
+  title: 'Packs',
+  note: 'Oben gewinnt. Was ein Pack auslässt, kommt vom nächsten darunter.',
+  row: 'Packs',
+  follow: 'Gemeinsamen Packs folgen',
+  followLine: 'Nutzt die Packs, die du für alle Still Apps gewählt hast',
+  list: 'Oben gewinnt',
+  unused: 'Hier nicht genutzt',
+  add: 'Pack hinzufügen',
+  addFile: 'Aus Datei hinzufügen',
+  addLine: 'Lege eine .stillpack hier ab oder wähle eine',
+  parts: 'Teile',
+  more: 'Mehr',
+  share: 'Teilen',
+  remove: 'Entfernen',
+  undo: 'Rückgängig',
+  why: 'Warum',
+  continue: 'Weiter',
+  close: 'Schließen',
+  required: 'Leg das fest, bevor es gilt. Weiter behält, was gewählt ist.',
+  by: (author, version) => `von ${author} · Version ${version}`,
+  added: (name, summary) => `${name} hinzugefügt: ${summary}`,
+  updated: (name, version) => `${name} auf ${version} aktualisiert`,
+  removed: (name) => `${name} entfernt`,
+  notAdded: (reason) => `Nicht hinzugefügt. ${reason}`,
+  leftOut: (n) => `${n} ${n === 1 ? 'Wert' : 'Werte'} ausgelassen`,
+  moved: (name, i, n) => `${name} ist jetzt an Stelle ${i} von ${n}`,
+  modulesLater: 'Seine Module warten auf ein späteres Still. Seine Werte gelten jetzt.',
+  color: { done: 'Fertig', code: 'Farbcode', standard: 'Die des Packs' },
+};
+const PACK_WORDS_BY = { de: PACK_WORDS_DE };
+/** The Packs page's words: the engine's language, then the app's labels. */
+function packWordsFor(packs, labels = {}) {
+  const lang = PACK_WORDS_BY[packs?.lang] || {};
+  return {
+    ...PACK_WORDS, ...lang, ...labels,
+    part: { ...PACK_WORDS.part, ...packs?.words?.part, ...labels.part },
+    color: { ...lang.color, ...labels.color },
+  };
+}
 function createPacksUI(opts = {}) {
   const packs = StillPacks.createPacks(opts);
   const sync = () => useLook(packs.script());
@@ -1202,13 +1244,13 @@ function createPacksUI(opts = {}) {
   return packs;
 }
 function packsRow(packs, { onOpen, labels = {} } = {}) {
-  const L = { ...PACK_WORDS, ...labels };
+  const L = packWordsFor(packs, labels);
   const row = actionRow({ title: L.row, note: packs.describe(), run: () => onOpen?.(row) });
   const off = packs.on(() => { if (!row.isConnected && row.dataset.seen) return off(); row.dataset.seen = '1'; row.querySelector('small').textContent = packs.describe(); });
   return row;
 }
 function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost } = {}) {
-  const L = { ...PACK_WORDS, ...labels, part: { ...PACK_WORDS.part, ...labels.part } };
+  const L = packWordsFor(packs, labels);
   const page = settings({ title: L.title, note: L.note, closeLabel: closeLabel || L.close, onClose, groups: [] });
   page.classList.add('st-packs');
   const body = page.querySelector('.st-settings-body');

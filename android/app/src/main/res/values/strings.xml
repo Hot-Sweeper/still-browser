@@ -7,6 +7,7 @@
     <string name="slot_page">%1$s, slot %2$d</string>
     <string name="slot_move_left">Move left</string>
     <string name="slot_move_right">Move right</string>
+    <string name="base_pages">%1$d pages open</string>
     <string name="search_hint">Search or type an address</string>
     <string name="go">Go</string>
     <string name="reload">Reload</string>

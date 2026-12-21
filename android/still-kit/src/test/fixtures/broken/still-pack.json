@@ -1,0 +1,69 @@
+{
+  "format": 1,
+  "id": "org.example.broken",
+  "name": "Broken",
+  "version": "0.1.0",
+  "description": "Every kind of value Still leaves out, for the tests",
+  "author": "Example",
+  "homepage": "http://example.org/not-https",
+  "needs": { "look": 1, "still-music": 1 },
+  "someFutureField": { "ignored": true },
+  "options": [
+    { "key": "big", "type": "number", "min": 0, "max": 3, "default": 1, "title": "Corners", "line": "Too wide a range for corners" },
+    { "key": "accent", "type": "color", "default": "#e0b0ff", "title": "Accent", "line": "Fine on its own" },
+    { "key": "Bad Key", "type": "switch", "default": true, "title": "Bad", "line": "A key with capitals" },
+    { "key": "nodefault", "type": "switch", "title": "No default", "line": "Every option needs one" },
+    { "key": "one", "type": "choice", "default": "a", "choices": [{ "value": "a", "title": "A" }], "title": "One", "line": "A choice of one" }
+  ],
+  "look": [
+    {
+      "colors": {
+        "oled": {
+          "still-canvas": "#101018",
+          "still-text": "url(https://example.org/x.png)",
+          "still-agent-rgb": "1, 2, 3"
+        },
+        "dark": {
+          "still-accent": "var(--still-text)",
+          "still-muted": "linear-gradient(#fff, #000)",
+          "still-line": "#ffffff80",
+          "still-soul-fill": { "option": "accent" },
+          "still-slot-shadow": "0 30px 90px rgba(0, 0, 0, .5)",
+          "still-not-a-token": "#fff"
+        },
+        "sepia": { "still-text": "#704214" }
+      },
+      "motion": {
+        "sheetEnter": 5000,
+        "hover": 30,
+        "DROP_SPRING": { "omega": 90, "zeta": 1 },
+        "drawer": [0.3, 3, 0, 1],
+        "teleport": 0
+      },
+      "shape": { "radius": { "option": "big" }, "pressScale": 0.5, "density": "airy" },
+      "type": { "font": "fonts/missing.woff2", "scale": 2 },
+      "feel": { "haptics": "buzz" }
+    },
+    { "for": { "apps": ["chrome"] }, "colors": { "dark": { "still-text": "#fff" } } },
+    { "when": { "option": "accent", "is": 3 }, "colors": { "dark": { "still-text": "#fff" } } }
+  ],
+  "layouts": [
+    { "for": { "apps": ["still-music"], "forms": ["desktop"] }, "layout": "spaceship" },
+    { "for": { "apps": ["still-music"], "forms": ["phone"] }, "layout": "base", "options": { "tabs.position": "left", "warp": 9 } }
+  ],
+  "settings": [
+    { "for": { "apps": ["still-music"] }, "values": {
+      "plugins.autoUpdate": false,
+      "home.address": "100.64.0.1",
+      "blocking.trackers": false,
+      "rows.swipeLeft": "delete",
+      "player.bounce": 7,
+      "nope": 1
+    } }
+  ],
+  "images": [
+    { "files": { "logo": "images/red.svg", "cover": "images/huge.png", "background/home": "images/missing.webp", "wallpaper": "images/red.svg" } },
+    { "files": { "icons/search": "images/evil.svg" } }
+  ],
+  "sounds": [{ "files": { "beep": "images/red.svg" } }]
+}
