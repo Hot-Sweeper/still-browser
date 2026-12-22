@@ -891,7 +891,8 @@ div.st-settings-row.st-device:active { scale: 1; }
 .st-pack-still .st-settings-row { cursor: default; }
 .st-packs-add { display: grid; }
 .st-packs-add .st-settings-row.st-drop { border-radius: 0; }
-.st-packs-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+/* Heard, not seen. Fixed: at the end of a long page it would else make the window itself scroll. */
+.st-packs-live { position: fixed; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 /* An ordered list in a row (StillUI.listRow): the parts of a layout, shown
    ones first in their order, hidden ones after them. A part lifts like a pack. */
 .st-order { display: grid; gap: 2px; margin: 0 -6px; }

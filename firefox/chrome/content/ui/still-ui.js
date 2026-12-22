@@ -1809,6 +1809,7 @@ const PACK_WORDS = {
   yours: (usual) => (usual ? `Yours, usually ${usual}` : 'Yours'),
   putBack: 'Put back',
   putBackLine: 'The way your packs and Still have it',
+  putBackLayout: 'The way your packs and Still have it, in every layout',
   isBack: 'Back to the usual',
   part: { look: 'Look', layouts: 'Layouts', settings: 'Settings', images: 'Images', sounds: 'Sounds', modules: 'Modules' },
 };
@@ -1884,6 +1885,7 @@ const PACK_WORDS_DE = {
   yours: (usual) => (usual ? `Deine Wahl, sonst ${usual}` : 'Deine Wahl'),
   putBack: 'Zurücksetzen',
   putBackLine: 'So wie deine Packs und Still es vorgeben',
+  putBackLayout: 'So wie deine Packs und Still es vorgeben, in jeder Anordnung',
   isBack: 'Wieder wie gewohnt',
   color: { done: 'Fertig', code: 'Farbcode', standard: 'Die des Packs' },
 };
@@ -2056,10 +2058,10 @@ function waitingRow({ title, why }) {
   row.setAttribute('aria-label', `${title}. ${why}`);
   return row;
 }
-function ownRows(packs, L, { read, set, putBack, waiting }) {
+function ownRows(packs, L, { read, set, putBack, waiting, backLine = L.putBackLine }) {
   const box = h('<div class="st-arrange"></div>');
   let rows = new Map(); // key -> { row, shape }
-  const back = actionRow({ title: L.putBack, note: L.putBackLine, run: () => {
+  const back = actionRow({ title: L.putBack, note: backLine, run: () => {
     const undo = putBack();
     haptic('confirm');
     toast(L.isBack, { action: L.undo, onAction: undo });
@@ -2091,7 +2093,7 @@ function ownRows(packs, L, { read, set, putBack, waiting }) {
     for (const o of list) {
       const copyEl = rows.get(o.key).row.querySelector('.st-settings-copy');
       copyEl.querySelector('.st-own')?.remove();
-      if (o.changed) copyEl.append(h(`<small class="st-own">${esc(L.yours(o.choices?.find((c) => c.value === o.usual)?.title))}</small>`));
+      if (o.changed) copyEl.append(h(`<small class="st-own">${esc(L.yours(o.value === o.usual ? null : o.choices?.find((c) => c.value === o.usual)?.title))}</small>`));
     }
     if (list.some((o) => o.changed)) box.append(back); else back.remove();
   }
@@ -2103,7 +2105,7 @@ function ownRows(packs, L, { read, set, putBack, waiting }) {
 function layoutGroup(packs, { title, labels = {}, waiting } = {}) {
   const L = packWordsFor(packs, labels);
   const rows = ownRows(packs, L, {
-    waiting,
+    waiting, backLine: L.putBackLayout, // a choice counts in every layout that takes it
     read: () => packs.arrangement(), set: (k, v) => packs.setLayoutOption(k, v),
     putBack() {
       const had = packs.arrangement().filter((o) => o.changed);
@@ -2115,14 +2117,15 @@ function layoutGroup(packs, { title, labels = {}, waiting } = {}) {
 }
 function gesturesGroup(packs, { title, labels = {} } = {}) {
   const L = packWordsFor(packs, labels);
-  return { title: title ?? L.gestures, rows: [ownRows(packs, L, {
+  const rows = ownRows(packs, L, {
     read: () => packs.gestures().map((g) => ({ ...g, key: g.trigger, type: 'choice' })), set: (k, v) => packs.setUserGesture(k, v),
     putBack() {
       const had = packs.gestures().filter((g) => g.changed);
       for (const g of had) packs.setUserGesture(g.trigger, undefined);
       return () => { for (const g of had) packs.setUserGesture(g.trigger, g.value); };
     },
-  })] };
+  });
+  return { title: title ?? L.gestures, rows: [rows], refresh: rows.refresh };
 }
 
 /* gestures(el, { place, rows, actions, icons, when, packs }): the triggers of
@@ -2320,6 +2323,7 @@ function moduleReview(packs, id, { labels = {}, host, onDone, added = false, mar
     },
   });
 }
+const REMOVED_HERE = new WeakMap(); // engine -> the packs removed on this page
 function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost, index, fetch: fetchFn, market, marketStore, follow: showFollow = true, arrange: arrangeToo = true, waiting, sync = null } = {}) {
   const L = packWordsFor(packs, labels);
   const page = settings({ title: L.title, note: L.note, closeLabel: closeLabel || L.close, onClose, groups: [] });
@@ -2537,6 +2541,9 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
   // After a Remove the cards close up, so other controls slide under the
   // pointer: they wait until it has moved (or a moment, for a finger).
   let removedToast = null;
+  // What was removed here has its Undo in the toast; a row only for what went another way.
+  const byHand = REMOVED_HERE.get(packs) || REMOVED_HERE.set(packs, new Map()).get(packs); // id -> when
+  let removing = null;
   function settle(e) {
     const at = { x: e.clientX, y: e.clientY };
     const go = (ev) => {
@@ -2552,7 +2559,10 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
     const byKey = e.detail === 0;
     if (!byKey) settle(e);
     const next = [...body.querySelectorAll('.st-pack')].find((g, i, all) => all[i - 1]?.dataset.id === p.id)?.dataset.id;
+    removing = p.id;
     const { undo } = packs.remove(p.id);
+    removing = null;
+    byHand.set(p.id, packs.removed().find((r) => r.id === p.id)?.at);
     haptic('confirm');
     removedToast = { id: p.id, ...toast(L.removed(p.name), { bold: p.name, action: L.undo, onAction: undo }) };
     if (byKey) rowsOf.get(next)?.head?.focus({ preventScroll: true });
@@ -2687,6 +2697,7 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
       addRows.append(browse);
     }
     for (const r of packs.removed()) {
+      if (r.id === removing || byHand.get(r.id) === r.at) continue;
       const row = h(`<div class="st-settings-row st-info" style="grid-template-columns:minmax(0,1fr) auto">${copy(L.removed(r.name))}<button class="st-pill st-sm" type="button">${esc(L.undo)}</button></div>`);
       row.querySelector('button').addEventListener('click', () => { packs.restore(r.id); haptic('confirm'); });
       addRows.append(row);
@@ -2701,11 +2712,12 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
   // The person's own layout and gestures: over every pack, under the list.
   // arrange: false for an app that shows them elsewhere in its Settings.
   // waiting: as in layoutGroup.
-  const ownGroups = arrangeToo ? [layoutGroup(packs, { labels, waiting }), gesturesGroup(packs, { labels })].map((g) => {
+  const ownParts = arrangeToo ? [layoutGroup(packs, { labels, waiting }), gesturesGroup(packs, { labels })] : [];
+  const ownGroups = ownParts.map((g) => {
     const sec = h(`<section class="st-settings-group"><h3>${esc(g.title)}</h3><div class="st-settings-rows"></div></section>`);
     sec.lastElementChild.append(...g.rows);
     return sec;
-  }) : [];
+  });
 
   // What changes without rebuilding: on and off, parts, option values and
   // notes, the pack's colours. Keeps a slider or a switch under the finger.
@@ -2786,6 +2798,8 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
   render();
   lookForUpdates();
   if (sync) askSync('status', {});
+  /** Looks again at what the app says (waiting), in place: the row in use keeps the focus. */
+  page.refresh = () => { refresh(); for (const g of ownParts) g.refresh(); };
   return page;
 }
 
@@ -3162,6 +3176,7 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
             const key = JSON.stringify([phase, who, c?.code, c?.nearby, c?.reason, asked, status?.runtime]);
             if (key === drawn) return;
             const held = drawn && [body, foot].some((x) => x.contains(doc.activeElement));
+            const heldNear = held ? doc.activeElement.dataset.url : null;
             drawn = key;
             body.dataset.phase = phase;
             if (phase === 'intro') {
@@ -3191,6 +3206,7 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
               const rows = body.querySelector('.st-connect-near');
               for (const n of near) {
                 const r = h(`<button class="st-settings-row st-device" type="button"${askingNow ? ' aria-disabled="true"' : ''}><span class="st-device-icon">${icon(KIND_ICON[n.kind] || 'computer', { cls: 'st-ic' })}</span>${copy(n.name)}${ICON.chevron}</button>`);
+                r.dataset.url = n.url;
                 r.addEventListener('click', () => { if (askingNow) return; haptic('tick'); asked = n.url; ask('connect.ask', { url: n.url }); });
                 rows.append(r);
               }
@@ -3198,7 +3214,8 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
             }
             foot.querySelector('[data-cancel]')?.addEventListener('click', close);
             // The step changed under the keyboard: Cancel, never the button that goes on.
-            if (held && doc.activeElement === doc.body) foot.querySelector('button')?.focus({ preventScroll: true });
+            // Only the list of devices changed: the same device stays the one in focus.
+            if (held && doc.activeElement === doc.body) ((heldNear && body.querySelector(`[data-url="${CSS.escape(heldNear)}"]`)) || foot.querySelector('button'))?.focus({ preventScroll: true });
           },
         };
         sheet.render();

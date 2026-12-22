@@ -1409,10 +1409,14 @@ function hasValues(part, e) {
   if (part === 'settings' || part === 'gestures') return isObj(e.values) && Object.keys(e.values).length > 0;
   return isObj(e.files) && Object.keys(e.files).length > 0;
 }
+/** Whether an option is one of this app's, in this form (null: any). */
+const optionHere = (o, app, form) => !o.for || ((!app || !o.for.apps || o.for.apps.includes(app)) && (!form || !o.for.forms || o.for.forms.includes(form)));
 /** code: false leaves its modules out, for a pack whose code was not allowed; null when nothing else is in it. */
-function summarise(pack, dropped, app, W = EN, code = true) {
+function summarise(pack, dropped, app, W = EN, code = true, form = null) {
+  // Only the options this app shows, in the form it has now.
+  const options = pack.options.filter((o) => optionHere(o, app, form)).length;
   const bits = partsHere(pack, app).filter((p) => code || p !== 'modules').map((p) => W.part[p]);
-  if (pack.options.length) bits.push(W.options(pack.options.length));
+  if (options) bits.push(W.options(options));
   if (!code && !bits.length && !dropped.length) return null;
   let s = bits.length ? andList(bits, W.and) : W.nothing;
   if (dropped.length) s += `. ${W.leftOut(dropped.length)}`;
@@ -2097,6 +2101,15 @@ export function sharedStore(host, first = {}, { tries = 6, tell = (e) => console
    written back untouched. Older shapes are read too: order and packs at the
    top of state.json, removed packs with their fingerprint at the top, an app
    file that is the list itself. */
+/** The parts of an apps/<app>.json: { list, user, rest }. rest: the keys the kit does not know, which go
+    back as they came. The older shape is the list itself, so its own keys (LIST_KEYS) stand at the top. */
+const LIST_KEYS = ['follow', 'order', 'packs'];
+export function appFileParts(file) {
+  const flat = !isObj(file.list);
+  const list = flat ? Object.fromEntries(LIST_KEYS.filter((k) => own(file, k)).map((k) => [k, file[k]])) : file.list;
+  const known = ['v', 'list', 'user', 'format', '$comment', ...(flat ? LIST_KEYS : [])];
+  return { list, user: file.user, rest: Object.fromEntries(Object.entries(file).filter(([k]) => !known.includes(k))) };
+}
 export const packsFolder = Object.freeze({
   /** The engine's state from { state, app (JSON texts or null), files: { fingerprint: bytes } }. */
   async read({ state: stateText, app: appText, files = {} } = {}, { app = 'still' } = {}) {
@@ -2136,10 +2149,11 @@ export const packsFolder = Object.freeze({
       const b = await body(slim);
       out.removed.push({ ...rest, installed: b ? { ...slim, ...b } : slim });
     }
-    const list = isObj(mineFile.list) ? mineFile.list
-      : Object.fromEntries(Object.entries(mineFile).filter(([k]) => !['user', 'v', 'format', '$comment'].includes(k)));
+    const { list, user, rest } = appFileParts(mineFile);
     out.apps = Object.keys(list).length ? { [app]: list } : {};
-    out.user = isObj(mineFile.user) ? mineFile.user : { settings: {}, layout: {} };
+    out.user = isObj(user) ? user : { settings: {}, layout: {} };
+    delete out.appRest;
+    if (Object.keys(rest).length) out.appRest = rest;
     return out;
   },
   /** What to write: { state, app (JSON texts), files: { fingerprint: zip bytes } the folder
@@ -2158,11 +2172,11 @@ export const packsFolder = Object.freeze({
       return Object.fromEntries(Object.entries(rec).filter(([k]) => k !== 'manifest' && k !== 'files'));
     };
     const shared = {};
-    for (const [k, v] of Object.entries(state || {})) if (!['apps', 'user', 'installed', 'removed'].includes(k)) shared[k] = v;
+    for (const [k, v] of Object.entries(state || {})) if (!['apps', 'user', 'installed', 'removed', 'appRest'].includes(k)) shared[k] = v;
     shared.v = 1;
     shared.installed = Object.fromEntries(Object.entries(state?.installed || {}).map(([id, r]) => [id, slim(r)]).filter(([, r]) => r));
     shared.removed = (state?.removed || []).filter(isObj).map((r) => ({ ...r, installed: slim(r.installed) || {} }));
-    const mineFile = { v: 1, list: state?.apps?.[app] || { follow: true }, user: state?.user || { settings: {}, layout: {} } };
+    const mineFile = { ...(isObj(state?.appRest) ? state.appRest : {}), v: 1, list: state?.apps?.[app] || { follow: true }, user: state?.user || { settings: {}, layout: {} } };
     return { state: `${JSON.stringify(shared, null, 1)}\n`, app: `${JSON.stringify(mineFile, null, 1)}\n`, files, keep: [...keep] };
   },
 });
@@ -2186,7 +2200,7 @@ export function createPacks({
   const base = validatePack(BASE_PACK, new Map(), { ...ctx, builtin: true }).pack;
   const listeners = new Set();
   let state = null;
-  let bodies = new Map(); // id -> { pack, files: Map, dropped, notes, summary, fingerprint }
+  let bodies = new Map(); // id -> { pack, files: Map, dropped, notes, fingerprint }
   // Packs this engine cannot read or check (a file gone, a newer format):
   // kept in the list exactly as they are, never shown, never dropped.
   let unread = new Set();
@@ -2198,7 +2212,9 @@ export function createPacks({
     state.apps ||= {};
     state.installed ||= {};
     state.removed ||= [];
-    state.user ||= { settings: {}, layout: {} };
+    state.user ||= {};
+    state.user.settings ||= {};
+    state.user.layout ||= {};
     bodies = new Map();
     unread = new Set();
     for (const [id, rec] of Object.entries(state.installed)) {
@@ -2351,9 +2367,11 @@ export function createPacks({
       const ok = await pageFontCovers(files.get(e.type.font)).catch(() => false);
       if (!ok) { delete e.type.font; v.dropped.push({ where: 'look.type.font', reason: W.fontLetters(null), ...leftOutWords('look.type.font', 'letters', { C, W, lang }) }); }
       delete e.type.fontUnchecked;
-      v.summary = summarise(v.pack, v.dropped, app, W);
     }
   }
+
+  /** "Look, Layouts and 2 options": what a pack brings to this app, as it is laid out now. */
+  const summaryOf = (v, code = true) => summarise(v.pack, v.dropped, app, W, code, form_);
 
   const api = {
     app, appName, lang, contract: C,
@@ -2427,7 +2445,7 @@ export function createPacks({
           list().packs[id] = before;
           commit('on', id);
         };
-        return { ok: true, id, name: v.pack.name, undo, same, updated: was && !fresh, on: e.on, summary: v.summary, summaryNoCode: summarise(v.pack, v.dropped, app, W, false), left: v.dropped, notes: v.notes, required: e.on ? [] : required, fingerprint: fp, modules: v.pack.modules.length > 0, revoked: changedCode.has(id) };
+        return { ok: true, id, name: v.pack.name, undo, same, updated: was && !fresh, on: e.on, summary: summaryOf(v), summaryNoCode: summaryOf(v, false), left: v.dropped, notes: v.notes, required: e.on ? [] : required, fingerprint: fp, modules: v.pack.modules.length > 0, revoked: changedCode.has(id) };
       } catch (err) {
         if (err instanceof PackError) return { ok: false, reason: err.say(W) };
         throw err;
@@ -2444,7 +2462,7 @@ export function createPacks({
         const v = validatePack(manifest, files, ctx);
         const modules = v.pack.modules.map((m) => ({ slot: m.slot, hosts: m.hosts, ...(m.wasm.length ? { wasm: true } : {}) }));
         return { ok: true, id: v.pack.id, name: v.pack.name, version: v.pack.version, author: v.pack.author, description: text(v.pack.description, lang),
-          modules, fingerprint: await fingerprint(files), summary: v.summary, left: v.dropped, installed: bodies.get(v.pack.id)?.pack.version || null };
+          modules, fingerprint: await fingerprint(files), summary: summaryOf(v), left: v.dropped, installed: bodies.get(v.pack.id)?.pack.version || null };
       } catch (err) {
         if (err instanceof PackError) return { ok: false, reason: err.say(W) };
         throw err;
@@ -2480,7 +2498,7 @@ export function createPacks({
         v = validatePack(r.installed.manifest, files, here);
         // What the page found out about these files still holds: the same parts, the same count.
         const old = gone.get(id);
-        if (old?.fingerprint === r.installed.fingerprint) v = { pack: old.pack, dropped: old.dropped, notes: old.notes, summary: old.summary };
+        if (old?.fingerprint === r.installed.fingerprint) v = { pack: old.pack, dropped: old.dropped, notes: old.notes };
       } catch { return false; }
       state.removed = state.removed.filter((x) => x !== r);
       state.installed[id] = r.installed;
@@ -2683,7 +2701,7 @@ export function createPacks({
         key: o.key, type: o.type, title: text(o.title, lang), line: text(o.line, lang),
         ...(o.type === 'choice' ? { choices: o.choices.map((v) => ({ value: v, title: text(o.names[v], lang) })) } : {}),
         ...(o.type === 'list' ? { members: o.members.map((v) => ({ value: v, title: text(o.names[v], lang), required: o.required.includes(v) })), max: o.max ?? null } : { min: o.min, max: o.max }),
-        value: resolved.layout.options[o.key]?.value, usual: without[o.key]?.value, from: resolved.layout.options[o.key]?.from, changed: own(state.user.arrange?.[form_] || {}, o.key),
+        value: resolved.layout.options[o.key]?.value, usual: without[o.key]?.value, from: resolved.layout.options[o.key]?.from, changed: resolved.layout.options[o.key]?.from === 'user' && own(state.user.arrange?.[form_] || {}, o.key),
       }));
     },
     /** What a trigger does now: the action's name, or null (nothing, or not offered here). */
@@ -2708,7 +2726,7 @@ export function createPacks({
       return gesturesHere(C, inputForms(form_, input)).map((g) => ({
         trigger: g.trigger, title: g.title ? text(g.title, lang) : StillArrange.triggerTitle(g.trigger, lang),
         choices: g.choices.map((a) => ({ value: a, title: a === 'none' ? text(StillArrange.PLACES.none, lang) : text(C.actions.get(a).title, lang) })),
-        value: resolved.gestures[g.trigger].value, usual: without[g.trigger].value, from: resolved.gestures[g.trigger].from, changed: own(state.user.gestures || {}, g.trigger),
+        value: resolved.gestures[g.trigger].value, usual: without[g.trigger].value, from: resolved.gestures[g.trigger].from, changed: resolved.gestures[g.trigger].from === 'user',
       }));
     },
     /** An action in the person's words, for a hint under the finger or a tooltip. */
@@ -2790,7 +2808,7 @@ export function createPacks({
       options: optionsOf(id),
       left: body ? body.dropped : [],
       notes: [...(body?.notes || []), ...noteLines(id), ...moduleNotes(id)],
-      summary: body?.summary || '',
+      summary: body ? summaryOf(body) : '',
       fingerprint: body?.fingerprint || null,
       swatches: swatchesOf(p),
     };
@@ -2802,7 +2820,7 @@ export function createPacks({
     if (!p) return [];
     const notes = noteMap(id);
     return p.options
-      .filter((o) => !o.for || ((!o.for.apps || o.for.apps.includes(app)) && (!o.for.forms || o.for.forms.includes(form_))))
+      .filter((o) => optionHere(o, app, form_))
       .map((o) => ({ ...o, title: text(o.title, lang), line: text(o.line, lang), choices: o.choices?.map((c) => ({ value: c.value, title: text(c.title, lang) })), ...(o.type === 'list' ? { members: o.members.map((c) => ({ value: c.value, title: text(c.title, lang), required: o.keep.includes(c.value) })), keep: undefined } : {}), value: e.options[o.key] ?? o.default, changed: own(e.options, o.key), note: notes.get(o.key) || null }))
       .sort((a, b) => (b.required - a.required));
   }

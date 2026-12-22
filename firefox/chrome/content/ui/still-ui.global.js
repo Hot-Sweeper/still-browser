@@ -2990,10 +2990,14 @@ function hasValues(part, e) {
   if (part === 'settings' || part === 'gestures') return isObj(e.values) && Object.keys(e.values).length > 0;
   return isObj(e.files) && Object.keys(e.files).length > 0;
 }
+/** Whether an option is one of this app's, in this form (null: any). */
+const optionHere = (o, app, form) => !o.for || ((!app || !o.for.apps || o.for.apps.includes(app)) && (!form || !o.for.forms || o.for.forms.includes(form)));
 /** code: false leaves its modules out, for a pack whose code was not allowed; null when nothing else is in it. */
-function summarise(pack, dropped, app, W = EN, code = true) {
+function summarise(pack, dropped, app, W = EN, code = true, form = null) {
+  // Only the options this app shows, in the form it has now.
+  const options = pack.options.filter((o) => optionHere(o, app, form)).length;
   const bits = partsHere(pack, app).filter((p) => code || p !== 'modules').map((p) => W.part[p]);
-  if (pack.options.length) bits.push(W.options(pack.options.length));
+  if (options) bits.push(W.options(options));
   if (!code && !bits.length && !dropped.length) return null;
   let s = bits.length ? andList(bits, W.and) : W.nothing;
   if (dropped.length) s += `. ${W.leftOut(dropped.length)}`;
@@ -3678,6 +3682,15 @@ function sharedStore(host, first = {}, { tries = 6, tell = (e) => console.warn('
    written back untouched. Older shapes are read too: order and packs at the
    top of state.json, removed packs with their fingerprint at the top, an app
    file that is the list itself. */
+/** The parts of an apps/<app>.json: { list, user, rest }. rest: the keys the kit does not know, which go
+    back as they came. The older shape is the list itself, so its own keys (LIST_KEYS) stand at the top. */
+const LIST_KEYS = ['follow', 'order', 'packs'];
+function appFileParts(file) {
+  const flat = !isObj(file.list);
+  const list = flat ? Object.fromEntries(LIST_KEYS.filter((k) => own(file, k)).map((k) => [k, file[k]])) : file.list;
+  const known = ['v', 'list', 'user', 'format', '$comment', ...(flat ? LIST_KEYS : [])];
+  return { list, user: file.user, rest: Object.fromEntries(Object.entries(file).filter(([k]) => !known.includes(k))) };
+}
 const packsFolder = Object.freeze({
   /** The engine's state from { state, app (JSON texts or null), files: { fingerprint: bytes } }. */
   async read({ state: stateText, app: appText, files = {} } = {}, { app = 'still' } = {}) {
@@ -3717,10 +3730,11 @@ const packsFolder = Object.freeze({
       const b = await body(slim);
       out.removed.push({ ...rest, installed: b ? { ...slim, ...b } : slim });
     }
-    const list = isObj(mineFile.list) ? mineFile.list
-      : Object.fromEntries(Object.entries(mineFile).filter(([k]) => !['user', 'v', 'format', '$comment'].includes(k)));
+    const { list, user, rest } = appFileParts(mineFile);
     out.apps = Object.keys(list).length ? { [app]: list } : {};
-    out.user = isObj(mineFile.user) ? mineFile.user : { settings: {}, layout: {} };
+    out.user = isObj(user) ? user : { settings: {}, layout: {} };
+    delete out.appRest;
+    if (Object.keys(rest).length) out.appRest = rest;
     return out;
   },
   /** What to write: { state, app (JSON texts), files: { fingerprint: zip bytes } the folder
@@ -3739,11 +3753,11 @@ const packsFolder = Object.freeze({
       return Object.fromEntries(Object.entries(rec).filter(([k]) => k !== 'manifest' && k !== 'files'));
     };
     const shared = {};
-    for (const [k, v] of Object.entries(state || {})) if (!['apps', 'user', 'installed', 'removed'].includes(k)) shared[k] = v;
+    for (const [k, v] of Object.entries(state || {})) if (!['apps', 'user', 'installed', 'removed', 'appRest'].includes(k)) shared[k] = v;
     shared.v = 1;
     shared.installed = Object.fromEntries(Object.entries(state?.installed || {}).map(([id, r]) => [id, slim(r)]).filter(([, r]) => r));
     shared.removed = (state?.removed || []).filter(isObj).map((r) => ({ ...r, installed: slim(r.installed) || {} }));
-    const mineFile = { v: 1, list: state?.apps?.[app] || { follow: true }, user: state?.user || { settings: {}, layout: {} } };
+    const mineFile = { ...(isObj(state?.appRest) ? state.appRest : {}), v: 1, list: state?.apps?.[app] || { follow: true }, user: state?.user || { settings: {}, layout: {} } };
     return { state: `${JSON.stringify(shared, null, 1)}\n`, app: `${JSON.stringify(mineFile, null, 1)}\n`, files, keep: [...keep] };
   },
 });
@@ -3767,7 +3781,7 @@ function createPacks({
   const base = validatePack(BASE_PACK, new Map(), { ...ctx, builtin: true }).pack;
   const listeners = new Set();
   let state = null;
-  let bodies = new Map(); // id -> { pack, files: Map, dropped, notes, summary, fingerprint }
+  let bodies = new Map(); // id -> { pack, files: Map, dropped, notes, fingerprint }
   // Packs this engine cannot read or check (a file gone, a newer format):
   // kept in the list exactly as they are, never shown, never dropped.
   let unread = new Set();
@@ -3779,7 +3793,9 @@ function createPacks({
     state.apps ||= {};
     state.installed ||= {};
     state.removed ||= [];
-    state.user ||= { settings: {}, layout: {} };
+    state.user ||= {};
+    state.user.settings ||= {};
+    state.user.layout ||= {};
     bodies = new Map();
     unread = new Set();
     for (const [id, rec] of Object.entries(state.installed)) {
@@ -3932,9 +3948,11 @@ function createPacks({
       const ok = await pageFontCovers(files.get(e.type.font)).catch(() => false);
       if (!ok) { delete e.type.font; v.dropped.push({ where: 'look.type.font', reason: W.fontLetters(null), ...leftOutWords('look.type.font', 'letters', { C, W, lang }) }); }
       delete e.type.fontUnchecked;
-      v.summary = summarise(v.pack, v.dropped, app, W);
     }
   }
+
+  /** "Look, Layouts and 2 options": what a pack brings to this app, as it is laid out now. */
+  const summaryOf = (v, code = true) => summarise(v.pack, v.dropped, app, W, code, form_);
 
   const api = {
     app, appName, lang, contract: C,
@@ -4008,7 +4026,7 @@ function createPacks({
           list().packs[id] = before;
           commit('on', id);
         };
-        return { ok: true, id, name: v.pack.name, undo, same, updated: was && !fresh, on: e.on, summary: v.summary, summaryNoCode: summarise(v.pack, v.dropped, app, W, false), left: v.dropped, notes: v.notes, required: e.on ? [] : required, fingerprint: fp, modules: v.pack.modules.length > 0, revoked: changedCode.has(id) };
+        return { ok: true, id, name: v.pack.name, undo, same, updated: was && !fresh, on: e.on, summary: summaryOf(v), summaryNoCode: summaryOf(v, false), left: v.dropped, notes: v.notes, required: e.on ? [] : required, fingerprint: fp, modules: v.pack.modules.length > 0, revoked: changedCode.has(id) };
       } catch (err) {
         if (err instanceof PackError) return { ok: false, reason: err.say(W) };
         throw err;
@@ -4025,7 +4043,7 @@ function createPacks({
         const v = validatePack(manifest, files, ctx);
         const modules = v.pack.modules.map((m) => ({ slot: m.slot, hosts: m.hosts, ...(m.wasm.length ? { wasm: true } : {}) }));
         return { ok: true, id: v.pack.id, name: v.pack.name, version: v.pack.version, author: v.pack.author, description: text(v.pack.description, lang),
-          modules, fingerprint: await fingerprint(files), summary: v.summary, left: v.dropped, installed: bodies.get(v.pack.id)?.pack.version || null };
+          modules, fingerprint: await fingerprint(files), summary: summaryOf(v), left: v.dropped, installed: bodies.get(v.pack.id)?.pack.version || null };
       } catch (err) {
         if (err instanceof PackError) return { ok: false, reason: err.say(W) };
         throw err;
@@ -4061,7 +4079,7 @@ function createPacks({
         v = validatePack(r.installed.manifest, files, here);
         // What the page found out about these files still holds: the same parts, the same count.
         const old = gone.get(id);
-        if (old?.fingerprint === r.installed.fingerprint) v = { pack: old.pack, dropped: old.dropped, notes: old.notes, summary: old.summary };
+        if (old?.fingerprint === r.installed.fingerprint) v = { pack: old.pack, dropped: old.dropped, notes: old.notes };
       } catch { return false; }
       state.removed = state.removed.filter((x) => x !== r);
       state.installed[id] = r.installed;
@@ -4264,7 +4282,7 @@ function createPacks({
         key: o.key, type: o.type, title: text(o.title, lang), line: text(o.line, lang),
         ...(o.type === 'choice' ? { choices: o.choices.map((v) => ({ value: v, title: text(o.names[v], lang) })) } : {}),
         ...(o.type === 'list' ? { members: o.members.map((v) => ({ value: v, title: text(o.names[v], lang), required: o.required.includes(v) })), max: o.max ?? null } : { min: o.min, max: o.max }),
-        value: resolved.layout.options[o.key]?.value, usual: without[o.key]?.value, from: resolved.layout.options[o.key]?.from, changed: own(state.user.arrange?.[form_] || {}, o.key),
+        value: resolved.layout.options[o.key]?.value, usual: without[o.key]?.value, from: resolved.layout.options[o.key]?.from, changed: resolved.layout.options[o.key]?.from === 'user' && own(state.user.arrange?.[form_] || {}, o.key),
       }));
     },
     /** What a trigger does now: the action's name, or null (nothing, or not offered here). */
@@ -4289,7 +4307,7 @@ function createPacks({
       return gesturesHere(C, inputForms(form_, input)).map((g) => ({
         trigger: g.trigger, title: g.title ? text(g.title, lang) : StillArrange.triggerTitle(g.trigger, lang),
         choices: g.choices.map((a) => ({ value: a, title: a === 'none' ? text(StillArrange.PLACES.none, lang) : text(C.actions.get(a).title, lang) })),
-        value: resolved.gestures[g.trigger].value, usual: without[g.trigger].value, from: resolved.gestures[g.trigger].from, changed: own(state.user.gestures || {}, g.trigger),
+        value: resolved.gestures[g.trigger].value, usual: without[g.trigger].value, from: resolved.gestures[g.trigger].from, changed: resolved.gestures[g.trigger].from === 'user',
       }));
     },
     /** An action in the person's words, for a hint under the finger or a tooltip. */
@@ -4371,7 +4389,7 @@ function createPacks({
       options: optionsOf(id),
       left: body ? body.dropped : [],
       notes: [...(body?.notes || []), ...noteLines(id), ...moduleNotes(id)],
-      summary: body?.summary || '',
+      summary: body ? summaryOf(body) : '',
       fingerprint: body?.fingerprint || null,
       swatches: swatchesOf(p),
     };
@@ -4383,7 +4401,7 @@ function createPacks({
     if (!p) return [];
     const notes = noteMap(id);
     return p.options
-      .filter((o) => !o.for || ((!o.for.apps || o.for.apps.includes(app)) && (!o.for.forms || o.for.forms.includes(form_))))
+      .filter((o) => optionHere(o, app, form_))
       .map((o) => ({ ...o, title: text(o.title, lang), line: text(o.line, lang), choices: o.choices?.map((c) => ({ value: c.value, title: text(c.title, lang) })), ...(o.type === 'list' ? { members: o.members.map((c) => ({ value: c.value, title: text(c.title, lang), required: o.keep.includes(c.value) })), keep: undefined } : {}), value: e.options[o.key] ?? o.default, changed: own(e.options, o.key), note: notes.get(o.key) || null }))
       .sort((a, b) => (b.required - a.required));
   }
@@ -4774,7 +4792,7 @@ const { arrange, PLACES, GESTURES, GESTURE_PLACES, triggerKind, triggerTitle, ke
 /** Readable source for every module (still-modules.js), for check.mjs and the marketplace. */
 const moduleSourceProblems = StillModules.moduleSourceProblems;
 
-return Object.freeze({ PACK_FORMAT, LOOK_CONTRACT, STILL_ID, BASE_ID, CONTEXTS, PARTS, LIMITS, SOUND_MOMENTS, parseColor, over, contrast, huesApart, parseShadow, LOOK, text, PACK_TEXT, packWords, PackError, readZip, writeZip, fingerprint, shortPrint, readPack, cleanSvg, pictureSize, fontCovers, isNever, normaliseContract, declaredContract, ownOf, leftOutWords, nameProblem, validatePack, soundSeconds, partsHere, resolveStack, mutedOnPicture, scrimFor, lookVars, lookCss, trustedColors, lookForScript, memoryStore, localStore, APPROVALS_FILE, approvalRecord, hostApprovals, sameValue, mergeState, sharedStore, packsFolder, createPacks, MARKET, MARKET_TEXT, marketWords, appTitle, marketAddress, compareVersions, parseIndex, marketUpdates, checkDownload, createMarket, marketFetch, moduleSourceProblems, arrange, PLACES, GESTURES, GESTURE_PLACES, triggerKind, triggerTitle, keyTrigger, STILL_PACK, BASE_PACK });
+return Object.freeze({ PACK_FORMAT, LOOK_CONTRACT, STILL_ID, BASE_ID, CONTEXTS, PARTS, LIMITS, SOUND_MOMENTS, parseColor, over, contrast, huesApart, parseShadow, LOOK, text, PACK_TEXT, packWords, PackError, readZip, writeZip, fingerprint, shortPrint, readPack, cleanSvg, pictureSize, fontCovers, isNever, normaliseContract, declaredContract, ownOf, leftOutWords, nameProblem, validatePack, soundSeconds, partsHere, resolveStack, mutedOnPicture, scrimFor, lookVars, lookCss, trustedColors, lookForScript, memoryStore, localStore, APPROVALS_FILE, approvalRecord, hostApprovals, sameValue, mergeState, sharedStore, appFileParts, packsFolder, createPacks, MARKET, MARKET_TEXT, marketWords, appTitle, marketAddress, compareVersions, parseIndex, marketUpdates, checkDownload, createMarket, marketFetch, moduleSourceProblems, arrange, PLACES, GESTURES, GESTURE_PLACES, triggerKind, triggerTitle, keyTrigger, STILL_PACK, BASE_PACK });
 })();
 
 const doc = typeof document !== 'undefined' ? document : null;
@@ -6575,6 +6593,7 @@ const PACK_WORDS = {
   yours: (usual) => (usual ? `Yours, usually ${usual}` : 'Yours'),
   putBack: 'Put back',
   putBackLine: 'The way your packs and Still have it',
+  putBackLayout: 'The way your packs and Still have it, in every layout',
   isBack: 'Back to the usual',
   part: { look: 'Look', layouts: 'Layouts', settings: 'Settings', images: 'Images', sounds: 'Sounds', modules: 'Modules' },
 };
@@ -6650,6 +6669,7 @@ const PACK_WORDS_DE = {
   yours: (usual) => (usual ? `Deine Wahl, sonst ${usual}` : 'Deine Wahl'),
   putBack: 'Zurücksetzen',
   putBackLine: 'So wie deine Packs und Still es vorgeben',
+  putBackLayout: 'So wie deine Packs und Still es vorgeben, in jeder Anordnung',
   isBack: 'Wieder wie gewohnt',
   color: { done: 'Fertig', code: 'Farbcode', standard: 'Die des Packs' },
 };
@@ -6822,10 +6842,10 @@ function waitingRow({ title, why }) {
   row.setAttribute('aria-label', `${title}. ${why}`);
   return row;
 }
-function ownRows(packs, L, { read, set, putBack, waiting }) {
+function ownRows(packs, L, { read, set, putBack, waiting, backLine = L.putBackLine }) {
   const box = h('<div class="st-arrange"></div>');
   let rows = new Map(); // key -> { row, shape }
-  const back = actionRow({ title: L.putBack, note: L.putBackLine, run: () => {
+  const back = actionRow({ title: L.putBack, note: backLine, run: () => {
     const undo = putBack();
     haptic('confirm');
     toast(L.isBack, { action: L.undo, onAction: undo });
@@ -6857,7 +6877,7 @@ function ownRows(packs, L, { read, set, putBack, waiting }) {
     for (const o of list) {
       const copyEl = rows.get(o.key).row.querySelector('.st-settings-copy');
       copyEl.querySelector('.st-own')?.remove();
-      if (o.changed) copyEl.append(h(`<small class="st-own">${esc(L.yours(o.choices?.find((c) => c.value === o.usual)?.title))}</small>`));
+      if (o.changed) copyEl.append(h(`<small class="st-own">${esc(L.yours(o.value === o.usual ? null : o.choices?.find((c) => c.value === o.usual)?.title))}</small>`));
     }
     if (list.some((o) => o.changed)) box.append(back); else back.remove();
   }
@@ -6869,7 +6889,7 @@ function ownRows(packs, L, { read, set, putBack, waiting }) {
 function layoutGroup(packs, { title, labels = {}, waiting } = {}) {
   const L = packWordsFor(packs, labels);
   const rows = ownRows(packs, L, {
-    waiting,
+    waiting, backLine: L.putBackLayout, // a choice counts in every layout that takes it
     read: () => packs.arrangement(), set: (k, v) => packs.setLayoutOption(k, v),
     putBack() {
       const had = packs.arrangement().filter((o) => o.changed);
@@ -6881,14 +6901,15 @@ function layoutGroup(packs, { title, labels = {}, waiting } = {}) {
 }
 function gesturesGroup(packs, { title, labels = {} } = {}) {
   const L = packWordsFor(packs, labels);
-  return { title: title ?? L.gestures, rows: [ownRows(packs, L, {
+  const rows = ownRows(packs, L, {
     read: () => packs.gestures().map((g) => ({ ...g, key: g.trigger, type: 'choice' })), set: (k, v) => packs.setUserGesture(k, v),
     putBack() {
       const had = packs.gestures().filter((g) => g.changed);
       for (const g of had) packs.setUserGesture(g.trigger, undefined);
       return () => { for (const g of had) packs.setUserGesture(g.trigger, g.value); };
     },
-  })] };
+  });
+  return { title: title ?? L.gestures, rows: [rows], refresh: rows.refresh };
 }
 
 /* gestures(el, { place, rows, actions, icons, when, packs }): the triggers of
@@ -7086,6 +7107,7 @@ function moduleReview(packs, id, { labels = {}, host, onDone, added = false, mar
     },
   });
 }
+const REMOVED_HERE = new WeakMap(); // engine -> the packs removed on this page
 function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost, index, fetch: fetchFn, market, marketStore, follow: showFollow = true, arrange: arrangeToo = true, waiting, sync = null } = {}) {
   const L = packWordsFor(packs, labels);
   const page = settings({ title: L.title, note: L.note, closeLabel: closeLabel || L.close, onClose, groups: [] });
@@ -7303,6 +7325,9 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
   // After a Remove the cards close up, so other controls slide under the
   // pointer: they wait until it has moved (or a moment, for a finger).
   let removedToast = null;
+  // What was removed here has its Undo in the toast; a row only for what went another way.
+  const byHand = REMOVED_HERE.get(packs) || REMOVED_HERE.set(packs, new Map()).get(packs); // id -> when
+  let removing = null;
   function settle(e) {
     const at = { x: e.clientX, y: e.clientY };
     const go = (ev) => {
@@ -7318,7 +7343,10 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
     const byKey = e.detail === 0;
     if (!byKey) settle(e);
     const next = [...body.querySelectorAll('.st-pack')].find((g, i, all) => all[i - 1]?.dataset.id === p.id)?.dataset.id;
+    removing = p.id;
     const { undo } = packs.remove(p.id);
+    removing = null;
+    byHand.set(p.id, packs.removed().find((r) => r.id === p.id)?.at);
     haptic('confirm');
     removedToast = { id: p.id, ...toast(L.removed(p.name), { bold: p.name, action: L.undo, onAction: undo }) };
     if (byKey) rowsOf.get(next)?.head?.focus({ preventScroll: true });
@@ -7453,6 +7481,7 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
       addRows.append(browse);
     }
     for (const r of packs.removed()) {
+      if (r.id === removing || byHand.get(r.id) === r.at) continue;
       const row = h(`<div class="st-settings-row st-info" style="grid-template-columns:minmax(0,1fr) auto">${copy(L.removed(r.name))}<button class="st-pill st-sm" type="button">${esc(L.undo)}</button></div>`);
       row.querySelector('button').addEventListener('click', () => { packs.restore(r.id); haptic('confirm'); });
       addRows.append(row);
@@ -7467,11 +7496,12 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
   // The person's own layout and gestures: over every pack, under the list.
   // arrange: false for an app that shows them elsewhere in its Settings.
   // waiting: as in layoutGroup.
-  const ownGroups = arrangeToo ? [layoutGroup(packs, { labels, waiting }), gesturesGroup(packs, { labels })].map((g) => {
+  const ownParts = arrangeToo ? [layoutGroup(packs, { labels, waiting }), gesturesGroup(packs, { labels })] : [];
+  const ownGroups = ownParts.map((g) => {
     const sec = h(`<section class="st-settings-group"><h3>${esc(g.title)}</h3><div class="st-settings-rows"></div></section>`);
     sec.lastElementChild.append(...g.rows);
     return sec;
-  }) : [];
+  });
 
   // What changes without rebuilding: on and off, parts, option values and
   // notes, the pack's colours. Keeps a slider or a switch under the finger.
@@ -7552,6 +7582,8 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
   render();
   lookForUpdates();
   if (sync) askSync('status', {});
+  /** Looks again at what the app says (waiting), in place: the row in use keeps the focus. */
+  page.refresh = () => { refresh(); for (const g of ownParts) g.refresh(); };
   return page;
 }
 
@@ -7928,6 +7960,7 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
             const key = JSON.stringify([phase, who, c?.code, c?.nearby, c?.reason, asked, status?.runtime]);
             if (key === drawn) return;
             const held = drawn && [body, foot].some((x) => x.contains(doc.activeElement));
+            const heldNear = held ? doc.activeElement.dataset.url : null;
             drawn = key;
             body.dataset.phase = phase;
             if (phase === 'intro') {
@@ -7957,6 +7990,7 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
               const rows = body.querySelector('.st-connect-near');
               for (const n of near) {
                 const r = h(`<button class="st-settings-row st-device" type="button"${askingNow ? ' aria-disabled="true"' : ''}><span class="st-device-icon">${icon(KIND_ICON[n.kind] || 'computer', { cls: 'st-ic' })}</span>${copy(n.name)}${ICON.chevron}</button>`);
+                r.dataset.url = n.url;
                 r.addEventListener('click', () => { if (askingNow) return; haptic('tick'); asked = n.url; ask('connect.ask', { url: n.url }); });
                 rows.append(r);
               }
@@ -7964,7 +7998,8 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
             }
             foot.querySelector('[data-cancel]')?.addEventListener('click', close);
             // The step changed under the keyboard: Cancel, never the button that goes on.
-            if (held && doc.activeElement === doc.body) foot.querySelector('button')?.focus({ preventScroll: true });
+            // Only the list of devices changed: the same device stays the one in focus.
+            if (held && doc.activeElement === doc.body) ((heldNear && body.querySelector(`[data-url="${CSS.escape(heldNear)}"]`)) || foot.querySelector('button'))?.focus({ preventScroll: true });
           },
         };
         sheet.render();
