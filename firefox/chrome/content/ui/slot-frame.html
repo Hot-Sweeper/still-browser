@@ -67,14 +67,14 @@
   }, true);
   addEventListener('error', (e) => fail(e.message || (e.target && e.target.tagName ? `${e.target.tagName.toLowerCase()} failed` : 'error')), true);
   addEventListener('unhandledrejection', (e) => fail(e.reason && e.reason.message || e.reason), true);
-  // Two real keys are told, never as keys for the app: Escape, when the module
-  // left it alone (decided once the event is done), gives the keyboard back;
-  // Tab, because focus may then walk into the next module's frame.
+  // Two real keys are told, never as keys for the app: Escape gives the keyboard
+  // back, whatever the module does with it; Tab, because focus may then walk into
+  // the next module's frame. Told at once, before any listener of the module runs.
   addEventListener('keydown', (e) => {
     if (!e.isTrusted) return;
     byPress = false;
-    if ((e.key !== 'Escape' && e.key !== 'Tab') || e.ctrlKey || e.altKey || e.metaKey) return;
-    later(() => { if (!e.defaultPrevented) send({ type: 'key', key: e.key }); }, 0);
+    if ((e.key !== 'Escape' && e.key !== 'Tab') || e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return;
+    send({ type: 'key', key: e.key });
   }, true);
   // A real press inside the frame: the app lets keyboard focus follow it.
   // Focus that arrives without one is taken back (StillUI.slot). When the press
@@ -100,6 +100,14 @@
   for (const type of ['pointerup', 'pointercancel', 'contextmenu', 'dragend']) addEventListener(type, (e) => { if (e.isTrusted) later(() => rest(writes()), 0); }, true);
   // A press that opens a field a moment later, and a choice made from a list with the mouse.
   addEventListener('focusin', () => { if (now() - released < 1000 && writes()) send({ type: 'rest', text: true }); }, true);
+  // Focus that comes in with no press and with no script behind it was put here by the computer itself: a screen
+  // reader, say. Between two listeners of one event waiting microtasks run only when no script is on the stack,
+  // so the second one here can tell a module's own focus(), whatever it was called through, from that.
+  const soon = queueMicrotask;
+  let alone = false;
+  const was = () => { alone = true; };
+  addEventListener('focusin', () => { alone = false; soon(was); }, true);
+  addEventListener('focusin', (e) => { if (alone && e.isTrusted && !e.relatedTarget && now() - touched > 1000 && now() - released > 1000) send({ type: 'outside' }); }, true);
   addEventListener('change', (e) => { if (e.isTrusted && byPress && e.target && e.target.localName === 'select') rest(false); }, true);
 
   // Ways around the policy's reports, closed before the module exists: a

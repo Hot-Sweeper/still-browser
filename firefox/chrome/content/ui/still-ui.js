@@ -1507,9 +1507,11 @@ function reorder(listEl, { items, handle, ignore, move: moved }) {
     };
     if (touch) timer = setTimeout(() => { held = true; lift(); }, 380);
     const place = () => {
-      const mid = tops[i0] + hs[i0] / 2 + dy;
-      let t = 0;
-      movable.forEach((x, j) => { if (j !== i0 && tops[j] + hs[j] / 2 < mid) t++; });
+      // The edge that goes first passes the middle of the others: so a tall one gets above a short one too.
+      const top = tops[i0] + dy, end = top + hs[i0], mid = (j) => tops[j] + hs[j] / 2;
+      let t = i0;
+      if (dy < 0) while (t > 0 && top < mid(t - 1)) t--;
+      else while (t < movable.length - 1 && end > mid(t + 1)) t++;
       if (t !== target) { target = t; haptic('tick'); }
       movable.forEach((x, j) => {
         if (j === i0) return;
@@ -1566,8 +1568,8 @@ function reorder(listEl, { items, handle, ignore, move: moved }) {
    pickRow({ title, note, choices: [{ value, title }], value, onChange })
    one of many: the value at the row's end, Still's menu under it. */
 const ORDER_WORDS = {
-  en: { stays: 'Always there', show: (n) => `Show ${n}`, grip: (n, i, c) => `Move ${n}, place ${i} of ${c}`, moved: (n, i, c) => `${n} is now ${i} of ${c}` },
-  de: { stays: 'Bleibt immer', show: (n) => `${n} zeigen`, grip: (n, i, c) => `${n} verschieben, Stelle ${i} von ${c}`, moved: (n, i, c) => `${n} ist jetzt an Stelle ${i} von ${c}` },
+  en: { stays: 'Always there', show: (n) => `Show ${n}`, grip: (n, i, c) => `Move ${n}, place ${i} of ${c}`, hidden: (n) => `${n}, hidden`, moved: (n, i, c) => `${n} is now ${i} of ${c}` },
+  de: { stays: 'Bleibt immer', show: (n) => `${n} zeigen`, grip: (n, i, c) => `${n} verschieben, Stelle ${i} von ${c}`, hidden: (n) => `${n}, ausgeblendet`, moved: (n, i, c) => `${n} ist jetzt an Stelle ${i} von ${c}` },
 };
 function listRow({ title, note, members = [], value = [], max, onChange, lang = 'en', labels = {} } = {}) {
   const L = { ...(ORDER_WORDS[lang] || ORDER_WORDS.en), ...labels };
@@ -1616,7 +1618,7 @@ function listRow({ title, note, members = [], value = [], max, onChange, lang = 
       el.toggleAttribute('data-movable', on && list.length > 1);
       const grip = el.querySelector('.st-order-grip');
       grip.disabled = !on || list.length < 2;
-      grip.setAttribute('aria-label', L.grip(m.title, i + 1, list.length));
+      grip.setAttribute('aria-label', on ? L.grip(m.title, i + 1, list.length) : L.hidden(m.title));
       const sw = el.querySelector('.st-order-switch');
       sw?.setAttribute('aria-checked', String(on));
       sw?.setAttribute('aria-disabled', String(!on && !!max && list.length >= max));
@@ -1665,6 +1667,7 @@ function reviewSheet({ host = doc.body, build, label, onClose, trusted: own = fa
     if (!open) return;
     open = false;
     sheets.splice(sheets.indexOf(close), 1);
+    fit?.disconnect();
     el.classList.remove('st-open');
     scrim.classList.remove('st-show');
     doc.removeEventListener('keydown', key, true);
@@ -1679,6 +1682,20 @@ function reviewSheet({ host = doc.body, build, label, onClose, trusted: own = fa
   doc.addEventListener('keydown', key, true);
   scrim.addEventListener('click', close);
   build(el.querySelector('.st-review-body'), el.querySelector('.st-review-foot'), close);
+  // It stands centred by half its height, so that is an even number: else Firefox can lose the line at its
+  // lower edge between two rows of the screen. Again whenever what is in it grows or shrinks.
+  let fit = null;
+  if (!el.classList.contains('st-as-sheet')) {
+    const even = () => {
+      const had = el.style.minHeight;
+      el.style.minHeight = '';
+      const h = parseFloat(getComputedStyle(el).height), next = h > 0 ? `${2 * Math.ceil(h / 2 - .001)}px` : had;
+      el.style.minHeight = next;
+    };
+    even();
+    fit = new ResizeObserver(even);
+    for (const x of [el, el.firstElementChild, el.lastElementChild]) fit.observe(x);
+  }
   requestAnimationFrame(() => {
     el.classList.add('st-open');
     scrim.classList.add('st-show');
@@ -2518,17 +2535,11 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
     addFiles([...e.dataTransfer.files]);
   });
 
-  // On, or first this device's review sheet when the pack arrived from
-  // another device with modules (locked here until approved here).
-  function turnOn(id, refused) {
+  // On at once; taken into this list just now, its code asks, as after adding it.
+  function turnOn(id) {
     const fresh = packs.row(id)?.available;
-    if (!packs.setOn(id, true)?.review) {
-      // Taken into this list just now: its code asks, as after adding it.
-      if (fresh) askCode(id, true, {}, () => {});
-      return;
-    }
-    refused?.();
-    moduleReview(packs, id, { labels, host: host(), onDone: (ok) => { if (ok) packs.setOn(id, true); } });
+    packs.setOn(id, true);
+    if (fresh) askCode(id, true, {}, () => {});
   }
 
   // Before a pack with required options first applies: those options, set to
@@ -2574,7 +2585,7 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
   function headRow(p) {
     const back = () => row.setAttribute('aria-checked', 'false');
     const row = switchRow({ title: p.name, note: p.description, checked: p.on, onChange: (on) => {
-      if (on && !packs.row(p.id).asked) { back(); requiredSheet(p.id); } else if (!on) packs.setOn(p.id, false); else turnOn(p.id, back);
+      if (on && !packs.row(p.id).asked) { back(); requiredSheet(p.id); } else if (!on) packs.setOn(p.id, false); else turnOn(p.id);
     } });
     row.querySelector('strong').insertAdjacentHTML('beforeend', ` <small>${esc(p.version)}</small>`);
     return row;
@@ -2891,8 +2902,8 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
    devicesGroup(host, opts) is the settings group { title, rows };
    devices(host, opts) the element alone (refresh(), flush(), stop()). opts: lang,
    labels (any line), sheetHost, home: false where the app already shows
-   its own Home row (Still Music), packs: the engine, so packs with modules
-   that arrived from another device show as off here until approved here. */
+   its own Home row (Still Music), packs: the engine, so packs that
+   arrived from another device say that their code waits for a yes here. */
 const SYNC_WORDS = {
   en: {
     title: 'Devices',
@@ -2955,7 +2966,7 @@ const SYNC_WORDS = {
     held: (n, by) => `${n === 1 ? '1 pack was' : `${n} packs were`} removed on ${by || 'another device'}. Remove ${n === 1 ? 'it' : 'them'} here too?`,
     remove: 'Remove',
     keep: 'Keep',
-    locked: (name) => `${name} has parts that run code. Turn it on under Packs to check them here.`,
+    codeWaits: (name) => `${name} has parts that run code. Turn on Modules under Packs to use them here.`,
     needs: {
       runtime: 'Connecting devices needs Node.js on this computer. Install it, then try again.',
       'tailscale-missing': 'Tailscale is not on this computer. Install it and sign in, then try again.',
@@ -3035,7 +3046,7 @@ const SYNC_WORDS = {
     held: (n, by) => `${n === 1 ? '1 Pack wurde' : `${n} Packs wurden`} auf ${by || 'einem anderen Gerät'} entfernt. Hier auch entfernen?`,
     remove: 'Entfernen',
     keep: 'Behalten',
-    locked: (name) => `${name} hat Teile, die Code ausführen. Schalte es unter Packs ein, um sie hier zu prüfen.`,
+    codeWaits: (name) => `${name} hat Teile, die Code ausführen. Schalte unter Packs seine Module ein, um sie hier zu nutzen.`,
     needs: {
       runtime: 'Zum Verbinden braucht dieser Computer Node.js. Installier es, dann versuch es nochmal.',
       'tailscale-missing': 'Tailscale ist nicht auf diesem Computer. Installier es und melde dich an, dann versuch es nochmal.',
@@ -3151,7 +3162,7 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
     for (const [id, name] of late) { const r = infoRow({ title: L.disconnecting(name) }); r.dataset.disconnecting = id; r.classList.add('st-muted'); rows.push(r); }
     // Packs with modules from another device: the app knows (approvals.json is this device's, sync never reads it).
     const names = new Map((packs?.list?.() || []).map((x) => [x.id, x.name]));
-    for (const id of running() ? packs?.locked?.() || [] : []) rows.push(infoRow({ title: names.get(id) || id, note: L.locked(names.get(id) || id) }));
+    for (const id of running() ? packs?.codeWaits?.() || [] : []) rows.push(infoRow({ title: names.get(id) || id, note: L.codeWaits(names.get(id) || id) }));
     const needs = status && status.running === false && status.runtime === false;
     const connect = actionRow({ title: L.connect, note: needs ? L.needs.runtime : L.connectLine, run: openConnect });
     connect.dataset.row = 'connect';
@@ -3457,8 +3468,16 @@ const frameWindows = new WeakMap(); // contentWindow -> slot controller, kept af
 // Where the app's keyboard focus was, outside any module's frame, latest last,
 // null where it was nowhere: a frame gives the keyboard back to there. Per document.
 const focusTrails = new WeakMap();
-// When a real Tab was pressed last, in the app or in a module: focus may then walk into a frame.
-let tabAt = -1e9;
+// The last real Tab, in the app (from: null) or in a module's frame: focus may then walk into a frame, once.
+// One Tab is one move, so it is spent as soon as focus has arrived somewhere.
+const NEVER = -1e9;
+let tab = { at: NEVER, from: null };
+const tabSpent = () => { tab = { at: NEVER, from: null }; };
+// What showed a focus ring while it had the focus, or is written in: after a press in a module the keyboard goes back to such
+// a part only. A button pressed with the mouse would be pressed again by the next Space.
+const ringed = new WeakSet();
+const noteRing = (t) => { if (t?.nodeType !== 1) return; if (t.matches(':focus-visible, input:not([type="button" i], [type="checkbox" i], [type="radio" i], [type="submit" i], [type="reset" i], [type="image" i], [type="file" i], [type="color" i], [type="range" i]), textarea, [contenteditable]:not([contenteditable="false" i])')) ringed.add(t); else ringed.delete(t); };
+let giving = false; // the kit itself is giving focus back
 const isSlotFrame = (t) => !!t?.classList?.contains('st-slot-frame');
 // A slot may sit in another document than the kit (Still's window around its pages): each is watched once.
 const focusSeen = new WeakSet();
@@ -3469,7 +3488,9 @@ function watchFocus(d) {
   focusTrails.set(d, trail);
   const seen = (t) => {
     if (t?.nodeType !== 1 || t === d.body || t === d.documentElement || isSlotFrame(t)) return;
-    for (const s of liveSlots) s.appFocused(d, trail);
+    tabSpent();
+    if (!giving) noteRing(t);
+    for (const s of liveSlots) s.appFocused(d, trail, giving);
     if (trail.at(-1) === t) return;
     trail.push(t);
     while (trail.length > 8) trail.shift();
@@ -3480,7 +3501,13 @@ function watchFocus(d) {
   d.addEventListener('selectionchange', () => { if (d.activeElement !== trail.at(-1)) seen(d.activeElement); }, true);
   // Let go of, not gone: from here on the app has the keyboard with nothing in focus.
   d.addEventListener('focusout', () => setTimeout(() => { if (inNothing(d) && trail.length && holdsFocus(trail.at(-1))) trail.push(null); }, 0), true);
-  d.addEventListener('keydown', (e) => { if (e.key === 'Tab' && e.isTrusted) tabAt = performance.now(); }, true);
+  d.addEventListener('keydown', (e) => {
+    if (!e.isTrusted) return;
+    if (d.activeElement === trail.at(-1)) setTimeout(() => { if (d.activeElement === trail.at(-1)) noteRing(d.activeElement); }, 0);
+    if (e.key !== 'Tab') return;
+    const now = tab = { at: performance.now(), from: null };
+    setTimeout(() => { if (e.defaultPrevented && tab === now) tabSpent(); }, 0); // the app used it for something else
+  }, true);
   seen(d.activeElement);
 }
 const inNothing = (d) => { const a = d.activeElement; return !a || a === d.body || a === d.documentElement; };
@@ -3609,7 +3636,8 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
     // 'app' for handle.focus()), '' when no reason counts. had: the same from before the app took it, with
     // where the app had it then (before).
     const c = { key, iframe: f, port: null, timer: 0, packId: pick.id, slot: pick.slot, ready: false, loads: 0, token, win: null,
-      holds: '', had: '', before: null, down: false, touchAt: -1e9, textAt: -1e9, focusOk: 0, askedAt: -1e9, takenAt: -1e9, steals: 0, check: 0 };
+      // pressed: the last press here is still the last thing the person did; outsideAt: focus set by the computer itself.
+      holds: '', had: '', before: null, down: false, pressed: false, touchAt: NEVER, textAt: NEVER, outsideAt: NEVER, focusOk: 0, askedAt: NEVER, notOutside: 0, takenAt: NEVER, steals: 0, check: 0 };
     current = c;
     const allowed = M.rateGate();
     // What a module says, whatever carried it here.
@@ -3625,17 +3653,22 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
       else if (m.type === 'act') { try { actions[m.name]?.(m.args); } catch (err) { console.error(err); } }
       else if (m.type === 'touch') pressed();
       else if (m.type === 'rest') rested(m.text);
+      else if (m.type === 'outside') fromOutside();
       // Real keys, and none of them goes on to the app: Escape gives the keyboard back, the next one is the app's own.
-      else if (m.type === 'key') { if (m.key === 'Tab') tabAt = performance.now(); else if (doc.activeElement === f) giveBack({ ring: true }); }
+      else if (m.type === 'key') { if (m.key === 'Tab') tabbed(); else if (doc.activeElement === f) { over(); giveBack({ ring: true }); } }
       else if (m.type === 'error') stop(['whyThrew', m.message]);
       else if (m.type === 'blocked') stop(blockedWhy(m.message));
     };
     // A module has the keyboard only while a press lasts, when that ended in a field people write in, after a
-    // Tab into it, and after handle.focus(). Else it goes back where the app had it.
-    const giveBack = ({ taken = false, ring = false } = {}) => {
+    // Tab into it, after handle.focus(), and when a screen reader put it there. Else it goes back where the app had
+    // it; after a press only to what is written in or showed a focus ring there, else to nothing.
+    const giveBack = ({ taken = false, ring = false, press = false } = {}) => {
       c.holds = c.had = '';
-      const back = appFocus(doc);
-      back?.focus({ preventScroll: true, focusVisible: ring });
+      tabSpent();
+      let back = appFocus(doc);
+      if (back && press && !ringed.has(back)) { focusTrails.get(doc).push(null); back = null; }
+      giving = true;
+      try { back?.focus({ preventScroll: true, focusVisible: ring }); } finally { giving = false; }
       if (made) made.blur(); else if (doc.activeElement === f) f.blur();
       if (!taken) return;
       // Counted, unless a press turns out to be behind it: on a busy computer that is heard of later.
@@ -3643,18 +3676,35 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
       c.takenAt = performance.now();
       if (c.steals >= 3) setTimeout(() => { if (current === c && c.steals >= 3) stop(['whyFocus']); }, 300);
     };
-    const excuse = () => { if (performance.now() - c.takenAt < 1500) { c.steals--; c.takenAt = -1e9; } };
+    const excuse = () => { if (performance.now() - c.takenAt < 1500) { c.steals--; c.takenAt = NEVER; } };
+    c.excuse = excuse;
+    // The person went on to something else: a press from before is no reason any more.
+    const over = () => { c.pressed = false; c.touchAt = c.textAt = c.outsideAt = NEVER; };
+    c.over = over;
+    // A Tab in here. Told after focus moved: then it is spent, and the frame it went into had a reason after all.
+    const tabbed = () => {
+      if (doc.activeElement === f) { tab = { at: performance.now(), from: c }; return; }
+      for (const s of liveSlots) s.byTab(c);
+    };
+    // Nothing in the frame asked for the focus it got, and nobody pressed: a screen reader or the like put it there.
+    const fromOutside = () => {
+      const t = performance.now();
+      if (away || t < c.notOutside) return;
+      c.outsideAt = t;
+      excuse();
+    };
     const pressed = () => {
       c.touchAt = performance.now();
-      c.down = true;
+      c.down = c.pressed = true;
       excuse();
       if (doc.activeElement === f) c.holds = 'press';
     };
     const rested = (text) => {
       c.down = false;
-      c.textAt = text ? performance.now() : -1e9; // may be heard before the focus itself
+      if (!c.pressed && !c.had) return; // the person is in the app again: the field it shows now came too late
+      c.textAt = text && c.pressed ? performance.now() : NEVER; // may be heard before the focus itself
       excuse();
-      if (doc.activeElement === f) { if (text) c.holds = 'text'; else giveBack(); }
+      if (doc.activeElement === f) { if (!text) giveBack({ press: true }); else if (c.pressed) c.holds = 'text'; }
       // The press opened something of the app's, which has the keyboard now.
       else if (c.had) c.had = text ? 'text' : '';
     };
@@ -3716,16 +3766,20 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
       if (current !== c || c.check) return; // one arrival, told by two events
       if (t < c.focusOk) { c.holds = 'app'; return; }
       if (t - c.askedAt < 300) {
-        c.askedAt = -1e9;
+        c.askedAt = NEVER;
+        c.notOutside = t + 1000;
         if (/^(text|tab|app)$/.test(c.had)) { c.holds = c.had; return; }
         // Back to before that question, not to its button, which may still be fading.
         const trail = focusTrails.get(doc);
         if (c.before) { trail.length = 0; trail.push(...c.before); }
         c.before = null;
-        c.check = setTimeout(() => { c.check = 0; if (current === c && doc.activeElement === f && !c.down) giveBack(); }, 0);
+        c.check = setTimeout(() => { c.check = 0; if (current === c && doc.activeElement === f && !c.down) giveBack({ press: true }); }, 0);
         return;
       }
-      if (t - tabAt < 600) { c.holds = 'tab'; return; }
+      // A Tab in this very module is no reason to come back into it. It is not held against it when the app
+      // had nothing else to go to: then the next Tab comes in again.
+      const own = t - tab.at < 600 && tab.from === c;
+      if (t - tab.at < 600 && !own) { c.holds = 'tab'; tabSpent(); return; }
       if (c.holds) return;
       // The app's own field went away under the focus, and the browser itself put it back here.
       const last = focusTrails.get(doc).at(-1), lost = !!last && !holdsFocus(last);
@@ -3736,8 +3790,9 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
         if (Math.abs(c.touchAt - t) < 800) {
           if (doc.activeElement !== f) return;
           c.holds = performance.now() - c.textAt < 800 ? 'text' : 'press';
-          if (!c.down) setTimeout(() => { if (current === c && c.holds === 'press' && !c.down && doc.activeElement === f) giveBack(); }, 300);
-        } else if (doc.activeElement === f || inNothing(doc)) giveBack({ taken: !lost });
+          if (!c.down) setTimeout(() => { if (current === c && c.holds === 'press' && !c.down && doc.activeElement === f) giveBack({ press: true }); }, 300);
+        } else if (c.outsideAt > t - 150 && performance.now() > c.notOutside && !lost) { if (doc.activeElement === f) c.holds = 'tab'; }
+        else if (doc.activeElement === f || inNothing(doc)) giveBack({ taken: !lost && !own });
         else if (!lost) { c.takenAt = t; if (++c.steals >= 3) stop(['whyFocus']); }
       }, 100);
     };
@@ -3750,7 +3805,12 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
   }
   // Focus moving into a frame in another process shows here only as the
   // window's blur, with the frame as the active element.
-  const onBlur = (e) => { if (e.target === view) setTimeout(() => { if (current && doc.activeElement === current.iframe) current.focusArrived?.(); }, 0); };
+  // away: the window is not in front. What a module took meanwhile looks, on the way back, as if the computer had set it.
+  let away = !doc.hasFocus();
+  const onBlur = (e) => { if (e.target === view) setTimeout(() => {
+    if (!doc.hasFocus()) away = true;
+    if (current && doc.activeElement === current.iframe) current.focusArrived?.();
+  }, 0); };
   // A module can take focus while the app's window is in the background,
   // where no focus event reaches the app. When the window comes back with
   // the frame focused and no press inside it, focus goes back where it was.
@@ -3758,6 +3818,8 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
     if (e.target !== view) return;
     setTimeout(() => {
       const c = current;
+      if (c && away) { c.notOutside = performance.now() + 500; c.outsideAt = NEVER; }
+      away = false;
       if (c && inNothing(doc)) c.holds = ''; // it let go
       if (!c || doc.activeElement !== c.iframe || c.holds || performance.now() - c.touchAt < 800) return;
       c.giveBack?.({ taken: true });
@@ -3767,7 +3829,8 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
   const onPress = (e) => {
     if (!e.isTrusted || e.target === current?.iframe) return;
     const at = performance.now();
-    setTimeout(() => { const c = current; if (!c) return; if (doc.activeElement !== c.iframe) c.holds = ''; else if (c.touchAt < at) c.giveBack?.(); }, 0);
+    if (current) current.over?.();
+    setTimeout(() => { const c = current; if (!c) return; if (doc.activeElement !== c.iframe) c.holds = ''; else if (c.touchAt < at) c.giveBack?.({ press: true }); }, 0);
   };
   doc.addEventListener('pointerdown', onPress, true);
   view.addEventListener('blur', onBlur, true);
@@ -3819,7 +3882,10 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
     blocked: (what) => { if (current) stop(blockedWhy(what)); },
     again: () => { stop(null, { quiet: true }); refresh(); },
     // The app's own element took focus: the next focus in the frame must come in a way the app allows again.
-    appFocused: (d, trail) => { const c = current; if (!c || d !== doc) return; if (c.holds || c.down) { c.had = c.holds || 'press'; c.before = [...trail]; } c.holds = ''; },
+    // back: the kit put it there itself, so a press in the module goes on counting (it may open a field a moment later).
+    appFocused: (d, trail, back) => { const c = current; if (!c || d !== doc) return; if (!back) c.over?.(); if (c.holds || c.down) { c.had = c.holds || 'press'; c.before = [...trail]; } c.holds = ''; },
+    // A Tab in another module, told late: it is why focus came in here.
+    byTab: (from) => { const c = current; if (!c || c === from) return; if (c.check && doc.activeElement === c.iframe) { clearTimeout(c.check); c.check = 0; c.holds = 'tab'; } else c.excuse?.(); },
     hostChanged: () => { packs?.moduleHostReady?.(); if (!slotHost && current && !unguarded?.(current.packId)) stop(null, { quiet: true }); refresh(); },
   };
   liveSlots.add(controller);

@@ -354,7 +354,7 @@ function open({ doc, hosts = [], on }) {
   const id = FIRST + (next = (next + 1) % SPAN);
   const browser = doc.createXULElement("browser");
   for (const [name, value] of Object.entries({ type: "content", remote: "true", remoteType: `web=^userContextId=${id}`, usercontextid: String(id), messagemanagergroup: GROUP, maychangeremoteness: "false",
-    disableglobalhistory: "true", disablehistory: "true", disablefullscreen: "true", nodefaultsrc: "true", autoscroll: "false", transparent: "true", tabindex: "-1" })) browser.setAttribute(name, value);
+    disableglobalhistory: "true", disablehistory: "true", disablefullscreen: "true", nodefaultsrc: "true", autoscroll: "false", transparent: "true", tabindex: "0" })) browser.setAttribute(name, value);
   const frame = {
     id, browser, hosts: new Set(hosts), open: false, actor: null, pid: 0, timers: [], over: false,
     fail(why) { if (!frame.over) { close(); on.stop(why); } },

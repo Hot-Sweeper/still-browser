@@ -63,7 +63,7 @@ export const MODULE_TEXT = Object.freeze({
     moduleWasm: (p) => `${q(p)} is not a .wasm file under modules/ in the pack`,
     moduleHost: (h) => `${q(h)} is not a host name like music.example.org (https only, no ports or wildcards)`,
     moduleHosts: (n) => `declares more than ${n} hosts`,
-    moduleTwice: (slot) => `a second module for ${slot}; the first one counts`,
+    moduleTwice: (slot) => `a second module for ${slot}; the last one counts`,
     moduleFor: '"for" names apps (still-*) and forms (phone, desktop)',
     // Not readable source, after the file's name.
     srcUtf8: 'is not UTF-8 text',
@@ -86,7 +86,6 @@ export const MODULE_TEXT = Object.freeze({
     slotTitles: { tabs: 'Tabs', player: 'Player', controls: 'Player controls', overview: 'Overview', today: 'Today', library: 'Library', toast: 'Toasts', sheet: 'Sheets', 'settings.rows': 'Settings rows' },
     codeOff: 'Its code is off on this device. Turn on Modules to use it',
     codeChanged: 'Its code, name or font changed, so its modules stay off until you turn them on again',
-    arrivedLocked: 'Added on another device. It has parts that run code, so it stays off here until you turn it on and check them',
     // Why a module stopped, inside moduleStopped.
     whyTimeout: 'not ready in 2 s',
     whyThrew: (m) => `it failed: ${m}`,
@@ -122,7 +121,7 @@ export const MODULE_TEXT = Object.freeze({
     moduleWasm: (p) => `${q(p)} ist keine .wasm Datei in modules/ im Pack`,
     moduleHost: (h) => `${q(h)} ist kein Hostname wie music.example.org (nur https, ohne Port und Platzhalter)`,
     moduleHosts: (n) => `nennt mehr als ${n} Hosts`,
-    moduleTwice: (slot) => `ein zweites Modul für ${slot}; das erste zählt`,
+    moduleTwice: (slot) => `ein zweites Modul für ${slot}; das letzte zählt`,
     moduleFor: '"for" nennt Apps (still-*) und Formen (phone, desktop)',
     srcUtf8: 'ist kein UTF-8 Text',
     srcMinified: (n) => `hat eine Zeile mit ${n} Zeichen (verkleinerter Code ist kein lesbarer Quelltext)`,
@@ -142,7 +141,6 @@ export const MODULE_TEXT = Object.freeze({
     slotTitles: { tabs: 'Tabs', player: 'Player', controls: 'Player-Steuerung', overview: 'Übersicht', today: 'Heute', library: 'Mediathek', toast: 'Hinweise', sheet: 'Blätter', 'settings.rows': 'Zeilen der Einstellungen' },
     codeOff: 'Sein Code ist auf diesem Gerät aus. Schalte Module ein, um ihn zu nutzen',
     codeChanged: 'Code, Name oder Schrift haben sich geändert, darum bleiben seine Module aus, bis du sie wieder einschaltest',
-    arrivedLocked: 'Auf einem anderen Gerät hinzugefügt. Es hat Teile, die Code ausführen, darum bleibt es hier aus, bis du es einschaltest und sie prüfst',
     whyTimeout: 'nicht in 2 s bereit',
     whyThrew: (m) => `Fehler: ${m}`,
     whyBlocked: (what) => `wollte ${what} erreichen`,
@@ -357,8 +355,7 @@ const forOk = (f) => isObj(f) && (f.apps == null || (Array.isArray(f.apps) && f.
  * still install. W: the engine's words.
  */
 export function checkModules(entries, files = new Map(), W = null) {
-  const modules = [], dropped = [];
-  const seen = new Set();
+  const modules = [], dropped = [], places = new Map();
   const isFile = (p, re) => typeof p === 'string' && p.startsWith('modules/') && !p.startsWith('modules/android/') && re.test(p) && files.has(p);
   for (const [i, x] of (Array.isArray(entries) ? entries : []).entries()) {
     const where = `modules[${i}]${isObj(x) && typeof x.slot === 'string' ? ` (${x.slot})` : ''}`;
@@ -384,10 +381,16 @@ export function checkModules(entries, files = new Map(), W = null) {
       for (const p of [...files.keys()].filter((f) => f.startsWith(android.build) && f.endsWith('.kt'))) { const why = sourceProblem(p, files.get(p)); if (why) { unreadable = `${p} ${sayIn(W, why[0], why.slice(1))}`; break; } }
     }
     if (unreadable) { dropped.push({ where, reason: unreadable }); continue; }
-    if (seen.has(x.slot)) { drop('moduleTwice', x.slot); continue; }
-    seen.add(x.slot);
     const m = { slot: x.slot, contract: x.contract, web, css, wasm: [...wasm], hosts: [...new Set(net)], android };
     if (x.for != null) m.for = x.for;
+    // The last entry for a place counts, as everywhere: one for the desktop and one for the phone stand side by
+    // side, and one that is for all an earlier one is for takes its place.
+    const all = (one) => ['apps', 'forms'].every((k) => !m.for?.[k] || (Array.isArray(one.for?.[k]) && one.for[k].every((v) => m.for[k].includes(v))));
+    for (const one of modules.filter((o) => o.slot === m.slot && o.contract === m.contract && all(o))) {
+      modules.splice(modules.indexOf(one), 1);
+      dropped.push({ where: places.get(one), reason: sayIn(W, 'moduleTwice', [m.slot]) });
+    }
+    places.set(m, where);
     modules.push(m);
   }
   return { modules, dropped };
@@ -458,8 +461,9 @@ export function resolveSlot(layers, slot, { form = null, notes = [] } = {}) {
 export function slotNotes(modules, slots, app) {
   const out = [];
   for (const m of modules) {
-    if (!m.web || m.slot.split('.')[0] !== app) continue;
+    if (!m.web || m.slot.split('.')[0] !== app || out.some((n) => n.slot === m.slot)) continue;
     const s = slots.get(m.slot);
+    if (s && modules.some((x) => x.web && x.slot === m.slot && x.contract === s.version)) continue;
     if (!s) out.push({ key: 'slotMissing', slot: m.slot });
     else if (m.contract > s.version) out.push({ key: 'slotNewer', slot: m.slot });
     else if (m.contract < s.version) out.push({ key: 'slotOlder', slot: m.slot });
@@ -467,11 +471,28 @@ export function slotNotes(modules, slots, app) {
   return out;
 }
 const inLang = (v, lang) => v?.[lang] || v?.en || null;
-/** What a person calls a slot: its title in the app's contract, a usual name, or its id made readable. Never the id itself. */
+/** What each Still app calls its slots, for a pack looked at in another app, whose own contract does not know them.
+    kit/test/reference.test.mjs holds this to reference/contracts.json. */
+export const SLOT_NAMES = Object.freeze({
+  'still.newtab': { en: 'New tab section', de: 'Bereich im neuen Tab' },
+  'still.strip': { en: 'Strip in the bar', de: 'Streifen in der Leiste' },
+  'still-music.tabs': { en: 'Section tabs', de: 'Tabs der Bereiche' },
+  'still-music.player': { en: 'Player bar', de: 'Player-Leiste' },
+  'still-music.full': { en: 'Full player', de: 'Großer Player' },
+  'still-music.panel': { en: 'Now playing panel', de: 'Läuft gerade' },
+  'still-music.library': { en: 'Library head', de: 'Kopf der Mediathek' },
+  'still-player.controls': { en: 'Player controls', de: 'Steuerung' },
+  'still-player.song': { en: 'Song card', de: 'Liedkarte' },
+  'still-storage.overview': { en: 'Drive summary', de: 'Laufwerksübersicht' },
+  'still-storage.details': { en: 'Details', de: 'Details' },
+  'still-health.today': { en: 'Progress of the day', de: 'Fortschritt des Tages' },
+  'still-health.water': { en: 'Water amount', de: 'Trinkmenge' },
+});
+/** What a person calls a slot: its title in the app's contract, the one its own app gives it, a usual name, or its id made readable. Never the id itself. */
 export function slotTitle(slots, id, W = MODULE_TEXT.en, lang = 'en') {
   const part = slotPart(id) || id;
   const plain = part.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[._-]+/g, ' ').toLowerCase();
-  return inLang(slots?.get(id)?.title, lang) || W.slotTitles?.[part] || plain.charAt(0).toUpperCase() + plain.slice(1);
+  return inLang(slots?.get(id)?.title, lang) || inLang(SLOT_NAMES[id], lang) || W.slotTitles?.[part] || plain.charAt(0).toUpperCase() + plain.slice(1);
 }
 /** Where a module shows when it is not in this form: "on the phone's tab bar", or null when it shows here. */
 export function slotElsewhere(slot, module, form, W = MODULE_TEXT.en, lang = 'en') {
@@ -483,17 +504,27 @@ export function slotElsewhere(slot, module, form, W = MODULE_TEXT.en, lang = 'en
 
 /* ------------------------------------------------------------ approvals
    packs/approvals.json, per device, never synced:
-   { v: 1, packs: { <id>: { fingerprint, at, slots, hosts, off, revoked } } }.
-   An approval holds for exactly one fingerprint; when the pack's files
-   change it is kept marked revoked, so the next sheet shows what is new. */
+   { v: 1, packs: { <id>: { fingerprint, code, at, slots, hosts, off, revoked } } }.
+   A yes holds for the pack's code (code: codePrint). fingerprint is the whole
+   pack as it was then: kits before 2026-12-22 hold a yes against that alone,
+   and one of them wrote the code print there. So one record serves them all.
+   A person takes a yes back by removing the record or with off. revoked is a
+   mark an older kit sets by itself when the files are others than it knows:
+   it says nothing about this code, and this kit neither sets nor follows it. */
 export function approvalsOf(raw) {
   const a = isObj(raw) ? raw : {};
   return { ...a, v: 1, packs: isObj(a.packs) ? { ...a.packs } : {} };
 }
-/** True when id's modules may run with this fingerprint (approved and not turned off). */
-export function approvedFor(approvals, id, fingerprint) {
+/** Does this record hold for a pack with this fingerprint and code print? codeOf: the code print of another whole
+    fingerprint seen here, for a record from before a change of colours that an older app stripped of its code. */
+export function yesFor(record, { fingerprint, code } = {}, codeOf = null) {
+  if (!record || !fingerprint || !code) return false;
+  return record.fingerprint === fingerprint || record.code === code || record.fingerprint === code || codeOf?.(record.fingerprint) === code;
+}
+/** True when id's modules may run with these prints (a yes, and not turned off). */
+export function approvedFor(approvals, id, prints, codeOf = null) {
   const r = approvals?.packs?.[id];
-  return !!r && !!fingerprint && r.fingerprint === fingerprint && r.off !== true && !r.revoked;
+  return yesFor(r, prints, codeOf) && r.off !== true;
 }
 /** What a review sheet shows as new against the last approval: { slots, hosts }. */
 export function newSince(approval, modules) {
@@ -586,6 +617,8 @@ export function checkFromModule(raw, slot) {
       return { ok: true, msg };
     // A real pointer or key press inside the frame: focus may follow it.
     case 'touch': return keys() ? { ok: true, msg } : bad('touch takes nothing');
+    // Focus came in and nothing in the frame asked for it (a screen reader).
+    case 'outside': return keys() ? { ok: true, msg } : bad('outside takes nothing');
     // That press is over: did it end in a field people write in?
     case 'rest': return keys('text') && typeof msg.text === 'boolean' ? { ok: true, msg } : bad('rest needs text');
     // The runtime refused to send something over 64 KB.

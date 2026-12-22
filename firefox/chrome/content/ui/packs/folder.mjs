@@ -171,7 +171,7 @@ export function watch(base, tell) {
 /* ---------------------------------------------------------- approvals
    packs/approvals.json: this computer's module approvals (PACK-FORMAT.md,
    Safety), shared by every Still app here and never synced:
-   { v: 1, packs: { <id>: { fingerprint, at, slots, hosts, off, revoked } } }.
+   { v: 1, packs: { <id>: { fingerprint, code, at, slots, hosts, off, revoked } } }.
    The page (the kit's hostApprovals) sends only what it changed, { id:
    record or null }; it is applied to the file as it is now, under
    packs/.lock (temp file, fsync, rename), so two apps never undo each other. */

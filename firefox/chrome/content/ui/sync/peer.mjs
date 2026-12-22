@@ -524,13 +524,13 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
    * What the records say, for the folder: { state, base }. Modules are the
    * apps' business: packs/approvals.json is this device's own and sync never
    * reads it. A pack that arrived with modules is marked arrived in the folder
-   * (folder.mjs), and the apps keep it off until the person approves it here
-   * (still-packs.js).
+   * (folder.mjs): it counts at once, and the apps say that its code waits for
+   * the person's yes here (still-packs.js).
    */
   async function bring(state, { confirm }) {
     if (!packs) return { state, base };
     await checkAll();
-    const r = S.applyPacksState(packsRecord(), state, { lists: base.packs.lists, files: await haveFiles(), now: now(), confirm, held: held.ids, checked, lock: false });
+    const r = S.applyPacksState(packsRecord(), state, { lists: base.packs.lists, files: await haveFiles(), now: now(), confirm, held: held.ids, checked });
     waiting = { pending: r.pending, need: r.need, since: Object.fromEntries(r.need.map((sha) => [sha, own(waiting.since, sha) ? waiting.since[sha] : now()])) };
     const tomb = r.held.map((id) => packsRecord()[S.key('pack', id)]).find((f) => f?.gone);
     held = { ids: r.held, by: r.held.length ? S.parseStamp(tomb?.at)?.device || null : null };
