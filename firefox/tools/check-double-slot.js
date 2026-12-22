@@ -38,9 +38,11 @@ async function main() {
     assert.equal(await m.run('return document.querySelector("#still-chrome .slot.empty .slot-empty-label").textContent;'), 'Slot 5', 'the empty place is still the fifth slot');
     await shot('double-slot');
 
-    // Ctrl+wheel steps over the double slot as one place.
+    // Ctrl+wheel steps over the double slot as one place. A mouse wheel turns in
+    // lines (deltaMode 1); the same in pixels is a touchpad stroke, which means
+    // something else (StillChrome's controlPad, check-pad-glide.js).
     const spin = async (direction) => {
-      await m.run(`document.querySelector("#still-chrome").dispatchEvent(new WheelEvent("wheel", { deltaY: arguments[0] * 100, deltaMode: 0, ctrlKey: true, bubbles: true, cancelable: true }));`, [direction]);
+      await m.run(`document.querySelector("#still-chrome").dispatchEvent(new WheelEvent("wheel", { deltaY: arguments[0] * 3, deltaMode: 1, ctrlKey: true, bubbles: true, cancelable: true }));`, [direction]);
       await wait(450);
       return m.run('return gBrowser.selectedTab.label;');
     };
@@ -57,7 +59,7 @@ async function main() {
     // page, its two tiles side by side, both moving.
     await m.run(`gBrowser.selectedTab = ${tab('ONE')};`);
     await wait(600);
-    await m.run(`document.querySelector("#still-chrome").dispatchEvent(new WheelEvent("wheel", { deltaY: 100, deltaMode: 0, ctrlKey: true, bubbles: true, cancelable: true }));`);
+    await m.run(`document.querySelector("#still-chrome").dispatchEvent(new WheelEvent("wheel", { deltaY: 3, deltaMode: 1, ctrlKey: true, bubbles: true, cancelable: true }));`);
     await wait(90);
     const mid = await m.run(`const box = (l) => { const r = document.getElementById(gBrowser.tabs.find((t) => t.label === l).linkedPanel).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)]; };
       return { ONE: box("ONE"), TWO: box("TWO"), THREE: box("THREE"), grid: gBrowser.tabpanels.hasAttribute("still-strip-tiles") };`);
@@ -70,7 +72,7 @@ async function main() {
     const rest = await m.run(`return { strip: gBrowser.tabpanels.hasAttribute("still-strip-tiles"), two: Math.round(document.getElementById(${tab('TWO')}.linkedPanel).getBoundingClientRect().left) };`);
     assert.deepEqual(rest, { strip: false, two: 0 }, 'the split rests in place');
     // And out again, toward FOUR: the split leaves whole, still tiled.
-    await m.run(`document.querySelector("#still-chrome").dispatchEvent(new WheelEvent("wheel", { deltaY: 100, deltaMode: 0, ctrlKey: true, bubbles: true, cancelable: true }));`);
+    await m.run(`document.querySelector("#still-chrome").dispatchEvent(new WheelEvent("wheel", { deltaY: 3, deltaMode: 1, ctrlKey: true, bubbles: true, cancelable: true }));`);
     await wait(90);
     const out2 = await m.run(`const box = (l) => { const r = document.getElementById(gBrowser.tabs.find((t) => t.label === l).linkedPanel).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)]; };
       return { TWO: box("TWO"), THREE: box("THREE"), FOUR: box("FOUR") };`);
