@@ -8403,7 +8403,7 @@
   }
   packs = window.installStillPacks({
     h, chrome, layer, slotRow, topControls, icon, localize, address, motion: followMotion, actions: barActions, openMode: runUtility, toast: showToast,
-    buttons: { agent: agentButton, tool: utilityButton, minimize: minimizeButton, maximize: maximizeButton, close: closeButton },
+    buttons: { agent: agentButton, agentTabs: agentDock, tool: utilityButton, minimize: minimizeButton, maximize: maximizeButton, close: closeButton },
     pagesUrl: stillChromeUrl("pages.html"),
     pages: {
       language: /^de/i.test(locale) ? "de" : "en", theme: resolvedTheme, fetch: (url, init) => window.fetch(url, { ...init, credentials: "omit" }),
