@@ -2,36 +2,33 @@
 // served from a local "release source"; the older one installed into a
 // scratch app folder (with its own HOME, so ~/.local/bin/still is never
 // touched); then check, download, apply, go back, and refusals of a forged
-// manifest and a damaged download.
+// manifest and a damaged download. The releases are made from a copy of this
+// checkout that trusts a key made here and thrown away afterwards; the real
+// release key is never read, and Still as it is refuses what this key signs.
 //   node firefox/tools/check-updates.js [scratch folder]
 const assert = require('node:assert/strict');
-const { spawnSync, execFile } = require('node:child_process');
+const { execFile } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 
+const { verifyManifest, platform } = require('../../src/updates');
+const { run, signedReleases } = require('./test-release');
+
 const root = path.resolve(__dirname, '..', '..');
 const work = path.resolve(process.argv[2] || '/mnt/cachyos-volumes/ai/LinuxWork/still-update-check');
-const releases = path.join(work, 'releases');
 const appDir = path.join(work, 'app');
 const home = path.join(work, 'home');
-
-function run(command, args, env = {}) {
-  const result = spawnSync(command, args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...env } });
-  if (result.status !== 0 && !env.ALLOW_FAIL) throw new Error(`${command} ${args.join(' ')}:\n${result.stdout}\n${result.stderr}`);
-  return result;
-}
-
-function release(build, version, notes) {
-  run(process.execPath, ['scripts/release-desktop.js', '--build', String(build), '--version', version, '--notes', notes, '--out', releases, '--no-search']);
-}
 
 async function main() {
   fs.rmSync(work, { recursive: true, force: true });
   fs.mkdirSync(home, { recursive: true });
+  const { release, releases, real } = signedReleases(work);
   release(100, '0.9.0', 'First');
   const manifest = path.join(releases, 'still-desktop-linux-x64.json');
   const first = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+  assert.throws(() => verifyManifest(first, platform(), real), /signature|key/i, "Still's own keys refuse a release somebody else signed");
+  assert.throws(() => verifyManifest({ ...first, key: real[0].id }, platform(), real), /signature/i, 'also when it names the real key');
 
   // A source for the updater: the files in `releases`, one of them swappable.
   const served = new Map();
@@ -56,7 +53,9 @@ async function main() {
     const unpacked = path.join(work, 'unpacked');
     fs.mkdirSync(unpacked, { recursive: true });
     run('tar', ['-xzf', path.join(releases, first.file), '-C', unpacked]);
-    fs.symlinkSync(path.join(root, 'firefox', 'agent', 'node_modules'), path.join(unpacked, 'firefox', 'agent', 'node_modules'));
+    let packages = path.join(root, 'firefox', 'agent', 'node_modules');
+    if (!fs.existsSync(packages)) fs.mkdirSync(packages = path.join(work, 'node_modules'));
+    fs.symlinkSync(packages, path.join(unpacked, 'firefox', 'agent', 'node_modules'));
     run(process.execPath, [path.join(unpacked, 'firefox', 'launcher.js'), 'install'], env);
     assert.match(fs.readFileSync(path.join(home, '.local', 'bin', 'still'), 'utf8'), /app\/current\/firefox\/launcher\.js/);
     let status = await still('status');
