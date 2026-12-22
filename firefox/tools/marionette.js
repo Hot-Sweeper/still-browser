@@ -1,6 +1,7 @@
 // Minimal Marionette client used to test Still's Firefox chrome in a
 // disposable profile. Not shipped; development only.
 const net = require('node:net');
+require('./desktop'); // the desktop you work on goes out of reach first
 
 class Marionette {
   constructor(port = 2828, host = '127.0.0.1') {
@@ -18,7 +19,8 @@ class Marionette {
         await new Promise((resolve, reject) => {
           this.socket = net.connect(this.port, this.host);
           this.socket.once('error', reject);
-          this.greeting = new Promise((ready) => { this.onGreeting = ready; });
+          this.greeting = new Promise((ready, gone) => { this.onGreeting = ready; this.socket.once('close', () => gone(new Error('Still closed the connection'))); });
+          this.greeting.catch(() => {});
           this.socket.on('data', (chunk) => this.receive(chunk));
           this.socket.once('close', () => {
             for (const waiter of this.pending.values()) waiter.reject(new Error('Still closed the connection'));

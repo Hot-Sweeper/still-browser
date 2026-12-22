@@ -56,6 +56,6 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'capture.ps1'), String(pid), file]);
       console.log('captured', file);
     }
-  } catch (error) { console.error(error.message); }
+  } catch (error) { console.error(error.message); process.exitCode = 1; }
   await s.stop();
 })();
