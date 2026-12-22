@@ -3773,7 +3773,10 @@
     if (previous) {
       clearTimeout(previous.timer);
       for (const panel of previous.panels) {
-        if (!visible.some((item) => item.panel === panel)) panel.classList.remove("still-slide-out", "still-slide-in");
+        // One the strip no longer passes keeps nothing of it: its animation would hold it out there.
+        if (visible.some((item) => item.panel === panel)) continue;
+        panel.getAnimations().forEach((animation) => animation.cancel());
+        panel.classList.remove("still-slide-out", "still-slide-in");
       }
     }
 
