@@ -37,6 +37,11 @@ class Slot(index: Int) {
      * up behind the status bar so a header, a glow or a gradient reaches the top.
      */
     var tint by mutableStateOf<List<Int>?>(null)
+    /**
+     * The page's top rows as a tiny, soft picture (a few dozen pixels), drawn
+     * blurred behind the status bar so the page seems to pass under it.
+     */
+    var edge by mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
     /** How far down a long page you have read (0 to 1), from the page itself. */
     var reading by mutableFloatStateOf(0f)
     /**
