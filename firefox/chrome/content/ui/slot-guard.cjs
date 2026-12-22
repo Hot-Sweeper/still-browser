@@ -29,7 +29,7 @@
 // is not a slot frame. Without them other frames keep Electron's default.
 //
 // Qt WebEngine: slot_guard_qt.py (PySide6) and slot_guard_qt.h (C++).
-// The Still browser: the extension guards its own frames.
+// Firefox (the Still browser): slot-guard-firefox.sys.mjs.
 'use strict';
 
 const FRAME = /\/slot-frame\.html$/;

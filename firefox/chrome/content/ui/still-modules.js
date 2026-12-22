@@ -98,6 +98,9 @@ export const MODULE_TEXT = Object.freeze({
     whyFocus: 'it kept taking the keyboard focus',
     whyFrame: 'it tried to open a frame of its own',
     whyAsked: (what) => `it asked for ${what}`,
+    whyStuck: 'it stopped answering',
+    whyMemory: 'it needed too much memory',
+    whyBusy: 'it kept the processor busy without a pause',
   },
   de: {
     moduleType: (name, ext) => `${name}: .${ext} Dateien sind in modules/ nicht erlaubt (nur .mjs, .js, .css, .svg, .png, angemeldetes .wasm und .kt in modules/android/)`,
@@ -147,6 +150,9 @@ export const MODULE_TEXT = Object.freeze({
     whyFocus: 'hat immer wieder den Tastaturfokus genommen',
     whyFrame: 'wollte einen eigenen Rahmen öffnen',
     whyAsked: (what) => `hat nach ${what} gefragt`,
+    whyStuck: 'antwortet nicht mehr',
+    whyMemory: 'brauchte zu viel Speicher',
+    whyBusy: 'hat den Prozessor ohne Pause beschäftigt',
   },
 });
 

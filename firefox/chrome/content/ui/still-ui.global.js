@@ -631,6 +631,9 @@ const MODULE_TEXT = Object.freeze({
     whyFocus: 'it kept taking the keyboard focus',
     whyFrame: 'it tried to open a frame of its own',
     whyAsked: (what) => `it asked for ${what}`,
+    whyStuck: 'it stopped answering',
+    whyMemory: 'it needed too much memory',
+    whyBusy: 'it kept the processor busy without a pause',
   },
   de: {
     moduleType: (name, ext) => `${name}: .${ext} Dateien sind in modules/ nicht erlaubt (nur .mjs, .js, .css, .svg, .png, angemeldetes .wasm und .kt in modules/android/)`,
@@ -680,6 +683,9 @@ const MODULE_TEXT = Object.freeze({
     whyFocus: 'hat immer wieder den Tastaturfokus genommen',
     whyFrame: 'wollte einen eigenen Rahmen öffnen',
     whyAsked: (what) => `hat nach ${what} gefragt`,
+    whyStuck: 'antwortet nicht mehr',
+    whyMemory: 'brauchte zu viel Speicher',
+    whyBusy: 'hat den Prozessor ohne Pause beschäftigt',
   },
 });
 
@@ -7931,8 +7937,9 @@ function devicesGroup(host, opts = {}) {
    runs only where the host has declared its guard: StillUI.slotGuard({
    navigation: true, permissions: true }) after it stopped slot frames from
    navigating and denied them every permission (slot-guard.cjs in Electron,
-   slot_guard_qt.py or slot_guard_qt.h in Qt, the extension in the Still
-   browser). The guard reports what it stopped with StillUI.slotBlocked, and
+   slot_guard_qt.py or slot_guard_qt.h in Qt, slot-guard-firefox.sys.mjs in
+   the Still browser, which also brings the frame itself: frames, a page with
+   a process of its own instead of an iframe). The guard reports what it stopped with StillUI.slotBlocked, and
    the module stops. Without a guard (a plain web page) every slot shows the
    app's own part, with a quiet note. */
 // Where slot-frame.html is: beside this file (the classic build reads its own <script src>).
@@ -7944,7 +7951,7 @@ const liveSlots = new Set();
 function slotGuard(info) {
   if (info === undefined) return slotHost;
   const ok = !!info && info.navigation === true && info.permissions === true;
-  slotHost = ok ? Object.freeze({ navigation: true, permissions: true, requests: info.requests === true, host: String(info.host || 'host').slice(0, 40) }) : null;
+  slotHost = ok ? Object.freeze({ navigation: true, permissions: true, requests: info.requests === true, host: String(info.host || 'host').slice(0, 40), ...(typeof info.frames?.open === 'function' ? { frames: info.frames } : {}) }) : null;
   for (const s of liveSlots) s.hostChanged();
   return ok;
 }
@@ -7969,8 +7976,15 @@ const frameWindows = new WeakMap(); // contentWindow -> slot controller, kept af
 // Where the app's keyboard focus was last, outside any module's frame: a
 // frame that takes focus without a press gives it back to there.
 let appFocus = null;
-const isSlotFrame = (t) => t instanceof HTMLIFrameElement && t.classList.contains('st-slot-frame');
-if (doc) doc.addEventListener('focusin', (e) => { const t = e.target; if (t instanceof Element && t !== doc.body && t !== doc.documentElement && !isSlotFrame(t)) { appFocus = t; for (const s of liveSlots) s.appFocused(); } }, true);
+const isSlotFrame = (t) => !!t?.classList?.contains('st-slot-frame');
+// A slot may sit in another document than the kit (Still's window around its pages): each is watched once.
+const focusSeen = new WeakSet();
+function watchFocus(d) {
+  if (!d || focusSeen.has(d)) return;
+  focusSeen.add(d);
+  d.addEventListener('focusin', (e) => { const t = e.target; if (t?.nodeType === 1 && t !== d.body && t !== d.documentElement && !isSlotFrame(t)) { appFocus = t; for (const s of liveSlots) s.appFocused(); } }, true);
+}
+watchFocus(doc);
 // Messages still on their way when the frame is gone arrive with no source
 // and the opaque origin: those are swallowed too.
 let slotsSeen = false;
@@ -7989,7 +8003,7 @@ function slotLook(el) {
     const vars = StillPacks.lookVars(StillPacks.resolveStack([{ pack: still, on: true }], { app: 'still' }).look);
     lookNames = [...new Set([...Object.values(vars).flatMap((b) => Object.keys(b)), ...KIT_VARS])];
   }
-  const cs = getComputedStyle(el);
+  const cs = el.ownerDocument.defaultView.getComputedStyle(el); // its own window's: this page may be in a frame that is not drawn
   const out = {};
   for (const n of lookNames) { const v = cs.getPropertyValue(n).trim(); if (v) out[n] = v; }
   const theme = el.closest('[data-still-theme]')?.dataset.stillTheme || doc.documentElement.dataset.stillTheme || 'oled';
@@ -7997,12 +8011,15 @@ function slotLook(el) {
 }
 function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reducedMotion, onChange, unguarded } = {}) {
   const M = StillModules;
+  const doc = el.ownerDocument, view = doc.defaultView; // the slot's own window
+  const calm = view === window ? reduce : view.matchMedia('(prefers-reduced-motion: reduce)');
+  watchFocus(doc);
   el.classList.add('st-slot');
   el.dataset.slot = id;
   el.dataset.mode ||= 'default';
   const own = el.querySelector(':scope > .st-slot-default') || h('<div class="st-slot-default"></div>');
   if (own.parentNode !== el) {
-    if (fallback instanceof Element) own.append(fallback);
+    if (fallback?.nodeType === 1) own.append(fallback);
     else if (typeof fallback === 'function') fallback(own);
     el.append(own);
   }
@@ -8010,7 +8027,7 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
   let current = null; // { key, iframe, port, timer, packId, slot, ready, token, touchAt, steals }
   let lastState = state, gone = false, settle;
   const settled = new Promise((r) => { settle = r; });
-  const motion = () => (reducedMotion != null ? !!reducedMotion : reduce.matches);
+  const motion = () => (reducedMotion != null ? !!reducedMotion : calm.matches);
   const show = (mode) => {
     el.dataset.mode = mode;
     own.inert = mode === 'module';
@@ -8025,6 +8042,7 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
     clearTimeout(c.timer);
     try { c.port?.close(); } catch {}
     const hadFocus = doc.activeElement === c.iframe || (why?.[0] === 'whyFocus' && (doc.activeElement === doc.body || !doc.activeElement));
+    c.shut?.();
     c.iframe.remove();
     if (hadFocus) focusBack()?.focus({ preventScroll: true });
     show('default');
@@ -8042,14 +8060,21 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
     if (why) { console.error(`StillUI.slot ${id}: ${why}`); show('default'); return; }
     const hash = await M.policyHash(files.source);
     if (gone || current) return;
-    const f = doc.createElement('iframe');
-    // Only scripts: no same origin, no forms, no popups, no top navigation, no downloads.
-    f.setAttribute('sandbox', M.FRAME_SANDBOX);
-    f.setAttribute('allow', M.FRAME_ALLOW);
-    f.setAttribute('referrerpolicy', 'no-referrer');
-    f.setAttribute('credentialless', '');
-    f.className = 'st-slot-frame';
-    f.title = `${pick.name}: ${M.slotTitle(new Map([[id, pick.slot]]), id, packs.words, packs.lang)}`;
+    // A host with frames of its own (Firefox) makes it; elsewhere it is an iframe with
+    // only scripts: no same origin, no forms, no popups, no top navigation, no downloads.
+    const hostEvents = {}, tell = (name) => (...a) => hostEvents[name]?.(...a);
+    const made = slotHost?.frames?.open({ doc, hosts: [...pick.module.hosts], on: { open: tell('open'), message: tell('message'), stop: tell('stop'), press: tell('press') } }) || null;
+    const f = made ? made.el : doc.createElement('iframe');
+    if (!made) {
+      f.setAttribute('sandbox', M.FRAME_SANDBOX);
+      f.setAttribute('allow', M.FRAME_ALLOW);
+      f.setAttribute('referrerpolicy', 'no-referrer');
+      f.setAttribute('credentialless', '');
+    }
+    f.classList.add('st-slot-frame');
+    const label = `${pick.name}: ${M.slotTitle(new Map([[id, pick.slot]]), id, packs.words, packs.lang)}`;
+    // On a browser element a title would be a tooltip.
+    if (made) f.setAttribute('aria-label', label); else f.title = label;
     f.style.height = `${Math.max(pick.slot.area.minHeight, 0)}px`;
     // The token names this frame in the host guard's reports; the hosts let
     // the guard check requests itself. Both ride in the first address, which
@@ -8059,52 +8084,71 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
     const c = { key, iframe: f, port: null, timer: 0, packId: pick.id, slot: pick.slot, ready: false, loads: 0, token, touchAt: -1e9, focusOk: 0, steals: 0, owned: false, win: null };
     current = c;
     const allowed = M.rateGate();
-    c.timer = setTimeout(() => { if (current === c && !c.ready) stop(['whyTimeout']); }, M.MODULE_LIMITS.ready);
-    f.addEventListener('error', () => { if (current === c) stop(['whyLoad']); });
-    f.addEventListener('load', () => {
+    // What a module says, whatever carried it here.
+    const receive = (data) => {
       if (current !== c) return;
-      // A second load is the frame going somewhere else: it never comes back.
-      if (++c.loads > 1) { stop(['whyLeft']); return; }
-      const ch = new MessageChannel();
-      c.port = ch.port1;
-      c.win = f.contentWindow;
-      slotsSeen = true;
-      frameWindows.set(c.win, { blocked: (what) => { if (current === c) stop(['whyMessage', 'posted around the channel']); void what; } });
-      ch.port1.onmessage = (e) => {
-        if (current !== c) return;
-        if (!allowed()) { stop(['whyRate']); return; }
-        // Text of 64 KB at most, checked before it is parsed.
-        const r = M.checkFromModule(e.data, c.slot);
-        if (!r.ok) { stop(r.why); return; }
-        const m = r.msg;
-        if (m.type === 'ready') { if (!c.ready) { c.ready = true; clearTimeout(c.timer); show('module'); } }
-        else if (m.type === 'height') f.style.height = `${Math.max(m.px, c.slot.area.minHeight)}px`;
-        else if (m.type === 'act') { try { actions[m.name]?.(m.args); } catch (err) { console.error(err); } }
-        else if (m.type === 'touch') { c.touchAt = performance.now(); if (doc.activeElement === f) c.owned = true; }
-        // Only a real Escape gets here; it goes on to the app as Escape alone.
-        else if (m.type === 'key') el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-        else if (m.type === 'error') stop(['whyThrew', m.message]);
-        else if (m.type === 'blocked') stop(blockedWhy(m.message));
-      };
+      if (!allowed()) { stop(['whyRate']); return; }
+      // Text of 64 KB at most, checked before it is parsed.
+      const r = M.checkFromModule(data, c.slot);
+      if (!r.ok) { stop(r.why); return; }
+      const m = r.msg;
+      if (m.type === 'ready') { if (!c.ready) { c.ready = true; clearTimeout(c.timer); show('module'); } }
+      else if (m.type === 'height') f.style.height = `${Math.max(m.px, c.slot.area.minHeight)}px`;
+      else if (m.type === 'act') { try { actions[m.name]?.(m.args); } catch (err) { console.error(err); } }
+      else if (m.type === 'touch') pressed();
+      // Only a real Escape gets here; it goes on to the app as Escape alone.
+      else if (m.type === 'key') el.dispatchEvent(new view.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      else if (m.type === 'error') stop(['whyThrew', m.message]);
+      else if (m.type === 'blocked') stop(blockedWhy(m.message));
+    };
+    const pressed = () => { c.touchAt = performance.now(); if (doc.activeElement === f) c.owned = true; };
+    const readyBy = () => { clearTimeout(c.timer); c.timer = setTimeout(() => { if (current === c && !c.ready) stop(['whyTimeout']); }, M.MODULE_LIMITS.ready); };
+    // The first message: the module, its policy and everything it may know.
+    const firstMessage = () => {
       const firstLook = slotLook(el);
       lastLook = JSON.stringify(firstLook);
       f.style.colorScheme = firstLook.theme === 'light' ? 'light' : 'dark';
-      f.contentWindow.postMessage({ still: 'slot', v: M.MODULE_API }, '*', [ch.port2]);
-      ch.port1.postMessage({
+      return {
         v: M.MODULE_API, type: 'init', lang: packs.lang || 'en',
         slot: { id, version: c.slot.version, area: c.slot.area },
         policy: M.modulePolicy({ hash, hosts: pick.module.hosts, wasm: pick.module.wasm.length > 0 }),
         source: files.source, css: files.css, assets: files.assets, wasm: files.wasm,
         state: lastState, look: firstLook, motion: { reduced: motion() },
+      };
+    };
+    if (made) {
+      // The host's frame: a page with a process of its own. It answers once that is sealed and empty.
+      c.shut = () => made.close();
+      c.port = { postMessage: (m) => made.post(m), close: () => {} };
+      hostEvents.open = () => { if (current !== c) return; readyBy(); made.post(firstMessage()); };
+      hostEvents.message = receive;
+      hostEvents.press = () => { if (current === c) pressed(); };
+      hostEvents.stop = (why, what) => { if (current === c) stop(why || blockedWhy(what)); };
+    } else {
+      readyBy();
+      f.addEventListener('error', () => { if (current === c) stop(['whyLoad']); });
+      f.addEventListener('load', () => {
+        if (current !== c) return;
+        // A second load is the frame going somewhere else: it never comes back.
+        if (++c.loads > 1) { stop(['whyLeft']); return; }
+        const ch = new MessageChannel();
+        c.port = ch.port1;
+        c.win = f.contentWindow;
+        slotsSeen = true;
+        frameWindows.set(c.win, { blocked: (what) => { if (current === c) stop(['whyMessage', 'posted around the channel']); void what; } });
+        ch.port1.onmessage = (e) => receive(e.data);
+        const first = firstMessage();
+        f.contentWindow.postMessage({ still: 'slot', v: M.MODULE_API }, '*', [ch.port2]);
+        ch.port1.postMessage(first);
       });
-    });
+    }
     // Keyboard focus comes in only after a real press inside the frame, a Tab
     // from the app, or handle.focus(). Taken any other way it goes back where
     // it was; the third time the module stops.
     c.giveBack = () => {
       const back = focusBack();
       if (back) back.focus({ preventScroll: true });
-      if (doc.activeElement === f) f.blur();
+      if (made) made.blur(); else if (doc.activeElement === f) f.blur();
       if (++c.steals >= 3) stop(['whyFocus']);
     };
     c.focusArrived = () => {
@@ -8119,6 +8163,7 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
       }, 100);
     };
     f.addEventListener('focus', c.focusArrived);
+    if (made) { el.append(f); made.start(); return; }
     const hosts = pick.module.hosts.join(',');
     f.name = `still-slot-${token}`;
     f.src = `${frameUrl}#still=${token}${hosts ? `&hosts=${encodeURIComponent(hosts)}` : ''}`;
@@ -8131,12 +8176,12 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
   const onTab = (e) => { if (e.key === 'Tab' && e.isTrusted) tabAt = performance.now(); };
   // Focus moving into a frame in another process shows here only as the
   // window's blur, with the frame as the active element.
-  const onBlur = (e) => { if (e.target === window) setTimeout(() => { if (current && doc.activeElement === current.iframe) current.focusArrived?.(); }, 0); };
+  const onBlur = (e) => { if (e.target === view) setTimeout(() => { if (current && doc.activeElement === current.iframe) current.focusArrived?.(); }, 0); };
   // A module can take focus while the app's window is in the background,
   // where no focus event reaches the app. When the window comes back with
   // the frame focused and no press inside it, focus goes back where it was.
   const onWinFocus = (e) => {
-    if (e.target !== window) return;
+    if (e.target !== view) return;
     setTimeout(() => {
       const c = current;
       if (!c || doc.activeElement !== c.iframe || c.owned || performance.now() - c.touchAt < 800) return;
@@ -8144,8 +8189,8 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
     }, 120);
   };
   doc.addEventListener('keydown', onTab, true);
-  addEventListener('blur', onBlur, true);
-  addEventListener('focus', onWinFocus, true);
+  view.addEventListener('blur', onBlur, true);
+  view.addEventListener('focus', onWinFocus, true);
   // What should fill the slot now; a change of pack or fingerprint remounts.
   function refresh() {
     if (gone) return;
@@ -8164,11 +8209,14 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
     const s = JSON.stringify(l);
     if (s !== lastLook) { lastLook = s; current.iframe.style.colorScheme = l.theme === 'light' ? 'light' : 'dark'; current.port.postMessage({ v: M.MODULE_API, type: 'look', look: l }); }
   };
-  const lookSoon = () => { if (!lookTimer) lookTimer = requestAnimationFrame(sendLook); };
+  const lookSoon = () => { if (!lookTimer) lookTimer = view.requestAnimationFrame(sendLook); };
   const mo = new MutationObserver(lookSoon);
   mo.observe(doc.documentElement, { attributes: true, attributeFilter: ['data-still-theme', 'class', 'style'] });
   const onMotion = () => current?.port?.postMessage({ v: M.MODULE_API, type: 'motion', reduced: motion() });
-  reduce.addEventListener?.('change', onMotion);
+  calm.addEventListener?.('change', onMotion);
+  // Colours that follow the system's light or dark change without a change in the page.
+  const dusk = view.matchMedia('(prefers-color-scheme: dark)');
+  dusk.addEventListener?.('change', lookSoon);
   // A slot whose element left the page lets go of the engine by itself.
   let seen = false;
   const off = packs?.on?.((d) => {
@@ -8214,10 +8262,11 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
       gone = true;
       off?.();
       mo.disconnect();
-      reduce.removeEventListener?.('change', onMotion);
+      calm.removeEventListener?.('change', onMotion);
+      dusk.removeEventListener?.('change', lookSoon);
       doc.removeEventListener('keydown', onTab, true);
-      removeEventListener('blur', onBlur, true);
-      removeEventListener('focus', onWinFocus, true);
+      view.removeEventListener('blur', onBlur, true);
+      view.removeEventListener('focus', onWinFocus, true);
       liveSlots.delete(controller);
       stop(null, { quiet: true });
     },
