@@ -161,7 +161,8 @@ fun PressMenu(
 
     val rows = buildList<Triple<StillGlyph, Int, () -> Unit>> {
         if (link != null) {
-            add(Triple(StillGlyph.Eye, R.string.menu_peek, then { onPeek(link) }))
+            // Peek at links (contracts/settings.json peek_links): yours, a pack's, or Still's.
+            if (app.still.browser.StillApp.instance.store.peekLinks) add(Triple(StillGlyph.Eye, R.string.menu_peek, then { onPeek(link) }))
             add(Triple(StillGlyph.NewTab, R.string.menu_new_slot, then { onNewSlot(link) }))
             add(Triple(StillGlyph.Copy, R.string.menu_copy_link, then { copy(link) }))
             add(Triple(StillGlyph.Share, R.string.menu_share_link, then { share(link) }))

@@ -205,4 +205,12 @@
     <string name="haptics">Haptik</string>
     <string name="haptics_detail">Bedienelemente antworten in deiner Hand</string>
     <string name="home_what">Tabs, Passwörter und Cookies mit Still auf deinem Computer</string>
+    <string name="peek_links">Links in der Vorschau</string>
+    <string name="peek_links_detail">Halte einen Link, um ihn erst in einer Karte zu sehen</string>
+    <string name="packed_from">Von %1$s festgelegt</string>
+    <string name="language">Sprache</string>
+    <string name="language_line">Folgt deinem System, außer du wählst eine</string>
+    <string name="language_system">System</string>
+    <string name="language_en">English</string>
+    <string name="language_de">Deutsch</string>
 </resources>

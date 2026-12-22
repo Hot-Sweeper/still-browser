@@ -944,40 +944,51 @@ private fun SettingsList(app: StillApp, onPair: () -> Unit, onPacks: () -> Unit,
             scroll.scrollTo(scroll.maxValue)
         }
     }
-    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 12.dp)) {
-        SectionTitle(stringResource(R.string.theme))
-        ThemeSwatches(store.theme) { store.theme = it; store.changed() }
-        val group = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(t.c.text.copy(alpha = 0.05f))
-        // Packs, in the Theme group: what a pack changes, and which are on.
-        // and Pages follow your theme (ecosystem DESIGN.md, Shared settings).
-        Spacer(Modifier.height(12.dp))
-        Column(group) {
-            LocalPacks.current?.let { packs -> PacksRow(packs, onPacks); Hairline() }
-            SwitchRow(StillGlyph.Theme, stringResource(R.string.dark_pages), stringResource(R.string.dark_pages_detail), store.darkPages) {
-                store.darkPages = it; store.chosen += "pages_follow_theme"; store.changed()
-            }
+    val packs = LocalPacks.current
+    packs?.version
+    val view = androidx.compose.ui.platform.LocalView.current
+    val devices = LocalDevices.current
+    // A packable switch (contracts/settings.json): yours wins, else a pack's, else Still's.
+    // When a pack decides, the row says which; changing it makes it yours.
+    @Composable
+    fun packed(key: String, glyph: StillGlyph, title: Int, detail: Int, on: Boolean) {
+        val from = packs?.let { Packed.from(it, key) }
+        SwitchRow(glyph, stringResource(title), if (from != null) stringResource(R.string.packed_from, from) else stringResource(detail), on) {
+            if (packs != null) Packed.set(packs, store, key, it) else store.changed()
         }
-        Spacer(Modifier.height(20.dp))
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 12.dp)) {
+        val group = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(t.c.text.copy(alpha = 0.05f))
+        // 1. Still's own groups, the ones used most first (ecosystem DESIGN.md, The Settings page).
         SearchSettings(app, group)
         Spacer(Modifier.height(20.dp))
         SectionTitle(stringResource(R.string.browsing))
         Column(group) {
             DefaultBrowserRow()
-            SwitchRow(StillGlyph.Eye, stringResource(R.string.reading_progress), stringResource(R.string.reading_progress_detail), store.readingProgress) {
-                store.readingProgress = it; store.chosen += "reading_progress"; store.changed()
-            }
+            packed("reading_progress", StillGlyph.Eye, R.string.reading_progress, R.string.reading_progress_detail, store.readingProgress)
+            Hairline()
+            packed("peek_links", StillGlyph.Link, R.string.peek_links, R.string.peek_links_detail, store.peekLinks)
             Hairline()
             SwitchRow(StillGlyph.Bell, stringResource(R.string.site_notifications_setting), stringResource(R.string.site_notifications_detail), store.siteNotifications) {
                 store.siteNotifications = it; store.changed()
             }
-        }
-        Spacer(Modifier.height(20.dp))
-        SectionTitle(stringResource(R.string.haptics))
-        Column(group) {
-            SwitchRow(StillGlyph.Haptics, stringResource(R.string.haptics), stringResource(R.string.haptics_detail), store.haptics) {
-                store.haptics = it; Tactile.enabled = it; store.changed()
+            // Your own packable switches go back to what the packs and Still give.
+            val mine = packs?.let { p -> Packed.keys.filter { Packed.yours(p, it) } }.orEmpty()
+            if (packs != null && mine.isNotEmpty()) {
+                val was = mine.associateWith { packs.engine.setting(it) as? Boolean }
+                val toasts = devices?.toasts
+                val back = stringResource(KitR.string.still_is_back)
+                val undo = stringResource(KitR.string.still_undo)
+                Hairline()
+                SettingsRow(StillGlyph.History, stringResource(KitR.string.still_put_back), stringResource(KitR.string.still_put_back_line), chevron = false, tap = Tap.None, onClick = {
+                    mine.forEach { Packed.set(packs, store, it, null) }
+                    Tactile.play(view, Tap.Confirm)
+                    toasts?.show(back, undo) { was.forEach { (k, v) -> Packed.set(packs, store, k, v) } }
+                })
             }
         }
+        // Layout: where the address sits, what is beside it, the new tab page; then the gestures.
+        if (packs != null) KitGroups { LayoutGroup(packs, devices?.toasts ?: rememberStillToasts()); GesturesGroup(packs, devices?.toasts ?: rememberStillToasts()) }
         Spacer(Modifier.height(20.dp))
         SectionTitle(stringResource(R.string.computer))
         // Home is Still on your computer: tabs, passwords and cookies. The kit's Devices
@@ -1005,20 +1016,63 @@ private fun SettingsList(app: StillApp, onPair: () -> Unit, onPacks: () -> Unit,
                 SettingsRow(StillGlyph.Close, stringResource(R.string.unpair), null, onClick = { scope.launch { app.sync.unpair() } })
             }
         }
-        // The kit's Devices, under Home and without its own Home switch, so one Home shows.
-        // Connect turns it on; its Connect row says what it shares.
-        LocalDevices.current?.let { d ->
-            Box(Modifier.layout { m, c ->
-                // The kit's group pads 16 dp at the sides; this list already has its gutters.
-                val pad = 16.dp.roundToPx()
-                val p = m.measure(c.copy(minWidth = c.minWidth + 2 * pad, maxWidth = c.maxWidth + 2 * pad))
-                layout(c.maxWidth, p.height) { p.place(-pad, 0) }
-            }) { DevicesGroup(d.sync, d.toasts, LocalPacks.current, home = false) }
+        // 2. Theme: the swatches, Packs, then Still's own theme row.
+        Spacer(Modifier.height(20.dp))
+        SectionTitle(stringResource(R.string.theme))
+        ThemeSwatches(store.theme) { store.theme = it; store.changed() }
+        Spacer(Modifier.height(12.dp))
+        Column(group) {
+            packs?.let { PacksRow(it, onPacks); Hairline() }
+            packed("pages_follow_theme", StillGlyph.Theme, R.string.dark_pages, R.string.dark_pages_detail, store.darkPages)
         }
-        // Updates, the last group in every Still app's settings (ecosystem DESIGN.md).
+        // 3. Haptics.
+        Spacer(Modifier.height(20.dp))
+        SectionTitle(stringResource(R.string.haptics))
+        Column(group) {
+            SettingsRow(StillGlyph.Haptics, stringResource(R.string.haptics), stringResource(R.string.haptics_detail), tap = Tap.None, chevron = false, switch = store.haptics,
+                onClick = { val on = !store.haptics; store.haptics = on; Tactile.enabled = on; store.changed(); if (on) Tactile.play(view, Tap.On) }) { StillSwitch(store.haptics) }
+        }
+        // 5. Devices: the kit's, without its own Home switch (Still's Home is above).
+        devices?.let { d -> KitGroups { DevicesGroup(d.sync, d.toasts, packs, home = false) } }
+        // 6. More, folded: Language.
+        LanguageRow(group)
+        // 7. Updates, the last group in every Still app's settings.
         Spacer(Modifier.height(20.dp))
         SectionTitle(stringResource(R.string.app_version))
         UpdateSettings(app, group)
+    }
+}
+
+/** The kit's own groups pad 16 dp at the sides; this list already has its gutters. */
+@Composable
+private fun KitGroups(content: @Composable () -> Unit) {
+    Column(Modifier.layout { m, c ->
+        val pad = 16.dp.roundToPx()
+        val p = m.measure(c.copy(minWidth = c.minWidth + 2 * pad, maxWidth = c.maxWidth + 2 * pad))
+        layout(c.maxWidth, p.height) { p.place(-pad, 0) }
+    }) { content() }
+}
+
+/**
+ * More, folded: Language, which follows the system unless you choose one (Android's own per
+ * app language, from Android 13; before it the system's is the only one, and More is not shown).
+ */
+@Composable
+private fun LanguageRow(group: Modifier) {
+    if (android.os.Build.VERSION.SDK_INT < 33) return
+    val context = LocalContext.current
+    val lm = remember { context.getSystemService(android.app.LocaleManager::class.java) } ?: return
+    val tags = listOf("", "en", "de")
+    var chosen by remember { mutableStateOf(lm.applicationLocales.get(0)?.language.orEmpty().takeIf { it in tags } ?: "") }
+    Spacer(Modifier.height(20.dp))
+    Column(group) {
+        MoreSettings(stringResource(R.string.language)) {
+            ChoiceRow(StillGlyph.Globe, stringResource(R.string.language), stringResource(R.string.language_line),
+                listOf(stringResource(R.string.language_system), stringResource(R.string.language_en), stringResource(R.string.language_de)), tags.indexOf(chosen)) { i ->
+                chosen = tags[i]
+                lm.applicationLocales = if (tags[i].isEmpty()) android.os.LocaleList.getEmptyLocaleList() else android.os.LocaleList.forLanguageTags(tags[i])
+            }
+        }
     }
 }
 

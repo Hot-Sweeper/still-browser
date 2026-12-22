@@ -107,6 +107,13 @@
         "en": "Settings",
         "de": "Einstellungen"
       }
+    },
+    {
+      "name": "sheet",
+      "title": {
+        "en": "Bookmarks, history and settings",
+        "de": "Lesezeichen, Verlauf und Einstellungen"
+      }
     }
   ],
   "gestures": [
@@ -346,12 +353,49 @@
         "phone"
       ],
       "actions": [
+        "sheet",
+        "editAddress",
         "showTabs",
         "newTab",
-        "editAddress",
         "reload"
       ],
-      "default": "showTabs"
+      "default": "sheet"
+    },
+    {
+      "trigger": "page.swipeUp",
+      "forms": [
+        "phone"
+      ],
+      "title": {
+        "en": "Swipe the new tab page up",
+        "de": "Neuen Tab nach oben wischen"
+      },
+      "actions": [
+        "editAddress",
+        "sheet",
+        "showTabs",
+        "bookmarks",
+        "history"
+      ],
+      "default": "editAddress"
+    },
+    {
+      "trigger": "page.swipeDown",
+      "forms": [
+        "phone"
+      ],
+      "title": {
+        "en": "Swipe the new tab page down",
+        "de": "Neuen Tab nach unten wischen"
+      },
+      "actions": [
+        "sheet",
+        "showTabs",
+        "bookmarks",
+        "history",
+        "settings"
+      ],
+      "default": "none"
     }
   ]
 }
