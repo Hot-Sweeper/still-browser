@@ -233,7 +233,8 @@ fun PacksScreen(packs: PacksState, onClose: () -> Unit) {
                 BasicText(stringResource(app.still.kit.R.string.still_packs), Modifier.semantics { heading() }, style = t.type.sheetTitle.copy(color = t.c.text))
             }
             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-                PacksPage(packs, toasts)
+                // Layout and gestures are in Settings (the Layout group), so not again here.
+                PacksPage(packs, toasts, arrange = false)
             }
         }
         ToastHost(toasts)

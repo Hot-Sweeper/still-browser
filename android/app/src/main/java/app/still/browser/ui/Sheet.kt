@@ -1093,7 +1093,8 @@ private fun UpdateSettings(app: StillApp, group: Modifier) {
     val scope = rememberCoroutineScope()
     val updater = app.updater
     val release = updater.available
-    Column(group) {
+    // No pack changes what an update says (Trusted parts), as in the kit's own group.
+    Trusted { Column(group) {
         // A download for going back shows in the fold, not here.
         val updating = updater.chosen == null || updater.chosen == release
         // The kit's version row or Update ready row, fed from Still's own updater.
@@ -1123,11 +1124,11 @@ private fun UpdateSettings(app: StillApp, group: Modifier) {
         LaunchedEffect(Unit) { updater.notes() }
         if (updater.hasNotes) {
             Hairline()
-            SettingsRow(StillGlyph.Star, stringResource(R.string.whats_new), null,
+            SettingsRow(StillGlyph.Star, stringResource(KitR.string.still_update_whatsnew, BuildConfig.VERSION_NAME), stringResource(KitR.string.still_update_whatsnew_note),
                 onClick = { scope.launch { updater.notes()?.let { updater.showing = it } } })
         }
         Hairline()
-        SwitchRow(StillGlyph.Sync, stringResource(KitR.string.still_update_auto), stringResource(KitR.string.still_update_auto_note), store.autoUpdate) {
+        SwitchRow(StillGlyph.Reload, stringResource(KitR.string.still_update_auto), stringResource(KitR.string.still_update_auto_note), store.autoUpdate) {
             store.autoUpdate = it; store.changed()
         }
         // Going back: from the computer as an ordinary update when it has
@@ -1173,7 +1174,7 @@ private fun UpdateSettings(app: StillApp, group: Modifier) {
                 }
             }
         }
-    }
+    } }
 }
 
 /**

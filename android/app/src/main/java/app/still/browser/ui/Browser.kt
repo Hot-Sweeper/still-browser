@@ -893,6 +893,30 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                             if (pull.value != 0f || pulling) scope.launch { pull.animateTo(0f, pullSpring.spec()) }
                         }
                     }
+                    // The top edge, while Still's bar sits at the top and is gone: a pull down from
+                    // just under the status bar brings it back. A plain tap stays the page's.
+                    .pointerInput(barTop) {
+                        if (!barTop) return@pointerInput
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                            if (down.position.y > 56.dp.toPx() || sheet != null || fullScreen || stripOn || compact.targetValue == 0f) return@awaitEachGesture
+                            var total = Offset.Zero
+                            while (true) {
+                                val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) break
+                                total += change.position - change.previousPosition
+                                if (total.getDistance() < viewConfiguration.touchSlop) continue
+                                if (total.y > 0f && total.y > abs(total.x)) {
+                                    change.consume()
+                                    feel.tick()
+                                    showBar(true)
+                                    hideSoon(2400)
+                                }
+                                break
+                            }
+                        }
+                    }
                     // The bottom edge, while the bar is gone (when it is there it takes its own touches).
                     .pointerInput(navBottom, homeBar, base) {
                         awaitEachGesture {
@@ -1103,9 +1127,6 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                         }
                         val velocity = tracker.calculateVelocity()
                         val far = with(density) { 48.dp.toPx() }
-                        // Toward the screen's edge it puts the bar away: down at the bottom, up at the top.
-                        val away = if (barTop) -total.y else total.y
-                        val awayV = if (barTop) -velocity.y else velocity.y
                         if (axis == 1) {
                             if (slideFollows) slideEnd(total.x, velocity.x)
                             else if (abs(total.x) > far || abs(velocity.x) > 900f) swiped(if (total.x < 0) "bar.swipeLeft" else "bar.swipeRight")
@@ -1113,9 +1134,10 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                             val handSheet = sheet != null && sheetByHand
                             when {
                                 handSheet -> releaseSheet(velocity.y)
-                                away > with(density) { 22.dp.toPx() } || awayV > 900f -> showBar(false)
-                                // At the bottom up is away from the edge; at the top it is down.
-                                !pullFollows && (-away > far || -awayV > 900f) -> swiped("bar.swipeUp")
+                                // Up is up wherever the bar sits (Settings names it so).
+                                !pullFollows && (total.y < -far || velocity.y < -900f) -> swiped("bar.swipeUp")
+                                // At the bottom a push down puts the bar away; at the top it goes by itself.
+                                !barTop && (total.y > with(density) { 22.dp.toPx() } || velocity.y > 900f) -> showBar(false)
                             }
                         }
                     }
