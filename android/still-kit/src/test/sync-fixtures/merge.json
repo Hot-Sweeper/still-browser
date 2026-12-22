@@ -1,5 +1,5 @@
 {
-  "note": "Per field, the newest stamp wins. Tombstones ({ gone, at }) are fields too.",
+  "note": "Per field, the newest stamp wins. Tombstones ({ gone, at }) are fields too, and stay for good.",
   "merge": [
     {
       "name": "newer wins per field, older stays out",
@@ -166,8 +166,7 @@
       }
     },
     {
-      "name": "a clock far ahead and broken fields are refused",
-      "notAfter": 1766300600000,
+      "name": "broken fields are refused, however far ahead a stamp is",
       "local": {
         "user/setting/a": {
           "v": 1,
@@ -194,8 +193,8 @@
       "expect": {
         "fields": {
           "user/setting/a": {
-            "v": 1,
-            "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+            "v": 2,
+            "at": "019b44d57b00-0000-bbbbbbbbbbbbbbbb"
           },
           "user/setting/d": {
             "v": 4,
@@ -203,10 +202,10 @@
           }
         },
         "changed": [
+          "user/setting/a",
           "user/setting/d"
         ],
         "refused": [
-          "user/setting/a",
           "user/setting/b",
           "user/setting/c"
         ]
@@ -237,64 +236,6 @@
           "user/setting/x"
         ],
         "refused": []
-      }
-    }
-  ],
-  "prune": [
-    {
-      "name": "tombstones older than 30 days go, values stay",
-      "now": 1766300000000,
-      "fields": {
-        "pack/old": {
-          "gone": true,
-          "at": "019aa009fb00-0000-aaaaaaaaaaaaaaaa"
-        },
-        "pack/new": {
-          "gone": true,
-          "at": "019aaa56b300-0000-aaaaaaaaaaaaaaaa"
-        },
-        "pack/kept": {
-          "v": {
-            "file": "cc"
-          },
-          "at": "019333bf5f00-0000-aaaaaaaaaaaaaaaa"
-        }
-      },
-      "expect": {
-        "pack/kept": {
-          "v": {
-            "file": "cc"
-          },
-          "at": "019333bf5f00-0000-aaaaaaaaaaaaaaaa"
-        },
-        "pack/new": {
-          "gone": true,
-          "at": "019aaa56b300-0000-aaaaaaaaaaaaaaaa"
-        }
-      }
-    }
-  ],
-  "rejoin": [
-    {
-      "name": "back after two months: only what changed since the last sync",
-      "lastSynced": 1761116000000,
-      "fields": {
-        "pack/ink": {
-          "v": {
-            "file": "aa"
-          },
-          "at": "01997032c700-0000-aaaaaaaaaaaaaaaa"
-        },
-        "list/shared/ink/on": {
-          "v": false,
-          "at": "019b3faf1b18-0000-aaaaaaaaaaaaaaaa"
-        }
-      },
-      "expect": {
-        "list/shared/ink/on": {
-          "v": false,
-          "at": "019b3faf1b18-0000-aaaaaaaaaaaaaaaa"
-        }
       }
     }
   ]

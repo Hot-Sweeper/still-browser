@@ -118,6 +118,7 @@ fun Modifier.sheetDrag(
 ): Modifier = composed {
     val t = LocalStill.current
     val view = LocalView.current
+    val sound = !LocalTrusted.current
     val flingPx = with(LocalDensity.current) { t.shape.sheetCloseVelocity * density }
     val fraction = t.shape.sheetCloseFraction
     val drop = t.motion.dropSpring
@@ -138,7 +139,7 @@ fun Modifier.sheetDrag(
                 val now = (was + d).coerceAtLeast(0f)
                 set(now)
                 val past = now > tall() * fraction
-                if (past != armed) Tactile.play(view, if (past) Tap.Arm else Tap.Disarm)
+                if (past != armed) Tactile.play(view, if (past) Tap.Arm else Tap.Disarm, sound)
                 armed = past
                 return now - was
             }
@@ -263,6 +264,7 @@ private fun SheetBody(
     // The sideways swipe: 0 at rest, 1 a whole width to the right.
     val aside = remember { Animatable(0f) }
     val view = LocalView.current
+    val sound = !LocalTrusted.current
     val dismiss by rememberUpdatedState(onDismiss)
     var drag by remember { mutableFloatStateOf(0f) }
     var h by remember { mutableIntStateOf(1) }
@@ -290,7 +292,7 @@ private fun SheetBody(
             var armed = false
             fun follow() {
                 val past = x >= th.shape.swipeCommitFraction
-                if (past != armed) Tactile.play(view, if (past) Tap.Arm else Tap.Disarm)
+                if (past != armed) Tactile.play(view, if (past) Tap.Arm else Tap.Disarm, sound)
                 armed = past
                 if (!reduced) scope.launch { aside.snapTo(x) }
             }
@@ -303,7 +305,7 @@ private fun SheetBody(
             }
             val speed = vt.calculateVelocity().x / w
             val flick = speed >= th.shape.swipeCommitVelocity
-            if (flick && !armed) Tactile.play(view, Tap.Arm)
+            if (flick && !armed) Tactile.play(view, Tap.Arm, sound)
             scope.launch {
                 if (armed || flick) {
                     if (!reduced) aside.animateTo(1f, m.stripSpring.spec(), speed)

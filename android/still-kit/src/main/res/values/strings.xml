@@ -60,6 +60,7 @@
     <string name="still_packs_why">Why</string>
     <string name="still_packs_authors">For pack authors</string>
     <string name="still_packs_required">Set this before it applies.</string>
+    <string name="still_packs_quote">“%1$s”</string>
     <string name="still_packs_by">by %1$s · version %2$s</string>
     <string name="still_packs_added">%1$s added: %2$s</string>
     <string name="still_packs_added_off">%s added, off for now</string>
@@ -119,9 +120,13 @@
     <string name="still_sync_device_name">%1$s on %2$s</string>
     <string name="still_sync_title">Devices</string>
     <string name="still_sync_home">Home</string>
-    <string name="still_sync_home_line">Sync and one library through your own home</string>
+    <string name="still_sync_home_line">Your packs and settings the same, through your own home</string>
+    <string name="still_sync_home_library">Sync and one library through your own home</string>
     <string name="still_sync_connect">Connect a device</string>
     <string name="still_sync_connect_line">Your packs and settings the same on your own devices, over Tailscale</string>
+    <string name="still_sync_start_what">Your packs and settings then stay the same here and on your computer: when you open this app, and now and then in the background.</string>
+    <string name="still_sync_start_net">This phone only asks your own computer, over your own Tailscale network. Nothing can reach it from outside.</string>
+    <string name="still_sync_start_off">To turn it off, press Disconnect here.</string>
     <string name="still_sync_connect_what">On your computer, open Settings and press Connect a device. Then type its name in Tailscale here.</string>
     <string name="still_sync_name">Computer name</string>
     <string name="still_sync_name_hint">like ares</string>
@@ -134,7 +139,7 @@
     <string name="still_sync_try_again">Try again</string>
     <string name="still_sync_close">Close</string>
     <string name="still_sync_disconnect">Disconnect</string>
-    <string name="still_sync_disconnected">%1$s disconnected</string>
+    <string name="still_sync_disconnected">%1$s disconnected from all your devices</string>
     <string name="still_sync_disconnecting">Disconnecting %1$s, not done yet</string>
     <string name="still_sync_last">Last synced %1$s</string>
     <string name="still_sync_not_yet">Not synced yet</string>

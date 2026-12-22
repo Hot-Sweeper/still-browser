@@ -10,6 +10,9 @@ import java.net.URI
 import java.net.URL
 import java.nio.ByteBuffer
 import java.security.SecureRandom
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
@@ -19,7 +22,8 @@ const val SYNC_API = "/sync/v1"
 const val SYNC_PORT = 4750
 
 /** A refused step: the HTTP status and the peer's short code ("not-open", "wrong-proof"). */
-class SyncError(val status: Int, val code: String) : Exception(code)
+/** [said]: what the answer said beside its code. */
+class SyncError(val status: Int, val code: String, val said: Map<String, Any?> = emptyMap()) : Exception(code)
 
 /** The two public keys of a device, as base64url text (what pairing hashes). */
 class PublicKeys(val x: String, val s: String)
@@ -180,10 +184,18 @@ fun interface SyncTransport {
     fun send(url: String, headers: Map<String, String>, body: ByteArray?): HttpAnswer
 }
 
-/** HttpURLConnection: no redirects, no caches, no cookies, at most [maxBytes] back. */
-class UrlTransport(private val connectMs: Int = 8000, private val readMs: Int = 30000, private val maxBytes: Int = 27 * 1024 * 1024) : SyncTransport {
+/**
+ * HttpURLConnection: no redirects, no caches, no cookies, at most [maxBytes] back (a whole store
+ * or a pack file fits), and no longer than [wordMs] in all ([loadMs] with records or a file),
+ * however slowly the other side talks.
+ */
+class UrlTransport(private val connectMs: Int = 8000, private val readMs: Int = 30000, private val maxBytes: Int = 33 * 1024 * 1024, private val wordMs: Long = 30_000, private val loadMs: Long = 120_000) : SyncTransport {
     override fun send(url: String, headers: Map<String, String>, body: ByteArray?): HttpAnswer {
         val c = URL(url).openConnection() as HttpURLConnection
+        val wholeMs = if (url.endsWith("$SYNC_API/exchange") || "$SYNC_API/file/" in url) loadMs else wordMs
+        val until = System.nanoTime() + wholeMs * 1_000_000
+        // Sending, and an answer that never gets to its body: closed from outside. The body: asked between reads.
+        val late = watch.schedule({ c.disconnect() }, wholeMs, TimeUnit.MILLISECONDS)
         try {
             c.instanceFollowRedirects = false
             c.useCaches = false
@@ -206,12 +218,18 @@ class UrlTransport(private val connectMs: Int = 8000, private val readMs: Int = 
                     if (n < 0) break
                     out.write(buf, 0, n)
                     if (out.size() > maxBytes) throw SyncError(413, "too-big")
+                    if (System.nanoTime() > until) throw java.net.SocketTimeoutException("too slow")
                 }
                 out.toByteArray()
             }
             return HttpAnswer(status, bytes)
         } finally {
+            late.cancel(false)
             c.disconnect()
         }
+    }
+
+    private companion object {
+        val watch: ScheduledExecutorService = Executors.newScheduledThreadPool(1) { r -> Thread(r, "still-sync-watch").apply { isDaemon = true } }
     }
 }

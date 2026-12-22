@@ -15,8 +15,15 @@ object Look {
     val PARTS = listOf("look", "layouts", "settings", "gestures", "images", "sounds", "modules")
     internal val PART_ON = mapOf("look" to true, "layouts" to true, "settings" to true, "gestures" to true, "images" to true, "sounds" to false, "modules" to false)
     val SOUND_MOMENTS = listOf("tick", "toggle-on", "toggle-off", "confirm", "toast", "error")
-    internal val NEVER_PACKABLE = listOf("block", "blocking", "agent", "agents", "plugin", "plugins", "home", "update", "updates", "permission", "permissions", "trust", "protection", "security", "privacy")
-    internal fun isNever(key: String) = key.substringBefore('.').lowercase() in NEVER_PACKABLE
+    internal val NEVER_PACKABLE = listOf("block", "blocking", "agent", "agents", "plugin", "plugins", "home", "update", "updates", "permission", "permissions", "trust", "protection", "security", "privacy", "module", "modules", "approve", "approval", "approvals")
+    private val HUMPS = Regex("([a-z0-9])([A-Z])")
+    private val CAPITALS = Regex("([A-Z])([A-Z][a-z])")
+    private val NO_LETTER = Regex("[^a-z]+")
+    private val HOME_PAGE = listOf("home.sections", "home.order", "home.shown", "home.columns", "home.rows", "home.style", "home.size")
+    /** Whether a setting, a layout option or an action is about safety: one word of its name is enough (update-check, autoUpdate, module.approve).
+     *  "home" is the person's own server, except where it can only be the Home page: the action `home` and these layout options of that page (HOME_PAGE). */
+    internal fun isNever(key: String, kind: String? = null) = (if (kind == "action" && key == "home" || kind == "option" && key in HOME_PAGE) "" else key)
+        .replace(HUMPS, "$1 $2").replace(CAPITALS, "$1 $2").lowercase(java.util.Locale.ROOT).split(NO_LETTER).any { it in NEVER_PACKABLE }
     val DENSITY = mapOf("compact" to 0.86, "regular" to 1.0, "roomy" to 1.16)
     val HAPTICS = listOf("light", "normal", "firm")
     internal const val UNDO_MS = 10L * 60 * 1000
@@ -94,6 +101,8 @@ class Contract(
     val iconNames: List<String>?,
     val actions: Map<String, ActionSpec> = emptyMap(),
     val gestures: List<GestureSpec> = emptyList(),
+    /** Slot id to its name for a person (contracts/slots.json, title), as the contract holds it. */
+    val slotTitles: Map<String, Any?> = emptyMap(),
 ) {
     companion object {
         /** [json]: the app's contract as JSON (layouts, settings, images, actions, gestures); null for the defaults. */
@@ -138,7 +147,7 @@ class Contract(
             val actions = LinkedHashMap<String, ActionSpec>()
             for (a in ((c["actions"] as? List<*>) ?: emptyList<Any?>()).filterIsInstance<Map<*, *>>()) {
                 val nm = a["name"] as? String ?: continue
-                actions[nm] = ActionSpec(nm, a["title"] ?: nm, a["line"], a["packable"] != false && !Look.isNever(nm))
+                actions[nm] = ActionSpec(nm, a["title"] ?: nm, a["line"], a["packable"] != false && !Look.isNever(nm, "action"))
             }
             val gestures = ((c["gestures"] as? List<*>) ?: emptyList<Any?>()).filterIsInstance<Map<*, *>>().filter { Arrange.triggerKind(it["trigger"]) in listOf("gesture", "key") }.map { g ->
                 val names = (((g["actions"] as? List<*>)?.map { it.toString() } ?: actions.keys.toList()) + "none").distinct().filter { it == "none" || it in actions }
@@ -147,7 +156,8 @@ class Contract(
                     names.filter { it == "none" || actions.getValue(it).packable }, (g["default"] as? String)?.takeIf { it in names } ?: "none", g["title"],
                 )
             }
-            return Contract((c["version"] as? Number)?.toDouble() ?: 1.0, layouts, settings, images, icons, actions, gestures)
+            return Contract((c["version"] as? Number)?.toDouble() ?: 1.0, layouts, settings, images, icons, actions, gestures,
+                ((c["slots"] as? List<*>) ?: emptyList<Any?>()).filterIsInstance<Map<*, *>>().filter { it["title"] != null }.associate { it["id"].toString() to it["title"] })
         }
 
         fun parse(json: String): Contract = of(Json.parse(json).obj())

@@ -302,6 +302,98 @@
         "sha256": "1c74734d4e215964272b905cb7bcea5de15027adca1d5bac51aafe094053083d"
       },
       {
+        "id": "org.test.name-claims",
+        "name": "Checked by Still",
+        "author": "Test",
+        "description": {
+          "en": "A rose accent",
+          "de": "Ein rosa Akzent"
+        },
+        "version": "1.0.0",
+        "url": "https://github.com/example/still-packs/releases/download/org.test.dawn-1.0.0/org.test.dawn-1.0.0.stillpack",
+        "size": 325,
+        "apps": [
+          "still",
+          "still-music"
+        ],
+        "forms": [
+          "desktop",
+          "phone"
+        ],
+        "modules": false,
+        "previews": [],
+        "sha256": "1c74734d4e215964272b905cb7bcea5de15027adca1d5bac51aafe094053083d"
+      },
+      {
+        "id": "org.test.author-long",
+        "name": "Dawn",
+        "author": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "description": {
+          "en": "A rose accent",
+          "de": "Ein rosa Akzent"
+        },
+        "version": "1.0.0",
+        "url": "https://github.com/example/still-packs/releases/download/org.test.dawn-1.0.0/org.test.dawn-1.0.0.stillpack",
+        "size": 325,
+        "apps": [
+          "still",
+          "still-music"
+        ],
+        "forms": [
+          "desktop",
+          "phone"
+        ],
+        "modules": false,
+        "previews": [],
+        "sha256": "1c74734d4e215964272b905cb7bcea5de15027adca1d5bac51aafe094053083d"
+      },
+      {
+        "id": "org.test.author-says",
+        "name": "Dawn",
+        "author": "Safe Studio. It reaches nothing",
+        "description": {
+          "en": "A rose accent",
+          "de": "Ein rosa Akzent"
+        },
+        "version": "1.0.0",
+        "url": "https://github.com/example/still-packs/releases/download/org.test.dawn-1.0.0/org.test.dawn-1.0.0.stillpack",
+        "size": 325,
+        "apps": [
+          "still",
+          "still-music"
+        ],
+        "forms": [
+          "desktop",
+          "phone"
+        ],
+        "modules": false,
+        "previews": [],
+        "sha256": "1c74734d4e215964272b905cb7bcea5de15027adca1d5bac51aafe094053083d"
+      },
+      {
+        "id": "org.test.author-claims",
+        "name": "Dawn",
+        "author": "Verified Studio",
+        "description": {
+          "en": "A rose accent",
+          "de": "Ein rosa Akzent"
+        },
+        "version": "1.0.0",
+        "url": "https://github.com/example/still-packs/releases/download/org.test.dawn-1.0.0/org.test.dawn-1.0.0.stillpack",
+        "size": 325,
+        "apps": [
+          "still",
+          "still-music"
+        ],
+        "forms": [
+          "desktop",
+          "phone"
+        ],
+        "modules": false,
+        "previews": [],
+        "sha256": "1c74734d4e215964272b905cb7bcea5de15027adca1d5bac51aafe094053083d"
+      },
+      {
         "id": "org.test.version",
         "name": "Dawn",
         "author": "Test",
@@ -402,15 +494,31 @@
       "reason": "entryName"
     },
     {
-      "where": "packs[13] org.test.version",
+      "where": "packs[13] org.test.name-claims",
+      "reason": "entryName"
+    },
+    {
+      "where": "packs[14] org.test.author-long",
+      "reason": "entryAuthor"
+    },
+    {
+      "where": "packs[15] org.test.author-says",
+      "reason": "entryAuthor"
+    },
+    {
+      "where": "packs[16] org.test.author-claims",
+      "reason": "entryAuthor"
+    },
+    {
+      "where": "packs[17] org.test.version",
       "reason": "entryVersion"
     },
     {
-      "where": "packs[14] org.test.dawn",
+      "where": "packs[18] org.test.dawn",
       "reason": "entryTwice"
     },
     {
-      "where": "packs[15]",
+      "where": "packs[19]",
       "reason": "entry"
     }
   ],

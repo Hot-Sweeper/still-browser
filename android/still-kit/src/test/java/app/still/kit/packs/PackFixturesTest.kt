@@ -104,4 +104,17 @@ class PackFixturesTest {
             assertEquals((fx["expect"] as List<*>).map { e -> listOf((e as Map<*, *>)["where"]) + (e[lang] as List<*>) }, v.dropped.map { listOf(it.where, it.thing, it.why) })
         }
     }
+
+    /** An entry for both forms counts in the form that has it, and the wrong form is named: as the web kit does it. */
+    @Test fun whatOnlyOneFormHas() {
+        val fx = Json.parse(File(Fx.dir, "forms.json").readText()).obj()
+        val deep = Json.parse(File(Fx.dir, "contract-deep.json").readText()).obj()
+        for (lang in listOf("en", "de")) for (form in listOf("desktop", "phone")) {
+            val packs = StillPacks(app = "still-music", appName = "Still Music", form = form, contract = deep, store = MemoryPackStore(), lang = lang, words = PackWords.of(lang))
+            val r = packs.addFolder(mapOf("still-pack.json" to Json.stringify(fx["manifest"]).toByteArray()))
+            assertEquals((fx["left"] as List<*>).map { e -> listOf(e.obj()["where"]) + (e.obj()[lang] as List<*>) }, r.left.map { listOf(it.where, it.thing, it.why) })
+            assertEquals("base", packs.layout().name)
+            assertJson(fx["layout"].obj()[form], packs.layout().options, "$form $lang")
+        }
+    }
 }

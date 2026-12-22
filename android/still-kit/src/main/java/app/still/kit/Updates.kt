@@ -70,17 +70,20 @@ fun UpdatesGroup(
     title: String = stringResource(R.string.still_updates),
 ) {
     SettingsGroup(title) {
-        val offer = info.offer
-        if (offer == null) VersionRow(info, onCheck) else UpdateReadyRow(info, offer, onInstall)
-        if (info.whatsNew) {
+        // No pack changes what an update says (Trusted parts).
+        Trusted {
+            val offer = info.offer
+            if (offer == null) VersionRow(info, onCheck) else UpdateReadyRow(info, offer, onInstall)
+            if (info.whatsNew) {
+                Hairline()
+                SettingsRow(StillGlyph.Star, stringResource(R.string.still_update_whatsnew, info.version), stringResource(R.string.still_update_whatsnew_note), onClick = onWhatsNew)
+            }
             Hairline()
-            SettingsRow(StillGlyph.Star, stringResource(R.string.still_update_whatsnew, info.version), stringResource(R.string.still_update_whatsnew_note), onClick = onWhatsNew)
-        }
-        Hairline()
-        SwitchRow(StillGlyph.Reload, stringResource(R.string.still_update_auto), stringResource(R.string.still_update_auto_note), info.auto, onAuto)
-        info.previous?.let { kept ->
-            Hairline()
-            GoBackFold(info.appName, kept)
+            SwitchRow(StillGlyph.Reload, stringResource(R.string.still_update_auto), stringResource(R.string.still_update_auto_note), info.auto, onAuto)
+            info.previous?.let { kept ->
+                Hairline()
+                GoBackFold(info.appName, kept)
+            }
         }
     }
 }

@@ -132,6 +132,7 @@ class StillPacks(
     val appName: String = appName ?: words.thisApp
     private val c = Contract.of(contract)
     private val ctx = PackContext(app, this.appName, contract, words = words)
+    private val here = PackContext(app, this.appName, contract, installed = true, words = words) // for packs this phone has already
     private val still = PackValidator.validate(Look.STILL_PACK, emptyMap(), PackContext(app, this.appName, contract, builtin = true, words = words)).pack
     private val base = PackValidator.validate(Look.BASE_PACK, emptyMap(), PackContext(app, this.appName, contract, builtin = true, words = words)).pack
     private val listeners = LinkedHashSet<(PacksEvent) -> Unit>()
@@ -158,7 +159,9 @@ class StillPacks(
     private fun load() {
         state.clear()
         bodies.clear()
-        (try { store.loadState()?.let { Json.parse(it) } } catch (_: Exception) { null } as? MutableMap<*, *>)?.obj()?.let { state.putAll(it) }
+        var fresh = false
+        var read = true // a file that cannot be read now is not written over just to mark it
+        (try { store.loadState()?.let { Json.parse(it) } } catch (_: Exception) { read = false; null } as? MutableMap<*, *>)?.obj()?.let { state.putAll(it) }
         state["v"] = 1.0
         if (state["shared"] !is Map<*, *>) state["shared"] = linkedMapOf<String, Any?>("order" to mutableListOf<Any?>(Look.BASE_ID), "packs" to LinkedHashMap<String, Any?>())
         for (k in listOf("apps", "installed")) if (state[k] !is Map<*, *>) state[k] = LinkedHashMap<String, Any?>()
@@ -168,10 +171,13 @@ class StillPacks(
         if (user["settings"] !is Map<*, *>) user["settings"] = LinkedHashMap<String, Any?>()
         if (user["layout"] !is Map<*, *>) user["layout"] = LinkedHashMap<String, Any?>()
         for (k in listOf("arrange", "gestures")) if (user.containsKey(k) && user[k] !is Map<*, *>) user.remove(k)
+        // Since when this file is, so one that starts anew never reads as a reset to sync.
+        if (contract != null && user["made"] !is String) { user["made"] = newMark(); fresh = true }
         for ((id, rec) in installed().entries.toList()) {
             val b = rec.let { loadBody(it.obj()) }
             if (b == null) installed().remove(id) else bodies[id] = b
         }
+        if (fresh && read) save()
     }
 
     /**
@@ -228,7 +234,7 @@ class StillPacks(
 
     private fun userPack(): Pack {
         val values = LinkedHashMap<String, Any?>()
-        for ((k, v) in userState()["settings"].obj()) if (c.settings.containsKey(k) && !(c.settings.getValue(k).type == "list" && v !is List<*>)) values[k] = v
+        for ((k, v) in userState()["settings"].obj()) if (c.settings[k]?.let { fits(it, v) is Fit.Ok } == true) values[k] = v
         val lay = userState()["layout"].obj()[form] as? Map<*, *>
         val layouts = if (lay != null) listOf(linkedMapOf<String, Any?>("layout" to lay["layout"], "options" to ((lay["options"] as? Map<*, *>) ?: LinkedHashMap<String, Any?>()))) else emptyList()
         return Pack(1, "user", "", "", "", "", null, null, null, emptyMap(), emptyList(), emptyList(), emptyList(), layouts, listOf(linkedMapOf<String, Any?>("values" to values)), emptyList(), emptyList(), emptyList(), emptyList(), false)
@@ -275,7 +281,7 @@ class StillPacks(
     private fun loadBody(rec: Map<String, Any?>): Body? = try {
         val fp = rec["fingerprint"] as String
         val files = PackZip.normalise(PackZip.read(store.readPack(fp)!!))
-        val v = PackValidator.validate(manifestOf(files), files, ctx)
+        val v = PackValidator.validate(manifestOf(files), files, here)
         deepChecks(v, files)
         Body(v, files, fp)
     } catch (_: Exception) { null }
@@ -603,6 +609,13 @@ class StillPacks(
     }
 
     /** An action in the person's words, for a hint under the finger. */
+    /** The slots this app has a name for. */
+    val slotNames: Set<String> get() = c.slotTitles.keys
+    /** What this app calls one of its slots, quoted: "Section tabs"; an id made readable when its contract has no name for it. */
+    fun slotTitle(slot: String): String {
+        val part = slot.substringAfter('.').replace(Regex("([a-z0-9])([A-Z])"), "$1 $2").replace(Regex("[._-]+"), " ").lowercase().replaceFirstChar { it.uppercase() }
+        return words.names.quote(PackText.of(c.slotTitles[slot], lang).ifEmpty { part })
+    }
     fun actionTitle(name: String): String = PackText.of(c.actions[name]?.title, lang)
 
     /** The picture behind a page (background/<place>) in one theme, or null. In OLED only when a pack brings one for OLED. */
@@ -705,5 +718,10 @@ class StillPacks(
             return null
         }
         return listOf("still-canvas", "still-text", "still-accent").mapNotNull { pick(it) }
+    }
+
+    internal companion object {
+        /** A mark for a person's own when it is new (user.made): 16 hex letters. */
+        fun newMark() = ByteArray(8).also { java.security.SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
     }
 }

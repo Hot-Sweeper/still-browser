@@ -99,3 +99,28 @@ object PackColors {
         return layers
     }
 }
+
+/**
+ * The colours that mean something in a trusted row on a pack's canvas (PACK-FORMAT.md, Trusted
+ * parts): Still's own, moved towards black or white only as far as [canvas] needs (4.5:1, or
+ * the colour's own contrast on Still's canvas where that is lower). The twin of trustedColors
+ * in ui/still-packs.js; both read fixtures/trusted.json.
+ */
+object TrustedColors {
+    val MEANING = listOf("still-switch-on", "still-danger", "still-danger-press", "still-changed")
+
+    fun of(canvas: Rgba, context: String): Map<String, String> {
+        val still = Look.STILL_COLORS.getValue(context)
+        val home = PackColors.parse(still["still-canvas"])!!
+        val end = if (PackColors.contrast(doubleArrayOf(255.0, 255.0, 255.0, 1.0), canvas) >= PackColors.contrast(doubleArrayOf(0.0, 0.0, 0.0, 1.0), canvas)) 255.0 else 0.0
+        return MEANING.associateWith { key ->
+            val own = PackColors.parse(still[key])!!
+            val floor = min(4.5, PackColors.contrast(own, home))
+            for (i in 0..20) {
+                val c = DoubleArray(4) { n -> if (n == 3) 1.0 else Math.round(own[n] + (end - own[n]) * (i / 20.0)).toDouble() }
+                if (PackColors.contrast(c, canvas) + 1e-9 >= floor) return@associateWith if (i == 0) still[key] as String else "#%02x%02x%02x".format(c[0].toInt(), c[1].toInt(), c[2].toInt())
+            }
+            if (end > 0) "#ffffff" else "#000000"
+        }
+    }
+}

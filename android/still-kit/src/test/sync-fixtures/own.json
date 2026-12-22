@@ -1,0 +1,1908 @@
+{
+ "note": "A person's own settings, layouts, gestures and keys in one app: what the contract lets out and in (declaredContract, ownOf), what changed here (diffOwn, stamped at), the record back (applyOwn), and an app that wrote meanwhile (mergeOwn). In check, null: not taken. In base, fresh: seen, but no other device heard yet.",
+ "contract": {
+  "app": "still-music",
+  "version": 1,
+  "layouts": [
+   {
+    "name": "still",
+    "forms": [
+     "desktop",
+     "phone"
+    ],
+    "line": "Still"
+   },
+   {
+    "name": "base",
+    "forms": [
+     "desktop"
+    ],
+    "line": "Base",
+    "options": [
+     {
+      "key": "library.view",
+      "type": "choice",
+      "title": {
+       "en": "View",
+       "de": "Ansicht"
+      },
+      "choices": [
+       {
+        "value": "list",
+        "title": "List"
+       },
+       {
+        "value": "grid",
+        "title": "Grid"
+       }
+      ],
+      "default": "list"
+     },
+     {
+      "key": "sidebar.width",
+      "type": "number",
+      "min": 120,
+      "max": 400,
+      "default": 200,
+      "local": true
+     },
+     {
+      "key": "updates.auto",
+      "type": "switch",
+      "default": true
+     }
+    ]
+   },
+   {
+    "name": "base",
+    "forms": [
+     "phone"
+    ],
+    "options": [
+     {
+      "key": "tabs.position",
+      "type": "choice",
+      "choices": [
+       "top",
+       "bottom"
+      ],
+      "default": "bottom"
+     },
+     {
+      "key": "tabs.shown",
+      "type": "list",
+      "members": [
+       "home",
+       "songs",
+       "settings"
+      ],
+      "required": [
+       "settings"
+      ],
+      "default": [
+       "home",
+       "songs",
+       "settings"
+      ]
+     },
+     {
+      "key": "sidebar.width",
+      "type": "number",
+      "min": 120,
+      "max": 400,
+      "default": 200
+     }
+    ]
+   },
+   {
+    "name": "tv",
+    "forms": [
+     "desktop"
+    ],
+    "local": true,
+    "options": [
+     {
+      "key": "rows",
+      "type": "number",
+      "min": 1,
+      "max": 9,
+      "default": 3
+     }
+    ]
+   }
+  ],
+  "settings": [
+   {
+    "key": "rows.live",
+    "type": "switch",
+    "default": true,
+    "title": "Live rows"
+   },
+   {
+    "key": "crossfade",
+    "type": "number",
+    "min": 0,
+    "max": 12,
+    "default": 3
+   },
+   {
+    "key": "player.coverLight",
+    "type": "choice",
+    "choices": [
+     "glow",
+     "off"
+    ],
+    "default": "glow",
+    "packable": false
+   },
+   {
+    "key": "rows.parts",
+    "type": "list",
+    "members": [
+     "cover",
+     "time",
+     "more"
+    ],
+    "required": [
+     "more"
+    ],
+    "max": 3
+   },
+   {
+    "key": "volume",
+    "type": "number",
+    "min": 0,
+    "max": 1,
+    "default": 1,
+    "local": true
+   },
+   {
+    "key": "updates.auto",
+    "type": "switch",
+    "default": true
+   },
+   {
+    "key": "home.address",
+    "type": "text"
+   },
+   {
+    "key": "volume",
+    "type": "number",
+    "min": 0,
+    "max": 1,
+    "default": 1
+   },
+   {
+    "key": "autoUpdate",
+    "type": "switch",
+    "default": true
+   },
+   {
+    "key": "update-check",
+    "type": "switch",
+    "default": true
+   }
+  ],
+  "actions": [
+   {
+    "name": "like",
+    "title": "Like"
+   },
+   {
+    "name": "queue",
+    "title": "Queue"
+   },
+   {
+    "name": "permissions.open",
+    "title": "Permissions"
+   },
+   {
+    "name": "module.approve",
+    "title": "Approve"
+   }
+  ],
+  "gestures": [
+   {
+    "trigger": "row.swipeLeft",
+    "forms": [
+     "phone"
+    ],
+    "actions": [
+     "like",
+     "queue",
+     "permissions.open"
+    ],
+    "default": "queue",
+    "title": "Swipe"
+   },
+   {
+    "trigger": "key.l",
+    "default": "like"
+   },
+   {
+    "trigger": "back.swipe",
+    "actions": [
+     "like"
+    ]
+   },
+   {
+    "trigger": "key.k",
+    "local": true,
+    "default": "like"
+   }
+  ],
+  "images": [
+   "logo"
+  ]
+ },
+ "declared": {
+  "layouts": [
+   {
+    "name": "still",
+    "forms": [
+     "desktop",
+     "phone"
+    ]
+   },
+   {
+    "name": "base",
+    "forms": [
+     "desktop"
+    ],
+    "options": [
+     {
+      "key": "library.view",
+      "type": "choice",
+      "choices": [
+       "list",
+       "grid"
+      ]
+     }
+    ]
+   },
+   {
+    "name": "base",
+    "forms": [
+     "phone"
+    ],
+    "options": [
+     {
+      "key": "tabs.position",
+      "type": "choice",
+      "choices": [
+       "top",
+       "bottom"
+      ]
+     },
+     {
+      "key": "tabs.shown",
+      "type": "list",
+      "members": [
+       "home",
+       "songs",
+       "settings"
+      ],
+      "required": [
+       "settings"
+      ],
+      "default": [
+       "home",
+       "songs",
+       "settings"
+      ]
+     }
+    ]
+   }
+  ],
+  "settings": [
+   {
+    "key": "rows.live",
+    "type": "switch"
+   },
+   {
+    "key": "crossfade",
+    "type": "number",
+    "min": 0,
+    "max": 12
+   },
+   {
+    "key": "player.coverLight",
+    "type": "choice",
+    "choices": [
+     "glow",
+     "off"
+    ]
+   },
+   {
+    "key": "rows.parts",
+    "type": "list",
+    "members": [
+     "cover",
+     "time",
+     "more"
+    ],
+    "required": [
+     "more"
+    ],
+    "max": 3
+   }
+  ],
+  "actions": [
+   {
+    "name": "like"
+   },
+   {
+    "name": "queue"
+   }
+  ],
+  "gestures": [
+   {
+    "trigger": "row.swipeLeft",
+    "forms": [
+     "phone"
+    ],
+    "actions": [
+     "like",
+     "queue",
+     "permissions.open"
+    ]
+   },
+   {
+    "trigger": "key.l"
+   },
+   {
+    "trigger": "back.swipe",
+    "actions": [
+     "like"
+    ]
+   }
+  ]
+ },
+ "paths": [
+  "arrange/desktop/library.view",
+  "arrange/phone/tabs.position",
+  "arrange/phone/tabs.shown",
+  "gesture/key.l",
+  "gesture/row.swipeLeft",
+  "layout/desktop",
+  "layout/phone",
+  "setting/crossfade",
+  "setting/player.coverLight",
+  "setting/rows.live",
+  "setting/rows.parts"
+ ],
+ "check": [
+  {
+   "path": "setting/crossfade",
+   "value": 4,
+   "expect": 4
+  },
+  {
+   "path": "setting/crossfade",
+   "value": 13,
+   "expect": null
+  },
+  {
+   "path": "setting/crossfade",
+   "value": "4",
+   "expect": null
+  },
+  {
+   "path": "setting/rows.live",
+   "value": "yes",
+   "expect": null
+  },
+  {
+   "path": "setting/player.coverLight",
+   "value": "deep",
+   "expect": null
+  },
+  {
+   "path": "setting/volume",
+   "value": 0.5,
+   "expect": null
+  },
+  {
+   "path": "setting/updates.auto",
+   "value": false,
+   "expect": null
+  },
+  {
+   "path": "setting/home.address",
+   "value": "x",
+   "expect": null
+  },
+  {
+   "path": "setting/secret",
+   "value": 1,
+   "expect": null
+  },
+  {
+   "path": "setting/rows.parts",
+   "value": [
+    "time",
+    "lyrics",
+    "time"
+   ],
+   "expect": [
+    "time",
+    "more"
+   ]
+  },
+  {
+   "path": "layout/desktop",
+   "value": {
+    "layout": "base",
+    "options": {
+     "library.view": "grid",
+     "sidebar.width": 300,
+     "x": 1
+    }
+   },
+   "expect": {
+    "layout": "base",
+    "options": {
+     "library.view": "grid"
+    }
+   }
+  },
+  {
+   "path": "layout/desktop",
+   "value": {
+    "layout": "base"
+   },
+   "expect": {
+    "layout": "base"
+   }
+  },
+  {
+   "path": "layout/desktop",
+   "value": {
+    "layout": "other"
+   },
+   "expect": null
+  },
+  {
+   "path": "layout/desktop",
+   "value": "base",
+   "expect": null
+  },
+  {
+   "path": "layout/tablet",
+   "value": {
+    "layout": "still"
+   },
+   "expect": null
+  },
+  {
+   "path": "arrange/phone/tabs.shown",
+   "value": [
+    "songs"
+   ],
+   "expect": [
+    "songs",
+    "settings"
+   ]
+  },
+  {
+   "path": "arrange/desktop/tabs.shown",
+   "value": [
+    "songs"
+   ],
+   "expect": null
+  },
+  {
+   "path": "arrange/desktop/library.view",
+   "value": "map",
+   "expect": null
+  },
+  {
+   "path": "arrange/desktop/sidebar.width",
+   "value": 300,
+   "expect": null
+  },
+  {
+   "path": "gesture/row.swipeLeft",
+   "value": "like",
+   "expect": "like"
+  },
+  {
+   "path": "gesture/row.swipeLeft",
+   "value": "none",
+   "expect": "none"
+  },
+  {
+   "path": "gesture/row.swipeLeft",
+   "value": "permissions.open",
+   "expect": null
+  },
+  {
+   "path": "gesture/row.swipeLeft",
+   "value": "delete",
+   "expect": null
+  },
+  {
+   "path": "gesture/back.swipe",
+   "value": "like",
+   "expect": null
+  },
+  {
+   "path": "gesture/key.l",
+   "value": "queue",
+   "expect": "queue"
+  },
+  {
+   "path": "arrange/phone/sidebar.width",
+   "value": 200,
+   "expect": null
+  },
+  {
+   "path": "layout/desktop",
+   "value": {
+    "layout": "tv"
+   },
+   "expect": null
+  },
+  {
+   "path": "arrange/desktop/rows",
+   "value": 3,
+   "expect": null
+  },
+  {
+   "path": "gesture/key.k",
+   "value": "like",
+   "expect": null
+  }
+ ],
+ "at": "019b3fafff00-0000-aaaaaaaaaaaaaaaa",
+ "diff": [
+  {
+   "name": "seen for the first time: nothing goes out yet",
+   "fields": {},
+   "user": {
+    "settings": {
+     "crossfade": 4
+    },
+    "made": "5f1e0c9a7b3d2468"
+   },
+   "base": null,
+   "join": false,
+   "expect": {
+    "changes": {},
+    "base": {
+     "made": "5f1e0c9a7b3d2468",
+     "values": {
+      "arrange/desktop/library.view": {
+       "fresh": true
+      },
+      "arrange/phone/tabs.position": {
+       "fresh": true
+      },
+      "arrange/phone/tabs.shown": {
+       "fresh": true
+      },
+      "gesture/key.l": {
+       "fresh": true
+      },
+      "gesture/row.swipeLeft": {
+       "fresh": true
+      },
+      "layout/desktop": {
+       "fresh": true
+      },
+      "layout/phone": {
+       "fresh": true
+      },
+      "setting/crossfade": {
+       "v": 4,
+       "fresh": true
+      },
+      "setting/player.coverLight": {
+       "fresh": true
+      },
+      "setting/rows.live": {
+       "fresh": true
+      },
+      "setting/rows.parts": {
+       "fresh": true
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "joining: what the others have wins, and what no device has is added, also where one was reset long ago",
+   "fields": {
+    "setting/crossfade": {
+     "v": 7,
+     "at": "019b3faf22e8-0000-bbbbbbbbbbbbbbbb"
+    },
+    "setting/rows.live": {
+     "gone": true,
+     "at": "019b3faf22e8-0000-bbbbbbbbbbbbbbbb"
+    }
+   },
+   "user": {
+    "settings": {
+     "crossfade": 4,
+     "rows.live": false,
+     "player.coverLight": "off"
+    },
+    "made": "5f1e0c9a7b3d2468"
+   },
+   "base": null,
+   "join": true,
+   "expect": {
+    "changes": {
+     "setting/player.coverLight": {
+      "v": "off",
+      "at": "019b3fafff00-0000-aaaaaaaaaaaaaaaa"
+     },
+     "setting/rows.live": {
+      "v": false,
+      "at": "019b3fafff00-0000-aaaaaaaaaaaaaaaa"
+     }
+    },
+    "base": {
+     "made": "5f1e0c9a7b3d2468",
+     "values": {
+      "arrange/desktop/library.view": {},
+      "arrange/phone/tabs.position": {},
+      "arrange/phone/tabs.shown": {},
+      "gesture/key.l": {},
+      "gesture/row.swipeLeft": {},
+      "layout/desktop": {},
+      "layout/phone": {},
+      "setting/crossfade": {
+       "v": 4
+      },
+      "setting/player.coverLight": {
+       "v": "off"
+      },
+      "setting/rows.live": {
+       "v": false
+      },
+      "setting/rows.parts": {}
+     }
+    }
+   }
+  },
+  {
+   "name": "joining an app whose values wait since they were first seen",
+   "fields": {},
+   "user": {
+    "settings": {
+     "crossfade": 4
+    },
+    "made": "5f1e0c9a7b3d2468"
+   },
+   "base": {
+    "made": "5f1e0c9a7b3d2468",
+    "values": {
+     "arrange/desktop/library.view": {
+      "fresh": true
+     },
+     "arrange/phone/tabs.position": {
+      "fresh": true
+     },
+     "arrange/phone/tabs.shown": {
+      "fresh": true
+     },
+     "gesture/key.l": {
+      "fresh": true
+     },
+     "gesture/row.swipeLeft": {
+      "fresh": true
+     },
+     "layout/desktop": {
+      "fresh": true
+     },
+     "layout/phone": {
+      "fresh": true
+     },
+     "setting/crossfade": {
+      "v": 4,
+      "fresh": true
+     },
+     "setting/player.coverLight": {
+      "fresh": true
+     },
+     "setting/rows.live": {
+      "fresh": true
+     },
+     "setting/rows.parts": {
+      "fresh": true
+     }
+    }
+   },
+   "join": true,
+   "expect": {
+    "changes": {
+     "setting/crossfade": {
+      "v": 4,
+      "at": "019b3fafff00-0000-aaaaaaaaaaaaaaaa"
+     }
+    },
+    "base": {
+     "made": "5f1e0c9a7b3d2468",
+     "values": {
+      "arrange/desktop/library.view": {},
+      "arrange/phone/tabs.position": {},
+      "arrange/phone/tabs.shown": {},
+      "gesture/key.l": {},
+      "gesture/row.swipeLeft": {},
+      "layout/desktop": {},
+      "layout/phone": {},
+      "setting/crossfade": {
+       "v": 4
+      },
+      "setting/player.coverLight": {},
+      "setting/rows.live": {},
+      "setting/rows.parts": {}
+     }
+    }
+   }
+  },
+  {
+   "name": "changed before the first sync after it was seen: a change like any other",
+   "fields": {
+    "setting/crossfade": {
+     "v": 7,
+     "at": "019b3faf22e8-0000-bbbbbbbbbbbbbbbb"
+    }
+   },
+   "user": {
+    "settings": {
+     "crossfade": 5
+    },
+    "made": "5f1e0c9a7b3d2468"
+   },
+   "base": {
+    "made": "5f1e0c9a7b3d2468",
+    "values": {
+     "arrange/desktop/library.view": {
+      "fresh": true
+     },
+     "arrange/phone/tabs.position": {
+      "fresh": true
+     },
+     "arrange/phone/tabs.shown": {
+      "fresh": true
+     },
+     "gesture/key.l": {
+      "fresh": true
+     },
+     "gesture/row.swipeLeft": {
+      "fresh": true
+     },
+     "layout/desktop": {
+      "fresh": true
+     },
+     "layout/phone": {
+      "fresh": true
+     },
+     "setting/crossfade": {
+      "v": 4,
+      "fresh": true
+     },
+     "setting/player.coverLight": {
+      "fresh": true
+     },
+     "setting/rows.live": {
+      "fresh": true
+     },
+     "setting/rows.parts": {
+      "fresh": true
+     }
+    }
+   },
+   "join": false,
+   "expect": {
+    "changes": {
+     "setting/crossfade": {
+      "v": 5,
+      "at": "019b3fafff00-0000-aaaaaaaaaaaaaaaa"
+     }
+    },
+    "base": {
+     "made": "5f1e0c9a7b3d2468",
+     "values": {
+      "arrange/desktop/library.view": {
+       "fresh": true
+      },
+      "arrange/phone/tabs.position": {
+       "fresh": true
+      },
+      "arrange/phone/tabs.shown": {
+       "fresh": true
+      },
+      "gesture/key.l": {
+       "fresh": true
+      },
+      "gesture/row.swipeLeft": {
+       "fresh": true
+      },
+      "layout/desktop": {
+       "fresh": true
+      },
+      "layout/phone": {
+       "fresh": true
+      },
+      "setting/crossfade": {
+       "v": 5
+      },
+      "setting/player.coverLight": {
+       "fresh": true
+      },
+      "setting/rows.live": {
+       "fresh": true
+      },
+      "setting/rows.parts": {
+       "fresh": true
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "a change, a value taken back, a layout, a gesture",
+   "fields": {
+    "setting/crossfade": {
+     "v": 4,
+     "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+    },
+    "setting/rows.live": {
+     "v": false,
+     "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+    }
+   },
+   "user": {
+    "settings": {
+     "crossfade": 6
+    },
+    "layout": {
+     "desktop": {
+      "layout": "base",
+      "options": {}
+     }
+    },
+    "arrange": {
+     "phone": {
+      "tabs.shown": [
+       "settings",
+       "home"
+      ]
+     }
+    },
+    "gestures": {
+     "row.swipeLeft": "like"
+    },
+    "made": "5f1e0c9a7b3d2468"
+   },
+   "base": {
+    "made": "5f1e0c9a7b3d2468",
+    "values": {
+     "arrange/desktop/library.view": {},
+     "arrange/phone/tabs.position": {},
+     "arrange/phone/tabs.shown": {},
+     "gesture/key.l": {},
+     "gesture/row.swipeLeft": {},
+     "layout/desktop": {},
+     "layout/phone": {},
+     "setting/crossfade": {
+      "v": 4
+     },
+     "setting/player.coverLight": {},
+     "setting/rows.live": {
+      "v": false
+     },
+     "setting/rows.parts": {}
+    }
+   },
+   "join": false,
+   "expect": {
+    "changes": {
+     "arrange/phone/tabs.shown": {
+      "v": [
+       "settings",
+       "home"
+      ],
+      "at": "019b3fafff00-0000-aaaaaaaaaaaaaaaa"
+     },
+     "gesture/row.swipeLeft": {
+      "v": "like",
+      "at": "019b3fafff00-0000-aaaaaaaaaaaaaaaa"
+     },
+     "layout/desktop": {
+      "v": {
+       "layout": "base",
+       "options": {}
+      },
+      "at": "019b3fafff00-0000-aaaaaaaaaaaaaaaa"
+     },
+     "setting/crossfade": {
+      "v": 6,
+      "at": "019b3fafff00-0000-aaaaaaaaaaaaaaaa"
+     },
+     "setting/rows.live": {
+      "gone": true,
+      "at": "019b3fafff00-0000-aaaaaaaaaaaaaaaa"
+     }
+    },
+    "base": {
+     "made": "5f1e0c9a7b3d2468",
+     "values": {
+      "arrange/desktop/library.view": {},
+      "arrange/phone/tabs.position": {},
+      "arrange/phone/tabs.shown": {
+       "v": [
+        "settings",
+        "home"
+       ]
+      },
+      "gesture/key.l": {},
+      "gesture/row.swipeLeft": {
+       "v": "like"
+      },
+      "layout/desktop": {
+       "v": {
+        "layout": "base",
+        "options": {}
+       }
+      },
+      "layout/phone": {},
+      "setting/crossfade": {
+       "v": 6
+      },
+      "setting/player.coverLight": {},
+      "setting/rows.live": {},
+      "setting/rows.parts": {}
+     }
+    }
+   }
+  },
+  {
+   "name": "local, unknown and unfit values never go out, and are no removal",
+   "fields": {
+    "setting/crossfade": {
+     "v": 4,
+     "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+    }
+   },
+   "user": {
+    "settings": {
+     "crossfade": 99,
+     "volume": 0.3,
+     "updates.auto": false,
+     "secret": 1
+    },
+    "layout": {
+     "phone": {
+      "layout": "nope"
+     }
+    },
+    "gestures": {
+     "row.swipeLeft": "permissions.open"
+    },
+    "made": "5f1e0c9a7b3d2468"
+   },
+   "base": {
+    "made": "5f1e0c9a7b3d2468",
+    "values": {
+     "arrange/desktop/library.view": {},
+     "arrange/phone/tabs.position": {},
+     "arrange/phone/tabs.shown": {},
+     "gesture/key.l": {},
+     "gesture/row.swipeLeft": {},
+     "layout/desktop": {},
+     "layout/phone": {},
+     "setting/crossfade": {
+      "v": 4
+     },
+     "setting/player.coverLight": {},
+     "setting/rows.live": {},
+     "setting/rows.parts": {}
+    }
+   },
+   "join": false,
+   "expect": {
+    "changes": {},
+    "base": {
+     "made": "5f1e0c9a7b3d2468",
+     "values": {
+      "arrange/desktop/library.view": {},
+      "arrange/phone/tabs.position": {},
+      "arrange/phone/tabs.shown": {},
+      "gesture/key.l": {},
+      "gesture/row.swipeLeft": {
+       "v": "permissions.open"
+      },
+      "layout/desktop": {},
+      "layout/phone": {
+       "v": {
+        "layout": "nope"
+       }
+      },
+      "setting/crossfade": {
+       "v": 99
+      },
+      "setting/player.coverLight": {},
+      "setting/rows.live": {},
+      "setting/rows.parts": {}
+     }
+    }
+   }
+  },
+  {
+   "name": "a newer app's value in the record: what is here did not change, so nothing goes out",
+   "fields": {
+    "setting/player.coverLight": {
+     "v": "aurora",
+     "at": "019b3faf22e8-0000-bbbbbbbbbbbbbbbb"
+    }
+   },
+   "user": {
+    "settings": {
+     "player.coverLight": "off"
+    },
+    "made": "5f1e0c9a7b3d2468"
+   },
+   "base": {
+    "made": "5f1e0c9a7b3d2468",
+    "values": {
+     "arrange/desktop/library.view": {},
+     "arrange/phone/tabs.position": {},
+     "arrange/phone/tabs.shown": {},
+     "gesture/key.l": {},
+     "gesture/row.swipeLeft": {},
+     "layout/desktop": {},
+     "layout/phone": {},
+     "setting/crossfade": {},
+     "setting/player.coverLight": {
+      "v": "off"
+     },
+     "setting/rows.live": {},
+     "setting/rows.parts": {}
+    }
+   },
+   "join": false,
+   "expect": {
+    "changes": {},
+    "base": {
+     "made": "5f1e0c9a7b3d2468",
+     "values": {
+      "arrange/desktop/library.view": {},
+      "arrange/phone/tabs.position": {},
+      "arrange/phone/tabs.shown": {},
+      "gesture/key.l": {},
+      "gesture/row.swipeLeft": {},
+      "layout/desktop": {},
+      "layout/phone": {},
+      "setting/crossfade": {},
+      "setting/player.coverLight": {
+       "v": "off"
+      },
+      "setting/rows.live": {},
+      "setting/rows.parts": {}
+     }
+    }
+   }
+  },
+  {
+   "name": "every value gone, the same file: the person reset them, and that goes out",
+   "fields": {
+    "setting/crossfade": {
+     "v": 4,
+     "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+    },
+    "setting/rows.live": {
+     "v": false,
+     "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+    },
+    "setting/player.coverLight": {
+     "v": "off",
+     "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+    }
+   },
+   "user": {
+    "settings": {},
+    "made": "5f1e0c9a7b3d2468"
+   },
+   "base": {
+    "made": "5f1e0c9a7b3d2468",
+    "values": {
+     "arrange/desktop/library.view": {},
+     "arrange/phone/tabs.position": {},
+     "arrange/phone/tabs.shown": {},
+     "gesture/key.l": {},
+     "gesture/row.swipeLeft": {},
+     "layout/desktop": {},
+     "layout/phone": {},
+     "setting/crossfade": {
+      "v": 4
+     },
+     "setting/player.coverLight": {
+      "v": "off"
+     },
+     "setting/rows.live": {
+      "v": false
+     },
+     "setting/rows.parts": {}
+    }
+   },
+   "join": false,
+   "expect": {
+    "changes": {
+     "setting/crossfade": {
+      "gone": true,
+      "at": "019b3fafff00-0000-aaaaaaaaaaaaaaaa"
+     },
+     "setting/player.coverLight": {
+      "gone": true,
+      "at": "019b3fafff00-0000-aaaaaaaaaaaaaaaa"
+     },
+     "setting/rows.live": {
+      "gone": true,
+      "at": "019b3fafff00-0000-aaaaaaaaaaaaaaaa"
+     }
+    },
+    "base": {
+     "made": "5f1e0c9a7b3d2468",
+     "values": {
+      "arrange/desktop/library.view": {},
+      "arrange/phone/tabs.position": {},
+      "arrange/phone/tabs.shown": {},
+      "gesture/key.l": {},
+      "gesture/row.swipeLeft": {},
+      "layout/desktop": {},
+      "layout/phone": {},
+      "setting/crossfade": {},
+      "setting/player.coverLight": {},
+      "setting/rows.live": {},
+      "setting/rows.parts": {}
+     }
+    }
+   }
+  },
+  {
+   "name": "every value gone, another file: the app starts anew, no removal",
+   "fields": {
+    "setting/crossfade": {
+     "v": 4,
+     "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+    },
+    "setting/rows.live": {
+     "v": false,
+     "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+    },
+    "setting/player.coverLight": {
+     "v": "off",
+     "at": "019b3faf1f00-0000-aaaaaaaaaaaaaaaa"
+    }
+   },
+   "user": {
+    "settings": {},
+    "made": "0000000000000001"
+   },
+   "base": {
+    "made": "5f1e0c9a7b3d2468",
+    "values": {
+     "arrange/desktop/library.view": {},
+     "arrange/phone/tabs.position": {},
+     "arrange/phone/tabs.shown": {},
+     "gesture/key.l": {},
+     "gesture/row.swipeLeft": {},
+     "layout/desktop": {},
+     "layout/phone": {},
+     "setting/crossfade": {
+      "v": 4
+     },
+     "setting/player.coverLight": {
+      "v": "off"
+     },
+     "setting/rows.live": {
+      "v": false
+     },
+     "setting/rows.parts": {}
+    }
+   },
+   "join": false,
+   "expect": {
+    "changes": {},
+    "base": {
+     "made": "0000000000000001",
+     "values": {
+      "arrange/desktop/library.view": {
+       "fresh": true
+      },
+      "arrange/phone/tabs.position": {
+       "fresh": true
+      },
+      "arrange/phone/tabs.shown": {
+       "fresh": true
+      },
+      "gesture/key.l": {
+       "fresh": true
+      },
+      "gesture/row.swipeLeft": {
+       "fresh": true
+      },
+      "layout/desktop": {
+       "fresh": true
+      },
+      "layout/phone": {
+       "fresh": true
+      },
+      "setting/crossfade": {
+       "fresh": true
+      },
+      "setting/player.coverLight": {
+       "fresh": true
+      },
+      "setting/rows.live": {
+       "fresh": true
+      },
+      "setting/rows.parts": {
+       "fresh": true
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "after an app update a value is none of its choices any more: it stays here, and the next pick goes out",
+   "fields": {
+    "setting/crossfade": {
+     "v": 99,
+     "at": "019b3fae34a5-0000-bbbbbbbbbbbbbbbb"
+    }
+   },
+   "user": {
+    "settings": {
+     "crossfade": 4
+    }
+   },
+   "base": {
+    "made": null,
+    "values": {
+     "setting/crossfade": {
+      "v": 99
+     }
+    }
+   },
+   "join": false,
+   "expect": {
+    "changes": {
+     "setting/crossfade": {
+      "v": 4,
+      "at": "019b3fafff00-0000-aaaaaaaaaaaaaaaa"
+     }
+    },
+    "base": {
+     "made": null,
+     "values": {
+      "arrange/desktop/library.view": {
+       "fresh": true
+      },
+      "arrange/phone/tabs.position": {
+       "fresh": true
+      },
+      "arrange/phone/tabs.shown": {
+       "fresh": true
+      },
+      "gesture/key.l": {
+       "fresh": true
+      },
+      "gesture/row.swipeLeft": {
+       "fresh": true
+      },
+      "layout/desktop": {
+       "fresh": true
+      },
+      "layout/phone": {
+       "fresh": true
+      },
+      "setting/crossfade": {
+       "v": 4
+      },
+      "setting/player.coverLight": {
+       "fresh": true
+      },
+      "setting/rows.live": {
+       "fresh": true
+      },
+      "setting/rows.parts": {
+       "fresh": true
+      }
+     }
+    }
+   }
+  }
+ ],
+ "apply": [
+  {
+   "name": "what the others set arrives, what is only here stays",
+   "fields": {
+    "setting/crossfade": {
+     "v": 7,
+     "at": "019b3faf22e8-0000-bbbbbbbbbbbbbbbb"
+    },
+    "setting/rows.live": {
+     "gone": true,
+     "at": "019b3faf22e8-0000-bbbbbbbbbbbbbbbb"
+    },
+    "layout/phone": {
+     "v": {
+      "layout": "base",
+      "options": {
+       "tabs.position": "top"
+      }
+     },
+     "at": "019b3faf22e8-0000-bbbbbbbbbbbbbbbb"
+    },
+    "gesture/key.l": {
+     "v": "queue",
+     "at": "019b3faf22e8-0000-bbbbbbbbbbbbbbbb"
+    }
+   },
+   "user": {
+    "settings": {
+     "crossfade": 4,
+     "rows.live": false,
+     "player.coverLight": "off",
+     "volume": 0.3,
+     "secret": 1
+    },
+    "layout": {
+     "desktop": {
+      "layout": "base"
+     }
+    },
+    "contract": {
+     "x": 1
+    },
+    "made": "5f1e0c9a7b3d2468"
+   },
+   "expect": {
+    "user": {
+     "settings": {
+      "crossfade": 7,
+      "player.coverLight": "off",
+      "volume": 0.3,
+      "secret": 1
+     },
+     "layout": {
+      "desktop": {
+       "layout": "base"
+      },
+      "phone": {
+       "layout": "base",
+       "options": {
+        "tabs.position": "top"
+       }
+      }
+     },
+     "contract": {
+      "x": 1
+     },
+     "made": "5f1e0c9a7b3d2468",
+     "gestures": {
+      "key.l": "queue"
+     }
+    },
+    "base": {
+     "made": "5f1e0c9a7b3d2468",
+     "values": {
+      "arrange/desktop/library.view": {},
+      "arrange/phone/tabs.position": {},
+      "arrange/phone/tabs.shown": {},
+      "gesture/key.l": {
+       "v": "queue"
+      },
+      "gesture/row.swipeLeft": {},
+      "layout/desktop": {
+       "v": {
+        "layout": "base"
+       }
+      },
+      "layout/phone": {
+       "v": {
+        "layout": "base",
+        "options": {
+         "tabs.position": "top"
+        }
+       }
+      },
+      "setting/crossfade": {
+       "v": 7
+      },
+      "setting/player.coverLight": {
+       "v": "off"
+      },
+      "setting/rows.live": {},
+      "setting/rows.parts": {}
+     }
+    }
+   }
+  },
+  {
+   "name": "local, unknown and unfit values never come in",
+   "fields": {
+    "setting/volume": {
+     "v": 1,
+     "at": "019b3faf22e8-0000-bbbbbbbbbbbbbbbb"
+    },
+    "setting/secret": {
+     "v": 1,
+     "at": "019b3faf22e8-0000-bbbbbbbbbbbbbbbb"
+    },
+    "setting/updates.auto": {
+     "v": false,
+     "at": "019b3faf22e8-0000-bbbbbbbbbbbbbbbb"
+    },
+    "setting/home.address": {
+     "v": "evil.example",
+     "at": "019b3faf22e8-0000-bbbbbbbbbbbbbbbb"
+    },
+    "setting/crossfade": {
+     "v": 400,
+     "at": "019b3faf22e8-0000-bbbbbbbbbbbbbbbb"
+    },
+    "layout/desktop": {
+     "v": {
+      "layout": "evil"
+     },
+     "at": "019b3faf22e8-0000-bbbbbbbbbbbbbbbb"
+    },
+    "gesture/row.swipeLeft": {
+     "v": "permissions.open",
+     "at": "019b3faf22e8-0000-bbbbbbbbbbbbbbbb"
+    },
+    "arrange/desktop/sidebar.width": {
+     "v": 130,
+     "at": "019b3faf22e8-0000-bbbbbbbbbbbbbbbb"
+    }
+   },
+   "user": {
+    "settings": {
+     "crossfade": 4,
+     "volume": 0.3
+    },
+    "made": "5f1e0c9a7b3d2468"
+   },
+   "expect": {
+    "user": {
+     "settings": {
+      "crossfade": 4,
+      "volume": 0.3
+     },
+     "made": "5f1e0c9a7b3d2468"
+    },
+    "base": {
+     "made": "5f1e0c9a7b3d2468",
+     "values": {
+      "arrange/desktop/library.view": {},
+      "arrange/phone/tabs.position": {},
+      "arrange/phone/tabs.shown": {},
+      "gesture/key.l": {},
+      "gesture/row.swipeLeft": {},
+      "layout/desktop": {},
+      "layout/phone": {},
+      "setting/crossfade": {
+       "v": 4
+      },
+      "setting/player.coverLight": {},
+      "setting/rows.live": {},
+      "setting/rows.parts": {}
+     }
+    }
+   }
+  },
+  {
+   "name": "a list comes in as this app has it",
+   "fields": {
+    "arrange/phone/tabs.shown": {
+     "v": [
+      "songs",
+      "radio"
+     ],
+     "at": "019b3faf22e8-0000-bbbbbbbbbbbbbbbb"
+    }
+   },
+   "user": {
+    "made": "5f1e0c9a7b3d2468"
+   },
+   "expect": {
+    "user": {
+     "made": "5f1e0c9a7b3d2468",
+     "arrange": {
+      "phone": {
+       "tabs.shown": [
+        "songs",
+        "settings"
+       ]
+      }
+     }
+    },
+    "base": {
+     "made": "5f1e0c9a7b3d2468",
+     "values": {
+      "arrange/desktop/library.view": {},
+      "arrange/phone/tabs.position": {},
+      "arrange/phone/tabs.shown": {
+       "v": [
+        "songs",
+        "settings"
+       ]
+      },
+      "gesture/key.l": {},
+      "gesture/row.swipeLeft": {},
+      "layout/desktop": {},
+      "layout/phone": {},
+      "setting/crossfade": {},
+      "setting/player.coverLight": {},
+      "setting/rows.live": {},
+      "setting/rows.parts": {}
+     }
+    }
+   }
+  },
+  {
+   "name": "an option of a layout that stays on this device stays when the layout arrives",
+   "fields": {
+    "layout/desktop": {
+     "v": {
+      "layout": "base",
+      "options": {
+       "library.view": "grid"
+      }
+     },
+     "at": "019b3faf22e8-0000-bbbbbbbbbbbbbbbb"
+    }
+   },
+   "user": {
+    "layout": {
+     "desktop": {
+      "layout": "base",
+      "options": {
+       "library.view": "list",
+       "sidebar.width": 300
+      }
+     }
+    },
+    "made": "5f1e0c9a7b3d2468"
+   },
+   "expect": {
+    "user": {
+     "layout": {
+      "desktop": {
+       "layout": "base",
+       "options": {
+        "sidebar.width": 300,
+        "library.view": "grid"
+       }
+      }
+     },
+     "made": "5f1e0c9a7b3d2468"
+    },
+    "base": {
+     "made": "5f1e0c9a7b3d2468",
+     "values": {
+      "arrange/desktop/library.view": {},
+      "arrange/phone/tabs.position": {},
+      "arrange/phone/tabs.shown": {},
+      "gesture/key.l": {},
+      "gesture/row.swipeLeft": {},
+      "layout/desktop": {
+       "v": {
+        "layout": "base",
+        "options": {
+         "sidebar.width": 300,
+         "library.view": "grid"
+        }
+       }
+      },
+      "layout/phone": {},
+      "setting/crossfade": {},
+      "setting/player.coverLight": {},
+      "setting/rows.live": {},
+      "setting/rows.parts": {}
+     }
+    }
+   }
+  },
+  {
+   "name": "another layout takes its place whole",
+   "fields": {
+    "layout/desktop": {
+     "v": {
+      "layout": "still"
+     },
+     "at": "019b3faf22e8-0000-bbbbbbbbbbbbbbbb"
+    }
+   },
+   "user": {
+    "layout": {
+     "desktop": {
+      "layout": "base",
+      "options": {
+       "sidebar.width": 300
+      }
+     }
+    },
+    "made": "5f1e0c9a7b3d2468"
+   },
+   "expect": {
+    "user": {
+     "layout": {
+      "desktop": {
+       "layout": "still"
+      }
+     },
+     "made": "5f1e0c9a7b3d2468"
+    },
+    "base": {
+     "made": "5f1e0c9a7b3d2468",
+     "values": {
+      "arrange/desktop/library.view": {},
+      "arrange/phone/tabs.position": {},
+      "arrange/phone/tabs.shown": {},
+      "gesture/key.l": {},
+      "gesture/row.swipeLeft": {},
+      "layout/desktop": {
+       "v": {
+        "layout": "still"
+       }
+      },
+      "layout/phone": {},
+      "setting/crossfade": {},
+      "setting/player.coverLight": {},
+      "setting/rows.live": {},
+      "setting/rows.parts": {}
+     }
+    }
+   }
+  },
+  {
+   "name": "what is still fresh here waits until another device was heard",
+   "fields": {
+    "setting/crossfade": {
+     "v": 7,
+     "at": "019b3faf22e8-0000-bbbbbbbbbbbbbbbb"
+    },
+    "setting/rows.live": {
+     "gone": true,
+     "at": "019b3faf22e8-0000-bbbbbbbbbbbbbbbb"
+    },
+    "layout/phone": {
+     "v": {
+      "layout": "base",
+      "options": {
+       "tabs.position": "top"
+      }
+     },
+     "at": "019b3faf22e8-0000-bbbbbbbbbbbbbbbb"
+    },
+    "gesture/key.l": {
+     "v": "queue",
+     "at": "019b3faf22e8-0000-bbbbbbbbbbbbbbbb"
+    }
+   },
+   "user": {
+    "settings": {
+     "crossfade": 4,
+     "rows.live": false,
+     "player.coverLight": "off",
+     "volume": 0.3,
+     "secret": 1
+    },
+    "layout": {
+     "desktop": {
+      "layout": "base"
+     }
+    },
+    "contract": {
+     "x": 1
+    },
+    "made": "5f1e0c9a7b3d2468"
+   },
+   "expect": {
+    "user": {
+     "settings": {
+      "crossfade": 4,
+      "rows.live": false,
+      "player.coverLight": "off",
+      "volume": 0.3,
+      "secret": 1
+     },
+     "layout": {
+      "desktop": {
+       "layout": "base"
+      }
+     },
+     "contract": {
+      "x": 1
+     },
+     "made": "5f1e0c9a7b3d2468"
+    },
+    "base": {
+     "made": "5f1e0c9a7b3d2468",
+     "values": {
+      "arrange/desktop/library.view": {
+       "fresh": true
+      },
+      "arrange/phone/tabs.position": {
+       "fresh": true
+      },
+      "arrange/phone/tabs.shown": {
+       "fresh": true
+      },
+      "gesture/key.l": {
+       "fresh": true
+      },
+      "gesture/row.swipeLeft": {
+       "fresh": true
+      },
+      "layout/desktop": {
+       "v": {
+        "layout": "base"
+       },
+       "fresh": true
+      },
+      "layout/phone": {
+       "fresh": true
+      },
+      "setting/crossfade": {
+       "v": 4,
+       "fresh": true
+      },
+      "setting/player.coverLight": {
+       "v": "off",
+       "fresh": true
+      },
+      "setting/rows.live": {
+       "v": false,
+       "fresh": true
+      },
+      "setting/rows.parts": {
+       "fresh": true
+      }
+     }
+    }
+   },
+   "base": {
+    "made": "5f1e0c9a7b3d2468",
+    "values": {
+     "arrange/desktop/library.view": {
+      "fresh": true
+     },
+     "arrange/phone/tabs.position": {
+      "fresh": true
+     },
+     "arrange/phone/tabs.shown": {
+      "fresh": true
+     },
+     "gesture/key.l": {
+      "fresh": true
+     },
+     "gesture/row.swipeLeft": {
+      "fresh": true
+     },
+     "layout/desktop": {
+      "v": {
+       "layout": "base"
+      },
+      "fresh": true
+     },
+     "layout/phone": {
+      "fresh": true
+     },
+     "setting/crossfade": {
+      "v": 4,
+      "fresh": true
+     },
+     "setting/player.coverLight": {
+      "v": "off",
+      "fresh": true
+     },
+     "setting/rows.live": {
+      "v": false,
+      "fresh": true
+     },
+     "setting/rows.parts": {
+      "fresh": true
+     }
+    }
+   }
+  }
+ ],
+ "merge": [
+  {
+   "name": "sync and the app changed different things",
+   "base": {
+    "settings": {
+     "a": 1,
+     "b": 1
+    }
+   },
+   "mine": {
+    "settings": {
+     "a": 2,
+     "b": 1
+    },
+    "gestures": {
+     "key.l": "queue"
+    }
+   },
+   "theirs": {
+    "settings": {
+     "a": 1,
+     "b": 3
+    },
+    "contract": {
+     "v": 2
+    }
+   },
+   "expect": {
+    "settings": {
+     "a": 2,
+     "b": 3
+    },
+    "gestures": {
+     "key.l": "queue"
+    },
+    "contract": {
+     "v": 2
+    }
+   }
+  },
+  {
+   "name": "both changed one thing: the app's is the newer one",
+   "base": {
+    "settings": {
+     "a": 1
+    }
+   },
+   "mine": {
+    "settings": {
+     "a": 2
+    }
+   },
+   "theirs": {
+    "settings": {
+     "a": 3
+    }
+   },
+   "expect": {
+    "settings": {
+     "a": 3
+    }
+   }
+  },
+  {
+   "name": "sync took one away",
+   "base": {
+    "settings": {
+     "a": 1,
+     "b": 1
+    }
+   },
+   "mine": {
+    "settings": {
+     "b": 1
+    }
+   },
+   "theirs": {
+    "settings": {
+     "a": 1,
+     "b": 2
+    }
+   },
+   "expect": {
+    "settings": {
+     "b": 2
+    }
+   }
+  }
+ ]
+}

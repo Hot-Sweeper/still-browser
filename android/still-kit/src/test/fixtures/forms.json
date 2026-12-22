@@ -1,0 +1,22 @@
+{
+  "$comment": "What only one form of an app offers, against contract-deep.json (PACK-FORMAT.md, Layouts): an entry for both forms counts where the app has it, an entry for the wrong form says which form has it. Both kits read this and must say exactly this.",
+  "manifest": {
+    "format": 1, "id": "org.test.forms", "name": "Forms", "version": "1.0.0", "author": "Test",
+    "layouts": [
+      { "layout": "base", "options": { "library.side": "right", "tabs.position": "top", "nowhere": "left" } },
+      { "for": { "forms": ["phone"] }, "layout": "base", "options": { "library.side": "hidden" } }
+    ],
+    "gestures": [
+      { "for": { "forms": ["phone"] }, "values": { "key.l": "like", "row.swipeLeft": "next" } }
+    ]
+  },
+  "left": [
+    { "where": "layouts[0].options.nowhere", "en": ["Layout \"nowhere\"", "This app does not have it"], "de": ["Anordnung „nowhere“", "Das gibt es in dieser App nicht"] },
+    { "where": "layouts[1].options.library.side", "en": ["Library", "Only on the desktop"], "de": ["Mediathek", "Nur am Desktop"] },
+    { "where": "gestures[0].values.key.l", "en": ["L key", "Only on the desktop"], "de": ["Taste L", "Nur am Desktop"] }
+  ],
+  "layout": {
+    "desktop": { "library.side": "right" },
+    "phone": { "tabs.position": "top", "tabs.shown": ["home", "library", "search", "settings"], "mini.style": "bar" }
+  }
+}

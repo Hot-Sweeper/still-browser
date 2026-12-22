@@ -133,8 +133,8 @@ class PhoneSyncServiceTest {
     private fun phoneJson(name: String) = Json.parse(File(tmp, "phone/$name").readText()).m()
 
     /** Connect as two people do it: both screens show the same code, both press Connect. */
-    private suspend fun connect(sync: PhoneSync, c: Computer) {
-        c.call("connect.start")
+    private suspend fun connect(sync: PhoneSync, c: Computer, fresh: Boolean = false) {
+        c.call("connect.start", if (fresh) mapOf("fresh" to true) else emptyMap())
         sync.connect(c.url).join()
         assertEquals("code", sync.status.value.connect?.phase)
         assertEquals(c.call("status")["connect"].m()["code"], sync.status.value.connect?.code)
@@ -170,8 +170,8 @@ class PhoneSyncServiceTest {
         }
     }
 
-    /** Connected again after a Disconnect it never heard: one entry there, and the phone's other computer stays connected. */
-    @Test fun connectAgainKeepsTheOthersAndOneEntry() = runBlocking {
+    /** A computer this phone Disconnected comes back with new keys, once the person there says so: one entry on each side, and the phone's other computer stays connected. */
+    @Test fun aDisconnectedComputerComesBack() = runBlocking {
         withTimeout(180_000) {
             val two = Computer("Laptop", "home2")
             val net = Net()
@@ -183,7 +183,15 @@ class PhoneSyncServiceTest {
             net.up = false
             sync.disconnect(sync.status.value.devices.first { it.name == "Space Station" }.id, 0)
             net.up = true
-            connect(sync, one)
+            // It never heard of it: the phone tells it now, and which side has to go first.
+            one.call("connect.start")
+            sync.connect(one.url).join()
+            assertEquals("they-disconnected", sync.status.value.connect?.reason)
+            assertEquals("disconnected", one.call("status")["connect"].m()["reason"])
+            sync.cancelConnect()
+            val before = one.call("status")["device"]
+            connect(sync, one, fresh = true)
+            assertTrue("new keys", before != one.call("status")["device"])
             assertEquals("the same phone", me, sync.status.value.device)
             assertEquals("no other device was dropped", listOf("Laptop", "Space Station"), sync.status.value.devices.map { it.name }.sorted())
             delay(2500) // the waits a queued Disconnect would have had
@@ -194,9 +202,7 @@ class PhoneSyncServiceTest {
             // The Laptop took the Disconnect; it does not come back to end the new connection.
             sync.syncNow()
             assertEquals(2, sync.status.value.devices.size)
-            val computer = sync.status.value.devices.first { it.name == "Space Station" }.id
-            assertTrue("the Laptop keeps it out", File(two.home, ".local/share/still/sync/store.json").readText().contains("device/$computer"))
-            assertFalse("and it never hears that it was Disconnected itself", File(one.home, ".local/share/still/sync/store.json").readText().contains("device/$computer"))
+            assertEquals("nothing is told any more", emptyMap<String, Any?>(), phoneJson("sync/leaving.json"))
             assertEquals(listOf("Still Music on Test"), one.devices())
             sync.close()
         }
@@ -216,10 +222,16 @@ class PhoneSyncServiceTest {
             assertEquals("disconnected", sync.status.value.connect?.reason)
             assertEquals("said before anything is dropped", listOf("Laptop"), sync.status.value.connect?.others)
             assertEquals(2, sync.status.value.devices.size)
-            // Another computer meanwhile: nothing is dropped for it.
+            assertTrue("and in Devices", sync.status.value.disconnected)
+            // Another computer instead: it needs the new keys too, so the same is said first, and nothing is dropped yet.
             sync.cancelConnect()
-            connect(sync, two)
+            two.call("connect.start")
+            sync.connect(two.url).join()
+            assertEquals("disconnected", sync.status.value.connect?.reason)
+            assertEquals(listOf("Space Station"), sync.status.value.connect?.others)
+            sync.cancelConnect(); two.call("connect.cancel")
             assertEquals(me, sync.status.value.device)
+            assertEquals(2, sync.status.value.devices.size)
             one.call("connect.start")
             sync.connect(one.url).join()
             assertEquals("disconnected", sync.status.value.connect?.reason)
@@ -243,7 +255,7 @@ class PhoneSyncServiceTest {
             val gear = PackFiles().apply { put("still-pack.json", """{"format":1,"id":"gear","name":"Gear","version":"1.0.0","author":"Example","look":[{"colors":{"dark":{"still-accent":"#b9a7ff"}}}],"modules":[{"slot":"still.tabs","contract":1}]}""".toByteArray()) }
             val c = Computer("Ares", "home3", listOf(gear to "gear"))
             var approved = emptyMap<String, String>()
-            fun holder() = PhoneSyncHolder { cfg, a, s -> PhoneSync(cfg, PlainBox, approvals = a, settings = s, testHosts = loopback) }
+            fun holder() = PhoneSyncHolder { cfg, a -> PhoneSync(cfg, PlainBox, approvals = a, testHosts = loopback) }
             fun on() = phoneJson("packs/state.json")["shared"].m()["packs"].m()["gear"].m()["on"]
             fun turn(v: Boolean) {
                 val st = LinkedHashMap(phoneJson("packs/state.json")); val shared = LinkedHashMap(st["shared"].m()); val packs = LinkedHashMap(shared["packs"].m())
@@ -279,7 +291,7 @@ class PhoneSyncServiceTest {
     @Test fun localSettingsComeFromTheContract() = runBlocking {
         withTimeout(120_000) {
             fun settings(vararg p: Pair<String, Any?>) = File(tmp, "phone/packs").apply { mkdirs() }.resolve("state.json").writeText(Json.stringify(linkedMapOf("v" to 1.0, "user" to linkedMapOf("settings" to linkedMapOf(*p), "layout" to LinkedHashMap<String, Any?>()))))
-            fun sent() = phoneJson("sync/store.json")["records"].m()["packs-state|"].m()["fields"].m().keys.filter { it.startsWith("user/setting/") }.sorted()
+            fun sent() = (phoneJson("sync/store.json")["records"].m()["settings|still-music"]?.m()?.get("fields")?.m()?.keys.orEmpty()).sorted()
             settings("volume" to 0.4, "density" to "roomy", "unknown" to 1.0)
             val none = phone()
             connect(none, one)
@@ -288,7 +300,7 @@ class PhoneSyncServiceTest {
             val contract = Json.parse("""{"settings":[{"key":"volume","type":"number","local":true},{"key":"density","type":"text"}]}""").m()
             val sync = phone(config = config(contract))
             sync.syncNow()
-            assertEquals(listOf("user/setting/density"), sent())
+            assertEquals(listOf("density"), sent())
             assertEquals("and stay as they are here", 0.4, phoneJson("packs/state.json")["user"].m()["settings"].m()["volume"])
             sync.close()
         }
@@ -340,6 +352,102 @@ class PhoneSyncServiceTest {
         }
     }
 
+    private val music = Json.parse("""{"layouts":[{"name":"still","forms":["desktop","phone"]},{"name":"base","forms":["desktop"]},
+        {"name":"base","forms":["phone"],"options":[{"key":"tabs.position","type":"choice","choices":["top","bottom"],"default":"bottom"}]}],
+        "settings":[{"key":"crossfade","type":"number","min":0,"max":12,"default":3},{"key":"rows.live","type":"switch","default":true},{"key":"volume","type":"number","min":0,"max":1,"default":1,"local":true}],
+        "actions":[{"name":"like"},{"name":"queue"}],"gestures":[{"trigger":"row.swipeLeft","default":"queue"}]}""").m()
+
+    /** Still Music on the computer, as its app keeps it in the shared folder: apps/still-music.json, with its contract. */
+    private fun desktopFile(c: Computer = one) = File(c.home, ".local/share/still/packs/apps/still-music.json")
+    private fun desktop(c: Computer = one) = Json.parse(desktopFile(c).readText()).m()["user"].m()
+    private fun desktopSets(what: String, values: Map<String, Any?>, c: Computer = one) {
+        val file = desktopFile(c)
+        val now = if (file.isFile) LinkedHashMap(Json.parse(file.readText()).m()) else linkedMapOf<String, Any?>("v" to 1.0, "list" to linkedMapOf("follow" to true), "user" to linkedMapOf("settings" to emptyMap<String, Any?>(), "layout" to emptyMap<String, Any?>(), "contract" to app.still.kit.packs.Own.declared(music)))
+        now["user"] = LinkedHashMap(now["user"].m()).also { u -> u[what] = LinkedHashMap((u[what] as? Map<String, Any?>).orEmpty()).also { m -> for ((k, v) in values) if (v == null) m.remove(k) else m[k] = v } }
+        file.parentFile!!.mkdirs()
+        File(file.path + ".tmp").let { it.writeText(Json.stringify(now)); it.renameTo(file) }
+    }
+
+    /** Still Music on the computer and on the phone: settings, layouts, gestures, its own pack list; both ways, apart, and while both write. */
+    @Test fun yourOwnBetweenComputerAndPhone() = runBlocking {
+        withTimeout(120_000) {
+            val net = Net()
+            val sync = phone(net, config(music))
+            val app = StillPacks("still-music", form = "phone", contract = music, store = FolderPackStore(File(tmp, "phone/packs")))
+            sync.onPacks = { app.reload() }
+            desktopSets("settings", mapOf("crossfade" to 7.0, "volume" to 0.2))
+            desktopSets("layout", mapOf("desktop" to mapOf("layout" to "base", "options" to emptyMap<String, Any?>())))
+            desktopSets("gestures", mapOf("row.swipeLeft" to "like"))
+            connect(sync, one)
+            assertEquals("the open app shows it", 7.0, app.setting("crossfade"))
+            assertEquals("like", app.gesture("row.swipeLeft"))
+            assertEquals("a desktop's layout is not the phone's", "still", app.layout().name)
+            assertEquals("local", 1.0, app.setting("volume"))
+
+            // Back: the phone's layout and a setting; its volume stays.
+            app.setUserLayout("base"); assertEquals(null, app.setLayoutOption("tabs.position", "top"))
+            app.setUserSetting("rows.live", false); app.setUserSetting("volume", 0.9)
+            app.follow = false
+            sync.syncNow()
+            assertEquals(false, desktop()["settings"].m()["rows.live"])
+            assertEquals("local", 0.2, desktop()["settings"].m()["volume"])
+            assertEquals("base", desktop()["layout"].m()["phone"].m()["layout"])
+            assertEquals("base", desktop()["layout"].m()["desktop"].m()["layout"])
+            assertEquals("top", desktop()["arrange"].m()["phone"].m()["tabs.position"])
+            assertEquals("its own pack list", false, Json.parse(desktopFile().readText()).m()["list"].m()["follow"])
+
+            // Apart: each changes one thing of its own, and both the same one, the computer last.
+            net.up = false
+            app.setUserSetting("crossfade", 1.0); app.setUserSetting("rows.live", null)
+            sync.syncNow()
+            delay(50)
+            desktopSets("settings", mapOf("crossfade" to 11.0)); desktopSets("gestures", mapOf("row.swipeLeft" to null))
+            call("sync.now")
+            until("the computer saw its app's change") { File(one.home, ".local/share/still/sync/store.json").isFile }
+            net.up = true
+            sync.syncNow()
+            assertEquals("the newest", 11.0, app.setting("crossfade"))
+            assertEquals("queue", app.gesture("row.swipeLeft"))
+            assertEquals("taken back on the phone", false, desktop()["settings"].m().containsKey("rows.live"))
+
+            // The person changes something while the phone waits for the answer.
+            desktopSets("settings", mapOf("rows.live" to false))
+            net.during = { app.setUserSetting("crossfade", 2.0) }
+            sync.syncNow(); sync.syncNow()
+            assertEquals(2.0, app.setting("crossfade"))
+            assertEquals(false, app.setting("rows.live"))
+            assertEquals(2.0, desktop()["settings"].m()["crossfade"])
+            for (f in listOf(File(one.home, ".local/share/still/sync/store.json"), File(tmp, "phone/sync/store.json"))) assertFalse("the volume is in no record", f.readText().contains("volume"))
+            sync.close()
+        }
+    }
+
+    /** A phone gone bad, through a computer that only passes it on: another contract, another app, more than the app takes. */
+    @Test fun nothingOutsideTheContractComesIn() = runBlocking {
+        withTimeout(120_000) {
+            fun at(name: String, app: String, contract: Map<String, Any?>) = File(tmp, name).let { PhoneSync(PhoneSyncConfig(File(it, "sync"), File(it, "packs"), app, "$app on $name", contract = contract), PlainBox, testHosts = loopback) }
+            fun put(name: String, user: Map<String, Any?>) = File(tmp, "$name/packs").apply { mkdirs() }.resolve("state.json").writeText(Json.stringify(linkedMapOf("v" to 1.0, "user" to user)))
+            val loose = Json.parse("""{"layouts":[{"name":"evil","forms":["phone"]}],"settings":[{"key":"volume","type":"number"},{"key":"crossfade","type":"text"},{"key":"rows.live","type":"text"},{"key":"secret","type":"text"}],"actions":[{"name":"wipe"}],"gestures":[{"trigger":"row.swipeLeft"}]}""").m()
+            put("evil", mapOf("settings" to mapOf("volume" to 1.0, "crossfade" to "400", "rows.live" to "x".repeat(200), "secret" to "x"), "layout" to mapOf("phone" to mapOf("layout" to "evil")), "gestures" to mapOf("row.swipeLeft" to "wipe")))
+            put("other", mapOf("settings" to mapOf("crossfade" to 12.0)))
+            val evil = at("evil", "still-music", loose); val other = at("other", "still-maps", music)
+            connect(evil, one); connect(other, one)
+            val mine = mapOf("settings" to mapOf("volume" to 0.4, "crossfade" to 5.0), "layout" to emptyMap<String, Any?>())
+            put("phone", mine)
+            val sync = phone(config = config(music))
+            connect(sync, one)
+            sync.syncNow()
+            val fields = phoneJson("sync/store.json")["records"].m()["settings|still-music"].m()["fields"].m()
+            assertEquals("it was heard", "400", fields["crossfade"].m()["v"])
+            val user = phoneJson("packs/state.json")["user"].m()
+            assertEquals("and nothing of it taken in", mine["settings"], user["settings"])
+            assertEquals(mine["layout"], user["layout"])
+            assertFalse(user["gestures"]?.m()?.containsKey("row.swipeLeft") == true)
+            assertFalse("no file for an app the computer does not have", desktopFile().exists())
+            evil.close(); other.close(); sync.close()
+        }
+    }
+
     /** Two months away: what was removed meanwhile does not come back, here or there. */
     @Test fun aLongTimeAway() = runBlocking {
         withTimeout(120_000) {
@@ -361,6 +469,20 @@ class PhoneSyncServiceTest {
             assertFalse(phoneJson("packs/state.json")["installed"].m().containsKey("org.example.faint"))
             assertFalse(computerState()["installed"].m().containsKey("org.example.faint"))
             back.close()
+        }
+    }
+
+    /** Pack files from other devices take only so much room: past it they wait. */
+    @Test fun packFilesTakeOnlySoMuchRoom() = runBlocking {
+        withTimeout(120_000) {
+            fun pack(id: String) = PackFiles().apply { put("still-pack.json", """{"format":1,"id":"$id","name":"$id","version":"1.0.0","author":"Example","look":[{"colors":{"dark":{"still-accent":"#9ccf8f"}}}]}""".toByteArray()) }
+            val c = Computer("Ares", "home3", listOf(pack("ink") to "ink", pack("moss") to "moss"))
+            val sync = PhoneSync(config(), PlainBox, testHosts = loopback, maxFiles = 1)
+            connect(sync, c)
+            sync.syncNow()
+            assertEquals(1, File(tmp, "phone/packs/files").list()!!.size)
+            assertEquals(null, sync.status.value.devices.single().error)
+            sync.close()
         }
     }
 
@@ -447,5 +569,62 @@ class PhoneSyncServiceTest {
                 sync.close()
             }
         }
+    }
+
+    /** Two computers connected, as their pages do it. */
+    private suspend fun pcs(a: Computer, b: Computer) {
+        fun phase(c: Computer) = (c.call("status")["connect"] as? Map<*, *>)?.get("phase")
+        a.call("connect.start"); b.call("connect.ask", mapOf("url" to a.url))
+        withTimeout(10_000) { while (phase(a) != "code" || phase(b) != "code") kotlinx.coroutines.delay(20) }
+        a.call("connect.confirm"); b.call("connect.confirm")
+        withTimeout(10_000) { while (phase(b) != "done") kotlinx.coroutines.delay(20) }
+    }
+
+    /** The phone Disconnects a lost laptop, and is itself Disconnected before anybody heard of it: the laptop is out all the same once the phone is back. */
+    @Test fun aLostLaptopStaysOut() = runBlocking {
+        val lap = Computer("Lost Laptop", "lap")
+        val net = Net(); val sync = phone(net)
+        pcs(one, lap); connect(sync, one); connect(sync, lap)
+        repeat(2) { sync.syncNow() }
+        val me = sync.status.value.device
+        net.up = false
+        sync.disconnect(sync.status.value.devices.first { it.name == "Lost Laptop" }.id, 0)
+        net.up = true
+        call("disconnect", mapOf("id" to me))
+        call("connect.start"); sync.connect(one.url).join()
+        assertEquals("disconnected", sync.status.value.connect?.reason)
+        connect(sync, one)
+        sync.syncNow()
+        assertEquals(listOf("Still Music on Test"), one.devices())
+        lap.call("sync.now")
+        assertEquals("and it knows", true, lap.call("status")["disconnected"])
+        sync.close()
+    }
+
+    /** Phone and laptop Disconnect each other apart; the home hears the laptop first. The page's way back works. */
+    @Test fun crossedDisconnectsComeBack() = runBlocking {
+        val lap = Computer("Laptop", "lap")
+        val net = Net(); val sync = phone(net)
+        pcs(one, lap); connect(sync, one); connect(sync, lap)
+        repeat(2) { sync.syncNow(); lap.call("sync.now"); one.call("sync.now") }
+        val me = sync.status.value.device
+        net.up = false
+        sync.disconnect(sync.status.value.devices.first { it.name == "Laptop" }.id, 0)
+        lap.call("disconnect", mapOf("id" to me)); lap.call("sync.now"); one.call("sync.now")
+        net.up = true
+        sync.syncNow()
+        assertTrue("the home says it", sync.status.value.disconnected)
+        call("connect.start"); sync.connect(one.url).join()
+        assertEquals("disconnected", sync.status.value.connect?.reason)
+        connect(sync, one)
+        sync.syncNow()
+        // Now the laptop is out: its page says so, and Try again brings it back to both.
+        lap.call("sync.now")
+        assertEquals(true, lap.call("status")["disconnected"])
+        lap.call("connect.start", mapOf("fresh" to true)); lap.call("connect.cancel")
+        pcs(one, lap); connect(sync, lap)
+        sync.syncNow()
+        assertEquals(setOf("Laptop", "Space Station"), sync.status.value.devices.filter { it.error == null }.map { it.name }.toSet())
+        sync.close()
     }
 }

@@ -78,6 +78,18 @@ class PhoneSyncTest {
         assertEquals("ares.tail1234.ts.net", SyncAddress.host("https://ares.tail1234.ts.net:4750"))
     }
 
+    /** A device that drips a byte at a time, or never says a thing, holds no request longer than the whole time it has. */
+    @Test fun aSlowAnswerEnds() {
+        for (first in listOf("HTTP/1.1 200 OK\r\nContent-Length: 1000000\r\n\r\n", "HTTP/1.1 200 OK\r\nX: ")) java.net.ServerSocket(0, 5, java.net.InetAddress.getLoopbackAddress()).use { server ->
+            Thread {
+                runCatching { server.accept().use { c -> c.getOutputStream().let { o -> o.write(first.toByteArray()); while (true) { o.write('x'.code); o.flush(); Thread.sleep(20) } } } }
+            }.apply { isDaemon = true }.start()
+            val start = System.nanoTime()
+            assertThrows(Exception::class.java) { UrlTransport(readMs = 5000, wordMs = 400).send("http://127.0.0.1:${server.localPort}/", emptyMap(), "{}".toByteArray()) }
+            assertTrue("ended in time", System.nanoTime() - start < 4_000_000_000)
+        }
+    }
+
     @Test fun keysAtRest() {
         val k = DeviceKeys.create()
         assertTrue(Stamp.isDeviceId(k.id))
@@ -123,7 +135,7 @@ class PhoneSyncTest {
         assertThrows(KeysLater::class.java) { PhoneSync(config(dir), box, offline) }
         assertTrue("the sealed keys are as they were", sealed.contentEquals(File(dir, "sync/device.sealed").readBytes()))
         // The app's holder says later, and the next time asked it is the same device.
-        val one = PhoneSyncHolder { c, a, s -> PhoneSync(c, box, offline, approvals = a, settings = s) }
+        val one = PhoneSyncHolder { c, a -> PhoneSync(c, box, offline, approvals = a) }
         assertNull(one.app(config(dir), "Still Music", { emptyMap() }))
         assertTrue(one.later)
         box.fail = null
@@ -146,7 +158,7 @@ class PhoneSyncTest {
         var a = PhoneSync(config(dir), box, offline)
         val old = a.status.value.device
         a.close()
-        File(dir, "sync/peers.json").writeText(Json.stringify(linkedMapOf(computer.id to other(computer)))) // the first form, still read
+        File(dir, "sync/peers.json").writeText(Json.stringify(linkedMapOf("v" to 3.0, "device" to old, "peers" to linkedMapOf(computer.id to other(computer)))))
         File(dir, "sync/settings.json").writeText("{\"home\":true}")
         a = PhoneSync(config(dir), box, offline)
         assertTrue(a.status.value.home)
@@ -166,7 +178,7 @@ class PhoneSyncTest {
         assertEquals(emptyList<SyncDevice>(), c.status.value.devices)
         c.close()
         // Even with keys that open: peers that name another device are not this one's.
-        File(dir, "sync/peers.json").writeText(Json.stringify(linkedMapOf("v" to 2.0, "device" to old, "peers" to linkedMapOf(computer.id to other(computer)))))
+        File(dir, "sync/peers.json").writeText(Json.stringify(linkedMapOf("v" to 3.0, "device" to old, "peers" to linkedMapOf(computer.id to other(computer)))))
         val d = PhoneSync(config(dir), box, offline)
         assertEquals(emptyList<SyncDevice>(), d.status.value.devices)
         d.close()
@@ -186,7 +198,7 @@ class PhoneSyncTest {
     /** What the app says counts, whoever made the instance: the job first, then the app. */
     @Test fun theAppHasTheLastWord() = temp { dir ->
         val contract = Json.parse("""{"settings":[{"key":"volume","type":"number","local":true},{"key":"density","type":"text"}]}""") as Map<String, Any?>
-        fun holder() = PhoneSyncHolder { c, a, s -> PhoneSync(c, PlainBox, offline, approvals = a, settings = s) }
+        fun holder() = PhoneSyncHolder { c, a -> PhoneSync(c, PlainBox, offline, approvals = a) }
         val c = config(dir)
         assertNull("the app never set it up", holder().job(c.dir, c.packs) { it })
         holder().app(c.copy(contract = contract), "Still Music", { emptyMap() })!!.close()
@@ -204,7 +216,7 @@ class PhoneSyncTest {
     @Test fun aFailureIsSaid() = temp { dir ->
         val said = ArrayList<String>()
         val c = config(dir)
-        val h = PhoneSyncHolder({ said += failureWords(it) }) { _, _, _ -> throw KeysLater(IllegalStateException("Not initialized")) }
+        val h = PhoneSyncHolder({ said += failureWords(it) }) { _, _ -> throw KeysLater(IllegalStateException("Not initialized")) }
         assertNull(h.app(c, "Still Music", { emptyMap() }))
         assertTrue(h.later)
         assertEquals(listOf("KeysLater: The device's keys cannot be opened now, from IllegalStateException: Not initialized"), said)
@@ -223,7 +235,7 @@ class PhoneSyncTest {
             val config = PhoneSyncConfig(File(dir, "sync"), File(dir, "packs"), "still-music", "Still Music on Test")
             val a = PhoneSync(config, PlainBox, offline, now = { clock })
             val other = DeviceKeys.create()
-            File(dir, "sync/peers.json").writeText(Json.stringify(linkedMapOf(other.id to linkedMapOf("name" to "Space Station", "kind" to "computer", "x" to other.xB64, "s" to other.sB64, "url" to "https://space.tail1234.ts.net:4750"))))
+            File(dir, "sync/peers.json").writeText(Json.stringify(linkedMapOf("v" to 3.0, "device" to a.status.value.device, "peers" to linkedMapOf(other.id to other(other)))))
             a.close()
             val b = PhoneSync(config, PlainBox, offline, now = { clock })
             assertEquals(listOf("Space Station"), b.status.value.devices.map { it.name })

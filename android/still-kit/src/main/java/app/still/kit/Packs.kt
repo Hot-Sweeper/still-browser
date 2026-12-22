@@ -35,6 +35,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -87,6 +88,7 @@ import app.still.kit.packs.MarketWords
 import app.still.kit.packs.UrlMarketHttp
 import app.still.kit.packs.PackText
 import app.still.kit.packs.StillPacks
+import app.still.kit.sync.PhoneSync
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -216,6 +218,24 @@ private fun partWord(part: String) = stringResource(when (part) {
     else -> R.string.still_part_modules
 })
 
+/** Packs another device added whose file never came: they would wait for good. Not there without one. */
+@Composable
+private fun MissingPacks(sync: PhoneSync) {
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val st by sync.status.collectAsState()
+    if (st.missing.isNotEmpty()) SettingsGroup(null) {
+        st.missing.forEachIndexed { i, (id, name) ->
+            if (i > 0) Hairline()
+            key(id) {
+                SettingsRow(StillGlyph.Alert, name, stringResource(R.string.still_packs_missing), trailing = {
+                    PillButton(stringResource(R.string.still_sync_remove), { Tactile.play(view, Tap.Confirm, sound = false); scope.launch { sync.removeMissing(id) } }, height = 36.dp, danger = true)
+                })
+            }
+        }
+    }
+}
+
 /**
  * The Packs page's content, for the app's own page chrome (title, back): Follow shared
  * packs, the list where the top wins (each pack a card: its switch row with swatches, its
@@ -226,11 +246,12 @@ private fun partWord(part: String) = stringResource(when (part) {
  * Browse packs is pressed; an add from it checks the
  * index's size and sha256, then goes the normal way, a pack with code through its review sheet.
  * [arrange]: the person's own layout and gestures under the list ([LayoutGroup], [GesturesGroup]);
- * false when the app shows them on a page of its own.
+ * false when the app shows them on a page of its own. [sync]: from [rememberPhoneSync], so a pack
+ * whose file came from none of the devices is named here, with Remove.
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
-fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modifier, market: MarketClient? = rememberPacksMarket(packs), arrange: Boolean = true) {
+fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modifier, market: MarketClient? = rememberPacksMarket(packs), arrange: Boolean = true, sync: PhoneSync? = null) {
     val th = LocalStill.current
     val view = LocalView.current
     val context = LocalContext.current
@@ -352,6 +373,7 @@ fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modif
                 }
             }
         }
+        if (sync != null) MissingPacks(sync)
         if (unused.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 20.dp)) {
                 var show by rememberSaveable { mutableStateOf(false) }
@@ -418,51 +440,11 @@ fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modif
     }
 
     // A pack with code: what it replaces and what it reaches, before it is added. Closing it any way adds nothing.
-    val rv = review
-    Sheet(open = rv != null, onDismiss = {
-        val r = review ?: return@Sheet
-        review = null
-        busy.remove(r.entry.id)
-    }, footer = {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            BasicText(PackZip.shortPrint(rv?.info?.fingerprint), Modifier.weight(1f), style = th.type.small.copy(color = th.c.muted, fontFamily = FontFamily.Monospace))
-            PillButton(stringResource(R.string.still_cancel), {
-                val r = review ?: return@PillButton
-                review = null
-                busy.remove(r.entry.id)
-            }, height = 44.dp)
-            Spacer(Modifier.width(8.dp))
-            PillButton(stringResource(if (rv?.info?.installed != null) R.string.still_packs_update else R.string.still_packs_get), {
-                val r = review ?: return@PillButton
-                review = null
-                install(r.bytes, r.entry)
-            }, filled = true, height = 44.dp)
-        }
-    }) {
-        val r = rv ?: return@Sheet
-        val info = r.info
-        Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp)) {
-            BasicText(info.name, style = th.type.heading.copy(color = th.c.text))
-            BasicText(stringResource(R.string.still_packs_by, info.author, info.version), Modifier.padding(top = 4.dp), style = noteStyle())
-            if (info.description.isNotBlank()) BasicText(info.description, Modifier.padding(top = 10.dp), style = th.type.body.copy(color = th.c.text))
-            BasicText(stringResource(R.string.still_packs_has_code), Modifier.padding(top = 14.dp, bottom = 10.dp), style = th.type.section.copy(color = th.c.muted))
-        }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(rounded(16.dp)).background(th.c.text.copy(alpha = th.shape.emptySlotFill))) {
-            info.modules.forEachIndexed { i, m ->
-                if (i > 0) Hairline()
-                val app = m.slot.substringBefore('.')
-                val part = m.slot.substringAfter('.', "")
-                InfoRow(StillGlyph.File, stringResource(R.string.still_packs_replaces, slotWord(part) ?: part.ifEmpty { m.slot }, Market.appTitle(app)))
-            }
-            if (info.modules.isNotEmpty()) Hairline()
-            val hosts = info.modules.flatMap { it.hosts }.distinct()
-            InfoRow(StillGlyph.Globe, if (hosts.isEmpty()) stringResource(R.string.still_packs_reaches_nothing) else stringResource(R.string.still_packs_reaches, hosts.joinToString(", ")))
-        }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(top = 12.dp)) {
-            BasicText(stringResource(R.string.still_packs_code_stays_off), style = noteStyle())
-            BasicText(stringResource(R.string.still_packs_from_market), Modifier.padding(top = 6.dp), style = noteStyle())
-        }
-    }
+    ReviewSheet(review?.info, packs.engine, onCancel = {
+        review?.let { r -> review = null; busy.remove(r.entry.id) }
+    }, onAdd = {
+        review?.let { r -> review = null; install(r.bytes, r.entry) }
+    })
 
     val c = color
     ColorSheet(c != null, c?.second?.title ?: "", c?.second?.let { it.note ?: it.line.ifBlank { null } }, (c?.let { (id, o) -> engine.options(id).firstOrNull { it.key == o.key }?.value } as? String) ?: "",
@@ -522,35 +504,15 @@ private fun PackCard(packs: PacksState, p: PackRow, toasts: StillToasts, hooks: 
             FlowRow(Modifier.padding(start = 52.dp, end = 12.dp, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (part in p.parts) Chip(partWord(part.part), part.on, enabled = !part.later) { engine.setPart(p.id, part.part, !part.on) }
             }
-            if (p.parts.any { it.later }) BasicText(stringResource(R.string.still_packs_modules_later), Modifier.padding(start = 52.dp, end = 16.dp, bottom = 12.dp), style = noteStyle())
+            if (p.parts.any { it.later }) Trusted { BasicText(stringResource(R.string.still_packs_modules_later), Modifier.padding(start = 52.dp, end = 16.dp, bottom = 12.dp), style = noteStyle()) }
         }
         val lines = p.notes.toMutableList()
         if (p.left.isNotEmpty()) lines += pluralStringResource(R.plurals.still_packs_left_out, p.left.size, p.left.size)
         if (lines.isNotEmpty()) {
             Hairline()
             var why by rememberSaveable(p.id) { mutableStateOf(false) }
-            Column(Modifier.padding(start = 52.dp, end = 16.dp, top = 10.dp, bottom = 10.dp)) {
-                BasicText(lines.joinToString(". ") + ".", style = noteStyle())
-                if (p.left.isNotEmpty()) {
-                    BasicText(stringResource(R.string.still_packs_why), Modifier.padding(top = 6.dp).clip(rounded(8.dp)).clickable(role = Role.Button) { why = !why }.padding(vertical = 4.dp),
-                        style = th.type.small.copy(color = th.c.text, fontWeight = FontWeight(600)))
-                    if (why) for (d in p.left) Row(Modifier.padding(top = 6.dp)) {
-                        GlyphIcon(StillGlyph.Alert, th.c.muted, 14.dp, Modifier.padding(top = 2.dp))
-                        Spacer(Modifier.width(8.dp))
-                        BasicText(androidx.compose.ui.text.buildAnnotatedString {
-                            pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight(600))); append(d.thing); pop(); append(" "); append(d.why)
-                        }, style = noteStyle())
-                    }
-                    // Paths and exact reasons, for whoever makes the pack.
-                    if (why) {
-                        var authors by rememberSaveable(p.id) { mutableStateOf(false) }
-                        BasicText(stringResource(R.string.still_packs_authors), Modifier.padding(top = 8.dp).clip(rounded(8.dp)).clickable(role = Role.Button) { authors = !authors }.padding(vertical = 4.dp), style = noteStyle())
-                        if (authors) androidx.compose.foundation.text.selection.SelectionContainer {
-                            Column { for (d in p.left) BasicText("${d.where} ${d.reason}", Modifier.padding(top = 6.dp), style = noteStyle().copy(fontFamily = FontFamily.Monospace)) }
-                        }
-                    }
-                }
-            }
+            // Why something was left out is a warning: no pack redraws it.
+            Trusted { LeftOut(p, lines, why) { why = !why } }
         }
         if (p.canRemove) {
             Hairline()
@@ -574,6 +536,84 @@ private fun PackCard(packs: PacksState, p: PackRow, toasts: StillToasts, hooks: 
         }
     }
 }
+
+/** What was left out of a pack, or falls back to Still, and why under a fold. */
+@Composable
+private fun LeftOut(p: PackRow, lines: List<String>, why: Boolean, onWhy: () -> Unit) {
+    val th = LocalStill.current
+    Column(Modifier.padding(start = 52.dp, end = 16.dp, top = 10.dp, bottom = 10.dp)) {
+        BasicText(lines.joinToString(". ") + ".", style = noteStyle())
+        if (p.left.isNotEmpty()) {
+            BasicText(stringResource(R.string.still_packs_why), Modifier.padding(top = 6.dp).clip(rounded(8.dp)).clickable(role = Role.Button) { onWhy() }.padding(vertical = 4.dp),
+                style = th.type.small.copy(color = th.c.text, fontWeight = FontWeight(600)))
+            if (why) for (d in p.left) Row(Modifier.padding(top = 6.dp)) {
+                GlyphIcon(StillGlyph.Alert, th.c.muted, 14.dp, Modifier.padding(top = 2.dp))
+                Spacer(Modifier.width(8.dp))
+                BasicText(androidx.compose.ui.text.buildAnnotatedString {
+                    pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight(600))); append(d.thing); pop(); append(" "); append(d.why)
+                }, style = noteStyle())
+            }
+            // Paths and exact reasons, for whoever makes the pack.
+            if (why) {
+                var authors by rememberSaveable(p.id) { mutableStateOf(false) }
+                BasicText(stringResource(R.string.still_packs_authors), Modifier.padding(top = 8.dp).clip(rounded(8.dp)).clickable(role = Role.Button) { authors = !authors }.padding(vertical = 4.dp), style = noteStyle())
+                if (authors) androidx.compose.foundation.text.selection.SelectionContainer {
+                    Column { for (d in p.left) BasicText("${d.where} ${d.reason}", Modifier.padding(top = 6.dp), style = noteStyle().copy(fontFamily = FontFamily.Monospace)) }
+                }
+            }
+        }
+    }
+}
+
+/** What a pack writes about itself as one short line: no line breaks, nothing unseen that turns text around. */
+internal fun plainLine(v: String?, max: Int): String {
+    val s = v.orEmpty().replace(Regex("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\s\u115f\u1160\u3164\uffa0]+"), " ").trim()
+    return if (s.length > max) "${s.take(max - 1).trimEnd()}\u2026" else s
+}
+
+/**
+ * Before a pack with code is added: who made it, what it replaces, what it reaches. Always in
+ * Still's own look ([Trusted]): the pack it asks about may be the one that is on.
+ */
+@Composable
+internal fun ReviewSheet(info: InspectResult?, engine: StillPacks, onCancel: () -> Unit, onAdd: () -> Unit) = Trusted(sheet = true) {
+    val th = LocalStill.current
+    Sheet(open = info != null, onDismiss = onCancel, footer = {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            BasicText(PackZip.shortPrint(info?.fingerprint), Modifier.weight(1f), style = th.type.small.copy(color = th.c.muted, fontFamily = FontFamily.Monospace))
+            PillButton(stringResource(R.string.still_cancel), onCancel, height = 44.dp)
+            Spacer(Modifier.width(8.dp))
+            PillButton(stringResource(if (info?.installed != null) R.string.still_packs_update else R.string.still_packs_get), onAdd, filled = true, height = 44.dp)
+        }
+    }) {
+        if (info == null) return@Sheet
+        // The author's own sentence, in quotation marks, so it never reads as Still's word; marks inside it become single ones.
+        val what = plainLine(info.description, 140).replace(QUOTES, "'")
+        Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp)) {
+            BasicText(plainLine(info.name, 40), style = th.type.heading.copy(color = th.c.text))
+            BasicText(stringResource(R.string.still_packs_by, plainLine(info.author, 40), plainLine(info.version, 20)), Modifier.padding(top = 4.dp), style = noteStyle())
+            if (what.isNotEmpty()) BasicText(stringResource(R.string.still_packs_quote, what), Modifier.padding(top = 10.dp), style = th.type.body.copy(color = th.c.text))
+            BasicText(stringResource(R.string.still_packs_has_code), Modifier.padding(top = 14.dp, bottom = 10.dp), style = th.type.section.copy(color = th.c.muted))
+        }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(rounded(16.dp)).background(th.c.text.copy(alpha = th.shape.emptySlotFill))) {
+            info.modules.forEachIndexed { i, m ->
+                if (i > 0) Hairline()
+                val app = m.slot.substringBefore('.')
+                val part = m.slot.substringAfter('.', "")
+                InfoRow(StillGlyph.File, stringResource(R.string.still_packs_replaces, if (m.slot in engine.slotNames) engine.slotTitle(m.slot) else slotWord(part) ?: engine.slotTitle(m.slot), Market.appTitle(app)))
+            }
+            if (info.modules.isNotEmpty()) Hairline()
+            val hosts = info.modules.flatMap { it.hosts }.distinct()
+            InfoRow(StillGlyph.Globe, if (hosts.isEmpty()) stringResource(R.string.still_packs_reaches_nothing) else stringResource(R.string.still_packs_reaches, hosts.joinToString(", ")))
+        }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(top = 12.dp)) {
+            BasicText(stringResource(R.string.still_packs_code_stays_off), style = noteStyle())
+            BasicText(stringResource(R.string.still_packs_from_market), Modifier.padding(top = 6.dp), style = noteStyle())
+        }
+    }
+}
+
+private val QUOTES = Regex("[\"\u201c\u201d\u201e\u201f\u00ab\u00bb\uff02\u2033\u275d\u275e\u301d-\u301f]")
 
 @Composable
 private fun slotWord(part: String): String? = when (part) {
@@ -640,10 +680,12 @@ private fun MarketCard(market: MarketClient, packs: PacksState, e: MarketEntry, 
             if (desc.isNotBlank()) BasicText(desc, style = noteStyle())
             BasicText(stringResource(R.string.still_packs_made_by, e.author, size), style = noteStyle())
             BasicText(apps, style = noteStyle())
-            if (e.modules) Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                GlyphIcon(StillGlyph.Alert, th.c.text, 14.dp)
-                Spacer(Modifier.width(6.dp))
-                BasicText(stringResource(R.string.still_packs_has_code), style = noteStyle().copy(color = th.c.text))
+            if (e.modules) Trusted {
+                Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    GlyphIcon(StillGlyph.Alert, th.c.text, 14.dp)
+                    Spacer(Modifier.width(6.dp))
+                    BasicText(stringResource(R.string.still_packs_has_code), style = noteStyle().copy(color = th.c.text))
+                }
             }
         }
         Spacer(Modifier.width(SettingsGap))
@@ -662,7 +704,7 @@ private fun OptionRowView(engine: StillPacks, id: String, o: OptionRow, toasts: 
         "number" -> {
             val unit = when (o.unit) { "%" -> " %"; null -> ""; else -> " ${o.unit}" }
             SliderRow(null, o.title, note, (o.value as Number).toFloat(), o.min!!.toFloat(), o.max!!.toFloat(), o.step?.toFloat(), (o.default as? Number)?.toFloat(),
-                format = { v -> "${((v * 10000).roundToInt() / 10000f).let { if (it == it.toInt().toFloat()) it.toInt().toString() else it.toString() }}$unit" }) { set(it.toDouble()) }
+                format = { v -> numberText(v) + unit }) { set(it.toDouble()) }
         }
         "choice" -> {
             val cs = o.choices ?: emptyList()

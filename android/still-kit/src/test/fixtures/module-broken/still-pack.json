@@ -3,7 +3,7 @@
   "id": "org.still-gallery.breaks",
   "name": "Breaks on purpose",
   "version": "1.0.0",
-  "author": "Still gallery",
+  "author": "Gallery",
   "license": "MIT",
   "description": { "en": "A tabs module that throws as it starts, to show the default part taking over", "de": "Ein Tabs-Modul, das beim Start scheitert, um zu zeigen, wie der Standard übernimmt" },
   "modules": [

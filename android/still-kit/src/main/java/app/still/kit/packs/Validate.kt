@@ -99,6 +99,8 @@ class PackContext(
     appName: String? = null,
     val contract: Map<String, Any?>? = null,
     val builtin: Boolean = false,
+    /** It is on this phone already: a name Still no longer takes is left out, the pack stays. */
+    val installed: Boolean = false,
     /** The engine's words (PackWords.of(lang), or an app's own). */
     val words: PackWords = PackWords.EN,
 ) {
@@ -149,12 +151,24 @@ object PackValidator {
         if (id !is String || !ID.matches(id) || id.length < 3 || id.length > 64) refuse { it.id }
         if (id.startsWith("app.still.") && !builtin) refuse { it.reservedId }
         val name = m["name"]
-        if (name !is String || name.trim().isEmpty() || name.length > 40) refuse { it.name }
+        // What a pack calls itself and its maker. A pack that is here already never goes for it: it stays, without the name.
+        val nameSaid = if (builtin) null else PackNames.problem(name, PackNames.What.Name)
+        val authorSaid = if (builtin) null else PackNames.problem(m["author"], PackNames.What.Author)
+        fun refuseName(field: String, why: PackNames.Problem): Nothing = refuse {
+            when (why) {
+                PackNames.Problem.Hidden -> it.hiddenLetters(field)
+                PackNames.Problem.Claim -> it.claims(field)
+                else -> if (field == "name") it.name else it.author
+            }
+        }
+        if (nameSaid != null && !(ctx.installed && nameSaid != PackNames.Problem.Empty)) refuseName("name", nameSaid)
+        name as String
         val version = m["version"]
         if (version !is String || !SEMVER.matches(version)) refuse { it.version }
         if (m["description"] != null && m.has("description") && !PackText.ok(m["description"], 140)) drop("description", W.description)
         val author = m["author"]
-        if (author !is String || author.trim().isEmpty()) refuse { it.author }
+        if (authorSaid != null && !(ctx.installed && author is String)) refuseName("author", authorSaid)
+        author as String
         for (f in listOf("homepage", "updates")) if (m[f] != null && !(m[f] is String && HTTPS_STRICT.matches(m[f] as String))) drop(f, W.https)
         if (m["license"] != null && !(m["license"] is String && SPDX.matches(m["license"] as String))) drop("license", W.spdx)
 
@@ -237,6 +251,8 @@ object PackValidator {
                 is Fit.Ok -> { for (f in r.fixed) drop(where, f, kind); r.value }
             }
         }
+        // Why something is not there: only the other form has it (desktop, phone), or nothing does.
+        fun lacking(forms: List<*>, has: (String) -> Boolean) = listOf("desktop", "phone").firstOrNull { it !in forms && has(it) } ?: "none"
         // for and when: kept as they are after a check; unknown apps are fine.
         fun applies(entry: Map<*, *>, where: String): MutableMap<String, Any?>? {
             val e = LinkedHashMap<String, Any?>()
@@ -251,8 +267,8 @@ object PackValidator {
                 val w = entry["when"]
                 val opt = (w as? Map<*, *>)?.let { optionByKey[it["option"] as? String ?: ""] }
                 if (opt == null) { drop(where, W.whenBad); return null }
-                if (opt.type == "list" || fits(opt.spec, (w as Map<*, *>).at("is"), W) is Fit.Why) { drop(where, W.whenNever(opt.key)); return null }
-                e["when"] = linkedMapOf("option" to opt.key, "is" to (w as Map<*, *>)["is"])
+                if (opt.type == "list" || fits(opt.spec, w.at("is"), W) is Fit.Why) { drop(where, W.whenNever(opt.key)); return null }
+                e["when"] = linkedMapOf("option" to opt.key, "is" to w["is"])
             }
             return e
         }
@@ -406,18 +422,22 @@ object PackValidator {
             val forms = ((e["for"] as? Map<*, *>)?.get("forms") as? List<*>) ?: listOf("desktop", "phone")
             val offered = c.layouts.filter { l -> forms.any { it in l.forms } }
             val names = offered.map { it.name }.distinct()
-            val nm = place("$where.layout", entry.at("layout"), Spec("choice", choices = names, label = W.layoutOf(appName)), "none")
+            val nm = place("$where.layout", entry.at("layout"), Spec("choice", choices = names, label = W.layoutOf(appName)), lacking(forms) { f -> c.layouts.any { it.name == entry["layout"] && f in it.forms } })
             if (nm === Undefined) continue
             e["layout"] = nm
             val opts = LinkedHashMap<String, Any?>()
             e["options"] = opts
-            // The same layout may offer other options per form: a key must fit every form the entry is for.
-            val ls = offered.filter { nm !is String || it.name == nm }
+            // The same layout may offer other options per form: a key is taken when one of the entry's
+            // forms has it, and counts only there (Resolve.kt).
+            fun named(l: LayoutSpec) = nm !is String || l.name == nm
+            val ls = offered.filter(::named)
             for ((k0, raw) in (entry["options"] as? Map<*, *>) ?: emptyMap<Any?, Any?>()) {
                 val key = k0.toString()
-                val specs = ls.map { it.options[key] }
-                val spec = if (specs.isNotEmpty() && specs.all { it != null }) specs[0] else null
-                if (spec == null) { drop("$where.options.$key", W.noLayoutOption(appName, key), "none"); continue }
+                val specs = ls.mapNotNull { it.options[key] }
+                fun takes(s: Spec) = if (raw is Map<*, *> && raw.has("option")) optionByKey[raw["option"]]?.let { optionFits(it, s, W) == null } ?: false else fits(s, raw, W) is Fit.Ok
+                val spec = specs.firstOrNull(::takes) ?: specs.firstOrNull()
+                if (Look.isNever(key, "option")) { drop("$where.options.$key", W.unsafe, "never"); continue }
+                if (spec == null) { drop("$where.options.$key", W.noLayoutOption(appName, key), lacking(forms) { f -> c.layouts.any { named(it) && f in it.forms && key in it.options } }); continue }
                 val v = place("$where.options.$key", raw, spec.copy(W.layoutOption(key)))
                 if (v !== Undefined) opts[key] = v
             }
@@ -460,8 +480,8 @@ object PackValidator {
                 if (!here) continue
                 if (kind == null) { drop(at, W.notTrigger(trigger), "unknown"); continue }
                 val offered = c.gestures.filter { g -> g.trigger == trigger && g.forms.any { it in forms } }
-                if (offered.isEmpty()) { drop(at, W.noGesture(appName, trigger), "none"); continue }
-                if (raw is String && Look.isNever(raw)) { drop(at, W.unsafe, "never"); continue }
+                if (offered.isEmpty()) { drop(at, W.noGesture(appName, trigger), lacking(forms) { f -> c.gestures.any { it.trigger == trigger && f in it.forms } }); continue }
+                if (raw is String && Look.isNever(raw, "action")) { drop(at, W.unsafe, "never"); continue }
                 val v = place(at, raw, Spec("choice", choices = offered[0].packable.filter { a -> offered.all { a in it.packable } }, label = W.gesture(trigger)), "none")
                 if (v !== Undefined) values[trigger] = v
             }
@@ -566,8 +586,8 @@ object PackValidator {
         }
 
         val pack = Pack(
-            format = asDouble(format).toInt(), id = id, name = name.trim(), version = version,
-            description = if (PackText.ok(m["description"], 140)) m["description"] else "", author = author.trim(),
+            format = asDouble(format).toInt(), id = id, name = if (nameSaid != null) W.noName else name.trim(), version = version,
+            description = if (PackText.ok(m["description"], 140)) m["description"] else "", author = if (authorSaid != null) W.noAuthor else author.trim(),
             homepage = (m["homepage"] as? String)?.takeIf { it.startsWith("https://") },
             license = m["license"] as? String,
             updates = (m["updates"] as? String)?.takeIf { it.startsWith("https://") },

@@ -260,6 +260,13 @@ fun Chip(label: String, on: Boolean, enabled: Boolean = true, role: Role = Role.
 }
 
 /**
+ * An amount as the reader's language writes it, without ending zeros: 1.25 and 1,250, in German
+ * 1,25 and 1.250 (still-ui.js num). [group] = false where the number is a name, not an amount: a year, a port.
+ */
+fun numberText(v: Number, locale: java.util.Locale = java.util.Locale.getDefault(), group: Boolean = true): String =
+    java.text.DecimalFormat(if (group) "#,##0.####" else "0.####", java.text.DecimalFormatSymbols.getInstance(locale)).format(v.toDouble()).let { if (it == "-0") "0" else it }
+
+/**
  * A number on a track (still-ui.js sliderRow): the row's words with the value at the end,
  * the track under them. A tick at each step, a firmer one at the ends and at [default].
  * The thumb follows the finger 1:1 once the drag is clearly sideways (a list scrolls first).
@@ -267,11 +274,12 @@ fun Chip(label: String, on: Boolean, enabled: Boolean = true, role: Role = Role.
 @Composable
 fun SliderRow(
     glyph: StillGlyph?, title: String, detail: String?, value: Float, min: Float, max: Float,
-    step: Float? = null, default: Float? = null, format: (Float) -> String = { v -> "${round(v * 10000f) / 10000f}".removeSuffix(".0") },
+    step: Float? = null, default: Float? = null, format: (Float) -> String = { v -> numberText(v) },
     onChange: (Float) -> Unit,
 ) {
     val th = LocalStill.current
     val view = LocalView.current
+    val sound = !LocalTrusted.current
     val st = step ?: ((max - min) / 100f)
     var shown by remember { mutableFloatStateOf(value) }
     var dragging by remember { mutableStateOf(false) }
@@ -283,7 +291,7 @@ fun SliderRow(
         if (n == shown) return
         shown = n
         val firm = n == min || n == max || (default != null && abs(n - default) < st / 2)
-        Tactile.play(view, if (firm) Tap.Arm else Tap.Tick)
+        Tactile.play(view, if (firm) Tap.Arm else Tap.Tick, sound)
         change(n)
     }
     Column(Modifier.fillMaxWidth()) {

@@ -71,7 +71,10 @@ import kotlin.math.sign
  * so an app can carry its own kinds on the same queue (Still Music's song toasts) and draw them
  * itself.
  */
-open class Toast(open val text: String, open val action: String? = null, open val run: (() -> Unit)? = null, open val id: Long = System.nanoTime())
+open class Toast(open val text: String, open val action: String? = null, open val run: (() -> Unit)? = null, open val id: Long = System.nanoTime()) {
+    /** Something was refused or failed: drawn in Still's own look, whatever pack is on ([Trusted]). */
+    internal var refusal = false
+}
 
 /** The toast's sizes and motion, as Still Music's. */
 object ToastLook {
@@ -118,7 +121,7 @@ class StillToasts(private val context: Context) {
     fun show(text: String, action: String? = null, run: (() -> Unit)? = null) = put(Toast(text, action, run))
 
     /** Something did not work: as [show], with the error's sound where a pack brings one. */
-    fun error(text: String) = put(Toast(text, null, null), "error", null)
+    fun error(text: String) = put(Toast(text, null, null).apply { refusal = true }, "error", null)
 
     /** [undo] runs on Undo; [commit] when it leaves any other way. */
     fun undoable(text: String, undoLabel: String, undo: () -> Unit, commit: () -> Unit = {}) = put(Toast(text, undoLabel, undo), commit)
@@ -199,14 +202,16 @@ private class ToastMotion {
  */
 @Composable
 fun ToastHost(toasts: StillToasts, bottom: Dp = 16.dp, maxWidth: Dp = 560.dp) {
-    val th = LocalStill.current
-    val mo = th.motion
+    val page = LocalStill.current
     val scope = rememberCoroutineScope()
     val view = LocalView.current
     val density = LocalDensity.current.density
     val reduced = reducedMotion()
     val m = remember { ToastMotion() }
     val shown = toasts.shown
+    val still = remember(page) { page.trustedSheet() }
+    val th = if ((shown ?: m.cur)?.refusal == true) still else page
+    val mo = th.motion
     SideEffect { toasts.motion = mo }
     LaunchedEffect(shown) {
         coroutineScope {

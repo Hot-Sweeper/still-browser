@@ -7,8 +7,8 @@
   "leftOut": [
     "layouts[2].options.tabs.shown",
     "option \"warp\"",
-    "layouts[1].options.home.sections",
-    "layouts[1].options.home.sections",
+    "layouts[1].options.start.sections",
+    "layouts[1].options.start.sections",
     "settings[0].values.player.buttons",
     "gestures[0].values.row.swipeRight",
     "gestures[0].values.mini.swipeDown",
@@ -64,7 +64,7 @@
   },
   "desktop": {
     "layout": "still",
-    "layout.options.home.sections": ["mixes", "recent", "settings"],
+    "layout.options.start.sections": ["mixes", "recent", "settings"],
     "gestures.cover.doubleTap": "none",
     "gestures.key.l": "like",
     "gestures.row.swipeLeft": null

@@ -7,6 +7,9 @@ package app.still.kit.packs
 class JsonError(message: String) : Exception(message)
 
 object Json {
+    /** How deep a text may nest: more than any real one, and far from what a small stack holds. */
+    private const val DEPTH = 64
+
     /** Objects are LinkedHashMap<String, Any?>, arrays List<Any?>, numbers Double. */
     fun parse(text: String): Any? {
         val p = Parser(text)
@@ -63,28 +66,50 @@ object Json {
         out.append('"')
     }
 
-    /** A number as JavaScript writes it: 1, 1.25, 0.5. */
+    /** A number exactly as JavaScript writes it: 1, 1.25, 0.0005, 5e-7, 123456789012345680000, 1e+21 (a signature covers this text). */
     fun num(d: Double): String {
         if (d.isNaN() || d.isInfinite()) return "null"
-        if (d == Math.floor(d) && Math.abs(d) < 1e15) return d.toLong().toString()
-        val s = d.toString()
-        val e = s.indexOf('E')
-        if (e < 0) return s
-        val mant = s.substring(0, e).removeSuffix(".0")
-        val exp = s.substring(e + 1).toInt()
-        return "${mant}e${if (exp > 0) "+" else ""}$exp"
+        if (d == 0.0) return "0"
+        if (d < 0) return "-${num(-d)}"
+        if (d < 9e15 && d == Math.floor(d)) return d.toLong().toString()
+        val s = shortest(d)
+        // The digits, and where the point stands in them: 0.digits * 10^point.
+        val digits = s.unscaledValue().toString().trimEnd('0')
+        val point = s.precision() - s.scale()
+        return when {
+            point > 21 || point < -5 -> "${digits[0]}${if (digits.length > 1) "." + digits.substring(1) else ""}e${if (point > 0) "+" else "-"}${Math.abs(point - 1)}"
+            point <= 0 -> "0.${"0".repeat(-point)}$digits"
+            digits.length <= point -> digits + "0".repeat(point - digits.length)
+            else -> "${digits.substring(0, point)}.${digits.substring(point)}"
+        }
+    }
+
+    /** The fewest digits that read back as d, and of those the nearest to it. (Double.toString is neither, before Java 19 and on Android.) */
+    private fun shortest(d: Double): java.math.BigDecimal {
+        val exact = java.math.BigDecimal(d)
+        for (n in 1..17) {
+            val down = exact.round(java.math.MathContext(n, java.math.RoundingMode.DOWN))
+            val up = exact.round(java.math.MathContext(n, java.math.RoundingMode.UP))
+            // Half way between: JavaScript takes the even one, as HALF_EVEN does.
+            val near = exact.round(java.math.MathContext(n, java.math.RoundingMode.HALF_EVEN))
+            listOf(near, if (near == down) up else down).firstOrNull { it.toDouble() == d }?.let { return it }
+        }
+        return exact
     }
 
     private class Parser(val s: String) {
         var i = 0
+        private var depth = 0
 
         fun space() { while (i < s.length && s[i] in " \t\n\r") i++ }
 
         fun value(): Any? {
             if (i >= s.length) throw JsonError("Unexpected end")
             return when (val c = s[i]) {
-                '{' -> obj()
-                '[' -> arr()
+                '{', '[' -> {
+                    if (++depth > DEPTH) throw JsonError("Nested too deep")
+                    (if (c == '{') obj() else arr()).also { depth-- }
+                }
                 '"' -> str()
                 't' -> word("true", true)
                 'f' -> word("false", false)

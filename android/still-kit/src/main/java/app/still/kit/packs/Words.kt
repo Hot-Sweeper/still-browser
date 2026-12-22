@@ -48,7 +48,12 @@ open class PackWords {
     open val reservedId = "still-pack.json: ids starting with app.still. belong to Still's own packs"
     open val name = "still-pack.json: \"name\" must be 1 to 40 letters"
     open val version = "still-pack.json: \"version\" must look like 1.2.0"
-    open val author = "still-pack.json: \"author\" says who made it"
+    open val author = "still-pack.json: \"author\" must be the maker's name: 1 to 40 letters on one line, no sentence and no symbols"
+    open fun hiddenLetters(field: String) = "still-pack.json: \"$field\" has letters nobody can see or tell apart"
+    open fun claims(field: String) = "still-pack.json: \"$field\" may not say Still, official, verified or checked. Only Still's own packs do"
+    /** What a pack from before is called when its own name, or its maker's, is no longer taken. */
+    open val noName = "Unnamed pack"
+    open val noAuthor = "unknown"
 
     // Notes on the pack.
     open fun someNewer(app: String) = "Some parts need a newer $app"
@@ -196,7 +201,11 @@ open class GermanPackWords : PackWords() {
     override val reservedId = "still-pack.json: IDs, die mit app.still. beginnen, gehören zu Stills eigenen Packs"
     override val name = "still-pack.json: \"name\" muss 1 bis 40 Zeichen lang sein"
     override val version = "still-pack.json: \"version\" muss wie 1.2.0 aussehen"
-    override val author = "still-pack.json: \"author\" muss sagen, wer es gemacht hat"
+    override val author = "still-pack.json: \"author\" muss der Name des Autors sein: 1 bis 40 Zeichen in einer Zeile, kein Satz und keine Symbole"
+    override fun hiddenLetters(field: String) = "still-pack.json: \"$field\" hat Zeichen, die man nicht sieht oder verwechselt"
+    override fun claims(field: String) = "still-pack.json: \"$field\" darf nicht Still, offiziell, verifiziert oder geprüft sagen. Das tun nur Stills eigene Packs"
+    override val noName = "Pack ohne Namen"
+    override val noAuthor = "unbekannt"
     override fun someNewer(app: String) = "Manche Teile brauchen eine neuere Version von $app"
     override fun older(app: String) = "Für eine ältere Version von $app gemacht"
     override fun notColor(v: Any?) = "${js(v)} ist keine Farbe, die Still liest (#rgb, #rrggbb, rgb(), rgba())"

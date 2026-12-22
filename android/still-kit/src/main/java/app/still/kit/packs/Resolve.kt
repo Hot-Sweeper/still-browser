@@ -192,12 +192,15 @@ object PackResolver {
         val layoutOptions = LinkedHashMap<String, From>()
         for ((l, e) in entries("layouts")) {
             val nm = deref(l, e["layout"])
-            c.layouts.firstOrNull { it.name == nm && form in it.forms } ?: continue
+            val offered = c.layouts.firstOrNull { it.name == nm && form in it.forms } ?: continue
             if (layoutName == null) { layoutName = nm as String; layoutFrom = l.pack.id }
             if (layoutName != nm) continue
             for ((k, raw) in (e["options"] as? Map<*, *>) ?: emptyMap<Any?, Any?>()) {
                 val key = k.toString()
-                if (!layoutOptions.containsKey(key)) layoutOptions[key] = From(deref(l, raw), l.pack.id)
+                // One entry may be for both forms: what this form lacks, or takes otherwise, stays out here.
+                val spec = offered.options[key] ?: continue
+                val value = deref(l, raw)
+                if (!layoutOptions.containsKey(key) && fits(spec, value) is Fit.Ok) layoutOptions[key] = From(value, l.pack.id)
             }
         }
         if (layoutName == null) { layoutName = c.layouts.firstOrNull { form in it.forms }?.name ?: "still"; layoutFrom = Look.STILL_ID }
