@@ -6,7 +6,7 @@ These files say what a Still pack (still-ecosystem `plans/PACK-FORMAT.md`) may c
 - `images.json`: the logo, the icons, the picture behind the new tab page, and the six sounds.
 - `layouts.json`: Still and Base, and how each can be arranged.
 - `gestures.json`: what a click, the wheel or a key does on Still's own parts.
-- `slots.json`: parts a pack's own code may replace. None yet, with the reason.
+- `slots.json`: the places a pack's own code may draw, on the desktop: a section on the new tab page and a strip in the bar. What each one tells the code is in its `sees` line. How the code is sealed: `firefox/SECURITY.md`, Modules.
 
 Desktop builds `firefox/chrome/content/still-contract.js` from them: `node firefox/tools/build-contract.js` (`--check` fails when it is stale). `node firefox/tools/check-contract.js` checks that everything listed here is really read by the code.
 

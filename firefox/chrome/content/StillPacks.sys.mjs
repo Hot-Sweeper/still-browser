@@ -11,7 +11,10 @@
 //   setStartLook() what the new tab page shows of a pack, handed only to
 //                  Still's own page (StillStartParent.sys.mjs)
 //
-// Nothing of a pack goes to websites, and nothing in it runs.
+//   approvalsHost(P)  which packs may run code of their own on this computer
+//
+// Nothing of a pack goes to websites. Its code runs only in sealed pages
+// (ui/slot-guard-firefox.sys.mjs), never here.
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   HiddenFrame: "resource://gre/modules/HiddenFrame.sys.mjs",
@@ -26,6 +29,7 @@ const dir = Services.prefs.getStringPref("still.packs.testDir", "") || PathUtils
 const statePath = PathUtils.join(dir, "state.json");
 const ownPath = PathUtils.join(dir, "apps", "still.json");
 const lockPath = PathUtils.join(dir, ".lock");
+const approvalsPath = PathUtils.join(dir, "approvals.json");
 const PRINT = /^[0-9a-f]{64}$/;
 const STALE_MS = 10000; // a lock older than this was left behind (PACK-FORMAT.md)
 const WAIT_MS = 2000;
@@ -118,6 +122,47 @@ export function packsHost(P, win) {
     },
     /** Another Still app wrote the lists since the last read or write. */
     changed: async () => seen !== null && await stamp() !== seen
+  };
+}
+
+/**
+ * packs/approvals.json: which packs may run code here, one file every Still app
+ * on this computer shares, never synced. host for the kit's hostApprovals. Only
+ * whole, exact records are read or written; a file that cannot be read is
+ * nobody approved.
+ */
+export function approvalsHost(P) {
+  let seen = null;
+  const read = async () => {
+    const out = { v: 1, packs: {} };
+    try {
+      if ((await IOUtils.stat(approvalsPath)).size > 4 * 1024 * 1024) return out;
+      for (const [id, record] of Object.entries(JSON.parse(await IOUtils.readUTF8(approvalsPath))?.packs || {})) {
+        const good = P.approvalRecord(id, record);
+        if (good) out.packs[id] = good;
+      }
+    } catch { /* no file yet */ }
+    return out;
+  };
+  return {
+    async read() { seen = await stampOf(approvalsPath); return read(); },
+    async write(changes) {
+      await IOUtils.makeDirectory(dir, { createAncestors: true });
+      const release = await takeLock();
+      if (!release) throw new Error("the packs folder is busy");
+      try {
+        const now = await read();
+        for (const [id, record] of Object.entries(changes || {})) {
+          const good = record === null ? null : P.approvalRecord(id, record);
+          if (good) now.packs[id] = good; else if (record === null) delete now.packs[id];
+        }
+        await writeAtomic(approvalsPath, `${JSON.stringify(now, null, 1)}\n`);
+        await IOUtils.setPermissions(approvalsPath, 0o600, false);
+        seen = await stampOf(approvalsPath);
+        return now;
+      } finally { await release(); }
+    },
+    changed: async () => seen !== null && await stampOf(approvalsPath) !== seen
   };
 }
 

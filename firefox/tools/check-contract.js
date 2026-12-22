@@ -10,7 +10,7 @@ const { contract } = require('./build-contract');
 const { kit, readPack } = require('./fixture-pack');
 
 const content = path.join(__dirname, '../chrome/content');
-const code = Object.fromEntries(['still-window.js', 'still-packs.js', 'StillPacks.sys.mjs', 'pages.js', 'still-chat.js', 'still-address.js', 'still-settings.js', 'still-window.css']
+const code = Object.fromEntries(['still-window.js', 'still-packs.js', 'still-slots.js', 'StillPacks.sys.mjs', 'pages.js', 'still-chat.js', 'still-address.js', 'still-settings.js', 'still-window.css']
   .map((name) => [name, fs.readFileSync(path.join(content, name), 'utf8')]));
 const sections = fs.readFileSync(path.join(__dirname, '../extension/newtab-sections.js'), 'utf8');
 const all = Object.values(code).join('\n');
@@ -22,7 +22,16 @@ const SAFETY = /secur|protect|safe|privac|permission|cookie|track|block|filter|a
 (async () => {
   const C = contract();
   const P = await kit();
-  assert.deepEqual(P.normaliseContract(C).slots.size, 0, 'no slot is offered (contracts/slots.json says why)');
+  // Slots: exactly these two. What each says is no more than numbers, and its line says so.
+  const { slots } = P.normaliseContract(C);
+  assert.deepEqual([...slots.keys()], ['still.newtab', 'still.strip']);
+  assert.deepEqual(Object.keys(slots.get('still.newtab').state.props || {}), [], 'the new tab section is told nothing');
+  assert.deepEqual(C.slots.find((one) => one.id === 'still.strip').state.props, { slots: { type: 'integer', min: 0, max: 12 }, open: { type: 'integer', min: 0, max: 12 }, loading: 'boolean' }, 'the strip is told numbers only');
+  for (const { id, title, sees, shows, actions } of C.slots) {
+    for (const line of [title, sees, shows]) assert.ok(line.en && line.de, `${id} speaks English and German`);
+    assert.ok(code['still-slots.js'].includes(`"${id}"`), `${id} has a place`);
+    for (const name of Object.keys(actions)) assert.match(code['still-slots.js'], new RegExp(`\\b${name}: afterPress\\(`), `${name} needs a press`);
+  }
 
   // Settings: exactly these five, each with its preference, none about safety.
   const prefs = Object.fromEntries([...code['StillPacks.sys.mjs'].match(/const PREFS = \{([^}]+)\}/)[1].matchAll(/(\w+): "([\w.]+)"/g)].map((m) => [m[1], m[2]]));

@@ -7,15 +7,19 @@ const P = StillUI.packs;
 const main = document.querySelector("main");
 
 window.startPages = async function (bridge) {
-  const { packsHost } = ChromeUtils.importESModule("resource://still/StillPacks.sys.mjs");
+  const { packsHost, approvalsHost } = ChromeUtils.importESModule("resource://still/StillPacks.sys.mjs");
+  const { slotFrames } = ChromeUtils.importESModule("resource://still/ui/slot-guard-firefox.sys.mjs");
   const lang = bridge.language;
   const settings = window.installStillSettings(window.parent, bridge.settings);
   document.documentElement.lang = lang;
 
-  // No slot takes a pack's code here (contracts/slots.json), so there is
-  // nothing to approve and no approvals file is read.
-  const options = { app: "still", appName: "Still", form: "desktop", contract: bridge.contract, autoApply: false, approvals: P.memoryStore(), lang };
-  const original = P.lookVars(P.createPacks(options).look());
+  // A pack's own code runs in sealed pages (firefox/SECURITY.md, Modules), and
+  // only what was approved on this computer: one file for every Still app here.
+  StillUI.slotGuard({ navigation: true, permissions: true, requests: true, host: "firefox", frames: slotFrames });
+  const asked = approvalsHost(P);
+  const approvals = P.hostApprovals(asked, await asked.read(), { tell(error) { console.error(error); bridge.failed(); } });
+  const options = { app: "still", appName: "Still", form: "desktop", contract: bridge.contract, autoApply: false, approvals, lang };
+  const original = P.lookVars(P.createPacks({ ...options, approvals: P.memoryStore() }).look());
 
   const host = packsHost(P, window);
   const store = P.sharedStore(host, await host.read(), { tell(error) { console.error(error); bridge.failed(); } });
@@ -119,7 +123,7 @@ window.startPages = async function (bridge) {
   window.updateTheme = apply;
   apply();
   // Another Still app changed the shared folder.
-  setInterval(async () => { if (await host.changed()) store.changed(); }, 1250);
+  setInterval(async () => { if (await host.changed()) store.changed(); if (await asked.changed()) approvals.refresh(); }, 1250);
 };
 
 window.frameElement.ready();

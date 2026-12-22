@@ -4228,3 +4228,28 @@
 }
 @media (max-width: 720px) { :root[still-base] .base-brand strong { display: none; } }
 :root[inDOMFullscreen] #still-address { display: none; }
+
+/* ------------------------------------- where a pack's module may draw */
+/* still-slots.js. No edge or fill of Still's own: what a module draws there
+   is never dressed as Still's. */
+#still-strip {
+  flex: 0 0 auto;
+  align-self: center;
+  width: 136px;
+  max-height: var(--still-toolbar-height);
+  overflow: clip;
+  opacity: 0;
+  pointer-events: none;
+  -moz-window-dragging: no-drag;
+  transition: opacity 140ms ease;
+}
+:root[still] browser.st-slot-frame { background: transparent !important; }
+#still-strip:not([data-mode="module"]) { position: absolute; visibility: hidden; }
+#still-chrome:is(.open, :focus-within) #still-strip[data-mode="module"],
+:root[still-tabs] #still-strip[data-mode="module"] { opacity: 1; pointer-events: auto; }
+:root:is([still-tabs="left"], [still-tabs="right"]) #still-strip { width: auto; align-self: stretch; order: 2; }
+:root[still-starting] #still-strip { visibility: hidden; }
+@media (max-width: 900px) { :root:not([still-tabs="left"], [still-tabs="right"]) #still-strip { position: absolute; visibility: hidden; } }
+#still-start { position: absolute; overflow: clip; pointer-events: none; }
+#still-start-section { position: absolute; max-height: 260px; overflow: clip; }
+#still-start-section[data-mode="module"] { pointer-events: auto; }

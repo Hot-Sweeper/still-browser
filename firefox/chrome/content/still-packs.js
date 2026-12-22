@@ -15,7 +15,7 @@ window.installStillPacks = function (still) {
   const { hearQuiet } = ChromeUtils.importESModule("resource://still/StillQuiet.sys.mjs");
   const root = document.documentElement;
   const PARTS = ["#still-chrome", "#still-address", "#still-tab-dock", "#still-chat", "#still-toast", "#still-replacement-backdrop",
-    "#still-agent-gallery", "#still-settings", "#still-new-slot-edge", ".still-slot-float", "#still-layer > .st-menu"];
+    "#still-agent-gallery", "#still-settings", "#still-new-slot-edge", "#still-start", ".still-slot-float", "#still-layer > .st-menu"];
   const OWN = ["#still-address .site", "#still-layer .address-sheet", "#still-chrome .slot.editing", '#still-layer .utility-panel[data-mode="permissions"]'];
   let engine = null;
 
@@ -234,6 +234,7 @@ window.installStillPacks = function (still) {
   }, { passive: false });
 
   /* ------------------------------------------------------------ the frame */
+  const slots = window.installStillSlots(still);
   let given = "", leave = null;
   function apply(from, changes, theme) {
     engine = from;
@@ -242,6 +243,7 @@ window.installStillPacks = function (still) {
     still.motion(engine.script());
     drawIcons();
     drawStart(changes, theme);
+    slots.sync(engine, pages(), theme);
     hearComputer();
     leave ??= joinSettings(engine);
     const now = JSON.stringify(engine.settings());

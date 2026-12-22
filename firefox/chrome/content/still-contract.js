@@ -948,6 +948,87 @@ window.StillContract = {
    "default": "showTabs"
   }
  ],
- "slots": [],
+ "slots": [
+  {
+   "id": "still.newtab",
+   "version": 1,
+   "title": {
+    "en": "New tab section",
+    "de": "Bereich im neuen Tab"
+   },
+   "sees": {
+    "en": "This module sees nothing of yours, only that a new tab is open.",
+    "de": "Dieses Modul sieht nichts von dir, nur dass ein neuer Tab offen ist."
+   },
+   "forms": [
+    "desktop"
+   ],
+   "shows": {
+    "en": "on the new tab page on a computer",
+    "de": "im neuen Tab am Computer"
+   },
+   "area": {
+    "kind": "pane",
+    "minHeight": 48,
+    "maxHeight": 260
+   },
+   "state": {
+    "type": "object",
+    "props": {}
+   },
+   "actions": {}
+  },
+  {
+   "id": "still.strip",
+   "version": 1,
+   "title": {
+    "en": "Strip in the bar",
+    "de": "Streifen in der Leiste"
+   },
+   "sees": {
+    "en": "This module sees how many slots are in use, which one is open and whether it is loading. It sees no addresses, titles or history.",
+    "de": "Dieses Modul sieht, wie viele Slots belegt sind, welcher offen ist und ob er lädt. Es sieht keine Adressen, Titel und keinen Verlauf."
+   },
+   "forms": [
+    "desktop"
+   ],
+   "shows": {
+    "en": "in the bar on a computer",
+    "de": "in der Leiste am Computer"
+   },
+   "area": {
+    "kind": "strip",
+    "minHeight": 30,
+    "maxHeight": 56
+   },
+   "state": {
+    "type": "object",
+    "props": {
+     "slots": {
+      "type": "integer",
+      "min": 0,
+      "max": 12
+     },
+     "open": {
+      "type": "integer",
+      "min": 0,
+      "max": 12
+     },
+     "loading": "boolean"
+    }
+   },
+   "actions": {
+    "next": {},
+    "previous": {},
+    "show": {
+     "slot": {
+      "type": "integer",
+      "min": 1,
+      "max": 12
+     }
+    }
+   }
+  }
+ ],
  "app": "still"
 };

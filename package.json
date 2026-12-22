@@ -64,6 +64,7 @@
     "firefox:check-contract": "node firefox/tools/check-contract.js",
     "firefox:check-packs": "node firefox/build.js && node firefox/tools/check-packs.js",
     "firefox:check-pack-safety": "node firefox/build.js && node firefox/tools/check-pack-safety.js",
+    "firefox:check-modules": "node firefox/build.js && node firefox/tools/check-modules.js",
     "firefox:check-pack-parts": "node firefox/build.js && node firefox/tools/check-pack-parts.js",
     "firefox:check-own-settings": "node firefox/build.js && node firefox/tools/check-own-settings.js",
     "firefox:check-wheel": "node firefox/tools/check-wheel.js",

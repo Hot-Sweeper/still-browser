@@ -227,15 +227,47 @@ It can change Still's own parts (`contracts/`) and nothing more.
   Settings, and none of its keys work on a site or while you type.
 - *The way back.* Settings, Packs and Close are always reachable.
 
-A pack's own code (modules) does not run in Still, so `contracts/slots.json`
-is empty. The kit's module needs a sealed frame and a guard in the app that
-refuses every request the frame makes. The kit has that guard for Electron
-and Qt, not for Firefox. Where the frame would live is the other half. Tried
-in Firefox 160: a sandboxed frame in the window's page runs in the browser's
-own process, and one in Still's extension page has no rights of its own but
-shares a process with an extension that may read every site. What is missing:
-a content process only for modules, and a guard that stops their requests in
-the browser's process.
+**Modules.** A pack can bring code of its own for the places listed in
+`contracts/slots.json`: a section on the new tab page and a small strip in
+the bar. It is treated as an attacker. Each module gets a page with a process
+of its own, and nothing in Still, no site and no extension is in that process
+(`ui/slot-guard-firefox.sys.mjs`, from the shared kit; Linux only).
+
+What was tried first and is not used: a sandboxed frame in Still's window
+runs in the browser's own process, and one in the new tab page runs with
+Still's extension, which may read every site.
+
+| It cannot | because |
+| --- | --- |
+| Run unasked | Off until you approve it on this computer, for exactly those files (`packs/approvals.json`). The question says what it sees and which hosts it wants |
+| Share a process | Its page is in a container used once and by nothing else, which Firefox gives a process of its own. Checked before any of its code runs; if the process, the rights or the flags are not as expected, it does not start |
+| Read anything | No origin, no session, no cookies or storage, every sandbox flag but scripts. None of Firefox's or Still's helpers work in its process, only the guard. It gets numbers for the strip and nothing for the section |
+| Reach the internet | The browser's process refuses every request of its container except https to hosts you approved, and sends those without cookies, sign-in or cache, never to this computer or your home network. Its own process refuses the rest before it is a request (names looked up early, WebRTC, WebTransport) |
+| Leave its place | One load, then no navigation, not even a `#`. No popups, menus, lists, pickers, tooltips, link addresses, dialogs, fullscreen, drags or sounds without a press. Everything of Still lies above it, and the section is cut off at the page's edges |
+| Take the keyboard | Focus comes only with a press on it or Tab. Keys typed elsewhere never reach it |
+| Freeze or fill the browser | The kernel bounds its memory. A thread of the browser's looks at it four times a second and ends it when it takes over 400 MB, works 15 s without rest, or makes the browser stall or grow. No WebGL, no filters or blending, which Firefox draws in its own process |
+| Stay | Turned off, changed or failed: its process is killed and the place is empty again |
+| Go through your slots | The strip's actions count only within a second of a real press on it, one for each press |
+
+Tracking protection, uBlock Origin and every preference are the same with and
+without modules: the guard adds its own observers for its own containers and
+changes no preference.
+
+What remains, worst case:
+
+- A module can cost about a second and some 300 MB, once, before it is ended.
+- Inside its place it can draw what it likes, also a picture of a lock. The
+  strip stands apart from the address, the section carries the pack's name,
+  and neither has a frame of Still's.
+- Someone who breaks out of Firefox's page sandbox with a module could look
+  names up (DNS), since only the module's own process refuses that. Requests
+  stay refused by the browser's process.
+- An approved host sees your IP address, like any site you open.
+- Still for Android runs no modules.
+
+`npm run firefox:check-modules` runs the example pack and broken ones in the
+real window (`--sandbox`: inside the outer sandbox). Every single attack is in
+the kit's `ui/packs/test/slot-firefox.test.mjs`.
 
 `npm run firefox:check-pack-safety` puts a pack that tries all of this in the
 real window.
