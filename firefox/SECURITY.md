@@ -55,6 +55,9 @@ Still:
 - Still's own `devices.js`, for the Devices group in Settings. It passes on a
   fixed list of calls to the sync service all Still apps share. The request
   names only "devices", never a program, a path or arguments.
+- Still's own `quiet.js`, only while a pack's sounds are on. It answers yes or
+  no: the computer is in Do Not Disturb or plays something. What plays is
+  never read.
 
 It also reads three settings files (T3's server address and settings,
 GridUI's server) and sets Still's app icon. Anything else is refused. This

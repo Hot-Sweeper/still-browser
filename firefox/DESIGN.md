@@ -151,7 +151,8 @@ read by the code. What they never touch is in `SECURITY.md`, Packs.
   that say something about safety cannot be replaced.
 - **Sounds** are off until the person turns a pack's sounds on. One at a
   time: of a press and the message it brings, the one that says more plays.
-  Never inside a question about trust.
+  Never inside a question about trust, and silent in Do Not Disturb and while
+  a page or another app plays (`StillQuiet.sys.mjs`).
 - **Clicks, the wheel and single keys** work on Still's own bar only, and
   keys only while a slot or button there has the focus and nothing is typed.
 

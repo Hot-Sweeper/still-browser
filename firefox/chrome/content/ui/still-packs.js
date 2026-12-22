@@ -258,7 +258,10 @@ export const PACK_TEXT = Object.freeze({
     reservedId: 'still-pack.json: ids starting with app.still. belong to Still\'s own packs',
     name: 'still-pack.json: "name" must be 1 to 40 letters',
     version: 'still-pack.json: "version" must look like 1.2.0',
-    author: 'still-pack.json: "author" says who made it',
+    author: 'still-pack.json: "author" must be the maker\'s name: 1 to 40 letters on one line, no sentence and no symbols',
+    hiddenLetters: (field) => `still-pack.json: "${field}" has letters nobody can see or tell apart`,
+    claims: (field) => `still-pack.json: "${field}" may not say Still, official, verified or checked. Only Still\'s own packs do`,
+    noName: 'Unnamed pack', noAuthor: 'unknown',
     // Notes on the pack.
     someNewer: (app) => `Some parts need a newer ${app}`,
     older: (app) => `Made for an older ${app}`,
@@ -399,7 +402,10 @@ export const PACK_TEXT = Object.freeze({
     reservedId: 'still-pack.json: IDs, die mit app.still. beginnen, gehören zu Stills eigenen Packs',
     name: 'still-pack.json: "name" muss 1 bis 40 Zeichen lang sein',
     version: 'still-pack.json: "version" muss wie 1.2.0 aussehen',
-    author: 'still-pack.json: "author" muss sagen, wer es gemacht hat',
+    author: 'still-pack.json: "author" muss der Name des Autors sein: 1 bis 40 Zeichen in einer Zeile, kein Satz und keine Symbole',
+    hiddenLetters: (field) => `still-pack.json: "${field}" hat Zeichen, die man nicht sieht oder verwechselt`,
+    claims: (field) => `still-pack.json: "${field}" darf nicht Still, offiziell, verifiziert oder geprüft sagen. Das tun nur Stills eigene Packs`,
+    noName: 'Pack ohne Namen', noAuthor: 'unbekannt',
     someNewer: (app) => `Manche Teile brauchen eine neuere Version von ${app}`,
     older: (app) => `Für eine ältere Version von ${app} gemacht`,
     notColor: (v) => `${q(v)} ist keine Farbe, die Still liest (#rgb, #rrggbb, rgb(), rgba())`,
@@ -892,9 +898,99 @@ export function leftOutWords(where, kind, { C, W, lang = 'en', titles = new Map(
   return { thing: thing || W.part[part] || W.part.look, why: W.plain[kind] || W.plain.value };
 }
 
+/* --------------------------------------------------------------- names
+   nameProblem(text, 'name' | 'author') -> null, 'empty', 'hidden', 'marks' or 'claim'
+
+   Both stand in the review sheet beside what Still itself says there, so
+   neither may sound like Still: no claim to be Still, official, verified or
+   checked (English and German), also not in letters that only look alike, and
+   nothing invisible or turning the reading direction. An author is a plain
+   name besides: no sentence, no symbol. A word that only holds "still"
+   (Stillman, Bestill) and "still" as a plain word or a family name (Be Still,
+   Clyfford Still) are fine. Kotlin: packs/Names.kt; both are held to
+   ui/packs/fixtures/names.json. */
+// Letters that look like others, after NFKD: the plain one, then its lookalikes. "|" is an i or an l.
+const LOOKALIKES = ['aаαɑᴀꓮᎪΑА', 'bЬьƅʙꓐᏴΒВвɓ', 'cсϲᴄꓚᏟСϹⲥ', 'dԁᴅꓓᎠɗđԀ', 'eеεєҽᴇꓰᎬΕЕɛ', 'fƒꜰꓝϝϜ', 'gɡԍɢցꓖᏀǥɠԌ', 'hһнʜꓧᎻհħΗНҺ',
+  'iіιıɩɪꓲᎥɨΙІ', 'kкκᴋꓗᏦΚКƙ', 'lʟꓡᏞłƚɫɭɬⳑ', 'mмᴍꓟᎷΜМ', 'nпηɴꓠΝոƞɲ', 'oоοօᴏꓳΟОøⲟ', 'pрρᴘꓑᏢΡРƥ', 'rгʀᴦꓣᎡɾɍ', 'sѕꜱꓢᏚЅʂȿ', 'tтτᴛꓔᎢΤТŧƭʈ', 'uυսᴜꓴʉ', 'vνѵᴠꓦᏙѴ', 'wԝᴡꓪᎳԜω', 'xхχꓫΧХ', 'yуүʏꓬΥУҮγ', 'zᴢꓜᏃΖƶ',
+  '|ӏӀǀ∣│ǃ1', '0', '3', '4', '5$', '7', '8'];
+const PLAIN = new Map(LOOKALIKES.flatMap((s) => { const [to, ...from] = s; const a = { 0: 'o', 3: 'e', 4: 'a', 5: 's', 7: 't', 8: 'b' }[to] || to; return [to, ...from].map((c) => [c, a]); }));
+// Letters in a circle, a square or as half a flag.
+const RINGED = [0x1f150, 0x1f170, 0x1f1e6];
+const plainLetter = (c) => {
+  const at = c.codePointAt(0), ring = RINGED.find((r) => at >= r && at < r + 26);
+  return ring ? String.fromCharCode(97 + at - ring) : PLAIN.get(c) ?? c;
+};
+const IL = (words) => words.replace(/[il]/g, (c) => `[${c}|]`);
+const TRUST_STEM = IL('official|offiziel|verif|checked|gecheckt|pruft|prueft|approved|certified|zertifizi|trusted|vertrauensw|bestatigt|bestaetigt');
+const TRUST = new RegExp(TRUST_STEM), NO_TRUST = new RegExp(IL(`^(un|in|non)(ge|uber|ueber)?(${TRUST_STEM.replace(/\[(.)\|\]/g, '$1')})`));
+const STILL_WORD = new RegExp(`^${IL('still')}[|]*$`);
+const STILL_PARTS = IL('teams?|apps?|project|projekt|music|player|browser|storage|health|maps|manager|packs?|gallery|store|market|marketplace|support|developers?|foundation|ecosystem|software');
+const STILL_GLUED = new RegExp(`^(the|team|project|projekt)?${IL('still')}(${STILL_PARTS})?$`);
+const STILL_AFTER = new RegExp(`^(${STILL_PARTS})$`);
+// Before "still" these make it a sender: by Still, Team Still, the real Still.
+const STILL_BEFORE = new RegExp(`^(${IL('the|der|die|das|by|von|vom|from|for|fur|fuer|with|mit|of|at|bei|and|und|aus|durch|via|team|project|projekt|apps?|packs?|real|true|original|genuine|echte?[rs]?')})$`);
+const STILL_PHRASE = /^(be|stand|sit|stay|keep|hold|sei|bleib|steh)$/;
+
+/** The words of a text in plain small letters: [{ word, gap }], gap being what stands before it. */
+function plainWords(text, { camel, joined }) {
+  const look = (s) => [...s].map((c) => (/[0-9$]/.test(c) ? c : plainLetter(c))).join('');
+  const letters = look(look(text).normalize('NFKD').replace(/\p{M}/gu, ''))
+    .replace(/[\p{L}\p{N}$|]+/gu, (w) => {
+      if (!/\p{L}/u.test(w)) return w.replace(/\|/g, '/');
+      // A capital I between small letters, or nearly alone, may be an l.
+      const i = /[a-z]/.test(w) || w.length < 3 ? w.replace(/I/g, '|') : w;
+      const plain = [...i].map(plainLetter).join('');
+      return camel ? plain.replace(/([a-z|])(?=[A-Z])/g, '$1 ') : plain;
+    }).toLowerCase();
+  const out = [];
+  let end = 0;
+  for (const m of letters.matchAll(/[\p{L}\p{N}|]+/gu)) { out.push({ word: m[0], gap: letters.slice(end, m.index) }); end = m.index + m[0].length; }
+  if (!joined) return out;
+  // S t i l l: three or more bits of one or two letters in a row are read as one word.
+  const runs = [];
+  for (let i = 0; i < out.length; i++) {
+    let j = i;
+    while (j < out.length && [...out[j].word].length <= 2) j++;
+    if (j - i >= 3) { runs.push({ word: out.slice(i, j).map((x) => x.word).join(''), gap: out[i].gap }); i = j - 1; } else runs.push(out[i]);
+  }
+  return runs;
+}
+function claims(words) {
+  return words.some(({ word, gap }, i) => {
+    if (TRUST.test(word) && !NO_TRUST.test(word)) return true;
+    if (!STILL_WORD.test(word)) return STILL_GLUED.test(word);
+    const before = words[i - 1]?.word;
+    if (before == null || !(/^[ _-]$/.test(gap) || (gap === '. ' && before.length < 4)) || STILL_BEFORE.test(before)) return true;
+    return !STILL_PHRASE.test(before) && !!words[i + 1] && STILL_AFTER.test(words[i + 1].word);
+  });
+}
+// Nobody sees these, or they turn what stands beside them: controls, formats, private and lone
+// halves, other line ends and spaces, fillers, rings around a letter and heaps of marks.
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}\p{Me}\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0\u{e0100}-\u{e01ef}]|(?![ \u00a0\u3000])\p{Zs}|\p{M}{4}/u;
+// Persian, Hindi and their neighbours need the joiners inside a word; an emoji needs them between its parts.
+const JOINS = '\\p{Script=Arabic}\\p{Script=Syriac}\\p{Script=Mongolian}\\p{Script=Devanagari}\\p{Script=Bengali}\\p{Script=Gurmukhi}\\p{Script=Gujarati}\\p{Script=Oriya}\\p{Script=Tamil}\\p{Script=Telugu}\\p{Script=Kannada}\\p{Script=Malayalam}\\p{Script=Sinhala}\\p{Script=Khmer}\\p{Script=Myanmar}';
+const JOINER = new RegExp(`(?<=[${JOINS}])[\\u200c\\u200d](?=[${JOINS}])`, 'gu');
+const EMOJI_JOINER = /(?<=[\p{So}\p{Sk}\ufe0f])[\u200d\ufe0f]/gu;
+// One word in two alphabets that look alike is a disguise, never a name.
+const TWO_ALPHABETS = /(?=[\p{L}\p{M}]*\p{Script=Latin})(?=[\p{L}\p{M}]*[\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Cherokee}\p{Script=Armenian}\p{Script=Coptic}\p{Script=Lisu}])[\p{L}\p{M}]+/u;
+const CHECK_MARK = /[\u221a\u2611\u2705\u2713\u2714\u{1f5f8}\u{1f5f9}\u{1f6e1}]/u;
+const NOT_A_NAME = /[^\p{L}\p{M}\p{N} \u00a0\u3000'\u2019\u02bc.&+_/@#()\u00b7\u30fb\u2010-]/u;
+// A full stop after a longer word ends a sentence (Dr. and Inc. do not); a hyphen between spaces is a dash.
+const SENTENCE = /(?:^|[^\p{L}\p{M}\p{N}]|[\p{L}\p{M}\p{N}]{4})\.(?= |$)|[ \u00a0\u3000][-\u2010](?=[ \u00a0\u3000])|[ \u00a0\u3000]{2}|(?<!\p{L})[\u00b7\u30fb]|[\u00b7\u30fb](?!\p{L})/u;
+const NAME_REFUSALS = { hidden: 'hiddenLetters', claim: 'claims' };
+export function nameProblem(v, what) {
+  if (typeof v !== 'string' || !v.trim() || v.length > 40) return 'empty';
+  const t = v.trim(), joined = t.replace(JOINER, '');
+  if (HIDDEN.test(what === 'name' ? joined.replace(EMOJI_JOINER, '') : joined) || TWO_ALPHABETS.test(t)) return 'hidden';
+  if (what === 'author' && (NOT_A_NAME.test(joined) || SENTENCE.test(t) || !/[\p{L}\p{N}]/u.test(t))) return 'marks';
+  if (CHECK_MARK.test(t)) return 'claim';
+  return [[false, false], [true, false], [false, true]].some(([camel, joined]) => claims(plainWords(t, { camel, joined }))) ? 'claim' : null;
+}
+
 /* ------------------------------------------------------------ validate
    validatePack(manifest, files, ctx) -> { pack, dropped, summary } or throws
    PackError with one plain line. ctx: { app, appName, contract, builtin,
+   installed (it is here already: a name Still no longer takes is left out),
    lang, labels } (lang and labels: the words, see packWords).
    `dropped` lists every value left out: { where, reason, thing, why }, the
    last two in plain words (leftOutWords). */
@@ -913,10 +1009,12 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
   if (m.format > PACK_FORMAT) refuse('newerApp', appName);
   if (typeof m.id !== 'string' || !ID.test(m.id) || m.id.length < 3 || m.id.length > 64) refuse('id');
   if (m.id.startsWith('app.still.') && !builtin) refuse('reservedId');
-  if (typeof m.name !== 'string' || !m.name.trim() || m.name.length > 40) refuse('name');
+  // What a pack calls itself and its maker. A pack that is here already never goes for it: it stays, without the name.
+  const said = Object.fromEntries(['name', 'author'].map((k) => [k, builtin ? null : nameProblem(m[k], k)]));
+  if (said.name && !(ctx.installed && said.name !== 'empty')) refuse(NAME_REFUSALS[said.name] || 'name', 'name');
   if (typeof m.version !== 'string' || !SEMVER.test(m.version)) refuse('version');
   if (m.description != null && !textOk(m.description, 140)) drop('description', W.description);
-  if (typeof m.author !== 'string' || !m.author.trim()) refuse('author');
+  if (said.author && !(ctx.installed && typeof m.author === 'string')) refuse(NAME_REFUSALS[said.author] || 'author', 'author');
   for (const f of ['homepage', 'updates']) if (m[f] != null && !(typeof m[f] === 'string' && /^https:\/\/[^\s]+$/.test(m[f]))) drop(f, W.https);
   if (m.license != null && !(typeof m.license === 'string' && /^[A-Za-z0-9.+\-() ]{1,64}$/.test(m.license))) drop('license', W.spdx);
 
@@ -1246,8 +1344,8 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
   const preview = (Array.isArray(m.preview) ? m.preview : []).filter((p) => typeof p === 'string' && files.has(p) && /\.(png|webp|svg)$/.test(p));
 
   const pack = {
-    format: m.format, id: m.id, name: m.name.trim(), version: m.version,
-    description: textOk(m.description, 140) ? m.description : '', author: m.author.trim(),
+    format: m.format, id: m.id, name: said.name ? W.noName : m.name.trim(), version: m.version,
+    description: textOk(m.description, 140) ? m.description : '', author: said.author ? W.noAuthor : m.author.trim(),
     homepage: typeof m.homepage === 'string' && /^https:\/\//.test(m.homepage) ? m.homepage : null,
     license: typeof m.license === 'string' ? m.license : null, updates: typeof m.updates === 'string' && /^https:\/\//.test(m.updates) ? m.updates : null,
     needs, preview, options: keepOptions,
@@ -2066,6 +2164,7 @@ export function createPacks({
   const C = normaliseContract(contract);
   const W = packWords(lang, labels);
   const ctx = { app, appName, contract, words: W, lang };
+  const here = { ...ctx, installed: true }; // for packs this computer has already
   const still = validatePack(STILL_PACK, new Map(), { ...ctx, builtin: true }).pack;
   const base = validatePack(BASE_PACK, new Map(), { ...ctx, builtin: true }).pack;
   const listeners = new Set();
@@ -2088,7 +2187,7 @@ export function createPacks({
     for (const [id, rec] of Object.entries(state.installed)) {
       try {
         const files = new Map(Object.entries(rec.files || {}).map(([p, s]) => [p, b64.to(s)]));
-        const v = validatePack(rec.manifest, files, ctx);
+        const v = validatePack(rec.manifest, files, here);
         const body = { ...v, files, fingerprint: rec.fingerprint, checked: false };
         bodies.set(id, body);
         verify(id, body);
@@ -2361,7 +2460,7 @@ export function createPacks({
       let v, files;
       try {
         files = new Map(Object.entries(r.installed.files).map(([p, s]) => [p, b64.to(s)]));
-        v = validatePack(r.installed.manifest, files, ctx);
+        v = validatePack(r.installed.manifest, files, here);
         // What the page found out about these files still holds: the same parts, the same count.
         const old = gone.get(id);
         if (old?.fingerprint === r.installed.fingerprint) v = { pack: old.pack, dropped: old.dropped, notes: old.notes, summary: old.summary };
@@ -2794,8 +2893,8 @@ export const MARKET_TEXT = Object.freeze({
     shaMismatch: 'The download does not match the marketplace\'s sha256, so Still refused it',
     entry: 'is not an entry',
     entryId: 'id must be 3 to 64 lower case letters and digits, joined by dots or dashes, and not app.still.',
-    entryName: 'name must be 1 to 40 letters',
-    entryAuthor: 'author says who made it',
+    entryName: 'name must be 1 to 40 letters people can see, and may not say Still, official, verified or checked',
+    entryAuthor: 'author must be the maker\'s name in 1 to 40 letters, no sentence, and may not say Still, official, verified or checked',
     entryDescription: 'description must be one line of up to 140 letters',
     entryVersion: 'version must look like 1.2.0',
     entryUrl: 'url must be an https address of a .stillpack, without a query',
@@ -2821,8 +2920,8 @@ export const MARKET_TEXT = Object.freeze({
     shaMismatch: 'Der Download passt nicht zur sha256 des Marktplatzes, darum hat Still ihn abgelehnt',
     entry: 'ist kein Eintrag',
     entryId: 'id muss 3 bis 64 Kleinbuchstaben und Ziffern haben, verbunden durch Punkte oder Bindestriche, und nicht app.still.',
-    entryName: 'name muss 1 bis 40 Zeichen haben',
-    entryAuthor: 'author sagt, wer es gemacht hat',
+    entryName: 'name muss 1 bis 40 sichtbare Zeichen haben und darf nicht Still, offiziell, verifiziert oder geprüft sagen',
+    entryAuthor: 'author muss der Name des Autors in 1 bis 40 Zeichen sein, kein Satz, und darf nicht Still, offiziell, verifiziert oder geprüft sagen',
     entryDescription: 'description muss eine Zeile mit bis zu 140 Zeichen sein',
     entryVersion: 'version muss wie 1.2.0 aussehen',
     entryUrl: 'url muss eine https Adresse einer .stillpack sein, ohne Abfrage',
@@ -2869,8 +2968,8 @@ export function compareVersions(a, b) {
 function entryProblem(e, M) {
   if (!isObj(e)) return M.entry;
   if (typeof e.id !== 'string' || !ID.test(e.id) || e.id.length < 3 || e.id.length > 64 || e.id.startsWith('app.still.')) return M.entryId;
-  if (typeof e.name !== 'string' || !e.name.trim() || e.name.length > 40) return M.entryName;
-  if (typeof e.author !== 'string' || !e.author.trim() || e.author.length > 64) return M.entryAuthor;
+  if (nameProblem(e.name, 'name')) return M.entryName;
+  if (nameProblem(e.author, 'author')) return M.entryAuthor;
   if (e.description != null && !textOk(e.description, 140)) return M.entryDescription;
   if (typeof e.version !== 'string' || !SEMVER.test(e.version)) return M.entryVersion;
   if (!marketAddress(e.url) || !/\.stillpack$/.test(e.url)) return M.entryUrl;

@@ -30,7 +30,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
 async function main() {
   const shots = process.argv[2];
   if (shots) fs.mkdirSync(shots, { recursive: true });
-  process.env.STILL_DEVICES_COMMAND = JSON.stringify([process.execPath, path.join(work, 'devices.js')]);
+  process.env.STILL_HELPER_COMMAND = JSON.stringify([process.execPath, path.join(work, 'devices.js')]);
   delete process.env.STILL_NO_SYNC;
   // As someone who had two things set before the packs knew of them.
   const session = await launch({ headless: true, args: ['--width', '1200', '--height', '860'], prefs: {

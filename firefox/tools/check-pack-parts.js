@@ -4,11 +4,33 @@
 // all of it goes away with the pack.
 //   node firefox/tools/check-pack-parts.js
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const http = require('node:http');
+const os = require('node:os');
+const path = require('node:path');
 const { contract } = require('./build-contract');
 const { launch } = require('./session');
 const { readPack, packBytes, addPack, kit } = require('./fixture-pack');
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Stands in for the launcher: Still's own quiet.js, with a made-up computer
+// whose Do Not Disturb is what the file `state` says.
+const work = fs.mkdtempSync(path.join(os.tmpdir(), 'still-parts-'));
+const note = path.join(work, 'asked'), state = path.join(work, 'state');
+fs.writeFileSync(note, '');
+fs.writeFileSync(path.join(work, 'helper.js'), `
+const fs = require('node:fs');
+const { EventEmitter } = require('node:events');
+fs.appendFileSync(${JSON.stringify(note)}, process.argv[2] + ' ');
+const read = () => { try { return fs.readFileSync(${JSON.stringify(state)}, 'utf8'); } catch { return ''; } };
+const ask = async (args) => { for (;;) { const now = read(); if (now) return args.join(' ').includes('ListNames') ? "['org.freedesktop.Notifications']" : now === '1' ? '(<true>,)' : '(<false>,)'; await new Promise((r) => setTimeout(r, 50)); } };
+const listen = () => { const child = new EventEmitter(); child.stdout = new EventEmitter(); let was = read();
+  setInterval(() => { const now = read(); if (now !== was) { was = now; child.stdout.emit('data', ''); } }, 50); child.kill = () => {}; return child; };
+require(${JSON.stringify(path.join(__dirname, '../quiet.js'))}).main({ options: { ask, listen } }).then(() => { fs.appendFileSync(${JSON.stringify(note)}, 'closed '); process.exit(0); });
+`);
+process.env.STILL_HELPER_COMMAND = JSON.stringify([process.execPath, path.join(work, 'helper.js')]);
+const asked = () => fs.readFileSync(note, 'utf8');
+const says = async (now) => { fs.writeFileSync(state, now); await wait(700); };
 
 (async () => {
   let loads = 0;
@@ -125,8 +147,13 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     // never from a part no pack may touch.
     const heard = async (script) => { await run('window.stillHeard.length = 0'); await run(script); await wait(1100); return run('return window.stillHeard.length'); };
     assert.equal(await heard('StillChrome.showToast("Saved")'), 0, 'quiet until its Sounds are on');
+    assert.equal(asked(), '', 'the computer is asked nothing while they are off');
     await run('e.setPart("org.still-test.carnival", "sounds", true)');
     await wait(400);
+    assert.equal(await heard('StillChrome.showToast("Saved")'), 0, 'silent until the computer has said');
+    await says('1');
+    assert.equal(await heard('StillChrome.showToast("Saved")'), 0, 'silent in Do Not Disturb');
+    await says('0');
     assert.equal(await heard('StillChrome.showToast("Saved")'), 1, 'a toast');
     assert.equal(await heard('StillChrome.showSettings()'), 0);
     const flip = (title) => heard(`[...f.contentDocument.querySelectorAll('[role="switch"]')].find((r) => r.querySelector("strong")?.textContent === "${title}").click()`);
@@ -136,6 +163,7 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     await wait(500);
     await run('e.setPart("org.still-test.carnival", "sounds", false)');
     assert.equal(await heard('StillChrome.showToast("Saved")'), 0, 'its sounds off: quiet');
+    assert.equal(asked(), 'quiet closed ', 'and the question has ended');
 
     // A pack with broken parts: those are left out, named, and the rest works.
     const { manifest, files } = readPack();
@@ -165,5 +193,6 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   } finally {
     await session.stop();
     server.close();
+    fs.rmSync(work, { recursive: true, force: true });
   }
 })().catch((error) => { console.error(error); process.exitCode = 1; });

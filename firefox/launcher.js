@@ -59,8 +59,8 @@ async function main() {
   process.on('exit', () => boxed?.cleanup());
   const child = spawn(boxed ? boxed.command : firefox[0], boxed ? [...boxed.args, '--', ...firefox] : firefox.slice(1), {
     cwd: runtime,
-    // How Settings reaches the sync service without a sandbox (StillHost.sys.mjs).
-    env: { ...browserEnv(), STILL_DEVICES_COMMAND: JSON.stringify([process.execPath, __filename, 'devices']) },
+    // Where Still's own helpers are, `still devices` and `still quiet` (StillHost.sys.mjs).
+    env: { ...browserEnv(), STILL_HELPER_COMMAND: JSON.stringify([process.execPath, __filename]) },
     stdio: boxed ? boxed.stdio('inherit') : 'inherit'
   });
   devices.repairLater();
@@ -131,6 +131,9 @@ if (mode === 'mcp') {
 } else if (mode === 'devices') {
   // `still devices`: Settings' Devices group (devices.js).
   devices.main().then(() => process.exit(0), () => process.exit(1));
+} else if (mode === 'quiet') {
+  // `still quiet`: Do Not Disturb, for a pack's sounds (quiet.js).
+  require('./quiet').main().then(() => process.exit(0), () => process.exit(1));
 } else if (mode === 'install') {
   try { update.install({ force: rest.includes('--force') }); } catch (error) { console.error(error.message); process.exitCode = 1; }
 } else if (mode === 'agent') {

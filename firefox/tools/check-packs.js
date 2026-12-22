@@ -5,7 +5,7 @@ const { launch } = require('./session');
 const { packBytes, addPack } = require('./fixture-pack');
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const demo = {
-  format: 1, id: 'org.example.tide', name: 'Tide', version: '1.0.0', author: 'Still',
+  format: 1, id: 'org.example.tide', name: 'Tide', version: '1.0.0', author: 'Browser tests',
   options: [{ key: 'accent', type: 'color', title: 'Water', default: '#5be5d2' }],
   look: [{ colors: { dark: { 'still-canvas': '#0a252c', 'still-text': '#dcfff9', 'still-muted': '#9bc4c8',
     'still-pill': '#183d45', 'still-accent': { option: 'accent' } } } }],

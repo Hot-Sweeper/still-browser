@@ -8,7 +8,7 @@ ChromeUtils.defineESModuleGetters(lazy, { StillHost: "resource://still/StillHost
 /** The kit's sync host for one window's Settings, or null where Still was not
     started by its own launcher (nothing to ask then). */
 export function devicesHost() {
-  if (Services.env.get("STILL_NO_SYNC") || !lazy.StillHost.hasDevices) return null;
+  if (Services.env.get("STILL_NO_SYNC") || !lazy.StillHost.hasHelper) return null;
   let running = null;
   let next = 0;
 

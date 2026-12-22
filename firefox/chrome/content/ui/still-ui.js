@@ -82,17 +82,41 @@ function useLook(look) {
    Silent by default. A pack may bring six moments (PACK-FORMAT.md, Sounds),
    once the person turns its Sounds part on; they play from the same places
    that already answer in the hand, so an app does nothing for them. Quiet
-   while anything plays, while the window is hidden, and when the app's shell
-   says so: StillUI.sounds.quietWhen(() => true while the system is in Do Not
-   Disturb or music plays outside the page). One at a time, at half volume. */
+   while anything plays, while the window is hidden, and when the app says so:
+   StillUI.sounds.quietWhen(() => true while the app itself plays elsewhere).
+   What only the computer knows, Do Not Disturb and another app's media, comes
+   from the shell: StillUI.sounds.quietFrom(watch). One at a time, at half
+   volume. */
 const MOMENT = { tick: 'tick', arm: 'tick', confirm: 'confirm', toggleOn: 'toggle-on', toggleOff: 'toggle-off' };
 const RANK = { tick: 0, toast: 1, 'toggle-on': 2, 'toggle-off': 2, confirm: 2, error: 3 };
 const soundFiles = new Map(); // moment -> { blob, buffer }
 let audio = null, voice = null, quietFn = null, soundSet = 0;
+// The shell's watch (still-quiet.mjs, still_quiet.py, still_quiet_qt.h): it runs only while a
+// pack's sounds are on, and until its first answer they stay silent.
+let shellWatch = null, shellOn = null;
+function askShell() {
+  if (shellWatch && soundFiles.size) {
+    if (shellOn) return;
+    const me = shellOn = { quiet: true, stop: null };
+    try { me.stop = shellWatch((quiet) => { me.quiet = !!quiet; }); } catch { me.quiet = false; }
+  } else if (shellOn) {
+    const { stop } = shellOn;
+    shellOn = null;
+    try { if (typeof stop === 'function') stop(); } catch {}
+  }
+}
+function quietFrom(watch) {
+  const next = typeof watch === 'function' ? watch : null;
+  if (next === shellWatch) return;
+  shellWatch = null;
+  askShell();
+  shellWatch = next;
+  askShell();
+}
 // No pack's sound answers in a trusted part, nor while a trusted sheet is open.
 const inTrustedNow = () => openSheets().some((s) => s.trusted) || inTrusted(globalThis.event?.target);
 const quietNow = () => {
-  if (doc.hidden || navigator.mediaSession?.playbackState === 'playing') return true;
+  if (doc.hidden || shellOn?.quiet || navigator.mediaSession?.playbackState === 'playing') return true;
   try { if (quietFn?.()) return true; } catch { return true; }
   return [...doc.querySelectorAll('audio, video')].some((m) => !m.paused && !m.ended && !m.muted && m.volume > 0);
 };
@@ -126,6 +150,7 @@ async function loadSounds(packs) {
   if (set !== soundSet) return;
   soundFiles.clear();
   for (const [m, s] of got) if (s) soundFiles.set(m, { blob: s.blob, buffer: null });
+  askShell();
 }
 
 /* ----------------------------------------------------------------- spring */
@@ -1331,10 +1356,13 @@ function segments({ label, items, value, onChange, onAgain }) {
   return root;
 }
 
-/** A number as the page's language writes it: 1.25, 1,25. lang: the page's (or the packs engine's) by default. */
-function num(v, { digits = 4, lang } = {}) {
-  const s = String(+Number(v).toFixed(digits));
-  return /^de/i.test(lang || pagePacks?.lang || doc?.documentElement.lang || 'en') ? s.replace('.', ',') : s;
+/** An amount as the page's language writes it: 1.25 and 1,250, in German 1,25 and 1.250.
+    lang: the page's (or the packs engine's) by default. group: false where the number is
+    a name and not an amount: a year, a port. */
+function num(v, { digits = 4, lang, group = true } = {}) {
+  const [point, comma] = /^de/i.test(lang || pagePacks?.lang || doc?.documentElement.lang || 'en') ? [',', '.'] : ['.', ','];
+  const [whole, part] = String(+Number(v).toFixed(digits)).split('.');
+  return (group ? whole.replace(/\B(?=(\d{3})+$)/g, comma) : whole) + (part ? point + part : '');
 }
 /* ----------------------------------------------------------- choice rows
    chipsRow({ title, note, choices: [{ value, title }], value, onChange })
@@ -1731,6 +1759,7 @@ const PACK_WORDS = {
   continue: 'Continue',
   close: 'Close',
   required: 'Set this before it applies.',
+  quote: (t) => `“${t}”`,
   by: (author, version) => `by ${author} · version ${version}`,
   added: (name, summary) => `${name} added: ${summary}`,
   addedOnly: (name) => `${name} added`,
@@ -1806,6 +1835,7 @@ const PACK_WORDS_DE = {
   continue: 'Weiter',
   close: 'Schließen',
   required: 'Leg das fest, bevor es gilt.',
+  quote: (t) => `„${t}“`,
   by: (author, version) => `von ${author} · Version ${version}`,
   added: (name, summary) => `${name} hinzugefügt: ${summary}`,
   addedOnly: (name) => `${name} hinzugefügt`,
@@ -2230,11 +2260,13 @@ const plainLine = (v, max) => {
   const t = String(v ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u115f\u1160\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\u3164\ufeff\uffa0]+/g, ' ').replace(/\s+/g, ' ').trim();
   return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
 };
+// The author's own sentence stands in quotation marks there, so it never reads as Still's word; marks inside it become single ones.
+const quoted = (v, max) => plainLine(v, max).replace(/["\u201c\u201d\u201e\u201f\u00ab\u00bb\uff02\u2033\u275d\u275e\u301d-\u301f]/g, "'");
 function moduleReview(packs, id, { labels = {}, host, onDone, added = false, market = false } = {}) {
   const L = packWordsFor(packs, labels);
   const its = packs.review(id);
   if (!its) return null;
-  const info = { ...its, name: plainLine(its.name, 40), author: plainLine(its.author, 60), description: plainLine(its.description, 140) };
+  const info = { ...its, name: plainLine(its.name, 40), author: plainLine(its.author, 40), description: quoted(its.description, 140) };
   let chose = false;
   return reviewSheet({
     host: host || doc.body, label: info.name, trusted: true, onClose: () => { if (!chose) onDone?.(false); },
@@ -2248,7 +2280,7 @@ function moduleReview(packs, id, { labels = {}, host, onDone, added = false, mar
       ]);
       lines.push(info.hosts.length ? [icon('globe', { cls: 'st-ic' }), ...fresh(L.reaches(info.hosts.join(', ')), info.new.hosts.length > 0)] : [icon('globe', { cls: 'st-ic' }), L.reachesNothing, false]);
       if (info.modules.some((m) => m.wasm)) lines.push([icon('alert', { cls: 'st-ic' }), L.wasm, true]);
-      b.innerHTML = `<h2>${esc(info.name)}</h2><p class="st-review-by">${esc(L.by(info.author, info.version))}</p>${info.description ? `<p class="st-review-what">${esc(info.description)}</p>` : ''}
+      b.innerHTML = `<h2>${esc(info.name)}</h2><p class="st-review-by">${esc(L.by(info.author, info.version))}</p>${info.description ? `<p class="st-review-what">${esc(L.quote(info.description))}</p>` : ''}
         <p class="st-review-label">${esc(L.code)}</p><ul class="st-perms">${lines.map(([ic, t, mark]) => `<li${mark ? ' class="st-new"' : ''}>${ic}<span>${esc(t)}</span></li>`).join('')}</ul>
         <p class="st-review-note">${esc(L.sealed(info.hosts.length > 0))}</p><p class="st-review-note">${esc(added ? `${L.perDevice} ${L.codeStaysOff}` : L.perDevice)}</p>${market ? `<p class="st-review-note">${esc(L.from)}</p>` : ''}`;
       foot.innerHTML = `<span class="st-fingerprint">${esc(StillPacks.shortPrint(info.fingerprint))}</span><button class="st-pill" type="button" data-act="cancel">${esc(L.cancel)}</button><button class="st-pill st-primary" type="button" data-act="on">${esc(L.turnOn)}</button>`;
@@ -3109,6 +3141,15 @@ function qtMarketFetch(api) {
   });
   return StillPacks.marketFetch((url, { etag, max }) => new Promise((resolve) => { const id = ++n; waiting.set(id, resolve); api.marketGet(id, url, etag, max); }));
 }
+/** The computer's quiet through a Qt host (still_quiet.py, still_quiet_qt.h), for sounds.quietFrom.
+    api: the QWebChannel object with quietWatch(on) and the signal quietChanged(quiet). */
+function qtQuiet(api) {
+  return (tell) => {
+    api.quietChanged.connect(tell);
+    api.quietWatch(true);
+    return () => { api.quietWatch(false); api.quietChanged.disconnect(tell); };
+  };
+}
 function qtSyncHost(api) {
   let n = 0;
   const waiting = new Map();
@@ -3494,8 +3535,8 @@ export const StillUI = Object.freeze({
   haptic,
   setHaptics: (on) => { hapticsOn = !!on; },
   setHapticHandler: (fn) => { nativeHaptic = typeof fn === 'function' ? fn : null; },
-  /** The six moments: play(moment) for an app's own place, quietWhen(fn) for the shell's Do Not Disturb. */
-  sounds: Object.freeze({ play: playSound, quietWhen: (fn) => { quietFn = typeof fn === 'function' ? fn : null; } }),
+  /** The six moments: play(moment) for an app's own place, quietWhen(fn) while the app itself plays, quietFrom(watch) for the computer's Do Not Disturb and media. */
+  sounds: Object.freeze({ play: playSound, quietWhen: (fn) => { quietFn = typeof fn === 'function' ? fn : null; }, quietFrom }),
   spring,
   stretch,
   rubber,
@@ -3536,6 +3577,7 @@ export const StillUI = Object.freeze({
   syncWords,
   qtSyncHost,
   qtMarketFetch,
+  qtQuiet,
 });
 if (typeof window !== 'undefined') window.StillUI = StillUI;
 export { TOKENS, icon, iconInner, playPause, setPlayPause, setIcons, ICONS, ICON_NAMES };

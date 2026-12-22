@@ -12,6 +12,7 @@
 window.installStillPacks = function (still) {
   const { h, layer, chrome, slotRow, topControls, buttons, icon, localize, address } = still;
   const { safePicture, pictureUrl, safeSound, setStartLook, joinSettings, mirrorSettings } = ChromeUtils.importESModule("resource://still/StillPacks.sys.mjs");
+  const { hearQuiet } = ChromeUtils.importESModule("resource://still/StillQuiet.sys.mjs");
   const root = document.documentElement;
   const PARTS = ["#still-chrome", "#still-address", "#still-tab-dock", "#still-chat", "#still-toast", "#still-replacement-backdrop",
     "#still-agent-gallery", "#still-settings", "#still-new-slot-edge", ".still-slot-float", "#still-layer > .st-menu"];
@@ -167,8 +168,16 @@ window.installStillPacks = function (still) {
   const RANK = { tick: 0, toast: 1, "toggle-on": 2, "toggle-off": 2, confirm: 2, error: 3 };
   let audio = null, last = null;
   const samples = new Map(); // moment -> { from, sound }
+  // Do Not Disturb and other apps' media: asked only while sounds are on.
+  let hushed = false, unhear = null;
+  function hearComputer() {
+    const wanted = Boolean(engine && Object.keys(engine.resolved.sounds).length);
+    if (wanted === Boolean(unhear)) return;
+    if (wanted) unhear = hearQuiet((quiet) => { hushed = quiet; });
+    else { unhear(); unhear = null; }
+  }
   async function play(moment) {
-    if (!moment || !engine || document.hidden) return;
+    if (!moment || !engine || document.hidden || hushed) return;
     try {
       const file = await engine.sound(moment);
       if (!file) return;
@@ -233,6 +242,7 @@ window.installStillPacks = function (still) {
     still.motion(engine.script());
     drawIcons();
     drawStart(changes, theme);
+    hearComputer();
     leave ??= joinSettings(engine);
     const now = JSON.stringify(engine.settings());
     if (now !== given) mirrorSettings(engine);
@@ -259,7 +269,7 @@ window.installStillPacks = function (still) {
     }
   };
   frame.src = still.pagesUrl;
-  window.addEventListener("unload", () => leave?.(), { once: true });
+  window.addEventListener("unload", () => { leave?.(); unhear?.(); }, { once: true });
 
   const api = { frame, sync, sound: play, get pages() { return frame.dataset.ready ? pages() : null; }, update: () => pages()?.updateTheme?.(),
     /** Runs when the pages are ready (at once when they are). */

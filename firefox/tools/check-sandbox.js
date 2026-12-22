@@ -72,6 +72,11 @@ async function main() {
         out.allowed = StillHost.hasCommand("tailscale") ? await run("tailscale", ["status", "--json"]) : null;
         out.t3 = StillHost.hasCommand("t3") ? await run("t3", ["--version"]) : null;
         try { await StillHost.readJSON(home + "/.ssh/config"); out.readSecret = true; } catch { out.readSecret = false; }
+        // Do Not Disturb, for a pack's sounds: one word, yes or no.
+        const quiet = await StillHost.quiet();
+        out.quiet = await quiet.stdout.readString();
+        await quiet.stdin.close();
+        out.quietEnds = (await quiet.wait()).exitCode;
         return out;
       })().then(done, (error) => done({ error: String(error) }));`);
     assert.ok(!seen.error, seen.error);
@@ -92,6 +97,8 @@ async function main() {
     assert.equal(seen.refused.exitCode, 126, 'the broker refuses bash');
     assert.match(seen.refused.text, /not allowed/);
     assert.equal(seen.refusedArgs.exitCode, 126, 'the broker refuses tailscale up');
+    assert.match(seen.quiet, /^[01]\n$/, 'Do Not Disturb is a yes or no');
+    assert.equal(seen.quietEnds, 0, 'and the question ends when nobody listens');
     assert.equal(seen.readSecret, false, 'the broker reads only its three settings files');
     if (seen.allowed) assert.match(seen.allowed.text, /^\s*\{/, 'tailscale status runs outside and answers');
     if (seen.t3) assert.equal(seen.t3.exitCode, 0, `t3 runs outside for the side chat: ${seen.t3.text}`);
