@@ -64,10 +64,10 @@
     },
     {
       "title": "Status bar",
-      "line": "The page carries on softly blurred under the clock as you scroll. The clock and icons stay readable on light and dark pages and under a sheet.",
+      "line": "The page itself goes on behind the clock as you scroll, with nothing over it. A site's fixed header stays below the clock.",
       "de": {
         "title": "Statusleiste",
-        "line": "Beim Scrollen läuft die Seite weich verschwommen unter der Uhr weiter. Uhr und Symbole bleiben lesbar, auf hellen und dunklen Seiten und unter einem Blatt."
+        "line": "Beim Scrollen geht die Seite selbst hinter der Uhr weiter, ohne etwas darüber. Eine feste Kopfzeile bleibt unter der Uhr."
       }
     },
     {

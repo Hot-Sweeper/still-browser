@@ -107,7 +107,10 @@ import kotlin.math.abs
 import kotlin.math.sign
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
+import androidx.compose.ui.layout.layout
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -185,7 +188,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     var picture by remember { mutableStateOf<Picture?>(null) }
     var geckoView by remember { mutableStateOf<GeckoView?>(null) }
     var scrollTick by remember { mutableIntStateOf(0) }
-    // When the page last moved (uptime ms), for the live status bar.
+    // When the page last moved (uptime ms), for the clock's colour.
     val movedAt = remember { longArrayOf(0L) }
     // Desktop's extras: a video filling the screen, the long-press menu,
     // Peek, the slot chooser, find on the page and short notices.
@@ -208,6 +211,10 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     val base = layout.base
     // Still's slot bar floats at the top instead of the bottom.
     val barTop = !base && layout.addressTop
+    // The status bar's height, and how far this page may go up behind it: nothing in Base
+    // with its bar at the top, which stands between the two.
+    val statusTop = WindowInsets.statusBars.getTop(density)
+    val pageInset = if (current.under && !fullScreen && !(base && layout.addressTop)) statusTop else 0
     // What each swipe does (contracts/gestures.json, phone): yours, a pack's, or Still's.
     val gesture = gestures()
     // Still's own sideways slide and pull follow the thumb; another action acts when let go.
@@ -245,11 +252,13 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         if (slot.empty || view.session !== slot.session) return null
         val tick = scrollTick
         val loading = slot.loading
+        if (view.width <= 0 || view.height <= 0) return null
         val bitmap = withTimeoutOrNull(160) {
-            suspendCancellableCoroutine<android.graphics.Bitmap?> { done ->
-                runCatching { view.capturePixels().accept({ done.resume(it) }, { done.resume(null) }) }
-                    .onFailure { done.resume(null) }
-            }
+            copyPage(view, null, android.graphics.Bitmap.createBitmap(view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888))
+                ?: suspendCancellableCoroutine<android.graphics.Bitmap?> { done ->
+                    runCatching { view.capturePixels().accept({ done.resume(it) }, { done.resume(null) }) }
+                        .onFailure { done.resume(null) }
+                }
         } ?: return null
         // Sent to the GPU now, so the first frame that shows it is not blank.
         bitmap.prepareToDraw()
@@ -262,12 +271,14 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         // on this page later it matches the live page to the pixel.
         slot.shot = image
         scope.launch {
-            val scrolled = slot.band.y
-            val (tint, rows) = withContext(Dispatchers.Default) { topEdge(bitmap) to topRows(bitmap) }
+            val raised = slot.raise.toInt()
+            val atTop = slot.scrollY <= 1f
+            val (edge, light) = withContext(Dispatchers.Default) { topEdge(bitmap, plain = !atTop) to (if (raised > 0) lightOf(bitmap, raised) else null) }
             if (slot.session != null) {
+                // Up behind the clock the picture's edge is some place in the page: its top keeps its colour.
+                val tint = if (raised > 0 && slot.tint != null) slot.tint else edge
                 slot.tint = tint
-                // Only when the page still lies where it lay in the picture.
-                if (rows != null && slot.band.y == scrolled) slot.band.file(rows, scrolled, scrolled)
+                if (light != null) slot.bright = brightness(light, slot.bright)
                 // Kept on disk too, so the strip has every page's picture after a restart.
                 keepShot(app, slot.index, bitmap, tint)
             }
@@ -612,26 +623,22 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         if (!stripOn && sheet == null) capture(again = true)
     }
 
-    // The status bar follows the page live: while it moves (a drag, a fling
-    // coasting on) and a moment after, the top few rows of the page are read
-    // every frame, shrunk to a strip of a few dozen pixels on the GPU, so the
-    // colour above changes with the page instead of after it stops.
-    LaunchedEffect(slots.current, current.session, geckoView) {
+    // The clock and icons stay readable over the page passing behind them: while it
+    // moves, what lies there is looked at a few times a second, tiny, on the GPU.
+    LaunchedEffect(slots.current, current.session, geckoView, current.under) {
         val view = geckoView ?: return@LaunchedEffect
         val slot = current
-        if (slot.empty) return@LaunchedEffect
-        val strip = android.graphics.Bitmap.createBitmap(EdgeBand.COLS, EdgeBand.CAPTURE, android.graphics.Bitmap.Config.ARGB_8888)
+        if (slot.empty || !slot.under) return@LaunchedEffect
+        val small = android.graphics.Bitmap.createBitmap(48, 8, android.graphics.Bitmap.Config.ARGB_8888)
         while (isActive) {
             // Wait for the page to move.
-            androidx.compose.runtime.snapshotFlow { scrollTick to slot.band.y }.drop(1).first()
-            while (isActive && android.os.SystemClock.uptimeMillis() - movedAt[0] < 450) {
-                if (sheet == null && !stripOn && view.session === slot.session) {
-                    val from = slot.band.y
-                    val rows = liveRows(view, strip)
-                    if (rows != null && slot.session != null) slot.band.file(rows, from, slot.band.y)
+            androidx.compose.runtime.snapshotFlow { scrollTick to (slot.raise > statusTop / 2) }.drop(1).first()
+            do {
+                if (sheet == null && !stripOn && view.session === slot.session && slot.raise >= 1f) {
+                    liveLight(view, slot.raise.toInt(), small)?.let { slot.bright = brightness(it, slot.bright) }
                 }
-                withFrameNanos { }
-            }
+                delay(90)
+            } while (isActive && android.os.SystemClock.uptimeMillis() - movedAt[0] < 450)
         }
     }
 
@@ -701,13 +708,12 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         animateColorAsState(wanted, tintSpec, label = "tint$i").value
     }
     val tintBrush = Brush.horizontalGradient(tints)
-    // Over the colours, what has scrolled off the page, blurred: the page carries on under
-    // the clock (ui/EdgeBand.kt). Another slot or a new page fades over.
-    val band = current.band.takeIf { edgeWanted != null && it.ready }
+    // Scrolled, the page itself goes up behind the clock (ui/PageView.kt).
+    val covered by remember(current, statusTop) { androidx.compose.runtime.derivedStateOf { current.raise > statusTop / 2 } }
     // Android's clock and icons read on what really lies under them: the page's top edge, the
     // canvas in Base and under a sheet (the kit's SystemBars, with a sheet's scrim of its own).
     val under = Color(tints.map { it.red }.average().toFloat(), tints.map { it.green }.average().toFloat(), tints.map { it.blue }.average().toFloat())
-    SystemBars(top = band?.bright?.let { if (it) Color.White else Color.Black } ?: under)
+    SystemBars(top = current.bright?.takeIf { covered && sheet == null && !current.empty }?.let { if (it) Color.White else Color.Black } ?: under)
     val view = LocalView.current
 
     // A video filling the screen: the system bars step away (a swipe brings
@@ -777,19 +783,14 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         // The page, edge to edge; the bar floats over its bottom and Gecko
         // knows, so fixed footers sit above it.
         Column(Modifier.fillMaxSize()) {
-            // Tapping the status bar takes the page back to its top.
+            // Tapping the status bar takes the page back to its top. The page goes over it as it scrolls.
             if (!fullScreen) Box(
-                // Over the page by a little: the glass thins out on it.
-                Modifier.zIndex(1f).fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(tintBrush)
+                Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(tintBrush)
                     .stillClickable(null, null) {
                         current.session?.panZoomController?.scrollToTop()
                         showBar(true)
                     }
-            ) {
-                androidx.compose.animation.Crossfade(band, Modifier.matchParentSize(), tween(280, easing = StillTokens.easeOut), label = "band") { shown ->
-                    Box(Modifier.fillMaxSize()) { if (shown != null) FrostedBand(shown) { !stripOn && pull.value == 0f } }
-                }
-            }
+            )
             // Base's bar, at the top or the bottom as the layout says. A sideways swipe on it
             // goes between pages as on Still's bar; up does what bar.swipeUp says.
             val baseBar: @Composable (bottom: Boolean) -> Unit = { bottom ->
@@ -860,7 +861,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                     // finger and springs back, as Android's own lists do. The
                     // page says where it stood as the finger came down
                     // (assets/still-ext/ends.js); the touch itself stays the page's.
-                    .pointerInput(navBottom) {
+                    .pointerInput(navBottom, pageInset) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
                             val slot = slots.currentSlot
@@ -886,6 +887,8 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                                 val ends = slot.ends
                                 val atEnd = ends >= 0 && (ends and (if (dir > 0) 1 else 2)) != 0
                                 if (!atEnd || stripOn) continue
+                                // Behind the clock it still has a way to go: the stretch counts from its end.
+                                if (if (dir > 0) slot.raise > 0.5f else pageInset > 0 && !slot.head && slot.raise < pageInset - 0.5f) { from = total.y; continue }
                                 pulling = true
                                 val d = ((total.y - from) * dir).coerceAtLeast(0f)
                                 val h = size.height.toFloat()
@@ -996,7 +999,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                         // The end you pull stays put; the page stretches away from it.
                         transformOrigin = TransformOrigin(0.5f, if (p >= 0f) 0f else 1f)
                     }) {
-                        GeckoPage(session, onView = { geckoView = it })
+                        GeckoPage(session, current, pageInset, onView = { geckoView = it })
                     }
                 } else {
                     StartPage(
@@ -1013,33 +1016,33 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                 val behind = sheet?.let { pictureOf(slots.current) }
                 if (behind != null && !stripOn && !current.empty) {
                     // On the canvas, like the status bar above it: one surface around the page.
-                    Box(Modifier.fillMaxSize().background(t.canvas)) {
-                        Image(
-                            behind, null,
-                            Modifier.fillMaxSize().graphicsLayer {
-                                val o = (1f - rise.value).coerceIn(0f, 1f)
-                                val s = 1f - 0.07f * o
-                                scaleX = s
-                                scaleY = s
-                                transformOrigin = TransformOrigin(0.5f, 0f)
-                                translationY = 10.dp.toPx() * o
-                                shape = RoundedCornerShape((26f * o).dp)
-                                clip = true
-                            },
-                            contentScale = ContentScale.FillBounds,
-                        )
+                    val raised = current.raise
+                    Box(Modifier.underClock(statusTop).drawBehind {
+                        val top = if (raised > 0f) 0f else statusTop.toFloat()
+                        drawRect(t.canvas, Offset(0f, top), Size(size.width, size.height - top))
+                    }) {
+                        PagePicture(behind, Modifier.graphicsLayer {
+                            val o = (1f - rise.value).coerceIn(0f, 1f)
+                            val s = 1f - 0.07f * o
+                            scaleX = s
+                            scaleY = s
+                            transformOrigin = TransformOrigin(0.5f, 0f)
+                            translationY = statusTop + 10.dp.toPx() * o - raised * (1f - o)
+                            shape = RoundedCornerShape((26f * o).dp)
+                            clip = true
+                        })
                     }
                 }
 
                 // The strip: the page you leave and the one you go to, side by side.
                 if (stripOn) {
                     val to = stripTo
-                    Box(Modifier.fillMaxSize().graphicsLayer { alpha = veil.value }.background(t.canvas)) {
+                    Box(Modifier.underClock(statusTop).graphicsLayer { alpha = veil.value }.background(t.canvas)) {
                         val dir = when {
                             to != null -> sign((to - stripFrom).toFloat())
                             else -> sign(stretch.value).takeIf { it != 0f } ?: 1f
                         }
-                        StripPage(app, slots.all[stripFrom], pictureOf(stripFrom), Modifier.graphicsLayer {
+                        StripPage(app, slots.all[stripFrom], pictureOf(stripFrom), statusTop, base, Modifier.graphicsLayer {
                             translationX = -stripX.value * dir * size.width
                             val s = abs(stretch.value)
                             scaleX = 1f + s
@@ -1047,7 +1050,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                         })
                         if (to != null) {
                             // An open place you are sliding to lifts its search on the way, in step with the real one.
-                            StripPage(app, slots.all[to], pictureOf(to), Modifier.graphicsLayer {
+                            StripPage(app, slots.all[to], pictureOf(to), statusTop, base, Modifier.graphicsLayer {
                                 translationX = dir * size.width * (1f - stripX.value)
                             }, searching = startSearch && to == slots.current)
                         }
@@ -1403,34 +1406,55 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
 }
 
 @Composable
-private fun GeckoPage(session: GeckoSession, onView: (GeckoView) -> Unit) {
+private fun GeckoPage(session: GeckoSession, slot: Slot, inset: Int, onView: (GeckoView) -> Unit) {
     AndroidView(
-        factory = { context -> GeckoView(context).also(onView) },
+        factory = { context -> PageView(context).also(onView) },
         // A view going away lets go of its page, so the next view can take it.
-        onRelease = { view -> runCatching { view.releaseSession() } },
+        onRelease = { view -> view.gone(); runCatching { view.releaseSession() } },
         update = { view ->
+            view.show(slot, inset)
             if (view.session !== session) {
                 runCatching { view.releaseSession() }
                 if (session.isOpen) {
                     view.setSession(session)
                     session.setActive(true)
                 }
+                view.tell()
             }
-            view.setDynamicToolbarMaxHeight(0)
-            view.setVerticalClipping(0)
         },
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.underClock(inset),
     )
+}
+
+/** As tall as its place and [inset] pixels more, which reach up behind the status bar. */
+private fun Modifier.underClock(inset: Int) = layout { measurable, constraints ->
+    val height = constraints.maxHeight
+    val placeable = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(constraints.maxWidth, height + inset))
+    layout(constraints.maxWidth, height) { placeable.place(0, -inset) }
+}
+
+/** A page's picture at its own size, from the top of its place: some are taller, for they went up behind the clock. */
+@Composable
+private fun PagePicture(image: ImageBitmap, modifier: Modifier) {
+    Box(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true)) {
+        Image(image, null, modifier.fillMaxWidth().aspectRatio(image.width.toFloat() / image.height), contentScale = ContentScale.FillBounds)
+    }
 }
 
 /** One page on the strip: its picture, or its icon and name when there is none yet, or the start page of an open place. */
 @Composable
-private fun StripPage(app: StillApp, slot: Slot, image: ImageBitmap?, modifier: Modifier, searching: Boolean = false) {
+private fun StripPage(app: StillApp, slot: Slot, image: ImageBitmap?, statusTop: Int, base: Boolean, modifier: Modifier, searching: Boolean = false) {
     val t = LocalStill.current
+    val down = with(LocalDensity.current) { statusTop.toDp() }
     Box(modifier.fillMaxSize().background(t.canvas)) {
         when {
-            slot.empty -> StartPage(app, searching = searching, standIn = true)
-            image != null -> Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
+            slot.empty -> Box(Modifier.padding(top = down)) { StartPage(app, searching = searching, standIn = true) }
+            image != null -> {
+                // Its own colours behind the clock, or the page itself where it has gone up there.
+                val edge = slot.tint?.takeIf { !base && it.size == EDGE_STOPS }
+                if (edge != null) Box(Modifier.fillMaxWidth().height(down).background(Brush.horizontalGradient(edge.map { Color(it) })))
+                PagePicture(image, Modifier.graphicsLayer { translationY = statusTop - slot.raise })
+            }
             else -> Column(
                 Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.Center,
@@ -1480,10 +1504,14 @@ private const val EDGE_STOPS = 12
  * Pixels the page has not painted yet (clear) do not count: they would read
  * as black and put a dark band over a light page.
  */
-private fun topEdge(bitmap: android.graphics.Bitmap): List<Int>? = runCatching {
+private fun topEdge(bitmap: android.graphics.Bitmap, plain: Boolean): List<Int>? = runCatching {
     val w = bitmap.width
     if (w < EDGE_STOPS * 2 || bitmap.height < 8) return null
-    stopsOf(EDGE_STOPS, { x, y -> bitmap.getPixel(x, y) }, { stop -> (stop * w / EDGE_STOPS) until ((stop + 1) * w / EDGE_STOPS) step 3 }, intArrayOf(1, 3, 5).asIterable())
+    val stops = stopsOf(EDGE_STOPS, { x, y -> bitmap.getPixel(x, y) }, { stop -> (stop * w / EDGE_STOPS) until ((stop + 1) * w / EDGE_STOPS) step 3 }, intArrayOf(1, 3, 5).asIterable()) ?: return null
+    if (!plain) return stops
+    // Part way down a page the edge cuts through whatever is there: the most usual colour, not stripes of it.
+    val usual = stops.sortedBy { 77 * ((it shr 16) and 0xFF) + 150 * ((it shr 8) and 0xFF) + 29 * (it and 0xFF) }[stops.size / 2]
+    List(EDGE_STOPS) { usual }
 }.getOrNull()
 
 /** Averages per stop over the given columns and rows, leaving out clear pixels; null when nothing is painted. */
@@ -1507,42 +1535,62 @@ private inline fun stopsOf(stops: Int, pixel: (Int, Int) -> Int, columns: (Int) 
     return out.toList()
 }
 
-/** The page's top rows out of a whole picture of it, as [EdgeBand.file] takes them. */
-private fun topRows(bitmap: android.graphics.Bitmap): IntArray? = runCatching {
-    val h = EdgeBand.CAPTURE * EdgeBand.CELL
-    if (bitmap.height < h) return null
-    val top = android.graphics.Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, h)
-    val small = android.graphics.Bitmap.createScaledBitmap(top, EdgeBand.COLS, EdgeBand.CAPTURE, true)
-    IntArray(EdgeBand.COLS * EdgeBand.CAPTURE).also { small.getPixels(it, 0, EdgeBand.COLS, 0, 0, EdgeBand.COLS, EdgeBand.CAPTURE) }
+/** How light (0 to 1) the first [rows] rows are right behind the clock and the icons; the page's margins beside them do not count. */
+private fun lightOf(bitmap: android.graphics.Bitmap, rows: Int): Float? = runCatching {
+    val w = bitmap.width
+    val h = rows.coerceAtMost(bitmap.height)
+    var sum = 0L
+    var n = 0
+    for (y in h / 4 until maxOf(h / 4 + 1, h - h / 4) step maxOf(1, h / 8)) for (x in 0 until w step maxOf(1, w / 48)) {
+        val at = (x + 0.5f) / w
+        if (at !in 0.06f..0.2f && at !in 0.82f..0.95f) continue
+        val p = bitmap.getPixel(x, y)
+        if ((p ushr 24) < 16) continue
+        sum += 77 * ((p shr 16) and 0xFF) + 150 * ((p shr 8) and 0xFF) + 29 * (p and 0xFF)
+        n++
+    }
+    if (n == 0) null else sum / (n * 65280f)
 }.getOrNull()
 
-/** Where GeckoView keeps its display, read once (GeckoView has no public getter). */
-private val displayFields: Pair<java.lang.reflect.Field, java.lang.reflect.Field>? by lazy {
+/** Two limits, so a busy picture passing by does not make the clock flicker. */
+private fun brightness(light: Float, was: Boolean?): Boolean = when {
+    light > 0.62f -> true
+    light < 0.52f -> false
+    else -> was ?: (light > 0.57f)
+}
+
+/** How Gecko's own text magnifier reaches the surface a page is drawn on, read once (GeckoView has no public getter). */
+private val pageSurface: Pair<java.lang.reflect.Field, java.lang.reflect.Method>? by lazy {
     runCatching {
-        val outer = GeckoView::class.java.getDeclaredField("mDisplay").apply { isAccessible = true }
-        val inner = outer.type.getDeclaredField("mDisplay").apply { isAccessible = true }
-        outer to inner
+        val compositor = GeckoSession::class.java.getDeclaredField("mCompositor").apply { isAccessible = true }
+        val surface = compositor.type.getDeclaredMethod("getMagnifiableSurface").apply { isAccessible = true }
+        compositor to surface
     }.getOrNull()
 }
 
 /**
- * The page's top rows right now, shrunk on the GPU into [into] (one pixel per
- * [EdgeBand.CELL] rows). Cheap enough for every frame of a scroll.
+ * The page as it stands on the screen, or its [part], copied into [into] by the GPU and
+ * scaled to fit. Gecko's own capturePixels() draws the page once more for it, and hands over
+ * pictures with their lower part missing while the page reaches up behind the clock.
  */
-private suspend fun liveRows(view: GeckoView, into: android.graphics.Bitmap): IntArray? {
-    val (outer, inner) = displayFields ?: return null
-    val display = runCatching { inner.get(outer.get(view)) as? org.mozilla.geckoview.GeckoDisplay }.getOrNull() ?: return null
-    val h = into.height * EdgeBand.CELL
-    if (view.width < into.width || view.height < h) return null
-    val shot = withTimeoutOrNull(120) {
-        suspendCancellableCoroutine<android.graphics.Bitmap?> { done ->
-            runCatching {
-                display.screenshot().source(0, 0, view.width, h).bitmap(into).capture()
-                    .accept({ done.resume(it) }, { done.resume(null) })
-            }.onFailure { done.resume(null) }
-        }
-    } ?: return null
-    return IntArray(into.width * into.height).also { shot.getPixels(it, 0, into.width, 0, 0, into.width, into.height) }
+private suspend fun copyPage(view: GeckoView, part: android.graphics.Rect?, into: android.graphics.Bitmap): android.graphics.Bitmap? {
+    val (compositor, getter) = pageSurface ?: return null
+    val surface = runCatching { getter.invoke(compositor.get(view.session ?: return null)) as? android.view.Surface }.getOrNull()
+    if (surface == null || !surface.isValid) return null
+    return suspendCancellableCoroutine { done ->
+        runCatching {
+            android.view.PixelCopy.request(surface, part, into, { result ->
+                done.resume(into.takeIf { result == android.view.PixelCopy.SUCCESS })
+            }, view.handler ?: android.os.Handler(android.os.Looper.getMainLooper()))
+        }.onFailure { done.resume(null) }
+    }
+}
+
+/** [lightOf] the page's top [rows] rows as they are right now, shrunk on the GPU into [into]. */
+private suspend fun liveLight(view: GeckoView, rows: Int, into: android.graphics.Bitmap): Float? {
+    if (view.width < into.width || view.height < rows) return null
+    val shot = withTimeoutOrNull(120) { copyPage(view, android.graphics.Rect(0, 0, view.width, rows), into) } ?: return null
+    return lightOf(shot, shot.height)
 }
 
 /**

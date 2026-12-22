@@ -1222,18 +1222,18 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   settling (looked at again 1.4 s after loading ends) or another slot fades
   over 280 ms; with the sheet open or on an open place it is the theme's
   canvas.
-- Once the page moves it carries on under the clock, as in a native app
-  (`ui/EdgeBand.kt`; the phone's one blur). While it moves, its top 640 px
-  are read every frame, shrunk on the GPU to 168 columns and a row per 4 px,
-  and kept under their place in the page. The bar shows the rows that lie
-  just above the visible page, moving with it: 5 dp of blur next to the
-  page, 16 dp toward the top, and a light veil of their average colour. The
-  blur thins out over the first 18 dp of the page, so there is no line; at
-  the very top of a page it stays off, so nothing of a site is covered. A
-  site's header that stays keeps its own colour up there, and a card that
-  floats near the top is left alone. The clock and icons go light or dark by
-  what lies behind them, with a margin (dark icons above 68% brightness,
-  light ones below 58%) so a picture passing by never flickers them.
+- Scrolled, the page itself goes up behind the clock, sharp and fully
+  see-through, as in a native app: no strip, no blur, no veil
+  (`ui/PageView.kt`). At its top it rests below the clock; the first pull up
+  moves the page there under the finger, then it scrolls on. A flick carries
+  through both at one speed, and a page coasting up to its top comes back
+  down on a spring. A site whose header (or dialog) stays at the top keeps it
+  below the clock, with the header's colour behind the clock, so nothing you
+  tap is ever covered (`still-ext/ends.js` says which). Part way down such a
+  page the bar has one plain colour, never stripes of what is passing. The
+  clock and icons go light or dark by what lies right behind them, the
+  page's margins aside, with a margin of their own (dark icons above 62%
+  brightness, light ones below 52%).
 - Pages stretch past their ends, as Android's own lists do: pull down at
   the top or up at the bottom and the page grows away from that edge with
   the finger (at most 12% of its height, rubber-banded, so it slows as you
