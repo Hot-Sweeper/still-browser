@@ -7400,12 +7400,29 @@
     window.setTimeout(() => { queueRender(); notifyPeers(); }, 0);
   });
 
+  // Firefox's own start page, by its address, from a slot that slept or was
+  // brought back: Still's opens in its place. Before the extension is there
+  // reopenStartPages (StillShared.sys.mjs) does it, once it is.
+  const firefoxStart = (url) => /^about:(newtab|home)$/.test(url || "");
+  function openStart(tab) {
+    if (!BROWSER_NEW_TAB_URL.startsWith("moz-extension:") || !WebExtensionPolicy.getByID(EXTENSION_ID)?.active) return;
+    if (SessionStore.isTabRestoring(tab)) {
+      tab.addEventListener("SSTabRestored", () => { if (firefoxStart(tab.linkedBrowser?.currentURI.spec)) openStart(tab); }, { once: true });
+      return;
+    }
+    tab.linkedBrowser.fixupAndLoadURIString(BROWSER_NEW_TAB_URL, {
+      triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+      loadFlags: Ci.nsIWebNavigation.LOAD_FLAGS_REPLACE_HISTORY // Back goes past it
+    });
+  }
+
   gBrowser.addTabsProgressListener({
     onLocationChange(browser, webProgress, request, location, flags) {
       if (!webProgress.isTopLevel) return;
       if (browser === gBrowser.selectedBrowser && isYouTubePage(location)) hideAgentView();
       if (state.overflow && browser === state.overflow.tab.linkedBrowser) state.overflow.update();
       const tab = gBrowser.getTabForBrowser(browser);
+      if (tab && firefoxStart(location?.spec)) openStart(tab);
       if (tab) applyOriginal(tab);
       if (tab?.stillDownload && location?.spec !== "about:blank") removeDownloadPage(tab);
       if (!(flags & Ci.nsIWebProgressListener.LOCATION_CHANGE_SAME_DOCUMENT)) pills.get(tab)?.style.removeProperty("--read");
@@ -7420,7 +7437,7 @@
   function applyPageColor(browser, color) {
     if (!browser || !/^(rgb|#)/.test(color || "")) return;
     // The empty page before Still's own (beginEarly) is white and says so.
-    if (early.on && waitsForStart(gBrowser.getTabForBrowser(browser))) return;
+    if (early.on && waitsForStart(gBrowser.getTabForBrowser(browser)) || firefoxStart(browser.currentURI?.spec)) return;
     browser.stillColor = color;
     browser.closest(".browserContainer")?.style.setProperty("--tabpanel-background-color", color);
     browser.style.backgroundColor = color;
