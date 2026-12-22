@@ -20,6 +20,10 @@ class Marionette {
           this.socket.once('error', reject);
           this.greeting = new Promise((ready) => { this.onGreeting = ready; });
           this.socket.on('data', (chunk) => this.receive(chunk));
+          this.socket.once('close', () => {
+            for (const waiter of this.pending.values()) waiter.reject(new Error('Still closed the connection'));
+            this.pending.clear();
+          });
           this.socket.once('connect', resolve);
         });
         await this.greeting;
@@ -55,6 +59,9 @@ class Marionette {
     const id = ++this.id;
     const payload = JSON.stringify([0, id, name, params]);
     return new Promise((resolve, reject) => {
+      // A closed connection never answers: the check would wait for nothing,
+      // Node would end, and a failed check would count as passed.
+      if (!this.socket || this.socket.destroyed) { reject(new Error('Still is not connected')); return; }
       this.pending.set(id, { resolve, reject });
       this.socket.write(`${Buffer.byteLength(payload)}:${payload}`);
     });

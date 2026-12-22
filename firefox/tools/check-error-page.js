@@ -1,6 +1,6 @@
 // Firefox's error pages in Still's look, in an isolated profile: a server
 // answering 502 with nothing in it shows the themed page (not a blank one),
-// with Still's mark in place of the fox, in light and in dark.
+// with Still's mark in place of the fox, in light, in dark and in OLED black.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -28,7 +28,8 @@ async function main() {
   try {
     await m.chrome();
     await wait(1500);
-    await m.run(`Services.prefs.setIntPref("layout.css.prefers-color-scheme.content-override", 1);
+    // The theme as a person picks it; pages and error pages follow it.
+    await m.run(`StillChrome.applyTheme("light");
       gBrowser.selectedBrowser.fixupAndLoadURIString(arguments[0], { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });`, [url]);
     await wait(2500);
     let now = await look();
@@ -38,7 +39,7 @@ async function main() {
     assert.equal(now.title, 'rgb(32, 34, 32)');
     await shot('error-page-light');
 
-    await m.run('Services.prefs.setIntPref("layout.css.prefers-color-scheme.content-override", 0);');
+    await m.run('StillChrome.applyTheme("dark");');
     await wait(1500);
     now = await look();
     assert.equal(now.bg, 'rgb(17, 19, 18)', 'dark canvas from the start page');
@@ -61,6 +62,13 @@ async function main() {
     assert.doesNotMatch(now.copy, /Firefox/);
     assert.equal(now.host, new URL(gone).host);
     await shot('error-page-refused');
+
+    await m.run('StillChrome.applyTheme("oled");');
+    await wait(1500);
+    now = await look();
+    assert.equal(now.bg, 'rgb(0, 0, 0)', 'black in OLED');
+    assert.equal(now.title, 'rgb(236, 238, 236)', 'and its words stay readable');
+    await shot('error-page-oled');
   } finally {
     await session.stop();
     server.close();

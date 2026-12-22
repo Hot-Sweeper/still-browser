@@ -5,29 +5,22 @@
 // OLED, dark and light go to the folder given.
 //   node firefox/tools/check-update-settings.js [screenshots] [scratch]
 const assert = require('node:assert/strict');
-const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const { launch } = require('./session');
+const { run, signedReleases } = require('./test-release');
 
 const root = path.resolve(__dirname, '..', '..');
 const shots = path.resolve(process.argv[2] || path.join(require('node:os').tmpdir(), 'still-update-settings'));
 const work = path.resolve(process.argv[3] || '/mnt/cachyos-volumes/ai/LinuxWork/still-update-settings');
-const releases = path.join(work, 'releases');
 const appDir = path.join(work, 'app');
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-function run(command, args, env = {}) {
-  const result = spawnSync(command, args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...env } });
-  if (result.status !== 0) throw new Error(`${command} ${args.join(' ')}:\n${result.stdout}\n${result.stderr}`);
-  return result.stdout;
-}
-const release = (build, version, notes) => run(process.execPath, ['scripts/release-desktop.js', '--build', String(build), '--version', version, '--notes', notes, '--out', releases, '--no-search']);
 
 async function main() {
   fs.rmSync(work, { recursive: true, force: true });
   fs.mkdirSync(shots, { recursive: true });
+  const { release, releases } = signedReleases(work);
   release(100, '0.9.0', 'First');
   const first = JSON.parse(fs.readFileSync(path.join(releases, 'still-desktop-linux-x64.json'), 'utf8'));
   const server = http.createServer((request, response) => {
@@ -42,7 +35,9 @@ async function main() {
   const unpacked = path.join(work, 'unpacked');
   fs.mkdirSync(unpacked, { recursive: true });
   run('tar', ['-xzf', path.join(releases, first.file), '-C', unpacked]);
-  fs.symlinkSync(path.join(root, 'firefox', 'agent', 'node_modules'), path.join(unpacked, 'firefox', 'agent', 'node_modules'));
+  let packages = path.join(root, 'firefox', 'agent', 'node_modules');
+  if (!fs.existsSync(packages)) fs.mkdirSync(packages = path.join(work, 'node_modules'));
+  fs.symlinkSync(packages, path.join(unpacked, 'firefox', 'agent', 'node_modules'));
   run(process.execPath, [path.join(unpacked, 'firefox', 'launcher.js'), 'install'], env);
   release(101, '0.9.1', 'Pages stay readable in every theme|History shows each site\'s icon');
 
@@ -90,7 +85,7 @@ async function main() {
     // Update by itself off: the switch says so and the note drops its line.
     await m.run('document.getElementById("still-pages").contentDocument.querySelector("[data-row=auto]").click();');
     seen = await until((s) => s.auto === 'false' && !/close Still/.test(s.note), 'update by itself off');
-    assert.equal(JSON.parse(run(process.execPath, [path.join(appDir, 'current', 'firefox', 'launcher.js'), 'update', 'status'], env)).auto, false);
+    assert.equal(JSON.parse(run(process.execPath, [path.join(appDir, 'current', 'firefox', 'launcher.js'), 'update', 'status'], env).stdout).auto, false);
 
     // Downloaded, then applied as if Still had closed: 0.9.1 with 0.9.0 kept.
     await m.run('return ChromeUtils.importESModule("resource://still/StillUpdates.sys.mjs").StillUpdates.download().then(() => true);');

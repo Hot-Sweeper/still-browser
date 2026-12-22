@@ -59,6 +59,9 @@ function copyDirectory(from, to, skip = () => false) {
   }
 }
 
+// What the start page needs to know about this computer (StillShared.sys.mjs).
+const LOCAL_CONFIG = 'local-config.json';
+
 function syncDirectory(from, to, keep = []) {
   copyDirectory(from, to);
   const wanted = new Set(fs.readdirSync(from));
@@ -179,7 +182,14 @@ function install(runtime = userRuntime) {
   }
   copyFile(path.join(root, 'src', 'assets', 'still-icon.png'), path.join(target, 'still-icon.png'));
   const extension = path.join(__dirname, 'build');
-  if (fs.existsSync(path.join(extension, 'manifest.json'))) syncDirectory(extension, path.join(target, 'extension'));
+  if (fs.existsSync(path.join(extension, 'manifest.json'))) {
+    syncDirectory(extension, path.join(target, 'extension'), [LOCAL_CONFIG]);
+    // Still writes it on every start. Inside the outer sandbox this folder is
+    // read only and the launcher mounts a file of its own here (sandbox.js),
+    // which needs one to be there.
+    const local = path.join(target, 'extension', LOCAL_CONFIG);
+    if (!fs.existsSync(local)) fs.writeFileSync(local, '{}');
+  }
   // Window and taskbar icon, applied by StillShared.sys.mjs.
   const icon = path.join(root, 'build', 'icon.ico');
   if (fs.existsSync(icon)) fs.copyFileSync(icon, path.join(target, 'still.ico'));
@@ -192,4 +202,4 @@ if (require.main === module) {
   try { install(); } catch (error) { console.error(error.message); process.exitCode = 1; }
 }
 
-module.exports = { install, engineBuild, sourceRuntime, runtime: userRuntime, testRuntime, executableName, dataRoot };
+module.exports = { install, LOCAL_CONFIG, engineBuild, sourceRuntime, runtime: userRuntime, testRuntime, executableName, dataRoot };

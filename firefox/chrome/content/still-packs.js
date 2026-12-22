@@ -147,7 +147,7 @@ window.installStillPacks = function (still) {
     const list = options["bar.buttons"].filter((one) => TITLES[one] || buttons[one]);
     for (const one of ["tool", "close"]) if (!list.includes(one)) list.push(one);
     const nav = list.filter((one) => NAV.includes(one)).map(button);
-    fill(topControls, [buttons.agent, ...list.filter((one) => !NAV.includes(one)).map(button)]);
+    fill(topControls, [buttons.agent, buttons.agentTabs, ...list.filter((one) => !NAV.includes(one)).map(button)]);
     fill(address.nav, at === "slides" ? [] : nav);
     fill(slideNav, at === "slides" ? nav : []);
     if (slideNav.childElementCount) { if (slideNav.parentNode !== chrome) chrome.prepend(slideNav); } else slideNav.remove();

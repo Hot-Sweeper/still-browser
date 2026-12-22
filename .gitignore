@@ -4,7 +4,7 @@ dist/
 dist-*/
 firefox/build/
 firefox/.local/
-release/
+/release/
 *.log
 
 # Generated native and vendor binaries

@@ -56,10 +56,11 @@ for (const name of ['youtube-filter.js', 'youtube-home.js', 'youtube-ui.js']) {
   fs.copyFileSync(path.join(root, 'src', name), path.join(output, name));
 }
 fs.copyFileSync(path.join(root, 'src', 'start.css'), path.join(output, 'start.css'));
-// The same offline tools run in the Windows shell and both Gecko builds.
+// The same offline tools run in the Windows shell and both Gecko builds. The
+// Windows shell reads its own copy of the kit; here it is the one in ui/.
 for (const name of ['editor.html', 'editor.css', 'editor.js', 'timer.html', 'timer.css', 'timer.js', 'utility.js', 'utility.css']) {
   const page = fs.readFileSync(path.join(root, 'src', name), 'utf8');
-  fs.writeFileSync(path.join(output, name), page.replaceAll('../firefox/chrome/content/', ''));
+  fs.writeFileSync(path.join(output, name), page.replaceAll('../firefox/chrome/content/', '').replaceAll('vendor/still/', 'ui/'));
 }
 for (const name of ['ui/still-ui.css', 'ui/still-tokens.css', 'fonts/InterVariable.woff2', 'ui/fonts/InterVariable.woff2']) {
   fs.mkdirSync(path.dirname(path.join(output, name)), { recursive: true });

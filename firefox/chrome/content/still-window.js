@@ -3253,6 +3253,10 @@
       const pick = fresh && selected >= 0 ? suggestions[selected] : null;
       const url = chosenUrl || pick?.url || normalizeInput(value);
       finishEdit();
+      // An address bar that stays can be used while Settings is open: the
+      // page asked for comes to the front.
+      hideAgentPanel();
+      hideSettings();
       if (url && url !== tabUrl(tab)) navigateWithSlide(tab, url);
       else gBrowser.selectedBrowser.focus();
       scheduleChromeHide();
@@ -5619,7 +5623,11 @@
   function hideSettings() {
     if (settingsPage.hidden) return;
     utilityButton.classList.remove("panel-open");
-    if (document.activeElement === packs.frame) (settingsState.opener?.isConnected ? settingsState.opener : utilityButton).focus({ preventScroll: true });
+    if (document.activeElement === packs.frame) {
+      const opener = settingsState.opener?.isConnected ? settingsState.opener : utilityButton;
+      // The page in front may be another one by now.
+      (opener.localName === "browser" ? gBrowser.selectedBrowser : opener).focus({ preventScroll: true });
+    }
     const done = () => { settingsPage.hidden = true; packs.pages.closeSettings(); };
     if (animationsAllowed()) {
       settingsPage.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150, easing: "cubic-bezier(.42, 0, 1, 1)" }).finished.then(done, () => {});
@@ -6977,6 +6985,21 @@
       else beginEdit(tab);
     }, 0);
   });
+  // The hidden field cannot take the focus at all (visibility: hidden), so
+  // there is no event above and the focus ends up nowhere: after Ctrl+T the
+  // start page showed its caret and got no key. The page takes it then.
+  if (gURLBar.inputField) {
+    const focusField = gURLBar.inputField.focus;
+    gURLBar.inputField.focus = function stillFocusField(options) {
+      focusField.call(this, options);
+      if (gURLBar.focused) return;
+      const lost = () => !document.activeElement || document.activeElement === document.body;
+      const give = () => { if (lost()) gBrowser.selectedBrowser.focus(); };
+      window.setTimeout(give, 0);
+      // While the slot is still being painted it cannot take it either.
+      window.addEventListener("TabSwitchDone", give, { once: true });
+    };
+  }
 
   // ------------------------------------------------------------- events
 
@@ -7324,6 +7347,7 @@
     if (state.editingTab && state.editingTab !== gBrowser.selectedTab) finishEdit();
     if (gBrowser.selectedTab.stillDownload) mountDownloadPage(gBrowser.selectedTab.stillDownload);
     hideUtilityPanel();
+    hideSettings();
     queueRender();
     window.requestAnimationFrame(placeShimmerAnchors);
   });
@@ -7440,6 +7464,9 @@
       if (restore) utilityButton.focus({ preventScroll: true });
       return;
     }
+    // Settings hears Escape itself while it has the keyboard; it closes from
+    // anywhere else in the window too, never only by its own button.
+    if (!settingsPage.hidden && event.view === window && !event.target.closest?.("input, textarea, #still-chat")) { event.preventDefault(); event.stopPropagation(); hideSettings(); return; }
     if (document.documentElement.hasAttribute("still-edge")) cancelEdgeEffects();
   };
   const windowKeyUp = (event) => {
@@ -7458,7 +7485,7 @@
     if (event.target.localName === "browser" && event.target.isRemoteBrowser) return;
     if (!event.altKey && !event.shiftKey && event.deltaMode === 0) {
       event.preventDefault();
-      controlPad(event.deltaX, event.deltaY);
+      controlPad(event.deltaX, event.deltaY, event.timeStamp);
       return;
     }
     if (!event.deltaY) return;
@@ -7741,9 +7768,10 @@
   // moving the page, then launch one slide. Same-direction inertia cannot
   // advance again, but a deliberate reversal can turn the slide around.
   let padStroke = null;
-  function padStep(dx) {
+  // now: when the finger moved, where the event says so. A window that was
+  // busy for a moment then does not take one stroke for two.
+  function padStep(dx, now = performance.now()) {
     if (!dx) return;
-    const now = performance.now();
     if (!padStroke || now - padStroke.at >= 140) padStroke = { x: 0, direction: 0 };
     const stroke = padStroke;
     stroke.at = now;
@@ -7774,7 +7802,7 @@
     clearTimeout(controlStroke?.timer);
     controlStroke = null;
   }
-  function controlPad(dx, dy) {
+  function controlPad(dx, dy, now) {
     if (!controlStroke) {
       if (pageFollow) finishPageSwipe(true);
       controlStroke = { x: 0, y: 0, axis: null, browser: gBrowser.selectedBrowser };
@@ -7789,7 +7817,7 @@
     }
     if (stroke.axis === "x") {
       clearTimeout(stroke.timer);
-      padStep(stroke.x);
+      padStep(stroke.x, now);
       stroke.x = 0;
       if (controlStroke !== stroke) return;
     }
@@ -7993,7 +8021,7 @@
     if (!chrome.contains(event.target) || event.target.closest?.(".utility-panel, input, textarea")) return;
     if (Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;
     event.preventDefault();
-    padStep(event.deltaX);
+    padStep(event.deltaX, event.timeStamp);
   }, { passive: false, capture: true });
 
   function handleWheelGesture(kind, direction) {
@@ -8010,7 +8038,7 @@
     if (!event.target.closest?.(".utility-button, .mode-control, .site-lock, .utility-panel:not(.agent-panel)")) hideUtilityPanel();
     // The agent gallery is a page, not a popup: clicks inside it never close
     // it. Picking a slot on the bar does, to show that slot.
-    if (event.target.closest?.("#still-chrome .slot")) { hideAgentPanel(); hideSettings(); }
+    if (event.target.closest?.("#still-chrome .slot, .nav-control")) { hideAgentPanel(); hideSettings(); }
   }, true);
 
   // Coming back to the window briefly shows the slots, as in the Electron build.
@@ -8376,7 +8404,7 @@
   }
   packs = window.installStillPacks({
     h, chrome, layer, slotRow, topControls, icon, localize, address, motion: followMotion, actions: barActions, openMode: runUtility, toast: showToast,
-    buttons: { agent: agentButton, tool: utilityButton, minimize: minimizeButton, maximize: maximizeButton, close: closeButton },
+    buttons: { agent: agentButton, agentTabs: agentDock, tool: utilityButton, minimize: minimizeButton, maximize: maximizeButton, close: closeButton },
     pagesUrl: stillChromeUrl("pages.html"),
     pages: {
       language: /^de/i.test(locale) ? "de" : "en", theme: resolvedTheme, fetch: (url, init) => window.fetch(url, { ...init, credentials: "omit" }),
