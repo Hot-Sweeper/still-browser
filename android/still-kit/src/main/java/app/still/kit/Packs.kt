@@ -148,6 +148,10 @@ class PacksState(val engine: StillPacks, private val context: Context) {
         }.getOrNull()
     }
 
+    /** Packs the person removed on this phone's Packs page, and when: their Undo is the toast's. */
+    internal val removedHere = HashMap<String, Long>()
+    internal fun remove(id: String): Boolean = engine.remove(id).also { if (it) engine.removed().firstOrNull { r -> r.id == id }?.let { r -> removedHere[id] = r.at } }
+
     internal fun dispose() { off(); if (StillPage.packs === this) StillPage.packs = null }
 }
 
@@ -241,7 +245,7 @@ private fun MissingPacks(sync: PhoneSync, packs: StillPacks) {
  * The Packs page's content, for the app's own page chrome (title, back): Follow shared
  * packs, the list where the top wins (each pack a card: its switch row with swatches, its
  * options, Parts, notes with a Why fold, Share and Remove), packs not used here under a
- * fold, and Add from file with Undo for packs removed in the last ten minutes. A long press
+ * fold, and Add from file with Undo for packs removed on another device in the last ten minutes (what is removed here has its Undo in the toast). A long press
  * lifts a pack to move it; TalkBack has Move up and Move down. [toasts]: where the page's
  * short notes go. [market]: Browse packs (null leaves it out). Its list is asked for only when
  * Browse packs is pressed; an add from it checks the
@@ -398,7 +402,8 @@ fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modif
                 SettingsRow(StillGlyph.Search, stringResource(R.string.still_packs_browse), stringResource(R.string.still_packs_browse_line), onClick = { browsing = !browsing }, tap = Tap.Tick, chevron = false,
                     trailing = { GlyphIcon(StillGlyph.ChevronDown, th.c.muted, 16.dp, Modifier.graphicsLayer { rotationZ = if (browsing) 180f else 0f }) })
             }
-            for (r in engine.removed()) {
+            // What was removed here has its Undo in the toast; a row only for what went another way (another device).
+            for (r in engine.removed()) if (packs.removedHere[r.id] != r.at) {
                 Hairline()
                 SettingsRow(StillGlyph.Trash, stringResource(R.string.still_packs_removed, r.name), null) {
                     ActionPill(undo, { restore(r.id, r.name); Tactile.play(view, Tap.Confirm) }, height = 36.dp, compact = true)
@@ -539,7 +544,7 @@ private fun PackCard(packs: PacksState, p: PackRow, toasts: StillToasts, hooks: 
                 PillButton(stringResource(R.string.still_packs_share), onShare, height = 36.dp)
                 Spacer(Modifier.width(8.dp))
                 PillButton(stringResource(R.string.still_packs_remove), {
-                    if (engine.remove(p.id)) {
+                    if (packs.remove(p.id)) {
                         Tactile.play(view, Tap.Confirm)
                         hooks.onRemoved()
                         toasts.show(res.getString(R.string.still_packs_removed, p.name), res.getString(R.string.still_undo)) { hooks.onRestore(p.id, p.name) }

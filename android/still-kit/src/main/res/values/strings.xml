@@ -187,6 +187,7 @@
     <string name="still_yours_usually">Yours, usually %s</string>
     <string name="still_put_back">Put back</string>
     <string name="still_put_back_line">The way your packs and Still have it</string>
+    <string name="still_put_back_layout">The way your packs and Still have it, in every layout</string>
     <string name="still_is_back">Back to the usual</string>
     <string name="still_order_stays">Always there</string>
     <string name="still_order_show">Show %s</string>

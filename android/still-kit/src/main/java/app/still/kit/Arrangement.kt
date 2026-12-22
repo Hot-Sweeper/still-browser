@@ -270,7 +270,7 @@ fun PickRow(glyph: StillGlyph?, title: String, detail: String?, options: List<St
 
 /** What the person made different, under its own words, and one row that takes all of it back. */
 @Composable
-private fun OwnRows(packs: PacksState, toasts: StillToasts, rows: List<ArrangeRow>, waiting: (String) -> String? = { null }, set: (String, Any?) -> String?) {
+private fun OwnRows(packs: PacksState, toasts: StillToasts, rows: List<ArrangeRow>, waiting: (String) -> String? = { null }, backLine: String = stringResource(R.string.still_put_back_line), set: (String, Any?) -> String?) {
     val view = LocalView.current
     val undo = stringResource(R.string.still_undo)
     val back = stringResource(R.string.still_is_back)
@@ -279,7 +279,7 @@ private fun OwnRows(packs: PacksState, toasts: StillToasts, rows: List<ArrangeRo
         if (i > 0) Hairline()
         key(o.key) {
             val note = o.line.ifBlank { null }
-            val usual = o.choices?.firstOrNull { it.value == o.usual }?.title
+            val usual = o.choices?.firstOrNull { it.value == o.usual && it.value != o.value }?.title
             val own = if (!o.changed) null else if (usual != null) stringResource(R.string.still_yours_usually, usual) else stringResource(R.string.still_yours)
             fun put(v: Any?) { set(o.key, v)?.let { toasts.error(it) } }
             val why = waiting(o.key)?.ifBlank { null }
@@ -303,7 +303,7 @@ private fun OwnRows(packs: PacksState, toasts: StillToasts, rows: List<ArrangeRo
     if (had.isNotEmpty()) {
         Hairline()
         // Its icon at the end, as on the web: the group keeps no column for one row that comes and goes.
-        SettingsRow(null, stringResource(R.string.still_put_back), stringResource(R.string.still_put_back_line), tap = Tap.None, trailing = { GlyphIcon(StillGlyph.History, LocalStill.current.c.muted, 16.dp) }, onClick = {
+        SettingsRow(null, stringResource(R.string.still_put_back), backLine, tap = Tap.None, trailing = { GlyphIcon(StillGlyph.History, LocalStill.current.c.muted, 16.dp) }, onClick = {
             for (o in had) set(o.key, null)
             Tactile.play(view, Tap.Confirm)
             toasts.show(back, undo) { for (o in had) set(o.key, o.value) }
@@ -321,7 +321,7 @@ private fun OwnRows(packs: PacksState, toasts: StillToasts, rows: List<ArrangeRo
 fun LayoutGroup(packs: PacksState, toasts: StillToasts, title: String = stringResource(R.string.still_layout), waiting: (key: String) -> String? = { null }) {
     packs.version
     val rows = packs.engine.arrangement()
-    if (rows.isNotEmpty()) SettingsGroup(title) { OwnRows(packs, toasts, rows, waiting) { k, v -> packs.engine.setLayoutOption(k, v) } }
+    if (rows.isNotEmpty()) SettingsGroup(title) { OwnRows(packs, toasts, rows, waiting, stringResource(R.string.still_put_back_layout)) { k, v -> packs.engine.setLayoutOption(k, v) } }
 }
 
 /** The gestures and keys the app offers, each with what it does. Draws nothing when the app offers none. */

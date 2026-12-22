@@ -63,8 +63,8 @@ class Pack(
 }
 
 class Validated(val pack: Pack, val dropped: MutableList<LeftOut>, val notes: List<String>, private val app: String?, private val words: PackWords) {
-    /** What it brings here and how much was left out, counted the same everywhere it is said. */
-    val summary: String get() = PackValidator.summarise(pack, dropped, app, words)
+    /** What it brings to this app in this [form] and how much was left out, counted the same everywhere it is said. */
+    fun summary(form: String?): String = PackValidator.summarise(pack, dropped, app, form, words)
 }
 
 /** A sound's length in seconds, read from its Ogg pages (Opus or Vorbis), as the web kit reads it; null when it is not such a file. */
@@ -617,9 +617,17 @@ object PackValidator {
         else -> (e["files"] as? Map<*, *>)?.isNotEmpty() == true
     }
 
-    internal fun summarise(pack: Pack, dropped: List<LeftOut>, app: String?, W: PackWords): String {
+    /** Whether an option is one of this app's, in this form (null: any). */
+    internal fun optionHere(o: PackOption, app: String?, form: String?): Boolean {
+        val f = o.forWhom as? Map<*, *> ?: return true
+        fun takes(what: String, here: String?) = here == null || (f[what] as? List<*>)?.contains(here) ?: true
+        return takes("apps", app) && takes("forms", form)
+    }
+
+    internal fun summarise(pack: Pack, dropped: List<LeftOut>, app: String?, form: String?, W: PackWords): String {
         val bits = partsHere(pack, app, null).map { W.part.getValue(it) }.toMutableList()
-        if (pack.options.isNotEmpty()) bits += W.options(pack.options.size)
+        // Only the options this app shows, in the form it has now.
+        pack.options.count { optionHere(it, app, form) }.let { if (it > 0) bits += W.options(it) }
         var s = if (bits.isNotEmpty()) PackText.andList(bits, W.and) else W.nothing
         if (dropped.isNotEmpty()) s += ". ${W.leftOut(dropped.size)}"
         return s

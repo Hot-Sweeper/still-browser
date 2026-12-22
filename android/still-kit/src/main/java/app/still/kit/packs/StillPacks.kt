@@ -352,7 +352,7 @@ class StillPacks(
             has.map { PartRow(it, words.part.getValue(it), ps[it] ?: Look.PART_ON.getValue(it), it == "modules") },
             has.isNotEmpty(), optionsOf(id),
             body?.v?.dropped?.toList() ?: emptyList(), (body?.v?.notes ?: emptyList()) + noteLines(id) + moduleNotes(id),
-            body?.v?.summary ?: "", body?.fingerprint, swatchesOf(p), available = !here, locked = lockedHere(id),
+            body?.v?.summary(form) ?: "", body?.fingerprint, swatchesOf(p), available = !here, locked = lockedHere(id),
         )
     }
 
@@ -388,7 +388,7 @@ class StillPacks(
         InspectResult(false, err.say(words))
     }
     private fun about(v: Validated, fp: String, installed: String?) = InspectResult(true, null, v.pack.id, v.pack.name, v.pack.version, v.pack.author, PackText.of(v.pack.description, lang),
-        v.pack.modules.map { ModuleLine(it.slot, it.hosts) }, fp, v.summary, v.dropped.toList(), installed)
+        v.pack.modules.map { ModuleLine(it.slot, it.hosts) }, fp, v.summary(form), v.dropped.toList(), installed)
 
     // [zip]: the file as it came, kept as it is, so what this phone shares or syncs is the very file it was given.
     private fun addWith(source: String, zip: ByteArray? = null, read: () -> PackFiles): AddResult {
@@ -426,7 +426,7 @@ class StillPacks(
             if (on) e["asked"] = true
             if (fresh) toTop(id)
             commit(if (was && !fresh) "update" else "add", id)
-            return AddResult(true, null, id, v.pack.name, was && !fresh, on, v.summary, v.dropped.toList(), v.notes, if (on) emptyList() else required, fp, v.pack.modules.isNotEmpty(), same) {
+            return AddResult(true, null, id, v.pack.name, was && !fresh, on, v.summary(form), v.dropped.toList(), v.notes, if (on) emptyList() else required, fp, v.pack.modules.isNotEmpty(), same) {
                 if (!was) remove(id)
                 else if (fresh) { current()["packs"].obj()[id] = before; commit("on", id) }
             }
@@ -630,7 +630,7 @@ class StillPacks(
                 o.key!!, o.type, PackText.of(o.title, lang), PackText.of(o.line, lang),
                 if (o.type == "choice") o.choices.orEmpty().map { ChoiceRow(tpl(it), name(o, tpl(it))) } else null,
                 if (o.type == "list") o.members.orEmpty().map { MemberRow(it, name(o, it), it in o.required.orEmpty()) } else null,
-                o.min, o.max, now?.value, without[o.key]?.value, now?.from, ownArrange().containsKey(o.key),
+                o.min, o.max, now?.value, without[o.key]?.value, now?.from, now?.from == "user" && ownArrange().containsKey(o.key),
             )
         }
     }
@@ -660,7 +660,7 @@ class StillPacks(
             GestureRow(
                 g.trigger, if (g.title != null) PackText.of(g.title, lang) else Arrange.triggerTitle(g.trigger, lang),
                 g.choices.map { ChoiceRow(it, if (it == "none") PackText.of(Arrange.PLACES["none"], lang) else actionTitle(it)) },
-                now.value as String, without.getValue(g.trigger).value as String, now.from, ownGestures().containsKey(g.trigger),
+                now.value as String, without.getValue(g.trigger).value as String, now.from, now.from == "user",
             )
         }
     }
@@ -726,10 +726,7 @@ class StillPacks(
         val opts = e["options"].obj()
         val notes = noteMap(id)
         return p.options
-            .filter { o ->
-                val f = o.forWhom as? Map<*, *>
-                f == null || (((f["apps"] as? List<*>)?.contains(app) ?: true) && ((f["forms"] as? List<*>)?.contains(form) ?: true))
-            }
+            .filter { PackValidator.optionHere(it, app, form) }
             .map { o ->
                 OptionRow(
                     o.key, o.type, PackText.of(o.title, lang), PackText.of(o.line, lang), o.required, o.more,

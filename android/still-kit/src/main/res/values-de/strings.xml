@@ -183,6 +183,7 @@
     <string name="still_yours_usually">Deine Wahl, sonst %s</string>
     <string name="still_put_back">Zurücksetzen</string>
     <string name="still_put_back_line">So wie deine Packs und Still es vorgeben</string>
+    <string name="still_put_back_layout">So wie deine Packs und Still es vorgeben, in jeder Anordnung</string>
     <string name="still_is_back">Wieder wie gewohnt</string>
     <string name="still_order_stays">Bleibt immer</string>
     <string name="still_order_show">%s zeigen</string>

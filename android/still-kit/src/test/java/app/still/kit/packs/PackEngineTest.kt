@@ -104,6 +104,17 @@ class PackEngineTest {
         assertEquals("Aussehen und 2 Optionen", ok.summary)
     }
 
+    @Test fun whatAnAddedPackSaysItBringsCountsOnlyTheOptionsThisAppShowsAsItIsLaidOutNow() {
+        fun sw(key: String, forWhom: Map<String, Any?>? = null) = mapOf("key" to key, "type" to "switch", "title" to key, "default" to true) + (forWhom?.let { mapOf("for" to it) } ?: emptyMap())
+        val desk = sw("desk", mapOf("forms" to listOf("desktop")))
+        val look = "look" to listOf(mapOf("colors" to mapOf("dark" to mapOf("still-accent" to "#9fd3c7"))))
+        val p = Fx.pack(look, "options" to listOf(sw("all"), desk, sw("other", mapOf("apps" to listOf("still-player")))))
+        fun line(form: String): List<Any?> { val e = Fx.engine(form); val r = e.addManifest(p); return listOf(r.summary, e.row(r.id!!)!!.summary, e.options(r.id!!).size) }
+        assertEquals(listOf("Look and 2 options", "Look and 2 options", 2), line("desktop"))
+        assertEquals(listOf("Look and 1 option", "Look and 1 option", 1), line("phone"))
+        assertEquals("Look", Fx.engine("phone").addManifest(Fx.pack(look, "options" to listOf(desk))).summary)
+    }
+
     @Test fun refusesWithOnePlainLine() {
         val p = packJson()
         val cases = listOf(
