@@ -61,6 +61,40 @@ async function main() {
       }, 900);`);
     assert.deepEqual(bare, { errors: [], said: 'No agent on this computer yet', focus: true, bubbles: 0 });
     console.log('No agent: the side chat opens and says so');
+
+    // An address bar that stays is in reach while Settings is open. Whatever
+    // a person asks for comes to the front, and Escape always leaves.
+    await m.run('document.getElementById("still-pages").contentWindow.engine.setOn("app.still.base", true);');
+    await wait(900);
+    const shown = () => m.run('return !document.getElementById("still-settings").hidden;');
+    const settings = async (section) => {
+      await m.run('StillChrome.showSettings(); setTimeout(() => gBrowser.selectedBrowser.focus(), 300);');
+      await wait(900);
+      assert.equal(await shown(), true, `Settings opens (${section})`);
+    };
+    await settings('Escape');
+    await key('\uE00C', false);
+    await wait(500);
+    assert.equal(await shown(), false, 'Escape closes Settings while the page behind has the keyboard');
+    await settings('address');
+    await m.run(`StillChrome.beginEdit(gBrowser.selectedTab);
+      const field = document.querySelector("#still-address .site input");
+      field.value = WebExtensionPolicy.getByID("still-prototype@tim.local").getURL("newtab.html#there");
+      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));`);
+    await wait(900);
+    assert.equal(await shown(), false, 'an address typed over Settings shows its page');
+    assert.match(await m.run('return gBrowser.selectedBrowser.currentURI.spec;'), /#there$/);
+    await settings('slot');
+    await m.run('gBrowser.selectedTab = gBrowser.tabs.find((tab) => !tab.hidden && tab !== gBrowser.selectedTab);');
+    await wait(500);
+    assert.equal(await shown(), false, 'another slot shows its page');
+    await settings('back');
+    const back = await m.run('const at = document.querySelector("#still-address .nav-control, #still-chrome .nav-control").getBoundingClientRect(); return [at.x + at.width / 2, at.y + at.height / 2].map(Math.round);');
+    await m.send('WebDriver:PerformActions', { actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [
+      { type: 'pointerMove', x: back[0], y: back[1], origin: 'viewport' }, { type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }] }] });
+    await wait(500);
+    assert.equal(await shown(), false, 'a button of the address bar shows the page it acts on');
+    console.log('Settings: gives way to the page asked for, and Escape leaves it from anywhere');
   } finally { await session.stop(); }
 }
 main().catch((error) => { console.error(error); process.exitCode = 1; });

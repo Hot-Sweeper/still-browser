@@ -3253,6 +3253,10 @@
       const pick = fresh && selected >= 0 ? suggestions[selected] : null;
       const url = chosenUrl || pick?.url || normalizeInput(value);
       finishEdit();
+      // An address bar that stays can be used while Settings is open: the
+      // page asked for comes to the front.
+      hideAgentPanel();
+      hideSettings();
       if (url && url !== tabUrl(tab)) navigateWithSlide(tab, url);
       else gBrowser.selectedBrowser.focus();
       scheduleChromeHide();
@@ -5619,7 +5623,11 @@
   function hideSettings() {
     if (settingsPage.hidden) return;
     utilityButton.classList.remove("panel-open");
-    if (document.activeElement === packs.frame) (settingsState.opener?.isConnected ? settingsState.opener : utilityButton).focus({ preventScroll: true });
+    if (document.activeElement === packs.frame) {
+      const opener = settingsState.opener?.isConnected ? settingsState.opener : utilityButton;
+      // The page in front may be another one by now.
+      (opener.localName === "browser" ? gBrowser.selectedBrowser : opener).focus({ preventScroll: true });
+    }
     const done = () => { settingsPage.hidden = true; packs.pages.closeSettings(); };
     if (animationsAllowed()) {
       settingsPage.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150, easing: "cubic-bezier(.42, 0, 1, 1)" }).finished.then(done, () => {});
@@ -7339,6 +7347,7 @@
     if (state.editingTab && state.editingTab !== gBrowser.selectedTab) finishEdit();
     if (gBrowser.selectedTab.stillDownload) mountDownloadPage(gBrowser.selectedTab.stillDownload);
     hideUtilityPanel();
+    hideSettings();
     queueRender();
     window.requestAnimationFrame(placeShimmerAnchors);
   });
@@ -7455,6 +7464,9 @@
       if (restore) utilityButton.focus({ preventScroll: true });
       return;
     }
+    // Settings hears Escape itself while it has the keyboard; it closes from
+    // anywhere else in the window too, never only by its own button.
+    if (!settingsPage.hidden && event.view === window && !event.target.closest?.("input, textarea, #still-chat")) { event.preventDefault(); event.stopPropagation(); hideSettings(); return; }
     if (document.documentElement.hasAttribute("still-edge")) cancelEdgeEffects();
   };
   const windowKeyUp = (event) => {
@@ -8025,7 +8037,7 @@
     if (!event.target.closest?.(".utility-button, .mode-control, .site-lock, .utility-panel:not(.agent-panel)")) hideUtilityPanel();
     // The agent gallery is a page, not a popup: clicks inside it never close
     // it. Picking a slot on the bar does, to show that slot.
-    if (event.target.closest?.("#still-chrome .slot")) { hideAgentPanel(); hideSettings(); }
+    if (event.target.closest?.("#still-chrome .slot, .nav-control")) { hideAgentPanel(); hideSettings(); }
   }, true);
 
   // Coming back to the window briefly shows the slots, as in the Electron build.
