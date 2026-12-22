@@ -68,7 +68,7 @@ window.installStillAddress = function ({ h, icon, localize, tabUrl, savedTabUrl,
     const full = now.plain ?? now.sub + now.base + now.rest;
     if (!full) text.replaceChildren(h("span", { class: "site-hint", text: localize("Search or enter an address") }));
     else if (now.plain) text.replaceChildren(part("rest", now.plain));
-    else text.replaceChildren(...[h("span", { class: "site-host" }, part("sub", now.sub), part("base", now.base)), part("rest", now.rest)].filter(Boolean));
+    else text.replaceChildren(...[h("span", { class: "site-host" }, now.sub ? h("span", { class: "site-sub", dir: "rtl" }, h("bdi", { dir: "ltr", text: now.sub })) : null, part("base", now.base)), part("rest", now.rest)].filter(Boolean));
     text.title = full;
     text.setAttribute("aria-label", full ? `${localize("Address")}: ${full}` : localize("Search or enter an address"));
   }

@@ -1,5 +1,5 @@
 {
-  "$comment": "Settings a pack may give a new default. Your own choice wins. Everything about safety, privacy, agents, updates and Home is left out on purpose.",
+  "$comment": "Settings a pack may give a new default. Your own choice wins. What you choose goes to Still on your other devices, only through the packs. Nothing about safety, privacy, protection, permissions, sign-ins, the search engine, single sites, agents, updates or Home is here, so none of it can come from a pack or from another device. tool_button only says which panels the button opens; the connection button on the address always opens this site's permissions.",
   "app": "still",
   "version": 1,
   "settings": [

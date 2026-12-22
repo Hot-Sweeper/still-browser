@@ -4176,8 +4176,8 @@
 #still-layer .site-lock:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--still-text) 9%, transparent); }
 .site-lock svg { width: 16px; height: 16px; flex: none; }
 .site-lock span { white-space: nowrap; font-weight: 560; }
-.site-lock[data-state="insecure"] { color: var(--still-danger); }
-.site-lock[data-state="plain"] { color: var(--still-muted); }
+#still-layer .site-lock[data-state="insecure"] { color: var(--still-danger); }
+#still-layer .site-lock[data-state="plain"] { color: var(--still-muted); }
 #still-layer .site-address {
   flex: 1 1 0;
   min-width: 0;
@@ -4196,7 +4196,7 @@
 /* The end of the name says whose site it is: what does not fit is cut from
    the path first, then from the front of the name, never from its end. */
 .site-host { flex: 0 1 auto; min-width: 0; display: flex; justify-content: flex-end; overflow: hidden; }
-.site-sub { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--still-muted); }
+.site-sub { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--still-muted); }
 .site-base { flex: none; font-weight: 560; }
 .site-rest { flex: 0 99999 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--still-muted); }
 .site-hint { color: var(--still-muted); }
