@@ -1075,7 +1075,7 @@ window.installStillSettings = function (W, parts) {
     pairRow.prepend(h("span", { class: "settings-mode-icon" }, icon("plus")));
     pairRow.setAttribute("aria-expanded", "false");
     pairRow.setAttribute("aria-controls", "still-pair-card");
-    const join = settingAction(localize("Connect to Home"), localize("Sync and one library through your own home"), () => {
+    const join = settingAction(localize("Connect to Home"), localize("Bookmarks, passwords and history through your own home"), () => {
       if (rows.querySelector(".logo-form")) return;
       closePairing();
       const form = addForm([
