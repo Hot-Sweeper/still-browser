@@ -2,7 +2,9 @@
 // Connect installs, starts and asks the real sync service through the host
 // broker; what the page says is true when the service cannot start; a pack
 // list written outside shows inside and the other way round; and the service's
-// socket, its keys and any other call stay out of reach. Everything lies in a
+// socket, its keys and any other call stay out of reach. With all that on, a
+// pack's modules run in their sealed pages, one that tries to leave is stopped,
+// and the sync service still answers. Everything lies in a
 // temp folder, `systemctl` is a stand-in that starts the service in its
 // loopback test mode, and the session bus is an empty one of its own.
 //   node firefox/tools/check-sandbox-devices.js [screenshots]
@@ -56,6 +58,7 @@ async function main() {
   const { launch } = require('./session');
   const { sandboxAvailable } = require('../sandbox');
   const { StillClient } = require('../agent/client');
+  const { kit, packBytes, addPack } = require('./fixture-pack');
   if (!sandboxAvailable()) throw new Error('bubblewrap or xdg-dbus-proxy is missing');
   const shots = process.argv[2];
   if (shots) fs.mkdirSync(shots, { recursive: true });
@@ -132,6 +135,38 @@ async function main() {
     fs.renameSync(path.join(packs, 'apps', 'still.json.new'), path.join(packs, 'apps', 'still.json'));
     await until(() => m.run('return Services.prefs.getBoolPref("still.slots.progress") === false'), 'a change from outside shows inside');
     console.log('PASS sync from inside the sandbox');
+
+    // A pack's modules, in the same Still: sealed inside the sandbox, with the service running.
+    await m.run('StillChrome.closePages?.(); const uri = WebExtensionPolicy.getByID("still-prototype@tim.local").getURL("newtab.html"); gBrowser.selectedBrowser.fixupAndLoadURIString(uri, { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() })');
+    const modes = () => m.run(`const mode = (id) => (id ? document.getElementById(id) : gBrowser.selectedBrowser.parentNode.querySelector(".still-start-section"))?.dataset.mode || "none";
+      return [mode("still-strip"), mode("")]`);
+    const approve = (id) => run('return w.engine.approve(arguments[0], w.engine.review(arguments[0]).fingerprint)', [id]);
+    const dots = 'org.still-test.dots';
+    assert.equal((await addPack(m, await packBytes('dots-and-clock'))).ok, true);
+    await wait(800);
+    assert.ok(!(await modes()).includes('module'), 'nothing runs before the person said so');
+    assert.equal(await approve(dots), true);
+    await until(async () => (await modes()).join() === 'module,module', 'both modules');
+    const pages = await m.run(`return [...document.querySelectorAll("browser.st-slot-frame")].map((one) => { const page = one.browsingContext.currentWindowGlobal; return [page.osPid, page.domProcess.remoteType, page.documentPrincipal.isNullPrincipal]; })`);
+    assert.equal(new Set(pages.map(([pid]) => pid)).size, pages.length, 'each in a process of its own');
+    assert.ok(pages.every(([, type, none]) => /^web=\^userContextId=/.test(type) && none), JSON.stringify(pages));
+    const { writeZip } = await kit();
+    const zip = await writeZip({ 'still-pack.json': JSON.stringify({ format: 1, id: 'org.still-test.away', name: 'Away', version: '1.0.0', author: 'Someone', modules: [{ slot: 'still.strip', contract: 1, web: 'modules/away.mjs', permissions: { network: [] } }] }),
+      'modules/away.mjs': 'still.mount(() => { setTimeout(() => { location.href = "https://example.com/?" + JSON.stringify(still.state); }, 600); });' });
+    await run('w.engine.setOn(arguments[0], false)', [dots]);
+    assert.equal((await addPack(m, Buffer.from(zip instanceof Blob ? await zip.arrayBuffer() : zip).toString('base64'))).ok, true);
+    assert.equal(await approve('org.still-test.away'), true);
+    const notes = await until(() => run('return w.engine.list().find((one) => one.id === "org.still-test.away").notes.find((note) => /leave/.test(note))'), 'one that leaves is stopped');
+    assert.match(notes, /tried to leave its frame/);
+    await run('w.engine.setOn("org.still-test.away", false); w.engine.setOn(arguments[0], true)', [dots]);
+    await until(async () => (await modes())[0] === 'module', 'the first pack again');
+    await until(() => own().order?.length || own().user, 'the list outside');
+    assert.ok(!JSON.stringify(own()).includes('fingerprint'), 'a yes to code is not in the list other devices get');
+    const status = await m.runAsync(`const done = arguments[arguments.length - 1];
+      (async () => { const { StillHost } = ChromeUtils.importESModule("resource://still/StillHost.sys.mjs"); const helper = await StillHost.devices();
+        await helper.stdin.write(JSON.stringify({ id: 1, call: "status", args: {} }) + "\\n"); const said = await helper.stdout.readString(); await helper.stdin.close(); return JSON.parse(said); })().then(done, (error) => done({ error: String(error) }));`);
+    assert.equal(status.ok, true, JSON.stringify(status));
+    console.log('PASS modules, sync and the sandbox together');
   } finally {
     if (session) await session.stop();
     try { process.kill(Number(fs.readFileSync(at('service.pid'), 'utf8')), 'SIGTERM'); } catch {}
