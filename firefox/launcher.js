@@ -38,13 +38,24 @@ async function main() {
       return;
     }
   }
-  if (!fs.existsSync(path.join(__dirname, 'build', 'manifest.json'))) {
-    throw new Error('Run npm run firefox:build before launching Still on Firefox.');
+  const running = stillIsRunning();
+  // A checkout: what changed in its sources is built now, so Still never
+  // starts with an older new tab page than its own window.
+  const built = path.join(__dirname, 'build', 'manifest.json');
+  if (!running && !update.installed()) {
+    const extension = require('./build.js');
+    try {
+      if (extension.stale()) extension.build();
+    } catch (error) {
+      if (!fs.existsSync(built)) throw error;
+      console.error(`Could not build Still's extension, starting with the last one: ${error.message}`);
+    }
   }
+  if (!fs.existsSync(built)) throw new Error('Run npm run firefox:build before launching Still on Firefox.');
   // A running Still only needs the link handed over. Updating its files now
   // would fail on its busy executable and drop the link; the update installs
   // on the next start instead.
-  const runtime = stillIsRunning() && fs.existsSync(path.join(installedRuntime, executableName)) ? installedRuntime : install();
+  const runtime = running && fs.existsSync(path.join(installedRuntime, executableName)) ? installedRuntime : install();
   fs.mkdirSync(profile, { recursive: true });
 
   console.log(`Profile: ${profile}`);

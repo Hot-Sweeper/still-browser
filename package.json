@@ -64,6 +64,7 @@
     "android:check-engine": "node android/tools/check-engine.js",
     "firefox:check-jit": "node firefox/tools/check-jit.js",
     "firefox:check-contract": "node firefox/tools/check-contract.js",
+    "firefox:check-build": "node firefox/tools/check-build.js",
     "firefox:check-packs": "node firefox/build.js && node firefox/tools/check-packs.js",
     "firefox:check-pack-safety": "node firefox/build.js && node firefox/tools/check-pack-safety.js",
     "firefox:check-modules": "node firefox/build.js && node firefox/tools/check-modules.js && node firefox/tools/check-module-places.js",
