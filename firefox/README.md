@@ -334,11 +334,13 @@ and live view as above).
 - `npm run firefox:run` builds the extension, installs the runtime layers, and
   opens Still with the persistent profile `D:\Still Firefox Prototype\profile`
   (override with `STILL_FIREFOX_PROFILE`). No automation is attached.
+  Started from a checkout any other way, Still builds the extension itself when
+  a source changed since the last build (`check-build` tests it).
 - `npm run firefox:check` checks syntax and lints the extension.
 - `npm run firefox:check-packs`, `check-pack-parts`, `check-pack-safety` and
   `check-own-settings` put a loud pack (`tools/fixtures/carnival`) and a hostile
-  one in a disposable window: every part on, changed and off, the address and
-  questions untouched, your own choice on top, changes from another device.
+  one in a disposable window: every part on, changed and off, every type of
+  option on the Packs page, the address readable, questions untouched, your own choice on top, changes from another device.
 - `npm run firefox:check-chat` checks the side chat with a fake ACP agent
   (`tools/fake-acp-agent.js`); `-- --real` adds one plain Codex reply and
   `-- --t3` one T3 Code thread (both without tools).
