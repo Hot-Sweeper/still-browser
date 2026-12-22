@@ -37,11 +37,8 @@ class Slot(index: Int) {
      * up behind the status bar so a header, a glow or a gradient reaches the top.
      */
     var tint by mutableStateOf<List<Int>?>(null)
-    /**
-     * The page's top rows as a tiny, soft picture (a few dozen pixels), drawn
-     * blurred behind the status bar so the page seems to pass under it.
-     */
-    var edge by mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
+    /** What has scrolled off the page's top, for the status bar to show blurred (ui/EdgeBand.kt). */
+    val band = app.still.browser.ui.EdgeBand()
     /** How far down a long page you have read (0 to 1), from the page itself. */
     var reading by mutableFloatStateOf(0f)
     /**
@@ -215,6 +212,7 @@ class Slots(private val app: StillApp) {
         slot.progress = 0f
         slot.shot = null
         slot.tint = null
+        slot.band.clear()
         java.io.File(app.cacheDir, "shots").listFiles { f -> f.name.startsWith("slot-$index.") }?.forEach { it.delete() }
         app.store.saveSlot(index, null)
     }
@@ -418,6 +416,7 @@ class Slots(private val app: StillApp) {
 
         session.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onPageStart(session: GeckoSession, url: String) {
+                slot.band.clear()
                 slot.reading = 0f
                 slot.ownFooter = false
                 slot.loading = true
@@ -451,6 +450,13 @@ class Slots(private val app: StillApp) {
                 return GeckoResult.fromValue(BooleanArray(urls.size) { urls[it] in visited })
             }
         }
+
+        // The compositor's own word on where the page is, with every frame it draws.
+        session.setCompositorScrollDelegate(object : GeckoSession.CompositorScrollDelegate {
+            override fun onScrollChanged(session: GeckoSession, update: GeckoSession.ScrollPositionUpdate) {
+                slot.band.moved(update.scrollY * update.zoom, update.zoom)
+            }
+        })
 
         session.scrollDelegate = object : GeckoSession.ScrollDelegate {
             private var lastY = 0

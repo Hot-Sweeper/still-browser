@@ -80,9 +80,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.draw.blur
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.gestures.Orientation
@@ -110,6 +107,7 @@ import kotlin.math.abs
 import kotlin.math.sign
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -189,11 +187,6 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     var scrollTick by remember { mutableIntStateOf(0) }
     // When the page last moved (uptime ms), for the live status bar.
     val movedAt = remember { longArrayOf(0L) }
-    // The status bar is following a moving page frame by frame.
-    var liveEdge by remember { mutableStateOf(false) }
-    // How many rows of the page the status bar shows, blurred: as tall as the status bar.
-    val edgeRows = remember { intArrayOf(120) }
-    edgeRows[0] = WindowInsets.statusBars.getTop(density).coerceIn(24, 400)
     // Desktop's extras: a video filling the screen, the long-press menu,
     // Peek, the slot chooser, find on the page and short notices.
     var fullScreen by remember { mutableStateOf(false) }
@@ -269,10 +262,12 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         // on this page later it matches the live page to the pixel.
         slot.shot = image
         scope.launch {
-            val (tint, edge) = withContext(Dispatchers.Default) { topEdge(bitmap) to edgePicture(bitmap, edgeRows[0]) }
+            val scrolled = slot.band.y
+            val (tint, rows) = withContext(Dispatchers.Default) { topEdge(bitmap) to topRows(bitmap) }
             if (slot.session != null) {
                 slot.tint = tint
-                slot.edge = edge
+                // Only when the page still lies where it lay in the picture.
+                if (rows != null && slot.band.y == scrolled) slot.band.file(rows, scrolled, scrolled)
                 // Kept on disk too, so the strip has every page's picture after a restart.
                 keepShot(app, slot.index, bitmap, tint)
             }
@@ -600,8 +595,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     LaunchedEffect(Unit) {
         slots.all.filter { !it.empty && it.shot == null }.forEach { slot ->
             val (image, tint) = withContext(Dispatchers.IO) { loadShot(app, slot.index) } ?: return@forEach
-            val edge = withContext(Dispatchers.Default) { runCatching { edgePicture(image.asAndroidBitmap(), edgeRows[0]) }.getOrNull() }
-            if (!slot.empty && slot.shot == null) { slot.shot = image; if (slot.tint == null) slot.tint = tint; if (slot.edge == null) slot.edge = edge }
+            if (!slot.empty && slot.shot == null) { slot.shot = image; if (slot.tint == null) slot.tint = tint }
         }
     }
     LaunchedEffect(starting) { if (!starting) enter.animateTo(1f, tween(StillTokens.barEntranceMs, easing = StillTokens.ease)) }
@@ -626,21 +620,19 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         val view = geckoView ?: return@LaunchedEffect
         val slot = current
         if (slot.empty) return@LaunchedEffect
-        val strip = android.graphics.Bitmap.createBitmap(EDGE_W, EDGE_H, android.graphics.Bitmap.Config.ARGB_8888)
-        try {
-            while (isActive) {
-                // Wait for the page to move.
-                androidx.compose.runtime.snapshotFlow { scrollTick }.drop(1).first()
-                while (isActive && android.os.SystemClock.uptimeMillis() - movedAt[0] < 450) {
-                    if (sheet == null && !stripOn && view.session === slot.session) {
-                        val edge = liveEdgeOf(view, strip, edgeRows[0])
-                        if (edge != null && slot.session != null) { liveEdge = true; slot.tint = edge.first; slot.edge = edge.second }
-                    }
-                    withFrameNanos { }
+        val strip = android.graphics.Bitmap.createBitmap(EdgeBand.COLS, EdgeBand.CAPTURE, android.graphics.Bitmap.Config.ARGB_8888)
+        while (isActive) {
+            // Wait for the page to move.
+            androidx.compose.runtime.snapshotFlow { scrollTick to slot.band.y }.drop(1).first()
+            while (isActive && android.os.SystemClock.uptimeMillis() - movedAt[0] < 450) {
+                if (sheet == null && !stripOn && view.session === slot.session) {
+                    val from = slot.band.y
+                    val rows = liveRows(view, strip)
+                    if (rows != null && slot.session != null) slot.band.file(rows, from, slot.band.y)
                 }
-                liveEdge = false
+                withFrameNanos { }
             }
-        } finally { liveEdge = false }
+        }
     }
 
     // Sync: on start, when coming back to the app, a few seconds after you
@@ -703,34 +695,19 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     // continues behind the status bar instead of meeting a flat band.
     // In Base the bar sits between the status bar and the page: the status bar wears the bar.
     val edgeWanted = current.tint?.takeIf { !base && sheet == null && !current.empty && it.size == EDGE_STOPS }
-    // Live, each frame's colours are met within a frame or two (no lag
-    // behind the page); a new page or a slot change still fades over.
-    val tintSpec: androidx.compose.animation.core.AnimationSpec<Color> =
-        if (liveEdge) tween(StillTokens.pressInMs, easing = LinearEasing) else tween(280, easing = StillTokens.easeOut)
+    val tintSpec: androidx.compose.animation.core.AnimationSpec<Color> = tween(280, easing = StillTokens.easeOut)
     val tints = List(EDGE_STOPS) { i ->
         val wanted = edgeWanted?.let { Color(it[i]) } ?: t.canvas
         animateColorAsState(wanted, tintSpec, label = "tint$i").value
     }
     val tintBrush = Brush.horizontalGradient(tints)
-    // Over the colours, the page's own top rows, blurred: text and pictures seem to pass
-    // under a frosted status bar as you scroll (live, every frame). A new page or slot
-    // fades over; while the page moves, each frame simply replaces the last.
-    val edgeWantedPicture = current.edge.takeIf { edgeWanted != null }
-    var edgeNow by remember { mutableStateOf<ImageBitmap?>(null) }
-    var edgeBefore by remember { mutableStateOf<ImageBitmap?>(null) }
-    val edgeFade = remember { Animatable(1f) }
-    LaunchedEffect(edgeWantedPicture) {
-        if (liveEdge || edgeNow === edgeWantedPicture) { edgeNow = edgeWantedPicture; edgeBefore = null; edgeFade.snapTo(1f); return@LaunchedEffect }
-        edgeBefore = edgeNow
-        edgeNow = edgeWantedPicture
-        edgeFade.snapTo(0f)
-        edgeFade.animateTo(1f, tween(280, easing = StillTokens.easeOut))
-        edgeBefore = null
-    }
+    // Over the colours, what has scrolled off the page, blurred: the page carries on under
+    // the clock (ui/EdgeBand.kt). Another slot or a new page fades over.
+    val band = current.band.takeIf { edgeWanted != null && it.ready }
     // Android's clock and icons read on what really lies under them: the page's top edge, the
     // canvas in Base and under a sheet (the kit's SystemBars, with a sheet's scrim of its own).
     val under = Color(tints.map { it.red }.average().toFloat(), tints.map { it.green }.average().toFloat(), tints.map { it.blue }.average().toFloat())
-    SystemBars(top = under)
+    SystemBars(top = band?.bright?.let { if (it) Color.White else Color.Black } ?: under)
     val view = LocalView.current
 
     // A video filling the screen: the system bars step away (a swipe brings
@@ -802,28 +779,16 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         Column(Modifier.fillMaxSize()) {
             // Tapping the status bar takes the page back to its top.
             if (!fullScreen) Box(
-                Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(tintBrush)
+                // Over the page by a little: the glass thins out on it.
+                Modifier.zIndex(1f).fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(tintBrush)
                     .stillClickable(null, null) {
                         current.session?.panZoomController?.scrollToTop()
                         showBar(true)
                     }
             ) {
-                FrostedEdge(edgeBefore, 1f - edgeFade.value)
-                FrostedEdge(edgeNow, edgeFade.value)
-                if (edgeNow != null || edgeBefore != null) Box(Modifier.matchParentSize().background(tintBrush, alpha = 0.22f))
-                // At the seam the band meets the page's first row in its own colours, so nothing
-                // shows where the status bar ends and the page begins.
-                if (edgeNow != null || edgeBefore != null) Box(
-                    Modifier.matchParentSize()
-                        .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
-                        .drawWithContent {
-                            drawRect(tintBrush)
-                            drawRect(
-                                Brush.verticalGradient(0f to Color.Transparent, 0.45f to Color.Transparent, 1f to Color.Black),
-                                blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
-                            )
-                        }
-                )
+                androidx.compose.animation.Crossfade(band, Modifier.matchParentSize(), tween(280, easing = StillTokens.easeOut), label = "band") { shown ->
+                    Box(Modifier.fillMaxSize()) { if (shown != null) FrostedBand(shown) { !stripOn && pull.value == 0f } }
+                }
             }
             // Base's bar, at the top or the bottom as the layout says. A sideways swipe on it
             // goes between pages as on Still's bar; up does what bar.swipeUp says.
@@ -1436,24 +1401,6 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     }
 }
 
-/**
- * The page's top rows behind the status bar: a tiny picture stretched across it
- * (soft already) and blurred further where Android can (12 and newer). The band
- * lays a thin veil of the edge colours over it, so moving text reads as a shimmer,
- * never as words.
- */
-@Composable
-private fun BoxScope.FrostedEdge(picture: ImageBitmap?, alpha: Float) {
-    if (picture == null || alpha <= 0.01f) return
-    Image(
-        picture, null,
-        Modifier.matchParentSize().graphicsLayer { this.alpha = alpha }
-            .then(if (android.os.Build.VERSION.SDK_INT >= 31) Modifier.blur(14.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Rectangle) else Modifier),
-        contentScale = ContentScale.FillBounds,
-        filterQuality = androidx.compose.ui.graphics.FilterQuality.Low,
-    )
-}
-
 @Composable
 private fun GeckoPage(session: GeckoSession, onView: (GeckoView) -> Unit) {
     AndroidView(
@@ -1524,10 +1471,6 @@ private fun loadShot(app: StillApp, index: Int): Pair<ImageBitmap, List<Int>?>? 
 /** How many colours the status bar carries across the page's top edge. */
 private const val EDGE_STOPS = 12
 
-/** The soft picture behind the status bar: this small, then stretched and blurred. */
-private const val EDGE_W = EDGE_STOPS * 4
-private const val EDGE_H = 6
-
 /**
  * The colours along a page's top edge, left to right: each stop is the
  * average of its twelfth of the width over the first rows, so a flat header
@@ -1563,20 +1506,14 @@ private inline fun stopsOf(stops: Int, pixel: (Int, Int) -> Int, columns: (Int) 
     return out.toList()
 }
 
-/** The page's top [rows] rows as a tiny picture (EDGE_W × EDGE_H) for the frosted status bar; null while unpainted. */
-private fun edgePicture(bitmap: android.graphics.Bitmap, rows: Int): ImageBitmap? = runCatching {
-    val h = rows.coerceAtMost(bitmap.height)
-    if (bitmap.width < EDGE_W || h < EDGE_H) return null
+/** The page's top rows out of a whole picture of it, as [EdgeBand.file] takes them. */
+private fun topRows(bitmap: android.graphics.Bitmap): IntArray? = runCatching {
+    val h = EdgeBand.CAPTURE * EdgeBand.CELL
+    if (bitmap.height < h) return null
     val top = android.graphics.Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, h)
-    val small = android.graphics.Bitmap.createScaledBitmap(top, EDGE_W, EDGE_H, true)
-    if (top !== bitmap && top !== small) top.recycle()
-    small.takeIf { painted(it) }?.asImageBitmap()
+    val small = android.graphics.Bitmap.createScaledBitmap(top, EdgeBand.COLS, EdgeBand.CAPTURE, true)
+    IntArray(EdgeBand.COLS * EdgeBand.CAPTURE).also { small.getPixels(it, 0, EdgeBand.COLS, 0, 0, EdgeBand.COLS, EdgeBand.CAPTURE) }
 }.getOrNull()
-
-private fun painted(bitmap: android.graphics.Bitmap): Boolean {
-    for (y in 0 until bitmap.height) for (x in 0 until bitmap.width) if ((bitmap.getPixel(x, y) ushr 24) >= 16) return true
-    return false
-}
 
 /** Where GeckoView keeps its display, read once (GeckoView has no public getter). */
 private val displayFields: Pair<java.lang.reflect.Field, java.lang.reflect.Field>? by lazy {
@@ -1588,31 +1525,23 @@ private val displayFields: Pair<java.lang.reflect.Field, java.lang.reflect.Field
 }
 
 /**
- * The page's top edge right now: its top [rows] rows, shrunk on the GPU into
- * [into] (EDGE_W × EDGE_H), giving the stops of [topEdge] (from the first row)
- * and a fresh copy of the tiny picture for the frosted status bar. Cheap
- * enough for every frame of a scroll.
+ * The page's top rows right now, shrunk on the GPU into [into] (one pixel per
+ * [EdgeBand.CELL] rows). Cheap enough for every frame of a scroll.
  */
-private suspend fun liveEdgeOf(view: GeckoView, into: android.graphics.Bitmap, rows: Int): Pair<List<Int>, ImageBitmap>? {
+private suspend fun liveRows(view: GeckoView, into: android.graphics.Bitmap): IntArray? {
     val (outer, inner) = displayFields ?: return null
     val display = runCatching { inner.get(outer.get(view)) as? org.mozilla.geckoview.GeckoDisplay }.getOrNull() ?: return null
-    val w = view.width
-    val h = rows.coerceAtMost(view.height)
-    if (w < EDGE_W || h < EDGE_H) return null
+    val h = into.height * EdgeBand.CELL
+    if (view.width < into.width || view.height < h) return null
     val shot = withTimeoutOrNull(120) {
         suspendCancellableCoroutine<android.graphics.Bitmap?> { done ->
             runCatching {
-                display.screenshot().source(0, 0, w, h).size(into.width, into.height).bitmap(into).capture()
+                display.screenshot().source(0, 0, view.width, h).bitmap(into).capture()
                     .accept({ done.resume(it) }, { done.resume(null) })
             }.onFailure { done.resume(null) }
         }
     } ?: return null
-    return runCatching {
-        val per = shot.width / EDGE_STOPS
-        val stops = stopsOf(EDGE_STOPS, { x, y -> shot.getPixel(x, y) }, { stop -> (stop * per) until ((stop + 1) * per) }, listOf(0)) ?: return null
-        // A copy each frame: the strip is reused, and a picture being drawn must not change under it.
-        stops to shot.copy(android.graphics.Bitmap.Config.ARGB_8888, false).asImageBitmap()
-    }.getOrNull()
+    return IntArray(into.width * into.height).also { shot.getPixels(it, 0, into.width, 0, 0, into.width, into.height) }
 }
 
 /**

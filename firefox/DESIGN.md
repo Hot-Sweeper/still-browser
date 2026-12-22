@@ -1218,14 +1218,22 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
 - The status bar continues the page: it carries the colours of the page's
   top edge, left to right in 12 stops (each the average of its twelfth of
   the width over the first rows), so a header, YouTube's red glow or a
-  gradient reaches the top of the screen without a band. While the page
-  moves (a drag, a fling coasting on, and 450 ms after) the edge is read
-  live every frame: the top 6 rows shrunk on the GPU to a 48 × 2 strip, so
-  the colour changes with the page, meeting each frame within 70 ms. A new
-  page, a load settling (looked at again 1.4 s after loading ends) or
-  another slot fades over 280 ms; with the sheet open or on an open place
-  it is the theme's canvas. Its icons go dark on light edges, with a
-  margin (light above 58%, back below 42%) so a grey never flickers them.
+  gradient reaches the top of the screen without a band. A new page, a load
+  settling (looked at again 1.4 s after loading ends) or another slot fades
+  over 280 ms; with the sheet open or on an open place it is the theme's
+  canvas.
+- Once the page moves it carries on under the clock, as in a native app
+  (`ui/EdgeBand.kt`; the phone's one blur). While it moves, its top 640 px
+  are read every frame, shrunk on the GPU to 168 columns and a row per 4 px,
+  and kept under their place in the page. The bar shows the rows that lie
+  just above the visible page, moving with it: 5 dp of blur next to the
+  page, 16 dp toward the top, and a light veil of their average colour. The
+  blur thins out over the first 18 dp of the page, so there is no line; at
+  the very top of a page it stays off, so nothing of a site is covered. A
+  site's header that stays keeps its own colour up there, and a card that
+  floats near the top is left alone. The clock and icons go light or dark by
+  what lies behind them, with a margin (dark icons above 68% brightness,
+  light ones below 58%) so a picture passing by never flickers them.
 - Pages stretch past their ends, as Android's own lists do: pull down at
   the top or up at the bottom and the page grows away from that edge with
   the finger (at most 12% of its height, rubber-banded, so it slows as you
