@@ -1120,6 +1120,12 @@ div.st-settings-row.st-device:active { scale: 1; }
   color:color-mix(in srgb,var(--still-muted) 66%,var(--still-text))
 }
 .st-phone .st-segments button {min-height:44px;font-size: calc(14px * var(--st-type))}
+.st-segments.st-measure button {flex:none;padding:0 8px;font-weight:650}
+.st-segments.st-fit button {flex:1 1 auto;padding:0 8px}
+.st-segments.st-wrap {flex-wrap:wrap;gap:6px;padding:0;background:transparent;border-radius:0;touch-action:auto}
+.st-segments.st-wrap button {flex:none;padding:0 12px;border-radius:999px;background:var(--st-fill-hover);color:var(--still-text)}
+.st-segments.st-wrap button[aria-checked=true] {background:var(--still-text);color:var(--still-canvas)}
+.st-segments.st-wrap .st-segment-selection {display:none}
 .st-segments .st-icon {width:15px;height:15px}
 .st-segments button:hover,.st-segments button[aria-checked=true] {color:var(--still-text)}
 .st-segments button[aria-checked=true] {font-weight:650}
@@ -1129,5 +1135,6 @@ div.st-settings-row.st-device:active { scale: 1; }
 }
 @media (prefers-reduced-motion:no-preference) {
   .st-segments:not(.st-tracking) .st-segment-selection {transition:transform var(--still-dur-segment-slide) var(--still-ease)}
+  .st-segments.st-fit:not(.st-tracking) .st-segment-selection {transition:transform var(--still-dur-segment-slide) var(--still-ease),width var(--still-dur-segment-slide) var(--still-ease)}
   .st-segments button {transition:color var(--still-dur-hover) var(--still-ease-out)}
 }

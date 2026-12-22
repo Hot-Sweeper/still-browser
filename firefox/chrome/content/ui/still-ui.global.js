@@ -1792,6 +1792,7 @@ const PACK_TEXT = Object.freeze({
       value: 'The pack\'s value does not fit here', none: 'This app does not have it', never: 'Packs may not change this', unknown: 'Still does not know this',
       file: 'Its file is missing or cannot be read', long: 'It is longer than 2 seconds', big: 'The picture is too large', letters: 'It lacks some letters',
       oled: 'OLED always stays black', code: 'Its code does not follow the rules',
+      desktop: 'Only on the desktop', phone: 'Only on the phone',
     },
     thing: {
       color: { canvas: 'Background colour', text: 'Text colour', muted: 'Quiet text colour', accent: 'Accent colour', line: 'Line colour', danger: 'Warning colour', switch: 'Switch colour', changed: 'Colour of what changed', pill: 'Button colour', slot: 'Card colour', soul: 'Glow colour', title: 'Title colour', shadow: 'Shadow', '': 'Colour' },
@@ -1933,6 +1934,7 @@ const PACK_TEXT = Object.freeze({
       value: 'Der Wert aus dem Pack passt hier nicht', none: 'Das gibt es in dieser App nicht', never: 'Das dürfen Packs nicht ändern', unknown: 'Das kennt Still nicht',
       file: 'Die Datei fehlt oder ist nicht lesbar', long: 'Länger als 2 Sekunden', big: 'Das Bild ist zu groß', letters: 'Es fehlen Buchstaben',
       oled: 'OLED bleibt immer schwarz', code: 'Der Code hält sich nicht an die Regeln',
+      desktop: 'Nur am Desktop', phone: 'Nur am Handy',
     },
     thing: {
       color: { canvas: 'Hintergrundfarbe', text: 'Textfarbe', muted: 'Farbe für leisen Text', accent: 'Akzentfarbe', line: 'Linienfarbe', danger: 'Warnfarbe', switch: 'Schalterfarbe', changed: 'Farbe für Geändertes', pill: 'Knopffarbe', slot: 'Kartenfarbe', soul: 'Leuchtfarbe', title: 'Titelfarbe', shadow: 'Schatten', '': 'Farbe' },
@@ -2569,6 +2571,8 @@ function validatePack(manifest, files = new Map(), ctx = {}) {
     }
     return e;
   };
+  // Why something is not there: only the other form has it ('desktop', 'phone'), or nothing does.
+  const lacking = (forms, has) => BOTH.find((f) => !forms.includes(f) && has(f)) || 'none';
   const meantHere = (e) => !e.for || !e.for.apps || !app || e.for.apps.includes(app);
 
   // Look: checked for every app (the look contract is shared).
@@ -2685,16 +2689,18 @@ function validatePack(manifest, files = new Map(), ctx = {}) {
     const forms = e.for?.forms || ['desktop', 'phone'];
     const offered = C.layouts.filter((l) => forms.some((f) => l.forms.includes(f)));
     const names = [...new Set(offered.map((l) => l.name))];
-    const name = place(`${where}.layout`, entry.layout, { type: 'choice', choices: names, label: W.layoutOf(appName) }, 'none');
+    const name = place(`${where}.layout`, entry.layout, { type: 'choice', choices: names, label: W.layoutOf(appName) }, lacking(forms, (f) => C.layouts.some((l) => l.name === entry.layout && l.forms.includes(f))));
     if (name === undefined) continue;
     e.layout = name;
     e.options = {};
-    // The same layout may offer other options per form: a key must fit every form the entry is for.
-    const Ls = offered.filter((l) => typeof name !== 'string' || l.name === name);
+    // The same layout may offer other options per form: a key is taken when one of the entry's
+    // forms has it, and counts only there (resolveStack).
+    const named = (l) => typeof name !== 'string' || l.name === name, Ls = offered.filter(named);
     for (const [key, raw] of Object.entries(isObj(entry.options) ? entry.options : {})) {
-      const specs = Ls.map((l) => l.options[key]);
-      const spec = specs.every(Boolean) && specs.length ? specs[0] : null;
-      if (!spec) { drop(`${where}.options.${key}`, W.noLayoutOption(appName, key), 'none'); continue; }
+      const specs = Ls.map((l) => l.options[key]).filter(Boolean);
+      const takes = (s) => (isObj(raw) && own(raw, 'option') ? optionByKey.has(raw.option) && !optionFits(optionByKey.get(raw.option), s, W) : !fits(s, raw, W).why);
+      const spec = specs.find(takes) || specs[0];
+      if (!spec) { drop(`${where}.options.${key}`, W.noLayoutOption(appName, key), lacking(forms, (f) => C.layouts.some((l) => named(l) && l.forms.includes(f) && l.options[key]))); continue; }
       const v = place(`${where}.options.${key}`, raw, { ...spec, label: W.layoutOption(key) });
       if (v !== undefined) e.options[key] = v;
     }
@@ -2732,7 +2738,7 @@ function validatePack(manifest, files = new Map(), ctx = {}) {
       if (!here) continue;
       if (!kind) { drop(at, W.notTrigger(trigger), 'unknown'); continue; }
       const offered = C.gestures.filter((g) => g.trigger === trigger && g.forms.some((f) => forms.includes(f)));
-      if (!offered.length) { drop(at, W.noGesture(appName, trigger), 'none'); continue; }
+      if (!offered.length) { drop(at, W.noGesture(appName, trigger), lacking(forms, (f) => C.gestures.some((g) => g.trigger === trigger && g.forms.includes(f)))); continue; }
       if (typeof raw === 'string' && isNever(raw)) { drop(at, W.unsafe, 'never'); continue; }
       const v = place(at, raw, { type: 'choice', choices: offered[0].packable.filter((a) => offered.every((g) => g.packable.includes(a))), label: W.gesture(trigger) }, 'none');
       if (v !== undefined) e.values[trigger] = v;
@@ -2861,9 +2867,9 @@ function soundSeconds(b) {
   }
   return rate && end > skip ? (end - skip) / rate : null;
 }
-function partsHere(pack, app, form) {
-  const here = (e) => (!e.for || ((!e.for.apps || !app || e.for.apps.includes(app)) && (!e.for.forms || !form || e.for.forms.includes(form)))) && !e.elsewhere;
-  return PARTS.filter((p) => (p === 'modules' ? pack.modules.some((m) => (!app || m.slot.split('.')[0] === app) && here(m)) : pack[p].some((e) => here(e) && hasValues(p, e))));
+function partsHere(pack, app, form, input) {
+  const here = (e, p) => (!e.for || ((!e.for.apps || !app || e.for.apps.includes(app)) && (!e.for.forms || !form || e.for.forms.includes(form) || (p === 'gestures' && !!input && e.for.forms.includes(input))))) && !e.elsewhere;
+  return PARTS.filter((p) => (p === 'modules' ? pack.modules.some((m) => (!app || m.slot.split('.')[0] === app) && here(m)) : pack[p].some((e) => here(e, p) && hasValues(p, e))));
 }
 function hasValues(part, e) {
   if (part === 'look') return ['colors', 'motion', 'shape', 'type', 'feel'].some((k) => isObj(e[k]) && Object.keys(e[k]).length);
@@ -2901,15 +2907,22 @@ const entryHolds = (layer, e, app, form) => {
   return true;
 };
 
-function resolveStack(stack, { app, form = 'desktop', contract, words = EN } = {}) {
+/* form: how the page is laid out. input: what the person holds, when it is not the form's own: a
+   desktop app in a narrow window has the phone's layout and still a mouse and keys, so gestures
+   for either hold there, the form's own first. */
+const inputForms = (form, input) => [...new Set([form, input].filter(Boolean))];
+const gesturesHere = (C, forms) => forms.flatMap((f, i) => C.gestures.filter((g) => g.forms.includes(f) && !forms.slice(0, i).some((x) => g.forms.includes(x))))
+  .filter((g, i, all) => all.findIndex((x) => x.trigger === g.trigger) === i);
+
+function resolveStack(stack, { app, form = 'desktop', input = null, contract, words = EN } = {}) {
   const C = normaliseContract(contract);
   const live = stack.filter((l) => l.on !== false);
   const notes = new Map();
   const note = (layer, n) => { const id = layer.pack.id; if (!notes.has(id)) notes.set(id, []); notes.get(id).push(n); };
   const partOn = (l, p) => l.user || l.pack.builtin && l.pack.id === STILL_ID || (l.parts?.[p] ?? PART_ON[p]);
-  const entries = (part) => {
+  const entries = (part, forms = [form]) => {
     const out = [];
-    for (const l of live) if (partOn(l, part)) for (const e of l.pack[part] || []) if (entryHolds(l, e, app, form)) out.push([l, e]);
+    for (const l of live) if (partOn(l, part)) for (const e of l.pack[part] || []) if (forms.some((f) => entryHolds(l, e, app, f))) out.push([l, e]);
     return out;
   };
 
@@ -2955,7 +2968,11 @@ function resolveStack(stack, { app, form = 'desktop', contract, words = EN } = {
     if (!offered) continue;
     if (!layout) layout = { name, from: l.pack.id };
     if (layout.name !== name) continue;
-    for (const [k, raw] of Object.entries(e.options || {})) if (!own(layoutOptions, k)) layoutOptions[k] = { value: deref(l, raw), from: l.pack.id };
+    // One entry may be for both forms: what this form lacks, or takes otherwise, stays out here.
+    for (const [k, raw] of Object.entries(e.options || {})) {
+      const value = deref(l, raw);
+      if (!own(layoutOptions, k) && offered.options[k] && !fits(offered.options[k], value).why) layoutOptions[k] = { value, from: l.pack.id };
+    }
   }
   if (!layout) layout = { name: C.layouts.find((x) => x.forms.includes(form))?.name || 'still', from: STILL_ID };
   const L = C.layouts.find((x) => x.name === layout.name && x.forms.includes(form));
@@ -2977,11 +2994,11 @@ function resolveStack(stack, { app, form = 'desktop', contract, words = EN } = {
 
   // Gestures and keys: the person's, then the packs', then the app's own.
   const gestures = {};
-  for (const g of C.gestures) {
-    if (!g.forms.includes(form) || own(gestures, g.trigger)) continue;
+  const forms = inputForms(form, input);
+  for (const g of gesturesHere(C, forms)) {
     const take = (value, from, among) => { if (!own(gestures, g.trigger) && among.includes(value)) gestures[g.trigger] = { value, from }; };
     for (const l of live) if (l.user && l.gestures) take(l.gestures[g.trigger], 'user', g.choices);
-    for (const [l, e] of entries('gestures')) if (own(e.values || {}, g.trigger)) take(deref(l, e.values[g.trigger]), l.pack.id, g.packable);
+    for (const [l, e] of entries('gestures', forms.filter((f) => g.forms.includes(f)))) if (own(e.values || {}, g.trigger)) take(deref(l, e.values[g.trigger]), l.pack.id, g.packable);
     take(g.default, STILL_ID, g.choices);
   }
 
@@ -3605,11 +3622,13 @@ const packsFolder = Object.freeze({
 });
 
 /* --------------------------------------------------------------- engine
-   createPacks({ app, appName, form, contract, store, root, lang, labels })
+   createPacks({ app, appName, form, input, contract, store, root, lang, labels })
+   input: 'desktop' in a desktop app whose window may take the phone's layout: its mouse and
+   keys keep the gestures the contract offers for the desktop.
    The one object an app talks to. See COMPONENTS.md, Packs. lang picks
    the engine's words (PACK_TEXT); labels changes any of them. */
 function createPacks({
-  app = 'still', appName = 'this app', form = 'desktop', contract = {}, store = memoryStore(),
+  app = 'still', appName = 'this app', form = 'desktop', input = null, contract = {}, store = memoryStore(),
   root = typeof document !== 'undefined' ? document : null, lang = 'en', labels = {}, autoApply = true,
   approvals: approvalStore = typeof localStorage !== 'undefined' ? localStore('still-packs-approvals') : memoryStore(),
 } = {}) {
@@ -3728,7 +3747,7 @@ function createPacks({
     ...order().map((id) => { const e = entry(id); return { pack: packOf(id), on: e.on, parts: e.parts, options: e.options }; }),
     { pack: still, on: true },
   ];
-  const resolveNow = () => resolveStack(stack(), { app, form: form_, contract, words: W });
+  const resolveNow = () => resolveStack(stack(), { app, form: form_, input, contract, words: W });
 
   let edition = 0;
   function emit(kind, id) {
@@ -3812,7 +3831,7 @@ function createPacks({
     /** One pack's row, from the list or from what is available; null when it is not here. */
     row: (id) => (id === BASE_ID || bodies.has(id) ? { ...rowOf(id), ...(told(id) ? {} : { available: true, canMove: false, canRemove: false }) } : null),
     /** "Ember, Calm and Still": what is on, for the Packs row's note. */
-    describe() { return andList([...order().filter((id) => entry(id).on && partsHere(packOf(id), app, form_).length).map((id) => packOf(id).name), still.name], W.and); },
+    describe() { return andList([...order().filter((id) => entry(id).on && partsHere(packOf(id), app, form_, input).length).map((id) => packOf(id).name), still.name], W.and); },
 
     async add(input, { source = 'file' } = {}) {
       try {
@@ -4112,7 +4131,7 @@ function createPacks({
       const L = layoutNow();
       const rows = Object.values(L?.options || {}).filter((o) => o.title);
       if (!rows.length) return [];
-      const without = resolveStack(stack().map((l) => (l.user ? { ...l, arrange: null } : l)), { app, form: form_, contract, words: W }).layout.options;
+      const without = resolveStack(stack().map((l) => (l.user ? { ...l, arrange: null } : l)), { app, form: form_, input, contract, words: W }).layout.options;
       return rows.map((o) => ({
         key: o.key, type: o.type, title: text(o.title, lang), line: text(o.line, lang),
         ...(o.type === 'choice' ? { choices: o.choices.map((v) => ({ value: v, title: text(o.names[v], lang) })) } : {}),
@@ -4127,7 +4146,7 @@ function createPacks({
       const mineNow = state.user.gestures ||= {};
       if (action === undefined) delete mineNow[trigger];
       else {
-        const g = C.gestures.find((x) => x.trigger === trigger && x.forms.includes(form_));
+        const g = gesturesHere(C, inputForms(form_, input)).find((x) => x.trigger === trigger);
         if (!g) return { ok: false, reason: StillArrange.triggerKind(trigger) === 'never' ? W.neverTrigger : W.noGesture(appName, trigger) };
         if (!g.choices.includes(action)) return { ok: false, reason: W.notOneOf(action, g.choices) };
         mineNow[trigger] = action;
@@ -4138,8 +4157,8 @@ function createPacks({
     /** The gestures and keys as rows: [{ trigger, title, choices: [{ value, title }], value, usual, from, changed }]. */
     gestures() {
       if (!C.gestures.length) return [];
-      const without = resolveStack(stack().map((l) => (l.user ? { ...l, gestures: null } : l)), { app, form: form_, contract, words: W }).gestures;
-      return C.gestures.filter((g) => g.forms.includes(form_)).map((g) => ({
+      const without = resolveStack(stack().map((l) => (l.user ? { ...l, gestures: null } : l)), { app, form: form_, input, contract, words: W }).gestures;
+      return gesturesHere(C, inputForms(form_, input)).map((g) => ({
         trigger: g.trigger, title: g.title ? text(g.title, lang) : StillArrange.triggerTitle(g.trigger, lang),
         choices: g.choices.map((a) => ({ value: a, title: a === 'none' ? text(StillArrange.PLACES.none, lang) : text(C.actions.get(a).title, lang) })),
         value: resolved.gestures[g.trigger].value, usual: without[g.trigger].value, from: resolved.gestures[g.trigger].from, changed: own(state.user.gestures || {}, g.trigger),
@@ -5146,8 +5165,10 @@ function themePicker({ names = THEME_NAMES, label = 'Theme' } = {}) {
    while the page is in the document. A row that opens a page of its own (Packs,
    Language) and comes back finds Settings as it was: the same row under the
    eye and in focus, More still open. So does a page built again over the one
-   on screen (another language, the phone layout). Closing Settings forgets it. */
-let settingsAt = null; // { row, index, top, more, focus }: where the person was
+   on screen (another language, the phone layout). Closing Settings forgets it, and so does
+   settings.forget(): call it when a page that Settings opened is left for another part of the
+   app (the gear, a tab), so Settings starts at the top the next time. */
+let settingsAt = null; // { row, index, top, more, focus, inRow }: where the person was
 let settingsOn = null; // the last page built with remember
 const shownNow = (el) => !!el?.isConnected && el.getClientRects().length > 0;
 const pressables = (el) => [...el.querySelectorAll('button, input, [tabindex]')];
@@ -5158,7 +5179,7 @@ function placeOn(el) {
   const box = scrollerOf(el), top = !box || box === doc.scrollingElement ? 0 : box.getBoundingClientRect().top;
   const row = at?.closest('.st-settings-row') || rows.find((r) => r.getClientRects().length && r.getBoundingClientRect().top >= top) || rows[0];
   if (!row) return null;
-  return { row: rowKey(row), index: rows.indexOf(row), top: row.getBoundingClientRect().top, more: !!el.querySelector('.st-more[aria-expanded="true"]'), focus: at ? pressables(el).indexOf(at) : -1 };
+  return { row: rowKey(row), index: rows.indexOf(row), top: row.getBoundingClientRect().top, more: !!el.querySelector('.st-more[aria-expanded="true"]'), focus: at ? pressables(el).indexOf(at) : -1, inRow: at && row.contains(at) ? [row, ...pressables(row)].indexOf(at) : -1 };
 }
 const rowKey = (el) => el.dataset.row || el.querySelector('strong')?.textContent || '';
 const scrollerOf = (el) => { for (let x = el.parentElement; x; x = x.parentElement) if (/(auto|scroll)/.test(getComputedStyle(x).overflowY) && x.scrollHeight > x.clientHeight) return x; return doc.scrollingElement; };
@@ -5166,11 +5187,13 @@ function comeBack(el) {
   const at = settingsAt;
   if (!at) return;
   settingsAt = null;
-  const row = [...el.querySelectorAll('.st-settings-row')].find((r) => rowKey(r) === at.row || (at.index != null && r === el.querySelectorAll('.st-settings-row')[at.index]));
+  // Its own row first, also when rows came or went above it; the same place only when it is gone.
+  const rows = [...el.querySelectorAll('.st-settings-row')], old = rows[at.index];
+  const row = old && rowKey(old) === at.row ? old : rows.find((r) => rowKey(r) === at.row) || old;
   if (!row) return;
   const box = scrollerOf(row);
   if (box) box.scrollTop += row.getBoundingClientRect().top - at.top;
-  if (at.focus != null) { if (at.focus >= 0) pressables(el)[at.focus]?.focus({ preventScroll: true }); return; }
+  if (at.focus != null) { if (at.focus >= 0) (at.inRow >= 0 ? [row, ...pressables(row)][at.inRow] : pressables(el)[at.focus])?.focus({ preventScroll: true }); return; }
   (row.matches('button, [tabindex]') ? row : row.querySelector('[aria-checked="true"], button'))?.focus({ preventScroll: true });
 }
 function updateRow(spec) {
@@ -5248,6 +5271,8 @@ function settings({ title = 'Settings', note, closeLabel = 'Close', moreLabel = 
   doc.addEventListener('keydown', onKey);
   return el;
 }
+/** The person went on to another part of the app from a page Settings opened: it starts at the top the next time. */
+settings.forget = () => { settingsAt = null; };
 
 /* --------------------------------------------------------- settings page
    settingsPage(spec): the one Settings page of every Still app (DESIGN.md,
@@ -5852,8 +5877,29 @@ function segments({ label, items, value, onChange, onAgain }) {
   const marker = root.firstChild, count = items.length;
   root.style.setProperty('--segments', count);
   let active = 0, pending = 0;
+  // Equal parts while every word fits its own. Else each part is as wide as its word needs
+  // (st-fit), and when even that is too wide the words stand as chips on two lines (st-wrap).
+  let boxes = null, wide = -1;
   function position(i) {
-    marker.style.transform = 'translateX(' + i * 100 + '%)';
+    if (!boxes) { marker.style.width = ''; marker.style.transform = 'translateX(' + i * 100 + '%)'; return; }
+    const a = boxes[Math.floor(i)], b = boxes[Math.ceil(i)], k = i - Math.floor(i);
+    marker.style.width = `${a.w + (b.w - a.w) * k}px`;
+    marker.style.transform = `translateX(${a.x + (b.x - a.x) * k - 3}px)`;
+  }
+  function fit() {
+    if (!root.clientWidth) return;
+    wide = root.clientWidth;
+    root.classList.remove('st-fit', 'st-wrap');
+    root.classList.add('st-measure');
+    const need = buttons.map((b) => b.offsetWidth), room = wide - 6;
+    root.classList.remove('st-measure');
+    boxes = null;
+    if (Math.max(...need) > room / count) {
+      const wrap = need.reduce((a, b) => a + b, 0) > room;
+      root.classList.add(wrap ? 'st-wrap' : 'st-fit');
+      if (!wrap) boxes = buttons.map((b) => ({ x: b.offsetLeft, w: b.offsetWidth }));
+    }
+    position(active);
   }
   function select(index, notify = false) {
     const changed = index !== active;
@@ -5887,12 +5933,23 @@ function segments({ label, items, value, onChange, onAgain }) {
   });
   root.setValue = key => select(Math.max(0, items.findIndex(item => item.value === key)));
   root.setValue(value);
+  if (typeof ResizeObserver === 'function') {
+    new ResizeObserver(() => { if (root.clientWidth !== wide) fit(); }).observe(root);
+    doc.fonts?.ready.then(fit);
+  }
   drag(root, {
     axis: 'x',
-    start() { pending = active; root.classList.add('st-tracking'); },
+    start() { if (root.classList.contains('st-wrap')) return false; pending = active; root.classList.add('st-tracking'); },
     move(g) {
       const first = buttons[0].getBoundingClientRect();
-      const at = Math.max(0, Math.min(count-1, (g.x0+g.dx-first.left)/first.width - .5));
+      let at = (g.x0+g.dx-first.left)/first.width - .5;
+      if (boxes) {
+        // Between the middles of the two parts around the pointer.
+        const x = g.x0 + g.dx - first.left + boxes[0].x, mid = boxes.map((b) => b.x + b.w / 2);
+        const i = Math.max(0, mid.findLastIndex((m) => m <= x));
+        at = i === count - 1 || x < mid[0] ? i : i + (x - mid[i]) / (mid[i + 1] - mid[i]);
+      }
+      at = Math.max(0, Math.min(count-1, at));
       pending = Math.round(at);
       position(reduce.matches ? pending : at);
     },

@@ -534,8 +534,10 @@ function themePicker({ names = THEME_NAMES, label = 'Theme' } = {}) {
    while the page is in the document. A row that opens a page of its own (Packs,
    Language) and comes back finds Settings as it was: the same row under the
    eye and in focus, More still open. So does a page built again over the one
-   on screen (another language, the phone layout). Closing Settings forgets it. */
-let settingsAt = null; // { row, index, top, more, focus }: where the person was
+   on screen (another language, the phone layout). Closing Settings forgets it, and so does
+   settings.forget(): call it when a page that Settings opened is left for another part of the
+   app (the gear, a tab), so Settings starts at the top the next time. */
+let settingsAt = null; // { row, index, top, more, focus, inRow }: where the person was
 let settingsOn = null; // the last page built with remember
 const shownNow = (el) => !!el?.isConnected && el.getClientRects().length > 0;
 const pressables = (el) => [...el.querySelectorAll('button, input, [tabindex]')];
@@ -546,7 +548,7 @@ function placeOn(el) {
   const box = scrollerOf(el), top = !box || box === doc.scrollingElement ? 0 : box.getBoundingClientRect().top;
   const row = at?.closest('.st-settings-row') || rows.find((r) => r.getClientRects().length && r.getBoundingClientRect().top >= top) || rows[0];
   if (!row) return null;
-  return { row: rowKey(row), index: rows.indexOf(row), top: row.getBoundingClientRect().top, more: !!el.querySelector('.st-more[aria-expanded="true"]'), focus: at ? pressables(el).indexOf(at) : -1 };
+  return { row: rowKey(row), index: rows.indexOf(row), top: row.getBoundingClientRect().top, more: !!el.querySelector('.st-more[aria-expanded="true"]'), focus: at ? pressables(el).indexOf(at) : -1, inRow: at && row.contains(at) ? [row, ...pressables(row)].indexOf(at) : -1 };
 }
 const rowKey = (el) => el.dataset.row || el.querySelector('strong')?.textContent || '';
 const scrollerOf = (el) => { for (let x = el.parentElement; x; x = x.parentElement) if (/(auto|scroll)/.test(getComputedStyle(x).overflowY) && x.scrollHeight > x.clientHeight) return x; return doc.scrollingElement; };
@@ -554,11 +556,13 @@ function comeBack(el) {
   const at = settingsAt;
   if (!at) return;
   settingsAt = null;
-  const row = [...el.querySelectorAll('.st-settings-row')].find((r) => rowKey(r) === at.row || (at.index != null && r === el.querySelectorAll('.st-settings-row')[at.index]));
+  // Its own row first, also when rows came or went above it; the same place only when it is gone.
+  const rows = [...el.querySelectorAll('.st-settings-row')], old = rows[at.index];
+  const row = old && rowKey(old) === at.row ? old : rows.find((r) => rowKey(r) === at.row) || old;
   if (!row) return;
   const box = scrollerOf(row);
   if (box) box.scrollTop += row.getBoundingClientRect().top - at.top;
-  if (at.focus != null) { if (at.focus >= 0) pressables(el)[at.focus]?.focus({ preventScroll: true }); return; }
+  if (at.focus != null) { if (at.focus >= 0) (at.inRow >= 0 ? [row, ...pressables(row)][at.inRow] : pressables(el)[at.focus])?.focus({ preventScroll: true }); return; }
   (row.matches('button, [tabindex]') ? row : row.querySelector('[aria-checked="true"], button'))?.focus({ preventScroll: true });
 }
 function updateRow(spec) {
@@ -636,6 +640,8 @@ function settings({ title = 'Settings', note, closeLabel = 'Close', moreLabel = 
   doc.addEventListener('keydown', onKey);
   return el;
 }
+/** The person went on to another part of the app from a page Settings opened: it starts at the top the next time. */
+settings.forget = () => { settingsAt = null; };
 
 /* --------------------------------------------------------- settings page
    settingsPage(spec): the one Settings page of every Still app (DESIGN.md,
@@ -1240,8 +1246,29 @@ function segments({ label, items, value, onChange, onAgain }) {
   const marker = root.firstChild, count = items.length;
   root.style.setProperty('--segments', count);
   let active = 0, pending = 0;
+  // Equal parts while every word fits its own. Else each part is as wide as its word needs
+  // (st-fit), and when even that is too wide the words stand as chips on two lines (st-wrap).
+  let boxes = null, wide = -1;
   function position(i) {
-    marker.style.transform = 'translateX(' + i * 100 + '%)';
+    if (!boxes) { marker.style.width = ''; marker.style.transform = 'translateX(' + i * 100 + '%)'; return; }
+    const a = boxes[Math.floor(i)], b = boxes[Math.ceil(i)], k = i - Math.floor(i);
+    marker.style.width = `${a.w + (b.w - a.w) * k}px`;
+    marker.style.transform = `translateX(${a.x + (b.x - a.x) * k - 3}px)`;
+  }
+  function fit() {
+    if (!root.clientWidth) return;
+    wide = root.clientWidth;
+    root.classList.remove('st-fit', 'st-wrap');
+    root.classList.add('st-measure');
+    const need = buttons.map((b) => b.offsetWidth), room = wide - 6;
+    root.classList.remove('st-measure');
+    boxes = null;
+    if (Math.max(...need) > room / count) {
+      const wrap = need.reduce((a, b) => a + b, 0) > room;
+      root.classList.add(wrap ? 'st-wrap' : 'st-fit');
+      if (!wrap) boxes = buttons.map((b) => ({ x: b.offsetLeft, w: b.offsetWidth }));
+    }
+    position(active);
   }
   function select(index, notify = false) {
     const changed = index !== active;
@@ -1275,12 +1302,23 @@ function segments({ label, items, value, onChange, onAgain }) {
   });
   root.setValue = key => select(Math.max(0, items.findIndex(item => item.value === key)));
   root.setValue(value);
+  if (typeof ResizeObserver === 'function') {
+    new ResizeObserver(() => { if (root.clientWidth !== wide) fit(); }).observe(root);
+    doc.fonts?.ready.then(fit);
+  }
   drag(root, {
     axis: 'x',
-    start() { pending = active; root.classList.add('st-tracking'); },
+    start() { if (root.classList.contains('st-wrap')) return false; pending = active; root.classList.add('st-tracking'); },
     move(g) {
       const first = buttons[0].getBoundingClientRect();
-      const at = Math.max(0, Math.min(count-1, (g.x0+g.dx-first.left)/first.width - .5));
+      let at = (g.x0+g.dx-first.left)/first.width - .5;
+      if (boxes) {
+        // Between the middles of the two parts around the pointer.
+        const x = g.x0 + g.dx - first.left + boxes[0].x, mid = boxes.map((b) => b.x + b.w / 2);
+        const i = Math.max(0, mid.findLastIndex((m) => m <= x));
+        at = i === count - 1 || x < mid[0] ? i : i + (x - mid[i]) / (mid[i + 1] - mid[i]);
+      }
+      at = Math.max(0, Math.min(count-1, at));
       pending = Math.round(at);
       position(reduce.matches ? pending : at);
     },

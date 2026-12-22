@@ -569,3 +569,5 @@ svg[data-icon] { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-lin
 @media (prefers-reduced-motion: reduce) { .pair-check { animation: none; stroke-dashoffset: 0; } }
 
 @media (max-width: 560px) { .pair-card { grid-template-columns: 1fr; justify-items: center; padding: 8px 8px 16px; } .pair-copy { text-align: center; } .pair-foot { justify-content: center; } }
+/* A row with nothing to switch yet (no summary service) is quiet as a whole. */
+.st-settings-row[aria-disabled="true"] > .st-settings-copy { opacity: .5; }
