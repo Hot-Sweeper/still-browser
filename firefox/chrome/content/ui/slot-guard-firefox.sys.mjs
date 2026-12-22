@@ -452,4 +452,8 @@ function open({ doc, hosts = [], on }) {
   };
 }
 
-export const slotFrames = Object.freeze({ open });
+export const slotFrames = Object.freeze({
+  open,
+  /** Whether something uses Firefox's accessibility service (a screen reader). StillUI.slot asks each time (StillUI.slotReader). */
+  get reader() { return Services.appinfo.accessibilityEnabled === true; }
+});

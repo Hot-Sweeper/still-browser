@@ -28,7 +28,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import os from 'node:os';
-import { packsFolder, approvalRecord, APPROVALS_FILE } from '../still-packs.js';
+import { packsFolder, approvalRecord, approvalAfter, APPROVALS_FILE } from '../still-packs.js';
 
 const PRINT = /^[0-9a-f]{64}$/;
 const APP = /^[a-z0-9-]{3,64}$/;
@@ -174,7 +174,10 @@ export function watch(base, tell) {
    { v: 1, packs: { <id>: { fingerprint, code, at, slots, hosts, off, revoked } } }.
    The page (the kit's hostApprovals) sends only what it changed, { id:
    record or null }; it is applied to the file as it is now, under
-   packs/.lock (temp file, fsync, rename), so two apps never undo each other. */
+   packs/.lock (temp file, fsync, rename), so two apps never undo each other.
+   A record says in was what it is made from (null: there was none). It counts
+   only while the file still says that, so a yes somebody took back meanwhile
+   stays taken back; taking back and switching off count always. */
 const MOST_APPROVALS = 1000;
 /** The file as { v: 1, packs }: only records with a pack id and an exact fingerprint. */
 export async function readApprovals(base) {
@@ -193,14 +196,15 @@ export async function writeApprovals(base, changes) {
     if (r === null) { if (!approvalRecord(id, { fingerprint: '0'.repeat(64) })) throw new Error('approvals: id'); tidy[id] = null; continue; }
     const ok = approvalRecord(id, r);
     if (!ok) throw new Error('approvals: record');
-    tidy[id] = ok;
+    tidy[id] = 'was' in r ? { ...ok, was: approvalRecord(id, r.was) } : ok;
   }
   await fsp.mkdir(base, { recursive: true });
   const release = await takeLock(base);
   if (!release) throw new Error('the packs folder is busy');
   try {
     const now = await readApprovals(base);
-    for (const [id, r] of Object.entries(tidy)) { if (r) now.packs[id] = r; else delete now.packs[id]; }
+    for (const [id, r] of Object.entries(tidy)) now.packs[id] = approvalAfter(now.packs[id] || null, r);
+    for (const id of Object.keys(tidy)) if (!now.packs[id]) delete now.packs[id];
     if (Object.keys(now.packs).length > MOST_APPROVALS) throw new Error('approvals: too many');
     await writeAtomic(path.join(base, APPROVALS_FILE), `${JSON.stringify(now, null, 1)}\n`, 0o600);
     return now;

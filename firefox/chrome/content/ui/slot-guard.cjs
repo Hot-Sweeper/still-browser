@@ -23,7 +23,11 @@
 //     fence and not the first). No Still app uses WebRTC; one that does passes
 //     { webrtc: true },
 //   - tells the page what it stopped (StillUI.slotBlocked), so the module stops,
-//   - declares itself to every page it guards (StillUI.slotGuard).
+//   - declares itself to every page it guards (StillUI.slotGuard),
+//   - tells every page whether Electron knows of a screen reader
+//     (app.accessibilitySupportEnabled), at the start and when that changes
+//     (StillUI.slotReader): only then may focus stay in a module that nobody
+//     pressed or tabbed into.
 //
 // One call in the main process, before any window opens:
 //
@@ -107,10 +111,28 @@ function createGuard({ requests = false } = {}) {
     } else report(slot, 'frame', wc);
   }
 
+  const pages = new Set();
+  let reader = null;
+  let app = null;
+  try { app = require('electron').app || null; } catch { /* a test without Electron */ }
+  const isThere = () => app?.accessibilitySupportEnabled === true;
+  /** Whether there is a screen reader, to one page or to all when it changed. */
+  function tellReader(wc) { call(wc, 'slotReader', isThere()); }
+  function followReader() {
+    if (reader !== null) return;
+    reader = isThere();
+    if (!app) return;
+    const look = () => { if (isThere() === reader) return; reader = !reader; for (const wc of pages) tellReader(wc); };
+    app.on('accessibility-support-changed', look);
+    app.on('browser-window-focus', look); // not every system tells
+  }
+
   /** Navigation: a slot frame loads slot-frame.html once, then never moves. */
   function guardContents(wc) {
     if (!wc || wc.__stillSlotGuard) return;
     wc.__stillSlotGuard = true;
+    pages.add(wc);
+    followReader();
     if (opts.webrtc !== true) try { wc.setWebRTCIPHandlingPolicy('disable_non_proxied_udp'); } catch { /* not a page */ }
     wc.on('frame-created', (e, { frame } = {}) => { const slot = slotOver(frame); if (slot) endInner(slot, wc); });
     wc.on('did-frame-navigate', (e, url, code, text, isMain, processId, routingId) => {
@@ -134,9 +156,10 @@ function createGuard({ requests = false } = {}) {
       try { url = f?.url || ''; origin = f?.origin; } catch { /* gone */ }
       if (FRAME.test(bare(url)) || isOpaque(origin) && url && !/^about:blank/.test(url)) { e.preventDefault(); report(f, 'leave', wc); }
     });
-    wc.on('destroyed', () => { for (const [k, v] of frames) { try { if (v.parent?.isDestroyed?.()) frames.delete(k); } catch { frames.delete(k); } } });
+    wc.on('destroyed', () => { pages.delete(wc); for (const [k, v] of frames) { try { if (v.parent?.isDestroyed?.()) frames.delete(k); } catch { frames.delete(k); } } });
     // Declare the guard to every page this contents shows, before its slots matter.
     const declare = () => {
+      tellReader(wc);
       try { wc.executeJavaScript(`window.StillUI && window.StillUI.slotGuard && window.StillUI.slotGuard({ navigation: true, permissions: true, requests: true, inner: true, host: 'electron' })`).catch(() => {}); } catch { /* gone */ }
     };
     wc.on('dom-ready', declare);

@@ -117,6 +117,29 @@ async function german() {
     const modeOf = (one) => fs.statSync(one).mode & 0o777;
     if (modeOf(path.dirname(file)) !== 0o777) assert.equal(modeOf(file), 0o600); // a disk without modes says 777 for everything
 
+    // The file as two windows write it: a no always wins, a record made from an older one does not count.
+    const both = await m.runAsync(`const done = arguments[arguments.length - 1]; (async () => {
+      const P = document.getElementById("still-pages").contentWindow.StillUI.packs, { approvalsHost } = ChromeUtils.importESModule("resource://still/StillPacks.sys.mjs");
+      const one = approvalsHost(P), two = approvalsHost(P), id = "org.still-test.two", out = {};
+      const rec = (c, at) => ({ fingerprint: c.repeat(64), at, slots: ["still.strip"], hosts: [] });
+      const write = async (host, change) => { const now = (await host.write({ [id]: change })).packs[id]; return now ? [now.fingerprint[0], now.at, now.off === true, "was" in now] : null; };
+      const yes = rec("a", 1), no = { ...yes, off: true };
+      out.first = await write(one, { ...yes, was: null });
+      out.no = await write(one, { ...no, was: yes });
+      out.lateYes = await write(two, { ...yes, at: 9, was: yes });
+      out.newYes = await write(two, { ...rec("b", 10), was: no });
+      out.lateNo = await write(one, { ...no, was: yes });
+      out.older = await write(one, yes);
+      out.gone = await write(two, null);
+      out.noToNothing = await write(one, { ...no, was: yes });
+      out.yesToNothing = await write(one, { ...yes, was: yes });
+      done(out);
+    })().catch((error) => done(String(error)));`);
+    assert.deepEqual(both, { first: ['a', 1, false, false], no: ['a', 1, true, false], lateYes: ['a', 1, true, false], newYes: ['b', 10, false, false], lateNo: ['b', 10, true, false],
+      older: ['a', 1, false, false], gone: null, noToNothing: null, yesToNothing: null });
+    assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(file, 'utf8')).packs), [ID], 'and the pack in use is untouched');
+    assert.equal(await run('return w.StillUI.slotReader() === (Services.appinfo.accessibilityEnabled === true)'), true, 'the kit hears of a screen reader from Firefox');
+
     // In its place: inside the page, beside the buttons, over nothing of Still's.
     const place = await run('const b=(n)=>{const r=n.getBoundingClientRect();return {left:r.left,top:r.top,right:r.right,bottom:r.bottom}}; return { start: b(start), page: b(gBrowser.selectedBrowser), strip: b(strip), row: b(chrome.querySelector(".slot-row")), buttons: b(chrome.querySelector(".top-controls")), inside: start.parentNode === gBrowser.selectedBrowser.parentNode, above: Boolean(start.compareDocumentPosition(root.querySelector("#still-layer")) & 4) && !root.querySelector("#still-layer").contains(start) }');
     assert.deepEqual(place.start, place.page);

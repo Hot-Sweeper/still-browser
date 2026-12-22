@@ -65,7 +65,10 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 
 /* ------------------------------------------------------------------ places */
 
-/** Where everything lives, from the environment (XDG, then the usual defaults). */
+/**
+ * Where everything lives, from the environment (XDG, then the usual defaults). STILL_PACKS_DIR as in
+ * packs/folder.mjs: an app under test and its service share one folder. The installed unit never has it.
+ */
 export function places(env = process.env) {
   const home = env.HOME || os.homedir();
   const data = env.XDG_DATA_HOME || path.join(home, '.local', 'share');
@@ -74,7 +77,7 @@ export function places(env = process.env) {
   return {
     data,
     sync: path.join(data, 'still', 'sync'),
-    packs: path.join(data, 'still', 'packs'),
+    packs: env.STILL_PACKS_DIR || path.join(data, 'still', 'packs'),
     service: path.join(data, 'still', 'sync', 'service'),
     socket: path.join(runtime, 'still', 'sync.sock'),
     unit: path.join(config, 'systemd', 'user', UNIT),

@@ -13,7 +13,19 @@
 // anything of it runs, and the frames are looked over ten times a second, from
 // before a slot frame's first load until a second after the last one is gone;
 // Qt 6.8 or later, before that no module runs), reports what it stopped to
-// StillUI.slotBlocked and declares itself with StillUI.slotGuard.
+// StillUI.slotBlocked and declares itself with StillUI.slotGuard. It tells the
+// page as well whether a screen reader or the like is running
+// (QAccessible::isActive, StillUI.slotReader): only then may focus stay in a
+// module that nobody pressed or tabbed into.
+//
+// Before anything else in main(), also before QtWebEngineQuick::initialize():
+//
+//   still_slot::ownProcess();
+//
+// It puts --site-per-process into QTWEBENGINE_CHROMIUM_FLAGS, so a sandboxed
+// frame has a process of its own. Qt keeps it in the page's process otherwise,
+// where a module that never rests would freeze the app with Tab, Escape and
+// every button. Without this line no module runs.
 //
 //   #include "vendor/still/slot_guard_qt.h"
 //   auto *page = new StillSlotGuardPage(profile, view);
@@ -30,14 +42,16 @@
 //   WebEngineView {
 //     id: ui
 //     settings.playbackRequiresUserGesture: true
-//     userScripts.collection: [ { name: "still-slot-guard", sourceCode: slotGuard.frameScript(), injectionPoint: WebEngineScript.DocumentCreation, worldId: WebEngineScript.MainWorld, runsOnSubFrames: true } ]
+//     profile.userScripts.collection: [ { name: "still-slot-guard", sourceCode: slotGuard.frameScript(), injectionPoint: WebEngineScript.DocumentCreation, worldId: WebEngineScript.MainWorld, runsOnSubFrames: true } ]
 //     onNavigationRequested: (r) => { if (!slotGuard.acceptNavigation(r.url, r.isMainFrame, ui.mainFrame)) r.reject() }
 //     onPermissionRequested: (p) => { if (!slotGuard.ownOrigin(p.origin, ui.url)) { p.deny(); slotGuard.reportBlocked("", "permission") } }
 //     onLoadingChanged: (i) => { if (i.status === WebEngineView.LoadSucceededStatus) ui.runJavaScript(slotGuard.declareScript()) }
 //   }
 //   Timer { interval: 100; repeat: true; running: slotGuard.looking; triggeredOnStart: true; onTriggered: slotGuard.look(ui.mainFrame) }
 //   Connections { target: slotGuard; function onRunScript(js) { ui.runJavaScript(js) } }
-// Without both the script and the timer the guard does not declare itself whole and no module runs.
+// Without the script, the timer and ownProcess() the guard does not declare itself whole and no module runs.
+// The script belongs to the profile, not to the view (profile.userScripts): only so a frame's own process has it
+// before any frame is in it.
 // looking is true for the app's first second, which shows that the timer is there, and from then on only
 // while there is a slot frame: an app without a module looks at nothing.
 //
@@ -46,6 +60,8 @@
 // QWebEnginePermission; older Qt uses featurePermissionRequested.
 #pragma once
 
+#include <QAccessible>
+#include <QCoreApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
@@ -68,6 +84,16 @@
 #include <functional>
 
 namespace still_slot {
+// A process of its own for every sandboxed frame (see the top; the same flags in slot_guard_qt.py). The second
+// one saves the empty process Chromium would then keep ready for the next frame, about 20 MB.
+inline bool ownProcessAsked() { return qgetenv("QTWEBENGINE_CHROMIUM_FLAGS").split(' ').contains("--site-per-process"); }
+inline void ownProcess() {
+    if (ownProcessAsked()) return;
+    if (QCoreApplication::instance()) { qWarning("still_slot::ownProcess() comes before the application object: no module runs"); return; }
+    QByteArray flags = qgetenv("QTWEBENGINE_CHROMIUM_FLAGS");
+    if (!flags.contains("--disable-features")) flags += " --disable-features=SpareRendererForSitePerProcess";
+    qputenv("QTWEBENGINE_CHROMIUM_FLAGS", (flags + " --site-per-process").trimmed());
+}
 inline bool isSlotFrame(const QUrl &u) { return u.path().endsWith(QStringLiteral("/slot-frame.html")); }
 // Where the kit's slot-frame.html is served from: the app's files, or its resources.
 inline bool isKitFrame(const QUrl &u) { return (u.isLocalFile() || u.scheme() == u"qrc") && isSlotFrame(u); }
@@ -134,10 +160,14 @@ inline Seen seen(const QWebEngineFrame &main) {
     return out;
 }
 #endif
+inline QString readerScript(bool there) {
+    return QStringLiteral("window.StillUI && window.StillUI.slotReader && window.StillUI.slotReader(%1);")
+        .arg(there ? QStringLiteral("true") : QStringLiteral("false"));
+}
 inline QString declareScript(bool inner) {
-    return QStringLiteral("window.StillUI && window.StillUI.slotGuard && "
+    return readerScript(QAccessible::isActive()) + QStringLiteral("window.StillUI && window.StillUI.slotGuard && "
                           "window.StillUI.slotGuard({ navigation: true, permissions: true, requests: true, inner: %1, host: 'qt' })")
-        .arg(inner ? QStringLiteral("true") : QStringLiteral("false"));
+        .arg(inner && ownProcessAsked() ? QStringLiteral("true") : QStringLiteral("false"));
 }
 inline QString blockedScript(const QString &token, const QString &what) {
     const QJsonObject o{ { QStringLiteral("token"), token }, { QStringLiteral("what"), what } };
@@ -197,17 +227,20 @@ public:
             reportBlocked(QString(), QStringLiteral("permission:%1").arg(int(f)));
         });
 #endif
-        connect(this, &QWebEnginePage::loadFinished, this, [this](bool) { runJavaScript(still_slot::declareScript(QT_VERSION >= QT_VERSION_CHECK(6, 8, 0))); });
+        connect(this, &QWebEnginePage::loadFinished, this, [this](bool) { m_reader = QAccessible::isActive(); runJavaScript(still_slot::declareScript(QT_VERSION >= QT_VERSION_CHECK(6, 8, 0))); });
         QWebEngineScript script;
         script.setName(QStringLiteral("still-slot-guard"));
         script.setSourceCode(still_slot::frameScript());
         script.setInjectionPoint(QWebEngineScript::DocumentCreation);
         script.setWorldId(QWebEngineScript::MainWorld);
         script.setRunsOnSubFrames(true);
-        scripts().insert(script);
+        // The profile's, not the page's: a frame's own process must have it before any frame is in it.
+        if (this->profile()->scripts()->find(script.name()).isEmpty()) this->profile()->scripts()->insert(script);
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
         m_looking.setInterval(100);
+        m_reader = QAccessible::isActive();
         connect(&m_looking, &QTimer::timeout, this, [this] {
+            if (m_reader != QAccessible::isActive()) runJavaScript(still_slot::readerScript(m_reader = !m_reader));
             const still_slot::Seen s = still_slot::seen(mainFrame());
             for (const QString &token : s.inner) {
                 if (m_ended.contains(token)) continue;
@@ -256,6 +289,7 @@ protected:
 
 private:
     QTimer m_looking;
+    bool m_reader = false; // what the page was told last
     int m_none = 0;
     QSet<QString> m_ended;
     // The page holds a frame StillUI.slot made for this token that has not
@@ -322,11 +356,12 @@ public:
         if (still_slot::isOpaque(origin) || still_slot::isSlotFrame(origin)) return false;
         return origin.scheme() == page.scheme() && origin.host() == page.host();
     }
-    Q_INVOKABLE QString declareScript() const { return still_slot::declareScript(m_scripted && m_looked); }
+    Q_INVOKABLE QString declareScript() { m_reader = QAccessible::isActive(); return still_slot::declareScript(m_scripted && m_looked); }
     // What runs in every sandboxed frame first (userScripts), and the look for frames inside a module's (a Timer).
     Q_INVOKABLE QString frameScript() { m_scripted = true; return still_slot::frameScript(); }
     Q_INVOKABLE void look(const QWebEngineFrame &mainFrame) {
         m_looked = true;
+        if (m_reader != QAccessible::isActive()) emit runScript(still_slot::readerScript(m_reader = !m_reader));
         const still_slot::Seen s = still_slot::seen(mainFrame);
         for (const QString &token : s.inner) {
             if (m_ended.contains(token)) continue;
@@ -349,7 +384,7 @@ signals:
 
 private:
     void setLooking(bool on) { if (m_looking != on) { m_looking = on; emit lookingChanged(); } }
-    bool m_scripted = false, m_looked = false, m_looking = true;
+    bool m_scripted = false, m_looked = false, m_looking = true, m_reader = false;
     int m_none = 0;
     QSet<QString> m_ended;
     std::function<bool(const QUrl &)> m_allowSubframe;

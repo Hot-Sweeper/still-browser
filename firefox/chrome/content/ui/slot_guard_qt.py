@@ -18,12 +18,19 @@ module until the host declares this guard. The guard:
     modules declared (QWebEngineUrlRequestInterceptor),
   - ends a module that makes a frame inside its own, however it was made: in
     every sandboxed frame WebRTC and the like are taken away before anything
-    of it runs (FRAME_SCRIPT, a script of the page's at document creation),
+    of it runs (FRAME_SCRIPT, a script of the profile's at document creation),
     and the frames are looked over ten times a second, from before a slot
     frame's first load until a second after the last one is gone (an app
     without a module looks at nothing),
   - tells the page what it stopped (StillUI.slotBlocked), so the module stops,
+  - gives sandboxed frames a process of their own (OWN_PROCESS below, put into
+    QTWEBENGINE_CHROMIUM_FLAGS when this file is imported): Qt keeps them in
+    the page's process otherwise, where a module that never rests would freeze
+    the app with Tab, Escape and every button. Without the flag no module runs,
   - declares itself to the page after each load (StillUI.slotGuard),
+  - tells the page whether a screen reader or the like is running
+    (QAccessible.isActive, StillUI.slotReader): only then may focus stay in a
+    module that nobody pressed or tabbed into,
   - keeps media from starting without a gesture (PlaybackRequiresUserGesture).
 
 Use SlotGuardPage in place of QWebEnginePage:
@@ -32,6 +39,12 @@ Use SlotGuardPage in place of QWebEnginePage:
     page = SlotGuardPage(profile, view)
     page.app_permission_requested.connect(my_handler)  # not permissionRequested
     view.setPage(page)
+
+Import it before the QApplication is made (Qt reads the flags once, when the
+web engine starts), and add to QTWEBENGINE_CHROMIUM_FLAGS after that, never
+replace it:
+
+    os.environ['QTWEBENGINE_CHROMIUM_FLAGS'] += ' --force-prefers-reduced-motion'
 
 Qt keeps file:// and qrc: pages off the network unless
 LocalContentCanAccessRemoteUrls is on; an app whose modules declare hosts
@@ -48,10 +61,13 @@ so keep that list to local pages. Still Player (C++): slot_guard_qt.h.
 from __future__ import annotations
 
 import json
+import os
 import re
+import sys
 from urllib.parse import parse_qs
 
-from PySide6.QtCore import QTimer, QUrl, Signal
+from PySide6.QtCore import QCoreApplication, QTimer, QUrl, Signal
+from PySide6.QtGui import QAccessible
 from PySide6.QtWebEngineCore import (
     QWebEnginePage,
     QWebEngineScript,
@@ -72,6 +88,32 @@ FRAME_SCRIPT = """(() => {
   }
   if (window.parent !== window.top) window.stop();
 })();"""
+
+
+# A process of its own for every sandboxed frame. The second one saves the empty process
+# Chromium would then keep ready for the next frame (about 20 MB in every app).
+OWN_PROCESS = "--site-per-process"
+NO_SPARE = "--disable-features=SpareRendererForSitePerProcess"
+FLAGS = "QTWEBENGINE_CHROMIUM_FLAGS"
+
+
+def _own_process():
+    have = os.environ.get(FLAGS, "")
+    if OWN_PROCESS in have.split():
+        return True
+    if QCoreApplication.instance() is not None:
+        return False  # too late to be sure that Qt still reads them
+    more = [OWN_PROCESS] if "--disable-features" in have else [OWN_PROCESS, NO_SPARE]
+    os.environ[FLAGS] = " ".join([have, *more]).strip()
+    return True
+
+
+_asked = _own_process()
+
+
+def own_process() -> bool:
+    """Sandboxed frames have a process of their own: asked for in time, and not taken out since."""
+    return _asked and OWN_PROCESS in os.environ.get(FLAGS, "").split()
 
 
 # Looks in a row without a slot frame before the guard stops looking.
@@ -156,15 +198,22 @@ class SlotGuardPage(QWebEnginePage):
         script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
         script.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
         script.setRunsOnSubFrames(True)
-        self.scripts().insert(script)
+        # The profile's, not the page's: a frame's own process must have it before any frame is in it.
+        if not self.profile().scripts().find(script.name()):
+            self.profile().scripts().insert(script)
         self._ended: set[str] = set()
         self._looking = QTimer(self)
         self._looking.setInterval(100)
         self._looking.timeout.connect(self._look)
         self._none = 0
+        self._own = own_process()
+        if not self._own:
+            print(f"slot_guard_qt: no module runs, {OWN_PROCESS} is not in {FLAGS} (see slot_guard_qt.py)", file=sys.stderr)
+        self._reader = None
 
     # --- frames inside a module's -------------------------------------------
     def _look(self):
+        self._tell_reader()
         there = False
         stack = list(self.mainFrame().children())
         while stack:
@@ -253,9 +302,17 @@ class SlotGuardPage(QWebEnginePage):
         js = "window.StillUI && window.StillUI.slotBlocked && window.StillUI.slotBlocked(%s)" % json.dumps({"token": token, "what": what})
         self.runJavaScript(js)
 
+    def _tell_reader(self, again=False):
+        """Whether something reads the screen: at each load, and when it changed while there is a module."""
+        now = QAccessible.isActive()
+        if again or now != self._reader:
+            self._reader = now
+            self.runJavaScript("window.StillUI && window.StillUI.slotReader && window.StillUI.slotReader(%s)" % json.dumps(now))
+
     def _declare(self, ok: bool):
+        self._tell_reader(True)
         self.runJavaScript(
             "window.StillUI && window.StillUI.slotGuard && "
             "window.StillUI.slotGuard({ navigation: true, permissions: true, requests: true, inner: %s, host: 'qt' })"
-            % ("true" if hasattr(self, "mainFrame") else "false")
+            % ("true" if hasattr(self, "mainFrame") and self._own else "false")
         )

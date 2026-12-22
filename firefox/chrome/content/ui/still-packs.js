@@ -231,7 +231,7 @@ export const PACK_TEXT = Object.freeze({
       layout: 'Layout', setting: 'Setting', gesture: 'Gesture', option: 'Option', module: 'Part with code', quote: (s) => `"${s}"`,
     },
     // Refused, one plain line.
-    notZip: 'This is not a .stillpack file (no zip directory found)',
+    notZip: 'This is not a .stillpack file',
     zip64: 'Large zip files (zip64) are not used for packs',
     tooManyFiles: (max) => `The pack has more than ${max} files`,
     zipDamaged: 'The zip directory is damaged',
@@ -379,7 +379,7 @@ export const PACK_TEXT = Object.freeze({
       about: { description: 'Beschreibung', homepage: 'Website', updates: 'Update-Adresse', license: 'Lizenz' },
       layout: 'Anordnung', setting: 'Einstellung', gesture: 'Geste', option: 'Option', module: 'Teil mit Code', quote: (s) => `„${s}“`,
     },
-    notZip: 'Das ist keine .stillpack-Datei (kein Zip-Verzeichnis gefunden)',
+    notZip: 'Das ist keine .stillpack-Datei',
     zip64: 'Große Zip-Dateien (zip64) werden für Packs nicht genutzt',
     tooManyFiles: (max) => `Das Pack hat mehr als ${max} Dateien`,
     zipDamaged: 'Das Zip-Verzeichnis ist beschädigt',
@@ -1858,7 +1858,9 @@ export function localStore(key = 'still-packs') {
    lists: host.read() -> the file as an object (or null), host.write(changes)
    -> the file after the write. changes is { <id>: record | null } with only
    what this app changed, so two apps never undo each other: the host applies
-   them to the file as it is now under packs/.lock (temp file, fsync, rename).
+   them to the file as it is now under packs/.lock (temp file, fsync, rename),
+   each with approvalAfter. A record has one more field on its way, was: the
+   record this app had read when it made this one.
    Approvals an older kit kept in this page's localStorage move into the file
    once, then leave the page. The engine takes it as createPacks({ approvals }),
    and the app calls refresh() when the folder changed. */
@@ -1878,6 +1880,15 @@ export function approvalRecord(id, rec) {
   if (Number.isFinite(rec.revoked)) out.revoked = rec.revoked;
   return out;
 }
+/** What the file says of a pack after a change ({ ...record, was } or null), now being the record there or null.
+    A host calls it under packs/.lock. A record made from another one than is there now does not count: somebody
+    said something else meanwhile. A person's no does: taken back is gone, switched off is off whatever came between. */
+export function approvalAfter(now, change) {
+  if (!change) return null;
+  const { was, ...record } = change;
+  if (was === undefined || sameValue(now, was)) return record; // no was: an older page
+  return now && record.off && !was?.off ? { ...now, off: true } : now;
+}
 export function hostApprovals(host, first = null, { legacyKey = LEGACY_APPROVALS, tell = (e) => console.warn('packs: approvals not saved', e) } = {}) {
   const tidy = (raw) => {
     const a = StillModules.approvalsOf(raw);
@@ -1893,7 +1904,7 @@ export function hostApprovals(host, first = null, { legacyKey = LEGACY_APPROVALS
   // What the engine sees: the file, then what is still on its way.
   const view = () => {
     const v = clone(disk);
-    for (const c of queue) for (const [id, r] of Object.entries(c)) { if (r) v.packs[id] = clone(r); else delete v.packs[id]; }
+    for (const c of queue) for (const [id, r] of Object.entries(c)) { if (r) { v.packs[id] = clone(r); delete v.packs[id].was; } else delete v.packs[id]; }
     return v;
   };
   let seen = null;
@@ -1923,7 +1934,7 @@ export function hostApprovals(host, first = null, { legacyKey = LEGACY_APPROVALS
   const moved = {};
   for (const [id, r] of Object.entries(StillModules.approvalsOf(legacy).packs)) {
     const ok = approvalRecord(id, r);
-    if (ok && !disk.packs[id]) moved[id] = ok;
+    if (ok && !disk.packs[id]) moved[id] = { ...ok, was: null };
   }
   const ready = (async () => {
     if (legacy == null) return;
@@ -1942,7 +1953,7 @@ export function hostApprovals(host, first = null, { legacyKey = LEGACY_APPROVALS
       const n = tidy(next), was = seen || view();
       const changes = {};
       for (const id of new Set([...Object.keys(was.packs), ...Object.keys(n.packs)])) {
-        if (!sameValue(was.packs[id] ?? null, n.packs[id] ?? null)) changes[id] = n.packs[id] ?? null;
+        if (!sameValue(was.packs[id] ?? null, n.packs[id] ?? null)) changes[id] = n.packs[id] ? { ...n.packs[id], was: was.packs[id] ?? null } : null;
       }
       seen = n;
       if (!Object.keys(changes).length) return running || Promise.resolve();

@@ -1105,8 +1105,10 @@ function modulePolicy({ hash, hosts = [], wasm = false }) {
 
 /* ------------------------------------------------------------- messages
    Over a MessageChannel, every message { v: 1, type, ... }.
-   App to module: init, state, look, motion, focus (objects).
-   Module to app: ready, height, act, key, touch, big, error, blocked, as
+   App to module: init, state, look, motion, focus, and for the frame's own
+   runtime keys (the keyboard is the module's now) and ping (objects).
+   Module to app: ready, height, act, key, touch, rest, here, outside, pong,
+   big, error, blocked, as
    JSON text: the frame's runtime turns each one into text and checks its
    length before it posts, and the app takes nothing but a string of 64 KB
    at most, so a module cannot make the app copy a large object.
@@ -1150,10 +1152,14 @@ function checkFromModule(raw, slot) {
       return { ok: true, msg };
     // A real pointer or key press inside the frame: focus may follow it.
     case 'touch': return keys() ? { ok: true, msg } : bad('touch takes nothing');
-    // Focus came in and nothing in the frame asked for it (a screen reader).
-    case 'outside': return keys() ? { ok: true, msg } : bad('outside takes nothing');
-    // That press is over: did it end in a field people write in?
-    case 'rest': return keys('text') && typeof msg.text === 'boolean' ? { ok: true, msg } : bad('rest needs text');
+    // Focus came in and nothing in the frame asked for it (a screen reader). soon: right after a key or something that opened.
+    case 'outside': return keys('soon') && typeof msg.soon === 'boolean' ? { ok: true, msg } : bad('outside needs soon');
+    // That press is over: did it end in a field people write in? turn: which stay of the focus this is (keys answers it).
+    case 'rest': return keys('text', 'turn') && typeof msg.text === 'boolean' && Number.isInteger(msg.turn) ? { ok: true, msg } : bad('rest needs text and turn');
+    // The focus is in the frame, and it hears nothing before the app says why.
+    case 'here': return keys('turn') && Number.isInteger(msg.turn) ? { ok: true, msg } : bad('here needs turn');
+    // It still answers (ping).
+    case 'pong': return keys() ? { ok: true, msg } : bad('pong takes nothing');
     // The runtime refused to send something over 64 KB.
     case 'big': return bad('too large');
     case 'error': case 'blocked':
@@ -1864,7 +1870,7 @@ const PACK_TEXT = Object.freeze({
       layout: 'Layout', setting: 'Setting', gesture: 'Gesture', option: 'Option', module: 'Part with code', quote: (s) => `"${s}"`,
     },
     // Refused, one plain line.
-    notZip: 'This is not a .stillpack file (no zip directory found)',
+    notZip: 'This is not a .stillpack file',
     zip64: 'Large zip files (zip64) are not used for packs',
     tooManyFiles: (max) => `The pack has more than ${max} files`,
     zipDamaged: 'The zip directory is damaged',
@@ -2012,7 +2018,7 @@ const PACK_TEXT = Object.freeze({
       about: { description: 'Beschreibung', homepage: 'Website', updates: 'Update-Adresse', license: 'Lizenz' },
       layout: 'Anordnung', setting: 'Einstellung', gesture: 'Geste', option: 'Option', module: 'Teil mit Code', quote: (s) => `„${s}“`,
     },
-    notZip: 'Das ist keine .stillpack-Datei (kein Zip-Verzeichnis gefunden)',
+    notZip: 'Das ist keine .stillpack-Datei',
     zip64: 'Große Zip-Dateien (zip64) werden für Packs nicht genutzt',
     tooManyFiles: (max) => `Das Pack hat mehr als ${max} Dateien`,
     zipDamaged: 'Das Zip-Verzeichnis ist beschädigt',
@@ -3491,7 +3497,9 @@ function localStore(key = 'still-packs') {
    lists: host.read() -> the file as an object (or null), host.write(changes)
    -> the file after the write. changes is { <id>: record | null } with only
    what this app changed, so two apps never undo each other: the host applies
-   them to the file as it is now under packs/.lock (temp file, fsync, rename).
+   them to the file as it is now under packs/.lock (temp file, fsync, rename),
+   each with approvalAfter. A record has one more field on its way, was: the
+   record this app had read when it made this one.
    Approvals an older kit kept in this page's localStorage move into the file
    once, then leave the page. The engine takes it as createPacks({ approvals }),
    and the app calls refresh() when the folder changed. */
@@ -3511,6 +3519,15 @@ function approvalRecord(id, rec) {
   if (Number.isFinite(rec.revoked)) out.revoked = rec.revoked;
   return out;
 }
+/** What the file says of a pack after a change ({ ...record, was } or null), now being the record there or null.
+    A host calls it under packs/.lock. A record made from another one than is there now does not count: somebody
+    said something else meanwhile. A person's no does: taken back is gone, switched off is off whatever came between. */
+function approvalAfter(now, change) {
+  if (!change) return null;
+  const { was, ...record } = change;
+  if (was === undefined || sameValue(now, was)) return record; // no was: an older page
+  return now && record.off && !was?.off ? { ...now, off: true } : now;
+}
 function hostApprovals(host, first = null, { legacyKey = LEGACY_APPROVALS, tell = (e) => console.warn('packs: approvals not saved', e) } = {}) {
   const tidy = (raw) => {
     const a = StillModules.approvalsOf(raw);
@@ -3526,7 +3543,7 @@ function hostApprovals(host, first = null, { legacyKey = LEGACY_APPROVALS, tell 
   // What the engine sees: the file, then what is still on its way.
   const view = () => {
     const v = clone(disk);
-    for (const c of queue) for (const [id, r] of Object.entries(c)) { if (r) v.packs[id] = clone(r); else delete v.packs[id]; }
+    for (const c of queue) for (const [id, r] of Object.entries(c)) { if (r) { v.packs[id] = clone(r); delete v.packs[id].was; } else delete v.packs[id]; }
     return v;
   };
   let seen = null;
@@ -3556,7 +3573,7 @@ function hostApprovals(host, first = null, { legacyKey = LEGACY_APPROVALS, tell 
   const moved = {};
   for (const [id, r] of Object.entries(StillModules.approvalsOf(legacy).packs)) {
     const ok = approvalRecord(id, r);
-    if (ok && !disk.packs[id]) moved[id] = ok;
+    if (ok && !disk.packs[id]) moved[id] = { ...ok, was: null };
   }
   const ready = (async () => {
     if (legacy == null) return;
@@ -3575,7 +3592,7 @@ function hostApprovals(host, first = null, { legacyKey = LEGACY_APPROVALS, tell 
       const n = tidy(next), was = seen || view();
       const changes = {};
       for (const id of new Set([...Object.keys(was.packs), ...Object.keys(n.packs)])) {
-        if (!sameValue(was.packs[id] ?? null, n.packs[id] ?? null)) changes[id] = n.packs[id] ?? null;
+        if (!sameValue(was.packs[id] ?? null, n.packs[id] ?? null)) changes[id] = n.packs[id] ? { ...n.packs[id], was: was.packs[id] ?? null } : null;
       }
       seen = n;
       if (!Object.keys(changes).length) return running || Promise.resolve();
@@ -4930,7 +4947,7 @@ const { arrange, PLACES, GESTURES, GESTURE_PLACES, triggerKind, triggerTitle, ke
 /** Readable source for every module (still-modules.js), for check.mjs and the marketplace. */
 const moduleSourceProblems = StillModules.moduleSourceProblems;
 
-return Object.freeze({ PACK_FORMAT, LOOK_CONTRACT, STILL_ID, BASE_ID, CONTEXTS, PARTS, LIMITS, SOUND_MOMENTS, parseColor, over, contrast, huesApart, parseShadow, LOOK, text, PACK_TEXT, packWords, PackError, readZip, writeZip, fingerprint, codePrint, shortPrint, readPack, cleanSvg, pictureSize, fontCovers, isNever, normaliseContract, declaredContract, ownOf, leftOutWords, nameProblem, validatePack, soundSeconds, partsHere, resolveStack, mutedOnPicture, scrimFor, lookVars, lookCss, trustedColors, lookForScript, memoryStore, localStore, APPROVALS_FILE, approvalRecord, hostApprovals, sameValue, mergeState, sharedStore, appFileParts, packsFolder, createPacks, MARKET, MARKET_TEXT, marketWords, appTitle, marketAddress, compareVersions, parseIndex, marketUpdates, checkDownload, createMarket, marketFetch, moduleSourceProblems, arrange, PLACES, GESTURES, GESTURE_PLACES, triggerKind, triggerTitle, keyTrigger, STILL_PACK, BASE_PACK });
+return Object.freeze({ PACK_FORMAT, LOOK_CONTRACT, STILL_ID, BASE_ID, CONTEXTS, PARTS, LIMITS, SOUND_MOMENTS, parseColor, over, contrast, huesApart, parseShadow, LOOK, text, PACK_TEXT, packWords, PackError, readZip, writeZip, fingerprint, codePrint, shortPrint, readPack, cleanSvg, pictureSize, fontCovers, isNever, normaliseContract, declaredContract, ownOf, leftOutWords, nameProblem, validatePack, soundSeconds, partsHere, resolveStack, mutedOnPicture, scrimFor, lookVars, lookCss, trustedColors, lookForScript, memoryStore, localStore, APPROVALS_FILE, approvalRecord, approvalAfter, hostApprovals, sameValue, mergeState, sharedStore, appFileParts, packsFolder, createPacks, MARKET, MARKET_TEXT, marketWords, appTitle, marketAddress, compareVersions, parseIndex, marketUpdates, checkDownload, createMarket, marketFetch, moduleSourceProblems, arrange, PLACES, GESTURES, GESTURE_PLACES, triggerKind, triggerTitle, keyTrigger, STILL_PACK, BASE_PACK });
 })();
 
 const doc = typeof document !== 'undefined' ? document : null;
@@ -6696,7 +6713,7 @@ const PACK_WORDS = {
   note: 'Top wins. What a pack leaves out comes from the next one down.',
   row: 'Packs',
   follow: 'Follow shared packs',
-  followLine: 'Uses the packs you chose for every Still app',
+  followLine: 'Uses the packs all your Still apps share',
   ownLine: 'This app has its own packs now. Turn it on to use the shared ones again.',
   list: 'Top wins',
   unused: 'Not used here',
@@ -6779,7 +6796,7 @@ const PACK_WORDS_DE = {
   note: 'Oben gewinnt. Was ein Pack auslässt, kommt vom nächsten darunter.',
   row: 'Packs',
   follow: 'Gemeinsamen Packs folgen',
-  followLine: 'Nutzt die Packs, die du für alle Still Apps gewählt hast',
+  followLine: 'Nutzt die Packs, die alle deine Still Apps teilen',
   ownLine: 'Diese App hat jetzt eigene Packs. Schalte es ein, um wieder die gemeinsamen zu nutzen.',
   list: 'Oben gewinnt',
   unused: 'Hier nicht genutzt',
@@ -8334,6 +8351,11 @@ function devicesGroup(host, opts = {}) {
    frame, the frame goes, the part shows again and the Packs page says why.
    Never a broken screen.
 
+   The keyboard is the app's. A module hears a key only after a press inside its frame, a Tab into it or
+   handle.focus(): until then its frame is deaf, whatever put the focus there (slot-frame.html), and the focus goes
+   back. Tab, Escape and a press on the app always get it back, also from a module that hangs. The one exception is
+   focus a screen reader sets, and only while the host says that there is one (StillUI.slotReader).
+
    A content policy cannot stop a frame from navigating itself, so a module
    runs only where the host has declared its guard: StillUI.slotGuard({
    navigation: true, permissions: true, inner: true }) after it stopped slot
@@ -8359,6 +8381,16 @@ function slotGuard(info) {
   for (const s of liveSlots) s.hostChanged();
   return ok;
 }
+// Focus nobody pressed or tabbed for goes back to the app. A screen reader sets it just so, and cannot be told
+// from what a module gets the browser to do. So it may stay only while the computer says that one is there.
+let readerThere = false;
+/** The host: does the computer say that an assistive technology is running? Only true counts, and it may change
+    at any time. Never told: no. The kit's guards tell it by themselves; a host with frames of its own has it as
+    frames.reader. slotReader() alone answers. */
+function slotReader(on) {
+  if (on !== undefined) readerThere = on === true;
+  return readerThere || slotHost?.frames?.reader === true;
+}
 /** The host guard stopped something a module's frame tried: { token, what }.
     The frame with that token stops; an unknown token stops every module. */
 function slotBlocked(report = {}) {
@@ -8375,6 +8407,17 @@ function slotLost({ tokens = [] } = {}) {
   const lost = [...liveSlots].filter((s) => tokens.includes(s.token()));
   for (const s of lost) s.again();
   return lost.length;
+}
+/** A module that never rests was taken out. Others may stand still with it: their frames are in its process, which
+    ends once none is left in it, and until then a new module would land there too. Who does not answer now starts
+    again, all together, in a new one. */
+function freeOthers() {
+  const silent = new Set([...liveSlots].filter((s) => s.token()));
+  for (const s of silent) s.ask(() => silent.delete(s));
+  setTimeout(() => {
+    for (const s of silent) s.pause();
+    setTimeout(() => { for (const s of silent) if (liveSlots.has(s)) s.again(); }, 500);
+  }, 1000);
 }
 // What a guard or the frame reported, as the reason the module stopped.
 const blockedWhy = (what) => (what === 'leave' || what === 'refresh' ? ['whyLeft']
@@ -8394,6 +8437,8 @@ const focusTrails = new WeakMap();
 // One Tab is one move, so it is spent as soon as focus has arrived somewhere.
 const NEVER = -1e9;
 let tab = { at: NEVER, from: null };
+// How a module that has the keyboard is looked after: see look() in mount.
+const LOOK_MS = 250, PRESS_LOOKS = 4, STUCK_LOOKS = 16;
 const tabSpent = () => { tab = { at: NEVER, from: null }; };
 // What showed a focus ring while it had the focus, or is written in: after a press in a module the keyboard goes back to such
 // a part only. A button pressed with the mouse would be pressed again by the next Space.
@@ -8422,7 +8467,9 @@ function watchFocus(d) {
   // field; the caret itself still says so. Without it nobody knew where to give focus back.
   d.addEventListener('selectionchange', () => { if (d.activeElement !== trail.at(-1)) seen(d.activeElement); }, true);
   // Let go of, not gone: from here on the app has the keyboard with nothing in focus.
-  d.addEventListener('focusout', () => setTimeout(() => { if (inNothing(d) && trail.length && holdsFocus(trail.at(-1))) trail.push(null); }, 0), true);
+  // With a Tab into a frame of another process it is with nothing for a moment only: looked at again then.
+  const letGo = (byTab) => { if (!inNothing(d) || !trail.length || !holdsFocus(trail.at(-1))) return; if (byTab && performance.now() - tab.at < 300) setTimeout(letGo, 150); else trail.push(null); };
+  d.addEventListener('focusout', () => setTimeout(letGo, 0, true), true);
   d.addEventListener('keydown', (e) => {
     if (!e.isTrusted) return;
     if (d.activeElement === trail.at(-1)) setTimeout(() => { if (d.activeElement === trail.at(-1)) noteRing(d.activeElement); }, 0);
@@ -8514,12 +8561,14 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
     current = null;
     clearTimeout(c.timer);
     try { c.port?.close(); } catch {}
-    const hadFocus = doc.activeElement === c.iframe || (why?.[0] === 'whyFocus' && (doc.activeElement === doc.body || !doc.activeElement));
+    // A frame its host took away already leaves the focus with nothing.
+    const hadFocus = doc.activeElement === c.iframe || (inNothing(doc) && (why?.[0] === 'whyFocus' || !!c.holds || !!c.check));
     c.shut?.();
     c.iframe.remove();
     if (hadFocus) appFocus(doc)?.focus({ preventScroll: true });
     show('default');
     if (!quiet) packs?.moduleStopped?.(c.packId, id, why);
+    if (why?.[0] === 'whyStuck') freeOthers();
   }
   async function mount(pick) {
     const key = `${pick.id}:${pick.fingerprint}`;
@@ -8557,10 +8606,31 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
     // holds: why the keyboard is in the frame ('press' while one lasts, 'text' after it in a field, 'tab',
     // 'app' for handle.focus()), '' when no reason counts. had: the same from before the app took it, with
     // where the app had it then (before).
+    let reason = '';
     const c = { key, iframe: f, port: null, timer: 0, packId: pick.id, slot: pick.slot, ready: false, loads: 0, token, win: null,
       // pressed: the last press here is still the last thing the person did; outsideAt: focus set by the computer itself.
-      holds: '', had: '', before: null, down: false, pressed: false, touchAt: NEVER, textAt: NEVER, outsideAt: NEVER, focusOk: 0, askedAt: NEVER, notOutside: 0, takenAt: NEVER, steals: 0, check: 0 };
+      // turn: which stay of the focus the frame spoke of last; unheard: looks in a row without an answer to a ping.
+      get holds() { return reason; }, set holds(v) { reason = v; grant(); },
+      had: '', before: null, down: false, pressed: false, touchAt: NEVER, textAt: NEVER, outsideAt: NEVER, soonAt: NEVER, focusOk: 0, askedAt: NEVER, notOutside: 0, takenAt: NEVER, steals: 0, check: 0, turn: -1, unheard: 0, beat: 0 };
     current = c;
+    // The frame is deaf until it is told that the keyboard is its own, for this stay (a press inside it, it knows itself).
+    const grant = () => { if (current === c && c.port && c.turn >= 0 && doc.activeElement === f && /^(text|tab|app)$/.test(c.holds)) c.port.postMessage({ v: M.MODULE_API, type: 'keys', turn: c.turn }); };
+    // While it has the keyboard it has to answer: a module that never rests would leave Tab and Escape dead. Looks
+    // are counted, not the clock, so a computer or an app that stood still itself is not held against it. After a
+    // second without an answer a press on something that is no field is over; after four the module is.
+    const look = () => {
+      if (current !== c || (doc.activeElement !== f && !c.unheard)) { clearInterval(c.beat); c.beat = c.unheard = 0; return; }
+      if (!c.unheard++) { ping(); return; }
+      if (c.unheard > STUCK_LOOKS) { stop(['whyStuck']); return; }
+      if (c.unheard > PRESS_LOOKS && c.holds === 'press' && doc.activeElement === f) giveBack({ press: true });
+    };
+    const ping = () => c.port?.postMessage({ v: M.MODULE_API, type: 'ping' });
+    const watch = () => { if (c.beat) return; c.beat = setInterval(look, LOOK_MS); c.unheard = 1; ping(); };
+    // The frame may say so before the page itself knows: looked at again for a second, else nobody would ask what let it in.
+    const arrives = (turn, more) => {
+      if (current !== c || c.turn !== turn) return;
+      if (doc.activeElement === f) c.focusArrived(); else if (more) setTimeout(arrives, 15, turn, more - 1);
+    };
     const allowed = M.rateGate();
     // What a module says, whatever carried it here.
     const receive = (data) => {
@@ -8574,10 +8644,13 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
       else if (m.type === 'height') f.style.height = `${Math.max(m.px, c.slot.area.minHeight)}px`;
       else if (m.type === 'act') { try { actions[m.name]?.(m.args); } catch (err) { console.error(err); } }
       else if (m.type === 'touch') pressed();
-      else if (m.type === 'rest') rested(m.text);
-      else if (m.type === 'outside') fromOutside();
+      // From one module into the next no event reaches the app's page: this is how it hears of it.
+      else if (m.type === 'here') { c.turn = m.turn; grant(); watch(); setTimeout(arrives, 0, m.turn, 60); }
+      else if (m.type === 'pong') { c.unheard = 0; c.answered?.(); }
+      else if (m.type === 'rest') { c.turn = m.turn; rested(m.text); grant(); }
+      else if (m.type === 'outside') fromOutside(m.soon);
       // Real keys, and none of them goes on to the app: Escape gives the keyboard back, the next one is the app's own.
-      else if (m.type === 'key') { if (m.key === 'Tab') tabbed(); else if (doc.activeElement === f) { over(); giveBack({ ring: true }); } }
+      else if (m.type === 'key') { for (const s of liveSlots) s.notOutside(1000); if (m.key === 'Tab') tabbed(); else if (doc.activeElement === f) { over(); giveBack({ ring: true }); } }
       else if (m.type === 'error') stop(['whyThrew', m.message]);
       else if (m.type === 'blocked') stop(blockedWhy(m.message));
     };
@@ -8609,9 +8682,12 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
       for (const s of liveSlots) s.byTab(c);
     };
     // Nothing in the frame asked for the focus it got, and nobody pressed: a screen reader or the like put it there.
-    const fromOutside = () => {
+    // Believed only while the computer says that there is one. soon: the browser itself moves it then, after a key or
+    // when something opens or closes. That goes back as well, but is not held against a person's screen reader.
+    const fromOutside = (soon) => {
       const t = performance.now();
-      if (away || t < c.notOutside) return;
+      if (away || !slotReader()) return;
+      if (soon || t < c.notOutside) { c.soonAt = t; return; }
       c.outsideAt = t;
       excuse();
     };
@@ -8619,6 +8695,7 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
       c.touchAt = performance.now();
       c.down = c.pressed = true;
       excuse();
+      watch();
       if (doc.activeElement === f) c.holds = 'press';
     };
     const rested = (text) => {
@@ -8685,11 +8762,13 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
     f.focus = (...a) => { c.askedAt = performance.now(); return intoFrame.apply(f, a); };
     c.focusArrived = () => {
       const t = performance.now();
-      if (current !== c || c.check) return; // one arrival, told by two events
+      if (current !== c) return;
+      watch();
+      if (c.check) return; // one arrival, told by two events
       if (t < c.focusOk) { c.holds = 'app'; return; }
       if (t - c.askedAt < 300) {
         c.askedAt = NEVER;
-        c.notOutside = t + 1000;
+        c.notOutside = Math.max(c.notOutside, t + 1000);
         if (/^(text|tab|app)$/.test(c.had)) { c.holds = c.had; return; }
         // Back to before that question, not to its button, which may still be fading.
         const trail = focusTrails.get(doc);
@@ -8714,11 +8793,13 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
           c.holds = performance.now() - c.textAt < 800 ? 'text' : 'press';
           if (!c.down) setTimeout(() => { if (current === c && c.holds === 'press' && !c.down && doc.activeElement === f) giveBack({ press: true }); }, 300);
         } else if (c.outsideAt > t - 150 && performance.now() > c.notOutside && !lost) { if (doc.activeElement === f) c.holds = 'tab'; }
-        else if (doc.activeElement === f || inNothing(doc)) giveBack({ taken: !lost && !own });
+        else if (doc.activeElement === f || inNothing(doc)) giveBack({ taken: !lost && !own && c.soonAt <= t - 150 });
         else if (!lost) { c.takenAt = t; if (++c.steals >= 3) stop(['whyFocus']); }
       }, 100);
     };
     f.addEventListener('focus', c.focusArrived);
+    // Gone to nothing (a Tab past the end of the page): what let it in counts no more.
+    f.addEventListener('blur', () => setTimeout(() => { if (current === c && doc.hasFocus() && inNothing(doc)) c.holds = ''; }, 0));
     if (made) { el.append(f); made.start(); return; }
     const hosts = pick.module.hosts.join(',');
     f.name = `still-slot-${token}`;
@@ -8740,7 +8821,7 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
     if (e.target !== view) return;
     setTimeout(() => {
       const c = current;
-      if (c && away) { c.notOutside = performance.now() + 500; c.outsideAt = NEVER; }
+      if (c && away) { c.notOutside = Math.max(c.notOutside, performance.now() + 500); c.outsideAt = NEVER; }
       away = false;
       if (c && inNothing(doc)) c.holds = ''; // it let go
       if (!c || doc.activeElement !== c.iframe || c.holds || performance.now() - c.touchAt < 800) return;
@@ -8803,9 +8884,13 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
     token: () => current?.token || '',
     blocked: (what) => { if (current) stop(blockedWhy(what)); },
     again: () => { stop(null, { quiet: true }); refresh(); },
+    pause: () => stop(null, { quiet: true }),
+    ask: (then) => { const c = current; if (c?.port) { c.answered = then; c.port.postMessage({ v: M.MODULE_API, type: 'ping' }); } },
     // The app's own element took focus: the next focus in the frame must come in a way the app allows again.
     // back: the kit put it there itself, so a press in the module goes on counting (it may open a field a moment later).
     appFocused: (d, trail, back) => { const c = current; if (!c || d !== doc) return; if (!back) c.over?.(); if (c.holds || c.down) { c.had = c.holds || 'press'; c.before = [...trail]; } c.holds = ''; },
+    // For a moment focus that nobody asked for is no screen reader's: a key was pressed.
+    notOutside: (ms) => { const c = current; if (c) c.notOutside = Math.max(c.notOutside, performance.now() + ms); },
     // A Tab in another module, told late: it is why focus came in here.
     byTab: (from) => { const c = current; if (!c || c === from) return; if (c.check && doc.activeElement === c.iframe) { clearTimeout(c.check); c.check = 0; c.holds = 'tab'; } else c.excuse?.(); },
     hostChanged: () => { packs?.moduleHostReady?.(); if (!slotHost && current && !unguarded?.(current.packId)) stop(null, { quiet: true }); refresh(); },
@@ -8937,6 +9022,8 @@ const StillUI = Object.freeze({
   slotBlocked,
   /** The host ended a process and these modules lost their frames with it: slotLost({ tokens }) starts them again. */
   slotLost,
+  /** The host: does the computer say that an assistive technology (a screen reader) is running? Never told: no. See slotReader above. */
+  slotReader,
   /** The review sheet before a pack's modules run on this device. */
   moduleReview,
   /** still-modules.js: the slot contract, module checks, the frame's policy and message schemas. */

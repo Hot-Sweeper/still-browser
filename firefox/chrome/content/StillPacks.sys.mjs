@@ -173,7 +173,12 @@ export function approvalsHost(P) {
         const now = await read();
         for (const [id, record] of Object.entries(changes || {})) {
           const good = record === null ? null : P.approvalRecord(id, record);
-          if (good) now.packs[id] = good; else if (record === null) delete now.packs[id];
+          if (record !== null && !good) continue;
+          // A record names the one it was made from (was): a no that another
+          // window wrote meanwhile stays (P.approvalAfter).
+          const change = good && "was" in record ? { ...good, was: P.approvalRecord(id, record.was) } : good;
+          const after = P.approvalAfter(now.packs[id] ?? null, change);
+          if (after) now.packs[id] = after; else delete now.packs[id];
         }
         await writeAtomic(approvalsPath, `${JSON.stringify(now, null, 1)}\n`);
         await IOUtils.setPermissions(approvalsPath, 0o600, false);

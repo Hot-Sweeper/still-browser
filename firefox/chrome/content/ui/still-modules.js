@@ -572,8 +572,10 @@ export function modulePolicy({ hash, hosts = [], wasm = false }) {
 
 /* ------------------------------------------------------------- messages
    Over a MessageChannel, every message { v: 1, type, ... }.
-   App to module: init, state, look, motion, focus (objects).
-   Module to app: ready, height, act, key, touch, big, error, blocked, as
+   App to module: init, state, look, motion, focus, and for the frame's own
+   runtime keys (the keyboard is the module's now) and ping (objects).
+   Module to app: ready, height, act, key, touch, rest, here, outside, pong,
+   big, error, blocked, as
    JSON text: the frame's runtime turns each one into text and checks its
    length before it posts, and the app takes nothing but a string of 64 KB
    at most, so a module cannot make the app copy a large object.
@@ -617,10 +619,14 @@ export function checkFromModule(raw, slot) {
       return { ok: true, msg };
     // A real pointer or key press inside the frame: focus may follow it.
     case 'touch': return keys() ? { ok: true, msg } : bad('touch takes nothing');
-    // Focus came in and nothing in the frame asked for it (a screen reader).
-    case 'outside': return keys() ? { ok: true, msg } : bad('outside takes nothing');
-    // That press is over: did it end in a field people write in?
-    case 'rest': return keys('text') && typeof msg.text === 'boolean' ? { ok: true, msg } : bad('rest needs text');
+    // Focus came in and nothing in the frame asked for it (a screen reader). soon: right after a key or something that opened.
+    case 'outside': return keys('soon') && typeof msg.soon === 'boolean' ? { ok: true, msg } : bad('outside needs soon');
+    // That press is over: did it end in a field people write in? turn: which stay of the focus this is (keys answers it).
+    case 'rest': return keys('text', 'turn') && typeof msg.text === 'boolean' && Number.isInteger(msg.turn) ? { ok: true, msg } : bad('rest needs text and turn');
+    // The focus is in the frame, and it hears nothing before the app says why.
+    case 'here': return keys('turn') && Number.isInteger(msg.turn) ? { ok: true, msg } : bad('here needs turn');
+    // It still answers (ping).
+    case 'pong': return keys() ? { ok: true, msg } : bad('pong takes nothing');
     // The runtime refused to send something over 64 KB.
     case 'big': return bad('too large');
     case 'error': case 'blocked':
