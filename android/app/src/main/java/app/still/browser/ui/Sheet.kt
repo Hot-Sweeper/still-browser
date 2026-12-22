@@ -541,6 +541,8 @@ fun AddressSheet(
                     }
             ) {
                 val incoming = barSlideTarget
+                // The buttons beside the address (still layout, bar.buttons); Base keeps Still's here.
+                val barButtons = phoneLayout().let { if (it.base) PhoneLayout.Still.buttons else it.buttons }
                 if (incoming != null && barSlideDir != 0 && barWidth > 0 && barSlideActive) {
                     val incomingUrl = urlFor(incoming)
                     val incomingStarred = !incoming.empty && store.bookmarkFor(incoming.url) != null
@@ -549,7 +551,7 @@ fun AddressSheet(
                             .fillMaxSize()
                             .graphicsLayer { translationX = barSlideX.value + barSlideDir * (barWidth + barGapPx) }
                     ) {
-                        PageBarPreview(incoming, incomingUrl, incomingStarred)
+                        PageBarPreview(incoming, incomingUrl, incomingStarred, barButtons)
                     }
                 }
                 Box(
@@ -616,6 +618,10 @@ fun AddressSheet(
                             if (now >= 0) pick(now) else hot = -1
                         },
                         onIconTap = { if (holdOpen) hideHold() else { holdOpen = true; learnt() } },
+                        buttons = barButtons,
+                        onShare = {
+                            context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, slot.url), null))
+                        },
                     )
                 }
             }

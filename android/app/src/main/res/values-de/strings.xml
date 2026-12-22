@@ -213,4 +213,6 @@
     <string name="language_system">System</string>
     <string name="language_en">English</string>
     <string name="language_de">Deutsch</string>
+    <string name="menu_new_slot_plain">Neuer Platz</string>
+    <string name="base_menu">Menü</string>
 </resources>
