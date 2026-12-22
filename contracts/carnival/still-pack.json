@@ -1,0 +1,407 @@
+{
+  "format": 1,
+  "id": "org.still-test.carnival",
+  "name": "Carnival",
+  "version": "1.0.0",
+  "author": "Browser tests",
+  "description": {
+    "en": "Everything a pack can change in Still, on the computer and the phone, all at once and loud",
+    "de": "Alles, was ein Pack in Still ändern kann, am Computer und am Handy, auf einmal und laut"
+  },
+  "options": [
+    {
+      "key": "side",
+      "type": "choice",
+      "title": {
+        "en": "Tabs",
+        "de": "Tabs"
+      },
+      "default": "left",
+      "choices": [
+        {
+          "value": "left",
+          "title": {
+            "en": "Left",
+            "de": "Links"
+          }
+        },
+        {
+          "value": "right",
+          "title": {
+            "en": "Right",
+            "de": "Rechts"
+          }
+        },
+        {
+          "value": "top",
+          "title": {
+            "en": "Top",
+            "de": "Oben"
+          }
+        },
+        {
+          "value": "slides",
+          "title": {
+            "en": "Slide in",
+            "de": "Gleiten ein"
+          }
+        }
+      ]
+    },
+    {
+      "key": "bar",
+      "type": "choice",
+      "title": {
+        "en": "Address bar",
+        "de": "Adressleiste"
+      },
+      "default": "bottom",
+      "choices": [
+        {
+          "value": "bottom",
+          "title": {
+            "en": "Bottom",
+            "de": "Unten"
+          }
+        },
+        {
+          "value": "top",
+          "title": {
+            "en": "Top",
+            "de": "Oben"
+          }
+        },
+        {
+          "value": "slides",
+          "title": {
+            "en": "Slides in",
+            "de": "Gleitet ein"
+          }
+        }
+      ]
+    },
+    {
+      "key": "sections",
+      "type": "list",
+      "title": {
+        "en": "New tab page",
+        "de": "Neuer Tab"
+      },
+      "keep": [
+        "search"
+      ],
+      "members": [
+        {
+          "value": "brand",
+          "title": {
+            "en": "Name",
+            "de": "Name"
+          }
+        },
+        {
+          "value": "search",
+          "title": {
+            "en": "Search",
+            "de": "Suche"
+          }
+        },
+        {
+          "value": "sites",
+          "title": {
+            "en": "Often visited",
+            "de": "Oft besucht"
+          }
+        },
+        {
+          "value": "bookmarks",
+          "title": {
+            "en": "Bookmarks",
+            "de": "Lesezeichen"
+          }
+        }
+      ],
+      "default": [
+        "bookmarks",
+        "search",
+        "brand",
+        "sites"
+      ]
+    }
+  ],
+  "look": [
+    {
+      "colors": {
+        "dark": {
+          "still-canvas": "#240a2e",
+          "still-text": "#fff2dc",
+          "still-muted": "#d9a9d0",
+          "still-accent": "#ffb02e",
+          "still-pill": "#3d1550",
+          "still-pill-hover": "#532069",
+          "still-pill-strong": "#481a5e",
+          "still-switch-on": "#2ee6c8",
+          "still-soul-fill": "rgba(255, 79, 163, .28)",
+          "still-soul-edge": "rgba(255, 176, 46, .9)",
+          "still-line": "rgba(255, 176, 46, .4)",
+          "still-slot-edge": "rgba(255, 176, 46, .4)",
+          "still-slot-active-edge": "rgba(255, 176, 46, .6)"
+        },
+        "oled": {
+          "still-text": "#fff2dc",
+          "still-muted": "#e0a0d0",
+          "still-accent": "#ffb02e",
+          "still-pill": "#22081f",
+          "still-pill-strong": "#2a0c28"
+        },
+        "light": {
+          "still-canvas": "#fff4d6",
+          "still-text": "#2c0b3a",
+          "still-muted": "#6d3a72",
+          "still-accent": "#a3195b",
+          "still-pill": "#ffe3a8",
+          "still-pill-hover": "#ffd98c",
+          "still-pill-strong": "#ffe9bd",
+          "still-switch-on": "#0a8f7a",
+          "still-soul-fill": "rgba(255, 143, 196, .45)",
+          "still-soul-edge": "rgba(163, 25, 91, .7)",
+          "still-slot-edge": "rgba(163, 25, 91, .4)"
+        }
+      },
+      "motion": {
+        "hover": 260,
+        "pressIn": 140,
+        "pressOut": 440,
+        "segmentSlide": 480,
+        "sheetEnter": 760,
+        "sheetExit": 420,
+        "menu": 380,
+        "lift": 480,
+        "toast": 6000,
+        "peekEnter": 640,
+        "peekExit": 320,
+        "DROP_SPRING": {
+          "omega": 11,
+          "zeta": 0.6
+        },
+        "STRIP_SPRING": {
+          "omega": 10,
+          "zeta": 0.6
+        },
+        "still-ease": [
+          0.3,
+          1.5,
+          0.5,
+          1
+        ]
+      },
+      "shape": {
+        "radius": 1.5,
+        "density": "roomy",
+        "pressScale": 0.88,
+        "rowPressScale": 0.94,
+        "liftScale": 1.08
+      },
+      "type": {
+        "scale": 1.2
+      },
+      "feel": {
+        "haptics": "firm"
+      }
+    }
+  ],
+  "settings": [
+    {
+      "values": {
+        "pages_follow_theme": false,
+        "reading_progress": false,
+        "peek_links": false
+      }
+    },
+    {
+      "for": {
+        "forms": [
+          "desktop"
+        ]
+      },
+      "values": {
+        "dock_slide": false,
+        "tool_button": [
+          "chat",
+          "settings",
+          "downloads"
+        ]
+      }
+    }
+  ],
+  "layouts": [
+    {
+      "for": {
+        "apps": [
+          "still"
+        ],
+        "forms": [
+          "desktop"
+        ]
+      },
+      "layout": "base",
+      "options": {
+        "tabs.position": {
+          "option": "side"
+        },
+        "address.position": {
+          "option": "bar"
+        },
+        "bar.buttons": [
+          "settings",
+          "close",
+          "chat",
+          "reload",
+          "back",
+          "forward",
+          "bookmarks",
+          "history",
+          "downloads",
+          "tool",
+          "maximize",
+          "minimize"
+        ],
+        "newtab.sections": {
+          "option": "sections"
+        }
+      }
+    },
+    {
+      "for": {
+        "apps": [
+          "still"
+        ],
+        "forms": [
+          "phone"
+        ]
+      },
+      "layout": "still",
+      "options": {
+        "address.position": "top",
+        "bar.buttons": [
+          "share",
+          "back",
+          "forward"
+        ],
+        "newtab.sections": [
+          "sites",
+          "search",
+          "brand"
+        ]
+      }
+    }
+  ],
+  "gestures": [
+    {
+      "for": {
+        "apps": [
+          "still"
+        ],
+        "forms": [
+          "desktop"
+        ]
+      },
+      "values": {
+        "tab.doubleClick": "reload",
+        "tab.middleClick": "closeTab",
+        "bar.wheel": "switchTabs",
+        "key.delete": "closeTab",
+        "key.b": "bookmarks",
+        "key.d": "downloads",
+        "key.h": "history",
+        "key.n": "newTab",
+        "key.r": "reload",
+        "key.s": "settings"
+      }
+    },
+    {
+      "for": {
+        "apps": [
+          "still"
+        ],
+        "forms": [
+          "phone"
+        ]
+      },
+      "values": {
+        "bar.swipeLeft": "back",
+        "bar.swipeRight": "forward",
+        "bar.swipeUp": "newTab",
+        "page.swipeUp": "sheet",
+        "page.swipeDown": "settings"
+      }
+    }
+  ],
+  "images": [
+    {
+      "contexts": [
+        "dark"
+      ],
+      "files": {
+        "background/newtab": "images/dark.webp"
+      }
+    },
+    {
+      "contexts": [
+        "light"
+      ],
+      "files": {
+        "background/newtab": "images/light.webp"
+      }
+    },
+    {
+      "contexts": [
+        "oled"
+      ],
+      "files": {
+        "background/newtab": "images/oled.webp"
+      }
+    },
+    {
+      "files": {
+        "logo": "images/logo.svg",
+        "icons/arrow-right": "images/icons/arrow-right.svg",
+        "icons/back": "images/icons/back.svg",
+        "icons/check": "images/icons/check.svg",
+        "icons/chevron-down": "images/icons/chevron-down.svg",
+        "icons/chevron-right": "images/icons/chevron-right.svg",
+        "icons/chevrons-up-down": "images/icons/chevrons-up-down.svg",
+        "icons/chat": "images/icons/chat.svg",
+        "icons/close": "images/icons/close.svg",
+        "icons/copy": "images/icons/copy.svg",
+        "icons/dock": "images/icons/dock.svg",
+        "icons/download": "images/icons/download.svg",
+        "icons/forward": "images/icons/forward.svg",
+        "icons/history": "images/icons/history.svg",
+        "icons/open-external": "images/icons/open-external.svg",
+        "icons/plus": "images/icons/plus.svg",
+        "icons/reload": "images/icons/reload.svg",
+        "icons/search": "images/icons/search.svg",
+        "icons/settings": "images/icons/settings.svg",
+        "icons/star": "images/icons/star.svg",
+        "icons/star-filled": "images/icons/star-filled.svg",
+        "icons/theme": "images/icons/theme.svg",
+        "icons/window-close": "images/icons/window-close.svg",
+        "icons/window-maximize": "images/icons/window-maximize.svg",
+        "icons/window-minimize": "images/icons/window-minimize.svg",
+        "icons/window-restore": "images/icons/window-restore.svg"
+      }
+    }
+  ],
+  "sounds": [
+    {
+      "files": {
+        "tick": "sounds/tick.ogg",
+        "toggle-on": "sounds/toggle-on.ogg",
+        "toggle-off": "sounds/toggle-off.ogg",
+        "confirm": "sounds/confirm.ogg",
+        "toast": "sounds/toast.ogg",
+        "error": "sounds/error.ogg"
+      }
+    }
+  ]
+}

@@ -66,6 +66,8 @@ android {
 
 dependencies {
     implementation(project(":still-kit"))
+    // The packs on the phone against contracts/ and the loud pack, on the JVM (src/test).
+    testImplementation("junit:junit:4.13.2")
     implementation("org.mozilla.geckoview:geckoview:162.0.20261214154921")
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.ui:ui")

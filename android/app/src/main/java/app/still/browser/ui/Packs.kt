@@ -151,18 +151,24 @@ object Packed {
      */
     fun move(packs: PacksState, store: Store) {
         if (store.packedMoved) return
-        val engine = packs.engine
-        for ((key, get, _) in KEYS) {
-            val mine = runCatching { engine.resolved.settings[key]?.from == "user" }.getOrDefault(false)
-            if (mine) continue
-            val now = get(store)
-            // A value nobody chose that differs from what the packs give was yours from before packs.
-            val theirs = engine.setting(key) as? Boolean ?: true
-            if (key in store.chosen || now != theirs) runCatching { engine.setUserSetting(key, now) }
-        }
+        moveChoices(packs.engine, store.chosen, KEYS.associate { (key, get, _) -> key to get(store) })
         store.chosen.clear()
         store.packedMoved = true
         store.changed()
+    }
+
+    /**
+     * [now]: each packable switch as the Store had it; [chosen]: the ones you set by hand.
+     * Those, and any that differ from what the packs give (set before packs came), become
+     * your own choices in [engine]. One you already have there stays.
+     */
+    internal fun moveChoices(engine: app.still.kit.packs.StillPacks, chosen: Set<String>, now: Map<String, Boolean>) {
+        for ((key, value) in now) {
+            val mine = runCatching { engine.resolved.settings[key]?.from == "user" }.getOrDefault(false)
+            if (mine) continue
+            val theirs = engine.setting(key) as? Boolean ?: true
+            if (key in chosen || value != theirs) runCatching { engine.setUserSetting(key, value) }
+        }
     }
 
     /** The values in use into the Store, after any change of the packs or your own. */
