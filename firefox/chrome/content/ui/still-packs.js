@@ -1829,6 +1829,7 @@ export function hostApprovals(host, first = null, { legacyKey = LEGACY_APPROVALS
   const queue = []; // changes not yet written, oldest first
   const listeners = new Set();
   let running = null;
+  let saves = 0, reading = Promise.resolve();
   // What the engine sees: the file, then what is still on its way.
   const view = () => {
     const v = clone(disk);
@@ -1885,16 +1886,27 @@ export function hostApprovals(host, first = null, { legacyKey = LEGACY_APPROVALS
       }
       seen = n;
       if (!Object.keys(changes).length) return running || Promise.resolve();
+      saves++;
       queue.push(changes);
       return kick();
     },
     /** fn(approvals) whenever the file changed under the engine (another app, a write that came back different). */
     changed(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     /** Read the file again (the shell saw the packs folder change). */
-    async refresh() {
-      if (running) await running;
-      disk = tidy(await host.read());
-      tellAll();
+    refresh() {
+      // One reading at a time, and again when something was saved meanwhile: an old
+      // reading would bring back a module just turned off, or drop an approval.
+      const again = async () => {
+        for (;;) {
+          while (running) await running;
+          const at = saves, raw = await host.read();
+          if (at !== saves) continue;
+          disk = tidy(raw);
+          return tellAll();
+        }
+      };
+      reading = reading.then(again, again);
+      return reading;
     },
     /** Settles once the localStorage approvals are in the file (or none were there). */
     ready,

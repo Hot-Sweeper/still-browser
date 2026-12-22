@@ -103,11 +103,11 @@ async function sourcePack(modules) {
     await run('gBrowser.addTab(arguments[0],{triggeringPrincipal:Services.scriptSecurityManager.createNullPrincipal({})})', [site]);
     await wait(1200);
     assert.equal(await run('return gBrowser.tabs.indexOf(gBrowser.selectedTab)'), 0);
-    const at = await run(`${bar}; const r=strip.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]`);
-    await wait(300);
+    await run(bar);
+    await wait(500); // the bar has come to rest: only now is the strip where it will be pressed
+    const at = await run('const r=strip.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]');
     await press(at[0] + 14, at[1]);
-    await wait(700);
-    assert.equal(await run('return gBrowser.tabs.indexOf(gBrowser.selectedTab)'), 1, 'a press on a dot opens that slot');
+    await until('gBrowser.tabs.indexOf(gBrowser.selectedTab) === 1', 'a press on a dot opens that slot');
     await run(bar);
     await shot('strip-site');
     assert.equal(await run('return start.hidden'), true, 'the section shows on the new tab page only');
