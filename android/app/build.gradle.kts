@@ -105,7 +105,7 @@ abstract class StillSearchPage : DefaultTask() {
             }
             dest.mkdirs()
             val out = dest.resolve(file.name)
-            if (file.extension == "html") out.writeText(file.readText().replace("../firefox/chrome/content/", ""))
+            if (file.extension == "html") out.writeText(file.readText().replace("../firefox/chrome/content/", "").replace("vendor/still/", "ui/"))
             else file.copyTo(out, overwrite = true)
         }
         (page.files + phone.files).forEach { file ->
