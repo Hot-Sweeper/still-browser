@@ -188,7 +188,7 @@ export async function startService({ places: P = places(), name = os.hostname(),
   const allow = test?.loopback ? gates.loopback : (req) => gates.tailscaleServe(owner)(req);
 
   const bridge = createFolderBridge({ packs: P.packs, view: path.join(P.sync, 'view'), log });
-  const peer = await openPeer({ dir: P.sync, packs: path.join(P.sync, 'view'), name, kind, allow, hosts, now, advertise: () => advertise, folder: bridge });
+  const peer = await openPeer({ dir: P.sync, packs: path.join(P.sync, 'view'), name, kind, allow, hosts, now, advertise: () => advertise, folder: bridge, log });
   // 4750, or the next free port; tests take any.
   for (let p = port; ; p++) {
     try { await peer.listen({ host: '127.0.0.1', port: test?.loopback ? 0 : p }); break; } catch (e) {

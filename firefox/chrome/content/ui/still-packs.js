@@ -32,7 +32,7 @@ export const LIMITS = Object.freeze({ total: 25 * MB, files: 400, image: 4 * MB,
 const KINDS = { json: 'json', svg: 'image', png: 'image', webp: 'image', woff2: 'font', ttf: 'font', otf: 'font', ogg: 'sound', opus: 'sound' };
 const FOLDER = { image: 'images/', font: 'fonts/', sound: 'sounds/' };
 export const SOUND_MOMENTS = ['tick', 'toggle-on', 'toggle-off', 'confirm', 'toast', 'error'];
-const NEVER_PACKABLE = ['block', 'blocking', 'agent', 'agents', 'plugin', 'plugins', 'home', 'update', 'updates', 'permission', 'permissions', 'trust', 'protection', 'security', 'privacy'];
+const NEVER_PACKABLE = ['block', 'blocking', 'agent', 'agents', 'plugin', 'plugins', 'home', 'update', 'updates', 'permission', 'permissions', 'trust', 'protection', 'security', 'privacy', 'module', 'modules', 'approve', 'approval', 'approvals'];
 const DENSITY = { compact: 0.86, regular: 1, roomy: 1.16 };
 const HAPTICS = ['light', 'normal', 'firm'];
 const UNDO_MS = 10 * 60 * 1000;
@@ -747,7 +747,10 @@ const BACKGROUND = /^background\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const imageFormat = (name) => (name.startsWith('icons/') ? { types: ['svg'], mono: true, grid: 24 }
   : BACKGROUND.test(name) ? { types: ['png', 'webp'] } : own(IMAGE_FORMATS, name) ? IMAGE_FORMATS[name] : undefined);
 const BOTH = ['desktop', 'phone'];
-const isNever = (key) => NEVER_PACKABLE.includes(String(key).split('.')[0].toLowerCase());
+/** Whether a setting, a layout option or an action is about safety: one word of its name is enough (update-check, autoUpdate, module.approve).
+    "home" is the person's own server, except where it can only be the Home page: the action `home` (go there) and a layout option of that page (`home.sections`).
+    @param {'option'|'action'} [kind] a layout option or an action; left out for a setting */
+export const isNever = (key, kind) => (kind === 'action' ? String(key).replace(/^home$/, '') : kind === 'option' ? String(key).replace(/^home\./, '') : String(key)).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z])([A-Z][a-z])/g, '$1 $2').toLowerCase().split(/[^a-z]+/).some((w) => NEVER_PACKABLE.includes(w));
 export function normaliseContract(contract = {}) {
   const specOf = (o) => {
     if (o.type === 'choice') return { type: 'choice', choices: (o.choices || []).map((c) => (isObj(c) ? c.value : c)), default: o.default };
@@ -772,7 +775,7 @@ export function normaliseContract(contract = {}) {
   const settings = Object.fromEntries((contract.settings || []).map((s) => [s.key, { ...specOf(s), key: s.key, title: s.title ?? null, packable: s.packable !== false && !isNever(s.key) }]));
   // Gestures and keys: what the app lets a trigger do. An action about safety
   // is never one a pack can put on a gesture, and "none" always is.
-  const actions = new Map((contract.actions || []).filter((a) => isObj(a) && typeof a.name === 'string').map((a) => [a.name, { title: a.title ?? a.name, line: a.line ?? null, packable: a.packable !== false && !isNever(a.name) }]));
+  const actions = new Map((contract.actions || []).filter((a) => isObj(a) && typeof a.name === 'string').map((a) => [a.name, { title: a.title ?? a.name, line: a.line ?? null, packable: a.packable !== false && !isNever(a.name, 'action') }]));
   const gestures = (contract.gestures || []).filter((g) => isObj(g) && ['gesture', 'key'].includes(StillArrange.triggerKind(g.trigger))).map((g) => {
     const names = [...new Set([...(g.actions || [...actions.keys()]), 'none'])].filter((a) => a === 'none' || actions.has(a));
     return { trigger: g.trigger, forms: g.forms || BOTH, choices: names, packable: names.filter((a) => a === 'none' || actions.get(a).packable), default: names.includes(g.default) ? g.default : 'none', title: g.title ?? null };
@@ -786,7 +789,7 @@ export function normaliseContract(contract = {}) {
    What of a person's own choices ({ settings, layout, arrange, gestures })
    goes to their other devices: only what the app's contract offers, and only
    values it takes. Never what the contract marks local: true (volume, window
-   size), and never what is about safety (NEVER_PACKABLE): each device keeps
+   size), and never what is about safety (isNever): each device keeps
    those. Sync (ui/still-sync.js, diffOwn and applyOwn) asks this before a
    value goes out and again before one comes in. Kotlin: packs/Own.kt. */
 
@@ -809,9 +812,9 @@ export function declaredContract(contract = {}) {
   const placed = here((Array.isArray(c.layouts) ? c.layouts : []).flatMap((l) => (isObj(l) && Array.isArray(l.options) ? l.options : [])));
   const forms = (o) => (Array.isArray(o.forms) ? { forms: o.forms } : {});
   return {
-    ...(Array.isArray(c.layouts) ? { layouts: list(c.layouts).map((l) => ({ name: l.name, ...forms(l), ...(Array.isArray(l.options) ? { options: list(l.options).filter((o) => !placed.has(String(o.key))).map(bare) } : {}) })) } : {}),
+    ...(Array.isArray(c.layouts) ? { layouts: list(c.layouts).map((l) => ({ name: l.name, ...forms(l), ...(Array.isArray(l.options) ? { options: list(l.options).filter((o) => !isNever(o.key, 'option') && !placed.has(String(o.key))).map(bare) } : {}) })) } : {}),
     settings: list(c.settings).filter((s) => !isNever(s.key) && !mine.has(String(s.key))).map(bare),
-    actions: list(c.actions).filter((a) => typeof a.name === 'string' && !isNever(a.name)).map((a) => ({ name: a.name })),
+    actions: list(c.actions).filter((a) => typeof a.name === 'string' && !isNever(a.name, 'action')).map((a) => ({ name: a.name })),
     gestures: list(c.gestures).map((g) => ({ trigger: g.trigger, ...forms(g), ...(Array.isArray(g.actions) ? { actions: g.actions } : {}) })),
   };
 }
@@ -1126,6 +1129,7 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
       const specs = Ls.map((l) => l.options[key]).filter(Boolean);
       const takes = (s) => (isObj(raw) && own(raw, 'option') ? optionByKey.has(raw.option) && !optionFits(optionByKey.get(raw.option), s, W) : !fits(s, raw, W).why);
       const spec = specs.find(takes) || specs[0];
+      if (isNever(key, 'option')) { drop(`${where}.options.${key}`, W.unsafe, 'never'); continue; }
       if (!spec) { drop(`${where}.options.${key}`, W.noLayoutOption(appName, key), lacking(forms, (f) => C.layouts.some((l) => named(l) && l.forms.includes(f) && l.options[key]))); continue; }
       const v = place(`${where}.options.${key}`, raw, { ...spec, label: W.layoutOption(key) });
       if (v !== undefined) e.options[key] = v;
@@ -1142,7 +1146,7 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
     e.values = {};
     for (const [key, raw] of Object.entries(entry.values)) {
       const spec = C.settings[key], at = `${where}.values.${key}`;
-      if (NEVER_PACKABLE.includes(key.split('.')[0].toLowerCase()) || (spec && !spec.packable)) { drop(at, W.unsafe, 'never'); continue; }
+      if (isNever(key) || (spec && !spec.packable)) { drop(at, W.unsafe, 'never'); continue; }
       if (!spec) { drop(at, W.noSetting(appName, key), 'none'); continue; }
       const v = place(at, raw, { ...spec, label: W.setting(key) });
       if (v !== undefined) e.values[key] = v;
@@ -1165,7 +1169,7 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
       if (!kind) { drop(at, W.notTrigger(trigger), 'unknown'); continue; }
       const offered = C.gestures.filter((g) => g.trigger === trigger && g.forms.some((f) => forms.includes(f)));
       if (!offered.length) { drop(at, W.noGesture(appName, trigger), lacking(forms, (f) => C.gestures.some((g) => g.trigger === trigger && g.forms.includes(f)))); continue; }
-      if (typeof raw === 'string' && isNever(raw)) { drop(at, W.unsafe, 'never'); continue; }
+      if (typeof raw === 'string' && isNever(raw, 'action')) { drop(at, W.unsafe, 'never'); continue; }
       const v = place(at, raw, { type: 'choice', choices: offered[0].packable.filter((a) => offered.every((g) => g.packable.includes(a))), label: W.gesture(trigger) }, 'none');
       if (v !== undefined) e.values[trigger] = v;
     }
@@ -1970,8 +1974,9 @@ export function sharedStore(host, first = {}, { tries = 6, tell = (e) => console
                      source, added } }, removed: [{ id, at, name, lists,
                      installed: { fingerprint, source, added } }] }
    apps/<app>.json   { v: 1, list: { follow, order, packs }, user: { settings, layout,
-                     arrange, gestures, contract } } (contract: what the app takes of
-                     them, declaredContract, for the sync service)
+                     arrange, gestures, made, contract } } (for the sync service. made:
+                     a mark written once, when the file is new. contract: what the app
+                     takes of them, declaredContract)
 
    A pack whose file is missing, unreadable or not what its fingerprint says
    stays in the state as the folder has it (no manifest, no files), so it is
@@ -2739,10 +2744,15 @@ export function createPacks({
   if (autoApply) api.apply();
   store.attach?.({ state: () => state, reload: (next) => api.reload(next) });
   // The shared folder also says what this app takes, so the sync service, which
-  // knows no app, can check what a person set here and what another device sends.
+  // knows no app, can check what a person set here and what another device sends;
+  // and since when this file is, so a file that starts anew never reads as a reset.
   if (store.attach && Object.keys(contract).length) {
     const declared = declaredContract(contract);
-    if (!sameValue(state.user.contract, declared)) { state.user.contract = declared; save(); }
+    if (!state.user.made || !sameValue(state.user.contract, declared)) {
+      state.user.made ||= [...globalThis.crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, '0')).join('');
+      state.user.contract = declared;
+      save();
+    }
   }
   return api;
 }
