@@ -31,7 +31,8 @@ async function desktop({ width = 1600, height = 1000 } = {}) {
       for (let i = 0; i < 30 && child.exitCode === null && child.signalCode === null; i++) await wait(100);
       if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
     }
-    fs.rmSync(run, { recursive: true, force: true });
+    // A browser that is just closing may write once more.
+    for (let i = 0; i < 4; i++) { fs.rmSync(run, { recursive: true, force: true }); await wait(500); }
   };
   try {
     start('dbus-daemon', ['--session', '--nofork', '--nopidfile', `--address=unix:path=${bus}`]);
