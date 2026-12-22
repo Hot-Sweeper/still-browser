@@ -25,7 +25,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.Dispatchers
@@ -705,29 +704,11 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         animateColorAsState(wanted, tintSpec, label = "tint$i").value
     }
     val tintBrush = Brush.horizontalGradient(tints)
-    // The clock and icons turn dark or light with a margin, so a page
-    // scrolling through a middle grey never makes them flicker.
-    val edgeLight = edgeWanted?.map { Color(it).luminance() }?.average()?.toFloat() ?: t.canvas.luminance()
-    var lightIcons by remember { mutableStateOf(edgeLight > 0.5f) }
-    LaunchedEffect(edgeLight) { lightIcons = if (lightIcons) edgeLight > 0.42f else edgeLight > 0.58f }
+    // Android's clock and icons read on what really lies under them: the page's top edge, the
+    // canvas in Base and under a sheet (the kit's SystemBars, with a sheet's scrim of its own).
+    val under = Color(tints.map { it.red }.average().toFloat(), tints.map { it.green }.average().toFloat(), tints.map { it.blue }.average().toFloat())
+    SystemBars(top = under)
     val view = LocalView.current
-    // Again after any change of the phone's setup (language, font size, turning): Android drops
-    // the icon flags on a change an app handles itself (kit-faults.md, Still Music 7041795).
-    val setup = androidx.compose.ui.platform.LocalConfiguration.current
-    // And on coming back to Still: Android may have dropped them meanwhile.
-    var resumed by remember { mutableIntStateOf(0) }
-    val barsLifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(barsLifecycle) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) resumed++ }
-        barsLifecycle.addObserver(observer)
-        onDispose { barsLifecycle.removeObserver(observer) }
-    }
-    LaunchedEffect(lightIcons, t.name, t.dark, setup, resumed) {
-        withFrameNanos { }
-        (view.context as? android.app.Activity)?.window?.let {
-            WindowCompat.getInsetsController(it, view).isAppearanceLightStatusBars = lightIcons
-        }
-    }
 
     // A video filling the screen: the system bars step away (a swipe brings
     // them back for a moment) and a wide video turns the phone sideways.

@@ -234,7 +234,7 @@ fun PacksScreen(packs: PacksState, onClose: () -> Unit) {
             }
             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
                 // Layout and gestures are in Settings (the Layout group), so not again here.
-                PacksPage(packs, toasts, arrange = false)
+                PacksPage(packs, toasts, arrange = false, sync = LocalDevices.current?.sync)
             }
         }
         ToastHost(toasts)

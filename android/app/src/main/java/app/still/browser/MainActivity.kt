@@ -9,9 +9,7 @@ import app.still.browser.ui.stillContract
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -86,7 +84,8 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(packs.version) { Packed.apply(packs, app.store) }
             StillThemed(app.store.theme, packs.look, packs.font, packs) {
               // Packs and settings with the person's computers (the kit's Devices group).
-              val devices = Devices(rememberPhoneSync("still", "Still", packs), rememberStillToasts())
+              // Module approvals stay on this phone; packs with code from a computer keep their look here.
+              val devices = Devices(rememberPhoneSync("still", "Still", packs, approvals = { packs.engine.approvals() }), rememberStillToasts())
               androidx.compose.runtime.CompositionLocalProvider(LocalDevices provides devices) {
                 val theme = LocalStill.current
                 // The Haptics switch (shared setting) turns every kit tap off at once.
@@ -97,9 +96,6 @@ class MainActivity : ComponentActivity() {
                 }
                 LaunchedEffect(theme.dark, theme.name) {
                     iconLook = when { theme.name == "oled" -> "oled"; theme.dark -> "dark"; else -> "light" }
-                    val style = if (theme.dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-                    else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
-                    enableEdgeToEdge(style, style)
                     app.runtime.settings.preferredColorScheme =
                         if (theme.dark) GeckoRuntimeSettings.COLOR_SCHEME_DARK else GeckoRuntimeSettings.COLOR_SCHEME_LIGHT
                 }

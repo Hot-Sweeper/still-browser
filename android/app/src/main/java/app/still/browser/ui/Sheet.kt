@@ -1147,7 +1147,7 @@ private fun UpdateSettings(app: StillApp, group: Modifier) {
             androidx.compose.animation.AnimatedVisibility(open,
                 enter = androidx.compose.animation.fadeIn(tween(StillTokens.peekEnterMs, easing = StillTokens.easeOutStrong)) + androidx.compose.animation.expandVertically(tween(StillTokens.peekEnterMs, easing = StillTokens.easeOutStrong), expandFrom = Alignment.Top),
                 exit = androidx.compose.animation.fadeOut(tween(StillTokens.pressOutMs)) + androidx.compose.animation.shrinkVertically(tween(StillTokens.pressOutMs), shrinkTowards = Alignment.Top)) {
-                Column(Modifier.fillMaxWidth().padding(start = 52.dp, end = 14.dp, bottom = 14.dp)) {
+                Column(Modifier.fillMaxWidth().underWords().padding(end = 14.dp, bottom = 14.dp)) {
                     if (back != null) {
                         val going = updater.chosen == back
                         val progress = updater.progress.takeIf { going }
@@ -1299,7 +1299,7 @@ private fun PhoneModel(app: StillApp) {
     }
     if (now is OnDeviceModel.Status.Downloading) {
         val k = (now.done.toFloat() / now.total.coerceAtLeast(1)).coerceIn(0.02f, 1f)
-        Box(Modifier.padding(start = 52.dp, end = 14.dp, bottom = 10.dp).fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(t.c.text.copy(alpha = 0.08f))) {
+        Box(Modifier.underWords().padding(end = 14.dp, bottom = 10.dp).fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(t.c.text.copy(alpha = 0.08f))) {
             Box(Modifier.fillMaxWidth(k).height(3.dp).clip(RoundedCornerShape(2.dp)).background(t.c.text.copy(alpha = 0.55f)))
         }
     }
@@ -1309,7 +1309,7 @@ private fun PhoneModel(app: StillApp) {
         listOf(stringResource(R.string.gemma_e2b), stringResource(R.string.gemma_e4b)),
         sizes.indexOf(variant),
         { i -> if (!busy && sizes[i] != variant) { store.gemmaModel = sizes[i].id; store.changed(); refresh() } },
-        Modifier.padding(start = 52.dp, end = 14.dp, bottom = 12.dp),
+        Modifier.underWords().padding(end = 14.dp, bottom = 12.dp),
     )
     if (now is OnDeviceModel.Status.Ready) {
         Hairline()
