@@ -162,7 +162,9 @@ const READ = `
     for (const [tabs, bar] of places) { await place(tabs, bar); whole(await address(), `narrow, tabs ${tabs}, address ${bar}`); }
     await shot('narrow');
     const reachable = async (where) => {
-      const at = await run(`const seen = (node) => { const r = node.getBoundingClientRect(); return r.width >= 20 && r.height >= 20 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && node.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); };
+      let at = [];
+      // The bar may still be on its way in.
+      for (let i = 0; i < 20 && (!at.length || !at.every(Boolean)); i++, await wait(100)) at = await run(`const seen = (node) => { const r = node.getBoundingClientRect(); return r.width >= 20 && r.height >= 20 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && node.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); };
         document.getElementById("still-chrome").classList.add("open");
         return [seen(document.querySelector(".utility-button")), seen(document.querySelector(".close-control"))];`);
       assert.deepEqual(at, [true, true], `${where}: the tool button and Close are there`);

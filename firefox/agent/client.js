@@ -10,7 +10,7 @@ const { spawn } = require('node:child_process');
 function agentDir() {
   if (process.env.STILL_AGENT_DIR) return process.env.STILL_AGENT_DIR;
   if (process.platform === 'win32') return path.join(process.env.LOCALAPPDATA || os.homedir(), 'Still');
-  if (process.env.XDG_RUNTIME_DIR) return path.join(process.env.XDG_RUNTIME_DIR, 'still');
+  if (process.env.XDG_RUNTIME_DIR) return path.join(process.env.XDG_RUNTIME_DIR, 'still', 'browser');
   return path.join(os.tmpdir(), `still-${os.userInfo().username}`);
 }
 

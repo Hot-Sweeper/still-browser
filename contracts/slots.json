@@ -1,6 +1,42 @@
 {
-  "$comment": "No part takes a pack’s own code yet. Wanted: still.tabs and still.newtab. The kit runs a module in a sealed frame and needs a guard in the app that refuses every request the frame makes outside its list. There is a guard for Electron and Qt, none for Firefox, and a frame opened by the window or by Still’s own extension would share a process with rights over every site. Until both are solved Still’s own parts stay. More: firefox/SECURITY.md, Packs.",
+  "$comment": "Parts a pack's own code may draw (still-ecosystem plans/PACK-FORMAT.md, Modules; firefox/chrome/content/still-slots.js). still.newtab: a section under the search field of the new tab page. still.strip: a small strip in the bar, between your slots and the buttons. Still has nothing of its own in either place, so when a module fails the place is empty again. Neither gets an address, a title, a site's name or anything from history. Never a slot: the address and its lock, permission questions, sign-in, passkeys, agents, downloads and Settings. How a module is sealed: firefox/SECURITY.md, Modules.",
   "app": "still",
   "version": 1,
-  "slots": []
+  "slots": [
+    {
+      "id": "still.newtab",
+      "version": 1,
+      "title": { "en": "New tab section", "de": "Bereich im neuen Tab" },
+      "sees": { "en": "This module sees nothing of yours, only that a new tab is open.", "de": "Dieses Modul sieht nichts von dir, nur dass ein neuer Tab offen ist." },
+      "forms": ["desktop"],
+      "adds": true,
+      "shows": { "en": "on the new tab page on a computer", "de": "im neuen Tab am Computer" },
+      "area": { "kind": "pane", "minHeight": 48, "maxHeight": 260 },
+      "state": { "type": "object", "props": {} },
+      "actions": {}
+    },
+    {
+      "id": "still.strip",
+      "version": 1,
+      "title": { "en": "Strip in the bar", "de": "Streifen in der Leiste" },
+      "sees": { "en": "This module sees how many slots are in use, which one is open and whether it is loading. It sees no addresses, titles or history.", "de": "Dieses Modul sieht, wie viele Slots belegt sind, welcher offen ist und ob er lädt. Es sieht keine Adressen, Titel und keinen Verlauf." },
+      "forms": ["desktop"],
+      "adds": true,
+      "shows": { "en": "in the bar on a computer", "de": "in der Leiste am Computer" },
+      "area": { "kind": "strip", "minHeight": 30, "maxHeight": 56 },
+      "state": {
+        "type": "object",
+        "props": {
+          "slots": { "type": "integer", "min": 0, "max": 12 },
+          "open": { "type": "integer", "min": 0, "max": 12 },
+          "loading": "boolean"
+        }
+      },
+      "actions": {
+        "next": {},
+        "previous": {},
+        "show": { "slot": { "type": "integer", "min": 1, "max": 12 } }
+      }
+    }
+  ]
 }

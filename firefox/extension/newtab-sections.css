@@ -22,5 +22,10 @@ html[data-view="results"] .start-section { display: none; }
 .start-icon { display: grid; place-items: center; flex: 0 0 18px; width: 18px; height: 18px; color: var(--muted); font-size: 12px; font-weight: 600; }
 .start-icon img { width: 18px; height: 18px; border-radius: 4px; }
 .start-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+/* Room for a pack's module (StillStartChild.sys.mjs): the name of its pack, then the module, which lies over the page. */
+.start-module { order: 99; margin-top: 28px; }
+#page[data-arranged] .start-module { margin-top: 0; }
+.start-module h2 { margin: 0 0 10px; overflow: hidden; color: var(--muted); font-size: 12.5px; font-weight: 560; text-overflow: ellipsis; white-space: nowrap; }
+html[data-view="results"] .start-module { display: none; }
 html[data-view="home"] #page:has(.start-section) { padding-block: 6vh; }
 html[data-view="home"] body:has(.start-section) { overflow: auto; }

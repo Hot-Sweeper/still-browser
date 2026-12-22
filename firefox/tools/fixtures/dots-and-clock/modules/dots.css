@@ -1,0 +1,9 @@
+.dots { display: flex; align-items: center; justify-content: center; height: 34px; }
+.dots button { height: 34px; padding: 0 5px; border: 0; background: none; cursor: pointer; }
+.dots button::before { content: ""; display: block; width: 7px; height: 7px; border-radius: 4px; background: var(--still-muted); transition: width 215ms cubic-bezier(.16, 1, .3, 1), background-color 130ms; }
+.dots button:hover::before { background: var(--still-text); }
+.dots button[aria-pressed="true"]::before { width: 22px; background: var(--still-text); }
+.dots button:focus-visible { outline: 2px solid var(--still-accent); outline-offset: -4px; border-radius: 10px; }
+.dots .loading::before { animation: breathe 1.1s ease-in-out infinite alternate; }
+.dots.calm button::before { transition: none; animation: none; }
+@keyframes breathe { to { opacity: .45; } }

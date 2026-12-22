@@ -15,8 +15,9 @@ window.installStillPacks = function (still) {
   const { hearQuiet } = ChromeUtils.importESModule("resource://still/StillQuiet.sys.mjs");
   const root = document.documentElement;
   const PARTS = ["#still-chrome", "#still-address", "#still-tab-dock", "#still-chat", "#still-toast", "#still-replacement-backdrop",
-    "#still-agent-gallery", "#still-settings", "#still-new-slot-edge", ".still-slot-float", "#still-layer > .st-menu"];
-  const OWN = ["#still-address .site", "#still-layer .address-sheet", "#still-chrome .slot.editing", '#still-layer .utility-panel[data-mode="permissions"]'];
+    "#still-agent-gallery", "#still-settings", "#still-new-slot-edge", ".still-start", ".still-slot-float", "#still-layer > .st-menu"];
+  const OWN = ["#still-address .site", "#still-layer .address-sheet", "#still-chrome .slot.editing", '#still-layer .utility-panel[data-mode="permissions"]',
+    "#still-strip-mark", "#still-layer > .st-menu.from-pack"];
   let engine = null;
 
   /* ------------------------------------------------------------ the look */
@@ -77,8 +78,8 @@ window.installStillPacks = function (still) {
       const at = name === "window-maximize" ? ['.maximize-control:not(.restore) svg']
         : name === "window-restore" ? ['.maximize-control.restore svg'] : [`svg[data-icon="${name}"]`];
       const selector = at.map(inParts).join(", ");
-      rules.push(`:is(${selector}):not(.site-lock svg) { background: currentColor; mask: url("${url}") center / contain no-repeat; }`,
-        `:is(${selector}):not(.site-lock svg) > * { display: none; }`);
+      rules.push(`:is(${selector}):not(.site-lock svg, #still-strip-mark svg) { background: currentColor; mask: url("${url}") center / contain no-repeat; }`,
+        `:is(${selector}):not(.site-lock svg, #still-strip-mark svg) > * { display: none; }`);
     }
     let logo = "";
     try { logo = await asUrl(await engine.image("logo"), 128); } catch (error) { console.error(error); }
@@ -234,6 +235,7 @@ window.installStillPacks = function (still) {
   }, { passive: false });
 
   /* ------------------------------------------------------------ the frame */
+  const slots = window.installStillSlots(still);
   let given = "", leave = null;
   function apply(from, changes, theme) {
     engine = from;
@@ -242,6 +244,7 @@ window.installStillPacks = function (still) {
     still.motion(engine.script());
     drawIcons();
     drawStart(changes, theme);
+    slots.sync(engine, pages(), theme);
     hearComputer();
     leave ??= joinSettings(engine);
     const now = JSON.stringify(engine.settings());

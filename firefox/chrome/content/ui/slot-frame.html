@@ -79,30 +79,54 @@
     send({ type: 'touch' });
   }, true);
 
-  // Ways around the policy's reports, closed before the module exists:
-  // a frame of its own (its blocked requests would be reported there, not
-  // here), document.open (it would remove the listeners above) and a meta
-  // refresh (a navigation; the host guard stops it, this only reports it).
-  const watched = new WeakSet();
-  const FRAMES = /^(IFRAME|FRAME|OBJECT|EMBED|PORTAL|FENCEDFRAME)$/;
-  const inspect = (node) => {
-    if (!node || node.nodeType !== 1) return;
-    if (FRAMES.test(node.nodeName)) { node.remove(); blocked('frame'); return; }
-    if (node.nodeName === 'META' && /refresh/i.test(node.httpEquiv || '')) { node.remove(); blocked('refresh'); return; }
-    if (node.querySelector && node.querySelector('iframe, frame, object, embed, portal, fencedframe, meta[http-equiv]')) for (const c of node.querySelectorAll('iframe, frame, object, embed, portal, fencedframe, meta[http-equiv]')) inspect(c);
+  // Ways around the policy's reports, closed before the module exists: a
+  // frame of its own (its blocked requests would be reported there, not here,
+  // and its window has everything taken away below), document.open (it would
+  // remove the listeners above) and a meta refresh (a navigation; the host
+  // guard stops it, this only reports it). And a module never asks for a
+  // sign-in, so a password field stops it too. (A drawn imitation of one
+  // cannot be told apart.)
+  // All of them go before they are painted, whichever way they were made.
+  // Everything used here is the page's own from before the module could change
+  // it, the words told were made beforehand, and lists are linked by hand. The
+  // host looks for frames as well (slot-guard.cjs, slot_guard_qt.py).
+  const find = { 9: Document.prototype.querySelector, 11: DocumentFragment.prototype.querySelector }, drop = Element.prototype.remove;
+  const ban = (selector, message, next) => ({ selector, told: JSON.stringify({ v: API, type: 'blocked', message }), said: false, next });
+  const bans = ban('iframe, frame, object, embed, portal, fencedframe', 'frame', ban('input[type="password" i]', 'password', ban('meta[http-equiv="refresh" i]', 'refresh', null)));
+  const tellBan = (one) => { if (one.said || !port) return; one.said = true; try { apply(postTo, port, [one.told]); } catch (e) { /* the app went away */ } };
+  const observeWith = MutationObserver.prototype.observe, WATCH = { childList: true, subtree: true, attributes: true, attributeFilter: ['type', 'http-equiv'] };
+  let roots = null; // every tree in the frame: { root, find, next }
+  const sweep = () => {
+    for (let at = roots; at; at = at.next) for (let one = bans; one; one = one.next) {
+      for (let node = apply(at.find, at.root, [one.selector]); node; node = apply(at.find, at.root, [one.selector])) { tellBan(one); apply(drop, node, []); }
+    }
   };
-  const mo = new MutationObserver((records) => { for (const r of records) for (const n of r.addedNodes) inspect(n); });
-  const observe = (target) => { if (target && !watched.has(target)) { watched.add(target); mo.observe(target, { childList: true, subtree: true }); } };
+  const mo = new MutationObserver(sweep);
+  const observe = (target) => {
+    if (!target) return;
+    for (let at = roots; at; at = at.next) if (at.root === target) return;
+    roots = { root: target, find: target === document ? find[9] : find[11], next: roots };
+    apply(observeWith, mo, [target, WATCH]);
+  };
   observe(document);
   const attach = Element.prototype.attachShadow;
   const lock = (obj, name, value) => { try { Object.defineProperty(obj, name, { value, configurable: false, writable: false }); } catch (e) { /* already locked */ } };
-  lock(Element.prototype, 'attachShadow', function attachShadow(...a) { const r = apply(attach, this, a); observe(r); return r; });
+  lock(Element.prototype, 'attachShadow', function attachShadow(init) {
+    // Never one that a copy of the element would bring along unseen.
+    const r = apply(attach, this, [{ mode: init && init.mode, delegatesFocus: !!(init && init.delegatesFocus), slotAssignment: init && init.slotAssignment === 'manual' ? 'manual' : 'named', clonable: false }]);
+    observe(r);
+    return r;
+  });
   const refuse = (what) => function () { blocked(what); throw new DOMException('not in a Still module', 'NotAllowedError'); };
-  for (const [obj, names] of [[Document.prototype, ['open', 'write', 'writeln']], [Element.prototype, ['setHTMLUnsafe']], [ShadowRoot.prototype, ['setHTMLUnsafe']], [Document, ['parseHTMLUnsafe']]]) {
-    for (const n of names) if (n in obj) lock(obj, n, refuse('frame'));
+  // Every other way a page reads HTML can bring shadow roots nobody saw being made (setHTML,
+  // setHTMLUnsafe, parseHTML, streamHTMLUnsafe, ... by any name a browser gives them).
+  const PLAIN = /^(innerHTML|outerHTML|getHTML|insertAdjacentHTML)$/;
+  for (const obj of [Document, Document.prototype, DocumentFragment.prototype, ShadowRoot.prototype, Element.prototype, HTMLElement.prototype, HTMLTemplateElement.prototype]) {
+    for (const n of Object.getOwnPropertyNames(obj)) if (/HTML/.test(n) && !PLAIN.test(n)) lock(obj, n, refuse('frame'));
   }
-  for (const n of ['open', 'write', 'writeln']) lock(document, n, refuse('frame'));
-  later(function count() { if (window.length > 0) blocked('frame'); later(count, 500); }, 500);
+  for (const obj of [Document.prototype, document]) for (const n of ['open', 'write', 'writeln']) lock(obj, n, refuse('frame'));
+  const frames = Object.getOwnPropertyDescriptor(window, 'length').get;
+  later(function count() { if (apply(frames, window, []) > 0) tellBan(bans); later(count, 500); }, 500);
 
   const setLook = (l) => {
     look = l;
@@ -161,7 +185,7 @@
     probe.remove();
     if (window.__stillProbe) { fail('the frame could not seal itself'); return; }
     // 3. Ways out a content policy does not cover.
-    for (const k of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel', 'RTCIceCandidate', 'RTCSessionDescription', 'RTCIceTransport', 'WebTransport', 'Notification', 'BroadcastChannel', 'speechSynthesis', 'SpeechSynthesisUtterance']) {
+    for (const k of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel', 'RTCIceCandidate', 'RTCSessionDescription', 'RTCIceTransport', 'WebTransport', 'Notification', 'BroadcastChannel', 'speechSynthesis', 'SpeechSynthesisUtterance', 'MediaMetadata', 'MediaSession']) {
       try { delete window[k]; } catch (e) { /* not there */ }
       try { if (k in window) Object.defineProperty(window, k, { value: undefined, configurable: false, writable: false }); } catch (e) { /* kept off by policy */ }
     }
@@ -185,7 +209,8 @@
       if (auto) try { Object.defineProperty(HTMLMediaElement.prototype, 'autoplay', { get: auto.get, set() {}, configurable: false }); } catch (e) { /* kept by policy */ }
     }
     // No devices to list (the host's permission handler denies them as well).
-    try { Object.defineProperty(Navigator.prototype, 'mediaDevices', { get: () => undefined, configurable: false }); } catch (e) { /* not there */ }
+    // And no words of its own in the computer's media controls.
+    for (const k of ['mediaDevices', 'mediaSession']) try { Object.defineProperty(Navigator.prototype, k, { get: () => undefined, configurable: false }); } catch (e) { /* not there */ }
     // 4. Look, state, pictures, motion.
     setLook(m.look);
     state = m.state;

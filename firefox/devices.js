@@ -1,6 +1,6 @@
 // `still devices`: Settings' Devices group talks to this computer's sync
 // service (still-sync, one for every Still app; HOME-SYNC.md) through here,
-// because the service listens on a socket only outside Still's sandbox.
+// because the service's socket is only outside Still's sandbox (sandbox.js).
 // One JSON object per line in ({ id, call, args }) and out ({ id, ok, result }
 // or { id, ok: false, error }). It runs while Settings shows its devices; when
 // it ends, Disconnects still in their Undo window are done.
@@ -8,7 +8,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
 const CALLS = new Set(['status', 'install', 'connect.start', 'connect.ask', 'connect.confirm', 'connect.cancel',
-  'disconnect', 'disconnect.undo', 'disconnect.flush', 'held.answer', 'home.set', 'sync.now']);
+  'disconnect', 'disconnect.undo', 'disconnect.flush', 'held.answer', 'home.set', 'sync.now', 'pack.remove']);
 const kit = path.join(__dirname, 'chrome', 'content', 'ui');
 
 async function host() {

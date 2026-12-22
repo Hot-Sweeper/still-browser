@@ -770,7 +770,7 @@ div.st-settings-row.st-device:hover { background: transparent; }
 div.st-settings-row.st-device:active { scale: 1; }
 .st-device-icon { display: grid; place-items: center; width: 24px; color: var(--still-muted); }
 .st-device-icon .st-ic { width: 20px; height: 20px; }
-.st-settings-row.st-devices-held { grid-template-columns: minmax(0, 1fr) auto; }
+.st-settings-row.st-devices-held, .st-settings-row.st-devices-act { grid-template-columns: minmax(0, 1fr) auto; }
 .st-devices-ask { display: flex; gap: 6px; }
 .st-phone .st-settings-row.st-devices-held { grid-template-columns: minmax(0, 1fr); }
 .st-connect-code { margin: 20px 0 6px; text-align: center; font-size: calc(34px * var(--st-type)); font-weight: 650; letter-spacing: .06em; font-feature-settings: "tnum"; }
@@ -891,7 +891,8 @@ div.st-settings-row.st-device:active { scale: 1; }
 .st-pack-still .st-settings-row { cursor: default; }
 .st-packs-add { display: grid; }
 .st-packs-add .st-settings-row.st-drop { border-radius: 0; }
-.st-packs-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+/* Heard, not seen. Fixed: at the end of a long page it would else make the window itself scroll. */
+.st-packs-live { position: fixed; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 /* An ordered list in a row (StillUI.listRow): the parts of a layout, shown
    ones first in their order, hidden ones after them. A part lifts like a pack. */
 .st-order { display: grid; gap: 2px; margin: 0 -6px; }
@@ -930,6 +931,8 @@ div.st-settings-row.st-device:active { scale: 1; }
 .st-arrange { display: grid; }
 .st-arrange > * + * { box-shadow: inset 0 1px 0 var(--st-hairline); }
 .st-settings-copy small.st-own { color: var(--still-changed); }
+/* An option that does nothing right now: its name as quiet as a hidden part's, and why. */
+.st-waiting .st-settings-copy strong { color: var(--still-muted); font-weight: 450; }
 .st-settings-group:has(> .st-settings-rows > .st-arrange:empty) { display: none; }
 
 /* A pack's picture behind a page (StillUI.background): the picture, as much

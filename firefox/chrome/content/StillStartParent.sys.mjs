@@ -39,9 +39,17 @@ export class StillStartParent extends JSWindowActorParent {
   get own() {
     return this.manager?.documentPrincipal?.addonId === "still-prototype@tim.local";
   }
-  async receiveMessage({ name }) {
+  async receiveMessage({ name, data }) {
     if (!this.own) return null;
     if (name === "Still:StartLook") { startPages.add(this); return startLook(); }
+    // Room for a pack's module (still-slots.js), which lies over the page and is no part of it.
+    if (name === "Still:StartRoom") return this.start ? this.slots?.room() ?? null : null;
+    if (name === "Still:StartPlace") {
+      const good = this.start && data && ["x", "y", "width"].every((key) => Number.isFinite(data[key]));
+      this.told = this.slots; // the window it lies in, also when the page has gone
+      this.told?.place(this.browsingContext.top.embedderElement, this.manager, good ? { x: data.x, y: data.y, width: data.width, free: data.free === true } : null);
+      return null;
+    }
     if (name === "Still:StartPages" && this.manager.documentURI?.filePath === "/newtab.html") {
       const { sections } = startLook();
       const [often, marked] = await Promise.all([sections.includes("sites") ? sites() : [], sections.includes("bookmarks") ? bookmarks() : []]);
@@ -49,8 +57,16 @@ export class StillStartParent extends JSWindowActorParent {
     }
     return null;
   }
+  get start() { return !this.browsingContext.parent && this.manager.documentURI?.filePath === "/newtab.html"; }
+  get slots() { return this.browsingContext.topChromeWindow?.StillSlots; }
+  room(room) {
+    try { if (this.own && this.start) this.sendAsyncMessage("Still:StartRoom", room); } catch { startPages.delete(this); }
+  }
   look() {
     try { if (this.own) this.sendAsyncMessage("Still:StartLook", startLook()); } catch { startPages.delete(this); }
   }
-  didDestroy() { startPages.delete(this); }
+  didDestroy() {
+    startPages.delete(this);
+    try { this.told?.place(this.browsingContext?.top.embedderElement, this.manager, null); } catch { /* the window went first */ }
+  }
 }
