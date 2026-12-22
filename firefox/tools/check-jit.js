@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const { launch } = require('./session');
 
-const PORT = 8766;
+let PORT = 0; // a free one, chosen below
 const NEW = '127.0.0.2';
 const KNOWN = '127.0.0.3';
 const url = (host, query = '') => `http://${host}:${PORT}/${query}`;
@@ -38,11 +38,19 @@ const CLICK = `[...document.querySelectorAll('.utility-panel .permission-setting
   .find((item) => item.querySelector('strong')?.textContent === 'Fast JavaScript').querySelector('button').click(); return true;`;
 
 async function main() {
-  const server = http.createServer((request, response) => {
+  const answer = (request, response) => {
     response.setHeader('content-type', 'text/html');
     const frame = /frame=([\d.]+)/.exec(request.url);
     response.end(frame ? `<title>top</title><iframe src="http://${frame[1]}:${PORT}/inner"></iframe>` : '<title>page</title>page');
-  }).listen(PORT);
+  };
+  // Only on this computer's own test addresses, on whatever port is free.
+  const servers = [];
+  for (const host of [NEW, KNOWN]) {
+    const server = http.createServer(answer);
+    await new Promise((resolve, reject) => { server.once('error', reject); server.listen(PORT, host, resolve); });
+    PORT = server.address().port;
+    servers.push(server);
+  }
   let session;
   try {
     session = await launch({ headless: true, prefs: { 'dom.security.https_only_mode': false, 'network.lna.blocking': false, 'still.security.jit': 'familiar' } });
@@ -113,7 +121,7 @@ async function main() {
     console.log('PASS: Fast JavaScript only for known sites');
   } finally {
     if (session) await session.stop();
-    server.close();
+    for (const server of servers) server.close();
   }
 }
 

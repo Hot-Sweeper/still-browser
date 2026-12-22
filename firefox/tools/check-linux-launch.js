@@ -1,4 +1,4 @@
-// Integration check: real Linux launcher, disposable profile, existing-instance
+// Integration check on a desktop of its own (desktop.js): real Linux launcher, disposable profile, existing-instance
 // link forwarding, and an unchanged install preserving the compiled cache.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -8,6 +8,7 @@ const { spawn, execFileSync } = require('node:child_process');
 const { once } = require('node:events');
 const { install, testRuntime } = require('../install-runtime');
 const { Marionette } = require('./marionette');
+const { desktop } = require('./desktop');
 
 async function main() {
   assert.equal(process.platform, 'linux');
@@ -27,8 +28,13 @@ async function main() {
     'user_pref("still.import.history.done", true);'
   ].join('\n'));
   const log = fs.openSync(path.join(profile, 'launch.log'), 'w');
-  const env = { ...process.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1', STILL_FIREFOX_RUNTIME: runtime, STILL_FIREFOX_PROFILE: profile };
+  const desk = await desktop();
+  // A desktop entry and icons of its own, too: Still changes its icon with the
+  // theme, and that must never be the entry of the Still you use.
+  const data = path.join(profile, 'data');
+  const env = { ...desk.env, XDG_DATA_HOME: data, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1', STILL_FIREFOX_RUNTIME: runtime, STILL_FIREFOX_PROFILE: profile };
   const launcher = path.join(__dirname, '..', 'launcher.js');
+  execFileSync(process.execPath, [path.join(__dirname, 'create-shortcut.js')], { env, stdio: 'ignore' });
   const child = spawn(process.execPath, [launcher, '--marionette', '--remote-allow-system-access'], { env, stdio: ['ignore', log, log] });
   const m = new Marionette(port);
   try {
@@ -37,11 +43,9 @@ async function main() {
     await m.chrome();
     const pid = await m.run('return Services.appinfo.processID;');
     assert.equal(path.basename(fs.readlinkSync(`/proc/${pid}/exe`)), 'still');
-    if ((process.env.XDG_CURRENT_DESKTOP || '').includes('KDE')) {
-      execFileSync('qml6', [path.join(__dirname, 'check-linux-taskbar.qml'), '--', String(pid)], {
-        env: { ...process.env, QT_FORCE_STDERR_LOGGING: '1' }, stdio: 'inherit', timeout: 10000
-      });
-    }
+    execFileSync('qml6', [path.join(__dirname, 'check-linux-taskbar.qml'), '--', String(pid)], {
+      env: { ...env, QT_QPA_PLATFORM: 'wayland', QT_FORCE_STDERR_LOGGING: '1' }, stdio: 'inherit', timeout: 20000
+    });
     const identity = fs.readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0');
     assert.ok(identity.includes('MOZ_APP_REMOTINGNAME=still'));
     assert.ok(fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('--name\0still\0'));
@@ -72,6 +76,7 @@ async function main() {
     m.close();
     if (child.exitCode === null) await Promise.race([once(child, 'exit'), new Promise(r => setTimeout(() => { child.kill(); r(); }, 5000))]);
     fs.closeSync(log);
+    await desk.stop();
     fs.rmSync(profile, { recursive: true, force: true });
   }
 }
