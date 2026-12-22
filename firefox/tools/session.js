@@ -53,7 +53,19 @@ async function launch({ profile, port = 2828 + Math.floor(Math.random() * 500), 
   const marionette = useMarionette ? await new Marionette(port).connect(45000) : null;
   if (marionette) await marionette.session();
   if (marionette && extension && fs.existsSync(path.join(extensionDir, 'manifest.json'))) {
-    await marionette.send('Addon:Install', { path: extensionDir, temporary: true });
+    // Still loads the extension itself on every start (StillShared.sys.mjs),
+    // from the runtime that install() just filled. Installing it here a second
+    // time left it broken: enabled, but without its pages or background.
+    await marionette.chrome();
+    const ready = await marionette.runAsync(`const done = arguments[arguments.length - 1];
+      (async () => {
+        const { StillShared } = ChromeUtils.importESModule("resource://still/StillShared.sys.mjs");
+        await StillShared.extensionReady;
+        for (let i = 0; i < 100 && !WebExtensionPolicy.getByID("still-prototype@tim.local")?.active; i++) await new Promise((resolve) => ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs").setTimeout(resolve, 100));
+        return Boolean(WebExtensionPolicy.getByID("still-prototype@tim.local")?.active);
+      })().then(done, (error) => done(String(error)));`);
+    if (ready !== true) throw new Error(`Still's extension did not start: ${ready}`);
+    await marionette.content();
   }
   return {
     child, marionette, profileDir, runtime, agentDir: path.join(profileDir, 'agent'),
