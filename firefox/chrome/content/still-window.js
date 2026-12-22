@@ -7198,10 +7198,11 @@
 
   // Chrome uses the shared menu styles with real DOM nodes, never HTML strings.
   let dismissMenu;
-  function openMenu(x, y, items) {
+  // title: a quiet line over the items, already in the person's language.
+  function openMenu(x, y, items, { title = "", className = "" } = {}) {
     dismissMenu?.();
     const previous = document.activeElement;
-    const menu = h("div", { class: "st-menu st-show", role: "menu" });
+    const menu = h("div", { class: `st-menu st-show ${className}`.trim(), role: "menu", ...(title && { "aria-label": title }) }, ...(title ? [h("div", { class: "st-menu-head", text: title })] : []));
     const events = new AbortController();
     const options = { capture: true, signal: events.signal };
     const close = (restore = false) => {
@@ -7223,7 +7224,7 @@
     window.addEventListener("blur", event => { if (event.target === window) close(); }, options);
     window.addEventListener("resize", () => close(), options);
     window.addEventListener("keydown", event => {
-      const buttons = [...menu.children];
+      const buttons = [...menu.querySelectorAll("button")];
       const index = buttons.indexOf(document.activeElement);
       if (event.key === "Escape" || event.key === "Tab") close(true);
       else if (event.key === "Home") buttons[0].focus();
@@ -7234,7 +7235,7 @@
       event.preventDefault();
       event.stopImmediatePropagation();
     }, options);
-    menu.firstElementChild.focus({ preventScroll: true });
+    menu.querySelector("button").focus({ preventScroll: true });
     return menu;
   }
   // Use Firefox's editor commands so the target owns its selection and undo stack.
@@ -8403,7 +8404,7 @@
     if (ease) EASE = Array.isArray(ease) ? `cubic-bezier(${ease.join(", ")})` : ease;
   }
   packs = window.installStillPacks({
-    h, chrome, layer, slotRow, topControls, icon, localize, address, motion: followMotion, actions: barActions, openMode: runUtility, toast: showToast,
+    h, chrome, layer, slotRow, topControls, icon, localize, address, motion: followMotion, actions: barActions, openMode: runUtility, toast: showToast, menu: openMenu,
     buttons: { agent: agentButton, agentTabs: agentDock, tool: utilityButton, minimize: minimizeButton, maximize: maximizeButton, close: closeButton },
     pagesUrl: stillChromeUrl("pages.html"),
     pages: {

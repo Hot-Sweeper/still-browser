@@ -242,11 +242,12 @@ Still's extension, which may read every site.
 
 | It cannot | because |
 | --- | --- |
-| Run unasked | Off until you approve it on this computer, for exactly those files (`packs/approvals.json`). The question says what it sees and which hosts it wants |
+| Run unasked | Off until you approve it on this computer, for exactly the files the question was about (`packs/approvals.json`). It says what the module sees and which hosts it wants. If the pack changes while the question is open, nothing is allowed and it asks again |
 | Share a process | Its page is in a container used once and by nothing else, which Firefox gives a process of its own. Checked before any of its code runs; if the process, the rights or the flags are not as expected, it does not start |
-| Read anything | No origin, no session, no cookies or storage, every sandbox flag but scripts. None of Firefox's or Still's helpers work in its process, only the guard. It gets numbers for the strip and nothing for the section |
-| Reach the internet | The browser's process refuses every request of its container except https to hosts you approved, and sends those without cookies, sign-in or cache, never to this computer or your home network. Its own process refuses the rest before it is a request (names looked up early, WebRTC, WebTransport) |
-| Leave its place | One load, then no navigation, not even a `#`. No popups, menus, lists, pickers, tooltips, link addresses, dialogs, fullscreen, drags or sounds without a press. Everything of Still lies above it, and the section is cut off at the page's edges |
+| Read anything | No origin, no session, no cookies or storage, every sandbox flag but scripts. Still's helpers, Firefox's password manager and those for tabs do not work in its page. A few of Firefox's small ones for every page (scrolling, form history, popup blocking, printing) do; they hold nothing of yours by themselves. It gets numbers for the strip and nothing for the section |
+| Reach the internet | The browser's process refuses every request its process makes, whatever the request says about itself, except https to hosts you approved, and sends those without cookies, sign-in or cache, never to this computer or your home network (the name is looked up just like the connection that follows). Its own process refuses the rest before it is a request (names looked up early, WebRTC, WebTransport) |
+| Leave its place | One load, then no navigation, not even a `#`. No popups, menus, lists, pickers, tooltips, link addresses, dialogs, fullscreen, drags or sounds without a press. Everything of Still lies above it, and the section is cut off at the page's edges. The section belongs to one page of one tab and is drawn only while that page is Still's own new tab page: Back, Forward, a redirect, a crash, another slot, tile or window ask again |
+| Pass for Still | The section stands under "From the pack X", and Still's own mark stands beside the strip, in Still's look, outside the module's reach: it names the pack and turns it off. No password field, no page title and no media information reach you or the desktop from a module, and a pack may not be called "Sign in to Still" or the like |
 | Take the keyboard | Focus comes only with a press on it or Tab. Keys typed elsewhere never reach it |
 | Freeze or fill the browser | The kernel bounds its memory. A thread of the browser's looks at it four times a second and ends it when it takes over 400 MB, works 15 s without rest, or makes the browser stall or grow. No WebGL, no filters or blending, which Firefox draws in its own process |
 | Stay | Turned off, changed or failed: its process is killed and the place is empty again |
@@ -259,12 +260,18 @@ changes no preference.
 What remains, worst case:
 
 - A module can cost about a second and some 300 MB, once, before it is ended.
-- Inside its place it can draw what it likes, also a picture of a lock. The
-  strip stands apart from the address, the section carries the pack's name,
-  and neither has a frame of Still's.
-- Someone who breaks out of Firefox's page sandbox with a module could look
-  names up (DNS), since only the module's own process refuses that. Requests
-  stay refused by the browser's process.
+- Inside its place it can draw what it likes, also a picture of a lock or of a
+  password field. A module never needs a sign-in: do not type one there. The
+  heading and the mark say whose place it is, and a real password field ends it.
+- Someone who breaks out of Firefox's page sandbox with a module has what
+  anyone has who does that with a site: that one process, inside Firefox's
+  sandbox. The browser's process knows every request by the process it came
+  from, so naming another container, or none, does not help. Names could still
+  be looked up (DNS) without a request, since only the module's own process
+  refuses that, and what Firefox's other messages between processes allow is
+  Firefox's own boundary, not Still's.
+- The least tested part of the internet rule is a host you approved that
+  points Firefox elsewhere through its own DNS records or an Alt-Svc answer.
 - An approved host sees your IP address, like any site you open.
 - Still for Android runs no modules.
 

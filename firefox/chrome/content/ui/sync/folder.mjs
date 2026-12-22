@@ -11,7 +11,8 @@
 // files/<sha256>.stillpack), and this bridge moves it in and out under the
 // peer's lock:
 //
-//   pull()  the apps' folder into the view, before the peer reads it
+//   pull()  the apps' folder into the view, before the peer reads it; { at }: when it was
+//           last written, so a change found late still counts from when it was made
 //   push()  what the peer changed back into the apps' folder, with the kit's
 //           one save path: a three way merge with what an app wrote meanwhile
 //           (mergeState), written only while the lists still hash to what the
@@ -28,6 +29,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { mergeState, sameValue, readZip, fingerprint, BASE_ID } from '../still-packs.js';
 import { mergeOwn, parseJson } from '../still-sync.js';
+import { whyNot } from './peer.mjs';
 
 const FP = /^[0-9a-f]{64}$/;
 const APP_FILE = /^(still(?:-[a-z0-9]+)*)\.json$/;
@@ -35,6 +37,8 @@ const STALE_MS = 10 * 1000; // a lock older than this was left behind (PACK-FORM
 const MAX_APP = 4 * 1024 * 1024;
 const WAIT_MS = 2000;
 const TRIES = 6;
+/** A pack file nobody names stays this long: an app writes the file first, then its list (and Undo lasts this long). */
+const UNNAMED_MS = 10 * 60 * 1000;
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
@@ -54,9 +58,11 @@ async function appBytes(file) {
 async function writeAtomic(file, data, mode) {
   await fsp.mkdir(path.dirname(file), { recursive: true });
   const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`);
-  const fh = await fsp.open(tmp, 'w', mode);
-  try { await fh.writeFile(data); await fh.sync(); } finally { await fh.close(); }
-  await fsp.rename(tmp, file);
+  try {
+    const fh = await fsp.open(tmp, 'w', mode);
+    try { await fh.writeFile(data); await fh.sync(); } finally { await fh.close(); }
+    await fsp.rename(tmp, file);
+  } catch (e) { await fsp.rm(tmp, { force: true }).catch(() => {}); throw e; }
 }
 
 /** packs/.lock, shared with every Still app: exclusive create, our pid inside. */
@@ -98,7 +104,7 @@ async function readLists(dir) {
     if (files[app]) raw.apps[app] = b; else unread.push(app);
   }
   const disk = raw.state.length ? parse(raw.state) : {};
-  if (!disk) throw new Error('state.json cannot be read');
+  if (!disk) throw Object.assign(new Error('state.json cannot be read'), { code: 'list' });
   const lists = { shared: null, installed: {}, removed: [], apps: {}, rest: {}, appRest: {} };
   for (const [k, v] of Object.entries(disk)) if (!['shared', 'installed', 'removed', 'order', 'packs', 'format', '$comment', 'v'].includes(k)) lists.rest[k] = v;
   lists.shared = isObj(disk.shared) ? disk.shared : !raw.state.length ? null : { order: Array.isArray(disk.order) ? disk.order : [BASE_ID], packs: isObj(disk.packs) ? disk.packs : {} };
@@ -126,7 +132,7 @@ const sameRaw = (a, b) => a.state.equals(b.state)
 
 /**
  * bridge({ packs, view, log }): packs is the apps' folder, view the peer's own.
- * Returns { pull, push, names(ids) }.
+ * Returns { pull, push, tidy(fingerprints), names(ids) }.
  */
 export function createFolderBridge({ packs, view, log = () => {} }) {
   const viewState = path.join(view, 'state.json');
@@ -135,6 +141,7 @@ export function createFolderBridge({ packs, view, log = () => {} }) {
   let base = null; // { lists, raw } as the last pull read them
   let written = null; // the view's state as the last pull wrote it
   let unread = []; // the apps left out at the last pull, said once
+  let why = null; // why the last pull or push did not work: 'list', 'lock', 'disk' or 'files' (peer.mjs, trouble)
   const shaOf = new Map(); // fingerprint -> { size, mtime, sha }
 
   async function fileSha(fp) {
@@ -142,7 +149,7 @@ export function createFolderBridge({ packs, view, log = () => {} }) {
     let st;
     try { st = await fsp.stat(file); } catch { return null; }
     const c = shaOf.get(fp);
-    if (c && c.size === st.size && c.mtime === st.mtimeMs) return c.sha;
+    if (c && c.size === st.size && c.mtime === st.mtimeMs && fs.existsSync(path.join(viewFiles, `${c.sha}.stillpack`))) return c.sha;
     const b = await fsp.readFile(file).catch(() => null);
     if (!b) return null;
     const s = sha(b);
@@ -151,11 +158,44 @@ export function createFolderBridge({ packs, view, log = () => {} }) {
     return s;
   }
 
+  /** When any of the lists was last written. */
+  async function writtenAt() {
+    let at = 0;
+    for (const f of [path.join(packs, 'state.json'), ...(await fsp.readdir(path.join(packs, 'apps')).catch(() => [])).filter((x) => APP_FILE.test(x)).map((x) => path.join(packs, 'apps', x))]) {
+      at = Math.max(at, (await fsp.stat(f).catch(() => null))?.mtimeMs || 0);
+    }
+    return at || undefined;
+  }
+
+  /**
+   * A state.json that is no JSON any more (a broken disk) goes aside as state.json.broken, as sync's own
+   * files do, and the list as this computer last had it takes its place. False when none is known.
+   */
+  async function mend() {
+    const had = parse(await bytes(viewState));
+    if (!had) return false;
+    const release = await takeLock(packs);
+    if (!release) return false;
+    try {
+      const file = path.join(packs, 'state.json');
+      const now = await bytes(file);
+      if (!now.length || parse(now)) return true; // written again meanwhile
+      const L = await translate({ ...had, removed: [] }, { shared: null, installed: {}, removed: [], apps: {}, rest: {}, appRest: {} });
+      await fsp.rename(file, `${file}.broken`);
+      await writeAtomic(file, Buffer.from(text({ v: 1, ...(L.shared ? { shared: L.shared } : {}), installed: L.installed, removed: [] })));
+      log('packs folder', 'state.json was broken: the last list this computer had is back');
+      return true;
+    } finally { await release(); }
+  }
+
   /** The apps' folder into the view. False when it cannot be read: nothing of it takes part then. */
   async function pull() {
     base = null;
-    let read;
-    try { read = await readLists(packs); } catch (e) { log('packs folder', e.message); return false; }
+    let read, at;
+    try {
+      at = await writtenAt(); // before it is read: what is written meanwhile is a later change
+      read = await readLists(packs).catch(async (e) => { if (e.code !== 'list' || !await mend()) throw e; return readLists(packs); });
+    } catch (e) { log('packs folder', e.message); why = e.code === 'list' ? 'list' : whyNot(e); return false; }
     for (const app of read.unread) if (!unread.includes(app)) log('packs folder', `apps/${app}.json cannot be read: ${app} is left out`);
     unread = read.unread;
     const L = read.lists;
@@ -176,11 +216,12 @@ export function createFolderBridge({ packs, view, log = () => {} }) {
     }
     // What the person set in each app here, with the contract the app wrote beside it.
     const own = Object.fromEntries(Object.entries(L.appRest).filter(([, r]) => isObj(r.user) && isObj(r.user.contract)).map(([app, r]) => [app, clone(r.user)]));
-    const next = { v: 1, ...(L.shared ? { shared: clone(L.shared) } : {}), apps, installed, removed: [], own };
-    if (!sameValue(next, before)) await writeAtomic(viewState, text(next), 0o600);
+    const next = { v: 1, ...(L.shared ? { shared: clone(L.shared) } : {}), apps, installed, removed: [], own, ...(read.unread.length ? { unread: read.unread } : {}) };
+    try { if (!sameValue(next, before)) await writeAtomic(viewState, text(next), 0o600); } catch (e) { log('packs folder', e.message); why = whyNot(e); return false; }
     base = read;
     written = next;
-    return true;
+    why = null;
+    return { at };
   }
 
   /** The view's state as the apps' folder keeps it, from what the folder had (prev). */
@@ -254,7 +295,7 @@ export function createFolderBridge({ packs, view, log = () => {} }) {
       let release;
       try {
         release = await takeLock(packs);
-        if (!release) continue;
+        if (!release) { why = 'lock'; break; } // held on and on: the next step does it, nothing else waits for it
         const theirs = await readLists(packs);
         let out = mine;
         if (!sameRaw(theirs.raw, base.raw)) {
@@ -268,8 +309,10 @@ export function createFolderBridge({ packs, view, log = () => {} }) {
           }
         }
         await writeLists(out, theirs);
+        why = null;
         return true;
       } catch (e) {
+        why = e.code === 'list' ? 'list' : whyNot(e);
         log('packs folder', e.message);
       } finally {
         await release?.();
@@ -277,6 +320,26 @@ export function createFolderBridge({ packs, view, log = () => {} }) {
     }
     log('packs folder', 'cannot be written: tried again at the next sync');
     return false;
+  }
+
+  /**
+   * Pack files sync brought here (by fingerprint) that no list and no Undo names any more go, as
+   * the apps let theirs go. Returns those still there: named, or too young, or the folder busy.
+   */
+  async function tidy(fps) {
+    const there = () => fps.filter((fp) => FP.test(fp) && fs.existsSync(path.join(realFiles, `${fp}.stillpack`)));
+    if (!there().length) return [];
+    const release = await takeLock(packs).catch(() => null);
+    if (!release) return there();
+    try {
+      const { lists } = await readLists(packs);
+      const named = new Set([...Object.values(lists.installed), ...lists.removed.flatMap((r) => [r, r.installed])].map((r) => r?.fingerprint));
+      for (const fp of there()) {
+        const file = path.join(realFiles, `${fp}.stillpack`);
+        if (!named.has(fp) && Date.now() - (await fsp.stat(file)).mtimeMs > UNNAMED_MS) await fsp.rm(file, { force: true });
+      }
+    } catch (e) { log('packs folder', e.message); } finally { await release(); }
+    return there();
   }
 
   /** Pack names for people, from the files as they are here: { id: name }. */
@@ -296,5 +359,5 @@ export function createFolderBridge({ packs, view, log = () => {} }) {
     return out;
   }
 
-  return { pull, push, names };
+  return { pull, push, tidy, names, get why() { return why; } };
 }

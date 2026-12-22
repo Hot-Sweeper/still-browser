@@ -18,13 +18,34 @@ const alive = (pid) => { try { return !/^State:\s+Z/m.test(fs.readFileSync(`/pro
 const PROTECTION = ['privacy.trackingprotection.enabled', 'browser.contentblocking.category', 'network.dns.disablePrefetch', 'network.prefetch-next', 'security.sandbox.content.level',
   'fission.autostart', 'media.peerconnection.enabled', 'media.peerconnection.ice.default_address_only', 'network.trr.mode', 'network.trr.uri', 'dom.security.https_only_mode', 'network.lna.enabled', 'network.lna.blocking', 'network.proxy.type', 'javascript.options.jit_trustedprincipals'];
 
-async function sourcePack(modules) {
+async function sourcePack(modules, version = '1.0.0') {
   const { writeZip } = await kit();
-  const files = { 'still-pack.json': JSON.stringify({ format: 1, id: 'org.still-test.probe', name: 'Probe', version: '1.0.0', author: 'Browser tests',
+  const files = { 'still-pack.json': JSON.stringify({ format: 1, id: 'org.still-test.probe', name: 'Probe', version, author: 'Browser tests',
     modules: Object.keys(modules).map((slot, i) => ({ slot, contract: 1, web: `modules/m${i}.mjs`, permissions: { network: [] } })) }) };
   Object.values(modules).forEach((source, i) => { files[`modules/m${i}.mjs`] = source; });
   const zip = await writeZip(files);
   return Buffer.from(zip instanceof Blob ? await zip.arrayBuffer() : zip).toString('base64');
+}
+
+// In German, in the light theme.
+async function german() {
+  const session = await launch({ headless: true, extension: true, sandbox, args: ['--width', '1280', '--height', '800'], prefs: { 'still.language': 'de', 'still.theme': 'light' } }), m = session.marionette;
+  try {
+    await m.chrome();
+    const run = (script) => m.run(`const e = document.getElementById("still-pages")?.contentWindow?.engine;${script}`);
+    const until = async (script, what) => { for (let i = 0; i < 120; i++, await wait(100)) if (await run(`return Boolean(${script})`)) return; assert.fail(what); };
+    await until('document.getElementById("still-pages")?.dataset.ready === "true"', 'ready');
+    await addPack(m, await packBytes('dots-and-clock'));
+    await run(`e.approve("${ID}", e.review("${ID}").fingerprint); gBrowser.selectedBrowser.fixupAndLoadURIString(WebExtensionPolicy.getByID("still-prototype@tim.local").getURL("newtab.html"), { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });`);
+    await until('document.getElementById("still-strip").dataset.mode === "module" && document.querySelector(".still-start:not([hidden]) [data-mode=module], .still-start:not([hidden]) > [data-mode=module]")', 'both places');
+    await run('document.getElementById("still-chrome").classList.add("open"); document.getElementById("still-strip-mark").click()');
+    await wait(900);
+    if (shots) fs.writeFileSync(path.join(shots, 'modules-german.png'), Buffer.from(await m.screenshot(), 'base64'));
+    assert.deepEqual(await run('const n = document.querySelector("#still-layer .st-menu.from-pack"); return [n.querySelector(".st-menu-head").textContent, n.querySelector("[role=menuitem]").textContent]'), ['Vom Pack Dots and clock', 'Ausschalten']);
+    await m.content();
+    assert.equal(await m.run('return document.querySelector(".start-module h2").textContent'), 'Vom Pack Dots and clock');
+    console.log('PASS in German');
+  } finally { await session.stop(); }
 }
 
 (async () => {
@@ -35,7 +56,7 @@ async function sourcePack(modules) {
   const site = `http://127.0.0.1:${server.address().port}/`;
   const session = await launch({ headless: true, extension: true, sandbox, args: ['--width', '1280', '--height', '800'], prefs: { 'still.language': 'en', 'still.theme': 'oled', 'dom.security.https_only_mode': false, 'network.lna.blocking': false } });
   const m = session.marionette;
-  const run = (script, given = []) => m.run(`const f=document.getElementById("still-pages"),w=f?.contentWindow,e=w?.engine,root=document.documentElement,chrome=document.getElementById("still-chrome"),strip=document.getElementById("still-strip"),start=document.getElementById("still-start"),section=document.getElementById("still-start-section");
+  const run = (script, given = []) => m.run(`const f=document.getElementById("still-pages"),w=f?.contentWindow,e=w?.engine,root=document.documentElement,chrome=document.getElementById("still-chrome"),strip=document.getElementById("still-strip"),start=gBrowser.selectedBrowser.parentNode.querySelector(".still-start"),section=start?.firstElementChild,gone=!start||start.hidden;
     const page=(el)=>el.querySelector("browser"), pid=(el)=>page(el)?.browsingContext?.currentWindowGlobal?.osPid||0;${script}`, given);
   const until = async (script, what, ms = 8000) => { for (const from = Date.now(); Date.now() - from < ms; await wait(100)) if (await run(`return Boolean(${script})`)) return; assert.fail(`${what}: ${JSON.stringify(await run('return { strip: strip?.dataset.mode, section: section?.dataset.mode, hidden: start?.hidden, notes: e?.list().flatMap((one) => one.notes), error: f?.dataset.error, frames: [...document.querySelectorAll("browser.st-slot-frame")].map((one) => [one.browsingContext?.currentWindowGlobal?.documentURI.spec.slice(0, 40), one.browsingContext?.currentWindowGlobal?.domProcess?.remoteType]), said: Services.console.getMessageArray().map(String).filter((one) => /slot|module/i.test(one)).slice(-6).map((one) => one.slice(0, 400)) }'))}`); };
   const shot = async (name) => { if (shots) fs.writeFileSync(path.join(shots, `modules-${name}${sandbox ? '-sandbox' : ''}.png`), Buffer.from(await m.screenshot(), 'base64')); };
@@ -50,6 +71,7 @@ async function sourcePack(modules) {
     await wait(1200);
     const protection = () => run('return arguments[0].map((name) => { const P = Services.prefs, kind = P.getPrefType(name); return [name, kind === P.PREF_BOOL ? P.getBoolPref(name) : kind === P.PREF_INT ? P.getIntPref(name) : kind === P.PREF_STRING ? P.getStringPref(name) : null]; })', [PROTECTION]);
     const before = await protection();
+    const heading = async () => { await m.content(); const said = await m.run('return document.querySelector(".start-module h2")?.textContent || ""'); await m.chrome(); return said; };
     const bar = 'chrome.classList.add("open")';
     const spot = () => run(`${bar}; const at=(n)=>{const b=n.getBoundingClientRect();return [Math.round(b.left),Math.round(b.width)]}; return [at(chrome.querySelector(".slot-row")), at(chrome.querySelector(".top-controls"))]`);
     const bare = await spot();
@@ -58,7 +80,7 @@ async function sourcePack(modules) {
     // Added: nothing runs before you say so.
     assert.deepEqual(await addPack(m, await packBytes('dots-and-clock')), { ok: true, reason: null, left: [] });
     await wait(700);
-    assert.deepEqual(await run('return [document.querySelectorAll("browser.st-slot-frame").length, strip.dataset.mode || "", start.hidden]'), [0, 'default', true].map((one, i) => i === 1 ? '' : one), 'nothing before approval');
+    assert.deepEqual(await run('return [document.querySelectorAll("browser.st-slot-frame").length, strip.dataset.mode || "", gone]'), [0, '', true], 'nothing before approval');
     assert.deepEqual(await spot(), bare, 'and nothing moved');
     const review = await run(`const r = e.review("${ID}"); return r.modules.map((one) => one.sees?.en || one.sees);`);
     assert.ok(review.some((one) => /no addresses, titles or history/.test(one)) && review.some((one) => /nothing of yours/.test(one)), JSON.stringify(review));
@@ -79,11 +101,12 @@ async function sourcePack(modules) {
     await wait(500);
     assert.equal(await run(`return e.approved("${ID}")`), true);
     await run('w.closeSettings(); StillChrome.hideSettings?.()');
-    await until('strip.dataset.mode === "module" && section.dataset.mode === "module" && !start.hidden', 'both places are filled');
+    await until('strip.dataset.mode === "module" && section?.dataset.mode === "module" && !gone', 'both places are filled');
     await wait(900);
     await run(bar);
     await wait(400);
     await shot('both');
+    assert.equal(await heading(), 'From the pack Dots and clock', 'the section says whose it is, in Still\'s own words');
     const pids = await run('return { strip: pid(strip), section: pid(section), page: gBrowser.selectedBrowser.browsingContext.currentWindowGlobal.osPid, still: Services.appinfo.processID, types: ChromeUtils.getAllDOMProcesses().filter((one) => one.osPid === pid(strip) || one.osPid === pid(section)).map((one) => one.remoteType) }');
     assert.equal(new Set([pids.strip, pids.section, pids.page, pids.still]).size, 4, 'four processes');
     assert.ok(pids.types.length === 2 && pids.types.every((type) => /^web=\^userContextId=\d+(&disableJit=1)?$/.test(type)), pids.types.join());
@@ -94,10 +117,10 @@ async function sourcePack(modules) {
     if (modeOf(path.dirname(file)) !== 0o777) assert.equal(modeOf(file), 0o600); // a disk without modes says 777 for everything
 
     // In its place: inside the page, beside the buttons, over nothing of Still's.
-    const place = await run('const b=(n)=>{const r=n.getBoundingClientRect();return {left:r.left,top:r.top,right:r.right,bottom:r.bottom}}; return { start: b(start), page: b(gBrowser.selectedBrowser), strip: b(strip), row: b(chrome.querySelector(".slot-row")), buttons: b(chrome.querySelector(".top-controls")), above: Boolean(start.compareDocumentPosition(chrome) & 4), order: root.querySelector("#still-layer").firstElementChild === start }');
+    const place = await run('const b=(n)=>{const r=n.getBoundingClientRect();return {left:r.left,top:r.top,right:r.right,bottom:r.bottom}}; return { start: b(start), page: b(gBrowser.selectedBrowser), strip: b(strip), row: b(chrome.querySelector(".slot-row")), buttons: b(chrome.querySelector(".top-controls")), inside: start.parentNode === gBrowser.selectedBrowser.parentNode, above: Boolean(start.compareDocumentPosition(root.querySelector("#still-layer")) & 4) && !root.querySelector("#still-layer").contains(start) }');
     assert.deepEqual(place.start, place.page);
     assert.ok(place.strip.left >= place.row.right && place.strip.right <= place.buttons.left, 'the strip touches neither slots nor buttons');
-    assert.ok(place.above && place.order, 'everything of Still lies above the section');
+    assert.ok(place.inside && place.above, 'everything of Still lies above the section');
 
     // A press on the second dot opens the second slot. Without a press nothing happens.
     await run('gBrowser.addTab(arguments[0],{triggeringPrincipal:Services.scriptSecurityManager.createNullPrincipal({})})', [site]);
@@ -111,9 +134,9 @@ async function sourcePack(modules) {
     await run(bar);
     await wait(500);
     await shot('strip-site');
-    assert.equal(await run('return start.hidden'), true, 'the section shows on the new tab page only');
+    assert.equal(await run('return gone'), true, 'the section shows on the new tab page only');
     await run('gBrowser.selectedTab = gBrowser.tabs[0]');
-    await until('!start.hidden', 'back on the new tab');
+    await until('!gone', 'back on the new tab');
 
     // Typing: the list of suggestions has the room.
     await m.content();
@@ -123,12 +146,12 @@ async function sourcePack(modules) {
     await wait(700);
     assert.equal(await m.run('return document.getElementById("suggestions").hidden'), false, 'suggestions show');
     await m.chrome();
-    await until('start.hidden', 'gone while suggestions show');
+    await until('gone', 'gone while suggestions show');
     await shot('typing');
     await m.content();
     await type(Array(11).fill('\uE003'));
     await m.chrome();
-    await until('!start.hidden', 'back when the field is empty');
+    await until('!gone', 'back when the field is empty');
 
     // Still's protection is what it was.
     assert.deepEqual(await protection(), before, 'no preference changed');
@@ -148,7 +171,7 @@ async function sourcePack(modules) {
 
     // Turned off: the processes end and the page is as before.
     await run(`e.setPart("${ID}", "modules", false)`);
-    await until('strip.dataset.mode !== "module" && start.hidden', 'turned off');
+    await until('strip.dataset.mode !== "module" && gone', 'turned off');
     for (let i = 0; i < 30 && !sandbox && (alive(pids.strip) || alive(pids.section)); i++) await wait(100);
     if (!sandbox) assert.ok(!alive(pids.strip) && !alive(pids.section), 'their processes ended');
     assert.deepEqual(await run('return ChromeUtils.getAllDOMProcesses().filter((one) => /userContextId=14/.test(one.remoteType)).length'), 0);
@@ -169,14 +192,57 @@ async function sourcePack(modules) {
     await wait(700);
     const light = await brightest();
     assert.ok(light[0] < 60, `and dark on light: ${light}`);
+    await until('!gone', 'the section');
+    await shot('light');
     await run('Services.prefs.setStringPref("still.theme", "oled"); StillChrome.applyTheme("oled")');
-    await run(`e.setPart("${ID}", "modules", false)`);
+
+    // Still's mark beside the strip: outside the module's place, the same under a pack that repaints everything, never moving.
+    await run(bar);
+    await wait(500);
+    const readMark = () => run('const n=document.getElementById("still-strip-mark"),b=n.getBoundingClientRect(),i=n.querySelector("svg"),s=getComputedStyle(n),c=getComputedStyle(i),r=strip.getBoundingClientRect(); return { says: n.title, named: n.getAttribute("aria-label"), apart: (b.right <= r.left || b.bottom <= r.top || b.top >= r.bottom || b.left >= r.right) && !strip.contains(n), size: [b.width, b.height], back: s.backgroundColor, color: c.color, mask: c.maskImage, shown: n.checkVisibility({ visibilityProperty: true }) && s.opacity === "1", still: n.getAnimations({ subtree: true }).length, drawn: i.innerHTML.length > 10 }');
+    const mark = await readMark();
+    assert.deepEqual([mark.says, mark.named, mark.apart, mark.shown, mark.still, mark.drawn], ['From the pack Dots and clock', 'From the pack Dots and clock', true, true, 0, true], JSON.stringify(mark));
+    assert.equal((await addPack(m, await packBytes('carnival', (manifest) => { delete manifest.layout; manifest.id = 'org.still-test.mimic'; manifest.name = 'Mimic'; for (const colors of Object.values(manifest.look[0].colors)) Object.assign(colors, { 'still-canvas': '#203040', 'still-text': '#ffee00', 'still-muted': '#ffcc00' }); return manifest; }))).ok, true);
+    await wait(700);
+    assert.notEqual(await run('return getComputedStyle(chrome).getPropertyValue("--still-muted").trim()'), await run('return getComputedStyle(root).getPropertyValue("--still-muted").trim()'), 'the pack repaints the bar');
+    await run(bar);
+    await wait(300);
+    await shot('painted');
+    assert.deepEqual(await readMark(), mark, 'the mark keeps Still\'s look under it');
+    await run('e.remove("org.still-test.mimic")');
+    await wait(400);
+    await run(bar);
+    await wait(400);
+    const markAt = await run('const b=document.getElementById("still-strip-mark").getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]');
+    await press(...markAt);
+    await until('document.querySelector("#still-layer .st-menu.from-pack")', 'a press on the mark');
+    await wait(400);
+    await shot('mark');
+    assert.deepEqual(await run('const n=document.querySelector("#still-layer .st-menu.from-pack"); return [n.querySelector(".st-menu-head").textContent, [...n.querySelectorAll("[role=menuitem]")].map((one) => one.textContent)]'), ['From the pack Dots and clock', ['Turn off']]);
+    await run('document.querySelector("#still-layer .st-menu.from-pack [role=menuitem]").click()');
+    await until('strip.dataset.mode !== "module" && gone', 'Turn off beside the strip');
+    await until('!document.getElementById("still-strip-mark").checkVisibility({ visibilityProperty: true })', 'no mark without a module');
+    assert.equal(await heading(), '', 'and no heading');
+
+    // The pack changes while its question is open: a yes holds for what was shown, nothing else.
+    const PROBE = 'org.still-test.probe', plain = 'still.mount((root) => { root.textContent = "one"; });';
+    assert.equal((await addPack(m, await sourcePack({ 'still.newtab': plain }))).ok, true);
+    await run('w.StillUI.moduleReview(e, arguments[0]); return true', [PROBE]);
+    await wait(600);
+    assert.equal((await addPack(m, await sourcePack({ 'still.newtab': plain.replace('one', 'two') }, '2.0.0'))).ok, true);
+    await run('[...w.document.querySelectorAll(".st-review [data-act=on], [data-act=on]")].at(-1).click()');
+    await wait(900);
+    assert.deepEqual(await run('return [e.approved(arguments[0]), /version 2\\.0\\.0/.test(w.document.body.textContent)]', [PROBE]), [false, true], 'nothing nobody was shown is allowed, and it asks again');
+    await wait(800);
+    await run('[...w.document.querySelectorAll("[data-act=on]")].at(-1).click()');
+    await until(`e.approved("${PROBE}")`, 'and then yes');
+    await run('e.remove(arguments[0])', [PROBE]);
 
     // Hostile: goes through the slots by itself, reaches for the internet, loops, throws.
     const hostile = async (source, slot) => {
       await run('if (e.list().some((one) => one.id === "org.still-test.probe")) e.remove("org.still-test.probe")');
       assert.equal((await addPack(m, await sourcePack({ [slot]: source }))).ok, true);
-      await run('e.approve("org.still-test.probe")');
+      await run('e.approve("org.still-test.probe", e.review("org.still-test.probe").fingerprint)');
     };
     await hostile('still.mount(() => { setInterval(() => { still.act("next"); still.act("show", { slot: 2 }); }, 100); });', 'still.strip');
     await until('strip.dataset.mode === "module"', 'the strip');
@@ -184,15 +250,17 @@ async function sourcePack(modules) {
     assert.equal(await run('return gBrowser.tabs.indexOf(gBrowser.selectedTab)'), 0, 'no slot changes without a press');
     const from = asked;
     for (const [source, why] of [[`still.mount(() => { fetch(${JSON.stringify(site)}).catch(() => {}); });`, /tried to reach/], [`still.mount(() => { setTimeout(() => { location.href = ${JSON.stringify(site)}; }, 50); });`, /tried to/],
-      ['still.mount(() => { setTimeout(() => { for (;;); }, 50); });', /stopped answering/], ['still.mount(() => { const keep = []; setInterval(() => { const b = new Uint8Array(2e7); b.fill(1); keep.push(b); }, 20); });', /too much memory|out of memory/], ['throw new Error("no");', /failed/]]) {
+      ['still.mount(() => { setTimeout(() => { for (;;); }, 50); });', /stopped answering/], ['still.mount(() => { const keep = []; setInterval(() => { const b = new Uint8Array(2e7); b.fill(1); keep.push(b); }, 20); });', /too much memory|out of memory/], ['throw new Error("no");', /failed/],
+      ['still.mount((root) => { const i = document.createElement("input"); i.type = "password"; root.append(i); });', /password/], ['document.title = "Your bank"; still.mount(() => {});', /named itself/]]) {
       await hostile(source, 'still.newtab');
       await until('e.list().some((one) => one.id === "org.still-test.probe" && one.notes.some((note) => /stopped/.test(note)))', source, 12000);
-      const [note, hidden] = await run('return [e.list().find((one) => one.id === "org.still-test.probe").notes.join(" "), start.hidden]');
+      const [note, hidden] = await run('return [e.list().find((one) => one.id === "org.still-test.probe").notes.join(" "), gone]');
       assert.match(note, why);
       await wait(150);
-      assert.equal(await run('return start.hidden'), true, `the new tab is as before (${hidden})`);
+      assert.equal(await run('return gone'), true, `the new tab is as before (${hidden})`);
     }
     assert.equal(asked, from, 'no request arrived');
     console.log(`PASS modules${sandbox ? ' in the outer sandbox' : ''}`);
   } finally { await session.stop(); server.close(); }
+  await german();
 })().then(() => process.exit(0), (error) => { console.error(error); process.exit(1); });

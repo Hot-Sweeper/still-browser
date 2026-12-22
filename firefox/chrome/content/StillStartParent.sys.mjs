@@ -46,7 +46,8 @@ export class StillStartParent extends JSWindowActorParent {
     if (name === "Still:StartRoom") return this.start ? this.slots?.room() ?? null : null;
     if (name === "Still:StartPlace") {
       const good = this.start && data && ["x", "y", "width"].every((key) => Number.isFinite(data[key]));
-      this.slots?.place(this.browsingContext.top.embedderElement, good ? { x: data.x, y: data.y, width: data.width, free: data.free === true } : null);
+      this.told = this.slots; // the window it lies in, also when the page has gone
+      this.told?.place(this.browsingContext.top.embedderElement, this.manager, good ? { x: data.x, y: data.y, width: data.width, free: data.free === true } : null);
       return null;
     }
     if (name === "Still:StartPages" && this.manager.documentURI?.filePath === "/newtab.html") {
@@ -66,6 +67,6 @@ export class StillStartParent extends JSWindowActorParent {
   }
   didDestroy() {
     startPages.delete(this);
-    try { this.slots?.place(this.browsingContext.top.embedderElement, null); } catch { /* the window went first */ }
+    try { this.told?.place(this.browsingContext?.top.embedderElement, this.manager, null); } catch { /* the window went first */ }
   }
 }

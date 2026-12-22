@@ -963,6 +963,7 @@ window.StillContract = {
    "forms": [
     "desktop"
    ],
+   "adds": true,
    "shows": {
     "en": "on the new tab page on a computer",
     "de": "im neuen Tab am Computer"
@@ -992,6 +993,7 @@ window.StillContract = {
    "forms": [
     "desktop"
    ],
+   "adds": true,
    "shows": {
     "en": "in the bar on a computer",
     "de": "in der Leiste am Computer"

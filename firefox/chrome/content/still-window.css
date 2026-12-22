@@ -4250,6 +4250,41 @@
 :root:is([still-tabs="left"], [still-tabs="right"]) #still-strip { width: auto; align-self: stretch; order: 2; }
 :root[still-starting] #still-strip { visibility: hidden; }
 @media (max-width: 900px) { :root:not([still-tabs="left"], [still-tabs="right"]) #still-strip { position: absolute; visibility: hidden; } }
-#still-start { position: absolute; overflow: clip; pointer-events: none; }
-#still-start-section { position: absolute; max-height: 260px; overflow: clip; }
-#still-start-section[data-mode="module"] { pointer-events: auto; }
+/* Still's own mark beside it: which pack this is from. It stands still and
+   keeps Still's colours under any pack (OWN in still-packs.js). */
+#still-strip-mark {
+  flex: 0 0 auto;
+  align-self: center;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  margin-inline-end: calc(4px - var(--still-toolbar-gap));
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--still-canvas);
+  opacity: 0;
+  pointer-events: none;
+  cursor: pointer;
+  -moz-window-dragging: no-drag;
+  transition: opacity 140ms ease;
+}
+#still-strip-mark .control-icon { width: 14px; height: 14px; color: var(--still-muted); }
+#still-strip-mark:is(:hover, :focus-visible) .control-icon { color: var(--still-text); }
+#still-strip-mark:focus-visible { outline: 2px solid color-mix(in srgb, var(--still-accent) 70%, transparent); outline-offset: 1px; }
+#still-strip-mark:not(:has(+ #still-strip[data-mode="module"])) { position: absolute; visibility: hidden; }
+#still-chrome:is(.open, :focus-within) #still-strip-mark:has(+ #still-strip[data-mode="module"]),
+:root[still-tabs] #still-strip-mark:has(+ #still-strip[data-mode="module"]) { opacity: 1; pointer-events: auto; }
+:root:is([still-tabs="left"], [still-tabs="right"]) #still-strip-mark { order: 2; }
+:root[still-starting] #still-strip-mark { visibility: hidden; }
+@media (max-width: 900px) { :root:not([still-tabs="left"], [still-tabs="right"]) #still-strip-mark { position: absolute; visibility: hidden; } }
+#still-layer .st-menu.from-pack { min-width: 190px; }
+#still-layer .st-menu.from-pack .st-menu-head { padding: 7px 12px 4px; color: var(--still-muted); font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+.still-start { position: absolute; inset: 0; overflow: clip; pointer-events: none; }
+.still-start[hidden] { display: none; }
+/* Its page is not painted yet (Firefox's own rule for the browser): neither is this. */
+browser:is([blank], [pendingpaint]) ~ .still-start { visibility: hidden; }
+.still-start-section { position: absolute; max-height: 260px; overflow: clip; }
+.still-start-section[data-mode="module"] { pointer-events: auto; }
+.still-slide-out .still-start-section[data-mode="module"] { pointer-events: none; }

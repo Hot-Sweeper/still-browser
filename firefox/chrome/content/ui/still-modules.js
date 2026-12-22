@@ -98,6 +98,8 @@ export const MODULE_TEXT = Object.freeze({
     whyFocus: 'it kept taking the keyboard focus',
     whyFrame: 'it tried to open a frame of its own',
     whyAsked: (what) => `it asked for ${what}`,
+    whyPassword: 'it asked for a password, which no module may',
+    whyTitle: 'it named itself in the computer\'s media controls',
     whyStuck: 'it stopped answering',
     whyMemory: 'it needed too much memory',
     whyBusy: 'it kept the processor busy without a pause',
@@ -150,6 +152,8 @@ export const MODULE_TEXT = Object.freeze({
     whyFocus: 'hat immer wieder den Tastaturfokus genommen',
     whyFrame: 'wollte einen eigenen Rahmen öffnen',
     whyAsked: (what) => `hat nach ${what} gefragt`,
+    whyPassword: 'hat nach einem Passwort gefragt, das darf kein Modul',
+    whyTitle: 'hat sich in der Mediensteuerung des Computers einen Namen gegeben',
     whyStuck: 'antwortet nicht mehr',
     whyMemory: 'brauchte zu viel Speicher',
     whyBusy: 'hat den Prozessor ohne Pause beschäftigt',
@@ -248,7 +252,8 @@ const jsonSize = (v) => { try { return JSON.stringify(v).length; } catch { retur
    what the slot shows a module, in plain words ({ en, de }), for the review sheet.
    title: its name for a person ("Section tabs"), in every message. forms: where the
    app shows it, when not everywhere (["phone"]), and shows: that place in words that
-   follow "Shows" ("on the phone's tab bar"). */
+   follow "Shows" ("on the phone's tab bar"). adds: true when the app has nothing of
+   its own there, so a module adds the part instead of replacing one. */
 export const AREAS = ['strip', 'pane', 'row', 'sheet'];
 /** The slots of one app: Map id -> { id, version, area, state, actions, sees }. Throws on a bad contract. */
 export function normaliseSlots(slots = [], app = null) {
@@ -278,7 +283,7 @@ export function normaliseSlots(slots = [], app = null) {
     // Its name and where it shows, in the app's words; an older contract has neither.
     const words = (v) => (typeof v === 'string' && v.trim() ? { en: v } : isObj(v) && typeof v.en === 'string' && v.en.trim() ? { ...v } : null);
     const forms = Array.isArray(s.forms) && s.forms.length && s.forms.every((f) => f === 'phone' || f === 'desktop') ? [...s.forms] : ['desktop', 'phone'];
-    out.set(s.id, { id: s.id, version: s.version, area, state, actions, sees: { ...sees }, title: words(s.title), forms, shows: words(s.shows) });
+    out.set(s.id, { id: s.id, version: s.version, area, state, actions, sees: { ...sees }, title: words(s.title), forms, shows: words(s.shows), adds: s.adds === true });
   }
   return out;
 }

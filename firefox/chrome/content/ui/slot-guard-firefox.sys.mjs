@@ -18,7 +18,8 @@
 // What holds it, from the outside in:
 //   1. this process refuses every request that carries N unless the module is
 //      running and the person approved the host (http observers, WebSockets
-//      and redirects too), and hands early connections a dead proxy;
+//      and redirects too), and hands early connections a dead proxy. Whose request
+//      it is, it knows from the process that sent it, not from what that process says;
 //   2. the process may only take so much memory (the kernel says no), and is
 //      ended when it stops answering, never rests, or makes the browser itself
 //      grow or stall (slot-guard-firefox-watch.js, a thread of its own);
@@ -65,8 +66,11 @@ let next = Math.floor(Math.random() * SPAN);
 const live = new Map(); // context id -> frame controller
 
 /* ------------------------------------------------------------ the network */
-// Whose request it is: the module's own, or one it set off somewhere else (a tab opened from it).
+// Whose request it is: first by the process that sent it, which this process knows by itself. The
+// rest is what the sender says: its container, or that of who set it off (a tab opened from it).
 const contextOf = ({ loadInfo }) => {
+  const sent = Number(/^web=\^userContextId=(\d+)(&|$)/.exec(loadInfo?.triggeringRemoteType || "")?.[1] || 0);
+  if (isOurs(sent)) return sent;
   const own = loadInfo?.originAttributes?.userContextId || 0;
   if (isOurs(own)) return own;
   const from = loadInfo?.triggeringPrincipal?.originAttributes?.userContextId || 0;
@@ -109,7 +113,10 @@ function refuse(channel, id, what) {
   live.get(id)?.blocked(what);
 }
 const proxied = (channel) => { try { const { proxyInfo } = channel.QueryInterface(Ci.nsIProxiedChannel); return !!proxyInfo && proxyInfo.type !== "direct"; } catch { return false; } };
-/** An approved name may still lead to this computer or the home network: such a request is never sent. */
+/**
+ * An approved name may still lead to this computer or the home network: such a request is never sent.
+ * Asked with the connection's own key, so that it goes to the very address looked at here.
+ */
 function lookUp(channel, id) {
   const { asciiHost } = channel.URI;
   channel.suspend();
@@ -123,7 +130,7 @@ function lookUp(channel, id) {
         } catch { bad = true; }
         done(bad);
       }
-    }, Services.tm.currentThread, {});
+    }, Services.tm.currentThread, { ...channel.loadInfo.originAttributes, partitionKey: channel.loadInfo.cookieJarSettings?.partitionKey || "" });
   } catch { done(true); }
 }
 function isLocal(at) {
@@ -263,22 +270,32 @@ const SHEET = `data:text/css,${encodeURIComponent(`.st-slot { position: relative
 .st-slot[data-mode="default"] > .st-slot-frame { position: absolute; inset: 0 auto auto 0; visibility: hidden; pointer-events: none; }
 .st-slot[data-mode="module"] > .st-slot-default { display: none; }`)}`;
 const windows = new WeakSet();
-/** What Firefox would draw over the window for the page under the pointer (a tooltip, a list) is not drawn for a module. */
+const TIPS = ["showTooltip", "setOverLink"], POPUPS = ["remoteBrowserTooltip", "contentAreaContextMenu", "PopupAutoComplete"];
+/**
+ * What Firefox would draw over the window for the page under the pointer (a tooltip, a list) is not
+ * drawn for a module. False: this window lacks something that is held on to here (another Firefox
+ * than the one this was made for), so no module may run in it.
+ */
 function watchWindow(win) {
-  if (windows.has(win)) return;
+  if (windows.has(win)) return true;
+  const bar = win.XULBrowserWindow;
+  if (!bar || TIPS.some((name) => typeof bar[name] !== "function") || POPUPS.some((id) => !win.document.getElementById(id))) return false;
   windows.add(win);
   win.windowUtils.loadSheetUsingURIString(SHEET, win.windowUtils.AUTHOR_SHEET);
   const inModule = () => [...live.values()].some((frame) => frame.browser.ownerDocument === win.document && (frame.browser.matches(":hover") || win.document.activeElement === frame.browser));
-  // Firefox tells the window which link the pointer is on and which tooltip to show, without saying from where.
-  const bar = win.XULBrowserWindow;
-  if (bar) for (const name of ["setOverLink", "showTooltip"]) {
-    const was = bar[name];
-    if (typeof was === "function") bar[name] = function (...given) { return inModule() ? name === "setOverLink" ? was.call(this, "") : undefined : was.apply(this, given); };
-  }
+  const { showTooltip, setOverLink } = bar;
+  // A tooltip says which page wants it, also when it comes late. One that does not say is a module's while a module has the pointer.
+  bar.showTooltip = function (x, y, text, direction, from) {
+    if (from ? from.classList?.contains("st-slot-frame") || [...live.values()].some((frame) => frame.browser === from) : inModule()) return undefined;
+    return showTooltip.call(this, x, y, text, direction, from);
+  };
+  // The address of the link under the pointer comes without a page.
+  bar.setOverLink = function (...given) { return inModule() ? setOverLink.call(this, "") : setOverLink.apply(this, given); };
   win.addEventListener("popupshowing", (event) => {
     if (!inModule()) return;
-    if (/^(remoteBrowserTooltip|aHTMLTooltip|ContentSelectDropdown(Popup)?|DateTimePickerPanel|PopupAutoComplete|clipboardReadPasteMenuPopup|contentAreaContextMenu)$/.test(event.target.id)) event.preventDefault();
+    if (/^(aHTMLTooltip|ContentSelectDropdown(Popup)?|DateTimePickerPanel|PopupAutoComplete|clipboardReadPasteMenuPopup|contentAreaContextMenu)$/.test(event.target.id)) event.preventDefault();
   }, true);
+  return true;
 }
 
 /**
@@ -287,7 +304,7 @@ function watchWindow(win) {
  */
 function open({ doc, hosts = [], on }) {
   register();
-  watchWindow(doc.defaultView);
+  const held = watchWindow(doc.defaultView);
   const id = FIRST + (next = (next + 1) % SPAN);
   const browser = doc.createXULElement("browser");
   for (const [name, value] of Object.entries({ type: "content", remote: "true", remoteType: `web=^userContextId=${id}`, usercontextid: String(id), messagemanagergroup: GROUP, maychangeremoteness: "false",
@@ -345,6 +362,7 @@ function open({ doc, hosts = [], on }) {
   const press = () => on.press?.();
   const crashed = (event) => { event.stopPropagation(); event.preventDefault(); frame.fail(["whyMemory"]); };
   async function start() {
+    if (!held) { console.error("Still slot: this Firefox lacks a part the guard needs"); frame.fail(["whyHost"]); return; }
     const address = await framePage();
     if (frame.over || !browser.isConnected || !browser.browsingContext) { frame.fail(["whyLoad"]); return; }
     live.set(id, frame);
@@ -357,6 +375,8 @@ function open({ doc, hosts = [], on }) {
     browser.addEventListener("mousedown", press, true);
     browser.addEventListener("touchstart", press, true);
     browser.addEventListener("oop-browser-crashed", crashed);
+    // Its title is what the computer's media controls would call the sound it plays.
+    browser.addEventListener("pagetitlechanged", (event) => { event.stopPropagation(); if (browser.contentTitle) frame.blocked("title"); });
     browser.loadURI(Services.io.newURI(address), { triggeringPrincipal: Services.scriptSecurityManager.createNullPrincipal({ userContextId: id }), loadFlags: Ci.nsIWebNavigation.LOAD_FLAGS_FORCE_ALLOW_DATA_URI });
   }
   function close() {

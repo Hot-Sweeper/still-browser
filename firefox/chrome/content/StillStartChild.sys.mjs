@@ -28,6 +28,9 @@ export class StillStartChild extends JSWindowActorChild {
   }
   handleEvent({ type }) {
     if (!this.own) return;
+    // Going, or kept for Back: nothing may lie over what comes next. Back again: the same room.
+    if (type === "pagehide") { if (this.kept) this.sendAsyncMessage("Still:StartPlace", null); return; }
+    if (type === "pageshow") { if (this.kept) { this.kept.again(); this.kept.say(); } return; }
     if (type === "DOMDocElementInserted") {
       if (known) this.draw(known);
       this.sendQuery("Still:StartLook").then((look) => this.take(look)).catch(() => {});
@@ -57,8 +60,8 @@ export class StillStartChild extends JSWindowActorChild {
     this.sheet = text;
   }
   /**
-   * Keeps room under the search field for a pack's module, with the pack's name
-   * over it, and tells the window where that is. The module itself is never in
+   * Keeps room under the search field for a pack's module, with "From the pack"
+   * and its name over it, and tells the window where that is. The module itself is never in
    * this page. While you search or look at results there is no room.
    */
   room(room) {
@@ -92,10 +95,11 @@ export class StillStartChild extends JSWindowActorChild {
       if (doc.getElementById("suggestions")) seen.observe(doc.getElementById("suggestions"), { attributes: true, attributeFilter: ["hidden"] });
       for (const node of [main, space, doc.documentElement]) size.observe(node);
       win.addEventListener("scroll", soon, { capture: true, passive: true });
-      this.kept = { box, name, space, watches: [seen, size], say, soon };
+      this.kept = { box, name, space, watches: [seen, size], say, soon, again: () => { said = ""; } };
     }
-    this.kept.name.textContent = room.name;
+    this.kept.name.textContent = room.title;
     this.kept.space.style.height = `${Math.max(0, Math.min(260, Number(room.height) || 0))}px`;
+    this.kept.again(); // asked, so it answers, also when nothing moved (its tab may lie in another window now)
     this.kept.soon();
   }
   async sections({ sections }) {
