@@ -56,8 +56,10 @@ it was built.
 
 ### Performance budget
 
-`npm run firefox:check-ui` ends with a benchmark on three animated WebGL shader
-pages. Last measured on this machine (Firefox 156, Windows 11):
+Last measured by hand on Windows 11 (Firefox 156, a 144 Hz screen, three
+animated WebGL shader pages). `npm run firefox:check-ui` judges what does not
+depend on the machine: both pages slide on the compositor, turning round does
+not jump, a fast spin has no jump and leaves nothing behind.
 
 | Measure | Result |
 | --- | --- |
@@ -356,15 +358,21 @@ and live view as above).
 - `node firefox/tools/bench-webgl.js suite --configs FILE --out FILE` runs a
   WebGL frame-rate benchmark: each config (`[{ "name", "prefs", "env" }]`)
   gets its own browser on a disposable profile and a separate runtime copy.
-  Run it inside a hidden desktop (agent workspace), never on your screen.
+  On Linux it runs on a desktop of its own.
 - `npm run firefox:check-session` checks idle unload and wake, draft and scroll
   preservation, selection during unload, slow first loads, rapid slot switching,
   and reopening the same disposable profile. Idle sleep flushes Firefox's session
   state before unloading and leaves loading, restoring, and visible pages awake.
-- `npm run firefox:check-ui` drives a disposable profile through Marionette and
-  writes window captures to `firefox/.local/checks/`. Pages there see a
-  remote-controlled browser (robot icon in the window), so never use that
-  harness for sign-in testing.
+- `npm run firefox:check-ui` drives Still's window on a disposable profile (bar,
+  slides, wheel, edges, dock, tool panel, the sixth page) and judges every step;
+  one wrong thing ends it with 1. `node firefox/tools/check-ui.js slide,dock`
+  runs only these steps. Pictures go to `firefox/.local/checks/`. Pages there
+  see a remote-controlled browser, so never use it for sign-in testing.
+- On Linux no check can open a window on the desktop you work on: the shared
+  helpers (`tools/desktop.js`, `session.js`) forget its address and give every
+  browser that needs a window a KWin of its own without a screen. A check whose
+  browser was never stopped ends with 1. `npm run firefox:check-own-screen`
+  proves both.
 
 Rollback: `git switch main` returns to the pre-migration branch, and the
 installed Electron Still is unchanged.
