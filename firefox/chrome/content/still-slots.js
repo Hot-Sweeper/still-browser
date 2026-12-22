@@ -48,6 +48,13 @@ window.installStillSlots = function ({ h, chrome, slotRow, topControls, actions,
     if (mark.title !== says) { mark.title = says; mark.setAttribute("aria-label", says); }
   }
 
+  // The window has no use for the kit's own values; a module has: Still's font, a pack's corners,
+  // text size and room (KIT_VARS in ui/still-ui.js). They stand on its place, where the kit reads
+  // the look it hands in.
+  const KIT = ["font", "r", "density", "type", "fill-hover", "fill-press", "tint", "hairline", "track", "ring", "field-ring", "surface", "lift", "gap", "control", "edge-pad"].map((name) => `--st-${name}`);
+  let values = [];
+  const wear = (el) => { for (const [name, value] of values) el.style.setProperty(name, value); };
+
   /** A slot asleep costs nothing: its page is not drawn and its timers are slowed. */
   const awake = (el, on) => { const page = el.querySelector("browser"); if (page && page.docShellIsActive !== on) page.docShellIsActive = on; };
 
@@ -133,6 +140,7 @@ window.installStillSlots = function ({ h, chrome, slotRow, topControls, actions,
       askRoom();
     }) };
     sections.set(browser, one);
+    wear(section);
     browser.parentNode.append(start);
     one.handle = kit.slot(section, SECTION, { packs: engine, state: plain({}), actions: {}, onChange: () => { zoomed(browser, section); if (!wanted()) { askRoom(); drawSections(); } } });
     one.size.observe(section);
@@ -188,6 +196,9 @@ window.installStillSlots = function ({ h, chrome, slotRow, topControls, actions,
       pages = page;
       kit = page.StillUI;
       if (theme !== now || !root.dataset.stillTheme) root.dataset.stillTheme = theme = now;
+      const set = page.getComputedStyle(page.document.documentElement);
+      values = KIT.map((name) => [name, set.getPropertyValue(name).trim()]);
+      for (const el of [strip, ...[...sections.values()].map((one) => one.section)]) wear(el);
       drawStrip();
       if (held && !engine.slotModule(STRIP)) { held.destroy(); held = null; }
       const key = JSON.stringify([wanted()?.id, wanted()?.fingerprint]);

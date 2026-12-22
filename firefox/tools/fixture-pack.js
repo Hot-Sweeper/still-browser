@@ -44,7 +44,7 @@ async function checkPacksPage(m, id = 'org.still-test.carnival') {
   const drawn = await run(`const CONTROL = { color: ".st-color-swatch", number: "input[type=range]", choice: "[role=radio], .st-choice button, [aria-haspopup]", switch: '[role="switch"], .st-switch', list: ".st-order [role=listitem]" };
     return w.engine.row("${id}").options.map((o) => { const row = pack.querySelector('[data-option="' + o.key + '"]'), box = row?.getBoundingClientRect(), found = row ? row.querySelectorAll(CONTROL[o.type]).length : 0;
       return { key: o.key, type: o.type, title: Boolean(row?.textContent.includes(o.title)), size: Boolean(box && box.width > 200 && box.height > 20), control: o.type === "list" ? found === o.members.length : o.type === "choice" ? found >= 2 || found === 1 && o.choices.length > 5 : found > 0,
-        value: o.type !== "number" || row?.querySelector("output")?.textContent.trim() !== "" && Number(row.querySelector("input").value) === o.value }; });`);
+        value: o.type !== "number" || row?.querySelector(".st-slide-value")?.textContent.trim() !== "" && Number(row.querySelector("input").value) === o.value }; });`);
   assert.deepEqual([...new Set(drawn.map((one) => one.type))].toSorted(), ['choice', 'color', 'list', 'number', 'switch'], 'the pack has an option of every type');
   for (const one of drawn) assert.deepEqual([one.title, one.size, one.control, one.value], [true, true, true, true], `the option "${one.key}" (${one.type}) is on the Packs page`);
 }

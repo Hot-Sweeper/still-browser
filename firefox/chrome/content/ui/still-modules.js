@@ -85,7 +85,7 @@ export const MODULE_TEXT = Object.freeze({
     slotQuote: (title) => `"${title}"`,
     slotTitles: { tabs: 'Tabs', player: 'Player', controls: 'Player controls', overview: 'Overview', today: 'Today', library: 'Library', toast: 'Toasts', sheet: 'Sheets', 'settings.rows': 'Settings rows' },
     codeOff: 'Its code is off on this device. Turn on Modules to use it',
-    codeChanged: 'Its code changed, so its modules stay off until you turn them on again',
+    codeChanged: 'Its code, name or font changed, so its modules stay off until you turn them on again',
     arrivedLocked: 'Added on another device. It has parts that run code, so it stays off here until you turn it on and check them',
     // Why a module stopped, inside moduleStopped.
     whyTimeout: 'not ready in 2 s',
@@ -141,7 +141,7 @@ export const MODULE_TEXT = Object.freeze({
     slotQuote: (title) => `„${title}“`,
     slotTitles: { tabs: 'Tabs', player: 'Player', controls: 'Player-Steuerung', overview: 'Übersicht', today: 'Heute', library: 'Mediathek', toast: 'Hinweise', sheet: 'Blätter', 'settings.rows': 'Zeilen der Einstellungen' },
     codeOff: 'Sein Code ist auf diesem Gerät aus. Schalte Module ein, um ihn zu nutzen',
-    codeChanged: 'Sein Code hat sich geändert, darum bleiben seine Module aus, bis du sie wieder einschaltest',
+    codeChanged: 'Code, Name oder Schrift haben sich geändert, darum bleiben seine Module aus, bis du sie wieder einschaltest',
     arrivedLocked: 'Auf einem anderen Gerät hinzugefügt. Es hat Teile, die Code ausführen, darum bleibt es hier aus, bis du es einschaltest und sie prüfst',
     whyTimeout: 'nicht in 2 s bereit',
     whyThrew: (m) => `Fehler: ${m}`,
@@ -438,9 +438,14 @@ export function moduleSourceProblems(manifest, files = new Map()) {
  * layers: [{ id, name, modules, approved, failed: Set(slot) }] top first.
  * Returns { layer, module } or null, and pushes notes { id, key, args }.
  */
+/** A pack's module for a slot here: the last entry that fits, before one made for another version of it. */
+export function moduleFor(modules, slot, form = null) {
+  const mine = modules.filter((x) => x.slot === slot.id && x.web && (!x.for?.forms || !form || x.for.forms.includes(form))).reverse();
+  return mine.find((x) => x.contract === slot.version) || mine[0] || null;
+}
 export function resolveSlot(layers, slot, { form = null, notes = [] } = {}) {
   for (const L of layers) {
-    const m = L.modules.find((x) => x.slot === slot.id && x.web && (!x.for?.forms || !form || x.for.forms.includes(form)));
+    const m = moduleFor(L.modules, slot, form);
     if (!m || !L.approved) continue;
     if (L.failed?.has(slot.id)) continue;
     if (m.contract > slot.version) { notes.push({ id: L.id, key: 'slotNewer', slot: slot.id }); continue; }
@@ -545,7 +550,7 @@ export function modulePolicy({ hash, hosts = [], wasm = false }) {
    these, too large, or an action the slot does not offer, stops the module.
    Keys: only a real Escape, nothing else, never with modifiers; the app's
    shortcuts are the app's. */
-const KEY = /^Escape$/;
+const KEY = /^(Escape|Tab)$/;
 const plain = (v, depth = 0) => {
   if (v === null || ['string', 'number', 'boolean'].includes(typeof v)) return typeof v !== 'number' || Number.isFinite(v);
   if (depth > 12) return false;
@@ -581,6 +586,8 @@ export function checkFromModule(raw, slot) {
       return { ok: true, msg };
     // A real pointer or key press inside the frame: focus may follow it.
     case 'touch': return keys() ? { ok: true, msg } : bad('touch takes nothing');
+    // That press is over: did it end in a field people write in?
+    case 'rest': return keys('text') && typeof msg.text === 'boolean' ? { ok: true, msg } : bad('rest needs text');
     // The runtime refused to send something over 64 KB.
     case 'big': return bad('too large');
     case 'error': case 'blocked':

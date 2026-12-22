@@ -6,23 +6,20 @@
 (() => {
   // 1. Markup. Firefox cleans innerHTML in its own pages and drops form
   // controls. The kit's markup still goes through that cleaning; only then do
-  // the three controls it uses become real, with the attributes that survived.
+  // the two controls it uses become real, with the attributes that survived.
   const descriptor = Object.getOwnPropertyDescriptor(Element.prototype, "innerHTML");
-  const CONTROLS = ["button", "input", "output"];
   const NEVER = /^(on|form|src|href|popover|command|data-control$)/i;
   function set(markup) {
     const target = this instanceof HTMLTemplateElement ? this.content : this;
     const inert = String(markup).replace(/<button\b/g, '<span data-control="button"')
-      .replace(/<output\b/g, '<span data-control="output"')
-      .replace(/<\/(button|output)>/g, "</span>")
-      // The cleaning also drops a slider's step: it would only know whole numbers.
-      .replace(/<input\b([^>]*)>/g, (all, rest) => `<span data-control="input" ${rest.replace(/ step="([\d.]+)"/, ' data-step="$1"')}></span>`);
+      .replaceAll("</button>", "</span>")
+      .replace(/<input\b([^>]*)>/g, '<span data-control="input" $1></span>');
     descriptor.set.call(this, inert);
     for (const node of target.querySelectorAll("span[data-control]")) {
       const tag = node.dataset.control;
-      if (!CONTROLS.includes(tag)) continue;
+      if (tag !== "button" && tag !== "input") continue;
       const control = document.createElement(tag);
-      for (const { name, value } of node.attributes) if (!NEVER.test(name)) control.setAttribute(tag === "input" && name === "data-step" ? "step" : name, value);
+      for (const { name, value } of node.attributes) if (!NEVER.test(name)) control.setAttribute(name, value);
       control.append(...node.childNodes);
       node.replaceWith(control);
     }

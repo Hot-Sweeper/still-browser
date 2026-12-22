@@ -16,9 +16,13 @@
 <meta http-equiv="x-dns-prefetch-control" content="off">
 <meta name="referrer" content="no-referrer">
 <style>
-  html { color-scheme: dark light; background: transparent; font-family: var(--st-font, Inter, system-ui, sans-serif); font-size: calc(13px * var(--st-type, 1)); line-height: 1.4; color: var(--still-text); -webkit-font-smoothing: antialiased; }
+  /* As the app's own (still-ui.css): the bundled Inter draws "-" as wide as a minus. */
+  @font-face { font-family: "Still Hyphen"; src: local("Noto Sans"), local("Roboto"), local("Segoe UI"), local("Helvetica Neue"), local("DejaVu Sans"); unicode-range: U+002D; }
+  html { color-scheme: dark light; background: transparent; font-family: var(--st-font, Inter, system-ui, sans-serif); font-feature-settings: "cv11", "ss01"; font-size: calc(13px * var(--st-type, 1)); line-height: 1.4; color: var(--still-text); -webkit-font-smoothing: antialiased; }
   body { margin: 0; background: transparent; }
-  #still-slot { display: flow-root; }
+  /* Weightless, so whatever a pack writes for the module's element wins. */
+  :where(#still-slot) { display: flow-root; }
+  :where(#still-slot:focus) { outline: none; }
 </style>
 </head>
 <body>
@@ -63,21 +67,40 @@
   }, true);
   addEventListener('error', (e) => fail(e.message || (e.target && e.target.tagName ? `${e.target.tagName.toLowerCase()} failed` : 'error')), true);
   addEventListener('unhandledrejection', (e) => fail(e.reason && e.reason.message || e.reason), true);
-  // Only a real Escape goes on to the app, and only when the module left it
-  // alone (decided once the event is done). Nothing a script makes up, no
-  // modifiers: the app's shortcuts stay the app's.
+  // Two real keys are told, never as keys for the app: Escape, when the module
+  // left it alone (decided once the event is done), gives the keyboard back;
+  // Tab, because focus may then walk into the next module's frame.
   addEventListener('keydown', (e) => {
-    if (!e.isTrusted || e.key !== 'Escape' || e.ctrlKey || e.altKey || e.metaKey) return;
-    later(() => { if (!e.defaultPrevented) send({ type: 'key', key: 'Escape' }); }, 0);
+    if (!e.isTrusted) return;
+    byPress = false;
+    if ((e.key !== 'Escape' && e.key !== 'Tab') || e.ctrlKey || e.altKey || e.metaKey) return;
+    later(() => { if (!e.defaultPrevented) send({ type: 'key', key: e.key }); }, 0);
   }, true);
   // A real press inside the frame: the app lets keyboard focus follow it.
-  // Focus that arrives without one is taken back (StillUI.slot).
-  let touched = 0;
+  // Focus that arrives without one is taken back (StillUI.slot). When the press
+  // is over the app hears whether it ended in a field people write in: only
+  // then does the module keep the keyboard, else the app has its keys again.
+  let touched = 0, released = -1e9, byPress = false;
   addEventListener('pointerdown', (e) => {
-    if (!e.isTrusted || now() - touched < 150) return;
+    if (!e.isTrusted) return;
+    byPress = true;
+    if (now() - touched < 150) return;
     touched = now();
     send({ type: 'touch' });
   }, true);
+  const TEXT = 'input:not([type="button" i], [type="checkbox" i], [type="radio" i], [type="range" i], [type="color" i], [type="file" i], [type="submit" i], [type="reset" i], [type="image" i]), textarea, select, [contenteditable]:not([contenteditable="false" i])';
+  const matches = Element.prototype.matches, getter = (from) => Object.getOwnPropertyDescriptor(from, 'activeElement').get;
+  const inFocus = { 9: getter(Document.prototype), 11: getter(ShadowRoot.prototype) };
+  // In the page or in any tree inside it (roots, below).
+  const writes = () => {
+    for (let at = roots; at; at = at.next) { const a = apply(inFocus[at.type], at.root, []); if (a && apply(matches, a, [TEXT])) return true; }
+    return false;
+  };
+  const rest = (text) => { released = now(); send({ type: 'rest', text }); };
+  for (const type of ['pointerup', 'pointercancel', 'contextmenu', 'dragend']) addEventListener(type, (e) => { if (e.isTrusted) later(() => rest(writes()), 0); }, true);
+  // A press that opens a field a moment later, and a choice made from a list with the mouse.
+  addEventListener('focusin', () => { if (now() - released < 1000 && writes()) send({ type: 'rest', text: true }); }, true);
+  addEventListener('change', (e) => { if (e.isTrusted && byPress && e.target && e.target.localName === 'select') rest(false); }, true);
 
   // Ways around the policy's reports, closed before the module exists: a
   // frame of its own (its blocked requests would be reported there, not here,
@@ -95,7 +118,7 @@
   const bans = ban('iframe, frame, object, embed, portal, fencedframe', 'frame', ban('input[type="password" i]', 'password', ban('meta[http-equiv="refresh" i]', 'refresh', null)));
   const tellBan = (one) => { if (one.said || !port) return; one.said = true; try { apply(postTo, port, [one.told]); } catch (e) { /* the app went away */ } };
   const observeWith = MutationObserver.prototype.observe, WATCH = { childList: true, subtree: true, attributes: true, attributeFilter: ['type', 'http-equiv'] };
-  let roots = null; // every tree in the frame: { root, find, next }
+  let roots = null; // every tree in the frame: { root, type, find, next }
   const sweep = () => {
     for (let at = roots; at; at = at.next) for (let one = bans; one; one = one.next) {
       for (let node = apply(at.find, at.root, [one.selector]); node; node = apply(at.find, at.root, [one.selector])) { tellBan(one); apply(drop, node, []); }
@@ -105,7 +128,8 @@
   const observe = (target) => {
     if (!target) return;
     for (let at = roots; at; at = at.next) if (at.root === target) return;
-    roots = { root: target, find: target === document ? find[9] : find[11], next: roots };
+    const type = target === document ? 9 : 11;
+    roots = { root: target, type, find: find[type], next: roots };
     apply(observeWith, mo, [target, WATCH]);
   };
   observe(document);
@@ -135,6 +159,13 @@
     document.documentElement.dataset.stillTheme = l.theme;
     s.colorScheme = l.theme === 'light' ? 'light' : 'dark';
   };
+  // The app's fonts, handed in as their bytes (or base64): the frame asks nobody for them. A family that comes again is another one now.
+  const faces = {};
+  const bytesOf = (b) => { if (typeof b !== 'string') return b; const s = atob(b), out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out; };
+  const addFonts = (list) => Promise.all((Array.isArray(list) ? list : []).flatMap(({ family, faces: all }) => {
+    for (const old of faces[family] || []) document.fonts.delete(old);
+    return (faces[family] = all.map(({ weight, src }) => { const f = new FontFace(family, bytesOf(src), { weight }); document.fonts.add(f); return f; })).map((f) => f.load().catch(() => {}));
+  }));
   const tell = (kind, value) => { for (const fn of listeners[kind]) try { fn(value); } catch (e) { fail(e && e.message); } };
 
   let lastHeight = -1, pending = false;
@@ -221,10 +252,14 @@
     if (m.css) { const st = document.createElement('style'); st.textContent = m.css; document.head.append(st); }
     Object.defineProperty(window, 'still', { value: still, configurable: false, writable: false, enumerable: false });
     // 5. The module itself: exactly the text the hash in the policy names.
-    const s = document.createElement('script');
-    s.type = 'module';
-    s.textContent = m.source;
-    document.body.append(s);
+    // It waits a moment for the fonts, so what it draws first has its size.
+    const run = () => {
+      const s = document.createElement('script');
+      s.type = 'module';
+      s.textContent = m.source;
+      document.body.append(s);
+    };
+    Promise.race([addFonts(m.fonts), new Promise((r) => later(r, 400))]).then(run, run);
   }
 
   function fromApp(e) {
@@ -233,7 +268,7 @@
     if (m.type === 'init') { if (!started) start(m); return; }
     if (!started) return;
     if (m.type === 'state' && m.state && typeof m.state === 'object') { state = m.state; tell('state', state); }
-    else if (m.type === 'look' && m.look && typeof m.look === 'object') { setLook(m.look); tell('look', look); }
+    else if (m.type === 'look' && m.look && typeof m.look === 'object') { addFonts(m.fonts); setLook(m.look); tell('look', look); }
     else if (m.type === 'motion') { reduced = !!m.reduced; tell('motion', reduced); }
     else if (m.type === 'focus') {
       const first = root.querySelector('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');

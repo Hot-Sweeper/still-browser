@@ -123,7 +123,7 @@ const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="n
     await run(`const input = w.document.querySelector('[data-option="round"] input'); input.value = "0"; input.dispatchEvent(new w.Event("input", { bubbles: true }));`);
     await wait(700);
     await shot('every-option');
-    assert.deepEqual(await run(`const main = w.document.querySelector('[data-option="round"]'); return [e.row("org.still-test.carnival").options.find((o) => o.key === "round").value, /^0\\D|^0$/.test(main.querySelector("output").textContent.trim()),
+    assert.deepEqual(await run(`const main = w.document.querySelector('[data-option="round"]'); return [e.row("org.still-test.carnival").options.find((o) => o.key === "round").value, /^0\\D|^0$/.test(main.querySelector(".st-slide-value").textContent.trim()),
       ...["#still-address .site", "#still-address .site-lock", "#still-address .nav-control", "#still-chrome .top-control", "#still-chrome .slot-close", "#still-chrome .slot"].map((name) => parseFloat(getComputedStyle(document.querySelector(name)).borderTopLeftRadius))]`), [0, true, 0, 0, 0, 0, 0, 0]);
     await m.content();
     assert.deepEqual(await m.run('return [".st-search", ".start-pages a"].map((name) => parseFloat(getComputedStyle(document.querySelector(name)).borderTopLeftRadius))'), [0, 0]);

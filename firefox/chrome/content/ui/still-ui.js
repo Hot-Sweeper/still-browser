@@ -299,10 +299,10 @@ if (doc) {
    and its own moment (sounds).
    toastInset(what): what the app keeps at the bottom (a playing bar, player
    controls, a tab bar), said once: an element or a list of them, a number of
-   px, or a function giving px. Every toast then stands clear above it, also
-   when that part grows, moves or goes. null: nothing there. A tab bar (.st-tabbar)
+   px, or a function giving px (a bar in another document or window). Every toast
+   then stands clear above it, also when that part grows, moves or goes. null: nothing there. A tab bar (.st-tabbar)
    at the bottom of the window is seen by itself. */
-let toastEl = null, toastTimer = 0, inset = null;
+let toastEl = null, toastTimer = 0, toastFollow = 0, inset = null;
 function placeToast() {
   if (!toastEl) return;
   const v = typeof inset === 'function' ? inset() : inset;
@@ -327,7 +327,7 @@ function toast(message, { action, onAction, bold, duration, error = false } = {}
   const name = bold && esc(bold), at = name ? text.indexOf(name) : -1;
   if (at >= 0) text = `${text.slice(0, at)}<b>${name}</b>${text.slice(at + name.length)}`;
   toastEl.innerHTML = `<span>${text}</span>${action ? `<button class="st-toast-action" type="button">${esc(action)}</button>` : ''}`;
-  const close = () => { clearTimeout(toastTimer); toastEl.classList.remove('st-show'); };
+  const close = () => { clearTimeout(toastTimer); clearInterval(toastFollow); toastEl.classList.remove('st-show'); };
   if (action) toastEl.querySelector('button').onclick = () => { close(); haptic('confirm'); onAction?.(); };
   toastEl.classList.remove('st-show');
   for (const c of ['st-trusted', 'st-trusted-sheet']) toastEl.classList.toggle(c, error);
@@ -336,6 +336,8 @@ function toast(message, { action, onAction, bold, duration, error = false } = {}
   toastEl.classList.add('st-show');
   playSound(error ? 'error' : 'toast');
   clearTimeout(toastTimer);
+  clearInterval(toastFollow);
+  toastFollow = setInterval(placeToast, 250);
   toastTimer = setTimeout(close, duration ?? (action ? D.toastWithAction : D.toast));
   return { close };
 }
@@ -493,6 +495,18 @@ function infoRow({ title, note } = {}) {
   row.setNote = (text) => { const s = row.querySelector('small'); if (s) s.textContent = text; };
   return row;
 }
+
+/* A row that cannot be drawn never takes the page with it: its name stays,
+   made without markup, and what went wrong goes to the console. */
+function plainRow({ title, note, tag = 'div', cls = 'st-info' } = {}) {
+  const make = (t, c, text) => { const el = doc.createElement(t); if (c) el.className = c; if (text != null) el.textContent = text; return el; };
+  const row = make(tag, `st-settings-row ${cls}`), box = make('span', 'st-settings-copy'), small = make('small', '', note);
+  box.append(make('strong', '', title), small);
+  row.append(box);
+  row.setNote = (t) => { small.textContent = t; };
+  return row;
+}
+function drawn(make, instead) { try { return make(); } catch (e) { console.error(e); return instead?.() ?? null; } }
 
 /* ---------------------------------------------------------- theme picker */
 // Swatches come from the tokens: each theme's canvas; Dark shows the dark
@@ -1411,13 +1425,15 @@ function chipsRow({ title, note, choices = [], value, onChange } = {}) {
 function sliderRow({ title, note, min = 0, max = 1, step, value, defaultValue, unit, format, lang, onChange } = {}) {
   const st = step || (max - min) / 100;
   const show = format || ((v) => `${num(v, { lang })}${unit === '%' ? ' %' : unit ? ` ${unit}` : ''}`);
-  const row = h(`<div class="st-settings-row st-slide"><span class="st-slide-head">${copy(title, note)}<output class="st-slide-value"></output></span><input class="st-range" type="range" min="${min}" max="${max}" step="${st}" aria-label="${esc(title)}"></div>`);
-  const input = row.querySelector('input'), out = row.querySelector('output');
+  const row = h(`<div class="st-settings-row st-slide"><span class="st-slide-head">${copy(title, note)}<span class="st-slide-value" aria-hidden="true"></span></span><input class="st-range" type="range" min="${min}" max="${max}" aria-label="${esc(title)}"></div>`);
+  const input = row.querySelector('input'), out = row.querySelector('.st-slide-value');
+  input.step = String(st); // not in the markup: Firefox takes that one away in its own pages (chrome-page.test.mjs)
   let last = value;
   const paint = (v) => {
     input.value = String(v);
     input.style.setProperty('--p', `${((v - min) / (max - min)) * 100}%`);
     out.textContent = show(v);
+    input.setAttribute('aria-valuetext', out.textContent);
   };
   input.addEventListener('input', () => {
     const v = Number(input.value);
@@ -1758,6 +1774,7 @@ const PACK_WORDS = {
   remove: 'Remove',
   undo: 'Undo',
   why: 'Why', authors: 'For pack authors',
+  notDrawn: 'This cannot be shown here.',
   continue: 'Continue',
   close: 'Close',
   required: 'Set this before it applies.',
@@ -1800,6 +1817,7 @@ const PACK_WORDS = {
   turnOn: 'Turn on',
   wasm: 'Runs compiled code (WebAssembly)',
   sealed: (hosts) => `It runs sealed off: it sees only what that part shows and can use only what that part offers${hosts ? ', and reaches only the hosts above' : ''}.`,
+  print: 'Check number', printWhat: 'The same number is the same code, here and on every device',
   perDevice: 'Asked on each device. Turning it on here turns it on only here.',
   isNew: (line) => `New: ${line}`,
   modulesOn: (name) => `${name}: modules on`,
@@ -1839,6 +1857,7 @@ const PACK_WORDS_DE = {
   remove: 'Entfernen',
   undo: 'Rückgängig',
   why: 'Warum', authors: 'Für Pack-Autoren',
+  notDrawn: 'Das lässt sich hier nicht zeigen.',
   continue: 'Weiter',
   close: 'Schließen',
   required: 'Leg das fest, bevor es gilt.',
@@ -1879,6 +1898,7 @@ const PACK_WORDS_DE = {
   turnOn: 'Einschalten',
   wasm: 'Führt kompilierten Code aus (WebAssembly)',
   sealed: (hosts) => `Es läuft abgeschottet: Es sieht nur, was dieser Teil zeigt, und nutzt nur, was dieser Teil anbietet${hosts ? ', und erreicht nur die Hosts oben' : ''}.`,
+  print: 'Prüfnummer', printWhat: 'Gleiche Nummer, gleicher Code, hier und auf jedem Gerät',
   perDevice: 'Wird auf jedem Gerät gefragt. Hier eingeschaltet gilt es nur hier.',
   isNew: (line) => `Neu: ${line}`,
   modulesOn: (name) => `${name}: Module an`,
@@ -2010,7 +2030,7 @@ function cover(el, { packs } = {}) {
     if (drawn !== key) return;
     node.querySelector(':scope > .st-cover-pack')?.remove();
     if (!c) { delete node.dataset.cover; return; }
-    const pic = c.svg ? h(c.svg) : h('<img alt="" decoding="async">');
+    const pic = c.svg ? h(c.svg) : Object.assign(h('<img alt="">'), { decoding: 'async' });
     if (c.url) pic.src = c.url;
     else pic.setAttribute('preserveAspectRatio', 'xMidYMid slice');
     pic.classList.add('st-cover-pack');
@@ -2083,11 +2103,11 @@ function ownRows(packs, L, { read, set, putBack, waiting, backLine = L.putBackLi
         return [o.key, was];
       }
       const base = { title: o.title, note: o.line, value, onChange: (v) => { const r = set(o.key, v); if (r && !r.ok) toast(r.reason, { error: true }); } };
-      const row = o.why ? waitingRow(o)
+      const row = drawn(() => (o.why ? waitingRow(o)
         : o.type === 'list' ? listRow({ ...base, members: o.members, max: o.max, lang: packs.lang })
         : o.type === 'number' ? sliderRow({ ...base, min: o.min, max: o.max, defaultValue: usual })
         : o.type === 'choice' ? (o.choices.length > 3 ? pickRow : chipsRow)({ ...base, choices: o.choices })
-        : switchRow({ ...base, checked: value });
+        : switchRow({ ...base, checked: value })), () => plainRow({ title: o.title, note: L.notDrawn }));
       row.dataset.key = o.key;
       return [o.key, { row, shape }];
     }));
@@ -2297,6 +2317,8 @@ const plainLine = (v, max) => {
 // The author's own sentence stands in quotation marks there, so it never reads as Still's word; marks inside it become single ones.
 const quoted = (v, max) => plainLine(v, max).replace(/["\u201c\u201d\u201e\u201f\u00ab\u00bb\uff02\u2033\u275d\u275e\u301d-\u301f]/g, "'");
 const AGAIN_MS = 1000;
+// What a yes to a pack's code stands for, short, with a word for what it is good for.
+const codeNumber = (L, print) => `<span class="st-fingerprint" title="${esc(L.printWhat)}"><small>${esc(L.print)}</small> <span data-print>${esc(StillPacks.shortPrint(print))}</span></span>`;
 function moduleReview(packs, id, { labels = {}, host, onDone, added = false, market = false, again = false } = {}) {
   const L = packWordsFor(packs, labels);
   const its = packs.review(id);
@@ -2318,7 +2340,7 @@ function moduleReview(packs, id, { labels = {}, host, onDone, added = false, mar
       b.innerHTML = `<h2>${esc(info.name)}</h2><p class="st-review-by">${esc(L.by(info.author, info.version))}</p>${info.description ? `<p class="st-review-what">${esc(L.quote(info.description))}</p>` : ''}${again ? `<p class="st-review-note st-new" role="alert">${esc(L.changedMeanwhile)}</p>` : ''}
         <p class="st-review-label">${esc(L.code)}</p><ul class="st-perms">${lines.map(([ic, t, mark]) => `<li${mark ? ' class="st-new"' : ''}>${ic}<span>${esc(t)}</span></li>`).join('')}</ul>
         <p class="st-review-note">${esc(L.sealed(info.hosts.length > 0))}</p><p class="st-review-note">${esc(added ? `${L.perDevice} ${L.codeStaysOff}` : L.perDevice)}</p>${market ? `<p class="st-review-note">${esc(L.from)}</p>` : ''}`;
-      foot.innerHTML = `<span class="st-fingerprint">${esc(StillPacks.shortPrint(info.fingerprint))}</span><button class="st-pill" type="button" data-act="cancel">${esc(L.cancel)}</button><button class="st-pill st-primary" type="button" data-act="on">${esc(L.turnOn)}</button>`;
+      foot.innerHTML = `${codeNumber(L, info.fingerprint)}<button class="st-pill" type="button" data-act="cancel">${esc(L.cancel)}</button><button class="st-pill st-primary" type="button" data-act="on">${esc(L.turnOn)}</button>`;
       const yes = foot.querySelector('[data-act="on"]');
       if (again) { yes.disabled = true; setTimeout(() => { yes.disabled = false; }, AGAIN_MS); }
       foot.addEventListener('click', (ev) => {
@@ -2534,13 +2556,17 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
   function optionRow(id, o) {
     const set = (v) => { const r = packs.setOption(id, o.key, v); if (!r.ok) toast(r.reason, { error: true }); };
     const note = o.note || o.line;
+    const row = drawn(() => optionControl(o, note, set), () => { const r = plainRow({ title: o.title, note: L.notDrawn }); delete r.setNote; return r; });
+    row.dataset.option = o.key;
+    return row;
+  }
+  function optionControl(o, note, set) {
     let row;
     if (o.type === 'color') row = colorRow({ title: o.title, note, value: o.value, defaultValue: o.default, onChange: set, sheetHost: host, labels: L.color });
     else if (o.type === 'number') row = sliderRow({ title: o.title, note, min: o.min, max: o.max, step: o.step, value: o.value, defaultValue: o.default, unit: o.unit, onChange: set });
     else if (o.type === 'list') row = listRow({ title: o.title, note, members: o.members, value: o.value, lang: packs.lang, onChange: set });
     else if (o.type === 'choice') row = (o.choices.length > 5 ? pickRow : chipsRow)({ title: o.title, note, choices: o.choices, value: o.value, onChange: set });
     else row = switchRow({ title: o.title, note, checked: o.value, onChange: set });
-    row.dataset.option = o.key;
     return row;
   }
 
@@ -2583,6 +2609,29 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
     if (byKey) rowsOf.get(next)?.head?.focus({ preventScroll: true });
   }
 
+  // A pack whose card cannot be drawn can still be switched off and removed.
+  function bareGroup(p) {
+    const g = doc.createElement('div'), head = plainRow({ title: p.name, note: L.notDrawn, tag: 'button', cls: 'st-pack-head' });
+    g.className = 'st-pack st-settings-rows';
+    g.dataset.id = p.id;
+    Object.assign(head, { type: 'button' }).setAttribute('role', 'switch');
+    const sw = Object.assign(doc.createElement('span'), { className: 'st-switch' });
+    sw.setAttribute('aria-hidden', 'true');
+    sw.append(Object.assign(doc.createElement('span'), { className: 'st-switch-knob' }));
+    head.append(sw);
+    head.addEventListener('click', () => { if (packs.row(p.id)?.on) packs.setOn(p.id, false); else turnOn(p.id); });
+    g.append(head);
+    if (p.canRemove) {
+      const acts = Object.assign(doc.createElement('div'), { className: 'st-plugin-actions' }), b = Object.assign(doc.createElement('button'), { className: 'st-pill st-sm st-danger', type: 'button', textContent: L.remove });
+      b.dataset.act = 'remove';
+      b.addEventListener('click', (e) => remove(p, e));
+      acts.append(b);
+      g.append(acts);
+    }
+    rowsOf.set(p.id, { group: g, head, bare: true });
+    return g;
+  }
+  const card = (p) => drawn(() => group(p), () => bareGroup(p));
   function group(p) {
     const g = h(`<div class="st-pack st-settings-rows" role="group" aria-label="${esc(p.name)}" data-id="${esc(p.id)}"${p.canMove ? ' data-movable=""' : ''}></div>`);
     if (p.id === StillPacks.STILL_ID) {
@@ -2617,7 +2666,7 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
     g.append(bodyEl);
     if (p.canRemove) {
       const up = updates.get(p.id);
-      const acts = h(`<div class="st-plugin-actions">${p.parts.some((x) => x.part === 'modules') ? `<span class="st-fingerprint">${esc(StillPacks.shortPrint(p.fingerprint))}</span>` : ''}${up ? `<button class="st-pill st-sm st-primary" type="button" data-act="update">${esc(L.updateTo(up.to))}</button>` : ''}<button class="st-pill st-sm" type="button" data-act="share">${esc(L.share)}</button><button class="st-pill st-sm st-danger" type="button" data-act="remove">${esc(L.remove)}</button></div>`);
+      const acts = h(`<div class="st-plugin-actions">${p.parts.some((x) => x.part === 'modules') ? codeNumber(L, p.code) : ''}${up ? `<button class="st-pill st-sm st-primary" type="button" data-act="update">${esc(L.updateTo(up.to))}</button>` : ''}<button class="st-pill st-sm" type="button" data-act="share">${esc(L.share)}</button><button class="st-pill st-sm st-danger" type="button" data-act="remove">${esc(L.remove)}</button></div>`);
       if (!acts.querySelector('.st-fingerprint')) acts.prepend(h('<span class="st-fingerprint" aria-hidden="true"></span>'));
       acts.addEventListener('click', (e) => {
         const act = e.target.closest('[data-act]')?.dataset.act;
@@ -2628,7 +2677,7 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
           const name = `${p.id}-${p.version}.stillpack`;
           const blob = new Blob([zip], { type: 'application/zip' });
           if (onShare) onShare(blob, name);
-          else { const a = h(`<a download="${esc(name)}"></a>`); a.href = URL.createObjectURL(blob); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
+          else { const a = Object.assign(doc.createElement('a'), { download: name }); a.href = URL.createObjectURL(blob); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
         }
       });
       g.append(acts);
@@ -2656,8 +2705,8 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
   function render() {
     const focusId = doc.activeElement?.closest?.('.st-pack')?.dataset.id;
     // Keep focus on Browse or on a card's button across a redraw.
-    const card = doc.activeElement?.closest?.('.st-market-card')?.dataset.id;
-    const focusMarket = card ? `.st-market-card[data-id="${CSS.escape(card)}"] button` : doc.activeElement?.closest?.('.st-market-browse') ? '.st-market-browse' : null;
+    const offer = doc.activeElement?.closest?.('.st-market-card')?.dataset.id;
+    const focusMarket = offer ? `.st-market-card[data-id="${CSS.escape(offer)}"] button` : doc.activeElement?.closest?.('.st-market-browse') ? '.st-market-browse' : null;
     rowsOf.clear();
     body.replaceChildren();
     const list = packs.list();
@@ -2668,7 +2717,7 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
     follow?.firstChild.append(switchRow({ title: L.follow, note: packs.follow ? L.followLine : L.ownLine, checked: packs.follow, onChange: (on) => { packs.follow = on; } }));
     const main = h(`<section class="st-settings-group"><h3>${esc(L.list)}</h3><div class="st-pack-list"></div></section>`);
     const listEl = main.querySelector('.st-pack-list');
-    for (const p of used) listEl.append(group(p));
+    for (const p of used) listEl.append(card(p));
     reorder(listEl, { items: '.st-pack[data-movable]', handle: '.st-pack-head', ignore: '.st-switch', move(g, from, to, byKey) {
       const movable = [...listEl.querySelectorAll(':scope > .st-pack[data-movable]')];
       moveTo(g.dataset.id, movable[to].dataset.id, movable.length, to, byKey);
@@ -2696,7 +2745,7 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
     if (unused.length) {
       const sec = h(`<section class="st-settings-group"><button class="st-more" type="button" aria-expanded="false"><span>${esc(`${L.unused} (${unused.length})`)}</span>${ICON.down}</button><div class="st-pack-list" hidden></div></section>`);
       const box = sec.querySelector('.st-pack-list');
-      for (const p of unused) box.append(group({ ...p, canMove: false }));
+      for (const p of unused) box.append(card({ ...p, canMove: false }));
       sec.querySelector('.st-more').addEventListener('click', (e) => { box.hidden = !box.hidden; e.currentTarget.setAttribute('aria-expanded', String(!box.hidden)); });
       body.append(sec);
     }
@@ -2718,7 +2767,7 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
       addRows.append(row);
     }
     body.append(add);
-    if (shop && browsing) body.append(marketSection());
+    if (shop && browsing) body.append(drawn(marketSection) || '');
     refresh();
     if (focusId) rowsOf.get(focusId)?.head.focus({ preventScroll: true });
     else if (focusMarket) body.querySelector(focusMarket)?.focus({ preventScroll: true });
@@ -2727,7 +2776,7 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
   // The person's own layout and gestures: over every pack, under the list.
   // arrange: false for an app that shows them elsewhere in its Settings.
   // waiting: as in layoutGroup.
-  const ownParts = arrangeToo ? [layoutGroup(packs, { labels, waiting }), gesturesGroup(packs, { labels })] : [];
+  const ownParts = arrangeToo ? [() => layoutGroup(packs, { labels, waiting }), () => gesturesGroup(packs, { labels })].map((make) => drawn(make)).filter(Boolean) : [];
   const ownGroups = ownParts.map((g) => {
     const sec = h(`<section class="st-settings-group"><h3>${esc(g.title)}</h3><div class="st-settings-rows"></div></section>`);
     sec.lastElementChild.append(...g.rows);
@@ -2744,6 +2793,9 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
       if (!r) continue;
       r.group.classList.toggle('st-off', !p.on);
       if (r.head.getAttribute('aria-checked') !== String(p.on)) r.head.setAttribute('aria-checked', String(p.on));
+      if (r.bare) continue;
+      const print = r.group.querySelector('[data-print]');
+      if (print) print.textContent = StillPacks.shortPrint(p.code); // once its files are checked
       r.head.querySelector('.st-pack-swatches').innerHTML = p.on ? p.swatches.map((c) => `<span style="--c:${esc(c)}"></span>`).join('') : '';
       for (const o of p.options) {
         const row = r.rows.get(o.key);
@@ -3402,20 +3454,43 @@ const blockedWhy = (what) => (what === 'leave' || what === 'refresh' ? ['whyLeft
 // A frame's window posting to the app's window directly: the runtime never
 // does, so it is a module going around the channel. Nobody else sees it.
 const frameWindows = new WeakMap(); // contentWindow -> slot controller, kept after the frame goes
-// Where the app's keyboard focus was last, outside any module's frame: a
-// frame that takes focus without a press gives it back to there.
-let appFocus = null;
+// Where the app's keyboard focus was, outside any module's frame, latest last,
+// null where it was nowhere: a frame gives the keyboard back to there. Per document.
+const focusTrails = new WeakMap();
+// When a real Tab was pressed last, in the app or in a module: focus may then walk into a frame.
+let tabAt = -1e9;
 const isSlotFrame = (t) => !!t?.classList?.contains('st-slot-frame');
 // A slot may sit in another document than the kit (Still's window around its pages): each is watched once.
 const focusSeen = new WeakSet();
 function watchFocus(d) {
   if (!d || focusSeen.has(d)) return;
   focusSeen.add(d);
-  const seen = (t) => { if (t?.nodeType === 1 && t !== d.body && t !== d.documentElement && !isSlotFrame(t)) { appFocus = t; for (const s of liveSlots) s.appFocused(); } };
+  const trail = [];
+  focusTrails.set(d, trail);
+  const seen = (t) => {
+    if (t?.nodeType !== 1 || t === d.body || t === d.documentElement || isSlotFrame(t)) return;
+    for (const s of liveSlots) s.appFocused(d, trail);
+    if (trail.at(-1) === t) return;
+    trail.push(t);
+    while (trail.length > 8) trail.shift();
+  };
   d.addEventListener('focusin', (e) => seen(e.target), true);
   // A window that is not in front gives no focus event when the app puts the caret in a
   // field; the caret itself still says so. Without it nobody knew where to give focus back.
-  d.addEventListener('selectionchange', () => { if (d.activeElement !== appFocus) seen(d.activeElement); }, true);
+  d.addEventListener('selectionchange', () => { if (d.activeElement !== trail.at(-1)) seen(d.activeElement); }, true);
+  // Let go of, not gone: from here on the app has the keyboard with nothing in focus.
+  d.addEventListener('focusout', () => setTimeout(() => { if (inNothing(d) && trail.length && holdsFocus(trail.at(-1))) trail.push(null); }, 0), true);
+  d.addEventListener('keydown', (e) => { if (e.key === 'Tab' && e.isTrusted) tabAt = performance.now(); }, true);
+  seen(d.activeElement);
+}
+const inNothing = (d) => { const a = d.activeElement; return !a || a === d.body || a === d.documentElement; };
+/** Can t have the focus now: still there, seen, not switched off. */
+const holdsFocus = (t) => !!t?.isConnected && !t.matches(':disabled') && !t.closest('[inert]') && t.checkVisibility?.({ visibilityProperty: true }) !== false;
+/** Where the app has the focus, or had it before a frame got it; null for nowhere. What went away since is dropped. */
+function appFocus(d) {
+  const trail = focusTrails.get(d), a = d.activeElement;
+  while (trail.length && trail.at(-1) && !holdsFocus(trail.at(-1))) trail.pop();
+  return trail.at(-1) || (!trail.length && !inNothing(d) && !isSlotFrame(a) ? a : null);
 }
 watchFocus(doc);
 // Messages still on their way when the frame is gone arrive with no source
@@ -3442,6 +3517,22 @@ function slotLook(el) {
   const theme = el.closest('[data-still-theme]')?.dataset.stillTheme || doc.documentElement.dataset.stillTheme || 'oled';
   return { vars: out, theme };
 }
+// Still's font for a module's frame, which may load nothing by itself: read once, when the first module runs,
+// from beside slot-frame.html (an app may name that file itself).
+let inter = null;
+const interFont = (frameUrl) => (inter ||= new Promise((resolve) => {
+  const s = document.createElement('script');
+  s.onload = s.onerror = async () => {
+    s.remove();
+    try {
+      const zipped = Uint8Array.from(atob(globalThis.StillInterData), (c) => c.charCodeAt(0));
+      const src = new Uint8Array(await new Response(new Blob([zipped]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+      resolve([{ family: 'Still Inter', faces: [{ weight: '100 900', src }] }]);
+    } catch { resolve([]); } // no such file beside the kit: the system's font
+  };
+  s.src = new URL('fonts/inter-data.js', frameUrl).href;
+  document.head.append(s);
+}));
 function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reducedMotion, onChange, unguarded } = {}) {
   const M = StillModules;
   const doc = el.ownerDocument, view = doc.defaultView; // the slot's own window
@@ -3477,7 +3568,7 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
     const hadFocus = doc.activeElement === c.iframe || (why?.[0] === 'whyFocus' && (doc.activeElement === doc.body || !doc.activeElement));
     c.shut?.();
     c.iframe.remove();
-    if (hadFocus) focusBack()?.focus({ preventScroll: true });
+    if (hadFocus) appFocus(doc)?.focus({ preventScroll: true });
     show('default');
     if (!quiet) packs?.moduleStopped?.(c.packId, id, why);
   }
@@ -3491,7 +3582,8 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
     if (fail) { show('default'); packs.moduleStopped(pick.id, id, ['whyLoad']); return; }
     const why = M.checkState(pick.slot, lastState);
     if (why) { console.error(`StillUI.slot ${id}: ${why}`); show('default'); return; }
-    const hash = await M.policyHash(files.source);
+    // Without the font in time (an app that does not ship it) the frame takes the system's.
+    const [hash, still] = await Promise.all([M.policyHash(files.source), Promise.race([interFont(frameUrl), new Promise((r) => setTimeout(r, 1500, []))])]);
     if (gone || current) return;
     // A host with frames of its own (Firefox) makes it; elsewhere it is an iframe with
     // only scripts: no same origin, no forms, no popups, no top navigation, no downloads.
@@ -3513,8 +3605,11 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
     // the guard check requests itself. Both ride in the first address, which
     // the guard reads before any module code runs.
     const token = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
-    // owned: keyboard focus came in a way the app allows (a press, a Tab, handle.focus()).
-    const c = { key, iframe: f, port: null, timer: 0, packId: pick.id, slot: pick.slot, ready: false, loads: 0, token, touchAt: -1e9, focusOk: 0, steals: 0, owned: false, win: null };
+    // holds: why the keyboard is in the frame ('press' while one lasts, 'text' after it in a field, 'tab',
+    // 'app' for handle.focus()), '' when no reason counts. had: the same from before the app took it, with
+    // where the app had it then (before).
+    const c = { key, iframe: f, port: null, timer: 0, packId: pick.id, slot: pick.slot, ready: false, loads: 0, token, win: null,
+      holds: '', had: '', before: null, down: false, touchAt: -1e9, textAt: -1e9, focusOk: 0, askedAt: -1e9, takenAt: -1e9, steals: 0, check: 0 };
     current = c;
     const allowed = M.rateGate();
     // What a module says, whatever carried it here.
@@ -3529,15 +3624,47 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
       else if (m.type === 'height') f.style.height = `${Math.max(m.px, c.slot.area.minHeight)}px`;
       else if (m.type === 'act') { try { actions[m.name]?.(m.args); } catch (err) { console.error(err); } }
       else if (m.type === 'touch') pressed();
-      // Only a real Escape gets here; it goes on to the app as Escape alone.
-      else if (m.type === 'key') el.dispatchEvent(new view.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      else if (m.type === 'rest') rested(m.text);
+      // Real keys, and none of them goes on to the app: Escape gives the keyboard back, the next one is the app's own.
+      else if (m.type === 'key') { if (m.key === 'Tab') tabAt = performance.now(); else if (doc.activeElement === f) giveBack({ ring: true }); }
       else if (m.type === 'error') stop(['whyThrew', m.message]);
       else if (m.type === 'blocked') stop(blockedWhy(m.message));
     };
-    const pressed = () => { c.touchAt = performance.now(); if (doc.activeElement === f) c.owned = true; };
+    // A module has the keyboard only while a press lasts, when that ended in a field people write in, after a
+    // Tab into it, and after handle.focus(). Else it goes back where the app had it.
+    const giveBack = ({ taken = false, ring = false } = {}) => {
+      c.holds = c.had = '';
+      const back = appFocus(doc);
+      back?.focus({ preventScroll: true, focusVisible: ring });
+      if (made) made.blur(); else if (doc.activeElement === f) f.blur();
+      if (!taken) return;
+      // Counted, unless a press turns out to be behind it: on a busy computer that is heard of later.
+      c.steals++;
+      c.takenAt = performance.now();
+      if (c.steals >= 3) setTimeout(() => { if (current === c && c.steals >= 3) stop(['whyFocus']); }, 300);
+    };
+    const excuse = () => { if (performance.now() - c.takenAt < 1500) { c.steals--; c.takenAt = -1e9; } };
+    const pressed = () => {
+      c.touchAt = performance.now();
+      c.down = true;
+      excuse();
+      if (doc.activeElement === f) c.holds = 'press';
+    };
+    const rested = (text) => {
+      c.down = false;
+      c.textAt = text ? performance.now() : -1e9; // may be heard before the focus itself
+      excuse();
+      if (doc.activeElement === f) { if (text) c.holds = 'text'; else giveBack(); }
+      // The press opened something of the app's, which has the keyboard now.
+      else if (c.had) c.had = text ? 'text' : '';
+    };
     const readyBy = () => { clearTimeout(c.timer); c.timer = setTimeout(() => { if (current === c && !c.ready) stop(['whyTimeout']); }, M.MODULE_LIMITS.ready); };
+    // The font of the pack in use goes along with the look, each time it is another.
+    let sent = null;
+    c.newFonts = () => { const now = packs.fontData?.(); if (!now || now === sent) return {}; sent = now; return { fonts: now }; };
     // The first message: the module, its policy and everything it may know.
     const firstMessage = () => {
+      watchNear();
       const firstLook = slotLook(el);
       lastLook = JSON.stringify(firstLook);
       f.style.colorScheme = firstLook.theme === 'light' ? 'light' : 'dark';
@@ -3547,6 +3674,7 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
         policy: M.modulePolicy({ hash, hosts: pick.module.hosts, wasm: pick.module.wasm.length > 0 }),
         source: files.source, css: files.css, assets: files.assets, wasm: files.wasm,
         state: lastState, look: firstLook, motion: { reduced: motion() },
+        fonts: [...still, ...(c.newFonts().fonts || [])],
       };
     };
     if (made) {
@@ -3577,22 +3705,40 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
     }
     // Keyboard focus comes in only after a real press inside the frame, a Tab
     // from the app, or handle.focus(). Taken any other way it goes back where
-    // it was; the third time the module stops.
-    c.giveBack = () => {
-      const back = focusBack();
-      if (back) back.focus({ preventScroll: true });
-      if (made) made.blur(); else if (doc.activeElement === f) f.blur();
-      if (++c.steals >= 3) stop(['whyFocus']);
-    };
+    // it was; the third time the module stops. What the app itself puts there
+    // (a question that closes gives focus back to where it was) is no such
+    // taking: it stays when the module had it for good, else it goes back too.
+    c.giveBack = giveBack;
+    const intoFrame = f.focus;
+    f.focus = (...a) => { c.askedAt = performance.now(); return intoFrame.apply(f, a); };
     c.focusArrived = () => {
       const t = performance.now();
-      if (current !== c) return;
-      if (t < c.focusOk || t - tabAt < 600) { c.owned = true; return; }
-      setTimeout(() => {
-        if (current !== c) return;
-        if (Math.abs(c.touchAt - t) < 800) { c.owned = true; return; }
-        if (doc.activeElement === f || doc.activeElement === doc.body || !doc.activeElement) c.giveBack();
-        else if (++c.steals >= 3) stop(['whyFocus']);
+      if (current !== c || c.check) return; // one arrival, told by two events
+      if (t < c.focusOk) { c.holds = 'app'; return; }
+      if (t - c.askedAt < 300) {
+        c.askedAt = -1e9;
+        if (/^(text|tab|app)$/.test(c.had)) { c.holds = c.had; return; }
+        // Back to before that question, not to its button, which may still be fading.
+        const trail = focusTrails.get(doc);
+        if (c.before) { trail.length = 0; trail.push(...c.before); }
+        c.before = null;
+        c.check = setTimeout(() => { c.check = 0; if (current === c && doc.activeElement === f && !c.down) giveBack(); }, 0);
+        return;
+      }
+      if (t - tabAt < 600) { c.holds = 'tab'; return; }
+      if (c.holds) return;
+      // The app's own field went away under the focus, and the browser itself put it back here.
+      const last = focusTrails.get(doc).at(-1), lost = !!last && !holdsFocus(last);
+      if (lost) appFocus(doc);
+      c.check = setTimeout(() => {
+        c.check = 0;
+        if (current !== c || c.holds) return;
+        if (Math.abs(c.touchAt - t) < 800) {
+          if (doc.activeElement !== f) return;
+          c.holds = performance.now() - c.textAt < 800 ? 'text' : 'press';
+          if (!c.down) setTimeout(() => { if (current === c && c.holds === 'press' && !c.down && doc.activeElement === f) giveBack(); }, 300);
+        } else if (doc.activeElement === f || inNothing(doc)) giveBack({ taken: !lost });
+        else if (!lost) { c.takenAt = t; if (++c.steals >= 3) stop(['whyFocus']); }
       }, 100);
     };
     f.addEventListener('focus', c.focusArrived);
@@ -3602,11 +3748,6 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
     f.src = `${frameUrl}#still=${token}${hosts ? `&hosts=${encodeURIComponent(hosts)}` : ''}`;
     el.append(f);
   }
-  // When the app last saw a real Tab (focus may then move into the frame).
-  let tabAt = -1e9;
-  const focusBack = () => { const a = doc.activeElement; if (!appFocus?.isConnected && a && a !== doc.body && !isSlotFrame(a)) appFocus = a; return appFocus?.isConnected ? appFocus : null; };
-  focusBack();
-  const onTab = (e) => { if (e.key === 'Tab' && e.isTrusted) tabAt = performance.now(); };
   // Focus moving into a frame in another process shows here only as the
   // window's blur, with the frame as the active element.
   const onBlur = (e) => { if (e.target === view) setTimeout(() => { if (current && doc.activeElement === current.iframe) current.focusArrived?.(); }, 0); };
@@ -3617,11 +3758,18 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
     if (e.target !== view) return;
     setTimeout(() => {
       const c = current;
-      if (!c || doc.activeElement !== c.iframe || c.owned || performance.now() - c.touchAt < 800) return;
-      c.giveBack?.();
+      if (c && inNothing(doc)) c.holds = ''; // it let go
+      if (!c || doc.activeElement !== c.iframe || c.holds || performance.now() - c.touchAt < 800) return;
+      c.giveBack?.({ taken: true });
     }, 120);
   };
-  doc.addEventListener('keydown', onTab, true);
+  // A press on the app that moves no focus (a film, a bar that keeps the caret): the keys are the app's again.
+  const onPress = (e) => {
+    if (!e.isTrusted || e.target === current?.iframe) return;
+    const at = performance.now();
+    setTimeout(() => { const c = current; if (!c) return; if (doc.activeElement !== c.iframe) c.holds = ''; else if (c.touchAt < at) c.giveBack?.(); }, 0);
+  };
+  doc.addEventListener('pointerdown', onPress, true);
   view.addEventListener('blur', onBlur, true);
   view.addEventListener('focus', onWinFocus, true);
   // What should fill the slot now; a change of pack or fingerprint remounts.
@@ -3640,11 +3788,18 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
     if (!current?.port) return;
     const l = slotLook(el);
     const s = JSON.stringify(l);
-    if (s !== lastLook) { lastLook = s; current.iframe.style.colorScheme = l.theme === 'light' ? 'light' : 'dark'; current.port.postMessage({ v: M.MODULE_API, type: 'look', look: l }); }
+    const more = current.newFonts();
+    if (s !== lastLook || more.fonts) { lastLook = s; current.iframe.style.colorScheme = l.theme === 'light' ? 'light' : 'dark'; current.port.postMessage({ v: M.MODULE_API, type: 'look', look: l, ...more }); }
   };
   const lookSoon = () => { if (!lookTimer) lookTimer = view.requestAnimationFrame(sendLook); };
+  const LOOKS = { attributes: true, attributeFilter: ['data-still-theme', 'class', 'style'] };
   const mo = new MutationObserver(lookSoon);
-  mo.observe(doc.documentElement, { attributes: true, attributeFilter: ['data-still-theme', 'class', 'style'] });
+  mo.observe(doc.documentElement, LOOKS);
+  // Colours may also come from what the slot sits in: quiet text on a pack's picture has one of its own,
+  // worked out when the picture is there. Such a part may move as well, so this waits until it is still.
+  let nearTimer = 0;
+  const near = new MutationObserver(() => { clearTimeout(nearTimer); nearTimer = setTimeout(lookSoon, 80); });
+  const watchNear = () => { near.disconnect(); for (let p = el; p && p !== doc.documentElement; p = p.parentElement || p.getRootNode().host) near.observe(p, LOOKS); };
   const onMotion = () => current?.port?.postMessage({ v: M.MODULE_API, type: 'motion', reduced: motion() });
   calm.addEventListener?.('change', onMotion);
   // Colours that follow the system's light or dark change without a change in the page.
@@ -3664,7 +3819,7 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
     blocked: (what) => { if (current) stop(blockedWhy(what)); },
     again: () => { stop(null, { quiet: true }); refresh(); },
     // The app's own element took focus: the next focus in the frame must come in a way the app allows again.
-    appFocused: () => { if (current) current.owned = false; },
+    appFocused: (d, trail) => { const c = current; if (!c || d !== doc) return; if (c.holds || c.down) { c.had = c.holds || 'press'; c.before = [...trail]; } c.holds = ''; },
     hostChanged: () => { packs?.moduleHostReady?.(); if (!slotHost && current && !unguarded?.(current.packId)) stop(null, { quiet: true }); refresh(); },
   };
   liveSlots.add(controller);
@@ -3686,7 +3841,7 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
     },
     /** Keyboard focus into the slot: the module's first control, or the app's part. */
     focus() {
-      if (current?.ready) { current.focusOk = performance.now() + 600; current.owned = true; current.iframe.focus(); current.port.postMessage({ v: M.MODULE_API, type: 'focus', from: 'start' }); }
+      if (current?.ready) { current.focusOk = performance.now() + 600; current.holds = 'app'; current.iframe.focus(); current.port.postMessage({ v: M.MODULE_API, type: 'focus', from: 'start' }); }
       else (own.querySelector('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])') || own).focus?.();
     },
     /** The app's motion setting, when it has its own. */
@@ -3696,9 +3851,11 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
       gone = true;
       off?.();
       mo.disconnect();
+      near.disconnect();
+      clearTimeout(nearTimer);
       calm.removeEventListener?.('change', onMotion);
       dusk.removeEventListener?.('change', lookSoon);
-      doc.removeEventListener('keydown', onTab, true);
+      doc.removeEventListener('pointerdown', onPress, true);
       view.removeEventListener('blur', onBlur, true);
       view.removeEventListener('focus', onWinFocus, true);
       liveSlots.delete(controller);
