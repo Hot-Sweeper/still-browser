@@ -6977,6 +6977,21 @@
       else beginEdit(tab);
     }, 0);
   });
+  // The hidden field cannot take the focus at all (visibility: hidden), so
+  // there is no event above and the focus ends up nowhere: after Ctrl+T the
+  // start page showed its caret and got no key. The page takes it then.
+  if (gURLBar.inputField) {
+    const focusField = gURLBar.inputField.focus;
+    gURLBar.inputField.focus = function stillFocusField(options) {
+      focusField.call(this, options);
+      if (gURLBar.focused) return;
+      const lost = () => !document.activeElement || document.activeElement === document.body;
+      const give = () => { if (lost()) gBrowser.selectedBrowser.focus(); };
+      window.setTimeout(give, 0);
+      // While the slot is still being painted it cannot take it either.
+      window.addEventListener("TabSwitchDone", give, { once: true });
+    };
+  }
 
   // ------------------------------------------------------------- events
 

@@ -246,8 +246,7 @@
     panel.style.width = `${width()}px`;
     renderContext();
     renderEmpty();
-    ensureChat();
-    refreshDictation();
+    if (currentAgent()) { ensureChat(); refreshDictation(); }
     arrive(from);
     if (focus) input.focus({ preventScroll: true });
     still.state.chatOpen = true;
@@ -278,6 +277,18 @@
   command.addEventListener("command", toggle);
   commandSet?.append(command);
   document.getElementById("key_search")?.setAttribute("command", "still-cmd-chat");
+  // Firefox's search key is Ctrl+E on Windows only (Linux: Ctrl+K), and Still
+  // says Ctrl+E everywhere: its own key, where Firefox has none.
+  if (![...document.querySelectorAll("key")].some((key) => /^e$/i.test(key.getAttribute("key") || "") && key.getAttribute("modifiers") === "accel")) {
+    const keys = document.createXULElement("keyset");
+    const key = document.createXULElement("key");
+    key.id = "still-key-chat";
+    key.setAttribute("key", "E");
+    key.setAttribute("modifiers", "accel");
+    key.setAttribute("command", "still-cmd-chat");
+    keys.append(key);
+    document.documentElement.append(keys);
+  }
 
   // Resting the pointer at the window's right edge opens the chat (without
   // taking the keyboard from the page). A short dwell keeps a quick pass to
@@ -418,7 +429,7 @@
     const active = currentAgent();
     showMenu(agentButton, (sheet) => {
       sheet.replaceChildren(h("div", { class: "chat-menu-list" }, ...agents().map((agent) => menuRow({
-        name: agent.name, checked: agent.id === active.id, logoSrc: agentLogo(agent),
+        name: agent.name, checked: agent.id === active?.id, logoSrc: agentLogo(agent),
         detail: agent.kind === "t3" ? "As a T3 Code thread, with T3's harnesses" : agent.kind === "openai" ? "Plain chat, no tools" : "Runs here, directly",
         onPick: () => {
           hideMenu({ focusAnchor: true });
@@ -793,7 +804,7 @@
 
   async function send() {
     const text = input.value.trim();
-    if (!text || state.busy || dictating()) return;
+    if (!text || state.busy || dictating() || !currentAgent()) return;
     const chat = ensureChat();
     const first = !log.querySelector(".chat-user");
     renderContext();
@@ -1109,6 +1120,12 @@
   function renderEmpty() {
     const agent = currentAgent();
     empty.hidden = Boolean(log.childElementCount);
+    if (!agent) {
+      empty.replaceChildren(
+        h("p", { class: "chat-empty-title", text: localize("No agent on this computer yet") }),
+        h("p", { class: "chat-empty-note", text: localize("The side chat works with Claude Code, Codex, T3 Code and others once one is installed.") }));
+      return;
+    }
     empty.replaceChildren(
       logo(agentLogo(agent), agent.name, "chat-logo chat-empty-logo"),
       h("p", { class: "chat-empty-title", text: `Ask ${agent.name} to do something on the web.` }),
