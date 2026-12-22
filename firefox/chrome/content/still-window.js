@@ -3016,6 +3016,9 @@
   // reaches down with the suggestions: at least wide enough to read, kept in
   // the window. Layout coordinates, so it lines up even while the bar slides.
   // Returns the clip that shows only the slot, to grow from or fold back to.
+  // Half of a field's height, as round as a pack has it.
+  const fieldRound = (sheet, half) => half * Number(getComputedStyle(sheet).getPropertyValue("--still-radius").trim() || 1);
+
   function placeSheet(sheet, pill) {
     if (pill.stillText) return placeBarSheet(sheet, pill);
     const box = { x: pill.offsetLeft + slotRow.offsetLeft - 1, y: pill.offsetTop + slotRow.offsetTop - 1, width: pill.offsetWidth + 2, height: pill.offsetHeight + 2 };
@@ -3030,7 +3033,7 @@
     return () => {
       const right = Math.max(0, sheet.offsetWidth - (box.x - left) - box.width);
       const bottom = Math.max(0, sheet.offsetHeight - box.height);
-      return `inset(0 ${right}px ${bottom}px ${Math.max(0, box.x - left)}px round ${box.height / 2}px)`;
+      return `inset(0 ${right}px ${bottom}px ${Math.max(0, box.x - left)}px round ${fieldRound(sheet, box.height / 2)}px)`;
     };
   }
 
@@ -3047,7 +3050,7 @@
     sheet.style.setProperty("--field-height", `${height}px`);
     return () => {
       const rest = Math.max(0, sheet.offsetHeight - height - 2);
-      return `inset(${up ? rest : 0}px 0 ${up ? 0 : rest}px 0 round ${height / 2 + 1}px)`;
+      return `inset(${up ? rest : 0}px 0 ${up ? 0 : rest}px 0 round ${fieldRound(sheet, height / 2 + 1)}px)`;
     };
   }
 

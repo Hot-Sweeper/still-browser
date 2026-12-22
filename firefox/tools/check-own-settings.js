@@ -10,7 +10,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { launch } = require('./session');
-const { packBytes, addPack } = require('./fixture-pack');
+const { packBytes, addPack, checkPacksPage } = require('./fixture-pack');
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'still-own-'));
@@ -76,6 +76,11 @@ async function main() {
     assert.deepEqual(await now(), { progress: false, pages: true, peek: true, dock: true, tool: 'history,settings,downloads' }, 'off: only your own is left');
     await run('e.setOn("org.still-test.carnival", true)');
     assert.equal(await run('return pref("still.peek.enabled")'), true, 'your choice wins again');
+
+    // Its options stand on the Packs page, each with its control.
+    await checkPacksPage(m);
+    await run('w.document.querySelector(".st-settings-close").click()');
+    await until(() => run('return !!d.querySelector("[data-row=packs]")'), 'Settings again');
 
     // Changed elsewhere in Still (an agent asked to, the dock): your choice too.
     await run('Services.prefs.setBoolPref("still.tabdock.slide", true)');

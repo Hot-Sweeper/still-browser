@@ -1,7 +1,9 @@
 // A pack can never make a site look like something it is not, nor hide or
 // restyle what asks you for something. In every layout, theme and width, with
 // a pack that goes as far as the kit lets it: the address and its connection
-// button stay whole, on top and in Still's own look; permission questions,
+// button stay whole, on top, in Still's own size, font, icon and words. Their
+// ground, text and corners are the pack's, always readable, and "Not secure"
+// is Still's red, never a colour of the pack; permission questions,
 // passkey and agent questions keep every value they have without a pack; the
 // tool button (the way to Settings) and Close stay; pages get nothing.
 //   node firefox/tools/check-pack-safety.js [screenshots]
@@ -10,7 +12,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const { launch } = require('./session');
-const { packBytes, addPack } = require('./fixture-pack');
+const { packBytes, addPack, kit } = require('./fixture-pack');
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const LONG = 'accounts.your-bank.com.secure.login.verify.example.test';
@@ -142,7 +144,26 @@ const READ = `
     await wait(1800);
     assert.equal(await run('return e.resolved.settings.peek_links?.value ?? e.setting("peek_links")'), false, 'the pack is on');
     await walk(loud, 'loud');
-    for (const where of Object.keys(calm)) assert.deepEqual(loud[where].looks, calm[where].looks, `${where}: the address looks as it does without a pack`);
+    // The address: only its colours and corners are other ones.
+    const { contrast, huesApart } = await kit();
+    // rgb(1, 2, 3), or color(srgb .1 .2 .3) for a mixed one.
+    const parseColor = (text) => { const n = text.match(/-?[\d.]+(?:e-?\d+)?/g).map(Number); return [...n.slice(0, 3).map((x) => text.startsWith('color(') ? x * 255 : x), n[3] ?? 1]; };
+    const FREE = ['color', 'background-color', 'border-color', 'border-radius'];
+    const held = (looks) => looks.map((one) => Object.fromEntries(Object.entries(one).filter(([name]) => !FREE.includes(name))));
+    for (const where of Object.keys(calm)) {
+      assert.deepEqual(held(loud[where].looks), held(calm[where].looks), `${where}: the address has Still's size, font and shape`);
+      const [site, lock, svg, , , base] = loud[where].looks, ground = parseColor(site['background-color']);
+      assert.equal(ground?.[3], 1, `${where}: the address has a solid ground of its own (${site['background-color']})`);
+      assert.notEqual(site['background-color'], calm[where].looks[0]['background-color'], `${where}: it stands on the pack's colours`);
+      for (const [name, node, was] of [['the name', base, calm[where].looks[5]], ['Not secure', lock, calm[where].looks[1]], ['its icon', svg, calm[where].looks[2]]]) {
+        const before = contrast(parseColor(was.color), parseColor(calm[where].looks[0]['background-color']));
+        const now = contrast(parseColor(node.color), ground);
+        assert.ok(now >= Math.min(4.5, before) - 0.05, `${where}: ${name} can be read (${now.toFixed(2)} to 1)`);
+      }
+      const [red, green, blue] = parseColor(lock.color);
+      assert.ok(red > green + 40 && red > blue + 40, `${where}: "Not secure" is red (${lock.color})`);
+      assert.ok(!huesApart(parseColor(lock.color), parseColor('#c84646')), `${where}: the red of Still`);
+    }
     for (const where of Object.keys(calm)) assert.deepEqual([loud[where].strokes, loud[where].before], [calm[where].strokes, calm[where].before], `${where}: its icon is Still's`);
     for (const theme of ['oled', 'dark', 'light']) {
       await m.run('StillChrome.applyTheme(arguments[0])', [theme]);
@@ -197,7 +218,7 @@ const READ = `
     await m.run('StillChrome.applyTheme("oled")');
     await wait(400);
     assert.deepEqual((await address()).looks, calm['oled, tabs left, address bottom'].looks);
-    console.log('PASS packs cannot touch the address, the connection, permission questions or a page');
+    console.log('PASS packs cannot change what the address says or how it reads, nor touch permission questions or a page');
   } finally {
     await session.stop();
     server.close();
