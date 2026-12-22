@@ -84,8 +84,7 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(packs.version) { Packed.apply(packs, app.store) }
             StillThemed(app.store.theme, packs.look, packs.font, packs) {
               // Packs and settings with the person's computers (the kit's Devices group).
-              // Module approvals stay on this phone; packs with code from a computer keep their look here.
-              val devices = Devices(rememberPhoneSync("still", "Still", packs, approvals = { packs.engine.approvals() }), rememberStillToasts())
+              val devices = Devices(rememberPhoneSync("still", "Still", packs), rememberStillToasts())
               androidx.compose.runtime.CompositionLocalProvider(LocalDevices provides devices) {
                 val theme = LocalStill.current
                 // The Haptics switch (shared setting) turns every kit tap off at once.
