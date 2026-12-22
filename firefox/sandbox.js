@@ -16,7 +16,9 @@
 //   Still on the computer itself: the side chat's agents (codex, claude, t3,
 //   gemini, opencode, qwen), `tailscale serve`/`status` for phone sync, the
 //   system password check for passkeys and Plasma's menu cache. It also reads
-//   three settings files and sets Still's app icon. Anything else is refused.
+//   three settings files, sets Still's app icon and runs Still's own two
+//   helpers (devices.js for the sync service, quiet.js). Anything else is
+//   refused.
 // - The launcher itself, which waits for Still and then cleans up.
 //
 // STILL_SANDBOX=0 starts Still without the sandbox.
@@ -154,7 +156,7 @@ function serveConnection(socket) {
       const chat = path.join(home, '.local', 'share', 'still', 'chat');
       const cwd = request.cwd === chat ? chat : home;
       const env = { ...process.env };
-      for (const [key, value] of Object.entries(request.env || {})) {
+      for (const [key, value] of Object.entries(own ? {} : request.env || {})) {
         if (/^(STILL_AGENT_|STILL_HOST_|ANTHROPIC_|OPENAI_|T3)/.test(key) || key === 'STILL_AGENT_DIR') env[key] = String(value);
       }
       child = spawn(command, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -273,7 +275,9 @@ function bwrapArgs({ runtime, profile, dataRoot, bus, broker, docs, config, extr
   rw(path.join(runtimeDir, 'pulse', 'native'));
   args.push('--bind', bus, path.join(runtimeDir, 'bus'));
   args.push('--bind', broker, path.join(runtimeDir, 'still-host.sock'));
-  const agents = path.join(runtimeDir, 'still');
+  // Only Still's own folder in still/: beside it lies the socket of the sync
+  // service all Still apps share, which is asked through the broker alone.
+  const agents = path.join(runtimeDir, 'still', 'browser');
   fs.mkdirSync(agents, { recursive: true, mode: 0o700 });
   rw(agents);
   if (docs && fs.existsSync(docs)) args.push('--bind', docs, path.join(runtimeDir, 'doc'));

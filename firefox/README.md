@@ -207,7 +207,7 @@ tabs, cookies and saved sign-ins.
 - `still agent <command>` does the same from a shell. Run `still agent help`
   for the list (tabs, open, snapshot, click, type, login, signed-in and more).
 - Inside Still, `chrome/content/StillAgent.sys.mjs` listens on
-  `$XDG_RUNTIME_DIR/still/agent.sock`, which only your user can open. When an
+  `$XDG_RUNTIME_DIR/still/browser/agent.sock`, which only your user can open. When an
   agent connects, it starts Firefox's own WebDriver BiDi engine in its
   "dynamic" mode, which Firefox built for AI assistants: `navigator.webdriver`
   stays false and no preferences change. It connects to that engine

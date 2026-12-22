@@ -2,7 +2,7 @@
 // this browser with the person's own tabs and sign-ins.
 //
 // Clients talk newline-delimited JSON over a socket only this user can open
-// ($XDG_RUNTIME_DIR/still/agent.sock; on Windows a loopback port plus a
+// ($XDG_RUNTIME_DIR/still/browser/agent.sock; on Windows a loopback port plus a
 // token in agent.json). The bridge drives pages through Firefox's own
 // WebDriver BiDi engine, started in its "dynamic" mode that Firefox built for
 // AI assistants: it does not set navigator.webdriver and does not change the
@@ -326,7 +326,8 @@ function agentDir() {
     return PathUtils.join(Services.dirsvc.get("LocalAppData", Ci.nsIFile).path, "Still");
   }
   const runtime = Services.env.get("XDG_RUNTIME_DIR");
-  return runtime ? PathUtils.join(runtime, "still") : PathUtils.join(PathUtils.tempDir, `still-${Services.env.get("USER") || "user"}`);
+  // Its own folder: the sandbox opens this one only, never still/ with the sync service's socket.
+  return runtime ? PathUtils.join(runtime, "still", "browser") : PathUtils.join(PathUtils.tempDir, `still-${Services.env.get("USER") || "user"}`);
 }
 
 function fail(message, code = "error") {

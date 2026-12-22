@@ -21,6 +21,9 @@ Before this change, the copy was made once and never refreshed.
 Still keeps its own Firefox sandbox inside it, unchanged. Inside, Still sees
 only:
 - its profile, side chat folder and icons;
+- the packs folder all Still apps share, which it can write: packs, your look
+  settings and the list of pack code you allowed;
+- one folder for its agent socket (`$XDG_RUNTIME_DIR/still/browser`);
 - Downloads, which it can write;
 - Desktop, Documents, Pictures, Videos and Music, read only, so uploads and
   drag and drop just work;
@@ -56,8 +59,13 @@ Still:
 - Plasma's menu cache.
 
 - Still's own `devices.js`, for the Devices group in Settings. It passes on a
-  fixed list of calls to the sync service all Still apps share. The request
-  names only "devices", never a program, a path or arguments.
+  fixed list of calls to the sync service all Still apps share, and the call
+  behind Continue in the Connect sheet installs and starts that service. The
+  request names only "devices", never a program, a path, arguments or
+  variables. The service's own socket and its keys are not inside the
+  sandbox: they were kept out on purpose, by giving the agent socket a folder
+  of its own, so nothing inside can go around the list or put another socket
+  in its place.
 - Still's own `quiet.js`, only while a pack's sounds are on. It answers yes or
   no: the computer is in Do Not Disturb or plays something. What plays is
   never read.
@@ -69,6 +77,12 @@ checks. Agents outside still reach Still through its agent socket.
 `STILL_SANDBOX=0` starts Still without the outer sandbox.
 
 What the outer sandbox does not stop:
+- A Still taken over completely can change the shared packs folder, and what
+  changes there goes to your other Still apps and connected devices: packs,
+  look, layout, keys. Nothing about safety, permissions, sign-ins, search or
+  agents is in it. It could also ask the sync service for what the Devices
+  group can, such as Disconnect. A new device still needs a person who
+  presses Connect on that device too.
 - The side chat's agents and T3 run outside on purpose, with your full
   access. A Still taken over completely could ask them to do things, as you
   can.

@@ -73,6 +73,17 @@ async function takeLock() {
   }
 }
 
+/** Two lists that say the same; the order of their keys does not count. */
+function sameList(one, other) {
+  const flat = (value) => Array.isArray(value) ? value.map(flat)
+    : value && typeof value === "object" ? Object.keys(value).sort().map((key) => [key, flat(value[key])]) : value;
+  try {
+    const lists = [one, other].map((text) => JSON.parse(text));
+    if (lists.some((list) => !list || typeof list !== "object" || Array.isArray(list))) return false;
+    return JSON.stringify(flat(lists[0])) === JSON.stringify(flat(lists[1]));
+  } catch { return false; }
+}
+
 function namedIn(stateBytes) {
   let disk = null;
   try { disk = JSON.parse(textOf(stateBytes)); } catch {}
@@ -105,19 +116,27 @@ export function packsHost(P, win) {
     async write(state, hash) {
       await IOUtils.makeDirectory(PathUtils.join(dir, "files"), { createAncestors: true });
       await IOUtils.makeDirectory(PathUtils.join(dir, "apps"), { createAncestors: true });
-      const have = new win.Set((await IOUtils.getChildren(PathUtils.join(dir, "files")))
-        .map((path) => PathUtils.filename(path).replace(/\.stillpack$/, "")).filter((print) => PRINT.test(print)));
-      const out = P.packsFolder.write(state, { app: "still", have });
-      for (const [print, bytes] of Object.entries(out.files)) if (PRINT.test(print)) await writeAtomic(archive(print), bytes);
+      // The lock before any look at the folder: the sync service takes away
+      // pack files nobody names, so what was there a moment ago may be gone.
       const release = await takeLock();
       if (!release) return { conflict: true };
       try {
-        if (await hashOf(await bytesOf(statePath), await bytesOf(ownPath)) !== hash) return { conflict: true };
-        await writeAtomic(statePath, out.state);
-        await writeAtomic(ownPath, out.app);
+        const there = await Promise.all([statePath, ownPath].map(bytesOf));
+        if (await hashOf(...there) !== hash) return { conflict: true };
+        const have = new win.Set((await IOUtils.getChildren(PathUtils.join(dir, "files")))
+          .map((path) => PathUtils.filename(path).replace(/\.stillpack$/, "")).filter((print) => PRINT.test(print)));
+        const out = P.packsFolder.write(state, { app: "still", have });
+        for (const [print, bytes] of Object.entries(out.files)) if (PRINT.test(print)) await writeAtomic(archive(print), bytes);
+        // A list that says the same stays as it is, however it is laid out:
+        // when a file was written is the time sync gives what changed in it.
+        const now = [];
+        for (const [index, [path, text]] of [[statePath, out.state], [ownPath, out.app]].entries()) {
+          if (sameList(text, textOf(there[index]))) { now.push(there[index]); continue; }
+          await writeAtomic(path, text);
+          now.push(new TextEncoder().encode(text));
+        }
         seen = await stamp();
-        const encoder = new TextEncoder();
-        return { ok: true, hash: await hashOf(encoder.encode(out.state), encoder.encode(out.app)) };
+        return { ok: true, hash: await hashOf(...now) };
       } finally { await release(); }
     },
     /** Another Still app wrote the lists since the last read or write. */

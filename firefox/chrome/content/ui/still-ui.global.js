@@ -7830,7 +7830,7 @@ const reasonWords = (L, why) => L.needs[why] || L.needs.failed;
 function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now = () => Date.now(), home: withHome = true, packs = null } = {}) {
   const L = syncWords(lang, labels);
   const el = h('<div class="st-devices st-trusted"></div>');
-  let status = null, timer = 0, stopped = false, sheet = null, asked = null, installFailed = false, startFailed = false, starts = false;
+  let status = null, timer = 0, stopped = false, sheet = null, asked = null, installFailed = false, startFailed = false, leaving = false, starts = false;
   const hidden = new Map(); // device id -> name: Disconnect pressed here, not in the service's answer yet
   const unsent = new Map(); // device id -> { name, until, tries, timer }: the call failed, tried again
   let inWindow = 0; // Disconnects sent from this page whose Undo window may still be open
@@ -7983,7 +7983,7 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
       onClose: () => {
         sheet = null;
         if (begun && running() && status.connect && status.connect.phase !== 'done') ask('connect.cancel');
-        poll();
+        if (leaving) stop(); else poll();
       },
       build(body, foot, close) {
         sheet = {
@@ -8086,7 +8086,8 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
   ask('status').then(poll);
   el.refresh = () => ask('status');
   el.flush = flush;
-  el.stop = stop;
+  // Settings drawn again under the open Connect sheet: the sheet still needs its news, so the end waits for it.
+  el.stop = () => { if (!sheet) return stop(); flush(); leaving = true; };
   el.words = L;
   return el;
 }
