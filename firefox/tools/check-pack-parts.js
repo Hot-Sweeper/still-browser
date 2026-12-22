@@ -29,6 +29,9 @@ const listen = () => { const child = new EventEmitter(); child.stdout = new Even
 require(${JSON.stringify(path.join(__dirname, '../quiet.js'))}).main({ options: { ask, listen } }).then(() => { fs.appendFileSync(${JSON.stringify(note)}, 'closed '); process.exit(0); });
 `);
 process.env.STILL_HELPER_COMMAND = JSON.stringify([process.execPath, path.join(work, 'helper.js')]);
+// Settings asks the same helper about your devices (check-own-settings.js);
+// here only what sounds ask for counts.
+process.env.STILL_NO_SYNC = '1';
 const asked = () => fs.readFileSync(note, 'utf8');
 const says = async (now) => { fs.writeFileSync(state, now); await wait(700); };
 
