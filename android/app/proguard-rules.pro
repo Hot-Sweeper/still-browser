@@ -10,4 +10,4 @@
 # Page pictures and the clock's colour are copied from the surface Gecko draws on,
 # reached as its own text magnifier does it (ui/Browser.kt copyPage).
 -keepclassmembers class org.mozilla.geckoview.GeckoSession { *** mCompositor; }
--keepclassmembers class org.mozilla.geckoview.GeckoSession$Compositor { *** getMagnifiableSurface(); }
+-keepclassmembers class org.mozilla.geckoview.GeckoSession$Compositor { *** getMagnifiableSurface(); boolean isReady(); }

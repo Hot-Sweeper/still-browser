@@ -1560,12 +1560,21 @@ private fun brightness(light: Float, was: Boolean?): Boolean = when {
     else -> was ?: (light > 0.57f)
 }
 
-/** How Gecko's own text magnifier reaches the surface a page is drawn on, read once (GeckoView has no public getter). */
-private val pageSurface: Pair<java.lang.reflect.Field, java.lang.reflect.Method>? by lazy {
+/**
+ * How Gecko's own text magnifier reaches the surface a page is drawn on, looked up once
+ * (GeckoView has no public getter). Asked before the page's compositor is ready, as at the
+ * app's start with a page open, Gecko's native side crashes: so that is asked first.
+ */
+private val pageSurface: ((GeckoSession) -> android.view.Surface?)? by lazy {
     runCatching {
         val compositor = GeckoSession::class.java.getDeclaredField("mCompositor").apply { isAccessible = true }
+        val ready = compositor.type.getDeclaredMethod("isReady").apply { isAccessible = true }
         val surface = compositor.type.getDeclaredMethod("getMagnifiableSurface").apply { isAccessible = true }
-        compositor to surface
+        val find = { session: GeckoSession ->
+            val it = compositor.get(session)
+            if (ready.invoke(it) == true) surface.invoke(it) as? android.view.Surface else null
+        }
+        find
     }.getOrNull()
 }
 
@@ -1575,8 +1584,9 @@ private val pageSurface: Pair<java.lang.reflect.Field, java.lang.reflect.Method>
  * pictures with their lower part missing while the page reaches up behind the clock.
  */
 private suspend fun copyPage(view: GeckoView, part: android.graphics.Rect?, into: android.graphics.Bitmap): android.graphics.Bitmap? {
-    val (compositor, getter) = pageSurface ?: return null
-    val surface = runCatching { getter.invoke(compositor.get(view.session ?: return null)) as? android.view.Surface }.getOrNull()
+    val find = pageSurface ?: return null
+    val session = view.session ?: return null
+    val surface = runCatching { find(session) }.getOrNull()
     if (surface == null || !surface.isValid) return null
     return suspendCancellableCoroutine { done ->
         runCatching {
