@@ -7485,7 +7485,7 @@
     if (event.target.localName === "browser" && event.target.isRemoteBrowser) return;
     if (!event.altKey && !event.shiftKey && event.deltaMode === 0) {
       event.preventDefault();
-      controlPad(event.deltaX, event.deltaY);
+      controlPad(event.deltaX, event.deltaY, event.timeStamp);
       return;
     }
     if (!event.deltaY) return;
@@ -7768,9 +7768,10 @@
   // moving the page, then launch one slide. Same-direction inertia cannot
   // advance again, but a deliberate reversal can turn the slide around.
   let padStroke = null;
-  function padStep(dx) {
+  // now: when the finger moved, where the event says so. A window that was
+  // busy for a moment then does not take one stroke for two.
+  function padStep(dx, now = performance.now()) {
     if (!dx) return;
-    const now = performance.now();
     if (!padStroke || now - padStroke.at >= 140) padStroke = { x: 0, direction: 0 };
     const stroke = padStroke;
     stroke.at = now;
@@ -7801,7 +7802,7 @@
     clearTimeout(controlStroke?.timer);
     controlStroke = null;
   }
-  function controlPad(dx, dy) {
+  function controlPad(dx, dy, now) {
     if (!controlStroke) {
       if (pageFollow) finishPageSwipe(true);
       controlStroke = { x: 0, y: 0, axis: null, browser: gBrowser.selectedBrowser };
@@ -7816,7 +7817,7 @@
     }
     if (stroke.axis === "x") {
       clearTimeout(stroke.timer);
-      padStep(stroke.x);
+      padStep(stroke.x, now);
       stroke.x = 0;
       if (controlStroke !== stroke) return;
     }
@@ -8020,7 +8021,7 @@
     if (!chrome.contains(event.target) || event.target.closest?.(".utility-panel, input, textarea")) return;
     if (Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;
     event.preventDefault();
-    padStep(event.deltaX);
+    padStep(event.deltaX, event.timeStamp);
   }, { passive: false, capture: true });
 
   function handleWheelGesture(kind, direction) {

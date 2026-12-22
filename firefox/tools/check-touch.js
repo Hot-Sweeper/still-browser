@@ -186,30 +186,41 @@ async function main() {
     await m.run(`StillChrome.activate(StillChrome.slotTabs()[0]); document.getElementById("still-chrome").classList.add("open");`);
     await wait(600);
     [x, y] = await slotCenter(1);
-    await m.runAsync(`const done = arguments[arguments.length - 1];
-      const [x, y] = arguments;
-      let n = 0;
-      const step = () => {
-        window.windowUtils.sendWheelEvent(x, y, 40, 0, 0, WheelEvent.DOM_DELTA_PIXEL, 0, 0, 0, 0);
-        if (++n < 14) setTimeout(step, 12); else done(true);
-      };
-      step();`, [x, y]);
-    await wait(900);
+    // A touchpad reports about every 10 ms, and 140 ms of silence ends a
+    // stroke. On a busy computer this window's timers can pause that long, and
+    // one stroke turns into two. The fingers did not do that, so the stroke is
+    // taken back and made again.
+    const stroke = async (x, y, dx, dy, count, every, ctrl) => {
+      for (let attempt = 0; ; attempt++) {
+        const longest = await m.runAsync(`const done = arguments[arguments.length - 1];
+          const [x, y, dx, dy, count, every, ctrl] = arguments;
+          window.strokeFrom = { tab: gBrowser.selectedTab, page: gBrowser.selectedBrowser.browsingContext.sessionHistory?.index };
+          let n = 0, last = performance.now(), longest = 0;
+          const send = () => {
+            const now = performance.now();
+            longest = Math.max(longest, now - last);
+            last = now;
+            window.windowUtils.sendWheelEvent(x, y, dx, dy, 0, WheelEvent.DOM_DELTA_PIXEL, ctrl ? Ci.nsIDOMWindowUtils.MODIFIER_CONTROL : 0, 0, 0, 0);
+            if (++n < count) setTimeout(send, every); else done(longest);
+          };
+          send();`, [x, y, dx, dy, count, every, ctrl]);
+        await wait(900);
+        if (longest < 110) return;
+        if (attempt === 7) throw new Error(`This computer is too busy for a touchpad stroke (a pause of ${Math.round(longest)} ms)`);
+        console.log(`stroke made again, a pause of ${Math.round(longest)} ms cut it`);
+        await m.run(`const { tab, page } = window.strokeFrom;
+          const browser = tab.linkedBrowser, history = browser.browsingContext.sessionHistory;
+          if (gBrowser.selectedTab !== tab) StillChrome.activate(tab);
+          if (history && history.index !== page) browser.gotoIndex(page);`);
+        await wait(1200);
+      }
+    };
+    await stroke(x, y, 40, 0, 14, 12, false);
     assert.equal((await bar()).slot, 1, 'a two-finger slide over the bar moves to the next slot');
 
     await capture('after-touchpad');
     await closeBar();
-    const pad = async (dx, dy = 0, count = 14, y = 430, ctrl = false) => {
-      await m.runAsync(`const done = arguments[arguments.length - 1];
-        const [dx,dy,count,y,ctrl] = arguments;
-        let n = 0;
-        function send() {
-          window.windowUtils.sendWheelEvent(640, y, dx, dy, 0, WheelEvent.DOM_DELTA_PIXEL, ctrl ? Ci.nsIDOMWindowUtils.MODIFIER_CONTROL : 0, 0, 0, 0);
-          if (++n < count) setTimeout(send, 14); else done(true);
-        }
-        send();`, [dx,dy,count,y,ctrl]);
-      await wait(850);
-    };
+    const pad = (dx, dy = 0, count = 14, y = 430, ctrl = false) => stroke(640, y, dx, dy, count, 14, ctrl);
     await pad(-40);
     assert.equal((await bar()).slot, 0, 'touchpad over a page, bar closed');
     await touch([[960,430],[920,433],[830,435],[700,440],[490,440],[400,440]], 35);
