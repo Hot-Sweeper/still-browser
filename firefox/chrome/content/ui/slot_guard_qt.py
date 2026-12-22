@@ -19,7 +19,9 @@ module until the host declares this guard. The guard:
   - ends a module that makes a frame inside its own, however it was made: in
     every sandboxed frame WebRTC and the like are taken away before anything
     of it runs (FRAME_SCRIPT, a script of the page's at document creation),
-    and the frames are looked over ten times a second,
+    and the frames are looked over ten times a second, from before a slot
+    frame's first load until a second after the last one is gone (an app
+    without a module looks at nothing),
   - tells the page what it stopped (StillUI.slotBlocked), so the module stops,
   - declares itself to the page after each load (StillUI.slotGuard),
   - keeps media from starting without a gesture (PlaybackRequiresUserGesture).
@@ -70,6 +72,10 @@ FRAME_SCRIPT = """(() => {
   }
   if (window.parent !== window.top) window.stop();
 })();"""
+
+
+# Looks in a row without a slot frame before the guard stops looking.
+NONE_LEFT = 10
 
 
 def frame_info(url: QUrl) -> tuple[str, list[str]]:
@@ -155,19 +161,27 @@ class SlotGuardPage(QWebEnginePage):
         self._looking = QTimer(self)
         self._looking.setInterval(100)
         self._looking.timeout.connect(self._look)
+        self._none = 0
 
     # --- frames inside a module's -------------------------------------------
     def _look(self):
+        there = False
         stack = list(self.mainFrame().children())
         while stack:
             f = stack.pop()
+            # Named by the app's page before its first load, which may still be on its way.
+            there = there or f.htmlName().startswith("still-slot-")
             if not FRAME.search(f.url().path()):
                 stack.extend(f.children())
                 continue
+            there = True
             token = frame_info(f.url())[0]
             if token not in self._ended and f.children():
                 self._ended.add(token)
                 self.report_blocked(token, "frame")
+        self._none = 0 if there else self._none + 1
+        if self._none >= NONE_LEFT:
+            self._looking.stop()
 
     # --- navigation -------------------------------------------------------
     def acceptNavigationRequest(self, url: QUrl, nav_type, is_main_frame: bool) -> bool:  # noqa: N802
@@ -178,6 +192,7 @@ class SlotGuardPage(QWebEnginePage):
             if token and token not in self._tokens and self._bound(token):
                 self._tokens.add(token)
                 if hasattr(self, "mainFrame"):  # Qt 6.8 and later
+                    self._none = 0
                     self._looking.start()
                 self.slot_interceptor.allow(hosts)
                 return True
