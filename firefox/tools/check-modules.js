@@ -107,6 +107,7 @@ async function german() {
     await wait(400);
     await shot('both');
     assert.equal(await heading(), 'From the pack Dots and clock', 'the section says whose it is, in Still\'s own words');
+    assert.deepEqual(await run('return [strip, section].map((el) => /"Still Inter"/.test(getComputedStyle(el).getPropertyValue("--st-font")))'), [true, true], 'both are handed the font of the app');
     const pids = await run('return { strip: pid(strip), section: pid(section), page: gBrowser.selectedBrowser.browsingContext.currentWindowGlobal.osPid, still: Services.appinfo.processID, types: ChromeUtils.getAllDOMProcesses().filter((one) => one.osPid === pid(strip) || one.osPid === pid(section)).map((one) => one.remoteType) }');
     assert.equal(new Set([pids.strip, pids.section, pids.page, pids.still]).size, 4, 'four processes');
     assert.ok(pids.types.length === 2 && pids.types.every((type) => /^web=\^userContextId=\d+(&disableJit=1)?$/.test(type)), pids.types.join());

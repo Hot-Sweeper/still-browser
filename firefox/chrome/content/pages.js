@@ -87,6 +87,10 @@ window.startPages = async function (bridge) {
     return Object.assign(out, { "--still-line": faint(0.16), "--still-soul-edge": faint(0.2), "--still-slot-edge": faint(0.16), "--still-slot-active-edge": faint(0.2) });
   }
   let worn = [];
+  // What a pack never changes in these pages: the sheet that reviews its code, Connect, warnings
+  // (.st-trusted in ui/still-packs.js). Their rules come with the engine's own stylesheet.
+  const trustedLook = new CSSStyleSheet();
+  document.adoptedStyleSheets.push(trustedLook);
   function apply() {
     const theme = bridge.theme(), root = document.documentElement, vars = changes(theme);
     root.dataset.stillTheme = theme;
@@ -94,6 +98,7 @@ window.startPages = async function (bridge) {
     for (const name of worn) root.style.removeProperty(name);
     worn = Object.keys(vars);
     for (const name of worn) root.style.setProperty(name, vars[name]);
+    trustedLook.replaceSync(worn.length ? engine.css() : "");
     bridge.apply(engine, vars, theme, siteLook(vars, theme));
     // Where the window's bars stand now, and its theme on the picker.
     for (const [side, size] of Object.entries(bridge.insets())) root.style.setProperty(`--page-${side}`, size);

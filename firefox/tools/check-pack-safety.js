@@ -134,9 +134,16 @@ const READ = `
       for (const rule of rules) if (rule.selectorText && lock.matches(rule.selectorText)) bad.push(rule.selectorText.slice(0, 80));
       sheet.remove(); return { bad, rules: rules.length };`);
 
+    // The sheet that reviews a pack's code, in the pages of Settings and Packs: Still's own whole look.
+    const reviewSheet = () => run(`const d = w.document, sheet = d.body.appendChild(d.createElement("div"));
+      sheet.className = "st-review st-ui st-trusted st-trusted-sheet st-open";
+      const button = sheet.appendChild(d.createElement("button")); button.className = "st-pill st-primary"; button.textContent = "Turn on";
+      const out = [sheet, button].map((node) => { const c = w.getComputedStyle(node); return ["color", "background-color", "box-shadow", "font-family", "font-size", "border-radius"].map((name) => c.getPropertyValue(name)); });
+      sheet.remove(); return out;`);
+
     await walk(calm, 'calm');
-    const quiet = {}, asked = {};
-    for (const theme of ['oled', 'dark', 'light']) { await m.run('StillChrome.applyTheme(arguments[0])', [theme]); await wait(200); quiet[theme] = await questions(); asked[theme] = await ask(); }
+    const quiet = {}, asked = {}, sheets = {};
+    for (const theme of ['oled', 'dark', 'light']) { await m.run('StillChrome.applyTheme(arguments[0])', [theme]); await wait(200); quiet[theme] = await questions(); sheets[theme] = await reviewSheet(); asked[theme] = await ask(); }
 
     // On with the pack, and every icon of it drawn.
     const added = await addPack(m, await packBytes('carnival', hostile));
@@ -169,6 +176,7 @@ const READ = `
       await m.run('StillChrome.applyTheme(arguments[0])', [theme]);
       await wait(300);
       assert.deepEqual(await questions(), quiet[theme], `${theme}: nothing outside Still's own parts changed`);
+      assert.deepEqual(await reviewSheet(), sheets[theme], `${theme}: the sheet that reviews a pack's code looks as it does without a pack`);
       const now = await ask();
       assert.deepEqual(now.looks, asked[theme].looks, `${theme}: a permission question looks as it does without a pack`);
       assert.equal(now.words, asked[theme].words);
