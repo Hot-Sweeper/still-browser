@@ -27,6 +27,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.still.kit.packs.Json
 import app.still.kit.packs.StillPacks
 import app.still.kit.packs.obj
+import app.still.kit.sync.PhoneSync
+import app.still.kit.sync.PhoneSyncConfig
+import app.still.kit.sync.PhoneSyncStatus
+import app.still.kit.sync.PlainBox
+import app.still.kit.sync.SyncDevice
+import app.still.kit.sync.SyncTransport
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -34,6 +40,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.nio.file.Files
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /** The Packs page: one Undo for a removed pack, and what a row of the person's own says when another layout comes in. The twin of ui/sync/test/packs-page.test.mjs. */
 @RunWith(AndroidJUnit4::class)
@@ -45,17 +53,37 @@ class PacksPageTest {
     private fun many(text: String) = rule.onAllNodes(hasText(text), useUnmergedTree = true).fetchSemanticsNodes().size
     private fun pack(id: String, name: String) = """{"format":1,"id":"$id","name":"$name","version":"1.0.0","author":"Example","look":[{"colors":{"dark":{"still-accent":"#e05a47"}}}]}"""
 
-    private fun page(packs: PacksState) {
+    private fun page(packs: PacksState, sync: PhoneSync? = null) {
         rule.setContent {
             StillThemed("oled", packs = null) {
                 val toasts = rememberStillToasts()
                 Box(Modifier.fillMaxSize()) {
-                    Column(Modifier.verticalScroll(rememberScrollState())) { PacksPage(packs, toasts, market = null) }
+                    Column(Modifier.verticalScroll(rememberScrollState())) { PacksPage(packs, toasts, market = null, sync = sync) }
                     ToastHost(toasts)
                 }
             }
         }
         rule.waitForIdle()
+    }
+
+    @Test fun aPhoneWithNoConnectedDeviceSaysHowPacksOfItsOtherAppsArrive() {
+        val tmp = Files.createTempDirectory("still-packs-page").toFile()
+        val sync = PhoneSync(PhoneSyncConfig(tmp, null, "still-music", "Still Music on Pixel"), PlainBox, SyncTransport { _, _, _ -> throw java.io.IOException("offline") })
+        try {
+            val packs = PacksState(StillPacks("still-test", form = "phone"), rule.activity)
+            page(packs, sync)
+            fun now() = many(words(R.string.still_packs_follow_line)) to many(words(R.string.still_packs_follow_alone))
+            assertEquals(1 to 1, now())
+            rule.runOnUiThread { packs.engine.follow = false }
+            rule.waitForIdle()
+            assertEquals("its own packs: nothing comes from another app", 0 to 0, now())
+            rule.runOnUiThread { packs.engine.follow = true }
+            @Suppress("UNCHECKED_CAST")
+            val said = PhoneSync::class.java.getDeclaredField("_status").apply { isAccessible = true }.get(sync) as MutableStateFlow<PhoneSyncStatus>
+            said.value = PhoneSyncStatus(devices = listOf(SyncDevice("a", "Ares", "computer", null, null)))
+            rule.waitForIdle()
+            assertEquals("connected: nothing to say", 1 to 0, now())
+        } finally { sync.close(); tmp.deleteRecursively() }
     }
 
     @Test fun removeShowsOneUndoInItsToastAndAPackAnotherDeviceRemovedKeepsItsRow() {

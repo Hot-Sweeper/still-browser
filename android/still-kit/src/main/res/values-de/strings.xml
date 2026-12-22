@@ -41,7 +41,8 @@
     <string name="still_packs">Packs</string>
     <string name="still_packs_note">Oben gewinnt. Was ein Pack auslässt, kommt vom nächsten darunter.</string>
     <string name="still_packs_follow">Gemeinsamen Packs folgen</string>
-    <string name="still_packs_follow_line">Nutzt die Packs von deinen anderen Geräten</string>
+    <string name="still_packs_follow_line">Nutzt die Packs, die alle deine Still Apps teilen</string>
+    <string name="still_packs_follow_alone">Packs, die du in einer anderen Still App auf diesem Handy hinzufügst, kommen über einen verbundenen Computer hierher.</string>
     <string name="still_packs_own_line">Diese App hat jetzt eigene Packs. Schalte es ein, um wieder die gemeinsamen zu nutzen.</string>
     <string name="still_packs_list">Oben gewinnt</string>
     <string name="still_packs_unused">Hier nicht genutzt (%d)</string>

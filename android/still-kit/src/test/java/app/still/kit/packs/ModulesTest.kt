@@ -247,6 +247,35 @@ class ModulesTest {
         } finally { dir.deleteRecursively() }
     }
 
+    @Test fun `a yes taken back in another window stays taken back`() {
+        val whole = "a".repeat(64); val code = "c".repeat(64)
+        var file: String? = null
+        fun window() = Approvals({ file }, { file = it })
+        fun holds() = window().isOn(strip, whole, code)
+        window().approve(strip, whole, code, emptyList(), 1, off = false)
+        // Another colour: the record is brought up to date by itself, from what this window read before.
+        for (no in listOf<(Approvals) -> Unit>({ it.forget(strip) }, { it.setOn(strip, false) })) {
+            file = null
+            window().approve(strip, whole, code, emptyList(), 1, off = false)
+            val behind = window()
+            no(window())
+            behind.keep(strip, "b".repeat(64), code)
+            assertFalse(holds()); assertFalse(behind.isOn(strip, whole, code))
+        }
+        // A no counts also from a window that has not heard of what came since.
+        file = null
+        window().approve(strip, whole, code, emptyList(), 1, off = false)
+        val behind = window()
+        window().keep(strip, "b".repeat(64), code)
+        behind.setOn(strip, false)
+        assertFalse(holds())
+        assertTrue("what came since is still there", file!!.contains("b".repeat(64)))
+        // And what others said yes to meanwhile stays.
+        window().approve("org.test.other", whole, code, emptyList(), 1, off = false)
+        behind.forget(strip)
+        assertFalse(window().known(strip)); assertTrue(window().isOn("org.test.other", whole, code))
+    }
+
     @Test fun `a part of another Still app has the name it has there`() {
         assertEquals("\"Drive summary\"", engine().slotTitle("still-storage.overview"))
         assertEquals("„Fortschritt des Tages“", engine(lang = "de").slotTitle("still-health.today"))

@@ -21,7 +21,7 @@ open class PackWords {
     open fun leftOut(n: Int) = "${PackText.plural(n, "value", "values")} left out"
 
     // Refused, one plain line.
-    open val notZip = "This is not a .stillpack file (no zip directory found)"
+    open val notZip = "This is not a .stillpack file"
     open val zip64 = "Large zip files (zip64) are not used for packs"
     open fun tooManyFiles(max: Int) = "The pack has more than $max files"
     open val zipDamaged = "The zip directory is damaged"
@@ -206,7 +206,7 @@ open class GermanPackWords : PackWords() {
     override val context = mapOf("oled" to "im OLED-Design", "dark" to "im dunklen Design", "light" to "im hellen Design")
     override fun options(n: Int) = PackText.plural(n, "Option", "Optionen")
     override fun leftOut(n: Int) = "${PackText.plural(n, "Wert", "Werte")} ausgelassen"
-    override val notZip = "Das ist keine .stillpack-Datei (kein Zip-Verzeichnis gefunden)"
+    override val notZip = "Das ist keine .stillpack-Datei"
     override val zip64 = "Große Zip-Dateien (zip64) werden für Packs nicht genutzt"
     override fun tooManyFiles(max: Int) = "Das Pack hat mehr als $max Dateien"
     override val zipDamaged = "Das Zip-Verzeichnis ist beschädigt"

@@ -76,7 +76,7 @@ class PackEngineTest {
 
     @Test fun speaksGermanWhenTheAppDoes() {
         val de = Fx.engine(lang = "de")
-        assertEquals("Das ist keine .stillpack-Datei (kein Zip-Verzeichnis gefunden)", de.add(byteArrayOf(1, 2, 3)).reason)
+        assertEquals("Das ist keine .stillpack-Datei", de.add(byteArrayOf(1, 2, 3)).reason)
         assertEquals("Braucht eine neuere Version von Still Music", de.add(deflatedZip(listOf(e("still-pack.json", packJson("format" to 2.0))))).reason)
         assertTrue(Regex("^logo\\.svg: Bilder gehören nach images/$").matches(de.add(deflatedZip(listOf(e("still-pack.json", packJson()), e("logo.svg", "<svg/>")))).reason!!))
         val r = de.addManifest(Fx.pack(

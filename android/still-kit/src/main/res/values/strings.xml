@@ -45,7 +45,8 @@
     <string name="still_packs">Packs</string>
     <string name="still_packs_note">Top wins. What a pack leaves out comes from the next one down.</string>
     <string name="still_packs_follow">Follow shared packs</string>
-    <string name="still_packs_follow_line">Uses the packs from your other devices</string>
+    <string name="still_packs_follow_line">Uses the packs all your Still apps share</string>
+    <string name="still_packs_follow_alone">Packs you add in another Still app on this phone come here through a connected computer.</string>
     <string name="still_packs_own_line">This app has its own packs now. Turn it on to use the shared ones again.</string>
     <string name="still_packs_list">Top wins</string>
     <string name="still_packs_unused">Not used here (%d)</string>

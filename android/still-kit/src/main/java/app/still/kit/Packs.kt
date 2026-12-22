@@ -266,6 +266,13 @@ private fun partWord(part: String) = stringResource(when (part) {
     else -> R.string.still_part_modules
 })
 
+/** Android keeps each app's files apart: with no connected device, a pack from another app on this phone never comes. */
+@Composable
+private fun AloneLine(sync: PhoneSync) {
+    val st by sync.status.collectAsState()
+    if (st.devices.isEmpty()) BasicText(stringResource(R.string.still_packs_follow_alone), Modifier.padding(start = 22.dp, end = 22.dp, top = 8.dp), style = noteStyle())
+}
+
 /** Packs another device added whose file never came: they would wait for good. Not there without one. */
 @Composable
 private fun MissingPacks(sync: PhoneSync, packs: StillPacks) {
@@ -295,7 +302,8 @@ private fun MissingPacks(sync: PhoneSync, packs: StillPacks) {
  * index's size and sha256, then goes the normal way, a pack with code through its review sheet.
  * [arrange]: the person's own layout and gestures under the list ([LayoutGroup], [GesturesGroup]);
  * false when the app shows them on a page of its own. [sync]: from [rememberPhoneSync], so a pack
- * whose file came from none of the devices is named here, with Remove. [waiting]: as in [LayoutGroup].
+ * whose file came from none of the devices is named here, with Remove, and a phone with no connected device says how packs
+ * from its other Still apps arrive. [waiting]: as in [LayoutGroup].
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -412,6 +420,7 @@ fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modif
         SettingsGroup(null) {
             SwitchRow(StillGlyph.Sync, stringResource(R.string.still_packs_follow), stringResource(if (engine.follow) R.string.still_packs_follow_line else R.string.still_packs_own_line), engine.follow) { engine.follow = it }
         }
+        if (sync != null && engine.follow) AloneLine(sync)
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 20.dp)) {
             SectionTitle(stringResource(R.string.still_packs_list))
             ReorderList(packs, used, toasts, hooks, onRequired = { required = it; requiredThen = null }, onColor = { id, o -> color = id to o }, onShare = { p -> sharing = p.id; save.launch("${p.id}-${p.version}.stillpack") })

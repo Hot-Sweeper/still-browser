@@ -197,13 +197,24 @@ internal object ModuleCheck {
  * holds for one [PackZip.codePrint] (code); fingerprint is the whole pack as it was then, which older
  * kits go by. When the code changes the record stays as it is, so the next sheet can show what is new;
  * a person takes a yes back by removing it. revoked is an older kit's own mark: neither set nor followed.
+ * A record is made from the one read before, and written only while the file still says that: a yes taken
+ * back meanwhile (another window of the app) stays taken back. Taking back and switching off count always.
  */
 internal class Approvals(private val load: () -> String?, private val save: (String) -> Unit) {
-    private val packs: MutableMap<String, Any?> = (runCatching { load()?.let { Json.parse(it) } }.getOrNull() as? Map<*, *>)
+    private var packs = read()
+    private fun read(): MutableMap<String, Any?> = (runCatching { load()?.let { Json.parse(it) } }.getOrNull() as? Map<*, *>)
         ?.let { it["packs"] as? Map<*, *> }?.entries?.filter { it.value is MutableMap<*, *> }?.associateTo(LinkedHashMap()) { it.key.toString() to it.value } ?: LinkedHashMap()
 
     private fun of(id: String): MutableMap<String, Any?>? = packs[id]?.obj()
-    private fun write() = save(Json.stringify(linkedMapOf("v" to 1.0, "packs" to packs)))
+    /** [make] gets the record the file has now, null when there is none, and whether it is the one known here. */
+    private fun change(id: String, make: (now: Map<String, Any?>?, same: Boolean) -> Map<String, Any?>?) = synchronized(Approvals) {
+        val was = of(id)
+        packs = read()
+        val now = of(id)
+        val next = make(now, now == was)
+        if (next != now) { if (next == null) packs.remove(id) else packs[id] = LinkedHashMap(next); save(Json.stringify(linkedMapOf("v" to 1.0, "packs" to packs))) }
+    }
+    private companion object
 
     /** Yes for exactly this code, on or off. A record of an older kit names the whole pack ([whole]), or the code print in its place. */
     fun holds(id: String, whole: String, code: String) = code.isNotEmpty() && of(id).let { it != null && (it["fingerprint"] == whole || it["code"] == code || it["fingerprint"] == code) }
@@ -211,17 +222,17 @@ internal class Approvals(private val load: () -> String?, private val save: (Str
     fun known(id: String) = packs.containsKey(id)
 
     fun approve(id: String, whole: String, code: String, modules: List<PackModule>, at: Long, off: Boolean) {
-        packs[id] = linkedMapOf<String, Any?>("fingerprint" to whole, "code" to code, "at" to at.toDouble(), "slots" to modules.map { it.slot }.distinct(), "hosts" to modules.flatMap { it.hosts }.distinct()).apply { if (off) put("off", true) }
-        write()
+        val yes = linkedMapOf<String, Any?>("fingerprint" to whole, "code" to code, "at" to at.toDouble(), "slots" to modules.map { it.slot }.distinct(), "hosts" to modules.flatMap { it.hosts }.distinct()).apply { if (off) put("off", true) }
+        change(id) { now, same -> if (same) yes else now }
     }
-    fun setOn(id: String, on: Boolean) { val r = of(id) ?: return; if (on) r.remove("off") else r["off"] = true; write() }
+    fun setOn(id: String, on: Boolean) = change(id) { now, same -> if (now == null) null else if (!on) now + ("off" to true) else if (same) now - "off" else now }
     /** Where the yes holds, its record is kept up to date with the pack as it is now. */
     fun keep(id: String, whole: String, code: String) {
         val r = of(id) ?: return
         if (!holds(id, whole, code) || r["fingerprint"] == whole && r["code"] == code && r["revoked"] == null) return
-        r["fingerprint"] = whole; r["code"] = code; r.remove("revoked"); write()
+        change(id) { now, same -> if (now != null && same) now - "revoked" + mapOf("fingerprint" to whole, "code" to code) else now }
     }
-    fun forget(id: String) { if (packs.remove(id) != null) write() }
+    fun forget(id: String) = change(id) { _, _ -> null }
 
     /** What the last yes was for: slots and hosts, or null when there was none. */
     fun last(id: String): Pair<List<String>, List<String>>? = of(id)?.let { r -> (r["slots"] as? List<*>).orEmpty().filterIsInstance<String>() to (r["hosts"] as? List<*>).orEmpty().filterIsInstance<String>() }
