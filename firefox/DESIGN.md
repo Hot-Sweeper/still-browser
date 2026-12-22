@@ -1229,8 +1229,10 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   through both at one speed, and a page coasting up to its top comes back
   down on a spring. A site whose header (or dialog) stays at the top keeps it
   below the clock, with the header's colour behind the clock, so nothing you
-  tap is ever covered (`still-ext/ends.js` says which). Part way down such a
-  page the bar has one plain colour, never stripes of what is passing. The
+  tap is ever covered (`still-ext/ends.js` says which). One whose header
+  steps away as you read (Still Search's field) goes up once it is gone and
+  comes down again with it. Part way down a page with a fixed header
+   the bar has one plain colour, never stripes of what is passing. The
   clock and icons go light or dark by what lies right behind them, the
   page's margins aside, with a margin of their own (dark icons above 62%
   brightness, light ones below 52%).

@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.VelocityTracker
+import android.view.ViewConfiguration
 import app.still.browser.web.Slot
 import org.mozilla.geckoview.GeckoView
 import org.mozilla.geckoview.PanZoomController
@@ -41,6 +42,8 @@ class PageView(context: Context) : GeckoView(context) {
     /** The page itself takes this touch: not a map, a carousel or a list inside it. */
     private var root = false
     private var axis = 0
+    private var stirred = false
+    private var downAt = 0L
     private var startX = 0f
     private var startY = 0f
     private var lastY = Float.NaN
@@ -91,7 +94,8 @@ class PageView(context: Context) : GeckoView(context) {
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val s = slot
-        if (s == null || inset <= 0) { touching = false; return super.onTouchEvent(event) }
+        // Followed on pages that stay below the clock too: one may turn out to go up under this very finger.
+        if (s == null) { touching = false; return super.onTouchEvent(event) }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 endGhost()
@@ -99,6 +103,8 @@ class PageView(context: Context) : GeckoView(context) {
                 touching = true
                 root = false
                 axis = 0
+                stirred = false
+                downAt = event.eventTime
                 startX = event.rawX
                 startY = event.rawY
                 lastY = startY
@@ -121,7 +127,13 @@ class PageView(context: Context) : GeckoView(context) {
                 lastY = if (event.pointerCount > 1) Float.NaN else y
                 if (axis == 0) {
                     val dx = event.rawX - startX
-                    if (hypot(dx, y - startY) > slop) axis = if (abs(y - startY) > abs(dx)) 1 else 2
+                    val far = hypot(dx, y - startY)
+                    if (!stirred && far > slop / 2) {
+                        stirred = true
+                        // Held still first: this finger selects text or carries something, the view stays.
+                        if (event.eventTime - downAt > ViewConfiguration.getLongPressTimeout()) axis = 2
+                    }
+                    if (axis == 0 && far > slop) axis = if (abs(y - startY) > abs(dx)) 1 else 2
                 } else if (axis == 1 && root && dy != 0f) {
                     val take = when {
                         dy < 0f && !s.head && s.raise < inset -> min(-dy, inset - s.raise)

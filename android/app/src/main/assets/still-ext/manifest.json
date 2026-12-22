@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Still",
-  "version": "1.50",
+  "version": "1.51",
   "description": "Lets Still for Android keep site sign-ins in step with the computer, fill a slot as you read, run Still Search on the phone, give YouTube Still's look and play the TikToks you're sent without TikTok's app.",
   "browser_specific_settings": {
     "gecko": {

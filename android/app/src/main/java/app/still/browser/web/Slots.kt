@@ -68,9 +68,9 @@ class Slot(index: Int) {
     }
 
     /** What the page says about its top; [fresh] when it has only just come. */
-    fun top(under: Boolean, head: Boolean, y: Double, fresh: Boolean) {
+    fun top(under: Boolean, head: Boolean, y: Double, settled: Boolean, fresh: Boolean) {
         this.head = head
-        if (fresh || y <= 1.0) this.under = under
+        if (fresh || settled) this.under = under
         if (fresh && y <= 1.0) view?.fresh()
         view?.settle()
     }
@@ -499,7 +499,7 @@ class Slots(private val app: StillApp) {
                         return null
                     }
                     if (json.optString("type") == "top") {
-                        slot.top(json.optBoolean("under"), json.optBoolean("head"), json.optDouble("y", 0.0), json.optBoolean("fresh"))
+                        slot.top(json.optBoolean("under"), json.optBoolean("head"), json.optDouble("y", 0.0), json.optBoolean("settled"), json.optBoolean("fresh"))
                         return null
                     }
                     if (json.optString("type") == "footer") {

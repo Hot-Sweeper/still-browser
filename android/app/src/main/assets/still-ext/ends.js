@@ -37,17 +37,33 @@
   const scroller = () => document.scrollingElement || document.documentElement;
   let said = "";
   let fresh = true;
+  let stood = false;
+  // A header that steps away while you read (Still Search's field, many sites): such a
+  // page goes up behind the clock too, and comes down again whenever the header is back.
+  let leaves = false;
+  let went = false;
+  let runs = false;
   const tell = () => {
     const doc = scroller();
     if (!doc || document.fullscreenElement) return;
     const head = standing();
     const y = doc.scrollTop;
-    const under = !head && doc.scrollHeight > doc.clientHeight + 1 && getComputedStyle(doc).overflowY !== "hidden";
-    // Whether it goes up at all is settled at its top; on the way only a header coming or going counts.
-    const word = `${head} ${y <= 1 ? under : ""}`;
+    // A page held still for a moment (a picture opened over it) has not become a short one.
+    if (!leaves || getComputedStyle(doc).overflowY !== "hidden") {
+      runs = doc.scrollHeight > doc.clientHeight + 1 && getComputedStyle(doc).overflowY !== "hidden";
+    }
+    if (head) stood = true;
+    else if (stood && runs && y > CLOCK) leaves = true;
+    const under = runs && (!head || leaves);
+    // Whether it goes up at all is settled at its top, or by its header leaving; else only a header coming or going counts.
+    const settled = y <= 1 || leaves;
+    // While something holds such a page down (a picture opened over it), look again now and then: closing it may say nothing.
+    if (y <= 1) went = under;
+    if (head && (leaves || went) && y > 1) soon(350);
+    const word = `${head} ${settled ? under : ""}`;
     if (!fresh && word === said) return;
     said = word;
-    browser.runtime.sendNativeMessage("still", { type: "top", under, head, y, fresh }).catch(() => { said = ""; fresh = true; });
+    browser.runtime.sendNativeMessage("still", { type: "top", under, head, y, settled, fresh }).catch(() => { said = ""; fresh = true; });
     fresh = false;
   };
   let waiting = 0;
@@ -58,6 +74,8 @@
   addEventListener("pageshow", (event) => { if (event.persisted) { fresh = true; tell(); } });
   addEventListener("scroll", () => soon(90), { passive: true, capture: true });
   addEventListener("resize", () => soon(120), { passive: true });
+  // A header that slides away is only gone once it has arrived.
+  document.addEventListener("transitionend", (event) => { if (event.propertyName === "transform" || event.propertyName === "top" || event.propertyName === "opacity") soon(30); }, { passive: true, capture: true });
   document.addEventListener("click", () => { for (const ms of [120, 500]) setTimeout(tell, ms); }, { passive: true, capture: true });
 
   document.addEventListener("touchstart", (event) => {

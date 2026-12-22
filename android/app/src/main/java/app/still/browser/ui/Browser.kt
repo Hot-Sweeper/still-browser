@@ -275,8 +275,9 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
             val atTop = slot.scrollY <= 1f
             val (edge, light) = withContext(Dispatchers.Default) { topEdge(bitmap, plain = !atTop) to (if (raised > 0) lightOf(bitmap, raised) else null) }
             if (slot.session != null) {
-                // Up behind the clock the picture's edge is some place in the page: its top keeps its colour.
-                val tint = if (raised > 0 && slot.tint != null) slot.tint else edge
+                // Up behind the clock, or down again for a header that comes and goes, the picture's
+                // edge is some place in the page: its top keeps its colour.
+                val tint = if ((raised > 0 || slot.under && !atTop) && slot.tint != null) slot.tint else edge
                 slot.tint = tint
                 if (light != null) slot.bright = brightness(light, slot.bright)
                 // Kept on disk too, so the strip has every page's picture after a restart.
