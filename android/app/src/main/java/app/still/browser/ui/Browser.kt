@@ -711,7 +711,18 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     var lightIcons by remember { mutableStateOf(edgeLight > 0.5f) }
     LaunchedEffect(edgeLight) { lightIcons = if (lightIcons) edgeLight > 0.42f else edgeLight > 0.58f }
     val view = LocalView.current
-    LaunchedEffect(lightIcons, t.name, t.dark) {
+    // Again after any change of the phone's setup (language, font size, turning): Android drops
+    // the icon flags on a change an app handles itself (kit-faults.md, Still Music 7041795).
+    val setup = androidx.compose.ui.platform.LocalConfiguration.current
+    // And on coming back to Still: Android may have dropped them meanwhile.
+    var resumed by remember { mutableIntStateOf(0) }
+    val barsLifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(barsLifecycle) {
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) resumed++ }
+        barsLifecycle.addObserver(observer)
+        onDispose { barsLifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(lightIcons, t.name, t.dark, setup, resumed) {
         withFrameNanos { }
         (view.context as? android.app.Activity)?.window?.let {
             WindowCompat.getInsetsController(it, view).isAppearanceLightStatusBars = lightIcons
@@ -750,6 +761,8 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     )
     // Another slot, or the place got a page: the start page rests again.
     LaunchedEffect(slots.current, current.empty) { if (!current.empty) startSearch = false }
+    // At the top the bar steps aside while the new tab page's search is lifted to where it sits.
+    LaunchedEffect(startSearch, barTop) { if (barTop && startSearch) showBar(false) }
     BackHandler(enabled = slots.prompts.ask != null) { slots.prompts.dismiss() }
 
     // The slot row: Still's own at the bottom, or the Base layout's strip under its bar.
