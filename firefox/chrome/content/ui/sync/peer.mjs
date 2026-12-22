@@ -224,7 +224,7 @@ function lock() {
  * state.json may hold own: { app: { settings, layout, arrange, gestures, contract } },
  * what the person set in each app and what that app's contract takes of it.
  */
-export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', now = Date.now, allow = gates.loopback, hosts = [], advertise = null, folder = null, log = () => {}, maxFiles = MAX_FILES } = {}) {
+export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', now = Date.now, allow = gates.loopback, hosts = [], advertise = null, folder = null, heard = null, log = () => {}, maxFiles = MAX_FILES } = {}) {
   if (!dir) throw new Error('openPeer needs a folder for its key and records');
   await fsp.mkdir(dir, { recursive: true, mode: 0o700 });
   const files = Object.fromEntries(['device', 'peers', 'store', 'former'].map((n) => [n, path.join(dir, `${n}.json`)]));
@@ -684,10 +684,21 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
   const outgoing = new Map(); // client side: peer id -> { sid, kOut, kIn, seq }
   const hellos = new Map(); // first handshake messages seen in the last 20 minutes: ephemeral key -> when
 
+  /** Devices this one asked, whose person pressed Connect here: id -> their key. In that moment the other side may
+      have finished already and sync at once, before this one has heard it. That is "busy", not "I do not know you". */
+  const joining = new Map();
+  const joins = (body) => {
+    const x = body.to === me.id && typeof body.from === 'string' ? joining.get(body.from) : null;
+    if (!x) return false;
+    // Only to the one with those keys.
+    try { new C.HandshakeKK({ initiator: false, prologue: PROLOGUE, s: me.x, rs: unb64(x) }).read(unb64(body.m)); return true; } catch { return false; }
+  };
+
   function onSession(body) {
     if (!isObj(body) || body.v !== S.SYNC_PROTOCOL) throw bad('protocol');
     const them = typeof body.from === 'string' && known(body.from) && !revoked().has(me.id) ? peers[body.from] : null;
     if (!them || body.to !== me.id) {
+      if (joins(body)) throw new PeerError(409, 'busy');
       const no = new PeerError(403, 'not-paired');
       // One that was Disconnected learns it here, not only when its person presses Connect.
       throw typeof body.from === 'string' && revoked().has(body.from) ? no.with({ records: proof(body.from) }) : no;
@@ -849,6 +860,7 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
       if (!p) return null; // Disconnected in this very exchange: said by handle
       if (all && S.reaches(p.theirs, ex.from)) p.theirs = ex.seq;
       p.lastSync = now();
+      heard?.(from);
       const sentHere = new Set(ex.records.flatMap((r) => Object.entries(r.fields).map(([p2, f]) => `${r.type}|${r.key}|${p2}|${f?.at}`)));
       const records = S.changesSince(store, S.seqOf(store, ex.since), { skip: (type, k, p2, f) => sentHere.has(`${type}|${k}|${p2}|${f.at}`) });
       return { t: now(), have: p.theirs, seq: S.cursorOf(store), records, want: [...waiting.need] };
@@ -1080,18 +1092,21 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
         async confirm({ every = 250, within = PAIR_MS } = {}) {
           const until = Date.now() + within;
           const proof = b64(confirmed(k, transcript, 'i', old));
-          for (;;) {
-            if (cancelled) throw new PeerError(410, 'cancelled');
-            const r = await say('confirm', { pairing: hello.pairing, proof });
-            if (r.status === 200) {
-              if (!sameBytes(unb64(r.proof), confirmed(k, transcript, 'r', old))) throw new PeerError(403, 'not-them');
-              if (old) throw new PeerError(403, old);
-              await remember(them, url, true);
-              return peer.peers().find((p) => p.id === them.id);
+          if (!old) joining.set(them.id, them.x);
+          try {
+            for (;;) {
+              if (cancelled) throw new PeerError(410, 'cancelled');
+              const r = await say('confirm', { pairing: hello.pairing, proof });
+              if (r.status === 200) {
+                if (!sameBytes(unb64(r.proof), confirmed(k, transcript, 'r', old))) throw new PeerError(403, 'not-them');
+                if (old) throw new PeerError(403, old);
+                await remember(them, url, true);
+                return peer.peers().find((p) => p.id === them.id);
+              }
+              if (Date.now() > until) throw new PeerError(408, 'timeout');
+              await new Promise((r2) => setTimeout(r2, every));
             }
-            if (Date.now() > until) throw new PeerError(408, 'timeout');
-            await new Promise((r2) => setTimeout(r2, every));
-          }
+          } finally { joining.delete(them.id); }
         },
       };
     },

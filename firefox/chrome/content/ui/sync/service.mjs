@@ -58,6 +58,7 @@ const DONE_MS = 15 * 1000;
 const MAX_LINE = 64 * 1024;
 const UNDO_MAX_MS = 30 * 1000;
 const ALONE_MS = 60 * 1000;
+const LOOK_MS = 3000; // how often Connect looks for devices while it is open
 const NOTE_MS = 1000;
 const RETRY_MS = [1000, 2000, 5000, 15000, 60000];
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -159,7 +160,7 @@ async function serveOff(run, port) {
  * waits, for aloneMs. It switches the service off for good and answers true;
  * still() says whether that holds after it. The caller then closes it.
  */
-export async function startService({ places: P = places(), name = os.hostname(), kind = 'computer', port = PORT, run = runCommand, log = (...a) => console.error('still-sync:', ...a), now = Date.now, test = null, onAlone = null, aloneMs = ALONE_MS } = {}) {
+export async function startService({ places: P = places(), name = os.hostname(), kind = 'computer', port = PORT, run = runCommand, log = (...a) => console.error('still-sync:', ...a), now = Date.now, test = null, onAlone = null, aloneMs = ALONE_MS, lookMs = LOOK_MS } = {}) {
   if (test) {
     const tmp = os.tmpdir();
     // Checked before anything is made: a refused folder is never created.
@@ -194,8 +195,11 @@ export async function startService({ places: P = places(), name = os.hostname(),
   const allow = test?.loopback ? gates.loopback : (req) => gates.tailscaleServe(owner)(req);
 
   for (const d of [P.packs, path.join(P.packs, 'files'), path.join(P.packs, 'apps')]) await sweep(d);
+  const errors = new Map(); // device id -> what went wrong last time
   const bridge = createFolderBridge({ packs: P.packs, view: path.join(P.sync, 'view'), log });
-  const peer = await openPeer({ dir: P.sync, packs: path.join(P.sync, 'view'), name, kind, allow, hosts, now, advertise: () => advertise, folder: bridge, log });
+  const peer = await openPeer({ dir: P.sync, packs: path.join(P.sync, 'view'), name, kind, allow, hosts, now, advertise: () => advertise, folder: bridge, log,
+    // It just synced with this computer, so it knows it: an answer from before that no longer holds.
+    heard: (id) => { if (errors.get(id) === 'not-paired') errors.delete(id); } });
   // 4750, or the next free port; tests take any.
   for (let p = port; ; p++) {
     try { await peer.listen({ host: '127.0.0.1', port: test?.loopback ? 0 : p }); break; } catch (e) {
@@ -245,7 +249,6 @@ export async function startService({ places: P = places(), name = os.hostname(),
 
   /* ---------------------------------------------------------- syncing */
 
-  const errors = new Map(); // device id -> what went wrong last time
   let syncing = null, again = false, lastRun = 0;
   const homeOn = () => peer.peers().length > 0 && settings.home !== false;
   async function syncAll() {
@@ -261,6 +264,8 @@ export async function startService({ places: P = places(), name = os.hostname(),
             // This computer's own disk (peer.trouble says it) is no word about the other device.
             if (/^E[A-Z]+$/.test(e.code || '')) { if (e.status) errors.set(d.id, 'cannot-save'); else errors.delete(d.id); }
             else if (e.code !== 'busy') errors.set(d.id, e.code || 'failed');
+            // Right after Connect: its side has not heard yet that both pressed it (409, peer.mjs joining).
+            else if (e.status === 409) setTimeout(() => { if (!closed) soon(); }, 1000).unref?.();
           }
         }
         lastRun = now();
@@ -294,6 +299,7 @@ export async function startService({ places: P = places(), name = os.hostname(),
   let connect = null;
   let asking = null;
   const finish = (c) => {
+    errors.delete(c.id); // what was wrong before this Connect
     connect = { ...c, phase: 'done', until: now() + DONE_MS };
     settings.home = true;
     saveSettings().catch(() => {});
@@ -321,6 +327,24 @@ export async function startService({ places: P = places(), name = os.hostname(),
       return null;
     }));
     return found.filter((d) => d && !known.has(d.name));
+  }
+
+  /**
+   * Looks around again and again while Connect is open: the other device may show it only now.
+   * Those listed keep their place, so nothing moves under the finger. It ends with the sheet
+   * (connect.cancel), with the next step, and with the time Connect has.
+   */
+  async function look(mine) {
+    while (connect === mine && mine.phase === 'open' && mine.until > now()) {
+      const found = await nearby().catch(() => []);
+      const at = (d) => { const i = mine.nearby.findIndex((x) => x.url === d.url); return i < 0 ? mine.nearby.length : i; };
+      mine.nearby = found.sort((a, b) => at(a) - at(b));
+      await new Promise((r) => { setTimeout(r, lookMs).unref?.(); });
+      if (!shares || connect !== mine) continue;
+      // One that came online since.
+      const t = await tailnet(run).catch(() => null);
+      if (t?.ok) takeNet(t);
+    }
   }
 
   /* ---------------------------------------------------------- Disconnect */
@@ -451,8 +475,7 @@ export async function startService({ places: P = places(), name = os.hostname(),
         },
       });
       connect = { phase: 'open', until: now() + PAIR_MS, nearby: [] };
-      const mine = connect;
-      nearby().then((list) => { if (connect === mine) connect.nearby = list; }).catch(() => {});
+      look(connect);
       return calls.status();
     },
     async 'connect.ask'(args) {

@@ -289,8 +289,19 @@ function watchWindow(win) {
     if (from ? from.classList?.contains("st-slot-frame") || [...live.values()].some((frame) => frame.browser === from) : inModule()) return undefined;
     return showTooltip.call(this, x, y, text, direction, from);
   };
-  // The address of the link under the pointer comes without a page.
-  bar.setOverLink = function (...given) { return inModule() ? setOverLink.call(this, "") : setOverLink.apply(this, given); };
+  // The address of the link under the pointer comes without a page. So it counts as a module's while one has
+  // the pointer or the keyboard, and after that until the module has answered: what it said before came first.
+  const said = new Set();
+  const left = (event) => {
+    const frame = [...live.values()].find((one) => one.browser === event.target);
+    if (!frame?.actor) return;
+    const turn = {};
+    said.add(turn);
+    // Behind Firefox's own word to the page that it lost the pointer or the keyboard. One that never answers ends (watch).
+    lazy.setTimeout(() => frame.answer().then(() => said.delete(turn), () => lazy.setTimeout(() => said.delete(turn), 500)), 0);
+  };
+  for (const name of ["mouseout", "blur"]) win.addEventListener(name, left, true);
+  bar.setOverLink = function (...given) { return inModule() || said.size ? setOverLink.call(this, "") : setOverLink.apply(this, given); };
   win.addEventListener("popupshowing", (event) => {
     if (!inModule()) return;
     if (/^(aHTMLTooltip|ContentSelectDropdown(Popup)?|DateTimePickerPanel|PopupAutoComplete|clipboardReadPasteMenuPopup|contentAreaContextMenu)$/.test(event.target.id)) event.preventDefault();
@@ -314,6 +325,7 @@ function open({ doc, hosts = [], on }) {
     fail(why) { if (!frame.over) { close(); on.stop(why); } },
     blocked(what) { if (!frame.over) { close(); on.stop(null, what); } },
     message(text) { if (frame.open) on.message(text); },
+    async answer() { if (!frame.over) await frame.actor.sendQuery("ping"); },
     /** The child sealed its process. Does the browser see the same? */
     async sealed(actor, { secret }) {
       const global = actor.manager, mine = global.domProcess;

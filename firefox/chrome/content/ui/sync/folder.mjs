@@ -27,7 +27,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { mergeState, sameValue, readZip, fingerprint, BASE_ID } from '../still-packs.js';
+import { mergeState, sameValue, readZip, fingerprint, appFileParts, BASE_ID } from '../still-packs.js';
 import { mergeOwn, parseJson } from '../still-sync.js';
 import { whyNot } from './peer.mjs';
 
@@ -112,9 +112,9 @@ async function readLists(dir) {
   if (Array.isArray(disk.removed)) lists.removed = disk.removed.filter(isObj);
   for (const app of Object.keys(raw.apps)) {
     const file = files[app];
-    const list = isObj(file.list) ? file.list : Object.fromEntries(Object.entries(file).filter(([k]) => !['user', 'v', 'format', '$comment'].includes(k)));
+    const { list, rest } = appFileParts(file);
     lists.apps[app] = list;
-    lists.appRest[app] = Object.fromEntries(Object.entries(file).filter(([k]) => !['list', 'v'].includes(k) && (isObj(file.list) || ['user', 'format', '$comment'].includes(k))));
+    lists.appRest[app] = Object.fromEntries(Object.entries(file).filter(([k]) => ['user', 'format', '$comment'].includes(k) || Object.hasOwn(rest, k)));
   }
   return { lists, raw, unread };
 }
