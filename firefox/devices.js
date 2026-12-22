@@ -8,7 +8,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
 const CALLS = new Set(['status', 'install', 'connect.start', 'connect.ask', 'connect.confirm', 'connect.cancel',
-  'disconnect', 'disconnect.undo', 'disconnect.flush', 'held.answer', 'home.set', 'sync.now']);
+  'disconnect', 'disconnect.undo', 'disconnect.flush', 'held.answer', 'home.set', 'sync.now', 'pack.remove']);
 const kit = path.join(__dirname, 'chrome', 'content', 'ui');
 
 async function host() {

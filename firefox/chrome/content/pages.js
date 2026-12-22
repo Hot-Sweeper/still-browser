@@ -69,7 +69,9 @@ window.startPages = async function (bridge) {
     } catch { return { ok: false }; }
   };
   const labels = lang === "de" ? { fontLetters: "Schriften aus Packs nutzt Still nicht" } : { fontLetters: "Still does not use fonts from packs" };
-  const place = (page) => { main.replaceChildren(page); return page; };
+  // What stood there goes: a Disconnect that could still be undone is done now.
+  const clear = () => main.querySelector(".st-devices")?.stop?.();
+  const place = (page) => { clear(); main.replaceChildren(page); return page; };
 
   /* ----- what is on screen: nothing, Settings, or Packs opened from it */
   let view = "", turn = 0, page = null;
@@ -94,8 +96,9 @@ window.startPages = async function (bridge) {
   function openPacks() {
     view = "packs";
     turn++;
+    clear();
     settings.close();
-    page = place(StillUI.packsPage(engine, { market, labels, onClose: () => openSettings() }));
+    page = place(StillUI.packsPage(engine, { market, labels, sync: settings.devices, onClose: () => openSettings() }));
     main.scrollTop = 0;
     page.querySelector(".st-settings-close")?.focus({ preventScroll: true });
   }
@@ -103,6 +106,7 @@ window.startPages = async function (bridge) {
     view = "";
     turn++;
     page = null;
+    clear();
     settings.close();
     main.replaceChildren();
   }

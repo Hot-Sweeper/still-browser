@@ -4366,7 +4366,8 @@
     view.connect((query) => {
       const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
       const hits = words.length ? pages.filter((page) => words.every((word) => page.keywords.includes(word))) : pages;
-      count.textContent = words.length ? `${hits.length} of ${pages.length}` : String(pages.length);
+      const all = pages.length.toLocaleString(locale);
+      count.textContent = words.length ? `${hits.length.toLocaleString(locale)} of ${all}` : all;
       action.hidden = Boolean(words.length);
       const pattern = words.length ? new RegExp(words.map((word) => RegExp.escape(word)).join("|"), "giu") : null;
       view.show(hits, query, pattern);
@@ -4811,7 +4812,7 @@
   async function runHistoryImport({ quiet = false } = {}) {
     try {
       const report = await lazy.StillImport.importHistory(window, "opera");
-      if (report.pages) showToast(`Brought over ${report.pages.toLocaleString()} pages of history and ${report.icons.toLocaleString()} site icons from Opera GX.`);
+      if (report.pages) showToast(`Brought over ${report.pages.toLocaleString("en")} pages of history and ${report.icons.toLocaleString("en")} site icons from Opera GX.`);
       else if (!quiet) showToast("Nothing new to bring over from Opera GX.");
     } catch (error) {
       console.error("Still history import failed", error);

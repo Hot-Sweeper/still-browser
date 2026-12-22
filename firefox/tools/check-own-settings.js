@@ -18,10 +18,13 @@ const calls = path.join(work, 'calls.jsonl');
 // Stands in for `still devices`: one phone here, and every call written down.
 fs.writeFileSync(path.join(work, 'devices.js'), `
 const fs = require('node:fs');
+let gone = false;
 require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
   const { id, call, args } = JSON.parse(line);
+  if (call === 'pack.remove') gone = true;
   fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ call, args }) + '\\n');
-  const result = call === 'status' ? { installed: true, running: true, on: true, name: 'This desktop', tailnet: 'ok', address: 'https://desktop.example.ts.net:4750', home: false, held: [],
+  const result = ['status', 'pack.remove'].includes(call) ? { installed: true, running: true, on: true, name: 'This desktop', tailnet: 'ok', address: 'https://desktop.example.ts.net:4750', home: false, held: null,
+    missing: gone ? [] : [{ id: 'org.example.moss', name: 'Moss' }],
     devices: [{ id: 'aaaa', name: 'Still on Pixel', app: 'still', kind: 'phone', lastSeen: Date.now() - 60000, state: 'ok', online: true }] } : {};
   process.stdout.write(JSON.stringify({ id, ok: true, result }) + '\\n');
 }).on('close', () => { fs.appendFileSync(${JSON.stringify(calls)}, '{"call":"closed"}\\n'); process.exit(0); });
@@ -90,12 +93,43 @@ async function main() {
     assert.equal(await m.run('return Services.prefs.getPrefType("permissions.camera") + Services.prefs.getPrefType("security.jit")'), 0);
     assert.equal(await m.run('return Services.prefs.prefHasUserValue("still.security.jit") && Services.prefs.getStringPref("still.security.jit") === "off"'), false);
 
+    // A save leaves alone what did not change, however sync or another app laid
+    // it out (the file's time is the time of the change), and keeps what Still
+    // does not know. A pack file that went away meanwhile comes back with it.
+    const sharedFile = path.join(folder, 'state.json');
+    const shared = { ...JSON.parse(fs.readFileSync(sharedFile, 'utf8')), made: { 'packs/x': 7 }, later: [1] };
+    fs.writeFileSync(sharedFile, JSON.stringify(shared, null, 4));
+    fs.utimesSync(sharedFile, 1.7e9, 1.7e9);
+    await wait(1800);
+    const before = fs.readFileSync(sharedFile, 'utf8');
+    await run('e.setUserSetting("peek_links", false)');
+    assert.equal((await saved()).peek_links, false);
+    assert.equal(fs.readFileSync(sharedFile, 'utf8'), before, 'the shared list says the same: not written');
+    assert.equal(fs.statSync(sharedFile).mtimeMs, 1.7e12);
+    const packFile = path.join(folder, 'files', `${shared.installed['org.still-test.carnival'].fingerprint}.stillpack`);
+    fs.rmSync(packFile);
+    await run('e.setOn("org.still-test.carnival", false)');
+    await saved();
+    const after = JSON.parse(fs.readFileSync(sharedFile, 'utf8'));
+    assert.deepEqual([after.made, after.later, after.shared.packs['org.still-test.carnival'].on], [{ 'packs/x': 7 }, [1], false], 'unknown keys go back as they came');
+    assert.ok(fs.existsSync(packFile), 'and the pack\'s file is there again');
+    assert.deepEqual(fs.readdirSync(folder).filter((name) => /lock|tmp/.test(name)), []);
+
     /* ---- Devices */
     await until(() => run('return /Pixel/.test(d.querySelector("[data-group=devices]")?.textContent || "")'), 'the devices');
     assert.deepEqual(await run('return [...d.querySelectorAll("[data-group]")].map((g) => g.dataset.group).slice(-5)'), ['theme', 'agents', 'devices', 'more', 'updates']);
     await run('d.querySelector("[data-group=devices]").scrollIntoView({ block: "center" })');
     await wait(400);
     if (shots) fs.writeFileSync(path.join(shots, 'devices.png'), Buffer.from(await m.screenshot(), 'base64'));
+
+    // Packs, with the same service: a pack whose file never came is named, and Remove goes there.
+    await run('d.querySelector("[data-row=packs]").click()');
+    await until(() => run('return /Moss/.test(d.querySelector(\'[data-missing="org.example.moss"]\')?.textContent || "")'), 'the pack whose file never came');
+    if (shots) { await run('d.querySelector("[data-missing]").scrollIntoView({ block: "center" })'); await wait(400); fs.writeFileSync(path.join(shots, 'pack-never-came.png'), Buffer.from(await m.screenshot(), 'base64')); }
+    await run('d.querySelector("[data-missing] button").click()');
+    await until(() => run('return !d.querySelector("[data-missing]")'), 'Remove');
+    assert.deepEqual(fs.readFileSync(calls, 'utf8').trim().split('\n').map(JSON.parse).filter((c) => c.call === 'pack.remove'), [{ call: 'pack.remove', args: { id: 'org.example.moss' } }]);
+
     await m.run('StillChrome.hideSettings()');
     await until(async () => /"closed"/.test(fs.readFileSync(calls, 'utf8')), 'the helper ends with Settings');
 
