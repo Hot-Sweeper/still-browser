@@ -10,7 +10,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { contract } = require('./build-contract');
 const { launch } = require('./session');
-const { readPack, packBytes, addPack, kit } = require('./fixture-pack');
+const { readPack, packBytes, addPack, checkPacksPage, kit } = require('./fixture-pack');
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // Stands in for the launcher: Still's own quiet.js, with a made-up computer
@@ -159,6 +159,9 @@ const says = async (now) => { fs.writeFileSync(state, now); await wait(700); };
     await says('0');
     assert.equal(await heard('StillChrome.showToast("Saved")'), 1, 'a toast');
     assert.equal(await heard('StillChrome.showSettings()'), 0);
+    await checkPacksPage(m);
+    await run('w.document.querySelector(".st-settings-close").click()');
+    await wait(900);
     const flip = (title) => heard(`[...f.contentDocument.querySelectorAll('[role="switch"]')].find((r) => r.querySelector("strong")?.textContent === "${title}").click()`);
     assert.equal(await flip('Peek at links'), 1, 'a switch in Settings');
     assert.equal(await flip('Agents'), 0, 'not the one that lets agents in');
