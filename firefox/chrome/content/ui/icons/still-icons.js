@@ -147,13 +147,15 @@ const siSvg = (body, { size = 20, cls = '', label, sized } = {}) => {
 const siOwn = new Map();
 let siSet = 0, siWatch = null;
 const siBy = (name) => (siOwn.has(name) ? String(siSet) : null);
+// A trusted part (PACK-FORMAT.md, Trusted parts) shows Still's own icons, whatever a pack brings.
+const siTrusted = (el) => !!el.closest('.st-trusted');
 // What an <svg> starts with when its file says nothing, but in the text colour.
 const SI_ROOT = { fill: 'currentColor', stroke: 'none', 'stroke-width': '1', 'stroke-linecap': 'butt', 'stroke-linejoin': 'miter' };
 const SI_MORE = ['fill-rule', 'fill-opacity', 'stroke-miterlimit', 'stroke-dasharray', 'stroke-dashoffset', 'stroke-opacity', 'opacity'];
 
-/** The paths of an icon, for an <svg> of your own. A pack's own when it has one. */
-export function iconInner(name) {
-  const own = siOwn.get(name);
+/** The paths of an icon, for an <svg> of your own. A pack's own when it has one; still: true keeps Still's. */
+export function iconInner(name, { still = false } = {}) {
+  const own = !still && siOwn.get(name);
   if (own) return `<g data-icon="${name}" data-by="${siSet}"${own.attrs}>${own.body}</g>`;
   const s = ICONS[name];
   if (!s) { if (typeof console !== 'undefined') console.warn(`Still icon "${name}" does not exist`); return ''; }
@@ -175,6 +177,8 @@ export function icon(name, { size, cls = '', label } = {}) {
 /** A pack's icons: { name: cleaned svg } on the 24 grid, drawn in the text colour.
     Every icon drawn by icon(), iconInner(), playPause() and <use href="#i-name"> changes at
     once, and so does what the page adds later. null (or {}) brings Still's own back.
+    Inside .st-trusted nothing changes: Still's own icons stay (redrawIcons after giving
+    an element on the page that class).
     Only the pack engine's cleaned SVGs belong here (still-packs.js cleanSvg). */
 export function setIcons(map) {
   const had = siOwn.size > 0;
@@ -198,12 +202,14 @@ export function setIcons(map) {
   });
   siWatch.observe(document.documentElement, { childList: true, subtree: true });
 }
+/** Draws the icons under an element again, as its place says now (packs, or a trusted part). */
+export function redrawIcons(el) { if (siOwn.size) siRedraw(el); }
 function siRedraw(root) {
   const all = (q) => (root.matches?.(q) ? [root, ...root.querySelectorAll(q)] : [...root.querySelectorAll(q)]);
-  const draw = (name) => iconInner(name) || `<g data-icon="${name}"></g>`;
+  const draw = (name, still) => iconInner(name, { still }) || `<g data-icon="${name}"></g>`;
   for (const svg of all('svg.st-playpause')) {
     const by = siBy(svg.dataset.playing === 'true' ? 'pause' : 'play'), g = svg.querySelector('g[data-icon]');
-    if (siPair() ? !g || (g.dataset.by ?? null) !== by : g) siDrawPlay(svg);
+    if (siPair() && !siTrusted(svg) ? !g || (g.dataset.by ?? null) !== by : g) siDrawPlay(svg);
   }
   for (const s of all('symbol[id^="i-"]')) {
     const name = s.id.slice(2), by = siBy(name);
@@ -214,10 +220,16 @@ function siRedraw(root) {
   }
   for (const u of all('use[href*="sprite.svg#i-"]')) {
     const name = u.getAttribute('href').split('#i-')[1];
-    if (siOwn.has(name)) u.outerHTML = iconInner(name);
+    if (siOwn.has(name) && !siTrusted(u)) u.outerHTML = iconInner(name);
+  }
+  for (const u of all('use[href^="#i-"]')) {
+    const name = u.getAttribute('href').slice(3);
+    if (siOwn.has(name) && ICONS[name] && siTrusted(u)) u.outerHTML = iconInner(name, { still: true });
   }
   for (const g of all('g[data-icon]')) {
-    if (g.parentNode && (g.dataset.by ?? null) !== siBy(g.dataset.icon) && !g.closest('.st-playpause, symbol')) g.outerHTML = draw(g.dataset.icon);
+    if (!g.parentNode || g.closest('.st-playpause, symbol')) continue;
+    const still = siTrusted(g);
+    if ((g.dataset.by ?? null) !== (still ? null : siBy(g.dataset.icon))) g.outerHTML = draw(g.dataset.icon, still);
   }
 }
 
@@ -241,13 +253,13 @@ let siEase = siBez(0.16, 1, 0.3, 1), siMs = 300;
 export function setIconMotion({ ms = 300, ease = [0.16, 1, 0.3, 1] } = {}) { siMs = ms; siEase = siBez(...ease); }
 // A pack that draws play or pause: its icon for that state, no morph between two different drawings.
 const siPair = () => siOwn.has('play') || siOwn.has('pause');
-const siPlayBody = (playing) => (siPair() ? iconInner(playing ? 'pause' : 'play')
+const siPlayBody = (playing, still) => (siPair() && !still ? iconInner(playing ? 'pause' : 'play')
   : [0, 1].map((h) => `<path d="${siQuad(h, playing ? 1 : 0)}" fill="currentColor" stroke-width="1.6"/>`).join(''));
 function siDrawPlay(svg) {
   cancelAnimationFrame(svg.__siRaf);
   const playing = svg.dataset.playing === 'true';
   svg.__siK = playing ? 1 : 0;
-  svg.innerHTML = siPlayBody(playing);
+  svg.innerHTML = siPlayBody(playing, siTrusted(svg));
 }
 
 /** The play/pause glyph as an SVG string; data-playing holds its state. */
@@ -258,7 +270,7 @@ export function playPause(playing, { size, cls = '', label } = {}) {
 /** Morphs a playPause() svg to the new state; interruptible, instant under reduced motion. */
 export function setPlayPause(svg, playing) {
   if (!svg) return;
-  if (siPair() || svg.querySelector('g[data-icon]')) { svg.dataset.playing = String(!!playing); siDrawPlay(svg); return; }
+  if ((siPair() && !siTrusted(svg)) || svg.querySelector('g[data-icon]')) { svg.dataset.playing = String(!!playing); siDrawPlay(svg); return; }
   const paths = svg.querySelectorAll('path');
   const to = playing ? 1 : 0;
   const from = svg.__siK ?? (svg.dataset.playing === 'true' ? 1 : 0);
@@ -277,5 +289,5 @@ export function setPlayPause(svg, playing) {
   svg.__siRaf = requestAnimationFrame(step);
 }
 
-export const StillIcons = Object.freeze({ icon, iconInner, playPause, setPlayPause, setIcons, setIconMotion, ICONS, ICON_NAMES, ICON_STROKE });
+export const StillIcons = Object.freeze({ icon, iconInner, playPause, setPlayPause, setIcons, redrawIcons, setIconMotion, ICONS, ICON_NAMES, ICON_STROKE });
 if (typeof window !== 'undefined') window.StillIcons = StillIcons;

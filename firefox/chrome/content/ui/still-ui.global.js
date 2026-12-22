@@ -190,7 +190,8 @@ function createUpdateRow(doc, makeIcon, initial) {
     node.className = cls;
     return node;
   };
-  const row = element('div', 'st-update');
+  // A trusted part (PACK-FORMAT.md): a pack changes neither its icon nor what its colours say.
+  const row = element('div', 'st-update st-trusted');
   const copy = element('span', 'st-update-copy');
   const heading = element('strong', 'st-update-title');
   const detail = element('small', 'st-update-note');
@@ -388,12 +389,13 @@ const siSvg = (body, { size = 20, cls = '', label, sized } = {}) => {
 const siOwn = new Map();
 let siSet = 0, siWatch = null;
 const siBy = (name) => (siOwn.has(name) ? String(siSet) : null);
+const siTrusted = (el) => !!el.closest('.st-trusted');
 const SI_ROOT = { fill: 'currentColor', stroke: 'none', 'stroke-width': '1', 'stroke-linecap': 'butt', 'stroke-linejoin': 'miter' };
 const SI_MORE = ['fill-rule', 'fill-opacity', 'stroke-miterlimit', 'stroke-dasharray', 'stroke-dashoffset', 'stroke-opacity', 'opacity'];
 
-/** The paths of an icon, for an <svg> of your own. A pack's own when it has one. */
-function iconInner(name) {
-  const own = siOwn.get(name);
+/** The paths of an icon, for an <svg> of your own. A pack's own when it has one; still: true keeps Still's. */
+function iconInner(name, { still = false } = {}) {
+  const own = !still && siOwn.get(name);
   if (own) return `<g data-icon="${name}" data-by="${siSet}"${own.attrs}>${own.body}</g>`;
   const s = ICONS[name];
   if (!s) { if (typeof console !== 'undefined') console.warn(`Still icon "${name}" does not exist`); return ''; }
@@ -415,6 +417,8 @@ function icon(name, { size, cls = '', label } = {}) {
 /** A pack's icons: { name: cleaned svg } on the 24 grid, drawn in the text colour.
     Every icon drawn by icon(), iconInner(), playPause() and <use href="#i-name"> changes at
     once, and so does what the page adds later. null (or {}) brings Still's own back.
+    Inside .st-trusted nothing changes: Still's own icons stay (redrawIcons after giving
+    an element on the page that class).
     Only the pack engine's cleaned SVGs belong here (still-packs.js cleanSvg). */
 function setIcons(map) {
   const had = siOwn.size > 0;
@@ -438,12 +442,14 @@ function setIcons(map) {
   });
   siWatch.observe(document.documentElement, { childList: true, subtree: true });
 }
+/** Draws the icons under an element again, as its place says now (packs, or a trusted part). */
+function redrawIcons(el) { if (siOwn.size) siRedraw(el); }
 function siRedraw(root) {
   const all = (q) => (root.matches?.(q) ? [root, ...root.querySelectorAll(q)] : [...root.querySelectorAll(q)]);
-  const draw = (name) => iconInner(name) || `<g data-icon="${name}"></g>`;
+  const draw = (name, still) => iconInner(name, { still }) || `<g data-icon="${name}"></g>`;
   for (const svg of all('svg.st-playpause')) {
     const by = siBy(svg.dataset.playing === 'true' ? 'pause' : 'play'), g = svg.querySelector('g[data-icon]');
-    if (siPair() ? !g || (g.dataset.by ?? null) !== by : g) siDrawPlay(svg);
+    if (siPair() && !siTrusted(svg) ? !g || (g.dataset.by ?? null) !== by : g) siDrawPlay(svg);
   }
   for (const s of all('symbol[id^="i-"]')) {
     const name = s.id.slice(2), by = siBy(name);
@@ -454,10 +460,16 @@ function siRedraw(root) {
   }
   for (const u of all('use[href*="sprite.svg#i-"]')) {
     const name = u.getAttribute('href').split('#i-')[1];
-    if (siOwn.has(name)) u.outerHTML = iconInner(name);
+    if (siOwn.has(name) && !siTrusted(u)) u.outerHTML = iconInner(name);
+  }
+  for (const u of all('use[href^="#i-"]')) {
+    const name = u.getAttribute('href').slice(3);
+    if (siOwn.has(name) && ICONS[name] && siTrusted(u)) u.outerHTML = iconInner(name, { still: true });
   }
   for (const g of all('g[data-icon]')) {
-    if (g.parentNode && (g.dataset.by ?? null) !== siBy(g.dataset.icon) && !g.closest('.st-playpause, symbol')) g.outerHTML = draw(g.dataset.icon);
+    if (!g.parentNode || g.closest('.st-playpause, symbol')) continue;
+    const still = siTrusted(g);
+    if ((g.dataset.by ?? null) !== (still ? null : siBy(g.dataset.icon))) g.outerHTML = draw(g.dataset.icon, still);
   }
 }
 
@@ -480,13 +492,13 @@ let siEase = siBez(0.16, 1, 0.3, 1), siMs = 300;
 /** The look's motion for the morph: { ms, ease: [x1, y1, x2, y2] }. */
 function setIconMotion({ ms = 300, ease = [0.16, 1, 0.3, 1] } = {}) { siMs = ms; siEase = siBez(...ease); }
 const siPair = () => siOwn.has('play') || siOwn.has('pause');
-const siPlayBody = (playing) => (siPair() ? iconInner(playing ? 'pause' : 'play')
+const siPlayBody = (playing, still) => (siPair() && !still ? iconInner(playing ? 'pause' : 'play')
   : [0, 1].map((h) => `<path d="${siQuad(h, playing ? 1 : 0)}" fill="currentColor" stroke-width="1.6"/>`).join(''));
 function siDrawPlay(svg) {
   cancelAnimationFrame(svg.__siRaf);
   const playing = svg.dataset.playing === 'true';
   svg.__siK = playing ? 1 : 0;
-  svg.innerHTML = siPlayBody(playing);
+  svg.innerHTML = siPlayBody(playing, siTrusted(svg));
 }
 
 /** The play/pause glyph as an SVG string; data-playing holds its state. */
@@ -497,7 +509,7 @@ function playPause(playing, { size, cls = '', label } = {}) {
 /** Morphs a playPause() svg to the new state; interruptible, instant under reduced motion. */
 function setPlayPause(svg, playing) {
   if (!svg) return;
-  if (siPair() || svg.querySelector('g[data-icon]')) { svg.dataset.playing = String(!!playing); siDrawPlay(svg); return; }
+  if ((siPair() && !siTrusted(svg)) || svg.querySelector('g[data-icon]')) { svg.dataset.playing = String(!!playing); siDrawPlay(svg); return; }
   const paths = svg.querySelectorAll('path');
   const to = playing ? 1 : 0;
   const from = svg.__siK ?? (svg.dataset.playing === 'true' ? 1 : 0);
@@ -516,7 +528,7 @@ function setPlayPause(svg, playing) {
   svg.__siRaf = requestAnimationFrame(step);
 }
 
-const StillIcons = Object.freeze({ icon, iconInner, playPause, setPlayPause, setIcons, setIconMotion, ICONS, ICON_NAMES, ICON_STROKE });
+const StillIcons = Object.freeze({ icon, iconInner, playPause, setPlayPause, setIcons, redrawIcons, setIconMotion, ICONS, ICON_NAMES, ICON_STROKE });
 if (typeof window !== 'undefined') window.StillIcons = StillIcons;
 const StillModules = (() => {
 /* Still modules: slots and the code a pack may run in them
@@ -1468,7 +1480,8 @@ const BASE_PACK = Object.freeze({
     "still-music": 1,
     "still-player": 1,
     "still-storage": 1,
-    "still-health": 1
+    "still-health": 1,
+    "still-manager": 1
   },
   "layouts": [
     {
@@ -1541,6 +1554,17 @@ const BASE_PACK = Object.freeze({
       "for": {
         "apps": [
           "still-health"
+        ],
+        "forms": [
+          "desktop"
+        ]
+      },
+      "layout": "base"
+    },
+    {
+      "for": {
+        "apps": [
+          "still-manager"
         ],
         "forms": [
           "desktop"
@@ -3141,7 +3165,58 @@ function lookCss(look, { font } = {}) {
     v.root['--st-font'] = `"Still Hyphen", "${font}", "Still Inter", Inter, system-ui, sans-serif`;
     v.root['--st-font-plain'] = `"${font}", "Still Inter", sans-serif`;
   }
-  return ['light', 'dark', 'oled', 'root'].map((b) => `${SELECTOR[b]} {\n${Object.entries(v[b]).map(([k, x]) => `  ${k}: ${x};`).join('\n')}\n}`).join('\n\n');
+  const trusted = trustedVars(look);
+  for (const cx of CONTEXTS) Object.assign(v[cx], trusted[cx]);
+  return `${['light', 'dark', 'oled', 'root'].map((b) => `${SELECTOR[b]} {\n${cssLines(v[b])}\n}`).join('\n\n')}\n\n${trusted.rules}`;
+}
+const cssLines = (vars) => Object.entries(vars).map(([k, x]) => `  ${k}: ${x};`).join('\n');
+
+/* ------------------------------------------------------- trusted parts
+   What a pack never changes (PACK-FORMAT.md, Trusted parts): the review sheet,
+   Connect, permission and update rows, every warning. The page marks them:
+     .st-trusted                    a row or a line on the page's own ground: Still's
+                                    icons, font and the colours that mean something
+     .st-trusted.st-trusted-sheet   a surface of its own: Still's whole look
+   Each theme block carries Still's own values under --own-*, so the right
+   theme's values arrive wherever the part stands. */
+const MEANING = ['still-switch-on', 'still-danger', 'still-danger-press', 'still-changed'];
+// Still alone, in resolveStack's shape.
+const STILL_ONLY = {
+  colors: Object.fromEntries(CONTEXTS.map((cx) => [cx, Object.fromEntries(Object.entries(STILL_COLORS[cx]).map(([k, v]) => [k, { css: v }]))])),
+  ...Object.fromEntries(['motion', 'shape', 'type'].map((g) => [g, Object.fromEntries(Object.entries(STILL_LOOK[g]).map(([k, value]) => [k, { value }]))])),
+};
+const STILL_FONTS = { '--st-font': '"Still Hyphen", "Still Inter", Inter, system-ui, sans-serif', '--st-font-plain': '"Still Inter", sans-serif' };
+/** The colours that mean something, for a row on a pack's canvas: Still's own, moved
+    towards black or white only as far as this canvas needs (4.5:1, or the colour's own
+    contrast on Still's canvas where that is lower). */
+function trustedColors(look, cx) {
+  const ground = lookColor(look, cx, 'still-canvas'), home = parseColor(STILL_COLORS[cx]['still-canvas']);
+  const end = contrast([255, 255, 255, 1], ground) >= contrast([0, 0, 0, 1], ground) ? 255 : 0;
+  return Object.fromEntries(MEANING.map((key) => {
+    const own = parseColor(STILL_COLORS[cx][key]), floor = Math.min(4.5, contrast(own, home));
+    for (let i = 0; i <= 20; i++) {
+      const c = [0, 1, 2].map((n) => Math.round(own[n] + (end - own[n]) * (i / 20))).concat(1);
+      if (contrast(c, ground) + 1e-9 >= floor) return [key, i ? `#${c.slice(0, 3).map((n) => n.toString(16).padStart(2, '0')).join('')}` : STILL_COLORS[cx][key]];
+    }
+    return [key, end ? '#ffffff' : '#000000'];
+  }));
+}
+function trustedVars(look) {
+  const own = lookVars(STILL_ONLY), out = {};
+  const alias = (k) => k.replace(/^--still-/, '--own-');
+  for (const cx of CONTEXTS) {
+    out[cx] = Object.fromEntries(Object.entries(own[cx]).map(([k, x]) => [alias(k), x.replace(/var\(--still-/g, 'var(--own-')]));
+    for (const [k, x] of Object.entries(trustedColors(look, cx))) out[cx][`--sure-${k.slice(6)}`] = x;
+  }
+  const row = { ...STILL_FONTS, ...Object.fromEntries(MEANING.map((k) => [`--${k}`, `var(--sure-${k.slice(6)})`])) };
+  const sheet = { ...Object.fromEntries(Object.keys(own.light).map((k) => [k, `var(${alias(k)})`])), ...own.root, '--st-r': 1, '--st-density': 1, '--st-type': 1,
+    // A trusted row inside it stands on Still's canvas, not the pack's.
+    ...Object.fromEntries(MEANING.map((k) => [`--sure-${k.slice(6)}`, `var(--own-${k.slice(6)})`])) };
+  const scale = look.type.scale?.value ?? 1;
+  out.rules = `.st-trusted {\n${cssLines(row)}\n  font-family: var(--st-font);\n}\n\n`
+    // Text without a size of its own takes the page's, which the pack scaled.
+    + `.st-trusted.st-trusted-sheet {\n${cssLines(sheet)}\n${scale === 1 ? '' : `  font-size: calc(1em / ${num(scale)});\n`}}`;
+  return out;
 }
 /** The motion values JavaScript animates with, in TOKENS' own names. */
 function lookForScript(look) {
@@ -4545,7 +4620,7 @@ const { arrange, PLACES, GESTURES, GESTURE_PLACES, triggerKind, triggerTitle, ke
 /** Readable source for every module (still-modules.js), for check.mjs and the marketplace. */
 const moduleSourceProblems = StillModules.moduleSourceProblems;
 
-return Object.freeze({ PACK_FORMAT, LOOK_CONTRACT, STILL_ID, BASE_ID, CONTEXTS, PARTS, LIMITS, SOUND_MOMENTS, parseColor, over, contrast, huesApart, parseShadow, LOOK, text, PACK_TEXT, packWords, PackError, readZip, writeZip, fingerprint, shortPrint, readPack, cleanSvg, pictureSize, fontCovers, normaliseContract, declaredContract, ownOf, leftOutWords, validatePack, soundSeconds, partsHere, resolveStack, mutedOnPicture, scrimFor, lookVars, lookCss, lookForScript, memoryStore, localStore, APPROVALS_FILE, approvalRecord, hostApprovals, sameValue, mergeState, sharedStore, packsFolder, createPacks, MARKET, MARKET_TEXT, marketWords, appTitle, marketAddress, compareVersions, parseIndex, marketUpdates, checkDownload, createMarket, marketFetch, moduleSourceProblems, arrange, PLACES, GESTURES, GESTURE_PLACES, triggerKind, triggerTitle, keyTrigger, STILL_PACK, BASE_PACK });
+return Object.freeze({ PACK_FORMAT, LOOK_CONTRACT, STILL_ID, BASE_ID, CONTEXTS, PARTS, LIMITS, SOUND_MOMENTS, parseColor, over, contrast, huesApart, parseShadow, LOOK, text, PACK_TEXT, packWords, PackError, readZip, writeZip, fingerprint, shortPrint, readPack, cleanSvg, pictureSize, fontCovers, normaliseContract, declaredContract, ownOf, leftOutWords, validatePack, soundSeconds, partsHere, resolveStack, mutedOnPicture, scrimFor, lookVars, lookCss, trustedColors, lookForScript, memoryStore, localStore, APPROVALS_FILE, approvalRecord, hostApprovals, sameValue, mergeState, sharedStore, packsFolder, createPacks, MARKET, MARKET_TEXT, marketWords, appTitle, marketAddress, compareVersions, parseIndex, marketUpdates, checkDownload, createMarket, marketFetch, moduleSourceProblems, arrange, PLACES, GESTURES, GESTURE_PLACES, triggerKind, triggerTitle, keyTrigger, STILL_PACK, BASE_PACK });
 })();
 
 const doc = typeof document !== 'undefined' ? document : null;
@@ -4560,6 +4635,20 @@ const EASE = Object.fromEntries(Object.entries(TOKENS.easings).map(([k, v]) => [
 const SHAPE = { ...TOKENS.shape };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const h = (html) => { const t = doc.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+
+/* Trusted parts (PACK-FORMAT.md, Trusted parts): the review sheet, Connect,
+   permission and update rows, every warning. Inside .st-trusted a pack changes
+   no icon, picture, font, sound or colour that means something; with
+   .st-trusted-sheet (a surface of its own) nothing at all. The kit marks its
+   own; an app marks what it draws itself with trusted(el, { sheet }). */
+const inTrusted = (el) => !!el?.closest?.('.st-trusted');
+function trusted(el, { sheet = false } = {}) {
+  el.classList.add('st-trusted');
+  if (sheet) el.classList.add('st-trusted-sheet');
+  redrawIcons(el);
+  redrawParts();
+  return el;
+}
 
 /* Glyphs come from the shared icon set (icons/icons.json), never inline paths. */
 const ICON = {
@@ -4612,6 +4701,8 @@ const MOMENT = { tick: 'tick', arm: 'tick', confirm: 'confirm', toggleOn: 'toggl
 const RANK = { tick: 0, toast: 1, 'toggle-on': 2, 'toggle-off': 2, confirm: 2, error: 3 };
 const soundFiles = new Map(); // moment -> { blob, buffer }
 let audio = null, voice = null, quietFn = null, soundSet = 0;
+// No pack's sound answers in a trusted part, nor while a trusted sheet is open.
+const inTrustedNow = () => openSheets().some((s) => s.trusted) || inTrusted(globalThis.event?.target);
 const quietNow = () => {
   if (doc.hidden || navigator.mediaSession?.playbackState === 'playing') return true;
   try { if (quietFn?.()) return true; } catch { return true; }
@@ -4619,7 +4710,7 @@ const quietNow = () => {
 };
 async function playSound(moment) {
   const f = soundFiles.get(moment);
-  if (!f) return false;
+  if (!f || inTrustedNow()) return false;
   const at = performance.now();
   // A press that also shows a toast makes one sound, the one that says more.
   if (voice && at - voice.at < 60 && RANK[moment] <= RANK[voice.moment]) return false;
@@ -4791,7 +4882,8 @@ if (doc) {
 
 /* ---------------------------------------------------------------- toast
    A true pill at the bottom centre. 3200 ms, 6000 ms with an action.
-   error: it says something went wrong (only its sound differs).
+   error: it says something went wrong: Still's own look, whatever a pack changes,
+   and its own moment (sounds).
    toastInset(what): what the app keeps at the bottom (a playing bar, player
    controls, a tab bar), said once: an element or a list of them, a number of
    px, or a function giving px. Every toast then stands clear above it, also
@@ -4825,6 +4917,7 @@ function toast(message, { action, onAction, bold, duration, error = false } = {}
   const close = () => { clearTimeout(toastTimer); toastEl.classList.remove('st-show'); };
   if (action) toastEl.querySelector('button').onclick = () => { close(); haptic('confirm'); onAction?.(); };
   toastEl.classList.remove('st-show');
+  for (const c of ['st-trusted', 'st-trusted-sheet']) toastEl.classList.toggle(c, error);
   placeToast();
   void toastEl.offsetWidth;
   toastEl.classList.add('st-show');
@@ -5213,18 +5306,11 @@ function settingsPage({ lang = 'en', app = {}, onClose, labels = {}, groups = []
       onChange: (on) => {
         if (!on) { agents.onChange?.(false); return; }
         // On only after the warning was read; closing it any other way leaves it off.
-        let yes = false;
-        reviewSheet({
-          host: sheetHost?.() || hostFor(page), label: L.agentsAsk(app.name), onClose: () => { if (yes) agents.onChange?.(true); else row.setAttribute('aria-checked', 'false'); },
-          build(body, foot, close) {
-            body.innerHTML = `<h2>${esc(L.agentsAsk(app.name))}</h2><p class="st-review-what">${esc(L.agentsWhat(app.name))}</p>`;
-            foot.innerHTML = `<button class="st-pill" type="button">${esc(L.cancel)}</button><button class="st-pill st-primary" type="button" data-act="on">${esc(L.turnOn)}</button>`;
-            foot.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { yes = b.dataset.act === 'on'; close(); } });
-          },
-        });
+        ask({ title: L.agentsAsk(app.name), text: L.agentsWhat(app.name), yes: L.turnOn, no: L.cancel, host: sheetHost?.() || hostFor(page),
+          onAnswer: (yes) => { if (yes) agents.onChange?.(true); else row.setAttribute('aria-checked', 'false'); } });
       },
     });
-    shared.push({ id: 'agents', title: L.agents, rows: [named(row, 'agents')] });
+    shared.push({ id: 'agents', title: L.agents, rows: [trusted(named(row, 'agents'))] });
   }
   const near = dev?.host ? devicesGroup(dev.host, { lang, packs, sheetHost, ...dev }) : null;
   if (near) shared.push({ ...near, id: 'devices' });
@@ -5236,7 +5322,7 @@ function settingsPage({ lang = 'en', app = {}, onClose, labels = {}, groups = []
     ...(updates.row && updates.auto ? [named(switchRow({ title: L.auto, note: L.autoLine, checked: updates.auto.on, onChange: updates.auto.onChange }), 'auto')] : []),
     ...(updates.onWhatsNew ? [named(actionRow({ title: L.whatsNew, note: L.whatsNewLine(app.version), run: updates.onWhatsNew }), 'whatsnew')] : []),
     ...(updates.row && updates.back ? [named(actionRow({ title: L.back, note: L.backLine(updates.back.version), run: updates.back.run }), 'back')] : []),
-  ] });
+  ].map((x) => trusted(x)) });
   page = settings({ title: L.title, closeLabel: L.close, moreLabel: L.more, onClose, remember: true, groups: [...groups.filter(Boolean).map((g) => ({ id: 'own', ...g })), ...shared] });
   page.updateRow = row;
   page.devices = near?.devices || null;
@@ -6095,11 +6181,14 @@ function hostFor(el) {
 }
 // Sheets open now, the last on top: Escape closes only that one.
 const sheets = [];
-function reviewSheet({ host = doc.body, build, label, onClose } = {}) {
+// One an app took off the page without closing it asks nothing any more.
+const openSheets = () => { for (const close of [...sheets]) if (!close.el.isConnected) close(); return sheets; };
+function reviewSheet({ host = doc.body, build, label, onClose, trusted: own = false } = {}) {
   const ret = doc.activeElement;
   const scrim = h('<div class="st-scrim" aria-hidden="true"></div>');
   const el = h(`<div class="st-review st-ui" role="dialog" aria-modal="true" aria-label="${esc(label || '')}"><div class="st-review-body"></div><div class="st-review-foot"></div></div>`);
   if (host !== doc.body || doc.documentElement.classList.contains('st-phone')) el.classList.add('st-as-sheet');
+  if (own) for (const x of [scrim, el]) trusted(x, { sheet: true });
   host.append(scrim, el);
   let open = true;
   const close = () => {
@@ -6109,11 +6198,13 @@ function reviewSheet({ host = doc.body, build, label, onClose } = {}) {
     el.classList.remove('st-open');
     scrim.classList.remove('st-show');
     doc.removeEventListener('keydown', key, true);
-    setTimeout(() => { el.remove(); scrim.remove(); }, reduce.matches ? 0 : D.sheetExit);
-    ret?.focus?.({ preventScroll: true });
+    setTimeout(() => { el.remove(); scrim.remove(); }, reduce.matches ? 0 : (own ? TOKENS.durations : D).sheetExit);
+    if (el.isConnected || doc.activeElement === doc.body) ret?.focus?.({ preventScroll: true });
     onClose?.();
   };
-  const key = (e) => { if (e.key === 'Escape' && sheets.at(-1) === close) { e.preventDefault(); e.stopImmediatePropagation(); close(); } };
+  const key = (e) => { if (e.key === 'Escape' && openSheets().at(-1) === close) { e.preventDefault(); e.stopImmediatePropagation(); close(); } };
+  close.trusted = own;
+  close.el = el;
   sheets.push(close);
   doc.addEventListener('keydown', key, true);
   scrim.addEventListener('click', close);
@@ -6124,6 +6215,28 @@ function reviewSheet({ host = doc.body, build, label, onClose } = {}) {
     (el.querySelector('[aria-checked="true"]') || el.querySelector('button, input'))?.focus({ preventScroll: true });
   });
   return { el, close };
+}
+/* ask({ title, text, note, yes, no, danger, content, host, onAnswer }): one
+   question in the kit's sheet, always in Still's own look (a trusted part).
+   text: a line, or a list of them; note: a quieter one in a box; content(body, close):
+   what the question needs besides (a field, a list). yes: what happens, as a verb
+   ("Turn on"); no: Cancel by itself, in lang. danger: it cannot be taken back, so the
+   button is red under the pointer. Cancel has the focus, so Enter never says yes by itself. Cancel, Escape and a tap
+   outside all answer no. Returns { el, close, answer }: answer is a promise of
+   true or false, told to onAnswer too. */
+function ask({ title, text = [], note, yes, no, lang, danger = false, content, host, onAnswer } = {}) {
+  let sure = false, tell;
+  const answer = new Promise((done) => { tell = done; });
+  const sheet = reviewSheet({
+    host: host || doc.body, label: title, trusted: true, onClose: () => { tell(sure); onAnswer?.(sure); },
+    build(body, foot, close) {
+      body.innerHTML = `<h2>${esc(title)}</h2>${[text].flat().filter(Boolean).map((t) => `<p class="st-review-what">${esc(t)}</p>`).join('')}${note ? `<p class="st-review-note">${esc(note)}</p>` : ''}`;
+      content?.(body, close);
+      foot.innerHTML = `<button class="st-pill" type="button">${esc(no || settingsWords(lang || pagePacks?.lang).cancel)}</button><button class="st-pill ${danger ? 'st-danger' : 'st-primary'}" type="button" data-act="on">${esc(yes)}</button>`;
+      foot.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { sure = b.dataset.act === 'on'; if (sure) haptic('confirm'); close(); } });
+    },
+  });
+  return { ...sheet, answer };
 }
 function colorSheet({ title, note, value, defaultValue, palette = PALETTE, onChange, host, labels = {} } = {}) {
   const L = { done: 'Done', code: 'Colour code', standard: 'The pack’s own', ...labels };
@@ -6344,11 +6457,12 @@ function keepPart(el, packs, draw) {
   if (engine) draw(el, engine);
   return { refresh: () => { const e = packs || pagePacks; if (e) draw(el, e); }, stop: () => parts.delete(p) };
 }
+/** Every part that follows this engine; without one, every part. */
 function redrawParts(engine) {
   for (const p of parts) {
-    const el = p.ref.deref();
+    const el = p.ref.deref(), its = p.packs || pagePacks;
     if (!el) parts.delete(p);
-    else if (engine === (p.packs || pagePacks)) p.draw(el, engine);
+    else if (its && (!engine || engine === its)) p.draw(el, its);
   }
 }
 if (doc) doc.addEventListener('still-theme', () => { for (const p of parts) { const el = p.ref.deref(), e = p.packs || pagePacks; if (el && e) p.draw(el, e); } });
@@ -6362,7 +6476,7 @@ const drawnBackground = new WeakMap(); // el -> what is drawn
 function background(el, place, { packs } = {}) {
   return keepPart(el, packs, async (node, engine) => {
     const theme = themeOf(node);
-    const r = engine.resolved.backgrounds[place]?.[theme];
+    const r = !inTrusted(node) && engine.resolved.backgrounds[place]?.[theme];
     const key = r ? JSON.stringify([engine.edition, theme, r, engine.mutedOnPicture(theme), engine.look().colors[theme]['still-canvas'], engine.look().colors[theme]['still-pill'], engine.look().colors[theme]['still-text'], engine.look().colors[theme]['still-accent']]) : null;
     if ((drawnBackground.get(node) ?? null) === key) return;
     drawnBackground.set(node, key);
@@ -6423,7 +6537,7 @@ function cover(el, { packs } = {}) {
   el.classList.add('st-cover');
   let drawn = 'null';
   return keepPart(el, packs, async (node, engine) => {
-    const { key, src } = coverFor(engine);
+    const { key, src } = inTrusted(node) ? { key: 'null', src: null } : coverFor(engine);
     if (key === drawn) return;
     drawn = key;
     const c = await src;
@@ -6449,7 +6563,7 @@ function logo(el, { packs } = {}) {
   el.classList.add('st-logo');
   let drawn = null;
   return keepPart(el, packs, (node, engine) => {
-    const svg = engine.resolved.images.logo?.svg || null;
+    const svg = (!inTrusted(node) && engine.resolved.images.logo?.svg) || null;
     if (svg === drawn) return;
     drawn = svg;
     node.querySelector(':scope > .st-logo-pack')?.remove();
@@ -6625,10 +6739,11 @@ function gestures(el, { place, rows, actions = {}, icons = {}, when, packs } = {
 }
 /* keys({ actions, root, when, packs }): the keys (key.space, key.ctrl-k, ...)
    the app offers. Typing stays typing: a plain key is left alone in a field,
-   while a menu is open, and on the control that needs it (Space on a button). */
+   while a menu is open, and on the control that needs it (Space on a button).
+   While one of the kit's sheets asks something, no key does anything else. */
 function keys({ actions = {}, root = doc, when, packs } = {}) {
   const onKey = (e) => {
-    if (e.defaultPrevented || e.isComposing || menuEl || (when && !when(e))) return;
+    if (e.defaultPrevented || e.isComposing || menuEl || openSheets().length || (when && !when(e))) return;
     const trigger = StillPacks.keyTrigger(e), engine = packs || pagePacks;
     const name = trigger && engine?.gesture(trigger), run = name && actions[name];
     if (!run) return;
@@ -6683,13 +6798,20 @@ function modulesOnLine(L, packs, info) {
   const where = info.modules.map((m) => m.shows).find(Boolean);
   return `${L.modulesOn(info.name)}${where ? `. ${packs.words.shows(where)}` : ''}`;
 }
+// A pack's own words in the review sheet: one line, plain letters (nothing that turns the
+// reading direction or hides), and never so long that what follows is pushed out of sight.
+const plainLine = (v, max) => {
+  const t = String(v ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u115f\u1160\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\u3164\ufeff\uffa0]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
+};
 function moduleReview(packs, id, { labels = {}, host, onDone, added = false, market = false } = {}) {
   const L = packWordsFor(packs, labels);
-  const info = packs.review(id);
-  if (!info) return null;
+  const its = packs.review(id);
+  if (!its) return null;
+  const info = { ...its, name: plainLine(its.name, 40), author: plainLine(its.author, 60), description: plainLine(its.description, 140) };
   let chose = false;
   return reviewSheet({
-    host: host || doc.body, label: info.name, onClose: () => { if (!chose) onDone?.(false); },
+    host: host || doc.body, label: info.name, trusted: true, onClose: () => { if (!chose) onDone?.(false); },
     build(b, foot, close) {
       const fresh = (line, isNew) => [isNew && !info.new.first ? L.isNew(line) : line, isNew && !info.new.first];
       // Per module: what it replaces, then what that part shows it, in the app's own words (contracts/slots.json, sees).
@@ -6823,7 +6945,7 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
     const desc = StillPacks.text(e.description, packs.lang);
     const row = h(`<div class="st-settings-row st-info st-market-card" data-id="${esc(e.id)}">
       <span class="st-market-preview" aria-hidden="true"><span>${esc(e.name.charAt(0))}</span></span>
-      <span class="st-settings-copy"><strong>${esc(e.name)} <small>${esc(e.version)}</small></strong>${desc ? `<small>${esc(desc)}</small>` : ''}<small>${esc(`${L.madeBy(e.author)} · ${L.size(e.size)}`)}</small><small>${esc(apps)}</small>${e.modules ? `<small class="st-market-code">${icon('alert', { cls: 'st-ic' })}${esc(L.hasCode)}</small>` : ''}</span>
+      <span class="st-settings-copy"><strong>${esc(e.name)} <small>${esc(e.version)}</small></strong>${desc ? `<small>${esc(desc)}</small>` : ''}<small>${esc(`${L.madeBy(e.author)} · ${L.size(e.size)}`)}</small><small>${esc(apps)}</small>${e.modules ? `<small class="st-market-code st-trusted">${icon('alert', { cls: 'st-ic' })}${esc(L.hasCode)}</small>` : ''}</span>
       <button class="st-pill st-sm" type="button"></button>
     </div>`);
     const pic = pictures.get(e.id);
@@ -6983,7 +7105,7 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
       parts = chipsLike(p);
       bodyEl.append(parts);
     }
-    const notes = h('<div class="st-pack-notes" hidden></div>');
+    const notes = h('<div class="st-pack-notes st-trusted" hidden></div>');
     bodyEl.append(notes);
     g.append(bodyEl);
     if (p.canRemove) {
@@ -7220,7 +7342,7 @@ const SYNC_WORDS = {
     hours: (n) => `${n} h ago`,
     yesterday: 'yesterday',
     days: (n) => `${n} days ago`,
-    held: (n, by) => `${n} packs were removed on ${by || 'another device'}. Remove them here too?`,
+    held: (n, by) => `${n === 1 ? '1 pack was' : `${n} packs were`} removed on ${by || 'another device'}. Remove ${n === 1 ? 'it' : 'them'} here too?`,
     remove: 'Remove',
     keep: 'Keep',
     locked: (name) => `${name} has parts that run code. Turn it on under Packs to check them here.`,
@@ -7277,7 +7399,7 @@ const SYNC_WORDS = {
     hours: (n) => `vor ${n} Std.`,
     yesterday: 'gestern',
     days: (n) => `vor ${n} Tagen`,
-    held: (n, by) => `${n} Packs wurden auf ${by || 'einem anderen Gerät'} entfernt. Hier auch entfernen?`,
+    held: (n, by) => `${n === 1 ? '1 Pack wurde' : `${n} Packs wurden`} auf ${by || 'einem anderen Gerät'} entfernt. Hier auch entfernen?`,
     remove: 'Entfernen',
     keep: 'Behalten',
     locked: (name) => `${name} hat Teile, die Code ausführen. Schalte es unter Packs ein, um sie hier zu prüfen.`,
@@ -7321,7 +7443,7 @@ const reasonWords = (L, why) => L.needs[why] || L.needs.failed;
 
 function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now = () => Date.now(), home: withHome = true, packs = null } = {}) {
   const L = syncWords(lang, labels);
-  const el = h('<div class="st-devices"></div>');
+  const el = h('<div class="st-devices st-trusted"></div>');
   let status = null, timer = 0, stopped = false, sheet = null, asked = null, installFailed = false;
   const hidden = new Map(); // device id -> name: Disconnect pressed here, not in the service's answer yet
   const unsent = new Map(); // device id -> { name, until, tries, timer }: the call failed, tried again
@@ -7439,7 +7561,7 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
     haptic('tick');
     let shownDone = false, begun = !!(running() && status.devices.length), starting = false, drawn = '';
     const s = reviewSheet({
-      host: sheetHost?.() || hostFor(el), label: L.connectTitle,
+      host: sheetHost?.() || hostFor(el), label: L.connectTitle, trusted: true,
       onClose: () => {
         sheet = null;
         if (begun && running() && status.connect && status.connect.phase !== 'done') ask('connect.cancel');
@@ -7913,6 +8035,7 @@ const StillUI = Object.freeze({
   sliderRow,
   colorRow,
   colorSheet,
+  ask,
   listRow,
   pickRow,
   reorder,
@@ -7938,6 +8061,7 @@ const StillUI = Object.freeze({
   playPause,
   setPlayPause,
   setIcons,
+  trusted,
   ICONS,
   ICON_NAMES,
   autoPhone,

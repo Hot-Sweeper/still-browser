@@ -1591,7 +1591,58 @@ export function lookCss(look, { font } = {}) {
     v.root['--st-font'] = `"Still Hyphen", "${font}", "Still Inter", Inter, system-ui, sans-serif`;
     v.root['--st-font-plain'] = `"${font}", "Still Inter", sans-serif`;
   }
-  return ['light', 'dark', 'oled', 'root'].map((b) => `${SELECTOR[b]} {\n${Object.entries(v[b]).map(([k, x]) => `  ${k}: ${x};`).join('\n')}\n}`).join('\n\n');
+  const trusted = trustedVars(look);
+  for (const cx of CONTEXTS) Object.assign(v[cx], trusted[cx]);
+  return `${['light', 'dark', 'oled', 'root'].map((b) => `${SELECTOR[b]} {\n${cssLines(v[b])}\n}`).join('\n\n')}\n\n${trusted.rules}`;
+}
+const cssLines = (vars) => Object.entries(vars).map(([k, x]) => `  ${k}: ${x};`).join('\n');
+
+/* ------------------------------------------------------- trusted parts
+   What a pack never changes (PACK-FORMAT.md, Trusted parts): the review sheet,
+   Connect, permission and update rows, every warning. The page marks them:
+     .st-trusted                    a row or a line on the page's own ground: Still's
+                                    icons, font and the colours that mean something
+     .st-trusted.st-trusted-sheet   a surface of its own: Still's whole look
+   Each theme block carries Still's own values under --own-*, so the right
+   theme's values arrive wherever the part stands. */
+const MEANING = ['still-switch-on', 'still-danger', 'still-danger-press', 'still-changed'];
+// Still alone, in resolveStack's shape.
+const STILL_ONLY = {
+  colors: Object.fromEntries(CONTEXTS.map((cx) => [cx, Object.fromEntries(Object.entries(STILL_COLORS[cx]).map(([k, v]) => [k, { css: v }]))])),
+  ...Object.fromEntries(['motion', 'shape', 'type'].map((g) => [g, Object.fromEntries(Object.entries(STILL_LOOK[g]).map(([k, value]) => [k, { value }]))])),
+};
+const STILL_FONTS = { '--st-font': '"Still Hyphen", "Still Inter", Inter, system-ui, sans-serif', '--st-font-plain': '"Still Inter", sans-serif' };
+/** The colours that mean something, for a row on a pack's canvas: Still's own, moved
+    towards black or white only as far as this canvas needs (4.5:1, or the colour's own
+    contrast on Still's canvas where that is lower). */
+export function trustedColors(look, cx) {
+  const ground = lookColor(look, cx, 'still-canvas'), home = parseColor(STILL_COLORS[cx]['still-canvas']);
+  const end = contrast([255, 255, 255, 1], ground) >= contrast([0, 0, 0, 1], ground) ? 255 : 0;
+  return Object.fromEntries(MEANING.map((key) => {
+    const own = parseColor(STILL_COLORS[cx][key]), floor = Math.min(4.5, contrast(own, home));
+    for (let i = 0; i <= 20; i++) {
+      const c = [0, 1, 2].map((n) => Math.round(own[n] + (end - own[n]) * (i / 20))).concat(1);
+      if (contrast(c, ground) + 1e-9 >= floor) return [key, i ? `#${c.slice(0, 3).map((n) => n.toString(16).padStart(2, '0')).join('')}` : STILL_COLORS[cx][key]];
+    }
+    return [key, end ? '#ffffff' : '#000000'];
+  }));
+}
+function trustedVars(look) {
+  const own = lookVars(STILL_ONLY), out = {};
+  const alias = (k) => k.replace(/^--still-/, '--own-');
+  for (const cx of CONTEXTS) {
+    out[cx] = Object.fromEntries(Object.entries(own[cx]).map(([k, x]) => [alias(k), x.replace(/var\(--still-/g, 'var(--own-')]));
+    for (const [k, x] of Object.entries(trustedColors(look, cx))) out[cx][`--sure-${k.slice(6)}`] = x;
+  }
+  const row = { ...STILL_FONTS, ...Object.fromEntries(MEANING.map((k) => [`--${k}`, `var(--sure-${k.slice(6)})`])) };
+  const sheet = { ...Object.fromEntries(Object.keys(own.light).map((k) => [k, `var(${alias(k)})`])), ...own.root, '--st-r': 1, '--st-density': 1, '--st-type': 1,
+    // A trusted row inside it stands on Still's canvas, not the pack's.
+    ...Object.fromEntries(MEANING.map((k) => [`--sure-${k.slice(6)}`, `var(--own-${k.slice(6)})`])) };
+  const scale = look.type.scale?.value ?? 1;
+  out.rules = `.st-trusted {\n${cssLines(row)}\n  font-family: var(--st-font);\n}\n\n`
+    // Text without a size of its own takes the page's, which the pack scaled.
+    + `.st-trusted.st-trusted-sheet {\n${cssLines(sheet)}\n${scale === 1 ? '' : `  font-size: calc(1em / ${num(scale)});\n`}}`;
+  return out;
 }
 /** The motion values JavaScript animates with, in TOKENS' own names. */
 export function lookForScript(look) {

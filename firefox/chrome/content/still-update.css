@@ -23,7 +23,6 @@
 .st-update-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .st-update-title { display: block; font-size: calc(15px * var(--st-type)); line-height: 21px; font-weight: 560; }
 .st-update-note { display: block; white-space: pre-line; font-size: calc(12.5px * var(--st-type)); line-height: 17px; font-weight: 450; color: var(--still-muted); font-variant-numeric: tabular-nums; }
-[data-still-theme="light"] .st-update-note { color: var(--still-accent); }
 .st-update .st-update-action {
   box-sizing: border-box; display: inline-flex; align-items: center; gap: 8px;
   flex: none; margin: 0; margin-inline-start: 12px; min-height: 36px; padding: 0 12px;

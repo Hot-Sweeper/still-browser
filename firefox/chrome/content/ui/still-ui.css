@@ -42,7 +42,7 @@
 /* The colours made from the theme, worked out again wherever a theme is set,
    so a page that themes body (Still Player: still-window.css pins html's
    values) gets dark fills and toasts in Dark, not the light ones. */
-:root, [data-still-theme] {
+:root, [data-still-theme], .st-trusted-sheet {
   /* Fills made from the text colour (still-window.css settings rows). */
   --st-fill-hover: color-mix(in srgb, var(--still-text) 7%, transparent);
   --st-fill-press: color-mix(in srgb, var(--still-text) 10%, transparent);
@@ -56,6 +56,11 @@
 }
 :root, [data-still-theme="light"] { --st-lift: calc(var(--still-light-hover-lift) * 100%); }
 [data-still-theme="dark"], [data-still-theme="oled"] { --st-lift: calc(var(--still-dark-hover-lift) * 100%); }
+
+/* Trusted parts (PACK-FORMAT.md): a surface of its own in Still's look. The
+   values come with a pack's look (still-packs.js trustedVars), so without one
+   nothing is set here; text takes the colour of its own ground. */
+.st-trusted-sheet { color: var(--still-text); }
 
 /* --------------------------------------------------------------- base */
 :where(html) {
@@ -360,7 +365,6 @@
 .st-update-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .st-update-title { display: block; font-size: calc(15px * var(--st-type)); line-height: 21px; font-weight: 560; }
 .st-update-note { display: block; white-space: pre-line; font-size: calc(12.5px * var(--st-type)); line-height: 17px; font-weight: 450; color: var(--still-muted); font-variant-numeric: tabular-nums; }
-[data-still-theme="light"] .st-update-note { color: var(--still-accent); }
 .st-update .st-update-action {
   box-sizing: border-box; display: inline-flex; align-items: center; gap: 8px;
   flex: none; margin: 0; margin-inline-start: 12px; min-height: 36px; padding: 0 12px;
