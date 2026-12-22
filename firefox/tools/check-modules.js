@@ -109,6 +109,7 @@ async function sourcePack(modules) {
     await press(at[0] + 14, at[1]);
     await until('gBrowser.tabs.indexOf(gBrowser.selectedTab) === 1', 'a press on a dot opens that slot');
     await run(bar);
+    await wait(500);
     await shot('strip-site');
     assert.equal(await run('return start.hidden'), true, 'the section shows on the new tab page only');
     await run('gBrowser.selectedTab = gBrowser.tabs[0]');
