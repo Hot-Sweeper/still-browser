@@ -24,6 +24,8 @@
 export const SYNC_PROTOCOL = 2;
 /** A stamp further ahead of this device's own clock waits until its time comes. */
 export const MAX_AHEAD_MS = 10 * 60 * 1000;
+/** Two devices whose clocks agree to within MAX_AHEAD_MS sync; a stamp further ahead than this cannot come from a clock that was right (storeHeal). */
+export const HEAL_MS = 2 * MAX_AHEAD_MS;
 const COUNT_MAX = 0xffff;
 
 /* ------------------------------------------------------------------ clock */
@@ -66,15 +68,17 @@ export function receive(clock, stamp, wall) {
 }
 
 /**
- * A clock for one device: { stamp(), receive(stamp), reset(), state }. now() is
- * the wall clock. reset(): forget a state from when the wall clock was wrong.
+ * A clock for one device: { stamp(at), receive(stamp), reset(), state }. now() is
+ * the wall clock. stamp(at): for something done at that time, now when not said
+ * (never later than now, and always after everything this clock saw).
+ * reset(): forget a state from when the wall clock was wrong.
  */
 export function createClock(device, { now = Date.now, state = { l: 0, c: 0 } } = {}) {
   if (!isDeviceId(device)) throw new Error('A device id is 16 hex letters');
   let s = { l: state.l || 0, c: state.c || 0 };
   return {
     device,
-    stamp() { s = tick(s, now()); return formatStamp(s.l, s.c, device); },
+    stamp(at = Infinity) { s = tick(s, Math.floor(Math.min(at, now()))); return formatStamp(s.l, s.c, device); },
     receive(stamp) { s = receive(s, stamp, now()); },
     reset() { s = { l: 0, c: 0 }; },
     get state() { return { ...s }; },
@@ -163,15 +167,17 @@ export function mergeFields(local = {}, remote = {}) {
  * against base, the values as this device last knew them. New or different:
  * a change, unless the record says the same already; no longer there: a
  * removal. The record is never the measure of what is missing here.
+ * at: one stamp, or path -> stamp (lists from files written at different times).
  */
+const atOf = (at, path) => (typeof at === 'function' ? at(path) : at);
 export function diffValues(fields, values, base, at) {
   const changes = {};
   for (const path of sortKeys(values)) {
     if (own(base, path) && same(base[path], values[path])) continue;
     const f = own(fields, path) ? fields[path] : null;
-    if (!live(f) || !same(f.v, values[path])) changes[path] = { v: clone(values[path]), at };
+    if (!live(f) || !same(f.v, values[path])) changes[path] = { v: clone(values[path]), at: atOf(at, path) };
   }
-  for (const path of sortKeys(base)) if (!own(values, path) && own(fields, path) && live(fields[path])) changes[path] = { gone: true, at };
+  for (const path of sortKeys(base)) if (!own(values, path) && own(fields, path) && live(fields[path])) changes[path] = { gone: true, at: atOf(at, path) };
   return changes;
 }
 
@@ -181,10 +187,24 @@ export const valuesOf = (fields = {}) => Object.fromEntries(sortKeys(fields).fil
 /* ------------------------------------------------------------------ store
    What a device keeps: { seq, records: { "<type>|<key>": { type, key, fields } } }.
    seq counts every field this device took in, its own and others'; each field
-   remembers the seq it came with, so a peer asks for "everything after 41". */
+   remembers the seq it came with, so a peer asks for "everything after 41".
+   Such a count is a cursor, "<count's name>-<seq>": the device gives its count
+   a new random name (id) at every start, so a count from before a power cut or
+   a backup put back never passes for this one; it reads as 0, and everything
+   is said again. */
 
 export const recordId = (type, k = '') => `${type}|${k}`;
-export const emptyStore = () => ({ seq: 0, records: {} });
+export const emptyStore = (id = '0'.repeat(16)) => ({ id, seq: 0, records: {} });
+/** A cursor as it travels; '' is none yet. */
+export const isCursor = (c) => c === '' || (typeof c === 'string' && /^[0-9a-f]{16}-[0-9]{1,15}$/.test(c));
+export const cursorOf = (store, seq = store.seq) => `${store.id}-${seq}`;
+/** The seq a cursor stands for in this store: 0 when it names another count. */
+export function seqOf(store, cursor) {
+  const n = isCursor(cursor) && cursor.startsWith(`${store.id}-`) ? Number(cursor.slice(17)) : 0;
+  return n <= store.seq ? n : 0;
+}
+/** Whether all up to cursor b is known to whoever knows all up to cursor a. */
+export const reaches = (a, b) => b === '' || Number(b.slice(17)) === 0 || (a.slice(0, 16) === b.slice(0, 16) && Number(b.slice(17)) <= Number(a.slice(17)));
 
 /**
  * This device's own changes into the store, whatever its clock says (a wrong
@@ -293,6 +313,8 @@ const rule = (re, min, max) => (s) => typeof s === 'string' && s.length >= min &
 /** The pack id rule of still-packs.js (ID, 3 to 64 letters). */
 export const isPackId = rule(/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/, 3, 64);
 export const isAppId = rule(/^still(?:-[a-z0-9]+)*$/, 5, 64);
+/** The packs every app brings itself: in the lists, never installed. */
+export const BUILT_IN = Object.freeze(['app.still.base', 'app.still.still']);
 const isOptionKey = rule(/^[a-z0-9]+(?:\.[a-z0-9]+)*$/, 1, 64);
 const isSettingKey = rule(/^[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*$/, 1, 64);
 const isEntry = rule(/^[A-Za-z0-9][A-Za-z0-9._:-]*$/, 1, 128);
@@ -386,13 +408,12 @@ const fieldsOf = (store, type, k = '') => { const id = recordId(type, k); return
 /**
  * { keys: id -> { x, s } of every device that counts, me first; known: every
  * id one of them names, Disconnected or not; gone: the Disconnected ones }.
- * me: { id, x, s }. forgiven: { id: stamp }, Disconnects taken back here.
+ * me: { id, x, s }.
  */
-export function countedDevices(store, me, { forgiven = {} } = {}) {
-  const gone = new Set();
-  for (const [p, f] of Object.entries(fieldsOf(store, REVOKED))) { const id = splitKey(p)[1]; if (!own(forgiven, id) || forgiven[id] !== f.at) gone.add(id); }
+export function countedDevices(store, me) {
+  const gone = new Set(Object.keys(fieldsOf(store, REVOKED)).map((p) => splitKey(p)[1]));
   const keys = new Map([[me.id, { x: me.x, s: me.s }]]);
-  const known = new Set();
+  const known = new Set([me.id]);
   for (const by of keys.keys()) {
     for (const [id, f] of Object.entries(fieldsOf(store, DEVICES, by))) { known.add(id); if (!gone.has(id) && !keys.has(id)) keys.set(id, f.v); }
   }
@@ -402,13 +423,15 @@ export function countedDevices(store, me, { forgiven = {} } = {}) {
 /**
  * Whether something here uses a field: (type, key, path, field) -> boolean.
  * contracts: { app: ownOf(contract) } of the apps here; lists: apps with a pack
- * list here; packs: { id: [option keys] }, the packs this device has or had.
+ * list here; packs: { id: [option keys] }, the packs this device has or had;
+ * unread: apps here whose file cannot be read now, so all about them counts.
  */
-export function usesOf({ contracts = {}, lists = [], packs = {} } = {}) {
-  const here = new Set(['shared', ...lists]);
+export function usesOf({ contracts = {}, lists = [], packs = {}, unread = [] } = {}) {
+  const here = new Set(['shared', ...lists, ...unread]);
   return (type, k, path, f) => {
     if (type === 'settings' || isOwn(type, k)) {
       const app = k.split('/')[0];
+      if (unread.includes(app)) return true;
       const p = type === 'settings' ? `setting/${path}` : path;
       return own(contracts, app) && contracts[app].paths.includes(p) && (f.gone === true || own(contracts[app].check(p, f.v), 'ok'));
     }
@@ -416,6 +439,7 @@ export function usesOf({ contracts = {}, lists = [], packs = {} } = {}) {
     const p = splitKey(path);
     if (p[0] === 'apps') return here.has(p[1]);
     const id = p[0] === 'pack' ? p[1] : p[2];
+    if (BUILT_IN.includes(id)) return p[0] === 'list' && here.has(p[1]) && p[3] !== 'option';
     return own(packs, id) && (p[0] === 'pack' || here.has(p[1])) && (p[3] !== 'option' || packs[id].includes(p[4]));
   };
 }
@@ -425,6 +449,8 @@ export function usesOf({ contracts = {}, lists = [], packs = {} } = {}) {
  * it, and for all of them. So one device cannot fill a store, and a whole store
  * always fits one exchange. What something here uses always has room.
  */
+/** An exchange with more wrong signatures than this is read no further: an honest device passes on none. */
+export const MAX_FORGED = 100;
 export const LIMITS = Object.freeze({ fields: 10000, bytes: 3 * 1024 * 1024, allFields: 30000, allBytes: 6 * 1024 * 1024 });
 
 function roomIn(store, me, uses, limits) {
@@ -468,11 +494,13 @@ const put = (store, type, k, path, f) => {
  * check: { signed(publicKey, message, sig), idOf(x, s) }.
  * Returns { changed, refused, waiting, newest: the newest stamp taken or null }.
  */
-export function takeRecords(store, me, records, { now, check, uses = () => false, forgiven, limits = LIMITS }) {
+export function takeRecords(store, me, records, { now, check, uses = () => false, limits = LIMITS }) {
   const out = { changed: 0, refused: 0, waiting: false, newest: null };
   const room = roomIn(store, me, uses, limits);
-  let who = countedDevices(store, me, { forgiven });
+  let who = countedDevices(store, me);
+  let forged = 0;
   const one = (type, k, path, f) => {
+    if (forged > MAX_FORGED) { out.refused++; return false; }
     const had = own(fieldsOf(store, type, k), path) ? fieldsOf(store, type, k)[path] : undefined;
     const no = () => { out.refused++; return false; };
     if (!fieldOk(type, k, path, f)) return no();
@@ -483,7 +511,7 @@ export function takeRecords(store, me, records, { now, check, uses = () => false
     if (type === REVOKED && !who.known.has(splitKey(path)[1])) return no();
     // Room before the signature: a flood costs no arithmetic.
     if (!room.fits(type, k, path, f, had)) return no();
-    if (!check.signed(by.s, fieldMessage(type, k, path, f), f.sig)) return no();
+    if (!check.signed(by.s, fieldMessage(type, k, path, f), f.sig)) { forged++; return no(); }
     if (stampWall(f.at) > now + MAX_AHEAD_MS) { out.waiting = true; return false; }
     room.take(type, k, path, f, had);
     put(store, type, k, path, f);
@@ -502,7 +530,7 @@ export function takeRecords(store, me, records, { now, check, uses = () => false
     }
   }
   for (const r of list) if (r.type === REVOKED) each(r);
-  who = countedDevices(store, me, { forgiven });
+  who = countedDevices(store, me);
   for (const r of list) if (r.type !== REVOKED && r.type !== DEVICES) each(r);
   return out;
 }
@@ -514,8 +542,8 @@ export function takeRecords(store, me, records, { now, check, uses = () => false
  * nothing does. Every device does this for what it keeps, so all end up with
  * the same values. sign(message) -> sig. Returns how many fields were dropped.
  */
-export function storeSettle(store, me, { uses = () => false, sign, forgiven } = {}) {
-  const who = countedDevices(store, me, { forgiven });
+export function storeSettle(store, me, { uses = () => false, sign } = {}) {
+  const who = countedDevices(store, me);
   let dropped = 0;
   for (const rid of sortKeys(store.records)) {
     const r = store.records[rid];
@@ -539,12 +567,14 @@ function again(store, me, r, path, f, at, sign) {
 }
 
 /**
- * After this computer's clock was wrong: a clock state, and fields here, more
- * than MAX_AHEAD_MS ahead of the wall clock would win over every change to
- * come. The clock starts again at now, and those fields are stamped again, now.
+ * After this computer's clock was ahead: a clock state, and fields here, more
+ * than HEAL_MS ahead of the wall clock would win over every change to come.
+ * The clock starts again at now, and those fields are stamped again, now.
+ * Only while another device's clock says the same time: alone, a clock that is
+ * behind now looks just like one that was ahead before.
  */
 export function storeHeal(store, me, clock, { now, sign }) {
-  const limit = now + MAX_AHEAD_MS;
+  const limit = now + HEAL_MS;
   let newest = null;
   const ahead = [];
   for (const rid of sortKeys(store.records)) for (const path of sortKeys(store.records[rid].fields)) {
@@ -578,11 +608,18 @@ export function storeHeal(store, me, clock, { now, sign }) {
    embedded files and manifest a web store keeps, anything this view does
    not name.
 
+   A list says something about the packs that are here (and BUILT_IN), no more:
+   a pack whose file is still on its way, or that only a record knows, is in no
+   list here until it is, so an app that writes its list says nothing about it.
+   Removing a pack is one word, pack/<pack> gone. What the lists said about it
+   stays in the record and counts again when it is back: by Undo, or because
+   another device updated it after that.
+
    What changed here is told against base, this view as this device last left
    it: { lists: [names], v: { path: value } }. A list base does not know (a new
    device, an app that just came or came back) is fresh: nothing of it is sent
-   until another device was heard; then it joins, what the others have wins
-   and only what no device ever had is added. */
+   until another device was heard; then it joins: what the others have wins,
+   and what no device has is added. An old removal is no device having it. */
 
 /** More removals than this in one batch (or every pack, when more than one) wait for the person. */
 export const HOLD_REMOVALS = 2;
@@ -599,8 +636,12 @@ function listsOf(state) {
 }
 
 /** The list a path belongs to: shared (with the installed packs), or an app. */
-const listOfPath = (path) => { const p = splitKey(path); return p[0] === 'pack' ? 'shared' : p[1]; };
+export const listOfPath = (path) => { const p = splitKey(path); return p[0] === 'pack' ? 'shared' : p[1]; };
 const inLists = (values, lists) => Object.fromEntries(Object.entries(values).filter(([p]) => lists.includes(listOfPath(p))));
+/** Whether a pack is here, for the lists: installed, or one every app brings itself. */
+const isHere = (installed, id) => BUILT_IN.includes(id) || (isObj(installed) && own(installed, id));
+/** The pack a path is about, or null. */
+const packOfPath = (path) => { const p = splitKey(path); return p[0] === 'pack' ? p[1] : p[0] === 'list' ? p[2] : null; };
 /** The lists this state speaks for. */
 const listsHere = (state) => [...(isObj(state.shared) ? ['shared'] : []), ...sortKeys(isObj(state.apps) ? state.apps : {}).filter((app) => isObj(state.apps[app]))];
 
@@ -654,13 +695,38 @@ export function diffPacksState(fields = {}, state = {}, base, at, { join = false
   const told = valuesOf(fields);
   const values = packsValues(state, (path) => (known.includes(listOfPath(path)) ? was : told)[path]);
   const changes = diffValues(fields, inLists(values, known), was, at);
+  // A pack that is not here any more: its own removal says it all.
+  for (const path of sortKeys(changes)) if (changes[path].gone && path.startsWith('list/') && !isHere(state.installed, packOfPath(path))) delete changes[path];
   if (!join) return { changes, base: { lists: known, v: inLists(values, known) } };
-  for (const path of sortKeys(values)) if (!known.includes(listOfPath(path)) && !own(fields, path)) changes[path] = { v: clone(values[path]), at };
+  // A pack no device has (any more) joins with all this device says about it.
+  const has = (path) => own(fields, path) && live(fields[path]);
+  const newPack = (id) => id !== null && !BUILT_IN.includes(id) && own(values, key('pack', id)) && !has(key('pack', id));
+  for (const path of sortKeys(values)) {
+    if (known.includes(listOfPath(path)) || (has(path) && (!newPack(packOfPath(path)) || same(fields[path].v, values[path])))) continue;
+    changes[path] = { v: clone(values[path]), at: atOf(at, path) };
+  }
   return { changes, base: { lists: [...new Set(['shared', ...here])], v: values } };
 }
 
 /** base without some packs: the person keeps what other devices removed, so it is all said anew. */
-export const forgetPacks = (base, ids) => ({ ...base, v: Object.fromEntries(Object.entries(base.v).filter(([path]) => { const p = splitKey(path); return !ids.includes(p[0] === 'pack' ? p[1] : p[0] === 'list' ? p[2] : null); })) });
+export const forgetPacks = (base, ids) => ({ ...base, v: Object.fromEntries(Object.entries(base.v).filter(([path]) => !ids.includes(packOfPath(path)))) });
+/** The part of a base about some lists, on top of another one (the lists of an app whose file cannot be read now stay as they were). */
+export function withLists(base, from, names) {
+  const keep = (from?.lists || []).filter((n) => names.includes(n) && !base.lists.includes(n));
+  return keep.length ? { lists: [...base.lists, ...keep], v: { ...base.v, ...inLists(from.v, keep) } } : base;
+}
+/** base without some lists: they are fresh again. */
+export const withoutLists = (base, names) => (base ? { lists: base.lists.filter((n) => !names.includes(n)), v: Object.fromEntries(Object.entries(base.v).filter(([p]) => !names.includes(listOfPath(p)))) } : base);
+
+/** The pack files the record names: Map of sha256 to the ids of the packs it says are in it. */
+export function filesOf(fields = {}) {
+  const out = new Map();
+  for (const path of sortKeys(fields)) {
+    const f = fields[path];
+    if (path.startsWith('pack/') && live(f) && fieldOk(PACKS_STATE, '', path, f)) out.set(f.v.file, [...(out.get(f.v.file) || []), packOfPath(path)]);
+  }
+  return out;
+}
 
 /**
  * The record into packs/state.json: what it says is here changes, what it
@@ -685,10 +751,11 @@ export const forgetPacks = (base, ids) => ({ ...base, v: Object.fromEntries(Obje
  * (removed, as the engine's own Remove), at `now`. More than HOLD_REMOVALS
  * at once, or every pack, is held instead: kept as it is here and listed in
  * held, until the person answers (confirm: the ids they agreed to remove).
+ * What was held before (heldBefore) stays held, however few are left of it.
  *
  * Returns { state, base, pending, need, removed, held, locked }.
  */
-export function applyPacksState(fields = {}, state = {}, { lists: known = ['shared', ...listsHere(state)], files = [], now = Date.now(), confirm = [], checked = null, approved = {}, lock = true } = {}) {
+export function applyPacksState(fields = {}, state = {}, { lists: known = ['shared', ...listsHere(state)], files = [], now = Date.now(), confirm = [], held: heldBefore = [], checked = null, approved = {}, lock = true } = {}) {
   const have = new Set(files);
   const next = clone(state) || {};
   const paths = sortKeys(fields).filter((p) => fieldOk(PACKS_STATE, '', p, fields[p]) && known.includes(listOfPath(p))).map((p) => [p, splitKey(p), fields[p]]);
@@ -699,7 +766,7 @@ export function applyPacksState(fields = {}, state = {}, { lists: known = ['shar
   // Removals: into the Undo list, or held when there are too many at once.
   const goneHere = before.filter((id) => goneIds.has(id));
   const unconfirmed = goneHere.filter((id) => !confirm.includes(id));
-  const held = holdRemovals(unconfirmed.length, before.length) ? unconfirmed : [];
+  const held = holdRemovals(unconfirmed.length, before.length) ? unconfirmed : unconfirmed.filter((id) => heldBefore.includes(id));
   const removed = goneHere.filter((id) => !held.includes(id));
 
   // Installed packs.
@@ -714,7 +781,7 @@ export function applyPacksState(fields = {}, state = {}, { lists: known = ['shar
     for (const k of PACK_KEYS) if (f.v[k] !== undefined) rec[k] = clone(f.v[k]);
     const check = checked && own(checked, rec.file) && isObj(checked[rec.file]) ? checked[rec.file] : null;
     if (!have.has(rec.file)) {
-      if (check?.refused) continue; // this device already refused that file: never asked for again
+      if (check && (check.refused || check.id !== id)) continue; // no pack, or another one: never asked for again
       pending.push(id);
       if (!need.includes(rec.file)) need.push(rec.file);
       continue;
@@ -738,7 +805,6 @@ export function applyPacksState(fields = {}, state = {}, { lists: known = ['shar
     if (p[0] !== 'list') continue;
     const [, name, id, what, sub] = p;
     if (!told.has(name)) told.set(name, new Map());
-    if (goneIds.has(id) && !held.includes(id)) continue;
     if (!told.get(name).has(id)) told.get(name).set(id, []);
     told.get(name).get(id).push([what, sub, f]);
   }
@@ -751,7 +817,7 @@ export function applyPacksState(fields = {}, state = {}, { lists: known = ['shar
     const stays = [];
     for (const id of new Set([...words.keys(), ...Object.keys(herePacks), ...hereOrder])) {
       if (FORBIDDEN.has(id) || removed.includes(id)) continue;
-      const say = held.includes(id) ? [] : words.get(id) || [];
+      const say = (isHere(installed, id) && !held.includes(id) && words.get(id)) || [];
       const place = say.find(([what]) => what === 'place')?.[2];
       const about = say.filter(([what]) => what !== 'place');
       if (about.some(([, , f]) => live(f)) || (own(herePacks, id) && !about.length && !place?.gone)) {
@@ -833,8 +899,10 @@ export function applyPacksState(fields = {}, state = {}, { lists: known = ['shar
    left them ({ made, values: { path: { v } } }, { path: {} } for none), not
    against the record: a value another device's newer app knows and this one
    does not is no removal here. A path seen for the first time is fresh: the
-   first sync after it joins (what the others have wins, the rest is added),
-   unless the person changes it before that.
+   first sync after it joins (what the others have wins, what no device has is
+   added; an old reset is no device having it), unless the person changes it
+   before that. A value the contract does not take any more (an app update)
+   stays here and in base, so what the person picks next is a change.
 
    made is the app's own mark on its file (user.made, PACK-FORMAT.md), written
    once when the file is new. Another mark than base has: the app starts with
@@ -901,7 +969,7 @@ const ownScope = (contract) => contract.paths.filter((p) => { const [type, k, pa
 /**
  * What the person changed in one app since base, stamped `at`: { changes, base }.
  * join: right after hearing from another device, fresh values the record has
- * never seen are added.
+ * no value for are added.
  */
 export function diffOwn(fields, user, base, at, { own: contract, join = false }) {
   const changes = {};
@@ -911,8 +979,11 @@ export function diffOwn(fields, user, base, at, { own: contract, join = false })
   for (const path of ownScope(contract)) {
     const raw = ownGet(user, path);
     const value = checkedOwn(contract, path, raw);
-    if (!absent(raw) && (absent(value) || !travels(path, value))) continue; // not a value of this contract, or none that can travel: it stays here, and is no removal
     const was = own(before, path) && isObj(before[path]) ? before[path] : null;
+    if (!absent(raw) && (absent(value) || !travels(path, value))) { // not a value of this contract, or none that can travel: it stays here, and is no removal
+      next[path] = { v: clone(raw), ...(!was || was.fresh ? { fresh: true } : {}) };
+      continue;
+    }
     const moved = !!was && !sameRaw(was.v, raw) && !(was.fresh && absent(raw));
     const f = fields[path];
     next[path] = absent(raw) ? {} : { v: clone(raw) };
@@ -920,7 +991,7 @@ export function diffOwn(fields, user, base, at, { own: contract, join = false })
       if (absent(raw)) { if (live(f)) changes[path] = { gone: true, at }; } else if (!live(f) || !same(f.v, value)) changes[path] = { v: clone(value), at };
     } else if (!was || was.fresh) {
       if (!join) next[path].fresh = true;
-      else if (!f && !absent(value)) changes[path] = { v: clone(value), at };
+      else if (!live(f) && !absent(value)) changes[path] = { v: clone(value), at };
     }
   }
   return { changes, base: { made, values: next } };
@@ -938,14 +1009,13 @@ export function applyOwn(fields, user, { own: contract, base }) {
     const f = fields[path];
     if (base?.values?.[path]?.fresh) { values[path] = clone(base.values[path]); continue; }
     const here = checkedOwn(contract, path, ownGet(next, path));
-    if (!absent(here) && !travels(path, here)) continue;
+    if (!absent(here) && !travels(path, here)) { values[path] = { v: clone(ownGet(next, path)) }; continue; }
     if (live(f)) {
       const value = checkedOwn(contract, path, f.v);
       if (!absent(value) && !sameRaw(here, value)) ownSet(next, path, withHere(contract, path, ownGet(next, path), value));
     } else if (f) ownSet(next, path, undefined);
     const raw = ownGet(next, path);
-    if (absent(raw)) values[path] = {};
-    else if (!absent(checkedOwn(contract, path, raw))) values[path] = { v: clone(raw) };
+    values[path] = absent(raw) ? {} : { v: clone(raw) };
   }
   return { user: next, base: { made: typeof next.made === 'string' ? next.made : null, values } };
 }

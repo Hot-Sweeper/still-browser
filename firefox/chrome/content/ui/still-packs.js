@@ -216,7 +216,7 @@ export const PACK_TEXT = Object.freeze({
     // A value left out, for whoever uses the pack: what it is and one short why (leftOutWords).
     plain: {
       value: 'The pack\'s value does not fit here', none: 'This app does not have it', never: 'Packs may not change this', unknown: 'Still does not know this',
-      file: 'Its file is missing or cannot be read', long: 'It is longer than 2 seconds', big: 'The picture is too large', letters: 'It lacks some letters',
+      file: 'Its file is missing or cannot be read', long: 'It is longer than 2 seconds', big: 'The picture is too large', letters: 'It lacks some letters', fonts: 'This app keeps its own fonts',
       oled: 'OLED always stays black', code: 'Its code does not follow the rules',
       desktop: 'Only on the desktop', phone: 'Only on the phone',
     },
@@ -311,6 +311,7 @@ export const PACK_TEXT = Object.freeze({
     curve: 'a curve is four numbers: x from 0 to 1, y from -0.5 to 1.6',
     fontFile: 'names a file in fonts/ that is not in the pack, or "inter"',
     fontLetters: (file) => `${file || 'the font'} lacks some Latin or German letters (äöüß), so Inter stays`,
+    keepsFonts: (app) => `${app} keeps its own fonts`,
     layoutOf: (app) => `the layout of ${app}`,
     layoutOption: (key) => `layout option ${key}`,
     noLayoutOption: (app, key) => `${app} has no layout option "${key}"`,
@@ -361,7 +362,7 @@ export const PACK_TEXT = Object.freeze({
     leftOut: (n) => `${plural(n, 'Wert', 'Werte')} ausgelassen`,
     plain: {
       value: 'Der Wert aus dem Pack passt hier nicht', none: 'Das gibt es in dieser App nicht', never: 'Das dürfen Packs nicht ändern', unknown: 'Das kennt Still nicht',
-      file: 'Die Datei fehlt oder ist nicht lesbar', long: 'Länger als 2 Sekunden', big: 'Das Bild ist zu groß', letters: 'Es fehlen Buchstaben',
+      file: 'Die Datei fehlt oder ist nicht lesbar', long: 'Länger als 2 Sekunden', big: 'Das Bild ist zu groß', letters: 'Es fehlen Buchstaben', fonts: 'Diese App behält ihre eigenen Schriften',
       oled: 'OLED bleibt immer schwarz', code: 'Der Code hält sich nicht an die Regeln',
       desktop: 'Nur am Desktop', phone: 'Nur am Handy',
     },
@@ -453,6 +454,7 @@ export const PACK_TEXT = Object.freeze({
     curve: 'eine Kurve sind vier Zahlen: x von 0 bis 1, y von -0,5 bis 1,6',
     fontFile: 'nennt weder eine Datei in fonts/ dieses Packs noch "inter"',
     fontLetters: (file) => `${file ? `${file} fehlen` : 'der Schrift fehlen'} einige lateinische oder deutsche Buchstaben (äöüß), also bleibt Inter`,
+    keepsFonts: (app) => `${app} behält die eigenen Schriften`,
     layoutOf: (app) => `die Anordnung von ${app}`,
     layoutOption: (key) => `die Anordnungsoption ${key}`,
     noLayoutOption: (app, key) => `${app} hat keine Anordnungsoption "${key}"`,
@@ -621,7 +623,7 @@ function normaliseFiles(raw) {
       continue;
     }
     const ext = name.split('.').pop();
-    const kind = KINDS[ext];
+    const kind = own(KINDS, ext) ? KINDS[ext] : null;
     if (!kind) refuse('fileType', name, ext);
     if (FOLDER[kind] && !name.startsWith(FOLDER[kind])) refuse('folder', name, kind, FOLDER[kind]);
     if (kind === 'image' && data.length > LIMITS.image) refuse('imageBig', name, LIMITS.image / MB);
@@ -753,10 +755,11 @@ const BACKGROUND = /^background\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const imageFormat = (name) => (name.startsWith('icons/') ? { types: ['svg'], mono: true, grid: 24 }
   : BACKGROUND.test(name) ? { types: ['png', 'webp'] } : own(IMAGE_FORMATS, name) ? IMAGE_FORMATS[name] : undefined);
 const BOTH = ['desktop', 'phone'];
+const HOME_PAGE = ['home.sections', 'home.order', 'home.shown', 'home.columns', 'home.rows', 'home.style', 'home.size'];
 /** Whether a setting, a layout option or an action is about safety: one word of its name is enough (update-check, autoUpdate, module.approve).
-    "home" is the person's own server, except where it can only be the Home page: the action `home` (go there) and a layout option of that page (`home.sections`).
+    "home" is the person's own server, except where it can only be the Home page: the action `home` (go there) and these layout options of that page (HOME_PAGE).
     @param {'option'|'action'} [kind] a layout option or an action; left out for a setting */
-export const isNever = (key, kind) => (kind === 'action' ? String(key).replace(/^home$/, '') : kind === 'option' ? String(key).replace(/^home\./, '') : String(key)).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z])([A-Z][a-z])/g, '$1 $2').toLowerCase().split(/[^a-z]+/).some((w) => NEVER_PACKABLE.includes(w));
+export const isNever = (key, kind) => ((kind === 'action' && key === 'home') || (kind === 'option' && HOME_PAGE.includes(key)) ? '' : String(key)).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z])([A-Z][a-z])/g, '$1 $2').toLowerCase().split(/[^a-z]+/).some((w) => NEVER_PACKABLE.includes(w));
 export function normaliseContract(contract = {}) {
   const specOf = (o) => {
     if (o.type === 'choice') return { type: 'choice', choices: (o.choices || []).map((c) => (isObj(c) ? c.value : c)), default: o.default };
@@ -788,7 +791,7 @@ export function normaliseContract(contract = {}) {
   });
   let slots;
   try { slots = StillModules.normaliseSlots(contract.slots || [], contract.app || null); } catch (e) { console.warn(`packs: contracts/slots.json: ${e.message}`); slots = new Map(); }
-  return { version: contract.version ?? 1, layouts, settings, images: contract.images || ['logo', 'cover', 'icons/*'], iconNames: contract.iconNames || null, slots, actions, gestures };
+  return { version: contract.version ?? 1, layouts, settings, images: contract.images || ['logo', 'cover', 'icons/*'], iconNames: contract.iconNames || null, fonts: contract.fonts !== false, slots, actions, gestures };
 }
 
 /* ------------------------------------------------- your own, on other devices
@@ -1187,6 +1190,7 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
       if (own(entry.type, 'font')) {
         const f = entry.type.font;
         if (f === 'inter') e.type.font = 'inter';
+        else if (!C.fonts) { if (meantHere(e)) drop(`${where}.type.font`, W.keepsFonts(appName), 'fonts'); }
         else if (typeof f !== 'string' || !f.startsWith('fonts/') || !files.has(f)) drop(`${where}.type.font`, W.fontFile, 'file');
         else {
           const covers = fontCovers(files.get(f));
@@ -1829,6 +1833,7 @@ export function hostApprovals(host, first = null, { legacyKey = LEGACY_APPROVALS
   const queue = []; // changes not yet written, oldest first
   const listeners = new Set();
   let running = null;
+  let saves = 0, reading = Promise.resolve();
   // What the engine sees: the file, then what is still on its way.
   const view = () => {
     const v = clone(disk);
@@ -1885,16 +1890,27 @@ export function hostApprovals(host, first = null, { legacyKey = LEGACY_APPROVALS
       }
       seen = n;
       if (!Object.keys(changes).length) return running || Promise.resolve();
+      saves++;
       queue.push(changes);
       return kick();
     },
     /** fn(approvals) whenever the file changed under the engine (another app, a write that came back different). */
     changed(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     /** Read the file again (the shell saw the packs folder change). */
-    async refresh() {
-      if (running) await running;
-      disk = tidy(await host.read());
-      tellAll();
+    refresh() {
+      // One reading at a time, and again when something was saved meanwhile: an old
+      // reading would bring back a module just turned off, or drop an approval.
+      const again = async () => {
+        for (;;) {
+          while (running) await running;
+          const at = saves, raw = await host.read();
+          if (at !== saves) continue;
+          disk = tidy(raw);
+          return tellAll();
+        }
+      };
+      reading = reading.then(again, again);
+      return reading;
     },
     /** Settles once the localStorage approvals are in the file (or none were there). */
     ready,
@@ -2068,12 +2084,12 @@ export function sharedStore(host, first = {}, { tries = 6, tell = (e) => console
 
 /* The folder's two lists as files (PACK-FORMAT.md, Where packs live):
 
-   state.json        { v: 1, shared: { order, packs }, installed: { id: { fingerprint,
+   state.json        { v: 1, made, shared: { order, packs }, installed: { id: { fingerprint,
                      source, added } }, removed: [{ id, at, name, lists,
                      installed: { fingerprint, source, added } }] }
    apps/<app>.json   { v: 1, list: { follow, order, packs }, user: { settings, layout,
                      arrange, gestures, made, contract } } (for the sync service. made:
-                     a mark written once, when the file is new. contract: what the app
+                     a mark written once, when the file is new, as in state.json. contract: what the app
                      takes of them, declaredContract)
 
    A pack whose file is missing, unreadable or not what its fingerprint says
@@ -2128,14 +2144,15 @@ export const packsFolder = Object.freeze({
   },
   /** What to write: { state, app (JSON texts), files: { fingerprint: zip bytes } the folder
       lacks, keep: [every fingerprint the lists name] }. have: fingerprints already there;
-      arrived: { fingerprint: bytes } packs as they arrived, written as they are. */
+      arrived: { fingerprint: bytes } packs as they arrived, written as they are, and given each time: a file
+      nobody named for a while may be gone from the folder since. */
   write(state, { app = 'still', have = new Set(), arrived = {} } = {}) {
     const files = {}, keep = new Set();
     const slim = (rec) => {
       if (!isObj(rec)) return null;
       const fp = rec.fingerprint;
       if (typeof fp === 'string') keep.add(fp);
-      if (isObj(rec.files) && typeof fp === 'string' && !have.has(fp) && !files[fp]) {
+      if (isObj(rec.files) && typeof fp === 'string' && (!have.has(fp) || arrived[fp]) && !files[fp]) {
         files[fp] = arrived[fp] || writeZip(Object.fromEntries(Object.entries(rec.files).map(([p, s]) => [p, b64.to(s)])));
       }
       return Object.fromEntries(Object.entries(rec).filter(([k]) => k !== 'manifest' && k !== 'files'));
@@ -2844,11 +2861,13 @@ export function createPacks({
   store.attach?.({ state: () => state, reload: (next) => api.reload(next) });
   // The shared folder also says what this app takes, so the sync service, which
   // knows no app, can check what a person set here and what another device sends;
-  // and since when this file is, so a file that starts anew never reads as a reset.
-  if (store.attach && Object.keys(contract).length) {
+  // and since when each file is, so one that starts anew never reads as a reset.
+  if (store.attach) {
+    const mark = () => [...globalThis.crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, '0')).join('');
+    if (!state.made) { state.made = mark(); save(); }
     const declared = declaredContract(contract);
-    if (!state.user.made || !sameValue(state.user.contract, declared)) {
-      state.user.made ||= [...globalThis.crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, '0')).join('');
+    if (Object.keys(contract).length && (!state.user.made || !sameValue(state.user.contract, declared))) {
+      state.user.made ||= mark();
       state.user.contract = declared;
       save();
     }

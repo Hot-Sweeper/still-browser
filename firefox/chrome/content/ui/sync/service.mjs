@@ -23,9 +23,9 @@
 //
 // The socket speaks one JSON object per line: { id, call, args } in,
 // { id, ok, result } or { id, ok: false, error } out. Calls: status,
-// connect.start, connect.ask { url }, connect.confirm, connect.cancel,
+// connect.start { fresh }, connect.ask { url }, connect.confirm, connect.cancel,
 // disconnect { id, undo }, disconnect.undo { id }, disconnect.flush,
-// held.answer { remove }, home.set { on }, sync.now.
+// held.answer { remove }, home.set { on }, sync.now, pack.remove { id }.
 // Every answer is quick; Connect's slow steps go on in the background and
 // show in status.
 //
@@ -34,6 +34,11 @@
 // or an app that closes meanwhile cannot lose it. When the window ends (or an
 // app quits and calls disconnect.flush) it is done, and tried again with a
 // growing wait until it is.
+//
+// A computer that was Disconnected on another device needs new keys to come
+// back. It gets them only when the person asks for it: connect.start says so
+// (reason disconnected, others: who needs Connect again then), and Try again
+// calls connect.start { fresh: true }.
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import net from 'node:net';
@@ -42,7 +47,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { openPeer, gates, peerUrl, PAIR_MS } from './peer.mjs';
+import { openPeer, gates, peerUrl, sweep, PAIR_MS } from './peer.mjs';
 import { createFolderBridge } from './folder.mjs';
 
 export const PORT = 4750;
@@ -53,6 +58,7 @@ const DONE_MS = 15 * 1000;
 const MAX_LINE = 64 * 1024;
 const UNDO_MAX_MS = 30 * 1000;
 const ALONE_MS = 60 * 1000;
+const NOTE_MS = 1000;
 const RETRY_MS = [1000, 2000, 5000, 15000, 60000];
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -187,6 +193,7 @@ export async function startService({ places: P = places(), name = os.hostname(),
   };
   const allow = test?.loopback ? gates.loopback : (req) => gates.tailscaleServe(owner)(req);
 
+  for (const d of [P.packs, path.join(P.packs, 'files'), path.join(P.packs, 'apps')]) await sweep(d);
   const bridge = createFolderBridge({ packs: P.packs, view: path.join(P.sync, 'view'), log });
   const peer = await openPeer({ dir: P.sync, packs: path.join(P.sync, 'view'), name, kind, allow, hosts, now, advertise: () => advertise, folder: bridge, log });
   // 4750, or the next free port; tests take any.
@@ -249,7 +256,12 @@ export async function startService({ places: P = places(), name = os.hostname(),
         for (const d of peer.peers()) {
           if (Object.hasOwn(pending, d.id)) continue; // being Disconnected
           if (!d.reachable) continue; // a phone: it only asks, it syncs when it comes
-          try { await peer.sync(d.id); errors.delete(d.id); } catch (e) { errors.set(d.id, e.code || 'failed'); }
+          // busy: it still answers this computer's last word; the next round will do.
+          try { await peer.sync(d.id); errors.delete(d.id); } catch (e) {
+            // This computer's own disk (peer.trouble says it) is no word about the other device.
+            if (/^E[A-Z]+$/.test(e.code || '')) { if (e.status) errors.set(d.id, 'cannot-save'); else errors.delete(d.id); }
+            else if (e.code !== 'busy') errors.set(d.id, e.code || 'failed');
+          }
         }
         lastRun = now();
       } while (again);
@@ -257,12 +269,21 @@ export async function startService({ places: P = places(), name = os.hostname(),
     return syncing;
   }
   const soon = () => { if (homeOn()) syncAll().catch((e) => log('sync', e)); };
-  const timer = setInterval(soon, SYNC_EVERY_MS);
+  const tellFormer = () => peer.tellFormer().catch((e) => log('former', e.message));
+  const timer = setInterval(() => { tellFormer(); soon(); }, SYNC_EVERY_MS);
   timer.unref?.();
-  // An app changed the folder: sync after it settles.
-  let settle = null;
+  // An app changed the folder: told a moment after, with its time, whoever is in reach and Home on or
+  // off; synced after it settles.
+  let settle = null, noting = null;
+  const note = () => peer.note().catch((e) => log('note', e.message));
   const watchers = [];
-  const onFolder = () => { clearTimeout(settle); settle = setTimeout(soon, SETTLE_MS); settle.unref?.(); };
+  const onFolder = () => {
+    clearTimeout(settle);
+    settle = setTimeout(soon, SETTLE_MS);
+    settle.unref?.();
+    noting ||= setTimeout(() => { noting = null; note(); }, NOTE_MS);
+    noting.unref?.();
+  };
   for (const d of [P.packs, path.join(P.packs, 'apps')]) {
     try { fs.mkdirSync(d, { recursive: true }); watchers.push(fs.watch(d, (ev, f) => { if (f && !String(f).startsWith('.')) onFolder(); })); } catch {}
   }
@@ -279,19 +300,20 @@ export async function startService({ places: P = places(), name = os.hostname(),
     soon();
   };
   const fail = (reason) => { connect = { phase: 'failed', reason, until: now() + PAIR_MS }; asking = null; peer.closePairing(); };
-  const reasonOf = (e) => ({ 429: 'busy', 403: e.code === 'disconnected' ? 'disconnected' : 'refused', 404: 'not-open', 408: 'time', 410: 'cancelled' }[e.status] || 'unreachable');
+  const reasonOf = (e) => ({ 429: 'busy', 403: ['disconnected', 'they-disconnected'].includes(e.code) ? e.code : 'refused', 404: 'not-open', 408: 'time', 410: 'cancelled' }[e.status] || 'unreachable');
 
   async function nearby() {
     if (test?.loopback) return (test.nearby || []).filter((d) => peerUrl(d.url));
     if (!net0.ok) return [];
-    const known = new Set(peer.peers().map((p) => p.name));
+    // One that does not know this computer any more is not connected: it can be picked again.
+    const known = new Set(peer.peers().filter((p) => errors.get(p.id) !== 'not-paired').map((p) => p.name));
     // 4750, and the port this computer's share really has (another computer whose 4750 was taken likely moved the same way).
     const ports = [...new Set([PORT, Number.isInteger(settings.share) ? settings.share : listening])];
     const found = await Promise.all(net0.peers.map(async (p) => {
       for (const port of ports) {
         const url = `https://${p.dns}:${port}`;
         try {
-          const r = await fetch(`${url}/sync/v1/hello`, { signal: AbortSignal.timeout(2500) });
+          const r = await fetch(`${url}/sync/v1/hello`, { redirect: 'error', signal: AbortSignal.timeout(2500) });
           const b = await r.json();
           if (b?.still === 'sync') return { name: p.name, kind: p.kind, url };
         } catch {}
@@ -351,8 +373,8 @@ export async function startService({ places: P = places(), name = os.hostname(),
   let closed = false;
   plan(); // Disconnects a quit left behind: their window may be over already
 
-  // With nothing to keep in step the service is not needed: off for good, until the next Connect.
-  const alone = () => !closed && !peer.peers().length && !connecting() && !Object.keys(pending).length && !committing.size;
+  // With nothing to keep in step, and nothing to tell the person, the service is not needed: off for good, until the next Connect.
+  const alone = () => !closed && !peer.peers().length && !peer.again.length && !peer.lost && !connecting() && !Object.keys(pending).length && !committing.size;
   let resting = null;
   function restSoon() {
     clearTimeout(resting);
@@ -379,14 +401,23 @@ export async function startService({ places: P = places(), name = os.hostname(),
       if (connect?.phase === 'waiting' && connect.role === 'answer' && peer.peers().some((p) => p.id === connect.id)) finish(connect);
       const held = peer.held;
       const named = await bridge.names(held.ids);
-      const devices = peer.peers().filter((d) => !Object.hasOwn(pending, d.id)).map((d) => ({ id: d.id, name: d.name, kind: d.kind, lastSync: d.lastSync || null, ...(errors.has(d.id) ? { error: errors.get(d.id) } : {}) }));
+      const wrong = (d) => (peer.disconnected ? null : errors.get(d.id) || (d.apart ? 'clock-off' : null)); // Disconnected: said once, not beside each device
+      const devices = peer.peers().filter((d) => !Object.hasOwn(pending, d.id)).map((d) => ({ id: d.id, name: d.name, kind: d.kind, lastSync: d.lastSync || null, ...(wrong(d) ? { error: wrong(d) } : {}) }));
+      const gone = await peer.missing();
+      const called = gone.length ? await bridge.names(gone) : {};
       const byName = held.by ? (devices.find((d) => d.id === held.by)?.name || null) : null;
       return {
         v: 1,
         device: { id: peer.id, name: peer.name, kind },
+        disconnected: peer.disconnected, // on another device: Connect gives it new keys first
+        again: peer.again, // names of those that need Connect again since then
+        lost: peer.lost, // the devices were lost with a broken file
+        full: await peer.full(), // pack files wait: those here take all the room there is for them
+        trouble: peer.trouble, // why sync stands still here: [{ why: list | lock | disk | files | app, app }]
+        missing: gone.map((id) => ({ id, name: called[id] })), // packs whose file no device brought
         home: homeOn(),
         devices,
-        connect: connect && { phase: connect.phase, role: connect.role || null, code: connect.code || null, name: connect.name || null, kind: connect.kind || null, until: connect.until, nearby: connect.nearby || [], reason: connect.reason || null },
+        connect: connect && { phase: connect.phase, role: connect.role || null, code: connect.code || null, name: connect.name || null, kind: connect.kind || null, until: connect.until, nearby: connect.nearby || [], reason: connect.reason || null, ...(connect.reason === 'disconnected' ? { others: devices.map((d) => d.name) } : {}) },
         held: held.ids.length ? { ids: held.ids, names: held.ids.map((id) => named[id]), by: byName } : null,
         disconnecting: Object.entries(pending).map(([id, p]) => ({ id, name: p.name, until: p.until, ...(p.tries ? { failed: true } : {}) })),
         tailscale: !shares ? { ok: true } : { ok: net0.ok && (served === true || served === null), reason: !net0.ok ? net0.reason : typeof served === 'string' ? served : null, name: net0.ok && net0.dns ? net0.dns.split('.')[0] : null },
@@ -394,12 +425,26 @@ export async function startService({ places: P = places(), name = os.hostname(),
         lastSync: lastRun || null,
       };
     },
-    async 'connect.start'() {
+    async 'connect.start'(args) {
       asking?.cancel();
       asking = null;
+      const old = peer.disconnected || (connect?.phase === 'failed' && connect.reason === 'disconnected');
+      if (old && !args?.fresh) { fail('disconnected'); return calls.status(); }
+      if (old) {
+        // Disconnects not done yet, in their Undo window too, go with it: the new keys say them.
+        await Promise.allSettled([...committing.values()]);
+        await peer.renew({ out: Object.keys(pending) });
+        for (const id of Object.keys(pending)) delete pending[id];
+        await savePending();
+        plan();
+        errors.clear();
+        tellFormer();
+      }
       const why = await putOnTailnet();
       if (why) { fail(why); return calls.status(); }
       peer.openPairing({
+        onOld: () => { if (connect?.phase === 'open') fail('disconnected'); },
+        onEnd: (why, id) => { if (connect?.id === id) fail(why); },
         onShow: (x) => {
           if (connect?.phase !== 'open') return;
           connect = { ...connect, phase: 'code', role: 'answer', code: x.code, id: x.id, name: x.name, kind: x.kind, until: now() + PAIR_MS };
@@ -482,6 +527,12 @@ export async function startService({ places: P = places(), name = os.hostname(),
       soon();
       return calls.status();
     },
+    // A pack whose file no device brought: the person gives it up, everywhere.
+    async 'pack.remove'(args) {
+      await peer.removeMissing(String(args?.id || ''));
+      soon();
+      return calls.status();
+    },
     async 'home.set'(args) {
       settings.home = !!args?.on;
       await saveSettings();
@@ -502,6 +553,8 @@ export async function startService({ places: P = places(), name = os.hostname(),
     return fn(isObj(msg.args) ? msg.args : {});
   }, log);
 
+  setTimeout(tellFormer, 2000).unref?.();
+  note(); // what changed while the service was not there
   if (homeOn()) setTimeout(soon, 2000).unref?.();
 
   return {
@@ -517,6 +570,7 @@ export async function startService({ places: P = places(), name = os.hostname(),
       await Promise.allSettled([...committing.values()]);
       clearInterval(timer);
       clearTimeout(settle);
+      clearTimeout(noting);
       for (const w of watchers) w.close();
       await new Promise((r) => server.close(r));
       await fsp.rm(P.socket, { force: true });

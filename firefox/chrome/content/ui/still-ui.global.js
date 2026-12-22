@@ -571,6 +571,8 @@ const isObj = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const SLOT_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z0-9]+(?:-[a-z0-9]+)*)+$/;
 const ACTION = /^[a-z][a-zA-Z0-9]{0,31}$/;
+const APP_ID = /^still(?:-[a-z0-9]+)*$/;
+const FORMS = ['phone', 'desktop'];
 const HOST = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 
 /* ---------------------------------------------------------------- words
@@ -595,6 +597,7 @@ const MODULE_TEXT = Object.freeze({
     moduleHost: (h) => `${q(h)} is not a host name like music.example.org (https only, no ports or wildcards)`,
     moduleHosts: (n) => `declares more than ${n} hosts`,
     moduleTwice: (slot) => `a second module for ${slot}; the first one counts`,
+    moduleFor: '"for" names apps (still-*) and forms (phone, desktop)',
     // Not readable source, after the file's name.
     srcUtf8: 'is not UTF-8 text',
     srcMinified: (n) => `has a line of ${n} characters (minified code is not readable source)`,
@@ -648,6 +651,7 @@ const MODULE_TEXT = Object.freeze({
     moduleHost: (h) => `${q(h)} ist kein Hostname wie music.example.org (nur https, ohne Port und Platzhalter)`,
     moduleHosts: (n) => `nennt mehr als ${n} Hosts`,
     moduleTwice: (slot) => `ein zweites Modul für ${slot}; das erste zählt`,
+    moduleFor: '"for" nennt Apps (still-*) und Formen (phone, desktop)',
     srcUtf8: 'ist kein UTF-8 Text',
     srcMinified: (n) => `hat eine Zeile mit ${n} Zeichen (verkleinerter Code ist kein lesbarer Quelltext)`,
     srcBlob: 'trägt einen kodierten Block',
@@ -830,7 +834,8 @@ function sourceProblem(path, bytes) {
   const long = s.split(/\r?\n/).reduce((m, l) => Math.max(m, l.length), 0);
   if (bytes.length >= MODULE_LIMITS.lineFrom && long > MODULE_LIMITS.line) return ['srcMinified', long];
   if (/[A-Za-z0-9+/=]{200,}/.test(s)) return ['srcBlob'];
-  if (/(^|\n)\s*(\/\/|\/\*)[#@]\s*sourceMappingURL=/.test(s)) return ['srcMap'];
+  // From a line's own start, so a file of empty lines is read once and not once per line.
+  if (/(?:^|[\n\r\u2028\u2029])[^\S\n\r\u2028\u2029]*(?:\/\/|\/\*)[#@]\s*sourceMappingURL=/.test(s)) return ['srcMap'];
   if (/eval\s*\(\s*function\s*\(\s*p\s*,\s*a\s*,\s*c\s*,\s*k/.test(s)) return ['srcPacked'];
   if ((s.match(/\\x[0-9a-f]{2}|\\u[0-9a-f]{4}/gi) || []).length > 40) return ['srcEscapes'];
   if (/\.(mjs|js)$/.test(path) && /<\/script|<!--|<script/i.test(s)) return ['srcScriptEnd'];
@@ -847,7 +852,7 @@ const SVG_ACTIVE = /<\s*(script|foreignObject|iframe|embed|object|handler|listen
 /** A file under modules/ on install: null, or [refusal key, ...args]. */
 function moduleFileProblem(name, data) {
   const ext = name.split('.').pop();
-  const kind = MODULE_FILES[ext];
+  const kind = own(MODULE_FILES, ext) ? MODULE_FILES[ext] : null;
   if (!kind) return ['moduleType', name, ext];
   if (kind === 'android' && !name.startsWith('modules/android/')) return ['moduleKt', name];
   const cap = kind === 'wasm' ? MODULE_LIMITS.wasm : kind === 'asset' ? MODULE_LIMITS.asset : MODULE_LIMITS.source;
@@ -864,6 +869,7 @@ function moduleFileProblem(name, data) {
   return null;
 }
 
+const forOk = (f) => isObj(f) && (f.apps == null || (Array.isArray(f.apps) && f.apps.every((a) => typeof a === 'string' && APP_ID.test(a)))) && (f.forms == null || (Array.isArray(f.forms) && f.forms.every((x) => FORMS.includes(x))));
 /**
  * The pack's module entries, checked: { modules, dropped }. Each module:
  * { slot, contract, web, css, wasm: [paths], hosts: [names], android, for }.
@@ -892,6 +898,7 @@ function checkModules(entries, files = new Map(), W = null) {
     if (net.length > MODULE_LIMITS.hosts) { drop('moduleHosts', MODULE_LIMITS.hosts); continue; }
     const badHost = net.find((h) => typeof h !== 'string' || !HOST.test(h));
     if (badHost !== undefined) { drop('moduleHost', badHost); continue; }
+    if (x.for != null && !forOk(x.for)) { drop('moduleFor'); continue; }
     const android = isObj(x.android) ? (x.android.web === true ? { web: true } : typeof x.android.build === 'string' ? { build: x.android.build.replace(/\/?$/, '/') } : null) : null;
     let unreadable = null;
     for (const p of [web, css].filter(Boolean)) { const why = sourceProblem(p, files.get(p)); if (why) { unreadable = `${p} ${sayIn(W, why[0], why.slice(1))}`; break; } }
@@ -902,7 +909,7 @@ function checkModules(entries, files = new Map(), W = null) {
     if (seen.has(x.slot)) { drop('moduleTwice', x.slot); continue; }
     seen.add(x.slot);
     const m = { slot: x.slot, contract: x.contract, web, css, wasm: [...wasm], hosts: [...new Set(net)], android };
-    if (isObj(x.for)) m.for = x.for;
+    if (x.for != null) m.for = x.for;
     modules.push(m);
   }
   return { modules, dropped };
@@ -1790,7 +1797,7 @@ const PACK_TEXT = Object.freeze({
     // A value left out, for whoever uses the pack: what it is and one short why (leftOutWords).
     plain: {
       value: 'The pack\'s value does not fit here', none: 'This app does not have it', never: 'Packs may not change this', unknown: 'Still does not know this',
-      file: 'Its file is missing or cannot be read', long: 'It is longer than 2 seconds', big: 'The picture is too large', letters: 'It lacks some letters',
+      file: 'Its file is missing or cannot be read', long: 'It is longer than 2 seconds', big: 'The picture is too large', letters: 'It lacks some letters', fonts: 'This app keeps its own fonts',
       oled: 'OLED always stays black', code: 'Its code does not follow the rules',
       desktop: 'Only on the desktop', phone: 'Only on the phone',
     },
@@ -1885,6 +1892,7 @@ const PACK_TEXT = Object.freeze({
     curve: 'a curve is four numbers: x from 0 to 1, y from -0.5 to 1.6',
     fontFile: 'names a file in fonts/ that is not in the pack, or "inter"',
     fontLetters: (file) => `${file || 'the font'} lacks some Latin or German letters (äöüß), so Inter stays`,
+    keepsFonts: (app) => `${app} keeps its own fonts`,
     layoutOf: (app) => `the layout of ${app}`,
     layoutOption: (key) => `layout option ${key}`,
     noLayoutOption: (app, key) => `${app} has no layout option "${key}"`,
@@ -1935,7 +1943,7 @@ const PACK_TEXT = Object.freeze({
     leftOut: (n) => `${plural(n, 'Wert', 'Werte')} ausgelassen`,
     plain: {
       value: 'Der Wert aus dem Pack passt hier nicht', none: 'Das gibt es in dieser App nicht', never: 'Das dürfen Packs nicht ändern', unknown: 'Das kennt Still nicht',
-      file: 'Die Datei fehlt oder ist nicht lesbar', long: 'Länger als 2 Sekunden', big: 'Das Bild ist zu groß', letters: 'Es fehlen Buchstaben',
+      file: 'Die Datei fehlt oder ist nicht lesbar', long: 'Länger als 2 Sekunden', big: 'Das Bild ist zu groß', letters: 'Es fehlen Buchstaben', fonts: 'Diese App behält ihre eigenen Schriften',
       oled: 'OLED bleibt immer schwarz', code: 'Der Code hält sich nicht an die Regeln',
       desktop: 'Nur am Desktop', phone: 'Nur am Handy',
     },
@@ -2027,6 +2035,7 @@ const PACK_TEXT = Object.freeze({
     curve: 'eine Kurve sind vier Zahlen: x von 0 bis 1, y von -0,5 bis 1,6',
     fontFile: 'nennt weder eine Datei in fonts/ dieses Packs noch "inter"',
     fontLetters: (file) => `${file ? `${file} fehlen` : 'der Schrift fehlen'} einige lateinische oder deutsche Buchstaben (äöüß), also bleibt Inter`,
+    keepsFonts: (app) => `${app} behält die eigenen Schriften`,
     layoutOf: (app) => `die Anordnung von ${app}`,
     layoutOption: (key) => `die Anordnungsoption ${key}`,
     noLayoutOption: (app, key) => `${app} hat keine Anordnungsoption "${key}"`,
@@ -2195,7 +2204,7 @@ function normaliseFiles(raw) {
       continue;
     }
     const ext = name.split('.').pop();
-    const kind = KINDS[ext];
+    const kind = own(KINDS, ext) ? KINDS[ext] : null;
     if (!kind) refuse('fileType', name, ext);
     if (FOLDER[kind] && !name.startsWith(FOLDER[kind])) refuse('folder', name, kind, FOLDER[kind]);
     if (kind === 'image' && data.length > LIMITS.image) refuse('imageBig', name, LIMITS.image / MB);
@@ -2327,10 +2336,11 @@ const BACKGROUND = /^background\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const imageFormat = (name) => (name.startsWith('icons/') ? { types: ['svg'], mono: true, grid: 24 }
   : BACKGROUND.test(name) ? { types: ['png', 'webp'] } : own(IMAGE_FORMATS, name) ? IMAGE_FORMATS[name] : undefined);
 const BOTH = ['desktop', 'phone'];
+const HOME_PAGE = ['home.sections', 'home.order', 'home.shown', 'home.columns', 'home.rows', 'home.style', 'home.size'];
 /** Whether a setting, a layout option or an action is about safety: one word of its name is enough (update-check, autoUpdate, module.approve).
-    "home" is the person's own server, except where it can only be the Home page: the action `home` (go there) and a layout option of that page (`home.sections`).
+    "home" is the person's own server, except where it can only be the Home page: the action `home` (go there) and these layout options of that page (HOME_PAGE).
     @param {'option'|'action'} [kind] a layout option or an action; left out for a setting */
-const isNever = (key, kind) => (kind === 'action' ? String(key).replace(/^home$/, '') : kind === 'option' ? String(key).replace(/^home\./, '') : String(key)).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z])([A-Z][a-z])/g, '$1 $2').toLowerCase().split(/[^a-z]+/).some((w) => NEVER_PACKABLE.includes(w));
+const isNever = (key, kind) => ((kind === 'action' && key === 'home') || (kind === 'option' && HOME_PAGE.includes(key)) ? '' : String(key)).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z])([A-Z][a-z])/g, '$1 $2').toLowerCase().split(/[^a-z]+/).some((w) => NEVER_PACKABLE.includes(w));
 function normaliseContract(contract = {}) {
   const specOf = (o) => {
     if (o.type === 'choice') return { type: 'choice', choices: (o.choices || []).map((c) => (isObj(c) ? c.value : c)), default: o.default };
@@ -2362,7 +2372,7 @@ function normaliseContract(contract = {}) {
   });
   let slots;
   try { slots = StillModules.normaliseSlots(contract.slots || [], contract.app || null); } catch (e) { console.warn(`packs: contracts/slots.json: ${e.message}`); slots = new Map(); }
-  return { version: contract.version ?? 1, layouts, settings, images: contract.images || ['logo', 'cover', 'icons/*'], iconNames: contract.iconNames || null, slots, actions, gestures };
+  return { version: contract.version ?? 1, layouts, settings, images: contract.images || ['logo', 'cover', 'icons/*'], iconNames: contract.iconNames || null, fonts: contract.fonts !== false, slots, actions, gestures };
 }
 
 /* ------------------------------------------------- your own, on other devices
@@ -2761,6 +2771,7 @@ function validatePack(manifest, files = new Map(), ctx = {}) {
       if (own(entry.type, 'font')) {
         const f = entry.type.font;
         if (f === 'inter') e.type.font = 'inter';
+        else if (!C.fonts) { if (meantHere(e)) drop(`${where}.type.font`, W.keepsFonts(appName), 'fonts'); }
         else if (typeof f !== 'string' || !f.startsWith('fonts/') || !files.has(f)) drop(`${where}.type.font`, W.fontFile, 'file');
         else {
           const covers = fontCovers(files.get(f));
@@ -3403,6 +3414,7 @@ function hostApprovals(host, first = null, { legacyKey = LEGACY_APPROVALS, tell 
   const queue = []; // changes not yet written, oldest first
   const listeners = new Set();
   let running = null;
+  let saves = 0, reading = Promise.resolve();
   // What the engine sees: the file, then what is still on its way.
   const view = () => {
     const v = clone(disk);
@@ -3459,16 +3471,27 @@ function hostApprovals(host, first = null, { legacyKey = LEGACY_APPROVALS, tell 
       }
       seen = n;
       if (!Object.keys(changes).length) return running || Promise.resolve();
+      saves++;
       queue.push(changes);
       return kick();
     },
     /** fn(approvals) whenever the file changed under the engine (another app, a write that came back different). */
     changed(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     /** Read the file again (the shell saw the packs folder change). */
-    async refresh() {
-      if (running) await running;
-      disk = tidy(await host.read());
-      tellAll();
+    refresh() {
+      // One reading at a time, and again when something was saved meanwhile: an old
+      // reading would bring back a module just turned off, or drop an approval.
+      const again = async () => {
+        for (;;) {
+          while (running) await running;
+          const at = saves, raw = await host.read();
+          if (at !== saves) continue;
+          disk = tidy(raw);
+          return tellAll();
+        }
+      };
+      reading = reading.then(again, again);
+      return reading;
     },
     /** Settles once the localStorage approvals are in the file (or none were there). */
     ready,
@@ -3642,12 +3665,12 @@ function sharedStore(host, first = {}, { tries = 6, tell = (e) => console.warn('
 
 /* The folder's two lists as files (PACK-FORMAT.md, Where packs live):
 
-   state.json        { v: 1, shared: { order, packs }, installed: { id: { fingerprint,
+   state.json        { v: 1, made, shared: { order, packs }, installed: { id: { fingerprint,
                      source, added } }, removed: [{ id, at, name, lists,
                      installed: { fingerprint, source, added } }] }
    apps/<app>.json   { v: 1, list: { follow, order, packs }, user: { settings, layout,
                      arrange, gestures, made, contract } } (for the sync service. made:
-                     a mark written once, when the file is new. contract: what the app
+                     a mark written once, when the file is new, as in state.json. contract: what the app
                      takes of them, declaredContract)
 
    A pack whose file is missing, unreadable or not what its fingerprint says
@@ -3702,14 +3725,15 @@ const packsFolder = Object.freeze({
   },
   /** What to write: { state, app (JSON texts), files: { fingerprint: zip bytes } the folder
       lacks, keep: [every fingerprint the lists name] }. have: fingerprints already there;
-      arrived: { fingerprint: bytes } packs as they arrived, written as they are. */
+      arrived: { fingerprint: bytes } packs as they arrived, written as they are, and given each time: a file
+      nobody named for a while may be gone from the folder since. */
   write(state, { app = 'still', have = new Set(), arrived = {} } = {}) {
     const files = {}, keep = new Set();
     const slim = (rec) => {
       if (!isObj(rec)) return null;
       const fp = rec.fingerprint;
       if (typeof fp === 'string') keep.add(fp);
-      if (isObj(rec.files) && typeof fp === 'string' && !have.has(fp) && !files[fp]) {
+      if (isObj(rec.files) && typeof fp === 'string' && (!have.has(fp) || arrived[fp]) && !files[fp]) {
         files[fp] = arrived[fp] || writeZip(Object.fromEntries(Object.entries(rec.files).map(([p, s]) => [p, b64.to(s)])));
       }
       return Object.fromEntries(Object.entries(rec).filter(([k]) => k !== 'manifest' && k !== 'files'));
@@ -4418,11 +4442,13 @@ function createPacks({
   store.attach?.({ state: () => state, reload: (next) => api.reload(next) });
   // The shared folder also says what this app takes, so the sync service, which
   // knows no app, can check what a person set here and what another device sends;
-  // and since when this file is, so a file that starts anew never reads as a reset.
-  if (store.attach && Object.keys(contract).length) {
+  // and since when each file is, so one that starts anew never reads as a reset.
+  if (store.attach) {
+    const mark = () => [...globalThis.crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, '0')).join('');
+    if (!state.made) { state.made = mark(); save(); }
     const declared = declaredContract(contract);
-    if (!state.user.made || !sameValue(state.user.contract, declared)) {
-      state.user.made ||= [...globalThis.crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, '0')).join('');
+    if (Object.keys(contract).length && (!state.user.made || !sameValue(state.user.contract, declared))) {
+      state.user.made ||= mark();
       state.user.contract = declared;
       save();
     }
@@ -6487,6 +6513,8 @@ const PACK_WORDS = {
   unused: 'Not used here',
   available: 'Available',
   availableLine: 'Added in another app or on another device. Turn one on to use it here.',
+  missing: 'Its file has not come from any of your devices. Add it again on one of them, or remove it.',
+  missingNewer: 'Its file has not come from any of your devices. Remove it, then add it again.',
   add: 'Add a pack',
   addFile: 'Add from file',
   addLine: 'Drop a .stillpack here, or choose one',
@@ -6563,6 +6591,8 @@ const PACK_WORDS_DE = {
   unused: 'Hier nicht genutzt',
   available: 'Verfügbar',
   availableLine: 'In einer anderen App oder auf einem anderen Gerät hinzugefügt. Schalte eins ein, um es hier zu nutzen.',
+  missing: 'Die Datei von diesem Pack kam von keinem deiner Geräte. Füg es auf einem davon neu hinzu, oder entfern es.',
+  missingNewer: 'Die Datei von diesem Pack kam von keinem deiner Geräte. Entfern es, dann füg es neu hinzu.',
   add: 'Pack hinzufügen',
   addFile: 'Aus Datei hinzufügen',
   addLine: 'Lege eine .stillpack hier ab oder wähle eine',
@@ -6639,7 +6669,7 @@ function packWordsFor(packs, labels = {}) {
      background(el, 'home')      a pack's picture behind this page, readable
      cover(el)                   a pack's default cover in place of the app's own
      logo(el)                    a pack's mark in place of the app's own
-     layoutGroup(packs)          the layout's options as settings rows, for the person
+     layoutGroup(packs, { waiting })   the layout's options as settings rows, for the person
      gesturesGroup(packs)        the gestures and keys as settings rows
      gestures(el, { place, rows, actions })   the triggers of one place, resolved
      keys({ actions })           the keys, resolved
@@ -6779,10 +6809,22 @@ function logo(el, { packs } = {}) {
 /* The person's own arrangement and gestures, as settings groups for
    settings({ groups }) (the Packs page shows both itself). Their value beats
    every pack's; Put back returns to what the packs and Still give. A group
-   whose app offers nothing here hides itself. */
-function ownRows(packs, L, { read, set, putBack }) {
+   whose app offers nothing here hides itself.
+   layoutGroup(packs, { waiting: (key) => 'Swipe hides the tabs' }): why an
+   option does nothing right now, in one short line, or nothing. Its row is
+   then quiet and cannot be pressed. Asked again whenever the packs change;
+   the group's refresh() asks at once, for a change only the app knows of. */
+function waitingRow({ title, why }) {
+  const row = infoRow({ title, note: why });
+  row.classList.add('st-waiting');
+  row.setAttribute('role', 'group');
+  row.setAttribute('aria-disabled', 'true');
+  row.setAttribute('aria-label', `${title}. ${why}`);
+  return row;
+}
+function ownRows(packs, L, { read, set, putBack, waiting }) {
   const box = h('<div class="st-arrange"></div>');
-  let shape = null, rows = new Map();
+  let rows = new Map(); // key -> { row, shape }
   const back = actionRow({ title: L.putBack, note: L.putBackLine, run: () => {
     const undo = putBack();
     haptic('confirm');
@@ -6790,26 +6832,30 @@ function ownRows(packs, L, { read, set, putBack }) {
   } });
   back.querySelector('.st-chevron').replaceWith(h(icon('history', { cls: 'st-chevron' })));
   function draw() {
-    const list = read();
-    const now = JSON.stringify(list.map(({ value, usual, from, changed, ...r }) => r));
-    if (now !== shape) {
-      shape = now;
-      rows = new Map(list.map((o) => {
-        const base = { title: o.title, note: o.line, value: o.value, onChange: (v) => { const r = set(o.key, v); if (r && !r.ok) toast(r.reason, { error: true }); } };
-        const row = o.type === 'list' ? listRow({ ...base, members: o.members, max: o.max, lang: packs.lang })
-          : o.type === 'number' ? sliderRow({ ...base, min: o.min, max: o.max, defaultValue: o.usual })
-          : o.type === 'choice' ? (o.choices.length > 3 ? pickRow : chipsRow)({ ...base, choices: o.choices })
-          : switchRow({ ...base, checked: o.value });
-        row.dataset.key = o.key;
-        return [o.key, row];
-      }));
-      box.replaceChildren(...rows.values());
-    } else for (const o of list) {
-      const row = rows.get(o.key);
-      if (row.setValue) row.setValue(o.value); else row.setAttribute('aria-checked', String(o.value));
-    }
+    const list = read().map((o) => ({ ...o, why: String(waiting?.(o.key) ?? '').trim() }));
+    const order = [...rows.keys()].join('\n');
+    const had = rows;
+    rows = new Map(list.map((o) => {
+      const { value, usual, from, changed, ...rest } = o;
+      const shape = JSON.stringify(rest), was = had.get(o.key);
+      if (was?.shape === shape) {
+        if (!o.why) { if (was.row.setValue) was.row.setValue(value); else was.row.setAttribute('aria-checked', String(value)); }
+        return [o.key, was];
+      }
+      const base = { title: o.title, note: o.line, value, onChange: (v) => { const r = set(o.key, v); if (r && !r.ok) toast(r.reason, { error: true }); } };
+      const row = o.why ? waitingRow(o)
+        : o.type === 'list' ? listRow({ ...base, members: o.members, max: o.max, lang: packs.lang })
+        : o.type === 'number' ? sliderRow({ ...base, min: o.min, max: o.max, defaultValue: usual })
+        : o.type === 'choice' ? (o.choices.length > 3 ? pickRow : chipsRow)({ ...base, choices: o.choices })
+        : switchRow({ ...base, checked: value });
+      row.dataset.key = o.key;
+      return [o.key, { row, shape }];
+    }));
+    // Only what is new is put in, so the row in use keeps the focus while another one starts to wait.
+    if (order === [...rows.keys()].join('\n')) { for (const [key, { row }] of rows) if (row !== had.get(key).row) had.get(key).row.replaceWith(row); }
+    else box.replaceChildren(...[...rows.values()].map((r) => r.row));
     for (const o of list) {
-      const copyEl = rows.get(o.key).querySelector('.st-settings-copy');
+      const copyEl = rows.get(o.key).row.querySelector('.st-settings-copy');
       copyEl.querySelector('.st-own')?.remove();
       if (o.changed) copyEl.append(h(`<small class="st-own">${esc(L.yours(o.choices?.find((c) => c.value === o.usual)?.title))}</small>`));
     }
@@ -6817,18 +6863,21 @@ function ownRows(packs, L, { read, set, putBack }) {
   }
   draw();
   keepPart(box, packs, draw);
+  box.refresh = draw;
   return box;
 }
-function layoutGroup(packs, { title, labels = {} } = {}) {
+function layoutGroup(packs, { title, labels = {}, waiting } = {}) {
   const L = packWordsFor(packs, labels);
-  return { title: title ?? L.layout, rows: [ownRows(packs, L, {
+  const rows = ownRows(packs, L, {
+    waiting,
     read: () => packs.arrangement(), set: (k, v) => packs.setLayoutOption(k, v),
     putBack() {
       const had = packs.arrangement().filter((o) => o.changed);
       for (const o of had) packs.setLayoutOption(o.key, undefined);
       return () => { for (const o of had) packs.setLayoutOption(o.key, o.value); };
     },
-  })] };
+  });
+  return { title: title ?? L.layout, rows: [rows], refresh: rows.refresh };
 }
 function gesturesGroup(packs, { title, labels = {} } = {}) {
   const L = packWordsFor(packs, labels);
@@ -7037,7 +7086,7 @@ function moduleReview(packs, id, { labels = {}, host, onDone, added = false, mar
     },
   });
 }
-function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost, index, fetch: fetchFn, market, marketStore, follow: showFollow = true, arrange: arrangeToo = true } = {}) {
+function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost, index, fetch: fetchFn, market, marketStore, follow: showFollow = true, arrange: arrangeToo = true, waiting, sync = null } = {}) {
   const L = packWordsFor(packs, labels);
   const page = settings({ title: L.title, note: L.note, closeLabel: closeLabel || L.close, onClose, groups: [] });
   page.classList.add('st-packs');
@@ -7057,6 +7106,7 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
     store: marketStore || StillPacks.localStore('still-packs-market'),
   }));
   let browsing = false, listing = null;
+  let lost = []; // [{ id, name }]: see askSync
   const updates = new Map(); // pack id -> { to, entry }: newer in the marketplace
   const busy = new Set(); // entry ids being downloaded
   const pictures = new Map(); // entry id -> object URL of its preview
@@ -7371,6 +7421,17 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
       for (const p of more) { const row = headRow(p); row.dataset.id = p.id; sec.lastElementChild.append(row); }
       body.append(sec);
     }
+    if (lost.length) {
+      const rows = h('<div class="st-settings-rows"></div>');
+      for (const p of lost) {
+        const row = h(`<div class="st-settings-row st-info st-devices-act" data-missing="${esc(p.id)}">${copy(p.name || p.id, [...list, ...more].some((x) => x.id === p.id) ? L.missingNewer : L.missing)}<button class="st-pill st-sm st-danger" type="button">${esc(L.remove)}</button></div>`);
+        row.querySelector('button').addEventListener('click', () => { haptic('confirm'); askSync('pack.remove', { id: p.id }); });
+        rows.append(row);
+      }
+      const sec = h('<section class="st-settings-group st-packs-missing"></section>');
+      sec.append(rows);
+      body.append(sec);
+    }
     body.append(...ownGroups);
     shown = members();
     if (unused.length) {
@@ -7405,7 +7466,8 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
 
   // The person's own layout and gestures: over every pack, under the list.
   // arrange: false for an app that shows them elsewhere in its Settings.
-  const ownGroups = arrangeToo ? [layoutGroup(packs, { labels }), gesturesGroup(packs, { labels })].map((g) => {
+  // waiting: as in layoutGroup.
+  const ownGroups = arrangeToo ? [layoutGroup(packs, { labels, waiting }), gesturesGroup(packs, { labels })].map((g) => {
     const sec = h(`<section class="st-settings-group"><h3>${esc(g.title)}</h3><div class="st-settings-rows"></div></section>`);
     sec.lastElementChild.append(...g.rows);
     return sec;
@@ -7463,6 +7525,16 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
     rowsOf.get(id)?.head.focus({ preventScroll: true });
   }
 
+  // Packs another device added whose file never came (the sync service says it).
+  // sync: the host of the Devices group; without it nothing is asked.
+  async function askSync(name, args) {
+    const st = await Promise.resolve(sync?.call(name, args)).catch(() => null);
+    if (!Array.isArray(st?.missing)) return;
+    const was = JSON.stringify(lost);
+    lost = st.missing;
+    if (JSON.stringify(lost) !== was) render();
+  }
+
   // The pack's colours follow the theme on screen.
   doc.addEventListener('still-theme', () => { if (page.isConnected) refresh(); });
   const STRUCTURE = ['add', 'update', 'remove', 'restore', 'follow', 'order', 'form', 'outside', 'checked'];
@@ -7479,6 +7551,7 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
   });
   render();
   lookForUpdates();
+  if (sync) askSync('status', {});
   return page;
 }
 
@@ -7490,8 +7563,10 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
    with the service's calls (status, connect.start, connect.ask { url },
    connect.confirm, connect.cancel, disconnect { id, undo },
    disconnect.undo { id }, disconnect.flush, held.answer { remove },
-   home.set { on }, sync.now) plus install. Before the service runs it
-   answers { running: false, installed, runtime }.
+   home.set { on }, sync.now, pack.remove { id }) plus install. While the
+   service does not run it answers { running: false, installed, runtime,
+   devices }: they are still connected, so they stay in the list, with
+   Start (install) above them.
    Disconnect goes to the service at once with its Undo window (the service
    keeps it on disk and does it when the window ends), so closing the page
    cannot lose it; Undo takes it back. When the page hides or closes, or
@@ -7529,12 +7604,34 @@ const SYNC_WORDS = {
     tryAgain: 'Try again',
     close: 'Close',
     disconnect: 'Disconnect',
-    disconnected: (name) => `${name} disconnected`,
+    disconnected: (name) => `${name} disconnected from all your devices`,
     disconnecting: (name) => `Disconnecting ${name}, not done yet`,
     undo: 'Undo',
     lastSynced: (when) => `Last synced ${when}`,
     notYet: 'Not synced yet',
     notReached: (when) => (when ? `Not reached, last synced ${when}` : 'Not reached yet'),
+    cannotSave: 'It cannot save anything right now. Open its Devices settings to see why.',
+    clockOff: 'The time on one of the two devices is wrong. Set it right, then they sync again.',
+    notKnown: 'Does not know this device any more. Press Connect a device on both.',
+    outTitle: 'This device was disconnected on another one',
+    outLine: 'Press Connect a device to connect it again.',
+    againTitle: (names) => `Connect again: ${names}`,
+    againLine: 'This device is new to them. Press Connect a device here and on each of them.',
+    lostTitle: 'Connect your devices again',
+    lostLine: 'The list of them was damaged on this device.',
+    fullTitle: 'Packs fill their 1 GB here',
+    fullLine: 'Remove packs you do not need, then the rest arrive.',
+    othersToo: (names) => `These need Connect again after that too: ${names}.`,
+    comesOver: 'Settings and packs from your other devices then come over here, and what you removed meanwhile may come back.',
+    start: 'Start',
+    stopped: ['Sync is not running', 'Your devices stay connected. Start goes on where it stopped.'],
+    trouble: {
+      list: () => ['Sync has stopped: the list of packs on this computer is damaged', 'It goes on once a Still app writes the list again.'],
+      lock: () => ['Sync waits: another program is using the packs folder', 'Close the other Still apps, then it goes on.'],
+      disk: () => ['Sync has stopped: the disk of this computer is full', 'Make room, then it goes on by itself.'],
+      files: () => ['Sync has stopped: it cannot write its files on this computer', 'The disk may be read only. Once it can be written, sync goes on by itself.'],
+      app: (name) => [`${name} does not sync here, its file is damaged`, 'Open it and change any setting, then it is written anew.'],
+    },
     justNow: 'just now',
     minutes: (n) => `${n} min ago`,
     hours: (n) => `${n} h ago`,
@@ -7552,7 +7649,8 @@ const SYNC_WORDS = {
       'tailscale-serve': 'Tailscale could not share the connection. Try again.',
       busy: 'The other device is busy connecting. Try again in a moment.',
       refused: 'The other device said no.',
-      disconnected: 'This device was disconnected there. It cannot connect again.',
+      disconnected: 'This device was disconnected on another one. Try again connects it as a new device.',
+      'they-disconnected': 'The other device was disconnected from yours. Press Try again there first, then here.',
       'not-open': 'The other device is not showing Connect. Press Connect a device there first.',
       time: 'Time ran out. Try again.',
       cancelled: 'Cancelled on the other device.',
@@ -7586,12 +7684,34 @@ const SYNC_WORDS = {
     tryAgain: 'Nochmal versuchen',
     close: 'Schließen',
     disconnect: 'Trennen',
-    disconnected: (name) => `${name} getrennt`,
+    disconnected: (name) => `${name} von allen deinen Geräten getrennt`,
     disconnecting: (name) => `${name} wird getrennt, noch nicht fertig`,
     undo: 'Rückgängig',
     lastSynced: (when) => `Zuletzt abgeglichen ${when}`,
     notYet: 'Noch nicht abgeglichen',
     notReached: (when) => (when ? `Nicht erreicht, zuletzt abgeglichen ${when}` : 'Noch nicht erreicht'),
+    cannotSave: 'Es kann gerade nichts speichern. Warum, steht dort in den Einstellungen unter Geräte.',
+    clockOff: 'Auf einem der beiden Geräte stimmt die Uhrzeit nicht. Stell sie richtig, dann gleichen sie wieder ab.',
+    notKnown: 'Kennt dieses Gerät nicht mehr. Drück auf beiden Gerät verbinden.',
+    outTitle: 'Dieses Gerät wurde auf einem anderen getrennt',
+    outLine: 'Drück Gerät verbinden, um es wieder zu verbinden.',
+    againTitle: (names) => `Nochmal verbinden: ${names}`,
+    againLine: 'Für sie ist dieses Gerät neu. Drück hier und auf jedem davon Gerät verbinden.',
+    lostTitle: 'Verbinde deine Geräte nochmal',
+    lostLine: 'Die Liste der Geräte war hier beschädigt.',
+    fullTitle: 'Packs füllen hier ihr 1 GB',
+    fullLine: 'Entfern Packs, die du nicht brauchst, dann kommen die übrigen.',
+    othersToo: (names) => `Danach brauchen auch diese nochmal Verbinden: ${names}.`,
+    comesOver: 'Einstellungen und Packs deiner anderen Geräte kommen dann hierher, und inzwischen Entferntes kann wieder da sein.',
+    start: 'Starten',
+    stopped: ['Der Abgleich läuft nicht', 'Deine Geräte bleiben verbunden. Er macht weiter, wo er aufgehört hat.'],
+    trouble: {
+      list: () => ['Der Abgleich steht: Die Liste der Packs auf diesem Computer ist beschädigt', 'Er geht weiter, sobald eine Still-App die Liste neu schreibt.'],
+      lock: () => ['Der Abgleich wartet: Ein anderes Programm nutzt gerade den Ordner der Packs', 'Schließ die anderen Still-Apps, dann geht es weiter.'],
+      disk: () => ['Der Abgleich steht: Die Festplatte dieses Computers ist voll', 'Mach Platz, dann geht es von selbst weiter.'],
+      files: () => ['Der Abgleich steht: Er kann seine Dateien auf diesem Computer nicht schreiben', 'Vielleicht ist die Festplatte schreibgeschützt. Geht es wieder, läuft er von selbst weiter.'],
+      app: (name) => [`${name} gleicht hier nicht ab, seine Datei ist beschädigt`, 'Öffne die App und ändere eine Einstellung, dann wird sie neu geschrieben.'],
+    },
     justNow: 'gerade eben',
     minutes: (n) => `vor ${n} Min.`,
     hours: (n) => `vor ${n} Std.`,
@@ -7609,7 +7729,8 @@ const SYNC_WORDS = {
       'tailscale-serve': 'Tailscale konnte die Verbindung nicht teilen. Versuch es nochmal.',
       busy: 'Das andere Gerät verbindet gerade. Versuch es gleich nochmal.',
       refused: 'Das andere Gerät hat abgelehnt.',
-      disconnected: 'Dieses Gerät wurde dort getrennt. Es kann sich nicht wieder verbinden.',
+      disconnected: 'Dieses Gerät wurde auf einem anderen getrennt. Nochmal versuchen verbindet es als neues Gerät.',
+      'they-disconnected': 'Das andere Gerät wurde von deinen getrennt. Drück dort zuerst Nochmal versuchen, dann hier.',
       'not-open': 'Das andere Gerät zeigt Verbinden nicht. Drück dort zuerst Gerät verbinden.',
       time: 'Die Zeit ist um. Versuch es nochmal.',
       cancelled: 'Auf dem anderen Gerät abgebrochen.',
@@ -7642,7 +7763,7 @@ const reasonWords = (L, why) => L.needs[why] || L.needs.failed;
 function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now = () => Date.now(), home: withHome = true, packs = null } = {}) {
   const L = syncWords(lang, labels);
   const el = h('<div class="st-devices st-trusted"></div>');
-  let status = null, timer = 0, stopped = false, sheet = null, asked = null, installFailed = false;
+  let status = null, timer = 0, stopped = false, sheet = null, asked = null, installFailed = false, startFailed = false, starts = false;
   const hidden = new Map(); // device id -> name: Disconnect pressed here, not in the service's answer yet
   const unsent = new Map(); // device id -> { name, until, tries, timer }: the call failed, tried again
   let inWindow = 0; // Disconnects sent from this page whose Undo window may still be open
@@ -7658,7 +7779,7 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
     return status;
   };
   const running = () => status && status.running !== false;
-  const shown = () => (running() ? status.devices.filter((d) => !hidden.has(d.id)) : []);
+  const shown = () => (status?.devices || []).filter((d) => !hidden.has(d.id)); // also while the service is down
 
   function render() {
     if (stopped) return;
@@ -7673,7 +7794,22 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
     });
     home.dataset.row = 'home';
     // With no device connected it could not do anything, so it is not there yet.
-    if (withHome && list.length) rows.push(home);
+    if (running() && withHome && list.length) rows.push(home);
+    // A line with one button at its end.
+    const act = (key, [title, note], label, run) => {
+      const r = h(`<div class="st-settings-row st-info st-devices-act">${copy(title, note)}<button class="st-pill st-sm" type="button"${run ? '' : ' disabled'}>${esc(label)}</button></div>`);
+      r.dataset.row = r.dataset.say = key;
+      r.querySelector('button').addEventListener('click', () => { haptic('tick'); run?.(); });
+      rows.push(r);
+    };
+    // What keeps devices apart, or packs away, in one plain line each.
+    const say = (key, title, note) => { const r = infoRow({ title, note }); r.dataset.say = key; rows.push(r); };
+    if (status?.running === false && list.length) {
+      if (status.runtime === false) say('stopped', L.stopped[0], L.needs.runtime);
+      else act('stopped', [L.stopped[0], startFailed ? L.needs.install : L.stopped[1]], L.start, starts ? null : startService);
+    }
+    // The whole of sync stands still: first, so nobody reads "Last synced just now" as well.
+    for (const t of running() ? status.trouble || [] : []) if (L.trouble[t.why]) say(`trouble-${t.why}`, ...L.trouble[t.why](t.app ? StillPacks.appTitle(t.app) : ''));
     if (running() && status.held?.ids?.length) {
       const held = h(`<div class="st-settings-row st-info st-devices-held" role="group"><span class="st-settings-copy"><strong>${esc(L.held(status.held.ids.length, status.held.by))}</strong><small>${esc(status.held.names.filter(Boolean).join(', '))}</small></span><span class="st-devices-ask"><button class="st-pill st-sm" type="button" data-keep>${esc(L.keep)}</button><button class="st-pill st-sm st-danger" type="button" data-remove>${esc(L.remove)}</button></span></div>`);
       held.querySelector('[data-keep]').addEventListener('click', () => { haptic('tick'); ask('held.answer', { remove: false }); });
@@ -7682,10 +7818,16 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
     }
     for (const d of list) {
       const when = sinceWords(d.lastSync, L, now());
-      const note = d.error ? L.notReached(when) : when ? L.lastSynced(when) : L.notYet;
-      const row = h(`<div class="st-settings-row st-device" data-device="${esc(d.id)}"><span class="st-device-icon">${icon(KIND_ICON[d.kind] || 'computer', { cls: 'st-ic' })}</span>${copy(d.name, note)}<button class="st-pill st-sm" type="button">${esc(L.disconnect)}</button></div>`);
-      row.querySelector('button').addEventListener('click', () => disconnect(d));
+      const note = d.error === 'clock-off' ? L.clockOff : d.error === 'not-paired' ? L.notKnown : d.error === 'cannot-save' ? L.cannotSave : d.error ? L.notReached(when) : when ? L.lastSynced(when) : L.notYet;
+      const row = h(`<div class="st-settings-row st-device" data-device="${esc(d.id)}"><span class="st-device-icon">${icon(KIND_ICON[d.kind] || 'computer', { cls: 'st-ic' })}</span>${copy(d.name, note)}${running() ? `<button class="st-pill st-sm" type="button">${esc(L.disconnect)}</button>` : ''}</div>`);
+      row.querySelector('button')?.addEventListener('click', () => disconnect(d));
       rows.push(row);
+    }
+    if (running()) {
+      if (status.disconnected) say('out', L.outTitle, L.outLine);
+      if (status.again?.length) say('again', L.againTitle(status.again.join(', ')), L.againLine);
+      else if (status.lost) say('lost', L.lostTitle, L.lostLine);
+      if (status.full) say('full', L.fullTitle, L.fullLine);
     }
     // A Disconnect past its Undo that is not done yet: one quiet line until it is.
     const late = new Map();
@@ -7704,7 +7846,18 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
     const focused = doc.activeElement && el.contains(doc.activeElement) ? (doc.activeElement.closest('[data-row], [data-device]')) : null;
     const key = focused && (focused.dataset.row ? `[data-row="${focused.dataset.row}"]` : `[data-device="${focused.dataset.device}"]`);
     el.replaceChildren(...rows);
-    if (key) el.querySelector(key)?.focus?.({ preventScroll: true });
+    if (key) (el.querySelector(`button${key}`) || el.querySelector(`${key} button`))?.focus({ preventScroll: true });
+  }
+
+  /** The service is down though devices are connected: set up again and started, what it kept stays. */
+  async function startService() {
+    starts = true;
+    startFailed = false;
+    render();
+    await ask('install');
+    starts = false;
+    startFailed = !running();
+    render();
   }
 
   /** Disconnect goes to the service now with its Undo window; the service does it when the window ends. */
@@ -7791,9 +7944,10 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
               if (!shownDone) { shownDone = true; haptic('confirm'); setTimeout(close, 900); }
             } else if (phase === 'failed') {
               const why = c?.reason || (status?.runtime === false ? 'runtime' : 'install');
-              body.innerHTML = `<h2>${esc(L.connectTitle)}</h2><p class="st-review-what">${esc(reasonWords(L, why))}</p>`;
-              foot.innerHTML = `<button class="st-pill" type="button" data-cancel>${esc(L.close)}</button>${why === 'disconnected' || why === 'runtime' ? '' : `<button class="st-pill st-primary" type="button" data-again>${esc(L.tryAgain)}</button>`}`;
-              foot.querySelector('[data-again]')?.addEventListener('click', () => { haptic('tick'); start(); });
+              const others = why === 'disconnected' ? c.others || [] : [];
+              body.innerHTML = `<h2>${esc(L.connectTitle)}</h2><p class="st-review-what">${esc(reasonWords(L, why))}</p>${others.length ? `<p class="st-review-what">${esc(L.othersToo(others.join(', ')))}</p>` : ''}${why === 'disconnected' ? `<p class="st-review-what st-muted">${esc(L.comesOver)}</p>` : ''}`;
+              foot.innerHTML = `<button class="st-pill" type="button" data-cancel>${esc(L.close)}</button>${why === 'runtime' ? '' : `<button class="st-pill st-primary" type="button" data-again>${esc(L.tryAgain)}</button>`}`;
+              foot.querySelector('[data-again]')?.addEventListener('click', () => { haptic('tick'); start({ fresh: why === 'disconnected' }); });
             } else {
               const near = c?.nearby || [];
               const askingNow = phase === 'asking';
@@ -7816,7 +7970,8 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
         sheet.render();
       },
     });
-    const start = async () => {
+    // fresh: the person read that this device was disconnected, and connects it as a new one.
+    const start = async (args = {}) => {
       installFailed = false;
       starting = true;
       sheet?.render();
@@ -7824,7 +7979,7 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
       for (let i = 0; i < 2 && sheet; i++) {
         if (!running()) await ask('install');
         if (!running()) { installFailed = true; break; }
-        await ask('connect.start');
+        await ask('connect.start', args);
         if (running()) break;
       }
       starting = false;
