@@ -1,0 +1,20 @@
+{
+  "version": "0.14.18",
+  "date": "2026-12-23",
+  "summary": "Mozilla's newest browser engine, with two fixes.",
+  "de": {
+    "summary": "Mozillas neueste Browser-Engine, mit zwei Korrekturen."
+  },
+  "new": [],
+  "changed": [
+    {
+      "title": "Browser engine",
+      "line": "Now Firefox 162.0.2 inside. Sites with animated page changes no longer flash in between, and a crash at the start on some Android 12 phones is gone.",
+      "de": {
+        "title": "Browser-Engine",
+        "line": "Innen jetzt Firefox 162.0.2. Seiten mit animierten Übergängen blitzen dazwischen nicht mehr auf, und ein Absturz beim Start auf manchen Handys mit Android 12 ist behoben."
+      }
+    }
+  ],
+  "removed": []
+}
