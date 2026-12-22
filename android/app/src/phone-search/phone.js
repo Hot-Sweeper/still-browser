@@ -203,6 +203,22 @@
 
   const isZoomed = () => (window.visualViewport?.scale || 1) > 1.02;
 
+  // Results can arrive while a finger is down and take the place of what it
+  // touched. Its events then go to that removed node alone, never up to the
+  // document: the swipe would stop halfway and leave the page there.
+  const keepHold = (target, move, end) => {
+    const moved = (event) => { if (!target.isConnected) move(event); };
+    const ended = (event) => {
+      target.removeEventListener("touchmove", moved);
+      target.removeEventListener("touchend", ended);
+      target.removeEventListener("touchcancel", ended);
+      if (!target.isConnected) end(event);
+    };
+    target.addEventListener("touchmove", moved, { passive: false });
+    target.addEventListener("touchend", ended, { passive: true });
+    target.addEventListener("touchcancel", ended, { passive: true });
+  };
+
   // Swiping the results sideways goes to the next kind of results (All,
   // Images), as tapping its name does. The results follow the finger 1:1 on
   // transform only (no full-page opacity layer during drag), the underline
@@ -279,9 +295,10 @@
       if (from < 0 || all.length < 2) return;
       const t = event.touches[0];
       touch = { x: t.clientX, y: t.clientY, dx: 0, raw: 0, mode: null, all, from, to: from, edge: false, geometry: null, last: [t.clientX, event.timeStamp], v: 0 };
+      keepHold(event.target, follow, release);
     }, { passive: true });
 
-    document.addEventListener("touchmove", (event) => {
+    const follow = (event) => {
       if (!touch) return;
       if (event.touches.length !== 1 || isZoomed()) { cancelSwipe(); return; }
       const t = event.touches[0];
@@ -316,7 +333,8 @@
         touch.dx = dx;
       }
       if (!frame) frame = requestAnimationFrame(paint);
-    }, { passive: false });
+    };
+    document.addEventListener("touchmove", follow, { passive: false });
 
     const release = () => {
       const done = touch;
@@ -456,9 +474,10 @@
       if (event.target.closest?.("#suggestions, input, textarea, select, [contenteditable]")) return;
       const t = event.touches[0];
       pull = { x: t.clientX, y: t.clientY, mode: null, shown: 0, armed: false, lastY: t.clientY, lastT: event.timeStamp, v: 0 };
+      keepHold(event.target, follow, release);
     }, { passive: true });
 
-    document.addEventListener("touchmove", (event) => {
+    const follow = (event) => {
       if (!pull) return;
       if (event.touches.length !== 1 || isZoomed()) { cancelPull(); return; }
       const t = event.touches[0];
@@ -493,7 +512,8 @@
         ask({ type: "haptic", kind: armed ? "arm" : "disarm" }).catch(() => {});
       }
       if (!frame) frame = requestAnimationFrame(paint);
-    }, { passive: false });
+    };
+    document.addEventListener("touchmove", follow, { passive: false });
 
     const release = (event) => {
       const done = pull;

@@ -1,0 +1,6 @@
+{
+  "$comment": "No part takes a pack’s own code yet. Wanted: still.tabs and still.newtab. The kit runs a module in a sealed frame and needs a guard in the app that refuses every request the frame makes outside its list. There is a guard for Electron and Qt, none for Firefox, and a frame opened by the window or by Still’s own extension would share a process with rights over every site. Until both are solved Still’s own parts stay. More: firefox/SECURITY.md, Packs.",
+  "app": "still",
+  "version": 1,
+  "slots": []
+}

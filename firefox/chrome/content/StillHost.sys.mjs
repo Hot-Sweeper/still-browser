@@ -40,6 +40,12 @@ async function collect(proc) {
   return { exitCode, out };
 }
 
+async function helper(name) {
+  if (StillHost.sandboxed) return viaBroker({ op: name });
+  const [command, ...args] = JSON.parse(Services.env.get("STILL_HELPER_COMMAND"));
+  return lazy.Subprocess.call({ command, arguments: [...args, name], environmentAppend: true, environment: {}, stderr: "pipe" });
+}
+
 export const StillHost = {
   get sandboxed() {
     return Boolean(socketPath());
@@ -60,6 +66,15 @@ export const StillHost = {
     return viaBroker({ op: "run", command: name, args: options.arguments || [], cwd: options.workdir || "", env: options.environment || {} },
       { stderr: options.stderr });
   },
+
+  // Still's own two helpers, run by the launcher's node: Settings' Devices
+  // group (firefox/devices.js) and Do Not Disturb (firefox/quiet.js). Only
+  // Still's own launcher says where they are.
+  get hasHelper() {
+    return Boolean(Services.env.get("STILL_HELPER_COMMAND"));
+  },
+  devices() { return helper("devices"); },
+  quiet() { return helper("quiet"); },
 
   async readJSON(path) {
     if (!this.sandboxed) return IOUtils.readJSON(path);

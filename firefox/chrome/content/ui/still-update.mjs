@@ -6,7 +6,8 @@ export function createUpdateRow(doc, makeIcon, initial) {
     node.className = cls;
     return node;
   };
-  const row = element('div', 'st-update');
+  // A trusted part (PACK-FORMAT.md): a pack changes neither its icon nor what its colours say.
+  const row = element('div', 'st-update st-trusted');
   const copy = element('span', 'st-update-copy');
   const heading = element('strong', 'st-update-title');
   const detail = element('small', 'st-update-note');

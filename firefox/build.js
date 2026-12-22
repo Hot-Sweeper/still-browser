@@ -6,6 +6,8 @@ require('node:child_process').execFileSync(process.execPath, [path.join(__dirnam
 
 require('node:child_process').execFileSync(process.execPath, [path.join(__dirname, 'tools/sync-ui.js'), '--build'], { stdio: 'inherit' });
 
+require('node:child_process').execFileSync(process.execPath, [path.join(__dirname, 'tools/build-contract.js'), '--check'], { stdio: 'inherit' });
+
 const root = path.resolve(__dirname, '..');
 const source = path.join(__dirname, 'extension');
 const output = path.join(__dirname, 'build');
@@ -38,14 +40,27 @@ localConfig.then(({ language }) => {
   for (const tab of document.querySelectorAll('#tabs [data-category]')) tab.textContent = translate(tab.textContent);
 });
 `);
+// Which sections the start page shows is a desktop choice so far: Android
+// copies newtab.html as it is.
+const startPage = path.join(output, 'newtab.html');
+let markup = fs.readFileSync(startPage, 'utf8');
+for (const [line, extra] of [
+  ['<link rel="stylesheet" href="newtab.css">', '<link rel="stylesheet" href="newtab-sections.css">'],
+  ['<script src="newtab.js"></script>', '<script src="newtab-sections.js"></script>']
+]) {
+  if (!markup.includes(line)) throw new Error(`newtab.html has no ${line}`);
+  markup = markup.replace(line, `${line}\n  ${extra}`);
+}
+fs.writeFileSync(startPage, markup);
 for (const name of ['youtube-filter.js', 'youtube-home.js', 'youtube-ui.js']) {
   fs.copyFileSync(path.join(root, 'src', name), path.join(output, name));
 }
 fs.copyFileSync(path.join(root, 'src', 'start.css'), path.join(output, 'start.css'));
-// The same offline tools run in the Windows shell and both Gecko builds.
+// The same offline tools run in the Windows shell and both Gecko builds. The
+// Windows shell reads its own copy of the kit; here it is the one in ui/.
 for (const name of ['editor.html', 'editor.css', 'editor.js', 'timer.html', 'timer.css', 'timer.js', 'utility.js', 'utility.css']) {
   const page = fs.readFileSync(path.join(root, 'src', name), 'utf8');
-  fs.writeFileSync(path.join(output, name), page.replaceAll('../firefox/chrome/content/', ''));
+  fs.writeFileSync(path.join(output, name), page.replaceAll('../firefox/chrome/content/', '').replaceAll('vendor/still/', 'ui/'));
 }
 for (const name of ['ui/still-ui.css', 'ui/still-tokens.css', 'fonts/InterVariable.woff2', 'ui/fonts/InterVariable.woff2']) {
   fs.mkdirSync(path.dirname(path.join(output, name)), { recursive: true });

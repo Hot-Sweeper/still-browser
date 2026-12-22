@@ -21,16 +21,15 @@ async function main() {
   let laptop;
   try {
     laptop = await start('Laptop');
+    // Settings is a page of its own in the window (pages.html).
     await laptop.run('StillChrome.showSettings();');
-    await new Promise(resolve => setTimeout(resolve, 600));
-    await laptop.run(`const r=document.querySelector(".phone-rows");
+    await laptop.run(`for(let i=0;i<100 && !document.getElementById("still-pages")?.contentDocument?.querySelector(".phone-rows");i++) await new Promise(r=>setTimeout(r,100));
+      const r=document.getElementById("still-pages").contentDocument.querySelector(".phone-rows");
       [...r.querySelectorAll("button")].find(b=>b.textContent.includes("Connect to Home")).click();
       r.scrollIntoView({block:"center",behavior:"instant"});`);
     await new Promise(resolve => setTimeout(resolve, 650));
     if (process.argv[2]) {
-      const row = await laptop.m.send('WebDriver:FindElement', {using:'css selector',value:'.phone-rows'});
-      const shot = await laptop.m.send('WebDriver:TakeScreenshot', {id:Object.values(row.value)[0],full:false,hash:false});
-      require('node:fs').writeFileSync(process.argv[2]+'/sync.png',Buffer.from(shot.value || shot,'base64'));
+      require('node:fs').writeFileSync(process.argv[2]+'/sync.png',Buffer.from(await laptop.m.screenshot(),'base64'));
     }
     await laptop.run('StillChrome.hideSettings?.()');
     const [port,code] = await desk.run(`const p=await s.beginPairing();return [s.port,p.short]`);

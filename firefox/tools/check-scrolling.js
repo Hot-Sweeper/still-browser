@@ -6,6 +6,7 @@ const http = require('node:http');
 const { execFileSync } = require('node:child_process');
 const clip = execFileSync('ffmpeg', ['-v','error','-f','lavfi','-i','testsrc2=size=320x180:rate=25','-t','3','-c:v','libvpx','-f','webm','pipe:1']);
 const { launch } = require('./session');
+const { desktop } = require('./desktop');
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const ui = fs.readFileSync(path.join(__dirname, '../../src/youtube-ui.js'));
 const server = http.createServer((req, res) => {
@@ -19,8 +20,12 @@ const server = http.createServer((req, res) => {
 });
 async function main() {
   await new Promise(r => server.listen(0, '127.0.0.1', r));
-  let s;
+  // The autoscroll mark is a native popup, so this needs a real window: on
+  // Linux one on a desktop of its own.
+  let s, own;
   try {
+    own = process.platform === 'linux' ? await desktop() : null;
+    if (own) Object.assign(process.env, own.env);
     s = await launch();
     const m = s.marionette;
     await m.chrome();
@@ -64,10 +69,11 @@ async function main() {
     await m.chrome();
     await m.run('gBrowser.addTrustedTab(arguments[0]);', [base + '/scroll?second']);
     const selected = await m.run('return Array.from(gBrowser.tabs).indexOf(gBrowser.selectedTab);');
-    await m.content();
-    await m.send('WebDriver:PerformActions', { actions: [{ type: 'key', id: 'keyboard', actions: [{ type: 'keyDown', value: '\uE009' }] }] });
-    await m.send('WebDriver:PerformActions', { actions: [{ type: 'wheel', id: 'wheel', actions: [{ type: 'scroll', x: 350, y: 220, deltaX: 0, deltaY: 100, duration: 20 }] }] });
-    await m.send('WebDriver:PerformActions', { actions: [{ type: 'key', id: 'keyboard', actions: [{ type: 'keyUp', value: '\uE009' }] }] });
+    // A wheel turns in lines. WebDriver only knows pixels, which with Ctrl are
+    // a touchpad stroke (check-pad-glide.js), so the notch goes in through the
+    // window: a trusted event that travels to the page like a real one.
+    await m.run(`const area = gBrowser.selectedBrowser.getBoundingClientRect(), utils = window.windowUtils;
+      utils.sendWheelEvent(area.left + 350, area.top + 220, 0, 3, 0, WheelEvent.DOM_DELTA_LINE, utils.MODIFIER_CONTROL, 0, 1, 0);`);
     await wait(500);
     await m.chrome();
     assert.notEqual(await m.run('return Array.from(gBrowser.tabs).indexOf(gBrowser.selectedTab);'), selected, 'Passive Ctrl+wheel no longer switches slots');
@@ -105,6 +111,7 @@ async function main() {
     console.log('PASS: YouTube edges share native frames, stay hidden from page queries, keep audio native and release when offscreen');
   } finally {
     if (s) await s.stop();
+    await own?.stop();
     await new Promise(r => server.close(r));
   }
 }

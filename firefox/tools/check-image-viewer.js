@@ -31,7 +31,7 @@ async function main() {
     for (let i=0;i<100 && !tile;i++) {
       await wait(200);
       tile = await m.run(`const img=[...document.querySelectorAll('.image-tile img')].find(i=>i.naturalWidth && (!arguments[0] || i.src.includes('.tiff')) && i.getBoundingClientRect().bottom < innerHeight-50);
-        if (!img) return null;const r=img.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,width:r.width};`, [scan]);
+        if (!img) return null;const r=img.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,width:r.width,height:r.height};`, [scan]);
     }
     await shot('grid');
     assert.ok(tile, await m.run('return location.href+" "+document.body.innerText.slice(0,200)'));
@@ -47,8 +47,10 @@ async function main() {
         animation.pause(); animation.currentTime=0;
         const r=image.getBoundingClientRect();
         animation.play();
-        return [r.x+r.width/2,r.y+r.height/2];`);
+        return [r.x+r.width/2,r.y+r.height/2,r.width,r.height];`);
       assert.ok(Math.hypot(start[0]-tile.x,start[1]-tile.y)<5, 'opens at the clicked tile');
+      const covers = (r) => r[2] >= tile.width - 1 && r[3] >= tile.height - 1 && Math.min(r[2]-tile.width, r[3]-tile.height) < 2;
+      assert.ok(covers(start), `opens at the size of the clicked tile: ${start.slice(2)} for ${tile.width},${tile.height}`);
       await wait(85);
       await shot('opening');
     }
@@ -91,6 +93,13 @@ async function main() {
     const closing=await look();
     if (!reduced) {
       assert.ok(closing.animating);
+      const end = await m.run(`const image=document.querySelector('#lightbox-image');
+        const animation=image.getAnimations()[0], now=animation.currentTime;
+        animation.pause(); animation.currentTime=animation.effect.getComputedTiming().endTime-.01;
+        const r=image.getBoundingClientRect();
+        animation.currentTime=now; animation.play();
+        return [r.x+r.width/2,r.y+r.height/2,r.width,r.height];`);
+      assert.ok(Math.hypot(end[0]-tile.x,end[1]-tile.y)<5 && end[2] < tile.width*1.5, 'goes back to its tile');
       await wait(95);
       await shot('return');
     }

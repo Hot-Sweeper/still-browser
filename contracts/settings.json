@@ -1,0 +1,80 @@
+{
+  "$comment": "Settings a pack may give a new default. Your own choice wins. What you choose goes to Still on your other devices, only through the packs. Nothing about safety, privacy, protection, permissions, sign-ins, the search engine, single sites, agents, updates or Home is here, so none of it can come from a pack or from another device. tool_button only says which panels the button opens; the connection button on the address always opens this site's permissions.",
+  "app": "still",
+  "version": 1,
+  "settings": [
+    {
+      "key": "pages_follow_theme",
+      "type": "switch",
+      "title": {
+        "en": "Pages follow your theme",
+        "de": "Seiten folgen deinem Design"
+      },
+      "default": true
+    },
+    {
+      "key": "reading_progress",
+      "type": "switch",
+      "title": {
+        "en": "Reading progress",
+        "de": "Lesefortschritt"
+      },
+      "default": true
+    },
+    {
+      "key": "peek_links",
+      "type": "switch",
+      "title": {
+        "en": "Peek at links",
+        "de": "Links in der Vorschau"
+      },
+      "default": true
+    },
+    {
+      "key": "dock_slide",
+      "type": "switch",
+      "title": {
+        "en": "Dock slide",
+        "de": "Gleiten aus dem Dock"
+      },
+      "forms": [
+        "desktop"
+      ],
+      "default": true
+    },
+    {
+      "key": "tool_button",
+      "type": "list",
+      "title": {
+        "en": "Tool button",
+        "de": "Werkzeugtaste"
+      },
+      "forms": [
+        "desktop"
+      ],
+      "members": [
+        "downloads",
+        "agents",
+        "history",
+        "bookmarks",
+        "settings",
+        "chat",
+        "permissions",
+        "browser",
+        "theme",
+        "original",
+        "tabdock"
+      ],
+      "required": [
+        "settings"
+      ],
+      "default": [
+        "downloads",
+        "agents",
+        "history",
+        "bookmarks",
+        "settings"
+      ]
+    }
+  ]
+}

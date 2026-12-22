@@ -1,90 +1,282 @@
 "use strict";
 
-window.installStillPacks = function ({ h, layer, chrome, language, theme, localize, addressOf, navigate, refresh }) {
+// What packs change in the window (contracts/, still-ecosystem
+// plans/PACK-FORMAT.md). The engine and the pages (Settings, Packs) live in a
+// frame of their own (pages.html); here its answers become the bar, its look,
+// its icons, sounds and gestures.
+//
+// The rule for all of it: a pack changes Still's own parts, listed in PARTS,
+// and nothing else in this document. Everything that says which site this is
+// or asks you for something (OWN, and every prompt, which is not in PARTS at
+// all) keeps Still's own colours and size.
+window.installStillPacks = function (still) {
+  const { h, layer, chrome, slotRow, topControls, buttons, icon, localize, address } = still;
+  const { safePicture, pictureUrl, safeSound, setStartLook, joinSettings, mirrorSettings } = ChromeUtils.importESModule("resource://still/StillPacks.sys.mjs");
+  const { hearQuiet } = ChromeUtils.importESModule("resource://still/StillQuiet.sys.mjs");
   const root = document.documentElement;
-  const frame = h("iframe", { id: "still-packs-page", hidden: true, "aria-label": "Packs" });
-  const field = h("input", { id: "still-base-address", type: "text", spellcheck: "false",
-    placeholder: localize("Search or enter an address"), "aria-label": localize("Search or enter an address") });
-  const mark = h("span", { class: "base-mark", "aria-hidden": "true" });
-  const address = h("div", { id: "still-base" }, mark, h("strong", { text: "Still" }), field);
-  chrome.append(address);
-  let current, applied = [], pending = false;
-  const sync = () => {
-    if (!root.hasAttribute("still-base")) return;
-    const tab = gBrowser.selectedTab;
-    if (current !== tab || document.activeElement !== field) {
-      const value = addressOf(tab);
-      if (field.value !== value) field.value = value;
-    }
-    current = tab;
+  const PARTS = ["#still-chrome", "#still-address", "#still-tab-dock", "#still-chat", "#still-toast", "#still-replacement-backdrop",
+    "#still-agent-gallery", "#still-settings", "#still-new-slot-edge", ".still-slot-float", "#still-layer > .st-menu"];
+  const OWN = ["#still-address .site", "#still-layer .address-sheet", "#still-chrome .slot.editing", '#still-layer .utility-panel[data-mode="permissions"]'];
+  let engine = null;
+
+  /* ------------------------------------------------------------ the look */
+  const lookSheet = new CSSStyleSheet(), iconSheet = new CSSStyleSheet();
+  document.adoptedStyleSheets.push(lookSheet, iconSheet);
+  // Tokens Still's window works out from others at the root, where a pack's
+  // colours never are: worked out again on the parts.
+  const text = (share) => `color-mix(in srgb, var(--still-text) ${share}%, transparent)`;
+  const DERIVED = {
+    "--still-prompt-bg": "rgb(from var(--still-pill-strong) r g b / 1)", "--still-prompt-button": text(8), "--still-prompt-button-hover": text(14),
+    "--still-prompt-secondary": "color-mix(in srgb, var(--still-text) 34%, var(--still-muted))", "--st-track": text(20)
   };
-  field.addEventListener("focus", () => field.select());
-  field.addEventListener("blur", sync);
-  field.addEventListener("keydown", event => {
-    if (event.key === "Escape") { field.blur(); sync(); gBrowser.selectedBrowser.focus(); }
-    if (event.key === "Enter" && !event.isComposing && field.value.trim()) navigate(gBrowser.selectedTab, field.value);
-  });
-  const prefKeys = { pages_follow_theme: "still.darkPages", reading_progress: "still.slots.progress", peek_links: "still.peek.enabled" };
-  const defaults = Services.prefs.getDefaultBranch("");
-  const { stylePages } = ChromeUtils.importESModule("resource://still/StillPacks.sys.mjs");
-  function apply(engine, vars, svg) {
-    for (const key of applied) {
-      root.style.removeProperty(key);
-      frame.contentDocument.documentElement.style.removeProperty(key);
+  const COLOR = /^--still-(canvas|text|muted|accent|pill|pill-strong)$/;
+  function paint(changes) {
+    const names = Object.keys(changes);
+    const vars = { ...changes };
+    if (names.some((name) => COLOR.test(name))) {
+      Object.assign(vars, DERIVED);
+      if ("--still-text" in changes) {
+        vars["--still-title-rest"] ??= text(62);
+        vars["--still-title-lit"] ??= "var(--still-text)";
+      }
     }
-    applied = Object.keys(vars);
-    for (const [key, value] of Object.entries(vars)) {
-      root.style.setProperty(key, value, "important");
-      frame.contentDocument.documentElement.style.setProperty(key, value, "important");
+    lookSheet.replaceSync(names.length ? `:is(${PARTS.join(", ")}) { color: var(--still-text); }\n:is(${OWN.join(", ")}) { color: var(--still-text); }` : "");
+    if (!names.length) return;
+    const [parts, own] = [...lookSheet.cssRules].map((rule) => rule.style);
+    const still = getComputedStyle(root);
+    for (const [name, value] of Object.entries(vars)) {
+      parts.setProperty(name, value);
+      own.setProperty(name, name === "--st-track" ? value : still.getPropertyValue(name).trim() || "initial");
     }
-    const logo = svg ? "data:image/svg+xml," + encodeURIComponent(svg) : "";
-    if (logo) mark.style.maskImage = 'url("' + logo + '")';
-    else mark.style.removeProperty("mask-image");
-    const origin = WebExtensionPolicy.getByID("still-prototype@tim.local")?.getURL("/");
-    if (origin) stylePages(origin, vars, logo);
-    let changed = false;
-    for (const [key, pref] of Object.entries(prefKeys)) {
-      const value = engine.setting(key);
-      if (typeof value !== "boolean" || defaults.getBoolPref(pref, true) === value) continue;
-      defaults.setBoolPref(pref, value);
-      changed = true;
+  }
+
+  /* ----------------------------------------------- pictures: icons, logo */
+  // Every picture is drawn in a sandboxed process first (safePicture) and
+  // comes back as plain pixels. Drawn once per file.
+  const drawn = new Map();
+  const drawSvg = (svg, size) => {
+    const key = `${size} ${svg}`;
+    if (!drawn.has(key)) {
+      drawn.set(key, safePicture(new TextEncoder().encode(svg), "image/svg+xml", size).then(pictureUrl));
+      if (drawn.size > 160) drawn.delete(drawn.keys().next().value);
     }
-    root.toggleAttribute("still-base", engine.layout().name === "base");
+    return drawn.get(key);
+  };
+  const asUrl = async (image, size) => !image ? "" : image.svg ? drawSvg(image.svg, size)
+    : pictureUrl(await safePicture(new Uint8Array(await image.blob.arrayBuffer()), image.blob.type, size));
+  const inParts = (rest) => PARTS.map((part) => `${part} ${rest}`).join(", ");
+  let iconRun = 0;
+  async function drawIcons() {
+    const run = ++iconRun, rules = [];
+    for (const name of window.StillContract.iconNames) {
+      let url = "";
+      try { url = await asUrl(await engine.image(`icons/${name}`), 96); } catch (error) { console.error(error); }
+      if (run !== iconRun) return;
+      if (!url) continue;
+      // The square of the window button turns into two when the window is full.
+      const at = name === "window-maximize" ? ['.maximize-control:not(.restore) svg']
+        : name === "window-restore" ? ['.maximize-control.restore svg'] : [`svg[data-icon="${name}"]`];
+      const selector = at.map(inParts).join(", ");
+      rules.push(`:is(${selector}):not(.site-lock svg) { background: currentColor; mask: url("${url}") center / contain no-repeat; }`,
+        `:is(${selector}):not(.site-lock svg) > * { display: none; }`);
+    }
+    let logo = "";
+    try { logo = await asUrl(await engine.image("logo"), 128); } catch (error) { console.error(error); }
+    if (run !== iconRun) return;
+    if (logo) rules.push(`#still-address .base-mark { mask-image: url("${logo}"); }`);
+    iconSheet.replaceSync(rules.join("\n"));
+  }
+
+  /* ---------------------------------------------------------- the new tab */
+  let startRun = 0;
+  async function drawStart(changes, theme) {
+    const run = ++startRun, vars = { ...changes }, sections = engine.layout().options["newtab.sections"];
+    let logo = "", picture = "", veil = 0;
+    try { logo = await asUrl(await engine.image("logo"), 256); } catch (error) { console.error(error); }
+    try {
+      const file = await engine.background("newtab", theme);
+      if (file) {
+        const image = await safePicture(new Uint8Array(await file.blob.arrayBuffer()), file.blob.type);
+        const small = new OffscreenCanvas(48, 48), pen = small.getContext("2d");
+        pen.drawImage(image.canvas, 0, 0, 48, 48);
+        const { data } = pen.getImageData(0, 0, 48, 48), pixels = [];
+        for (let i = 0; i < data.length; i += 4) pixels.push([data[i], data[i + 1], data[i + 2]]);
+        veil = engine.scrim(theme, pixels);
+        picture = await pictureUrl(image, true);
+        vars["--still-picture-muted"] = engine.mutedOnPicture(theme);
+      }
+    } catch (error) { console.error(error); }
+    if (run === startRun) setStartLook({ vars, sections, logo, picture, veil });
+  }
+
+  /* ----------------------------------------------------------- the places */
+  const narrow = window.matchMedia("(max-width: 720px)");
+  const NAV = ["back", "forward", "reload"];
+  const PANELS = { bookmarks: "star", history: "history", downloads: "download", chat: "chat", settings: "settings" };
+  const TITLES = { back: "Back", forward: "Forward", reload: "Reload", bookmarks: "Bookmarks", history: "History", downloads: "Downloads", chat: "Side chat", settings: "Settings" };
+  const made = {};
+  function button(name) {
+    if (buttons[name]) return buttons[name];
+    if (made[name]) return made[name];
+    const title = localize(TITLES[name]);
+    const node = h("button", { class: `top-control ${PANELS[name] ? "mode-control" : "nav-control"}`, type: "button", title, "aria-label": title, "data-button": name },
+      icon(PANELS[name] || name, "control-icon"));
+    node.addEventListener("click", (event) => { if (PANELS[name]) still.openMode(event, name); else still.actions[name](gBrowser.selectedTab); });
+    return made[name] = node;
+  }
+  const slideNav = h("div", { class: "slide-nav" });
+  const fill = (parent, nodes) => {
+    if (parent.children.length !== nodes.length || nodes.some((node, index) => parent.children[index] !== node)) parent.replaceChildren(...nodes);
+  };
+  function place() {
+    const { name, options } = engine.layout();
+    let tabs = options["tabs.position"];
+    const at = options["address.position"];
+    // A column has no room beside a page this narrow: the row takes over.
+    if (narrow.matches && (tabs === "left" || tabs === "right")) tabs = "top";
+    const was = root.getAttribute("still-tabs");
+    const set = (key, value) => { if (value === "slides") root.removeAttribute(key); else root.setAttribute(key, value); };
+    set("still-tabs", tabs);
+    set("still-address", at);
+    root.toggleAttribute("still-base", name === "base");
+    const shape = engine.script().shape;
+    const density = Number(shape["density-scale"] ?? shape.density) || 1;
+    if (density === 1) root.style.removeProperty("--still-bar-density");
+    else root.style.setProperty("--still-bar-density", String(Math.max(0.8, Math.min(1.3, density))));
+
+    const list = options["bar.buttons"].filter((one) => TITLES[one] || buttons[one]);
+    for (const one of ["tool", "close"]) if (!list.includes(one)) list.push(one);
+    const nav = list.filter((one) => NAV.includes(one)).map(button);
+    fill(topControls, [buttons.agent, buttons.agentTabs, ...list.filter((one) => !NAV.includes(one)).map(button)]);
+    fill(address.nav, at === "slides" ? [] : nav);
+    fill(slideNav, at === "slides" ? nav : []);
+    if (slideNav.childElementCount) { if (slideNav.parentNode !== chrome) chrome.prepend(slideNav); } else slideNav.remove();
+    if (was !== root.getAttribute("still-tabs")) still.placed();
     sync();
-    const note = document.querySelector(".still-packs-row small");
-    if (note) note.textContent = engine.describe();
-    refresh(changed);
   }
-  function close() {
-    frame.hidden = true;
-    document.querySelector(".still-packs-row")?.focus({ preventScroll: true });
+  function sync() {
+    if (root.hasAttribute("still-address")) address.sync();
+    if (made.back) made.back.disabled = !gBrowser.canGoBack;
+    if (made.forward) made.forward.disabled = !gBrowser.canGoForward;
   }
-  function open() {
-    if (frame.dataset.error) { window.StillChrome.showToast("Could not load packs"); return; }
-    if (!frame.contentWindow?.openPacks) { pending = true; return; }
-    frame.hidden = false;
-    frame.contentWindow.openPacks();
+  gBrowser.addProgressListener(sync.listener = { onLocationChange: sync, QueryInterface: ChromeUtils.generateQI(["nsIWebProgressListener", "nsISupportsWeakReference"]) });
+  window.addEventListener("unload", () => gBrowser.removeProgressListener(sync.listener), { once: true });
+  narrow.addEventListener("change", () => { if (engine) place(); });
+
+  /* -------------------------------------------------------------- sounds */
+  // One at a time: of a press and the toast it brings, the one that says more.
+  const RANK = { tick: 0, toast: 1, "toggle-on": 2, "toggle-off": 2, confirm: 2, error: 3 };
+  let audio = null, last = null;
+  const samples = new Map(); // moment -> { from, sound }
+  // Do Not Disturb and other apps' media: asked only while sounds are on.
+  let hushed = false, unhear = null;
+  function hearComputer() {
+    const wanted = Boolean(engine && Object.keys(engine.resolved.sounds).length);
+    if (wanted === Boolean(unhear)) return;
+    if (wanted) unhear = hearQuiet((quiet) => { hushed = quiet; });
+    else { unhear(); unhear = null; }
   }
-  const update = () => frame.contentWindow?.updateTheme?.();
+  async function play(moment) {
+    if (!moment || !engine || document.hidden || hushed) return;
+    try {
+      const file = await engine.sound(moment);
+      if (!file) return;
+      if (gBrowser.tabs.some((tab) => tab.hasAttribute("soundplaying"))) return;
+      const now = performance.now();
+      if (last && now - last.at < 60 && RANK[moment] <= RANK[last.moment]) return;
+      try { last?.voice?.stop(); } catch { /* it had ended */ }
+      const mine = last = { moment, at: now, voice: null };
+      const bytes = new Uint8Array(await file.blob.arrayBuffer());
+      const known = samples.get(moment);
+      const same = known?.from === file.from && known.edition === engine.edition;
+      const sound = same ? known.sound : await safeSound(bytes);
+      if (!same) samples.set(moment, { from: file.from, edition: engine.edition, sound });
+      if (last !== mine) return;
+      audio ||= new AudioContext();
+      const buffer = audio.createBuffer(sound.channels.length, sound.channels[0].length, sound.rate);
+      sound.channels.forEach((channel, index) => buffer.copyToChannel(channel, index));
+      const voice = audio.createBufferSource(), level = audio.createGain();
+      level.gain.value = 0.5;
+      voice.buffer = buffer;
+      voice.connect(level).connect(audio.destination);
+      voice.start();
+      mine.voice = voice;
+    } catch (error) { console.error(error); }
+  }
+
+  /* ------------------------------------------------------ clicks and keys */
+  const run = (trigger, tab) => {
+    const name = engine?.gesture(trigger);
+    if (!name || !still.actions[name]) return false;
+    still.actions[name](tab || gBrowser.selectedTab);
+    return true;
+  };
+  const tabOf = (event) => event.target.closest?.(".slot-part, .slot")?.stillTab;
+  chrome.addEventListener("auxclick", (event) => {
+    const tab = tabOf(event);
+    if (event.button !== 1 || !tab || event.target.closest("input, form")) return;
+    if (run("tab.middleClick", tab)) event.preventDefault();
+  });
+  chrome.addEventListener("keydown", (event) => {
+    if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.isComposing) return;
+    // Only from a slot or a button of the bar: never while something is typed.
+    if (!event.target.matches?.(".slot, .slot-part, .top-control, .slot-close")) return;
+    if (run(`key.${event.key.toLowerCase()}`, tabOf(event))) { event.preventDefault(); event.stopPropagation(); }
+  });
+  let turn = 0;
+  chrome.addEventListener("wheel", (event) => {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || !event.deltaY) return;
+    if (event.target.closest?.(".utility-panel, .utility-button, .address-sheet, input, textarea") || engine?.gesture("bar.wheel") !== "switchTabs") return;
+    event.preventDefault();
+    if (event.timeStamp - turn < 90) return;
+    turn = event.timeStamp;
+    still.actions[event.deltaY > 0 ? "nextTab" : "previousTab"]();
+  }, { passive: false });
+
+  /* ------------------------------------------------------------ the frame */
+  let given = "", leave = null;
+  function apply(from, changes, theme) {
+    engine = from;
+    paint(changes);
+    place();
+    still.motion(engine.script());
+    drawIcons();
+    drawStart(changes, theme);
+    hearComputer();
+    leave ??= joinSettings(engine);
+    const now = JSON.stringify(engine.settings());
+    if (now !== given) mirrorSettings(engine);
+    still.refresh(now !== given);
+    given = now;
+  }
+  const frame = h("iframe", { id: "still-pages", title: localize("Settings") });
+  const insets = () => {
+    const now = getComputedStyle(root);
+    return Object.fromEntries(["top", "right", "bottom", "left"].map((side) => [side, now.getPropertyValue(`--still-inset-${side}`).trim() || "0px"]));
+  };
+  const later = [];
+  const pages = () => frame.contentWindow;
   frame.ready = async () => {
     try {
-      await frame.contentWindow.startPacks({ apply, language, theme, close });
-      if (pending) open();
+      await pages().startPages({ ...still.pages, contract: window.StillContract, apply, insets, sound: play,
+        failed: () => still.toast("Could not save your packs", null, 0, "error") });
+      frame.dataset.ready = "true";
+      for (const one of later.splice(0)) one();
     } catch (error) {
       console.error(error);
       frame.dataset.error = String(error);
-      if (pending) window.StillChrome.showToast("Could not load packs");
+      for (const one of later.splice(0)) one();
     }
   };
-  frame.src = window.StillChrome.packURL;
-  layer.append(frame);
-  return { open, sync, update, description: () => frame.contentWindow?.engine?.describe() || "Still",
-    edit(tab) {
-      if (!root.hasAttribute("still-base")) return false;
-      gBrowser.selectedTab = tab;
-      sync();
-      field.focus();
-      field.select();
-      return true;
-    } };
+  frame.src = still.pagesUrl;
+  window.addEventListener("unload", () => { leave?.(); unhear?.(); }, { once: true });
+
+  const api = { frame, sync, sound: play, get pages() { return frame.dataset.ready ? pages() : null; }, update: () => pages()?.updateTheme?.(),
+    /** Runs when the pages are ready (at once when they are). */
+    ready: (then) => { if (frame.dataset.ready || frame.dataset.error) then(); else later.push(then); },
+    addressShown: () => root.hasAttribute("still-address"),
+    /** What a double click on a slot does: null for nothing. */
+    doubleClick: () => engine ? engine.gesture("tab.doubleClick") : "editAddress",
+    get engine() { return engine; } };
+  return api;
 };

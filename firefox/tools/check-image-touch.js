@@ -21,8 +21,13 @@ function phoneExtension(profile) {
   return dir;
 }
 
+// The longest a finger step came later than asked. Beyond 80 ms the gesture
+// was not the one meant (two taps are no double tap any more).
+let late = 0;
+
 async function main() {
-  const session = await launch({ headless: true, args: ['--width','390','--height','844'],
+  late = 0;
+  const session = await launch({ headless: true, extension: true, args: ['--width','390','--height','844'],
     prefs: { 'dom.w3c_touch_events.enabled': 1, 'apz.allow_zooming': true, 'dom.meta-viewport.enabled': true, 'ui.prefersReducedMotion': Number(process.argv.includes('--reduced')) } });
   const m = session.marionette;
   const shot = async name => {
@@ -34,21 +39,36 @@ async function main() {
     const box=document.querySelector('#lightbox');
     return {x:r.x,w:r.width,y:r.y,h:r.height,hidden:box.hidden,away:box.classList.contains('controls-away'),
       index:history.state?.picture,grid:!!document.querySelector('[data-original-grid]'),width:innerWidth,height:innerHeight};`);
+  // On a busy computer a picture is still on its way when a fixed wait ends.
+  // What is asked for stays the same: where it comes to rest.
+  const atRest = async () => {
+    let last = '';
+    for (let i = 0, still = 0; i < 60 && still < 3; i++) {
+      const now = JSON.stringify([await state(), await m.run(`return document.getAnimations().filter(a => a.playState === 'running' && a.effect?.getComputedTiming().endTime !== Infinity).length;`)]);
+      still = now === last && now.endsWith(',0]') ? still + 1 : 0;
+      last = now;
+      await wait(60);
+    }
+  };
   // Each point is [finger, x, y, lift, optional delay].
   const touch = async (...points) => {
     await m.chrome();
-    await m.runAsync(`const done=arguments[arguments.length-1], points=arguments[0];
+    late = Math.max(late, await m.runAsync(`const done=arguments[arguments.length-1], points=arguments[0];
       const u=window.windowUtils, r=gBrowser.selectedBrowser.getBoundingClientRect();
+      let due=performance.now(), late=0;
       function step() {
+        late=Math.max(late, performance.now()-due);
         const [id,x,y,lift,delay]=points.shift();
         u.sendNativeTouchPoint(id,lift?u.TOUCH_REMOVE:u.TOUCH_CONTACT,
           Math.round((window.mozInnerScreenX+r.x+x)*devicePixelRatio),
           Math.round((window.mozInnerScreenY+r.y+y)*devicePixelRatio),1,90,null);
-        setTimeout(points.length?step:()=>done(true),delay||35);
+        due=performance.now()+(delay||35);
+        setTimeout(points.length?step:()=>done(late),delay||35);
       }
-      step();`, [points]);
+      step();`, [points]));
     await m.content();
     await wait(480);
+    await atRest();
   };
   try {
     await m.send('Addon:Install',{path:phoneExtension(session.profileDir),temporary:true});
@@ -95,6 +115,17 @@ async function main() {
     await wait(250);
     assert.equal(await m.run("return document.documentElement.dataset.category"), 'images', 'swipe left switches back to Images');
     assert.equal(await m.run("return !!document.querySelector('[data-kept-pane]')"), true, 'returning to Images reuses the kept DOM pane');
+    // Results that arrive under the finger replace what it touched. The swipe
+    // goes on all the same, and nothing stays pushed aside.
+    const replaceTouched = () => m.run(`document.addEventListener('touchstart', (event) =>
+      setTimeout(() => event.target.replaceWith(event.target.cloneNode(true)), 45), { once: true, passive: true });`);
+    for (const [kind, xs] of [['general', [40, 180, 310]], ['images', [340, 200, 70]]]) {
+      await replaceTouched();
+      await touch(...xs.map(x => [1, x, 260]), [1, xs[2], 260, true]);
+      await wait(250);
+      assert.deepEqual(await m.run("return [document.documentElement.dataset.category, document.querySelector('#layout').style.transform]"),
+        [kind, ''], `a swipe goes on when its picture is replaced (${kind})`);
+    }
     // Pull down at the top of results to focus search (short pull stays unfocused, past threshold focuses + selects).
     await touch([1, 195, 220], [1, 195, 260, false, 120], [1, 195, 260, true]);
     assert.equal(await m.run("return document.activeElement?.id === 'search-input'"), false, 'short pull down does not focus search');
@@ -129,8 +160,9 @@ async function main() {
     const open = async () => {
       const [x,y]=await m.run(`const tile=document.querySelector('.image-tile');
         tile.dataset.originalGrid=''; const r=tile.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]`);
-      await touch([1,x,y],[1,x,y,true]);;
+      await touch([1,x,y],[1,x,y,true]);
       await wait(900);
+      await atRest();
     };
     await open();
     const fit=await state();
@@ -261,4 +293,13 @@ async function main() {
     console.log('PASS image touch');
   } finally { await session.stop(); }
 }
-main().catch(error=>{console.error(error);process.exitCode=1;});
+// Only a run whose fingers were held up by a busy computer is made again, from
+// the start; a run that was on time and fails has failed.
+(async () => {
+  for (let attempt = 1; ; attempt++) {
+    try { return await main(); } catch (error) {
+      if (late <= 80 || attempt === 3) throw error;
+      console.log(`Run ${attempt}: a finger came ${Math.round(late)} ms late (${error.message.split('\n')[0]}). Once more.`);
+    }
+  }
+})().catch(error=>{console.error(error);process.exitCode=1;});

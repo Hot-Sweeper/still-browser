@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { launch } = require('./session');
+const { desktop } = require('./desktop');
 
 const out = path.join(__dirname, '..', '.local', 'checks');
 fs.mkdirSync(out, { recursive: true });
@@ -16,8 +17,17 @@ function page(color, label, extra = '') {
   return 'data:text/html,' + encodeURIComponent(`<title>${label}</title><body style="margin:0;background:${color};color:white;font:700 64px sans-serif;display:grid;place-items:center;height:100vh"><div>${label}${extra}</div></body>`);
 }
 
+// Slots move by the system's drag and drop, which a headless Firefox does not
+// have: on Linux this check brings a desktop of its own.
 async function main() {
-  const s = await launch({ headless: true });
+  const own = process.platform === 'linux' ? await desktop() : null;
+  if (own) Object.assign(process.env, own.env);
+  try { await windowChecks(!own); } finally { await own?.stop(); }
+  await realAgent();
+}
+
+async function windowChecks(headless) {
+  const s = await launch({ headless });
   const m = s.marionette;
   const run = m.run.bind(m);
   // Still's agent engine and Marionette share Firefox's remote agent; when
@@ -68,6 +78,21 @@ async function main() {
       actions: type === 'mousedown' ? [{ type: 'pointerMove', x: Math.round(x), y: Math.round(y), origin: 'viewport' }, { type: 'pointerDown', button: 0 }]
         : type === 'mouseup' ? [{ type: 'pointerMove', x: Math.round(x), y: Math.round(y), origin: 'viewport' }, { type: 'pointerUp', button: 0 }]
         : [{ type: 'pointerMove', x: Math.round(x), y: Math.round(y), origin: 'viewport' }] }] });
+    // The press and the first move are real input and start a real drag
+    // session. From there the system has the pointer, which nobody here holds:
+    // the moves, the drop and its end are told as the system would tell them.
+    const drag = (type, x, y) => m.run(`const [type, x, y] = arguments;
+      const session = Cc["@mozilla.org/widget/dragservice;1"].getService(Ci.nsIDragService).getCurrentSession(window);
+      if (!session) return "no drag session";
+      if (type === "cancel") session.userCancelled();
+      else {
+        const data = new DataTransfer();
+        data.setData("application/x-still-slot", "");
+        (document.elementFromPoint(x, y) || document.documentElement).dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, screenX: x, screenY: y, dataTransfer: data }));
+      }
+      if (type !== "dragover") session.endDragSession(true);
+      return "";`, [type, x, y]).then((error) => assert.equal(error, '', `${type}: the slot is on a real drag`));
+    const pickUp = async (x, y) => { await mouse('mousedown', x, y); await mouse('mousemove', x + 14, y); };
     const [x0, y0] = centers[0];
     const tabStyle = () => m.run(`const slot = document.querySelector("#still-chrome .slot");
       const surface = slot.querySelector(".slot-surface");
@@ -88,14 +113,15 @@ async function main() {
     assert.ok(hovered.round && Math.abs(hovered.x - x0) < .5, 'hover keeps the center fixed');
     assert.ok(hovered.clickable && hovered.opacity === 1, 'hover reveals Close');
     if (rest.hover) assert.ok(hovered.width > rest.width, 'the tab expands on hover');
-    await mouse('mousedown', x0, y0);
-    for (let i = 1; i <= 12; i++) { await mouse('mousemove', x0 + (centers[2][0] - x0) * i / 12, y0 + i * 0.6); await wait(16); }
+    await pickUp(x0, y0);
+    for (let i = 1; i <= 12; i++) { await drag('dragover', x0 + (centers[2][0] - x0) * i / 12, y0 + i * 0.6); await wait(16); }
     await wait(120);
     const mid = await m.run(`return { lifted: !!document.querySelector(".slot.lifted"), shifted: [...document.querySelectorAll("#still-chrome .slot-row > .slot")].map((node) => node.style.translate || "") };`);
     console.log('mid-drag', JSON.stringify(mid));
     assert.ok(mid.lifted, 'the dragged slot lifts');
     await capture('drag-mid');
-    await mouse('mouseup', centers[2][0], y0 + 7);
+    await drag('drop', centers[2][0], y0 + 7);
+    await m.send('WebDriver:ReleaseActions', {});
     await wait(900);
     assert.deepEqual(await order(), ['TWO', 'THREE', 'ONE', 'FOUR'], 'drop moves the slot');
     const settled = await m.run('return [...document.querySelectorAll("#still-chrome .slot-row > .slot")].every((node) => !node.style.translate);');
@@ -103,10 +129,11 @@ async function main() {
     assert.equal(await m.run('return gBrowser.selectedTab.label;'), 'ONE', 'a drag does not switch slots');
 
     // ---- Escape cancels a drag
-    await mouse('mousedown', centers[0][0], y0);
-    for (let i = 1; i <= 8; i++) { await mouse('mousemove', centers[0][0] + (centers[3][0] - centers[0][0]) * i / 8, y0); await wait(16); }
-    await m.run('window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));');
-    await mouse('mouseup', centers[3][0], y0);
+    await pickUp(centers[0][0], y0);
+    for (let i = 1; i <= 8; i++) { await drag('dragover', centers[0][0] + (centers[3][0] - centers[0][0]) * i / 8, y0); await wait(16); }
+    assert.ok(await m.run('return [...document.querySelectorAll("#still-chrome .slot-row > .slot")].filter((node) => parseFloat(node.style.translate)).length > 2;'), 'the others make room');
+    await drag('cancel');
+    await m.send('WebDriver:ReleaseActions', {});
     await wait(900);
     assert.deepEqual(await order(), ['TWO', 'THREE', 'ONE', 'FOUR'], 'Escape keeps the order');
 
@@ -257,15 +284,26 @@ async function main() {
     assert.equal(live.marks, 0, 'no star or harness logo on the card');
     await capture('agent-live-view');
 
-    // ---- the panel lists steps
+    // ---- the gallery behind the agent's icon in the bar: each of its tabs and what it does
     await m.run(open);
     await wait(500);
-    await m.run('document.querySelector(".agent-control").click();');
+    await m.run('document.querySelector(".agent-dock").click();');
     await wait(400);
-    const steps = await m.run('return [...document.querySelectorAll(".agent-step-text")].map((node) => node.textContent);');
-    console.log('steps', JSON.stringify(steps));
-    assert.ok(steps.some((step) => /Clicking “Sign in”/.test(step)), 'the click is in the steps');
-    assert.equal(steps.filter((step) => /Reading the page/.test(step)).length, 1);
+    await send({ tab: agentTab, client: "Codex", label: "Clicking", target: "Sign in", box: { x: 520, y: 330, width: 240, height: 70 } });
+    await wait(1500);
+    const gallery = await m.run(`const page = document.querySelector("#still-agent-gallery");
+      const canvas = page.querySelector(".agent-tile-canvas");
+      const at = canvas?.width ? [...canvas.getContext("2d").getImageData(Math.floor(canvas.width / 2), Math.floor(canvas.height * .9), 1, 1).data].slice(0, 3) : [];
+      return { open: !page.hidden, tiles: page.querySelectorAll(".agent-tile").length, title: page.querySelector(".agent-tile-title")?.textContent,
+        step: page.querySelector(".agent-tile-meta")?.textContent, status: page.querySelector(".agent-gallery-status-text").textContent, picture: at,
+        stop: [...page.querySelectorAll("button")].some((node) => /Stop/.test(node.textContent) && !node.hidden) };`);
+    console.log('gallery', JSON.stringify(gallery));
+    assert.ok(gallery.open && gallery.tiles === 1, 'the gallery shows the one agent tab');
+    assert.equal(gallery.title, 'AGENT');
+    assert.match(gallery.step, /Clicking “Sign in”/, 'the click is told on its tile');
+    assert.match(gallery.status, /Clicking “Sign in” in AGENT/, 'and in the status line');
+    assert.deepEqual(gallery.picture, [233, 236, 239], 'with a live picture of the page');
+    assert.ok(gallery.stop, 'agents can be stopped from here');
     await capture('agent-panel');
 
     // ---- drop the agent tab into the row (synthetic drag events)
@@ -304,7 +342,7 @@ async function main() {
     const dropText = (index, type, value) => m.run(`
       const row = document.querySelector("#still-chrome .slot-row");
       const box = row.getBoundingClientRect();
-      const node = row.children[arguments[0]];
+      const node = [...row.children].at(arguments[0]);
       const at = { clientX: box.left + node.offsetLeft + 30, clientY: box.top + 12 };
       const data = new DataTransfer();
       data.setData(arguments[1], arguments[2]);
@@ -324,7 +362,8 @@ async function main() {
     assert.match(firstUrl, /example\.com\/dropped/, 'a link dropped on a slot opens there');
     await m.run('for (const tab of StillChrome.slotTabs().slice(3)) gBrowser.removeTab(tab);');
     await wait(400);
-    const hintNew = await dropText(4, 'text/plain', 'still browser slots');
+    // Behind the slots in use the row ends with one empty slot.
+    const hintNew = await dropText(-1, 'text/plain', 'still browser slots');
     assert.equal(hintNew, 'Open in a new slot');
     await wait(1200);
     const lastUrl = await m.run('const tabs = StillChrome.slotTabs(); return [tabs.length, tabs[tabs.length - 1].linkedBrowser.currentURI.spec];');
@@ -335,7 +374,6 @@ async function main() {
   } finally {
     await s.stop();
   }
-  await realAgent();
 }
 
 // A real agent client on a second disposable profile without Marionette:

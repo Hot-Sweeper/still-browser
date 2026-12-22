@@ -124,7 +124,52 @@ applies it, detail by detail.
   them. Keyboard presses always count. Checked by
   `tools/check-window-controls.js`.
 
+## Packs
+Packs change how Still looks and is arranged (still-ecosystem
+`plans/PACK-FORMAT.md`). What they may touch is listed in `contracts/`;
+`tools/check-contract.js` fails when something listed there is not really
+read by the code. What they never touch is in `SECURITY.md`, Packs.
+
+- With no pack nothing here applies: the window draws exactly as without
+  packs. `still-packs.js` puts a pack's answer on the window as attributes and
+  one adopted style sheet, and takes both away again when it is off.
+- **Tabs** (`tabs.position`): the slots that slide in, a row at the top, or a
+  column at the left or right. A column needs room beside the page: in a
+  narrow window it becomes the row until the window is wide again.
+- **Address bar** (`address.position`): in the slot itself, or a bar of its
+  own at the top or the bottom (`still-address.js`). It always starts with
+  the connection button and the site, in Still's own colours. A long host is
+  cut at its front, so the part that says whose site it is always shows.
+- **Buttons** (`bar.buttons`): which and in what order. The tool button and
+  Close cannot be left out, and the tool button always reaches Settings.
+- **New tab** (`newtab.sections`): name, search, often visited, bookmarks,
+  in any order (`extension/newtab-sections.js`). Search cannot be left out.
+  A picture behind it lies under a veil, so the words stay readable.
+- **Base** is a row of tabs with the address bar under it, as most browsers
+  have it. Still is the bar that slides in.
+- **Icons and the logo** are drawn once and tinted like Still's own. Icons
+  that say something about safety cannot be replaced.
+- **Sounds** are off until the person turns a pack's sounds on. One at a
+  time: of a press and the message it brings, the one that says more plays.
+  Never inside a question about trust, and silent in Do Not Disturb and while
+  a page or another app plays (`StillQuiet.sys.mjs`).
+- **Clicks, the wheel and single keys** work on Still's own bar only, and
+  keys only while a slot or button there has the focus and nothing is typed.
+
+`tools/fixtures/carnival` is a deliberately loud pack that uses all of it.
+Checked by `npm run firefox:check-packs`, `check-pack-parts` (every part on,
+changed and off again), `check-pack-safety` and `check-own-settings`.
+
 ## Settings
+- The page is the shared kit's (`StillUI.settingsPage`), in the kit's order:
+  what is Still's own first (Search, Side chat, Reading, Browsing, Tool
+  button), then Look, Agents, Devices, More with the language, and Updates.
+  It lives in a frame over the window (`pages.html`) together with Packs.
+- A choice made on the page never draws the page again; a change from
+  elsewhere (a pack, another device, an agent) does.
+- What the person chose about look and feel is kept with the packs
+  (`contracts/settings.json`): it wins over every pack and goes along to
+  their other devices. Nothing about safety is in that list.
 - Rows sit in rounded groups. The first and last visible row of each group
   carry its 12 px corners (`:nth-child(1 of :not([hidden]))`), so hover fills
   follow them; an opened import picker takes the bottom corners from its row.

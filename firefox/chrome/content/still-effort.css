@@ -1,0 +1,67 @@
+/* Reasoning: a meter of rising steps that is also the slider (built by
+   effortMeter in still-window.js, used in Settings and in the side chat). One
+   step per level, from 9 px to 30 px tall, 5 px apart, square-shouldered
+   (3 px corners). Lit steps are the text colour, toned from 62% on the
+   first to full on the last, so effort reads as it rises; unlit ones 10%.
+   Hovering shows where a click lands (unlit steps up to there at 24%). A
+   step fills from its foot in 260 ms on --still-ease-out-strong, 34 ms
+   after the one before it, and empties from the top down the same way.
+   The level names sit centred under their steps, the chosen one in the
+   text colour. No hue, no glow, no thumb. */
+.effort-meter {
+  --lo: 9px;
+  --hi: 30px;
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  outline: none;
+  border-radius: 6px;
+}
+.effort-meter:focus-visible { outline: 2px solid color-mix(in srgb, var(--still-text) 55%, transparent); outline-offset: 5px; }
+.effort-steps,
+.effort-words { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); column-gap: 5px; }
+.effort-steps { align-items: end; height: var(--hi); }
+.effort-step {
+  position: relative;
+  height: calc(var(--lo) + (var(--hi) - var(--lo)) * var(--i) / var(--last));
+  overflow: hidden;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--still-text) 10%, transparent);
+  transition: background-color 140ms var(--still-ease-out);
+}
+.effort-step.ghost { background: color-mix(in srgb, var(--still-text) 24%, transparent); }
+.effort-step > i {
+  position: absolute;
+  inset: 0;
+  background: var(--still-text);
+  opacity: calc(.62 + .38 * var(--i) / var(--last));
+  transform-origin: 50% 100%;
+  scale: 1 0;
+  transition: scale 260ms var(--still-ease-out-strong) var(--delay, 0ms);
+}
+.effort-step.lit > i { scale: 1 1; }
+.effort-word {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--still-muted);
+  font-size: 12px;
+  font-weight: 560;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color 160ms var(--still-ease-out);
+}
+.effort-word.ghost { color: color-mix(in srgb, var(--still-text) 78%, transparent); }
+.effort-word.on { color: var(--still-text); font-weight: 650; }
+@media (prefers-reduced-motion: reduce) {
+  .effort-step > i { scale: 1 1; opacity: 0; transition: opacity 120ms linear; }
+  .effort-step.lit > i { opacity: calc(.62 + .38 * var(--i) / var(--last)); }
+}
+@media (forced-colors: active) {
+  .effort-step { background: Canvas; outline: 1px solid CanvasText; }
+  .effort-step > i { background: Highlight; opacity: 1; }
+  .effort-word.on { color: Highlight; }
+}

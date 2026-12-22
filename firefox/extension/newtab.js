@@ -1422,8 +1422,9 @@ function tilePose(v) {
   const scale = Math.max(r.width / v.width, r.height / v.height);
   const dx = Math.max(0, (v.width - r.width / scale) / 2);
   const dy = Math.max(0, (v.height - r.height / scale) / 2);
+  // Handed to animate() as it is: a key named `scale` would be the CSS property
+  // of that name and shrink the picture a second time.
   return {
-    scale,
     radius: TILE_RADIUS / scale,
     transform: pose(r.left + r.width / 2 - v.cx, r.top + r.height / 2 - v.cy, scale),
     clipPath: `inset(${dy}px ${dx}px round ${TILE_RADIUS / scale}px)`

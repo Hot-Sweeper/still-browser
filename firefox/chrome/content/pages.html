@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en" still="" still-page="" data-still-theme="oled">
+<head>
+  <meta charset="utf-8">
+  <!-- Nothing here reaches the internet by itself: the marketplace is asked by the window (still-packs.js). -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src chrome: resource:; style-src chrome: resource: 'unsafe-inline'; font-src chrome: resource:; img-src chrome: resource: data: blob: page-icon:; connect-src 'none'">
+  <title>Still</title>
+  <link rel="stylesheet" href="ui/still-tokens.css">
+  <link rel="stylesheet" href="ui/still-ui.css">
+  <style>
+    body { margin: 0; background: var(--still-canvas); color: var(--still-text); }
+    /* Under the window's bar, and clear of the bars that stay (pages.js). */
+    main {
+      position: fixed; box-sizing: border-box; padding: 22px 28px 48px;
+      inset: max(70px, var(--page-top, 0px)) var(--page-right, 0px) var(--page-bottom, 0px) var(--page-left, 0px);
+      overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--still-text) 22%, transparent) transparent;
+    }
+    @media (max-width: 560px) { main { padding-inline: 16px; } }
+    .st-settings { font: 14px/1.45 var(--st-font, Inter, sans-serif); }
+  </style>
+  <link rel="stylesheet" href="still-effort.css">
+  <link rel="stylesheet" href="still-settings.css">
+  <script defer src="pages-kit.js"></script>
+  <script defer src="ui/still-ui.global.js"></script>
+  <script defer src="still-settings.js"></script>
+  <script defer src="pages.js"></script>
+</head>
+<body><main></main></body>
+</html>

@@ -24,7 +24,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import * as S from '../still-sync.js';
 import * as C from './crypto.mjs';
-import { createPacks, memoryStore } from '../still-packs.js';
+import { createPacks, memoryStore, ownOf, readZip, BASE_ID } from '../still-packs.js';
 
 export const PAIR_MS = 2 * 60 * 1000;
 /** An asker whose code is not on screen yet holds a place in the Connect window this long. */
@@ -36,9 +36,17 @@ const SESSION_IDLE_MS = 10 * 60 * 1000;
 const SESSIONS_PER_PEER = 4;
 const SESSIONS_MAX = 64;
 const HELLOS_MAX = 4096;
-const MAX_JSON = 16 * 1024 * 1024;
+const MAX_JSON = 32 * 1024 * 1024; // a whole store fits (LIMITS in still-sync.js), so an exchange needs no pages
 const MAX_FILE = 26 * 1024 * 1024; // a pack is at most 25 MB (PACK-FORMAT.md)
-const MAX_RECORDS = 10000;
+/** Pack files kept here: past this no more are taken from other devices. */
+const MAX_FILES = 1024 * 1024 * 1024;
+/** One sync moves pack files no longer than this; the next one goes on. */
+const FILES_MS = 10 * 60 * 1000;
+/** No request waits longer for the other device, whatever it does: a word, or one with records or a pack file. */
+const WORD_MS = 30 * 1000;
+const LOAD_MS = 2 * 60 * 1000;
+/** Rounds one sync may take: what only joined after hearing from the other goes out in the next. */
+const ROUNDS = 3;
 const SALT = Buffer.from('still-sync-v1');
 const SHA = /^[0-9a-f]{64}$/;
 const API = '/sync/v1';
@@ -133,18 +141,25 @@ class PeerError extends Error {
   constructor(status, code, message = code) { super(message); this.status = status; this.code = code; }
 }
 const bad = (code = 'bad-request') => new PeerError(400, code);
-function parseJson(buf) { try { return JSON.parse(buf.toString() || '{}'); } catch { throw bad(); } }
+function parseJson(buf) { try { return S.parseJson(buf.toString() || '{}'); } catch { throw bad(); } }
+/** An answer's bytes, no more than max. */
+async function readAll(res, max) {
+  const chunks = [];
+  let n = 0;
+  for await (const c of res.body || []) { n += c.length; if (n > max) throw new PeerError(502, 'too-big'); chunks.push(c); }
+  return Buffer.concat(chunks);
+}
 
-/** An exchange as it must arrive; anything else is a 400, never a 500. */
+/** An exchange as it must arrive (its numbers: 0 when not said); anything else is a 400, never a 500. */
 function exchangeBody(b) {
   if (!isObj(b) || (b.records !== undefined && !Array.isArray(b.records))) throw bad();
-  const records = b.records || [];
-  if (records.length > MAX_RECORDS) throw bad();
-  for (const r of records) if (!isObj(r) || typeof r.type !== 'string' || typeof r.key !== 'string' || !isObj(r.fields)) throw bad();
-  if (b.keys !== undefined && !isObj(b.keys)) throw bad();
-  const since = b.since === undefined ? 0 : Number(b.since);
-  if (!Number.isSafeInteger(since) || since < 0) throw bad();
-  return { records, keys: b.keys || {}, since };
+  const out = { records: b.records || [] };
+  for (const r of out.records) if (!isObj(r) || typeof r.type !== 'string' || typeof r.key !== 'string' || !isObj(r.fields)) throw bad();
+  for (const k of ['since', 'from', 'seq', 'have']) {
+    out[k] = b[k] === undefined ? 0 : b[k];
+    if (!Number.isSafeInteger(out[k]) || out[k] < 0) throw bad();
+  }
+  return out;
 }
 
 /** One thing at a time on the records and the packs folder. */
@@ -161,9 +176,14 @@ function lock() {
  * address when not given.
  * folder: { pull(), push() } around every step that reads or writes the packs
  * folder, under the peer's own lock (sync/folder.mjs bridges the apps' shared
- * folder this way).
+ * folder this way). Each says false when the folder could not be read or
+ * written; the records are kept either way, and the folder is tried again at
+ * the next step.
+ *
+ * state.json may hold own: { app: { settings, layout, arrange, gestures, contract } },
+ * what the person set in each app and what that app's contract takes of it.
  */
-export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', now = Date.now, allow = gates.loopback, localSettings = [], hosts = [], advertise = null, folder = null } = {}) {
+export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', now = Date.now, allow = gates.loopback, hosts = [], advertise = null, folder = null, log = () => {}, maxFiles = MAX_FILES } = {}) {
   if (!dir) throw new Error('openPeer needs a folder for its key and records');
   await fsp.mkdir(dir, { recursive: true, mode: 0o700 });
   const files = { device: path.join(dir, 'device.json'), peers: path.join(dir, 'peers.json'), store: path.join(dir, 'store.json') };
@@ -182,48 +202,83 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
   const peers = await readJson(files.peers, {}); // id -> { name, kind, x, s, url, theirs, mine, lastSync, paired }
   const saved = await readJson(files.store, null);
   const store = saved?.records ? { seq: saved.seq, records: saved.records } : S.emptyStore();
-  // Keys of devices whose changes this one keeps or relays: id -> { x, s }.
-  const keys = isObj(saved?.keys) ? saved.keys : {};
+  if (!saved) for (const p of Object.values(peers)) Object.assign(p, { theirs: 0, mine: 0 }); // no records: all of them, from everyone, again
   const clock = S.createClock(device.id, { now, state: saved?.clock });
   let waiting = { pending: saved?.pending || [], need: saved?.need || [] };
-  let lastSync = saved?.lastSync || 0;
-  // What this device found checking each pack file as if dropped: sha256 -> { id, fingerprint, modules } or { refused }.
+  // What this device found checking each pack file as if dropped: sha256 -> { id, fingerprint, modules, options } or { refused }.
   const checked = saved?.checked || {};
   // Removals waiting for the person (more than two at once).
   let held = saved?.held || { ids: [], by: null };
-  // Packs an older service locked off here: their on is left alone until the next apply writes the records' on.
-  let locked = saved?.locked || [];
+  // The apps' folder as this device last left it (ui/still-sync.js, diffPacksState and diffOwn): what the
+  // person changed since is told against this. packs: the packs and lists, own: app -> its own values.
+  let base = { packs: saved?.base?.packs || null, own: isObj(saved?.base?.own) ? saved.base.own : {} };
   const serial = lock();
-  /** One step on the packs folder: the bridge brings it in first and takes it out after. */
-  const onFolder = (fn) => serial(async () => {
-    await folder?.pull?.();
-    const out = await fn();
-    await folder?.push?.();
-    return out;
-  });
-  const saveStore = () => writeJson(files.store, { v: 2, seq: store.seq, clock: clock.state, lastSync, pending: waiting.pending, need: waiting.need, checked, held, locked, keys, records: store.records }, 0o600);
+  const saveStore = () => writeJson(files.store, { v: 3, seq: store.seq, clock: clock.state, pending: waiting.pending, need: waiting.need, checked, held, base, records: store.records }, 0o600);
   const savePeers = () => writeJson(files.peers, peers, 0o600);
 
   /** Each field change signed by this device: the others check it wherever it travels. */
+  const sign = (message) => b64(C.sign(me.s, message));
   function signed(type, k, changes) {
-    for (const [p, f] of Object.entries(changes)) f.sig = b64(C.sign(me.s, S.fieldMessage(type, k, p, f)));
+    for (const [p, f] of Object.entries(changes)) f.sig = sign(S.fieldMessage(type, k, p, f));
     return changes;
   }
+  const mark = { id: me.id, ...mine };
+  const check = { signed: (pub, message, sig) => C.verify(unb64(pub), message, unb64(sig)), idOf: (x, s) => C.deviceIdOf(x, s) };
 
-  /* ---------------------------------------------------------- revocations */
+  /* ---------------------------------------------------------- one step
 
-  const revokedRecord = () => store.records[S.recordId(S.REVOKED)]?.fields || {};
-  const revoked = () => new Set(Object.entries(revokedRecord()).filter(([, f]) => !f.gone).map(([p]) => S.splitKey(p)[1]));
+     Everything that touches the records or the apps' folder is one step, one
+     at a time, always in this order:
+
+       1  the folder is read; what the person changed goes into the records
+       2  hear(): what another device said goes into the records
+       3  after a Disconnect, its values are this device's own word, or gone
+       4  the records are saved
+       5  the folder gets what the records say; only then it counts as told
+
+     A folder that cannot be read or written holds back 1, 3 and 5, never 2 and
+     4: what this device answers for is on its disk, a Disconnect first of all.
+     When 4 fails the step fails, and the other device is not told "taken".
+     A stop between 4 and 5 is harmless: the folder still is what this device
+     last left, so nothing in it reads as the person's change. */
+  const step = ({ first = () => {}, hear = null, confirm = [], then = () => {} } = {}) => serial(async () => {
+    const state = await readFolder();
+    S.storeHeal(store, mark, clock, { now: now(), sign });
+    vouch();
+    first();
+    if (state) tell(state);
+    const uses = usesOf(state);
+    const heard = hear ? hear(uses) : null;
+    forgetRevoked();
+    // Something dropped: there is room again, so everyone is asked for everything once more.
+    const dropped = !!state && S.storeSettle(store, mark, { uses, sign }) > 0;
+    if (dropped) for (const p of Object.values(peers)) p.theirs = 0;
+    const joined = !!state && !!hear && tell(state, { join: true });
+    const left = state && await bring(state, { confirm });
+    const out = then({ all: !!heard && !heard.waiting && !dropped, received: heard?.changed || 0, joined });
+    await saveStore();
+    await savePeers();
+    if (left && await writeFolder(state, left.state)) { base = left.base; await saveStore(); }
+    return out;
+  });
+
+  /* ---------------------------------------------------------- devices */
+
+  const revoked = () => S.countedDevices(store, mark).gone;
+  /** Connected, and not Disconnected anywhere. */
+  const known = (id) => own(peers, id) && !revoked().has(id);
+  /** Which devices this one is connected to, with their keys: the others take changes from those too. */
+  function vouch() {
+    const said = store.records[S.recordId(S.DEVICES, me.id)]?.fields || {};
+    for (const [id, p] of Object.entries(peers)) if (!own(said, id)) S.storeMerge(store, S.DEVICES, me.id, signed(S.DEVICES, me.id, { [id]: { v: { x: p.x, s: p.s }, at: clock.stamp() } }));
+  }
   /** A device revoked anywhere is forgotten here: no session, no pairing, no changes from it. */
   function forgetRevoked() {
-    const gone = revoked();
-    let changed = false;
-    for (const id of gone) {
-      if (own(peers, id)) { delete peers[id]; changed = true; }
+    for (const id of revoked()) {
+      delete peers[id];
       outgoing.delete(id);
       for (const [sid, s] of sessions) if (s.peer === id) sessions.delete(sid);
     }
-    return changed;
   }
 
   /* ---------------------------------------------------------- packs folder */
@@ -234,15 +289,35 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
   async function haveFiles() {
     try { return (await fsp.readdir(filesDir)).map((f) => /^([0-9a-f]{64})\.stillpack$/.exec(f)?.[1]).filter(Boolean); } catch { return []; }
   }
+  /** Whether the pack files here take all the room they may. */
+  async function filesFull() {
+    let n = 0;
+    for (const sha of await haveFiles()) n += (await fsp.stat(filePath(sha)).catch(() => null))?.size || 0;
+    return n >= maxFiles;
+  }
   const packsRecord = () => store.records[S.recordId(S.PACKS_STATE)]?.fields || {};
-  const leftAlone = () => ({ pending: waiting.pending, held: held.ids, locked, local: localSettings });
+  /** The apps' folder as it is now, or null while it cannot be read. */
+  async function readFolder() {
+    if (!packs) return {};
+    try { return await folder?.pull?.() === false ? null : await readJson(packsFile, {}); } catch (e) { log('packs folder', e.message); return null; }
+  }
+  /** next into the folder; whether it got there. */
+  async function writeFolder(state, next) {
+    if (!packs) return true;
+    try {
+      if (S.canonical(next) !== S.canonical(state)) await writeJson(packsFile, { v: 1, ...next });
+      return await folder?.push?.() !== false;
+    } catch (e) { log('packs folder', e.message); return false; }
+  }
 
   /** A pack file, checked exactly as a dropped file is (the validator every app runs). */
   async function checkFile(bytes) {
     const engine = createPacks({ app: 'still', appName: 'Still', root: null, store: memoryStore(), approvals: memoryStore(), autoApply: false });
     try {
       const r = await engine.add(new Uint8Array(bytes), { source: 'sync' });
-      return r.ok ? { id: r.id, fingerprint: r.fingerprint, modules: !!r.modules } : { refused: true };
+      if (!r.ok) return { refused: true };
+      const { options } = JSON.parse(new TextDecoder().decode((await readZip(new Uint8Array(bytes))).get('still-pack.json')));
+      return { id: r.id, fingerprint: r.fingerprint, modules: !!r.modules, options: (Array.isArray(options) ? options : []).map((o) => String(o?.key)) };
     } catch { return { refused: true }; }
   }
   /** Every file in packs/files/ checked once (the result is kept by sha256). */
@@ -262,90 +337,63 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
     await writeAtomic(filePath(sha), bytes);
     return true;
   }
-  /** This device's own changes to packs/state.json into the records. */
-  async function refresh() {
-    if (!packs) return;
-    const state = await readJson(packsFile, null);
-    if (!state) return;
-    const changes = S.diffPacksState(packsRecord(), state, clock.stamp(), leftAlone());
-    if (Object.keys(changes).length) S.storeMerge(store, S.PACKS_STATE, '', signed(S.PACKS_STATE, '', changes));
-  }
 
-  /** A device syncing for the first time: what the others have wins; only what is new here is added. */
-  async function join() {
-    if (!packs) return;
-    const state = await readJson(packsFile, null);
-    if (!state) return;
-    const changes = S.diffPacksState(packsRecord(), state, clock.stamp(), { ...leftAlone(), join: true });
-    if (Object.keys(changes).length) S.storeMerge(store, S.PACKS_STATE, '', signed(S.PACKS_STATE, '', changes));
-  }
+  /** The apps here whose own values take part: [app, what the person set, ownOf(its contract)]. */
+  const ownApps = (state) => Object.entries(isObj(state?.own) ? state.own : {})
+    .filter(([app, user]) => S.isAppId(app) && isObj(user) && isObj(user.contract))
+    .map(([app, user]) => [app, user, ownOf(user.contract)]).filter(([, , takes]) => takes);
+  /** What something here uses: the apps here, by their contracts, and the packs this device has or had. */
+  const usesOf = (state) => S.usesOf({
+    contracts: Object.fromEntries(ownApps(state).map(([app, , takes]) => [app, takes])),
+    lists: Object.keys(isObj(state?.apps) ? state.apps : {}),
+    packs: { [BASE_ID]: [], ...Object.fromEntries(Object.values(checked).filter((c) => c.id).map((c) => [c.id, c.options || []])) },
+  });
 
-  /** The records back into packs/state.json, written only when something changed. */
-  async function applyPacks({ whole = false, confirm = [] } = {}) {
-    if (!packs) return;
-    const before = await readJson(packsFile, {});
-    await checkAll();
-    // Modules are the apps' business: packs/approvals.json is this device's
-    // own and sync never reads it. A pack that arrived with modules is marked
-    // arrived in the folder (folder.mjs), and the apps keep it off until the
-    // person approves it here (still-packs.js).
-    const r = S.applyPacksState(packsRecord(), before, { files: await haveFiles(), whole, now: now(), confirm, checked, local: localSettings, lock: false });
-    waiting = { pending: r.pending, need: r.need };
-    const tomb = r.held.map((id) => packsRecord()[S.key('pack', id)]).find((f) => f?.gone);
-    held = { ids: r.held, by: r.held.length ? S.parseStamp(tomb?.at)?.device || null : null };
-    locked = r.locked;
-    if (S.canonical(r.state) !== S.canonical(before)) await writeJson(packsFile, { v: 1, ...r.state });
+  /** What the person changed in the folder, into the records. join: another device was heard, so what is fresh here joins. True when there was anything. */
+  function tell(state, { join = false } = {}) {
+    let told = false;
+    const say = (type, k, changes) => { if (S.storeMerge(store, type, k, signed(type, k, changes)).changed.length) told = true; };
+    const P = S.diffPacksState(packsRecord(), state, base.packs, clock.stamp(), { join });
+    say(S.PACKS_STATE, '', P.changes);
+    const mineNow = {}; // an app that is gone, or says no contract, is fresh when it comes back
+    for (const [app, user, takes] of ownApps(state)) {
+      const O = S.diffOwn(S.ownFields(store, app), user, base.own[app], clock.stamp(), { own: takes, join });
+      mineNow[app] = O.base;
+      for (const [path, f] of Object.entries(O.changes)) { const [type, k, p] = S.ownRecord(app, path); say(type, k, { [p]: f }); }
+    }
+    base = { packs: P.base, own: mineNow };
+    return told;
   }
 
   /**
-   * Take records from a peer. Every field must carry a valid signature of the
-   * device its stamp names: the sender's own, or one the sender relays with
-   * the original signature (the origin's keys come along, and its id must be
-   * theirs). Fields from a revoked device, stamps far ahead and anything the
-   * core refuses stay out. Revocations are taken first.
+   * What the records say, for the folder: { state, base }. Modules are the
+   * apps' business: packs/approvals.json is this device's own and sync never
+   * reads it. A pack that arrived with modules is marked arrived in the folder
+   * (folder.mjs), and the apps keep it off until the person approves it here
+   * (still-packs.js).
    */
-  function take(records = [], offered = {}) {
-    const notAfter = now() + S.MAX_AHEAD_MS;
-    const keyOf = (dev) => {
-      if (dev === me.id) return me.s.pub;
-      if (own(peers, dev)) return unb64(peers[dev].s);
-      if (own(keys, dev)) return unb64(keys[dev].s);
-      const o = own(offered, dev) && isObj(offered[dev]) ? offered[dev] : null;
-      if (o && key32(o.x) && key32(o.s) && C.deviceIdOf(o.x, o.s) === dev) { keys[dev] = { x: o.x, s: o.s }; return unb64(o.s); }
-      return null;
-    };
-    let changed = 0, refused = 0;
-    const ordered = [...records.filter((r) => r.type === S.REVOKED), ...records.filter((r) => r.type !== S.REVOKED)];
-    for (const r of ordered) {
-      const gone = revoked();
-      const ok = {};
-      for (const [p, f] of Object.entries(r.fields)) {
-        const st = isObj(f) ? S.parseStamp(f.at) : null;
-        const pub = st && !gone.has(st.device) ? keyOf(st.device) : null;
-        if (pub && typeof f.sig === 'string' && C.verify(pub, S.fieldMessage(r.type, r.key, p, f), unb64(f.sig))) ok[p] = f;
-        else refused++;
-      }
-      const res = S.storeMerge(store, r.type, r.key, ok, { notAfter });
-      for (const p of res.changed) clock.receive(store.records[S.recordId(r.type, r.key)].fields[p].at);
-      changed += res.changed.length;
-      refused += res.refused.length;
-      if (r.type === S.REVOKED && res.changed.length) forgetRevoked();
+  async function bring(state, { confirm }) {
+    if (!packs) return { state, base };
+    await checkAll();
+    const r = S.applyPacksState(packsRecord(), state, { lists: base.packs.lists, files: await haveFiles(), now: now(), confirm, checked, lock: false });
+    waiting = { pending: r.pending, need: r.need };
+    const tomb = r.held.map((id) => packsRecord()[S.key('pack', id)]).find((f) => f?.gone);
+    held = { ids: r.held, by: r.held.length ? S.parseStamp(tomb?.at)?.device || null : null };
+    const mineNow = {};
+    for (const [app, user, takes] of ownApps(state)) {
+      const o = S.applyOwn(S.ownFields(store, app), user, { own: takes, base: base.own[app] });
+      r.state.own[app] = o.user;
+      mineNow[app] = o.base;
     }
-    return { changed, refused };
+    return { state: r.state, base: { packs: r.base, own: mineNow } };
   }
 
-  /** The keys of every device whose fields go out, so the other side can check them. */
-  function keysFor(records) {
-    const out = {};
-    for (const r of records) for (const f of Object.values(r.fields)) {
-      const dev = S.parseStamp(f.at)?.device;
-      if (!dev || own(out, dev)) continue;
-      if (dev === me.id) out[dev] = mine;
-      else if (own(peers, dev)) out[dev] = { x: peers[dev].x, s: peers[dev].s };
-      else if (own(keys, dev)) out[dev] = keys[dev];
-    }
-    return out;
-  }
+  /** Records from another device, by the rules of takeRecords (ui/still-sync.js). */
+  const take = (records) => (uses) => {
+    const got = S.takeRecords(store, mark, records, { now: now(), check, uses });
+    if (got.newest) clock.receive(got.newest);
+    return got;
+  };
 
   /* ---------------------------------------------------------- pairing */
 
@@ -424,8 +472,8 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
 
   function onSession(body) {
     if (!isObj(body) || body.v !== S.SYNC_PROTOCOL) throw bad('protocol');
-    const them = typeof body.from === 'string' && own(peers, body.from) ? peers[body.from] : null;
-    if (!them || body.to !== me.id || revoked().has(body.from)) throw new PeerError(403, 'not-paired');
+    const them = typeof body.from === 'string' && known(body.from) ? peers[body.from] : null;
+    if (!them || body.to !== me.id) throw new PeerError(403, 'not-paired');
     const m1 = unb64(body.m);
     if (m1.length < 48 || m1.length > 1024) throw bad();
     for (const [e, t] of hellos) if (now() - t > 2 * S.MAX_AHEAD_MS) hellos.delete(e);
@@ -449,8 +497,8 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
     return { m: b64(m2) };
   }
 
-  async function connect(id) {
-    const them = peers[id];
+  /** A new session with a device: { sid, kOut, kIn, seq }. */
+  async function connect(id, them) {
     const url = peerUrl(them?.url);
     if (!url) throw new PeerError(404, 'no-address');
     const hs = new C.HandshakeKK({ initiator: true, prologue: PROLOGUE, s: me.x, rs: unb64(them.x) });
@@ -460,102 +508,109 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
     try { ready = JSON.parse(hs.read(unb64(res.m)).toString()); } catch { throw new PeerError(403, 'not-them'); }
     if (typeof ready?.session !== 'string') throw new PeerError(403, 'not-them');
     const { send, receive } = hs.split();
-    const s = { sid: ready.session, kOut: send.k, kIn: receive.k, seq: 0 };
-    outgoing.set(id, s);
-    return s;
+    return { sid: ready.session, kOut: send.k, kIn: receive.k, seq: 0 };
   }
 
-  /** A sealed request to a connected device. body: an object (JSON) or a Buffer. Returns { status, body }. */
-  async function call(id, route, body, { raw = false, again = true } = {}) {
+  /** A sealed request in a session: { status, body }, or null when the other side no longer has the session. */
+  async function send(them, s, route, body, { raw = false } = {}) {
     const method = 'POST';
-    const s = outgoing.get(id) || await connect(id);
     const seq = ++s.seq;
     const plain = body === undefined ? Buffer.alloc(0) : Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body));
-    const res = await fetch(`${peerUrl(peers[id].url)}${API}/${route}`, {
+    const res = await fetch(`${peerUrl(them.url)}${API}/${route}`, {
       method, headers: { 'content-type': 'application/octet-stream', 'still-session': s.sid, 'still-seq': String(seq) },
       body: seal(s.kOut, seq, T('still-req', method, `${API}/${route}`, s.sid), plain),
+      signal: AbortSignal.timeout(route === 'disconnect' ? WORD_MS : LOAD_MS),
     });
-    const bytes = Buffer.from(await res.arrayBuffer());
-    if (res.status === 401 && again) { outgoing.delete(id); return call(id, route, body, { raw, again: false }); }
+    const bytes = await readAll(res, (raw ? MAX_FILE : MAX_JSON) + 64);
+    if (res.status === 401) return null;
     let out;
     try { out = open(s.kIn, seq, T('still-res', method, `${API}/${route}`, s.sid, res.status), bytes); } catch { throw new PeerError(502, 'not-sealed', `${res.status} ${bytes.toString().slice(0, 200)}`); }
-    return { status: res.status, body: raw ? out : (out.length ? JSON.parse(out) : null) };
+    return { status: res.status, body: raw ? out : (out.length ? S.parseJson(out.toString()) : null) };
+  }
+  /** The same to a connected device, in the session there is or a new one. body: an object (JSON) or a Buffer. */
+  async function call(id, route, body, opts) {
+    for (const fresh of [false, true]) {
+      stillKnown(id);
+      const them = peers[id];
+      if (fresh) outgoing.delete(id);
+      const s = outgoing.get(id) || await connect(id, them);
+      if (known(id)) outgoing.set(id, s);
+      const r = await send(them, s, route, body, opts);
+      if (r) return r;
+    }
+    throw new PeerError(401, 'session');
   }
 
   /* ---------------------------------------------------------- sync */
 
-  /** Sync with one connected device, both ways: records, then the pack files either side lacks. */
-  async function sync(id) {
+  /**
+   * Sync with one connected device, both ways: records, then the pack files
+   * either side lacks. Each side counts what it takes in (seq); the one that
+   * takes says how far it got (have), so nothing it could not take is ever
+   * counted as taken: it comes again.
+   *
+   *   asks:    { since, from, seq, records }   records: this side's from..seq
+   *   answers: { have, seq, records, want }    records: its since..seq
+   */
+  async function sync(id, round = 1) {
     if (revoked().has(me.id)) throw new PeerError(403, 'disconnected');
     if (!own(peers, id)) throw new PeerError(404, 'not-paired');
-    // Never synced: first take what the others have, then add what is new here, then send it.
-    const first = !lastSync;
-    // Away longer than the tombstone window: keep only what changed here since, ask for everything.
-    const away = !first && now() - lastSync > S.TOMBSTONE_DAYS * S.DAY_MS;
-    const out = await onFolder(async () => {
-      if (!first) await refresh();
-      if (away) for (const rec of Object.values(store.records)) rec.fields = S.rejoin(rec.fields, lastSync);
-      const records = first ? [] : S.changesSince(store, away ? 0 : peers[id].mine);
-      return { mine: store.seq, records, since: first || away ? 0 : peers[id].theirs };
-    });
+    const out = await step({ then: () => {
+      const from = peers[id].mine > store.seq ? 0 : peers[id].mine;
+      return { since: peers[id].theirs, from, seq: store.seq, records: S.changesSince(store, from) };
+    } });
     // The lock is never held across the network: two peers syncing each other at once would wait forever.
-    const r = await call(id, 'exchange', { since: out.since, records: out.records, keys: keysFor(out.records) });
+    const r = await call(id, 'exchange', out);
     if (r.status !== 200) throw new PeerError(r.status, r.body?.error || 'exchange');
-    const res = r.body;
+    const res = exchangeBody(r.body);
+    const { received, again } = await step({ hear: (uses) => { stillKnown(id); return take(res.records)(uses); }, then: ({ all, received: n, joined }) => {
+      const p = peers[id];
+      if (p) {
+        p.mine = Math.min(res.have, out.seq);
+        if (all && p.theirs === out.since) p.theirs = res.seq;
+        p.lastSync = now();
+      }
+      return { received: n, again: !!p && round < ROUNDS && (joined || res.have < out.from) };
+    } });
     const sent = out.records.reduce((n, x) => n + Object.keys(x.fields).length, 0);
-    const received = await onFolder(async () => {
-      // What an app here changed while this waited for the network, before the records are applied over it.
-      // Not after a long time away: the records were just cut down, so all else here would look new.
-      if (!first && !away) await refresh();
-      const got = take(exchangeBody(res).records, res.keys);
-      const theirSeq = Number(res.seq) || 0;
-      const mineNow = first ? store.seq : out.mine;
-      if (first) await join();
-      S.storePrune(store, now());
-      await applyPacks({ whole: away });
-      if (own(peers, id)) peers[id] = { ...peers[id], theirs: theirSeq, mine: mineNow, lastSync: now() };
-      lastSync = now();
-      await saveStore();
-      await savePeers();
-      return got.changed;
-    });
-    if (!own(peers, id)) return { sent, received, files: { got: 0, gave: 0 } }; // revoked in this very exchange
-    if (first) {
-      const more = await sync(id);
-      return { ...more, received: received + more.received };
+    if (!known(id)) return { sent, received, files: { got: 0, gave: 0 } }; // Disconnected in this very exchange
+    if (again) {
+      const then = await sync(id, round + 1);
+      return { ...then, sent: sent + then.sent, received: received + then.received };
     }
     // Files: fetch what this device lacks, hand over what the peer asked for.
     let got = 0, gave = 0;
+    const until = Date.now() + FILES_MS;
     for (const sha of [...waiting.need]) {
+      if (Date.now() > until || await filesFull()) break;
       const r2 = await call(id, `file/get/${sha}`, undefined, { raw: true });
       if (r2.status !== 200) continue;
       if (await keepFile(sha, r2.body)) got++; // never kept: the wrong bytes, or a file that fails the check
     }
-    for (const sha of Array.isArray(res.want) ? res.want.filter((s) => SHA.test(s)) : []) {
+    for (const sha of Array.isArray(r.body.want) ? new Set(r.body.want.filter((s) => SHA.test(s))) : []) {
+      if (Date.now() > until) break;
       const bytes = await fsp.readFile(filePath(sha)).catch(() => null);
       if (!bytes) continue;
       const r2 = await call(id, `file/put/${sha}`, bytes);
       if (r2.status === 200) gave++;
     }
-    if (got) await onFolder(async () => { await refresh(); await applyPacks(); await saveStore(); });
+    if (got) await step();
     return { sent, received, files: { got, gave } };
   }
+  /** Asked again once this device has the lock: a Disconnect may have come first. */
+  const stillKnown = (id) => { if (!known(id)) throw new PeerError(403, 'not-paired'); };
 
-  async function onExchange(from, body) {
+  function onExchange(from, body) {
     const ex = exchangeBody(body);
-    return onFolder(async () => {
-      await refresh();
-      take(ex.records, ex.keys);
-      S.storePrune(store, now());
-      await applyPacks();
-      const sentHere = new Set(ex.records.flatMap((r) => Object.entries(r.fields).map(([p, f]) => `${r.type}|${r.key}|${p}|${f?.at}`)));
-      const out = S.changesSince(store, ex.since, { skip: (type, k, p, f) => sentHere.has(`${type}|${k}|${p}|${f.at}`) });
-      lastSync = now();
-      if (own(peers, from)) peers[from] = { ...peers[from], lastSync: now() };
-      await saveStore();
-      await savePeers();
-      return { records: out, keys: keysFor(out), seq: store.seq, want: [...waiting.need] };
-    });
+    return step({ hear: (uses) => { stillKnown(from); return take(ex.records)(uses); }, then: ({ all }) => {
+      const p = peers[from];
+      if (!p) return null; // Disconnected in this very exchange: said by handle
+      if (all && ex.from <= p.theirs) p.theirs = ex.seq;
+      p.lastSync = now();
+      const sentHere = new Set(ex.records.flatMap((r) => Object.entries(r.fields).map(([p2, f]) => `${r.type}|${r.key}|${p2}|${f?.at}`)));
+      const records = S.changesSince(store, ex.since > store.seq ? 0 : ex.since, { skip: (type, k, p2, f) => sentHere.has(`${type}|${k}|${p2}|${f.at}`) });
+      return { have: p.theirs, seq: store.seq, records, want: [...waiting.need] };
+    } });
   }
 
   async function onFile(how, sha, bytes) {
@@ -565,18 +620,21 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
     }
     // Only a file this device is waiting for, only with the right bytes, only one that passes the check.
     if (!waiting.need.includes(sha)) throw new PeerError(409, 'not-needed');
+    if (await filesFull()) throw new PeerError(507, 'full');
     if (sha256(bytes).toString('hex') !== sha) throw bad('wrong-bytes');
     const kept = await keepFile(sha, bytes);
-    await onFolder(async () => { await refresh(); await applyPacks(); await saveStore(); });
+    await step();
     if (!kept) throw new PeerError(422, 'not-a-pack');
     return { ok: true };
   }
 
   /* ---------------------------------------------------------- HTTP */
 
-  async function post(url, step, body) {
-    const res = await fetch(`${url}${API}/${step}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    const out = await res.json().catch(() => ({}));
+  async function post(url, route, body) {
+    const res = await fetch(`${url}${API}/${route}`, { method: 'POST', signal: AbortSignal.timeout(WORD_MS), headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    let out;
+    try { out = S.parseJson((await readAll(res, 64 * 1024)).toString()); } catch { /* no word of a Still device */ }
+    if (!isObj(out)) out = {};
     if (!res.ok && res.status !== 202) throw new PeerError(res.status, out.error || 'refused');
     return Object.assign(out, { status: res.status });
   }
@@ -623,6 +681,8 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
     let plain;
     try { plain = open(s.kIn, seq, T('still-req', req.method, url.pathname, sid), await readBody(req, route === 'exchange' ? MAX_JSON : MAX_FILE + 64)); }
     catch { return json(res, 401, { error: 'session' }); }
+    // Its body may have taken a while: meanwhile the device may have been Disconnected, or this request answered already.
+    if (sessions.get(sid) !== s || seq <= s.last || !known(s.peer)) return json(res, 401, { error: 'session' });
     s.last = seq;
     s.used = now();
     let status = 200, out;
@@ -633,6 +693,7 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
       else if (route === 'disconnect') { delete peers[s.peer]; await savePeers(); out = { ok: true }; }
       else throw new PeerError(404, 'no-route');
     } catch (e) { status = e instanceof PeerError ? e.status : 500; out = { error: e.code || 'failed' }; }
+    if (route !== 'disconnect' && !known(s.peer)) return json(res, 401, { error: 'session' }); // Disconnected while this was worked out
     const bytes = out?.raw ? out.raw : Buffer.from(JSON.stringify(out));
     res.writeHead(status, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' });
     res.end(seal(s.kOut, seq, T('still-res', req.method, url.pathname, sid, status), bytes));
@@ -658,20 +719,17 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
 
     /** The person's answer to held removals: remove them here too (with Undo), or keep them (everywhere again). */
     async answerHeld(remove) {
-      return onFolder(async () => {
-        const ids = [...held.ids];
-        if (!ids.length) return false;
-        if (remove) await applyPacks({ confirm: ids });
-        else { held = { ids: [], by: null }; await refresh(); }
-        await saveStore();
-        return true;
-      });
+      const ids = [...held.ids];
+      if (!ids.length) return false;
+      // Kept: as if they were new here, so all of them is said again.
+      await step(remove ? { confirm: ids } : { first: () => { if (base.packs) base.packs = S.forgetPacks(base.packs, ids); } });
+      return true;
     },
 
     /** Listen on this computer only; `tailscale serve` puts the port on the tailnet. There is no plain local network mode. */
     async listen({ host = '127.0.0.1', port = 0 } = {}) {
       if (!LOOPBACK_NAMES.includes(host)) throw new Error('Tailscale only: listen on 127.0.0.1 and put the port on the tailnet with tailscale serve');
-      server = http.createServer((req, res) => { handle(req, res).catch(() => { if (!res.headersSent) json(res, 500, { error: 'failed' }); }); });
+      server = http.createServer({ requestTimeout: LOAD_MS }, (req, res) => { handle(req, res).catch(() => { if (!res.headersSent) json(res, 500, { error: 'failed' }); }); });
       await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, host, resolve); });
       return peer.url;
     },
@@ -733,17 +791,16 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
     sync,
     /**
      * Disconnect: a signed revocation that reaches every device at their next
-     * sync (a lost phone is shut out everywhere), then forget the device here
-     * and tell it when it can be reached. A Disconnected device needs a new
-     * key to be connected again.
+     * sync (a lost phone is shut out everywhere), and the device is forgotten
+     * here, with every session it has. Only then it is told, when it can be
+     * reached. A Disconnected device needs a new key to be connected again.
      */
     async disconnect(id) {
       if (!own(peers, id) || id === me.id) return false;
-      const f = { v: { name: peers[id].name }, at: clock.stamp() };
-      await serial(async () => { S.storeMerge(store, S.REVOKED, '', signed(S.REVOKED, '', { [S.key('device', id)]: f })); await saveStore(); });
-      try { await call(id, 'disconnect', {}); } catch { /* gone or off: forgotten here anyway */ }
-      forgetRevoked();
-      await savePeers();
+      const them = { ...peers[id] };
+      const s = outgoing.get(id);
+      await step({ first: () => S.storeMerge(store, S.REVOKED, '', signed(S.REVOKED, '', { [S.key('device', id)]: { v: { name: them.name }, at: clock.stamp() } })) });
+      try { await send(them, s || await connect(id, them), 'disconnect', {}); } catch { /* gone or off: forgotten here anyway */ }
       return true;
     },
     /** For checks: a raw request inside the session, to prove replays and changed bytes are refused. */

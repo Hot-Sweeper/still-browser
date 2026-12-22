@@ -97,7 +97,8 @@ async function main() {
     const file = path.join(out, `${mode}-${name}.png`);
     fs.writeFileSync(file, Buffer.from(await m.screenshot(), 'base64'));
     if (selector) {
-      const box = await m.run(`const el = document.querySelector(arguments[0]); if (!el) return null; const r = el.getBoundingClientRect();
+      const box = await m.run(`const inPages = arguments[0].startsWith("#still-pages ");
+        const el = inPages ? document.getElementById("still-pages").contentDocument.querySelector(arguments[0].slice(13)) : document.querySelector(arguments[0]); if (!el) return null; const r = el.getBoundingClientRect();
         return { x: r.left, y: r.top, w: r.width, h: r.height, dpr: devicePixelRatio };`, [selector]);
       if (box) {
         const { execFileSync } = require('node:child_process');
@@ -128,16 +129,16 @@ async function main() {
 
     for (const name of ['oled', 'light']) {
       await theme(name);
-      await m.run('if (!document.querySelector("#still-settings").hidden) document.querySelector("#still-settings .agent-gallery-close").click();');
+      await m.run('if (!document.querySelector("#still-settings").hidden) document.getElementById("still-pages").contentDocument.querySelector(".st-settings-close").click();');
       await wait(300);
-      await m.run('StillChrome.showSettings(); document.querySelector("#still-settings .agent-gallery-scroll").scrollTop = 0;');
+      await m.run('StillChrome.showSettings(); document.getElementById("still-pages").contentDocument.querySelector("main").scrollTop = 0;');
       await wait(900);
-      await shot(`${name}-close-rest`, '#still-settings .agent-gallery-head', 12);
+      await shot(`${name}-close-rest`, '#still-pages .st-settings-head', 12);
       // Hover the close button: Marionette moves its own virtual pointer.
-      const close = await m.run('const r = document.querySelector("#still-settings .agent-gallery-close").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2];');
+      const close = await m.run('const r = document.getElementById("still-pages").contentDocument.querySelector(".st-settings-close").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2];');
       await m.send('WebDriver:PerformActions', { actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [{ type: 'pointerMove', x: Math.round(close[0]), y: Math.round(close[1]) }] }] });
       await wait(400);
-      await shot(`${name}-close-hover`, '#still-settings .agent-gallery-head', 12);
+      await shot(`${name}-close-hover`, '#still-pages .st-settings-head', 12);
       await m.send('WebDriver:PerformActions', { actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [{ type: 'pointerMove', x: 5, y: 600 }] }] });
       await m.send('WebDriver:ReleaseActions', {});
 
@@ -145,23 +146,23 @@ async function main() {
       const harness = await m.runAsync(`const done = arguments[arguments.length - 1];
         const wait = (ms) => new Promise((r) => setTimeout(r, ms));
         (async () => {
-          for (let i = 0; i < 60 && !document.querySelector("#still-settings .icon-select"); i++) await wait(250);
-          const button = document.querySelector("#still-settings .icon-select");
+          for (let i = 0; i < 60 && !document.getElementById("still-pages").contentDocument.querySelector(".icon-select"); i++) await wait(250);
+          const button = document.getElementById("still-pages").contentDocument.querySelector(".icon-select");
           if (!button) return null;
           button.scrollIntoView({ block: "center" });
           button.click();
           await wait(400);
-          return [...document.querySelectorAll("#still-settings .icon-select-menu:not([hidden]) .icon-select-option")].map((o) =>
+          return [...document.getElementById("still-pages").contentDocument.querySelectorAll(".icon-select-menu:not([hidden]) .icon-select-option")].map((o) =>
             ({ name: o.querySelector(".icon-select-name").textContent, logo: o.querySelector("img")?.getAttribute("src") || "letter " + (o.querySelector(".logo-letter")?.textContent || "") }));
         })().then(done, (e) => done(String(e)));`);
       console.log('harness list:', JSON.stringify(harness));
-      if (harness) await shot(`${name}-harness-list`, '#still-settings .icon-select-menu:not([hidden])', 14);
-      await m.run('document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); document.querySelector("#still-settings .icon-select-menu:not([hidden])") && document.querySelector("#still-settings .icon-select").click();');
+      if (harness) await shot(`${name}-harness-list`, '#still-pages .icon-select-menu:not([hidden])', 14);
+      await m.run('document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); document.getElementById("still-pages").contentDocument.querySelector(".icon-select-menu:not([hidden])") && document.getElementById("still-pages").contentDocument.querySelector(".icon-select").click();');
       await wait(300);
-      const hasEffort = await m.run('const s = document.querySelector("#still-settings .effort-meter"); if (!s) return false; s.scrollIntoView({ block: "center" }); return true;');
+      const hasEffort = await m.run('const s = document.getElementById("still-pages").contentDocument.querySelector(".effort-meter"); if (!s) return false; s.scrollIntoView({ block: "center" }); return true;');
       if (hasEffort) {
         await wait(700);
-        const meter = () => m.run(`const g = document.querySelector("#still-settings .effort-meter");
+        const meter = () => m.run(`const g = document.getElementById("still-pages").contentDocument.querySelector(".effort-meter");
           const steps = [...g.querySelectorAll(".effort-step")], words = [...g.querySelectorAll(".effort-word")];
           return { role: g.getAttribute("role"), now: Number(g.getAttribute("aria-valuenow")), text: g.getAttribute("aria-valuetext"),
             words: words.map((w) => w.textContent), on: words.findIndex((w) => w.classList.contains("on")),
@@ -175,19 +176,19 @@ async function main() {
         assert.deepEqual(rest.lit, rest.lit.map((_, i) => i <= rest.now), 'steps up to the level are lit');
         assert.ok(rest.heights.every((h, i) => i === 0 || h > rest.heights[i - 1]), 'each step is taller than the one before');
         assert.equal(rest.wider, false, 'the words fit under their steps');
-        await shot(`${name}-meter-rest`, '#still-settings .effort-row', 10);
+        await shot(`${name}-meter-rest`, '#still-pages .effort-row', 10);
         // Drag with Marionette's pointer from the first step to the last and
         // catch the fill on its way up.
-        const ends = await m.run(`const steps = [...document.querySelectorAll("#still-settings .effort-step")];
+        const ends = await m.run(`const steps = [...document.getElementById("still-pages").contentDocument.querySelectorAll(".effort-step")];
           return steps.map((s) => { const b = s.getBoundingClientRect(); return [Math.round(b.left + b.width / 2), Math.round(b.bottom - 3)]; });`);
         await m.send('WebDriver:PerformActions', { actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [
           { type: 'pointerMove', x: ends[0][0], y: ends[0][1] }, { type: 'pointerDown', button: 0 },
           { type: 'pointerMove', duration: 160, x: ends.at(-1)[0], y: ends.at(-1)[1] }, { type: 'pointerUp', button: 0 }] }] });
         await wait(90);
-        await shot(`${name}-meter-rising`, '#still-settings .effort-row', 10);
+        await shot(`${name}-meter-rising`, '#still-pages .effort-row', 10);
         await wait(600);
         const top = await meter();
-        await shot(`${name}-meter-top`, '#still-settings .effort-row', 10);
+        await shot(`${name}-meter-top`, '#still-pages .effort-row', 10);
         console.log('after drag to the end:', top.text);
         assert.equal(top.now, rest.words.length - 1);
         // A click lands on the step under it.
@@ -199,26 +200,26 @@ async function main() {
         await m.send('WebDriver:PerformActions', { actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [
           { type: 'pointerMove', x: ends.at(-2)[0], y: ends.at(-2)[1] }] }] });
         await wait(250);
-        assert.ok(await m.run('return document.querySelectorAll("#still-settings .effort-step.ghost").length > 0;'), 'hover previews the level');
-        await shot(`${name}-meter-hover`, '#still-settings .effort-row', 10);
+        assert.ok(await m.run('return document.getElementById("still-pages").contentDocument.querySelectorAll(".effort-step.ghost").length > 0;'), 'hover previews the level');
+        await shot(`${name}-meter-hover`, '#still-pages .effort-row', 10);
         await m.send('WebDriver:PerformActions', { actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [{ type: 'pointerMove', x: 5, y: 600 }] }] });
         await m.send('WebDriver:ReleaseActions', {});
         // Keys: Home goes to the first level, ArrowRight one up.
-        await m.run('const g = document.querySelector("#still-settings .effort-meter"); g.focus(); g.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })); g.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));');
+        await m.run('const g = document.getElementById("still-pages").contentDocument.querySelector(".effort-meter"); g.focus(); g.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })); g.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));');
         assert.equal((await meter()).now, 1);
       } else console.log('no reasoning choice for this harness and model');
 
       // Ultracode: green when on, the plain switch colour when off.
-      const ultra = await m.run('const row = document.querySelector("#still-settings .settings-row.ultracode"); if (!row) return null; row.scrollIntoView({ block: "center" }); return row.getAttribute("aria-checked");');
+      const ultra = await m.run('const row = document.getElementById("still-pages").contentDocument.querySelector(".st-settings-row.ultracode"); if (!row) return null; row.scrollIntoView({ block: "center" }); return row.getAttribute("aria-checked");');
       if (ultra !== null) {
         await wait(200);
-        if (ultra === 'true') await m.run('document.querySelector("#still-settings .settings-row.ultracode").click();');
+        if (ultra === 'true') await m.run('document.getElementById("still-pages").contentDocument.querySelector(".st-settings-row.ultracode").click();');
         await wait(350);
-        await shot(`${name}-ultracode-off`, '#still-settings .settings-row.ultracode', 8);
-        await m.run('document.querySelector("#still-settings .settings-row.ultracode").click();');
+        await shot(`${name}-ultracode-off`, '#still-pages .st-settings-row.ultracode', 8);
+        await m.run('document.getElementById("still-pages").contentDocument.querySelector(".st-settings-row.ultracode").click();');
         await wait(350);
-        await shot(`${name}-ultracode-on`, '#still-settings .settings-row.ultracode', 8);
-        const colour = await m.run(`const track = document.querySelector("#still-settings .settings-row.ultracode .st-switch");
+        await shot(`${name}-ultracode-on`, '#still-pages .st-settings-row.ultracode', 8);
+        const colour = await m.run(`const track = document.getElementById("still-pages").contentDocument.querySelector(".st-settings-row.ultracode .st-switch");
           const current = getComputedStyle(track).backgroundColor;
           track.style.background = "color-mix(in srgb, var(--still-switch-on) 100%, transparent)";
           const expected = getComputedStyle(track).backgroundColor;
@@ -227,55 +228,53 @@ async function main() {
         console.log('ultracode on:', colour);
         assert.equal(colour[0], colour[1]);
         // Back off, as it was.
-        await m.run('document.querySelector("#still-settings .settings-row.ultracode").click();');
+        await m.run('document.getElementById("still-pages").contentDocument.querySelector(".st-settings-row.ultracode").click();');
       } else console.log('no Ultracode switch for this harness and model');
 
       // The import picker, opened as the button's import mode opens it.
-      await m.run('document.querySelector("#still-settings .agent-gallery-close").click();');
+      await m.run('document.getElementById("still-pages").contentDocument.querySelector(".st-settings-close").click();');
       await wait(300);
       await m.run(`StillChrome.showSettings();`);
       await wait(700);
-      await m.run(`const more = document.querySelector("#still-settings .settings-more"); if (more.getAttribute("aria-expanded") !== "true") more.click();
-        document.querySelector("#still-settings .import-toggle").scrollIntoView({ block: "center" });`);
+      await m.run(`const more = document.getElementById("still-pages").contentDocument.querySelector(".st-more"); if (more.getAttribute("aria-expanded") !== "true") more.click();
+        document.getElementById("still-pages").contentDocument.querySelector(".import-toggle").scrollIntoView({ block: "center" });`);
       await wait(300);
       // Hover the last row of the group: its fill must follow the corners.
-      const last = await m.run('const r = document.querySelector("#still-settings .import-toggle").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, getComputedStyle(document.querySelector("#still-settings .import-toggle")).borderBottomLeftRadius];');
-      assert.equal(last[2], '12px', 'the last row carries the group corners');
+      const last = await m.run('const r = document.getElementById("still-pages").contentDocument.querySelector(".import-toggle").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, getComputedStyle(document.getElementById("still-pages").contentDocument.querySelector(".import-toggle").closest(".st-settings-rows")).borderBottomLeftRadius, getComputedStyle(document.getElementById("still-pages").contentDocument.querySelector(".import-toggle").closest(".st-settings-rows")).overflow];');
+      assert.deepEqual(last.slice(2), ['12px', 'hidden'], 'the group rounds what is in it');
       await m.send('WebDriver:PerformActions', { actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [{ type: 'pointerMove', x: Math.round(last[0]), y: Math.round(last[1]) }] }] });
       await wait(300);
-      await shot(`${name}-last-row-hover`, '#still-settings .settings-section:last-child .settings-rows', 14);
+      await shot(`${name}-last-row-hover`, '#still-pages [data-group="more"] .st-settings-rows', 14);
       await m.send('WebDriver:PerformActions', { actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [{ type: 'pointerMove', x: 5, y: 600 }] }] });
       await m.send('WebDriver:ReleaseActions', {});
-      await m.run('document.querySelector("#still-settings .import-toggle").click();');
-      const openCorners = await m.run('const t = getComputedStyle(document.querySelector("#still-settings .import-toggle")); const p = getComputedStyle(document.querySelector("#still-settings .import-picker")); return [t.borderBottomLeftRadius, p.borderBottomLeftRadius];');
-      assert.deepEqual(openCorners, ['0px', '12px'], 'opened, the picker takes the corners');
+      await m.run('document.getElementById("still-pages").contentDocument.querySelector(".import-toggle").click();');
       await m.runAsync(`const done = arguments[arguments.length - 1];
-        (async () => { for (let i = 0; i < 80 && !document.querySelector("#still-settings .import-picker .logo-row, #still-settings .import-picker .import-other"); i++) await new Promise((r) => setTimeout(r, 100)); })().then(() => done(true));`);
+        (async () => { for (let i = 0; i < 80 && !document.getElementById("still-pages").contentDocument.querySelector(".import-picker .logo-row, .import-picker .import-other"); i++) await new Promise((r) => setTimeout(r, 100)); })().then(() => done(true));`);
       await wait(500);
       // Pick a Windows browser with locked sign-ins when there is one, else
       // Firefox; its pills show, all on.
       const pick = mode === 'fake' ? idOf('Firefox') : (found.find((b) => b.locked.length)?.id || found[0]?.id);
       if (pick) {
-        await m.run('document.querySelector(`#still-settings .import-picker .logo-pick[data-id="${arguments[0]}"]`)?.click();', [pick]);
+        await m.run('document.getElementById("still-pages").contentDocument.querySelector(`.import-picker .logo-pick[data-id="${arguments[0]}"]`)?.click();', [pick]);
         await wait(600);
       }
-      await m.run('document.querySelector("#still-settings .import-picker").scrollIntoView({ block: "center" });');
+      await m.run('document.getElementById("still-pages").contentDocument.querySelector(".import-picker").scrollIntoView({ block: "center" });');
       await wait(300);
-      await shot(`${name}-import-picker`, '#still-settings .import-picker', 14);
+      await shot(`${name}-import-picker`, '#still-pages .import-picker', 14);
     }
 
     if (mode === 'fake') {
       // Import everything Firefox offers, for real, into this throwaway profile.
       const said = await m.runAsync(`const done = arguments[arguments.length - 1];
         (async () => {
-          document.querySelector("#still-settings .import-run").click();
-          for (let i = 0; i < 200 && !document.querySelector("#still-settings .import-result.shown"); i++) await new Promise((r) => setTimeout(r, 100));
-          return document.querySelector("#still-settings .import-result")?.textContent || "";
+          document.getElementById("still-pages").contentDocument.querySelector(".import-run").click();
+          for (let i = 0; i < 200 && !document.getElementById("still-pages").contentDocument.querySelector(".import-result.shown"); i++) await new Promise((r) => setTimeout(r, 100));
+          return document.getElementById("still-pages").contentDocument.querySelector(".import-result")?.textContent || "";
         })().then(done, (e) => done(String(e)));`);
       console.log('firefox import said:', said);
       await wait(300);
-      await m.run('document.querySelector("#still-settings .import-picker").scrollIntoView({ block: "center" });');
-      await shot('light-import-done', '#still-settings .import-picker', 14);
+      await m.run('document.getElementById("still-pages").contentDocument.querySelector(".import-picker").scrollIntoView({ block: "center" });');
+      await shot('light-import-done', '#still-pages .import-picker', 14);
       const facts = await m.runAsync(`const done = arguments[arguments.length - 1];
         (async () => {
           const { PlacesUtils } = ChromeUtils.importESModule("resource://gre/modules/PlacesUtils.sys.mjs");
@@ -299,38 +298,38 @@ async function main() {
       assert.match(said, /^Brought over 1 sign-in cookie, 3 bookmarks, and 3 pages of history from Firefox\./);
 
       // Chromium through Firefox's own importer: bookmarks and history.
-      await m.run('document.querySelector(`#still-settings .import-picker .logo-pick[data-id="${arguments[0]}"]`).click();', [idOf('Chromium')]);
+      await m.run('document.getElementById("still-pages").contentDocument.querySelector(`.import-picker .logo-pick[data-id="${arguments[0]}"]`).click();', [idOf('Chromium')]);
       await wait(300);
-      const kinds = await m.run('return [...document.querySelectorAll("#still-settings .import-kind")].map((k) => k.dataset.kind);');
+      const kinds = await m.run('return [...document.getElementById("still-pages").contentDocument.querySelectorAll(".import-kind")].map((k) => k.dataset.kind);');
       console.log('chromium offers:', kinds);
       const chromiumSaid = await m.runAsync(`const done = arguments[arguments.length - 1];
         (async () => {
-          document.querySelector("#still-settings .import-run").click();
-          for (let i = 0; i < 300 && !document.querySelector("#still-settings .import-result.shown"); i++) await new Promise((r) => setTimeout(r, 100));
+          document.getElementById("still-pages").contentDocument.querySelector(".import-run").click();
+          for (let i = 0; i < 300 && !document.getElementById("still-pages").contentDocument.querySelector(".import-result.shown"); i++) await new Promise((r) => setTimeout(r, 100));
           const { PlacesUtils } = ChromeUtils.importESModule("resource://gre/modules/PlacesUtils.sys.mjs");
           const mark = await PlacesUtils.bookmarks.fetch({ url: "https://chromium-import.example/" });
           const page = await PlacesUtils.history.fetch("https://chromium-history.example/");
-          return { said: document.querySelector("#still-settings .import-result")?.textContent || "", mark: Boolean(mark), page: Boolean(page) };
+          return { said: document.getElementById("still-pages").contentDocument.querySelector(".import-result")?.textContent || "", mark: Boolean(mark), page: Boolean(page) };
         })().then(done, (e) => done(String(e)));`);
       console.log('chromium import:', JSON.stringify(chromiumSaid));
       assert.equal(chromiumSaid.mark, true);
       assert.equal(chromiumSaid.page, true);
-      await m.run('document.querySelector("#still-settings .import-picker").scrollIntoView({ block: "center" });');
-      await shot('light-import-chromium-done', '#still-settings .import-picker', 14);
+      await m.run('document.getElementById("still-pages").contentDocument.querySelector(".import-picker").scrollIntoView({ block: "center" });');
+      await shot('light-import-chromium-done', '#still-pages .import-picker', 14);
     }
     if (mode === 'real') {
       // Browsers on a mounted Windows drive: bring over Edge's history and
       // Opera GX's bookmarks for real, into this throwaway profile only.
       const runImport = (id, kinds) => m.runAsync(`const done = arguments[arguments.length - 1];
         (async () => {
-          document.querySelector(\`#still-settings .import-picker .logo-pick[data-id="\${arguments[0]}"]\`).click();
+          document.getElementById("still-pages").contentDocument.querySelector(\`.import-picker .logo-pick[data-id="\${arguments[0]}"]\`).click();
           await new Promise((r) => setTimeout(r, 300));
-          for (const pill of document.querySelectorAll("#still-settings .import-kind:not(.locked)")) {
+          for (const pill of document.getElementById("still-pages").contentDocument.querySelectorAll(".import-kind:not(.locked)")) {
             if ((pill.getAttribute("aria-checked") === "true") !== arguments[1].includes(pill.dataset.kind)) pill.click();
           }
-          document.querySelector("#still-settings .import-run").click();
-          for (let i = 0; i < 1200 && !document.querySelector("#still-settings .import-result.shown"); i++) await new Promise((r) => setTimeout(r, 100));
-          return document.querySelector("#still-settings .import-result")?.textContent || "";
+          document.getElementById("still-pages").contentDocument.querySelector(".import-run").click();
+          for (let i = 0; i < 1200 && !document.getElementById("still-pages").contentDocument.querySelector(".import-result.shown"); i++) await new Promise((r) => setTimeout(r, 100));
+          return document.getElementById("still-pages").contentDocument.querySelector(".import-result")?.textContent || "";
         })().then(done, (e) => done(String(e)));`, [id, kinds]);
       const edge = idOf('Edge on Windows');
       if (edge) {
@@ -343,9 +342,9 @@ async function main() {
         const said = await runImport(gx, ['bookmarks']);
         console.log('Opera GX on Windows:', said);
         assert.match(said, /Brought over [\d,]+ bookmarks? from Opera GX on Windows( \(\w+\))?\./);
-        await m.run('document.querySelector("#still-settings .import-picker").scrollIntoView({ block: "center" });');
+        await m.run('document.getElementById("still-pages").contentDocument.querySelector(".import-picker").scrollIntoView({ block: "center" });');
         await wait(300);
-        await shot('light-import-windows-done', '#still-settings .import-picker', 14);
+        await shot('light-import-windows-done', '#still-pages .import-picker', 14);
       }
     }
     console.log('screenshots:\n' + shots.join('\n'));

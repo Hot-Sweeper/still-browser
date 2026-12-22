@@ -1,0 +1,357 @@
+{
+  "$comment": "Clicks, the wheel and single keys on Still’s own bar, never on a site. A key only counts while a slot or a button of the bar has the focus and nothing is being typed. Ctrl+W, Ctrl+T, Ctrl+L, zoom, Escape, Tab, Enter, Space and the arrows are never here. Phone: android/ reads the same ids.",
+  "app": "still",
+  "version": 1,
+  "actions": [
+    {
+      "name": "editAddress",
+      "title": {
+        "en": "Edit the address",
+        "de": "Adresse bearbeiten"
+      }
+    },
+    {
+      "name": "newTab",
+      "title": {
+        "en": "New slot",
+        "de": "Neuer Slot"
+      }
+    },
+    {
+      "name": "closeTab",
+      "title": {
+        "en": "Close the slot",
+        "de": "Slot schließen"
+      }
+    },
+    {
+      "name": "reload",
+      "title": {
+        "en": "Reload",
+        "de": "Neu laden"
+      }
+    },
+    {
+      "name": "back",
+      "title": {
+        "en": "Back",
+        "de": "Zurück"
+      }
+    },
+    {
+      "name": "forward",
+      "title": {
+        "en": "Forward",
+        "de": "Vor"
+      }
+    },
+    {
+      "name": "switchTabs",
+      "title": {
+        "en": "Switch slots",
+        "de": "Slots wechseln"
+      }
+    },
+    {
+      "name": "nextTab",
+      "title": {
+        "en": "Next slot",
+        "de": "Nächster Slot"
+      }
+    },
+    {
+      "name": "previousTab",
+      "title": {
+        "en": "Previous slot",
+        "de": "Vorheriger Slot"
+      }
+    },
+    {
+      "name": "showTabs",
+      "title": {
+        "en": "Show all slots",
+        "de": "Alle Slots zeigen"
+      }
+    },
+    {
+      "name": "bookmarks",
+      "title": {
+        "en": "Bookmarks",
+        "de": "Lesezeichen"
+      }
+    },
+    {
+      "name": "history",
+      "title": {
+        "en": "History",
+        "de": "Verlauf"
+      }
+    },
+    {
+      "name": "downloads",
+      "title": {
+        "en": "Downloads",
+        "de": "Downloads"
+      }
+    },
+    {
+      "name": "chat",
+      "title": {
+        "en": "Side chat",
+        "de": "Seitenchat"
+      }
+    },
+    {
+      "name": "settings",
+      "title": {
+        "en": "Settings",
+        "de": "Einstellungen"
+      }
+    }
+  ],
+  "gestures": [
+    {
+      "trigger": "tab.doubleClick",
+      "forms": [
+        "desktop"
+      ],
+      "actions": [
+        "editAddress",
+        "reload",
+        "closeTab",
+        "newTab"
+      ],
+      "default": "editAddress"
+    },
+    {
+      "trigger": "tab.middleClick",
+      "forms": [
+        "desktop"
+      ],
+      "actions": [
+        "closeTab",
+        "reload",
+        "editAddress",
+        "newTab"
+      ],
+      "default": "none"
+    },
+    {
+      "trigger": "bar.wheel",
+      "forms": [
+        "desktop"
+      ],
+      "actions": [
+        "switchTabs"
+      ],
+      "default": "none"
+    },
+    {
+      "trigger": "key.delete",
+      "forms": [
+        "desktop"
+      ],
+      "title": {
+        "en": "Delete, with the bar in focus",
+        "de": "Entf, wenn die Leiste den Fokus hat"
+      },
+      "actions": [
+        "newTab",
+        "closeTab",
+        "editAddress",
+        "reload",
+        "back",
+        "forward",
+        "bookmarks",
+        "history",
+        "downloads",
+        "chat",
+        "settings"
+      ],
+      "default": "none"
+    },
+    {
+      "trigger": "key.b",
+      "forms": [
+        "desktop"
+      ],
+      "title": {
+        "en": "B, with the bar in focus",
+        "de": "B, wenn die Leiste den Fokus hat"
+      },
+      "actions": [
+        "newTab",
+        "closeTab",
+        "editAddress",
+        "reload",
+        "back",
+        "forward",
+        "bookmarks",
+        "history",
+        "downloads",
+        "chat",
+        "settings"
+      ],
+      "default": "none"
+    },
+    {
+      "trigger": "key.d",
+      "forms": [
+        "desktop"
+      ],
+      "title": {
+        "en": "D, with the bar in focus",
+        "de": "D, wenn die Leiste den Fokus hat"
+      },
+      "actions": [
+        "newTab",
+        "closeTab",
+        "editAddress",
+        "reload",
+        "back",
+        "forward",
+        "bookmarks",
+        "history",
+        "downloads",
+        "chat",
+        "settings"
+      ],
+      "default": "none"
+    },
+    {
+      "trigger": "key.h",
+      "forms": [
+        "desktop"
+      ],
+      "title": {
+        "en": "H, with the bar in focus",
+        "de": "H, wenn die Leiste den Fokus hat"
+      },
+      "actions": [
+        "newTab",
+        "closeTab",
+        "editAddress",
+        "reload",
+        "back",
+        "forward",
+        "bookmarks",
+        "history",
+        "downloads",
+        "chat",
+        "settings"
+      ],
+      "default": "none"
+    },
+    {
+      "trigger": "key.n",
+      "forms": [
+        "desktop"
+      ],
+      "title": {
+        "en": "N, with the bar in focus",
+        "de": "N, wenn die Leiste den Fokus hat"
+      },
+      "actions": [
+        "newTab",
+        "closeTab",
+        "editAddress",
+        "reload",
+        "back",
+        "forward",
+        "bookmarks",
+        "history",
+        "downloads",
+        "chat",
+        "settings"
+      ],
+      "default": "none"
+    },
+    {
+      "trigger": "key.r",
+      "forms": [
+        "desktop"
+      ],
+      "title": {
+        "en": "R, with the bar in focus",
+        "de": "R, wenn die Leiste den Fokus hat"
+      },
+      "actions": [
+        "newTab",
+        "closeTab",
+        "editAddress",
+        "reload",
+        "back",
+        "forward",
+        "bookmarks",
+        "history",
+        "downloads",
+        "chat",
+        "settings"
+      ],
+      "default": "none"
+    },
+    {
+      "trigger": "key.s",
+      "forms": [
+        "desktop"
+      ],
+      "title": {
+        "en": "S, with the bar in focus",
+        "de": "S, wenn die Leiste den Fokus hat"
+      },
+      "actions": [
+        "newTab",
+        "closeTab",
+        "editAddress",
+        "reload",
+        "back",
+        "forward",
+        "bookmarks",
+        "history",
+        "downloads",
+        "chat",
+        "settings"
+      ],
+      "default": "none"
+    },
+    {
+      "trigger": "bar.swipeLeft",
+      "forms": [
+        "phone"
+      ],
+      "actions": [
+        "nextTab",
+        "previousTab",
+        "back",
+        "forward"
+      ],
+      "default": "nextTab"
+    },
+    {
+      "trigger": "bar.swipeRight",
+      "forms": [
+        "phone"
+      ],
+      "actions": [
+        "nextTab",
+        "previousTab",
+        "back",
+        "forward"
+      ],
+      "default": "previousTab"
+    },
+    {
+      "trigger": "bar.swipeUp",
+      "forms": [
+        "phone"
+      ],
+      "actions": [
+        "showTabs",
+        "newTab",
+        "editAddress",
+        "reload"
+      ],
+      "default": "showTabs"
+    }
+  ]
+}

@@ -42,7 +42,7 @@
 /* The colours made from the theme, worked out again wherever a theme is set,
    so a page that themes body (Still Player: still-window.css pins html's
    values) gets dark fills and toasts in Dark, not the light ones. */
-:root, [data-still-theme] {
+:root, [data-still-theme], .st-trusted-sheet {
   /* Fills made from the text colour (still-window.css settings rows). */
   --st-fill-hover: color-mix(in srgb, var(--still-text) 7%, transparent);
   --st-fill-press: color-mix(in srgb, var(--still-text) 10%, transparent);
@@ -56,6 +56,11 @@
 }
 :root, [data-still-theme="light"] { --st-lift: calc(var(--still-light-hover-lift) * 100%); }
 [data-still-theme="dark"], [data-still-theme="oled"] { --st-lift: calc(var(--still-dark-hover-lift) * 100%); }
+
+/* Trusted parts (PACK-FORMAT.md): a surface of its own in Still's look. The
+   values come with a pack's look (still-packs.js trustedVars), so without one
+   nothing is set here; text takes the colour of its own ground. */
+.st-trusted-sheet { color: var(--still-text); }
 
 /* --------------------------------------------------------------- base */
 :where(html) {
@@ -230,8 +235,6 @@
 .st-wc-utility .st-wc-stage { position: relative; width: calc(21px * var(--st-unzoom)); height: calc(21px * var(--st-unzoom)); display: grid; place-items: center; transition: transform var(--still-dur-press-out) var(--still-ease-out-strong); }
 .st-wc-utility .st-wc-stage svg { width: calc(20px * var(--st-unzoom)); height: calc(20px * var(--st-unzoom)); }
 .st-wc-utility:hover .st-wc-stage { transform: scale(1.08); }
-/* Never on phone layouts. */
-.st-phone .st-window-controls { display: none; }
 
 /* -------------------------------------------------------------- switch
    Still's switch (still-window.css .agent-switch): a grey track, a white
@@ -271,9 +274,10 @@
    The chosen one grows 1.36 with a tight 1.5 px ring; its name glides in
    under it (still-ui.js places it). */
 .st-theme-picker { display: grid; gap: 8px; }
-.st-swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-left: -6px; }
+/* The chosen one's ring starts at the card's edge, the name under it where group titles start. */
+.st-swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-left: -5px; }
 .st-swatch-pick { position: relative; width: 50px; height: 50px; display: grid; place-items: center; border-radius: calc(12px * var(--st-r)); cursor: pointer; }
-.st-swatch-pick:focus-visible { outline: 2px solid var(--st-ring); outline-offset: -2px; }
+.st-swatch-pick:focus-visible { outline: 2px solid var(--still-accent); outline-offset: 0; }
 .st-swatch {
   width: 26px; height: 26px; border-radius: 50%;
   background: linear-gradient(135deg, var(--a) 50%, var(--b) 50%);
@@ -284,10 +288,13 @@
     scale var(--still-dur-peek-enter) var(--still-ease-overshoot),
     box-shadow var(--still-dur-press-out) var(--still-ease-out);
 }
+/* On a light page a faded black and a faded dark are the same grey: less faded, so Dark and OLED stay two. */
+[data-still-theme="light"] .st-swatch-pick .st-swatch { opacity: .85; }
 .st-swatch-pick:hover .st-swatch { opacity: .8; }
-.st-swatch-pick[aria-checked="true"] .st-swatch { opacity: 1; scale: 1.36; box-shadow: 0 0 0 1.5px var(--still-text); }
+[data-still-theme="light"] .st-swatch-pick:hover .st-swatch { opacity: 1; }
+:is(:root, [data-still-theme]) .st-swatch-pick[aria-checked="true"] .st-swatch { opacity: 1; scale: 1.36; box-shadow: 0 0 0 1.5px var(--still-text); }
 .st-theme-picker { position: relative; }
-.st-swatch-caption { position: relative; min-height: 20px; margin-left: -6px; font-size: calc(14px * var(--st-type)); font-weight: 600; }
+.st-swatch-caption { position: relative; min-height: 20px; margin-inline: 4px; font-size: calc(14px * var(--st-type)); font-weight: 600; }
 .st-swatch-caption > span { display: inline-flex; white-space: nowrap; transform: translateX(var(--st-caption-x, 0px)); transition: transform calc(var(--still-dur-segment-slide) * 1.25) var(--still-ease-out-strong); }
 
 /* ------------------------------------------------------------ settings
@@ -332,6 +339,9 @@
 }
 .st-settings-row:is(:hover, :focus-visible) { background: var(--st-fill-hover); }
 .st-settings-row:focus-visible { outline-offset: -2px; }
+/* The card clips its corners: the ring of a row at an end follows them. */
+.st-settings-rows > .st-settings-row:focus-visible:first-child { border-start-start-radius: calc(12px * var(--st-r)); border-start-end-radius: calc(12px * var(--st-r)); }
+.st-settings-rows > .st-settings-row:focus-visible:last-child { border-end-start-radius: calc(12px * var(--st-r)); border-end-end-radius: calc(12px * var(--st-r)); }
 .st-settings-row:not(.st-info, :disabled, [aria-disabled="true"]):active { scale: var(--still-row-press-scale); transition-duration: calc(var(--still-dur-hover) * 12 / 13), var(--still-dur-press-in); }
 .st-settings-row.st-info { cursor: default; grid-template-columns: minmax(0, 1fr); }
 .st-settings-row.st-info:hover { background: transparent; }
@@ -355,7 +365,6 @@
 .st-update-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .st-update-title { display: block; font-size: calc(15px * var(--st-type)); line-height: 21px; font-weight: 560; }
 .st-update-note { display: block; white-space: pre-line; font-size: calc(12.5px * var(--st-type)); line-height: 17px; font-weight: 450; color: var(--still-muted); font-variant-numeric: tabular-nums; }
-[data-still-theme="light"] .st-update-note { color: var(--still-accent); }
 .st-update .st-update-action {
   box-sizing: border-box; display: inline-flex; align-items: center; gap: 8px;
   flex: none; margin: 0; margin-inline-start: 12px; min-height: 36px; padding: 0 12px;
@@ -390,8 +399,9 @@
 
 .st-more {
   justify-self: start; display: inline-flex; align-items: center; gap: 4px;
-  height: 30px; padding: 0 8px 0 10px; border-radius: calc(8px * var(--st-r));
-  color: var(--still-muted); font-size: calc(13px * var(--st-type)); font-weight: 600;
+  /* Its word stands where the other group titles do (4 px in). */
+  height: 30px; margin-left: -6px; padding: 0 8px 0 10px; border-radius: calc(8px * var(--st-r));
+  color: var(--still-muted); font-size: calc(13px * var(--st-type)); font-weight: 650;
   transition: background-color var(--still-dur-hover) var(--still-ease-out), color var(--still-dur-hover) var(--still-ease-out);
 }
 .st-more:hover { color: var(--still-text); background: var(--st-fill-hover); }
@@ -643,6 +653,13 @@
 .st-tab:active { scale: var(--still-press-scale); transition-duration: var(--still-dur-press-in); }
 .st-tab:focus-visible { outline-offset: -4px; border-radius: calc(12px * var(--st-r)); }
 
+/* The views down the left edge (StillUI.views, at 'side'), as Base has them. */
+.st-side { display: flex; flex-direction: column; gap: 2px; }
+.st-side .st-row { justify-content: flex-start; gap: 12px; width: 100%; padding-inline: 12px; font-size: calc(14px * var(--st-type)); font-weight: 550; }
+.st-side .st-row .st-ic { width: 18px; height: 18px; color: var(--still-muted); }
+.st-side .st-row[aria-current] .st-ic { color: var(--still-text); }
+:is(.st-side .st-row, .st-tab):disabled { opacity: .35; cursor: default; }
+
 /* ----------------------------------------------- phone: row swipes
    Right plays next, left adds to the queue; the hint arms at 80 px. */
 .st-swiping { position: relative; z-index: 1; background: var(--still-canvas); }
@@ -730,6 +747,7 @@
 .st-review-note b { color: var(--still-text); font-weight: 600; }
 .st-review-foot { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
 .st-review-foot .st-fingerprint { margin-right: auto; }
+.st-phone .st-review-foot .st-fingerprint, .st-review.st-as-sheet .st-review-foot .st-fingerprint { flex-basis: 100%; }
 .st-phone .st-review, .st-review.st-as-sheet {
   left: 0; right: 0; top: auto; bottom: 0;
   width: auto; max-height: calc(100% - 48px);
@@ -1030,6 +1048,7 @@ div.st-settings-row.st-device:active { scale: 1; }
 }
 /* Let the picture set its own edges when height is the limiting dimension. */
 .st-wn-media { background: transparent; }
+.st-wn-media:not(:has(> :is(img, video))) { display: grid; place-items: center; }
 .st-wn-media > :is(img,video) {
   display: block; width: auto; height: auto; max-width: 100%; max-height: 300px;
   min-width: 0; border-radius: inherit; object-fit: contain;
@@ -1101,6 +1120,12 @@ div.st-settings-row.st-device:active { scale: 1; }
   color:color-mix(in srgb,var(--still-muted) 66%,var(--still-text))
 }
 .st-phone .st-segments button {min-height:44px;font-size: calc(14px * var(--st-type))}
+.st-segments.st-measure button {flex:none;padding:0 8px;font-weight:650}
+.st-segments.st-fit button {flex:1 1 auto;padding:0 8px}
+.st-segments.st-wrap {flex-wrap:wrap;gap:6px;padding:0;background:transparent;border-radius:0;touch-action:auto}
+.st-segments.st-wrap button {flex:none;padding:0 12px;border-radius:999px;background:var(--st-fill-hover);color:var(--still-text)}
+.st-segments.st-wrap button[aria-checked=true] {background:var(--still-text);color:var(--still-canvas)}
+.st-segments.st-wrap .st-segment-selection {display:none}
 .st-segments .st-icon {width:15px;height:15px}
 .st-segments button:hover,.st-segments button[aria-checked=true] {color:var(--still-text)}
 .st-segments button[aria-checked=true] {font-weight:650}
@@ -1110,5 +1135,6 @@ div.st-settings-row.st-device:active { scale: 1; }
 }
 @media (prefers-reduced-motion:no-preference) {
   .st-segments:not(.st-tracking) .st-segment-selection {transition:transform var(--still-dur-segment-slide) var(--still-ease)}
+  .st-segments.st-fit:not(.st-tracking) .st-segment-selection {transition:transform var(--still-dur-segment-slide) var(--still-ease),width var(--still-dur-segment-slide) var(--still-ease)}
   .st-segments button {transition:color var(--still-dur-hover) var(--still-ease-out)}
 }

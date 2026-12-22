@@ -190,7 +190,8 @@ function createUpdateRow(doc, makeIcon, initial) {
     node.className = cls;
     return node;
   };
-  const row = element('div', 'st-update');
+  // A trusted part (PACK-FORMAT.md): a pack changes neither its icon nor what its colours say.
+  const row = element('div', 'st-update st-trusted');
   const copy = element('span', 'st-update-copy');
   const heading = element('strong', 'st-update-title');
   const detail = element('small', 'st-update-note');
@@ -388,12 +389,13 @@ const siSvg = (body, { size = 20, cls = '', label, sized } = {}) => {
 const siOwn = new Map();
 let siSet = 0, siWatch = null;
 const siBy = (name) => (siOwn.has(name) ? String(siSet) : null);
+const siTrusted = (el) => !!el.closest('.st-trusted');
 const SI_ROOT = { fill: 'currentColor', stroke: 'none', 'stroke-width': '1', 'stroke-linecap': 'butt', 'stroke-linejoin': 'miter' };
 const SI_MORE = ['fill-rule', 'fill-opacity', 'stroke-miterlimit', 'stroke-dasharray', 'stroke-dashoffset', 'stroke-opacity', 'opacity'];
 
-/** The paths of an icon, for an <svg> of your own. A pack's own when it has one. */
-function iconInner(name) {
-  const own = siOwn.get(name);
+/** The paths of an icon, for an <svg> of your own. A pack's own when it has one; still: true keeps Still's. */
+function iconInner(name, { still = false } = {}) {
+  const own = !still && siOwn.get(name);
   if (own) return `<g data-icon="${name}" data-by="${siSet}"${own.attrs}>${own.body}</g>`;
   const s = ICONS[name];
   if (!s) { if (typeof console !== 'undefined') console.warn(`Still icon "${name}" does not exist`); return ''; }
@@ -415,6 +417,8 @@ function icon(name, { size, cls = '', label } = {}) {
 /** A pack's icons: { name: cleaned svg } on the 24 grid, drawn in the text colour.
     Every icon drawn by icon(), iconInner(), playPause() and <use href="#i-name"> changes at
     once, and so does what the page adds later. null (or {}) brings Still's own back.
+    Inside .st-trusted nothing changes: Still's own icons stay (redrawIcons after giving
+    an element on the page that class).
     Only the pack engine's cleaned SVGs belong here (still-packs.js cleanSvg). */
 function setIcons(map) {
   const had = siOwn.size > 0;
@@ -438,12 +442,14 @@ function setIcons(map) {
   });
   siWatch.observe(document.documentElement, { childList: true, subtree: true });
 }
+/** Draws the icons under an element again, as its place says now (packs, or a trusted part). */
+function redrawIcons(el) { if (siOwn.size) siRedraw(el); }
 function siRedraw(root) {
   const all = (q) => (root.matches?.(q) ? [root, ...root.querySelectorAll(q)] : [...root.querySelectorAll(q)]);
-  const draw = (name) => iconInner(name) || `<g data-icon="${name}"></g>`;
+  const draw = (name, still) => iconInner(name, { still }) || `<g data-icon="${name}"></g>`;
   for (const svg of all('svg.st-playpause')) {
     const by = siBy(svg.dataset.playing === 'true' ? 'pause' : 'play'), g = svg.querySelector('g[data-icon]');
-    if (siPair() ? !g || (g.dataset.by ?? null) !== by : g) siDrawPlay(svg);
+    if (siPair() && !siTrusted(svg) ? !g || (g.dataset.by ?? null) !== by : g) siDrawPlay(svg);
   }
   for (const s of all('symbol[id^="i-"]')) {
     const name = s.id.slice(2), by = siBy(name);
@@ -454,10 +460,16 @@ function siRedraw(root) {
   }
   for (const u of all('use[href*="sprite.svg#i-"]')) {
     const name = u.getAttribute('href').split('#i-')[1];
-    if (siOwn.has(name)) u.outerHTML = iconInner(name);
+    if (siOwn.has(name) && !siTrusted(u)) u.outerHTML = iconInner(name);
+  }
+  for (const u of all('use[href^="#i-"]')) {
+    const name = u.getAttribute('href').slice(3);
+    if (siOwn.has(name) && ICONS[name] && siTrusted(u)) u.outerHTML = iconInner(name, { still: true });
   }
   for (const g of all('g[data-icon]')) {
-    if (g.parentNode && (g.dataset.by ?? null) !== siBy(g.dataset.icon) && !g.closest('.st-playpause, symbol')) g.outerHTML = draw(g.dataset.icon);
+    if (!g.parentNode || g.closest('.st-playpause, symbol')) continue;
+    const still = siTrusted(g);
+    if ((g.dataset.by ?? null) !== (still ? null : siBy(g.dataset.icon))) g.outerHTML = draw(g.dataset.icon, still);
   }
 }
 
@@ -480,13 +492,13 @@ let siEase = siBez(0.16, 1, 0.3, 1), siMs = 300;
 /** The look's motion for the morph: { ms, ease: [x1, y1, x2, y2] }. */
 function setIconMotion({ ms = 300, ease = [0.16, 1, 0.3, 1] } = {}) { siMs = ms; siEase = siBez(...ease); }
 const siPair = () => siOwn.has('play') || siOwn.has('pause');
-const siPlayBody = (playing) => (siPair() ? iconInner(playing ? 'pause' : 'play')
+const siPlayBody = (playing, still) => (siPair() && !still ? iconInner(playing ? 'pause' : 'play')
   : [0, 1].map((h) => `<path d="${siQuad(h, playing ? 1 : 0)}" fill="currentColor" stroke-width="1.6"/>`).join(''));
 function siDrawPlay(svg) {
   cancelAnimationFrame(svg.__siRaf);
   const playing = svg.dataset.playing === 'true';
   svg.__siK = playing ? 1 : 0;
-  svg.innerHTML = siPlayBody(playing);
+  svg.innerHTML = siPlayBody(playing, siTrusted(svg));
 }
 
 /** The play/pause glyph as an SVG string; data-playing holds its state. */
@@ -497,7 +509,7 @@ function playPause(playing, { size, cls = '', label } = {}) {
 /** Morphs a playPause() svg to the new state; interruptible, instant under reduced motion. */
 function setPlayPause(svg, playing) {
   if (!svg) return;
-  if (siPair() || svg.querySelector('g[data-icon]')) { svg.dataset.playing = String(!!playing); siDrawPlay(svg); return; }
+  if ((siPair() && !siTrusted(svg)) || svg.querySelector('g[data-icon]')) { svg.dataset.playing = String(!!playing); siDrawPlay(svg); return; }
   const paths = svg.querySelectorAll('path');
   const to = playing ? 1 : 0;
   const from = svg.__siK ?? (svg.dataset.playing === 'true' ? 1 : 0);
@@ -516,7 +528,7 @@ function setPlayPause(svg, playing) {
   svg.__siRaf = requestAnimationFrame(step);
 }
 
-const StillIcons = Object.freeze({ icon, iconInner, playPause, setPlayPause, setIcons, setIconMotion, ICONS, ICON_NAMES, ICON_STROKE });
+const StillIcons = Object.freeze({ icon, iconInner, playPause, setPlayPause, setIcons, redrawIcons, setIconMotion, ICONS, ICON_NAMES, ICON_STROKE });
 if (typeof window !== 'undefined') window.StillIcons = StillIcons;
 const StillModules = (() => {
 /* Still modules: slots and the code a pack may run in them
@@ -592,10 +604,17 @@ const MODULE_TEXT = Object.freeze({
     srcEscapes: 'hides text in escapes',
     srcScriptEnd: 'contains </script or <!--, which ends inline code; write \'<\' + \'/script\'',
     // Notes on the Packs page.
-    slotMissing: (slot, app) => `${app} has no ${slot}, so that module waits`,
+    // slot: its title from the app's contract, quoted (slotTitle).
+    slotMissing: (slot, app) => `${app} has no part called ${slot}, so that code waits`,
     slotNewer: (slot, app) => `${slot} needs a newer ${app}; the default part shows`,
     slotOlder: (slot, app) => `${slot} was made for an older ${app}; the default part shows`,
     moduleStopped: (slot, why) => `${slot} stopped (${why}); the default part shows`,
+    slotShows: (slot, where) => `${slot} shows ${where}`,
+    shows: (where) => `Shows ${where}`,
+    showsIn: { phone: 'in the phone layout', desktop: 'in the wide window' },
+    slotQuote: (title) => `"${title}"`,
+    slotTitles: { tabs: 'Tabs', player: 'Player', controls: 'Player controls', overview: 'Overview', today: 'Today', library: 'Library', toast: 'Toasts', sheet: 'Sheets', 'settings.rows': 'Settings rows' },
+    codeOff: 'Its code is off on this device. Turn on Modules to use it',
     codeChanged: 'Its code changed, so its modules stay off until you turn them on again',
     arrivedLocked: 'Added on another device. It has parts that run code, so it stays off here until you turn it on and check them',
     // Why a module stopped, inside moduleStopped.
@@ -636,10 +655,16 @@ const MODULE_TEXT = Object.freeze({
     srcPacked: 'ist gepackter Code',
     srcEscapes: 'versteckt Text in Escapes',
     srcScriptEnd: 'enthält </script oder <!--, das beendet eingebetteten Code; schreib \'<\' + \'/script\'',
-    slotMissing: (slot, app) => `${app} hat kein ${slot}, darum wartet dieses Modul`,
+    slotMissing: (slot, app) => `${app} hat keinen Teil namens ${slot}, darum wartet dieser Code`,
     slotNewer: (slot, app) => `${slot} braucht ein neueres ${app}; der Standard bleibt`,
     slotOlder: (slot, app) => `${slot} ist für ein älteres ${app} gebaut; der Standard bleibt`,
     moduleStopped: (slot, why) => `${slot} wurde beendet (${why}); der Standard bleibt`,
+    slotShows: (slot, where) => `${slot} ist ${where} zu sehen`,
+    shows: (where) => `Zu sehen ${where}`,
+    showsIn: { phone: 'in der Telefon-Ansicht', desktop: 'im breiten Fenster' },
+    slotQuote: (title) => `„${title}“`,
+    slotTitles: { tabs: 'Tabs', player: 'Player', controls: 'Player-Steuerung', overview: 'Übersicht', today: 'Heute', library: 'Mediathek', toast: 'Hinweise', sheet: 'Blätter', 'settings.rows': 'Zeilen der Einstellungen' },
+    codeOff: 'Sein Code ist auf diesem Gerät aus. Schalte Module ein, um ihn zu nutzen',
     codeChanged: 'Sein Code hat sich geändert, darum bleiben seine Module aus, bis du sie wieder einschaltest',
     arrivedLocked: 'Auf einem anderen Gerät hinzugefügt. Es hat Teile, die Code ausführen, darum bleibt es hier aus, bis du es einschaltest und sie prüfst',
     whyTimeout: 'nicht in 2 s bereit',
@@ -745,9 +770,12 @@ const jsonSize = (v) => { try { return JSON.stringify(v).length; } catch { retur
 
 /* ---------------------------------------------------------------- slots
    contracts/slots.json: { app, version, slots: [{ id, version, area, state,
-   actions, sees }] }. area: "strip" | "pane" | "row" | "sheet", or
+   actions, sees, title, forms, shows }] }. area: "strip" | "pane" | "row" | "sheet", or
    { kind, minHeight, maxHeight }. actions: { name: <args schema> }. sees:
-   what the slot shows a module, in plain words ({ en, de }), for the review sheet. */
+   what the slot shows a module, in plain words ({ en, de }), for the review sheet.
+   title: its name for a person ("Section tabs"), in every message. forms: where the
+   app shows it, when not everywhere (["phone"]), and shows: that place in words that
+   follow "Shows" ("on the phone's tab bar"). */
 const AREAS = ['strip', 'pane', 'row', 'sheet'];
 /** The slots of one app: Map id -> { id, version, area, state, actions, sees }. Throws on a bad contract. */
 function normaliseSlots(slots = [], app = null) {
@@ -774,7 +802,10 @@ function normaliseSlots(slots = [], app = null) {
     if (!sees || typeof sees.en !== 'string' || !sees.en.trim() || Object.values(sees).some((x) => typeof x !== 'string' || x.length > 200)) {
       throw new Error(`${where}: "sees" must say in plain words what the slot shows a module (strings, at most 200 characters)`);
     }
-    out.set(s.id, { id: s.id, version: s.version, area, state, actions, sees: { ...sees } });
+    // Its name and where it shows, in the app's words; an older contract has neither.
+    const words = (v) => (typeof v === 'string' && v.trim() ? { en: v } : isObj(v) && typeof v.en === 'string' && v.en.trim() ? { ...v } : null);
+    const forms = Array.isArray(s.forms) && s.forms.length && s.forms.every((f) => f === 'phone' || f === 'desktop') ? [...s.forms] : ['desktop', 'phone'];
+    out.set(s.id, { id: s.id, version: s.version, area, state, actions, sees: { ...sees }, title: words(s.title), forms, shows: words(s.shows) });
   }
   return out;
 }
@@ -945,8 +976,20 @@ function slotNotes(modules, slots, app) {
   }
   return out;
 }
-/** "the tabs" style name of a slot, for notes: the part after the app. */
-const slotName = (slot) => slotPart(slot) || slot;
+const inLang = (v, lang) => v?.[lang] || v?.en || null;
+/** What a person calls a slot: its title in the app's contract, a usual name, or its id made readable. Never the id itself. */
+function slotTitle(slots, id, W = MODULE_TEXT.en, lang = 'en') {
+  const part = slotPart(id) || id;
+  const plain = part.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[._-]+/g, ' ').toLowerCase();
+  return inLang(slots?.get(id)?.title, lang) || W.slotTitles?.[part] || plain.charAt(0).toUpperCase() + plain.slice(1);
+}
+/** Where a module shows when it is not in this form: "on the phone's tab bar", or null when it shows here. */
+function slotElsewhere(slot, module, form, W = MODULE_TEXT.en, lang = 'en') {
+  if (!slot || !form) return null;
+  const own = module?.for?.forms, forms = slot.forms.filter((f) => !own || own.includes(f));
+  if (forms.includes(form) || !forms.length) return null;
+  return (forms.length === slot.forms.length && inLang(slot.shows, lang)) || W.showsIn[forms[0]];
+}
 
 /* ------------------------------------------------------------ approvals
    packs/approvals.json, per device, never synced:
@@ -1082,7 +1125,7 @@ async function policyHash(text) {
 function whyWords(W, why) { return sayIn(W, why[0], why.slice(1)); }
 const moduleSay = sayIn;
 
-return Object.freeze({ MODULE_API, MODULE_LIMITS, MODULE_FILES, MODULE_TEXT, schemaOf, checkValue, AREAS, normaliseSlots, sourceProblem, moduleFileProblem, checkModules, undeclaredWasm, moduleSourceProblems, resolveSlot, slotNotes, slotName, approvalsOf, approvedFor, newSince, FRAME_SANDBOX, FRAME_DENY, FRAME_ALLOW, modulePolicy, checkFromModule, checkState, rateGate, policyHash, whyWords, moduleSay });
+return Object.freeze({ MODULE_API, MODULE_LIMITS, MODULE_FILES, MODULE_TEXT, schemaOf, checkValue, AREAS, normaliseSlots, sourceProblem, moduleFileProblem, checkModules, undeclaredWasm, moduleSourceProblems, resolveSlot, slotNotes, slotTitle, slotElsewhere, approvalsOf, approvedFor, newSince, FRAME_SANDBOX, FRAME_DENY, FRAME_ALLOW, modulePolicy, checkFromModule, checkState, rateGate, policyHash, whyWords, moduleSay });
 })();
 const StillArrange = (() => {
 /* Still packs: arrangement, gestures and keys (plans/PACK-FORMAT.md, Layouts
@@ -1437,7 +1480,8 @@ const BASE_PACK = Object.freeze({
     "still-music": 1,
     "still-player": 1,
     "still-storage": 1,
-    "still-health": 1
+    "still-health": 1,
+    "still-manager": 1
   },
   "layouts": [
     {
@@ -1516,6 +1560,17 @@ const BASE_PACK = Object.freeze({
         ]
       },
       "layout": "base"
+    },
+    {
+      "for": {
+        "apps": [
+          "still-manager"
+        ],
+        "forms": [
+          "desktop"
+        ]
+      },
+      "layout": "base"
     }
   ]
 });
@@ -1551,7 +1606,7 @@ const LIMITS = Object.freeze({ total: 25 * MB, files: 400, image: 4 * MB, imageP
 const KINDS = { json: 'json', svg: 'image', png: 'image', webp: 'image', woff2: 'font', ttf: 'font', otf: 'font', ogg: 'sound', opus: 'sound' };
 const FOLDER = { image: 'images/', font: 'fonts/', sound: 'sounds/' };
 const SOUND_MOMENTS = ['tick', 'toggle-on', 'toggle-off', 'confirm', 'toast', 'error'];
-const NEVER_PACKABLE = ['block', 'blocking', 'agent', 'agents', 'plugin', 'plugins', 'home', 'update', 'updates', 'permission', 'permissions', 'trust', 'protection', 'security', 'privacy'];
+const NEVER_PACKABLE = ['block', 'blocking', 'agent', 'agents', 'plugin', 'plugins', 'home', 'update', 'updates', 'permission', 'permissions', 'trust', 'protection', 'security', 'privacy', 'module', 'modules', 'approve', 'approval', 'approvals'];
 const DENSITY = { compact: 0.86, regular: 1, roomy: 1.16 };
 const HAPTICS = ['light', 'normal', 'firm'];
 const UNDO_MS = 10 * 60 * 1000;
@@ -1737,6 +1792,7 @@ const PACK_TEXT = Object.freeze({
       value: 'The pack\'s value does not fit here', none: 'This app does not have it', never: 'Packs may not change this', unknown: 'Still does not know this',
       file: 'Its file is missing or cannot be read', long: 'It is longer than 2 seconds', big: 'The picture is too large', letters: 'It lacks some letters',
       oled: 'OLED always stays black', code: 'Its code does not follow the rules',
+      desktop: 'Only on the desktop', phone: 'Only on the phone',
     },
     thing: {
       color: { canvas: 'Background colour', text: 'Text colour', muted: 'Quiet text colour', accent: 'Accent colour', line: 'Line colour', danger: 'Warning colour', switch: 'Switch colour', changed: 'Colour of what changed', pill: 'Button colour', slot: 'Card colour', soul: 'Glow colour', title: 'Title colour', shadow: 'Shadow', '': 'Colour' },
@@ -1776,7 +1832,10 @@ const PACK_TEXT = Object.freeze({
     reservedId: 'still-pack.json: ids starting with app.still. belong to Still\'s own packs',
     name: 'still-pack.json: "name" must be 1 to 40 letters',
     version: 'still-pack.json: "version" must look like 1.2.0',
-    author: 'still-pack.json: "author" says who made it',
+    author: 'still-pack.json: "author" must be the maker\'s name: 1 to 40 letters on one line, no sentence and no symbols',
+    hiddenLetters: (field) => `still-pack.json: "${field}" has letters nobody can see or tell apart`,
+    claims: (field) => `still-pack.json: "${field}" may not say Still, official, verified or checked. Only Still\'s own packs do`,
+    noName: 'Unnamed pack', noAuthor: 'unknown',
     // Notes on the pack.
     someNewer: (app) => `Some parts need a newer ${app}`,
     older: (app) => `Made for an older ${app}`,
@@ -1878,6 +1937,7 @@ const PACK_TEXT = Object.freeze({
       value: 'Der Wert aus dem Pack passt hier nicht', none: 'Das gibt es in dieser App nicht', never: 'Das dürfen Packs nicht ändern', unknown: 'Das kennt Still nicht',
       file: 'Die Datei fehlt oder ist nicht lesbar', long: 'Länger als 2 Sekunden', big: 'Das Bild ist zu groß', letters: 'Es fehlen Buchstaben',
       oled: 'OLED bleibt immer schwarz', code: 'Der Code hält sich nicht an die Regeln',
+      desktop: 'Nur am Desktop', phone: 'Nur am Handy',
     },
     thing: {
       color: { canvas: 'Hintergrundfarbe', text: 'Textfarbe', muted: 'Farbe für leisen Text', accent: 'Akzentfarbe', line: 'Linienfarbe', danger: 'Warnfarbe', switch: 'Schalterfarbe', changed: 'Farbe für Geändertes', pill: 'Knopffarbe', slot: 'Kartenfarbe', soul: 'Leuchtfarbe', title: 'Titelfarbe', shadow: 'Schatten', '': 'Farbe' },
@@ -1916,7 +1976,10 @@ const PACK_TEXT = Object.freeze({
     reservedId: 'still-pack.json: IDs, die mit app.still. beginnen, gehören zu Stills eigenen Packs',
     name: 'still-pack.json: "name" muss 1 bis 40 Zeichen lang sein',
     version: 'still-pack.json: "version" muss wie 1.2.0 aussehen',
-    author: 'still-pack.json: "author" muss sagen, wer es gemacht hat',
+    author: 'still-pack.json: "author" muss der Name des Autors sein: 1 bis 40 Zeichen in einer Zeile, kein Satz und keine Symbole',
+    hiddenLetters: (field) => `still-pack.json: "${field}" hat Zeichen, die man nicht sieht oder verwechselt`,
+    claims: (field) => `still-pack.json: "${field}" darf nicht Still, offiziell, verifiziert oder geprüft sagen. Das tun nur Stills eigene Packs`,
+    noName: 'Pack ohne Namen', noAuthor: 'unbekannt',
     someNewer: (app) => `Manche Teile brauchen eine neuere Version von ${app}`,
     older: (app) => `Für eine ältere Version von ${app} gemacht`,
     notColor: (v) => `${q(v)} ist keine Farbe, die Still liest (#rgb, #rrggbb, rgb(), rgba())`,
@@ -2264,7 +2327,10 @@ const BACKGROUND = /^background\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const imageFormat = (name) => (name.startsWith('icons/') ? { types: ['svg'], mono: true, grid: 24 }
   : BACKGROUND.test(name) ? { types: ['png', 'webp'] } : own(IMAGE_FORMATS, name) ? IMAGE_FORMATS[name] : undefined);
 const BOTH = ['desktop', 'phone'];
-const isNever = (key) => NEVER_PACKABLE.includes(String(key).split('.')[0].toLowerCase());
+/** Whether a setting, a layout option or an action is about safety: one word of its name is enough (update-check, autoUpdate, module.approve).
+    "home" is the person's own server, except where it can only be the Home page: the action `home` (go there) and a layout option of that page (`home.sections`).
+    @param {'option'|'action'} [kind] a layout option or an action; left out for a setting */
+const isNever = (key, kind) => (kind === 'action' ? String(key).replace(/^home$/, '') : kind === 'option' ? String(key).replace(/^home\./, '') : String(key)).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z])([A-Z][a-z])/g, '$1 $2').toLowerCase().split(/[^a-z]+/).some((w) => NEVER_PACKABLE.includes(w));
 function normaliseContract(contract = {}) {
   const specOf = (o) => {
     if (o.type === 'choice') return { type: 'choice', choices: (o.choices || []).map((c) => (isObj(c) ? c.value : c)), default: o.default };
@@ -2289,7 +2355,7 @@ function normaliseContract(contract = {}) {
   const settings = Object.fromEntries((contract.settings || []).map((s) => [s.key, { ...specOf(s), key: s.key, title: s.title ?? null, packable: s.packable !== false && !isNever(s.key) }]));
   // Gestures and keys: what the app lets a trigger do. An action about safety
   // is never one a pack can put on a gesture, and "none" always is.
-  const actions = new Map((contract.actions || []).filter((a) => isObj(a) && typeof a.name === 'string').map((a) => [a.name, { title: a.title ?? a.name, line: a.line ?? null, packable: a.packable !== false && !isNever(a.name) }]));
+  const actions = new Map((contract.actions || []).filter((a) => isObj(a) && typeof a.name === 'string').map((a) => [a.name, { title: a.title ?? a.name, line: a.line ?? null, packable: a.packable !== false && !isNever(a.name, 'action') }]));
   const gestures = (contract.gestures || []).filter((g) => isObj(g) && ['gesture', 'key'].includes(StillArrange.triggerKind(g.trigger))).map((g) => {
     const names = [...new Set([...(g.actions || [...actions.keys()]), 'none'])].filter((a) => a === 'none' || actions.has(a));
     return { trigger: g.trigger, forms: g.forms || BOTH, choices: names, packable: names.filter((a) => a === 'none' || actions.get(a).packable), default: names.includes(g.default) ? g.default : 'none', title: g.title ?? null };
@@ -2297,6 +2363,79 @@ function normaliseContract(contract = {}) {
   let slots;
   try { slots = StillModules.normaliseSlots(contract.slots || [], contract.app || null); } catch (e) { console.warn(`packs: contracts/slots.json: ${e.message}`); slots = new Map(); }
   return { version: contract.version ?? 1, layouts, settings, images: contract.images || ['logo', 'cover', 'icons/*'], iconNames: contract.iconNames || null, slots, actions, gestures };
+}
+
+/* ------------------------------------------------- your own, on other devices
+   What of a person's own choices ({ settings, layout, arrange, gestures })
+   goes to their other devices: only what the app's contract offers, and only
+   values it takes. Never what the contract marks local: true (volume, window
+   size), and never what is about safety (isNever): each device keeps
+   those. Sync (ui/still-sync.js, diffOwn and applyOwn) asks this before a
+   value goes out and again before one comes in. Kotlin: packs/Own.kt. */
+
+/** An app's contract with only that in it: no words, nothing that stays on the device. */
+function declaredContract(contract = {}) {
+  const c = isObj(contract) ? contract : {};
+  const list = (v) => (Array.isArray(v) ? v : []).filter((x) => isObj(x) && x.local !== true);
+  const value = (v) => (isObj(v) ? v.value : v);
+  const bare = (o) => ({
+    key: String(o.key), type: o.type,
+    ...(isNum(o.min) ? { min: o.min } : {}), ...(isNum(o.max) ? { max: o.max } : {}),
+    ...(Array.isArray(o.choices) ? { choices: o.choices.map(value) } : {}),
+    ...(Array.isArray(o.members) ? { members: o.members.map(value) } : {}),
+    ...(Array.isArray(o.required) ? { required: o.required } : {}),
+    ...(o.type === 'list' && Array.isArray(o.default) ? { default: o.default } : {}),
+  });
+  // A key the contract names twice (an option of two layouts) is local when one of them is.
+  const here = (v) => new Set((Array.isArray(v) ? v : []).filter((x) => isObj(x) && x.local === true).map((x) => String(x.key)));
+  const mine = here(c.settings);
+  const placed = here((Array.isArray(c.layouts) ? c.layouts : []).flatMap((l) => (isObj(l) && Array.isArray(l.options) ? l.options : [])));
+  const forms = (o) => (Array.isArray(o.forms) ? { forms: o.forms } : {});
+  return {
+    ...(Array.isArray(c.layouts) ? { layouts: list(c.layouts).map((l) => ({ name: l.name, ...forms(l), ...(Array.isArray(l.options) ? { options: list(l.options).filter((o) => !isNever(o.key, 'option') && !placed.has(String(o.key))).map(bare) } : {}) })) } : {}),
+    settings: list(c.settings).filter((s) => !isNever(s.key) && !mine.has(String(s.key))).map(bare),
+    actions: list(c.actions).filter((a) => typeof a.name === 'string' && !isNever(a.name, 'action')).map((a) => ({ name: a.name })),
+    gestures: list(c.gestures).map((g) => ({ trigger: g.trigger, ...forms(g), ...(Array.isArray(g.actions) ? { actions: g.actions } : {}) })),
+  };
+}
+
+/**
+ * What takes part, from a contract: { paths, check(path, value) }. A path is
+ * setting/<key>, layout/<form>, arrange/<form>/<option> or gesture/<trigger>.
+ * check gives { ok: the value as this app takes it } or { why }. null when
+ * the contract cannot be read.
+ */
+function ownOf(contract) {
+  let C;
+  try { C = normaliseContract(declaredContract(contract)); } catch { return null; }
+  const at = new Map(); // path -> the specs it may fit
+  const add = (path, spec) => { if (!at.has(path)) at.set(path, []); at.get(path).push(spec); };
+  for (const [k, spec] of Object.entries(C.settings)) if (spec.type !== 'none') add(`setting/${k}`, spec);
+  for (const form of BOTH) {
+    const offered = C.layouts.filter((l) => Array.isArray(l.forms) && l.forms.includes(form));
+    if (offered.length) add(`layout/${form}`, { layouts: offered });
+    for (const l of offered) for (const [k, spec] of Object.entries(l.options)) if (spec.type !== 'none') add(`arrange/${form}/${k}`, spec);
+  }
+  for (const g of C.gestures) add(`gesture/${g.trigger}`, { type: 'choice', choices: g.choices });
+  const one = (spec, v) => {
+    if (!spec.layouts) return fits(spec, v);
+    const l = isObj(v) ? spec.layouts.find((x) => x.name === v.layout) : null;
+    if (!l) return { why: EN.notSettable };
+    const options = {};
+    for (const [k, raw] of Object.entries(isObj(v.options) ? v.options : {})) {
+      const r = own(l.options, k) ? fits(l.options[k], raw) : { why: EN.notSettable };
+      if (!r.why) options[k] = r.ok;
+    }
+    return { ok: { layout: l.name, ...(isObj(v.options) ? { options } : {}) } };
+  };
+  return {
+    paths: [...at.keys()].sort(),
+    check(path, v) {
+      let last = { why: EN.notSettable };
+      for (const spec of at.get(path) || []) { last = one(spec, v); if (!last.why) return { ok: last.ok }; }
+      return { why: last.why };
+    },
+  };
 }
 
 /* ------------------------------------------------------------ left out
@@ -2333,9 +2472,99 @@ function leftOutWords(where, kind, { C, W, lang = 'en', titles = new Map() } = {
   return { thing: thing || W.part[part] || W.part.look, why: W.plain[kind] || W.plain.value };
 }
 
+/* --------------------------------------------------------------- names
+   nameProblem(text, 'name' | 'author') -> null, 'empty', 'hidden', 'marks' or 'claim'
+
+   Both stand in the review sheet beside what Still itself says there, so
+   neither may sound like Still: no claim to be Still, official, verified or
+   checked (English and German), also not in letters that only look alike, and
+   nothing invisible or turning the reading direction. An author is a plain
+   name besides: no sentence, no symbol. A word that only holds "still"
+   (Stillman, Bestill) and "still" as a plain word or a family name (Be Still,
+   Clyfford Still) are fine. Kotlin: packs/Names.kt; both are held to
+   ui/packs/fixtures/names.json. */
+// Letters that look like others, after NFKD: the plain one, then its lookalikes. "|" is an i or an l.
+const LOOKALIKES = ['aаαɑᴀꓮᎪΑА', 'bЬьƅʙꓐᏴΒВвɓ', 'cсϲᴄꓚᏟСϹⲥ', 'dԁᴅꓓᎠɗđԀ', 'eеεєҽᴇꓰᎬΕЕɛ', 'fƒꜰꓝϝϜ', 'gɡԍɢցꓖᏀǥɠԌ', 'hһнʜꓧᎻհħΗНҺ',
+  'iіιıɩɪꓲᎥɨΙІ', 'kкκᴋꓗᏦΚКƙ', 'lʟꓡᏞłƚɫɭɬⳑ', 'mмᴍꓟᎷΜМ', 'nпηɴꓠΝոƞɲ', 'oоοօᴏꓳΟОøⲟ', 'pрρᴘꓑᏢΡРƥ', 'rгʀᴦꓣᎡɾɍ', 'sѕꜱꓢᏚЅʂȿ', 'tтτᴛꓔᎢΤТŧƭʈ', 'uυսᴜꓴʉ', 'vνѵᴠꓦᏙѴ', 'wԝᴡꓪᎳԜω', 'xхχꓫΧХ', 'yуүʏꓬΥУҮγ', 'zᴢꓜᏃΖƶ',
+  '|ӏӀǀ∣│ǃ1', '0', '3', '4', '5$', '7', '8'];
+const PLAIN = new Map(LOOKALIKES.flatMap((s) => { const [to, ...from] = s; const a = { 0: 'o', 3: 'e', 4: 'a', 5: 's', 7: 't', 8: 'b' }[to] || to; return [to, ...from].map((c) => [c, a]); }));
+// Letters in a circle, a square or as half a flag.
+const RINGED = [0x1f150, 0x1f170, 0x1f1e6];
+const plainLetter = (c) => {
+  const at = c.codePointAt(0), ring = RINGED.find((r) => at >= r && at < r + 26);
+  return ring ? String.fromCharCode(97 + at - ring) : PLAIN.get(c) ?? c;
+};
+const IL = (words) => words.replace(/[il]/g, (c) => `[${c}|]`);
+const TRUST_STEM = IL('official|offiziel|verif|checked|gecheckt|pruft|prueft|approved|certified|zertifizi|trusted|vertrauensw|bestatigt|bestaetigt');
+const TRUST = new RegExp(TRUST_STEM), NO_TRUST = new RegExp(IL(`^(un|in|non)(ge|uber|ueber)?(${TRUST_STEM.replace(/\[(.)\|\]/g, '$1')})`));
+const STILL_WORD = new RegExp(`^${IL('still')}[|]*$`);
+const STILL_PARTS = IL('teams?|apps?|project|projekt|music|player|browser|storage|health|maps|manager|packs?|gallery|store|market|marketplace|support|developers?|foundation|ecosystem|software');
+const STILL_GLUED = new RegExp(`^(the|team|project|projekt)?${IL('still')}(${STILL_PARTS})?$`);
+const STILL_AFTER = new RegExp(`^(${STILL_PARTS})$`);
+// Before "still" these make it a sender: by Still, Team Still, the real Still.
+const STILL_BEFORE = new RegExp(`^(${IL('the|der|die|das|by|von|vom|from|for|fur|fuer|with|mit|of|at|bei|and|und|aus|durch|via|team|project|projekt|apps?|packs?|real|true|original|genuine|echte?[rs]?')})$`);
+const STILL_PHRASE = /^(be|stand|sit|stay|keep|hold|sei|bleib|steh)$/;
+
+/** The words of a text in plain small letters: [{ word, gap }], gap being what stands before it. */
+function plainWords(text, { camel, joined }) {
+  const look = (s) => [...s].map((c) => (/[0-9$]/.test(c) ? c : plainLetter(c))).join('');
+  const letters = look(look(text).normalize('NFKD').replace(/\p{M}/gu, ''))
+    .replace(/[\p{L}\p{N}$|]+/gu, (w) => {
+      if (!/\p{L}/u.test(w)) return w.replace(/\|/g, '/');
+      // A capital I between small letters, or nearly alone, may be an l.
+      const i = /[a-z]/.test(w) || w.length < 3 ? w.replace(/I/g, '|') : w;
+      const plain = [...i].map(plainLetter).join('');
+      return camel ? plain.replace(/([a-z|])(?=[A-Z])/g, '$1 ') : plain;
+    }).toLowerCase();
+  const out = [];
+  let end = 0;
+  for (const m of letters.matchAll(/[\p{L}\p{N}|]+/gu)) { out.push({ word: m[0], gap: letters.slice(end, m.index) }); end = m.index + m[0].length; }
+  if (!joined) return out;
+  // S t i l l: three or more bits of one or two letters in a row are read as one word.
+  const runs = [];
+  for (let i = 0; i < out.length; i++) {
+    let j = i;
+    while (j < out.length && [...out[j].word].length <= 2) j++;
+    if (j - i >= 3) { runs.push({ word: out.slice(i, j).map((x) => x.word).join(''), gap: out[i].gap }); i = j - 1; } else runs.push(out[i]);
+  }
+  return runs;
+}
+function claims(words) {
+  return words.some(({ word, gap }, i) => {
+    if (TRUST.test(word) && !NO_TRUST.test(word)) return true;
+    if (!STILL_WORD.test(word)) return STILL_GLUED.test(word);
+    const before = words[i - 1]?.word;
+    if (before == null || !(/^[ _-]$/.test(gap) || (gap === '. ' && before.length < 4)) || STILL_BEFORE.test(before)) return true;
+    return !STILL_PHRASE.test(before) && !!words[i + 1] && STILL_AFTER.test(words[i + 1].word);
+  });
+}
+// Nobody sees these, or they turn what stands beside them: controls, formats, private and lone
+// halves, other line ends and spaces, fillers, rings around a letter and heaps of marks.
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}\p{Me}\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0\u{e0100}-\u{e01ef}]|(?![ \u00a0\u3000])\p{Zs}|\p{M}{4}/u;
+// Persian, Hindi and their neighbours need the joiners inside a word; an emoji needs them between its parts.
+const JOINS = '\\p{Script=Arabic}\\p{Script=Syriac}\\p{Script=Mongolian}\\p{Script=Devanagari}\\p{Script=Bengali}\\p{Script=Gurmukhi}\\p{Script=Gujarati}\\p{Script=Oriya}\\p{Script=Tamil}\\p{Script=Telugu}\\p{Script=Kannada}\\p{Script=Malayalam}\\p{Script=Sinhala}\\p{Script=Khmer}\\p{Script=Myanmar}';
+const JOINER = new RegExp(`(?<=[${JOINS}])[\\u200c\\u200d](?=[${JOINS}])`, 'gu');
+const EMOJI_JOINER = /(?<=[\p{So}\p{Sk}\ufe0f])[\u200d\ufe0f]/gu;
+// One word in two alphabets that look alike is a disguise, never a name.
+const TWO_ALPHABETS = /(?=[\p{L}\p{M}]*\p{Script=Latin})(?=[\p{L}\p{M}]*[\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Cherokee}\p{Script=Armenian}\p{Script=Coptic}\p{Script=Lisu}])[\p{L}\p{M}]+/u;
+const CHECK_MARK = /[\u221a\u2611\u2705\u2713\u2714\u{1f5f8}\u{1f5f9}\u{1f6e1}]/u;
+const NOT_A_NAME = /[^\p{L}\p{M}\p{N} \u00a0\u3000'\u2019\u02bc.&+_/@#()\u00b7\u30fb\u2010-]/u;
+// A full stop after a longer word ends a sentence (Dr. and Inc. do not); a hyphen between spaces is a dash.
+const SENTENCE = /(?:^|[^\p{L}\p{M}\p{N}]|[\p{L}\p{M}\p{N}]{4})\.(?= |$)|[ \u00a0\u3000][-\u2010](?=[ \u00a0\u3000])|[ \u00a0\u3000]{2}|(?<!\p{L})[\u00b7\u30fb]|[\u00b7\u30fb](?!\p{L})/u;
+const NAME_REFUSALS = { hidden: 'hiddenLetters', claim: 'claims' };
+function nameProblem(v, what) {
+  if (typeof v !== 'string' || !v.trim() || v.length > 40) return 'empty';
+  const t = v.trim(), joined = t.replace(JOINER, '');
+  if (HIDDEN.test(what === 'name' ? joined.replace(EMOJI_JOINER, '') : joined) || TWO_ALPHABETS.test(t)) return 'hidden';
+  if (what === 'author' && (NOT_A_NAME.test(joined) || SENTENCE.test(t) || !/[\p{L}\p{N}]/u.test(t))) return 'marks';
+  if (CHECK_MARK.test(t)) return 'claim';
+  return [[false, false], [true, false], [false, true]].some(([camel, joined]) => claims(plainWords(t, { camel, joined }))) ? 'claim' : null;
+}
+
 /* ------------------------------------------------------------ validate
    validatePack(manifest, files, ctx) -> { pack, dropped, summary } or throws
    PackError with one plain line. ctx: { app, appName, contract, builtin,
+   installed (it is here already: a name Still no longer takes is left out),
    lang, labels } (lang and labels: the words, see packWords).
    `dropped` lists every value left out: { where, reason, thing, why }, the
    last two in plain words (leftOutWords). */
@@ -2354,10 +2583,12 @@ function validatePack(manifest, files = new Map(), ctx = {}) {
   if (m.format > PACK_FORMAT) refuse('newerApp', appName);
   if (typeof m.id !== 'string' || !ID.test(m.id) || m.id.length < 3 || m.id.length > 64) refuse('id');
   if (m.id.startsWith('app.still.') && !builtin) refuse('reservedId');
-  if (typeof m.name !== 'string' || !m.name.trim() || m.name.length > 40) refuse('name');
+  // What a pack calls itself and its maker. A pack that is here already never goes for it: it stays, without the name.
+  const said = Object.fromEntries(['name', 'author'].map((k) => [k, builtin ? null : nameProblem(m[k], k)]));
+  if (said.name && !(ctx.installed && said.name !== 'empty')) refuse(NAME_REFUSALS[said.name] || 'name', 'name');
   if (typeof m.version !== 'string' || !SEMVER.test(m.version)) refuse('version');
   if (m.description != null && !textOk(m.description, 140)) drop('description', W.description);
-  if (typeof m.author !== 'string' || !m.author.trim()) refuse('author');
+  if (said.author && !(ctx.installed && typeof m.author === 'string')) refuse(NAME_REFUSALS[said.author] || 'author', 'author');
   for (const f of ['homepage', 'updates']) if (m[f] != null && !(typeof m[f] === 'string' && /^https:\/\/[^\s]+$/.test(m[f]))) drop(f, W.https);
   if (m.license != null && !(typeof m.license === 'string' && /^[A-Za-z0-9.+\-() ]{1,64}$/.test(m.license))) drop('license', W.spdx);
 
@@ -2441,6 +2672,8 @@ function validatePack(manifest, files = new Map(), ctx = {}) {
     }
     return e;
   };
+  // Why something is not there: only the other form has it ('desktop', 'phone'), or nothing does.
+  const lacking = (forms, has) => BOTH.find((f) => !forms.includes(f) && has(f)) || 'none';
   const meantHere = (e) => !e.for || !e.for.apps || !app || e.for.apps.includes(app);
 
   // Look: checked for every app (the look contract is shared).
@@ -2557,16 +2790,19 @@ function validatePack(manifest, files = new Map(), ctx = {}) {
     const forms = e.for?.forms || ['desktop', 'phone'];
     const offered = C.layouts.filter((l) => forms.some((f) => l.forms.includes(f)));
     const names = [...new Set(offered.map((l) => l.name))];
-    const name = place(`${where}.layout`, entry.layout, { type: 'choice', choices: names, label: W.layoutOf(appName) }, 'none');
+    const name = place(`${where}.layout`, entry.layout, { type: 'choice', choices: names, label: W.layoutOf(appName) }, lacking(forms, (f) => C.layouts.some((l) => l.name === entry.layout && l.forms.includes(f))));
     if (name === undefined) continue;
     e.layout = name;
     e.options = {};
-    // The same layout may offer other options per form: a key must fit every form the entry is for.
-    const Ls = offered.filter((l) => typeof name !== 'string' || l.name === name);
+    // The same layout may offer other options per form: a key is taken when one of the entry's
+    // forms has it, and counts only there (resolveStack).
+    const named = (l) => typeof name !== 'string' || l.name === name, Ls = offered.filter(named);
     for (const [key, raw] of Object.entries(isObj(entry.options) ? entry.options : {})) {
-      const specs = Ls.map((l) => l.options[key]);
-      const spec = specs.every(Boolean) && specs.length ? specs[0] : null;
-      if (!spec) { drop(`${where}.options.${key}`, W.noLayoutOption(appName, key), 'none'); continue; }
+      const specs = Ls.map((l) => l.options[key]).filter(Boolean);
+      const takes = (s) => (isObj(raw) && own(raw, 'option') ? optionByKey.has(raw.option) && !optionFits(optionByKey.get(raw.option), s, W) : !fits(s, raw, W).why);
+      const spec = specs.find(takes) || specs[0];
+      if (isNever(key, 'option')) { drop(`${where}.options.${key}`, W.unsafe, 'never'); continue; }
+      if (!spec) { drop(`${where}.options.${key}`, W.noLayoutOption(appName, key), lacking(forms, (f) => C.layouts.some((l) => named(l) && l.forms.includes(f) && l.options[key]))); continue; }
       const v = place(`${where}.options.${key}`, raw, { ...spec, label: W.layoutOption(key) });
       if (v !== undefined) e.options[key] = v;
     }
@@ -2582,7 +2818,7 @@ function validatePack(manifest, files = new Map(), ctx = {}) {
     e.values = {};
     for (const [key, raw] of Object.entries(entry.values)) {
       const spec = C.settings[key], at = `${where}.values.${key}`;
-      if (NEVER_PACKABLE.includes(key.split('.')[0].toLowerCase()) || (spec && !spec.packable)) { drop(at, W.unsafe, 'never'); continue; }
+      if (isNever(key) || (spec && !spec.packable)) { drop(at, W.unsafe, 'never'); continue; }
       if (!spec) { drop(at, W.noSetting(appName, key), 'none'); continue; }
       const v = place(at, raw, { ...spec, label: W.setting(key) });
       if (v !== undefined) e.values[key] = v;
@@ -2604,8 +2840,8 @@ function validatePack(manifest, files = new Map(), ctx = {}) {
       if (!here) continue;
       if (!kind) { drop(at, W.notTrigger(trigger), 'unknown'); continue; }
       const offered = C.gestures.filter((g) => g.trigger === trigger && g.forms.some((f) => forms.includes(f)));
-      if (!offered.length) { drop(at, W.noGesture(appName, trigger), 'none'); continue; }
-      if (typeof raw === 'string' && isNever(raw)) { drop(at, W.unsafe, 'never'); continue; }
+      if (!offered.length) { drop(at, W.noGesture(appName, trigger), lacking(forms, (f) => C.gestures.some((g) => g.trigger === trigger && g.forms.includes(f)))); continue; }
+      if (typeof raw === 'string' && isNever(raw, 'action')) { drop(at, W.unsafe, 'never'); continue; }
       const v = place(at, raw, { type: 'choice', choices: offered[0].packable.filter((a) => offered.every((g) => g.packable.includes(a))), label: W.gesture(trigger) }, 'none');
       if (v !== undefined) e.values[trigger] = v;
     }
@@ -2682,8 +2918,8 @@ function validatePack(manifest, files = new Map(), ctx = {}) {
   const preview = (Array.isArray(m.preview) ? m.preview : []).filter((p) => typeof p === 'string' && files.has(p) && /\.(png|webp|svg)$/.test(p));
 
   const pack = {
-    format: m.format, id: m.id, name: m.name.trim(), version: m.version,
-    description: textOk(m.description, 140) ? m.description : '', author: m.author.trim(),
+    format: m.format, id: m.id, name: said.name ? W.noName : m.name.trim(), version: m.version,
+    description: textOk(m.description, 140) ? m.description : '', author: said.author ? W.noAuthor : m.author.trim(),
     homepage: typeof m.homepage === 'string' && /^https:\/\//.test(m.homepage) ? m.homepage : null,
     license: typeof m.license === 'string' ? m.license : null, updates: typeof m.updates === 'string' && /^https:\/\//.test(m.updates) ? m.updates : null,
     needs, preview, options: keepOptions,
@@ -2733,9 +2969,9 @@ function soundSeconds(b) {
   }
   return rate && end > skip ? (end - skip) / rate : null;
 }
-function partsHere(pack, app, form) {
-  const here = (e) => (!e.for || ((!e.for.apps || !app || e.for.apps.includes(app)) && (!e.for.forms || !form || e.for.forms.includes(form)))) && !e.elsewhere;
-  return PARTS.filter((p) => (p === 'modules' ? pack.modules.some((m) => (!app || m.slot.split('.')[0] === app) && here(m)) : pack[p].some((e) => here(e) && hasValues(p, e))));
+function partsHere(pack, app, form, input) {
+  const here = (e, p) => (!e.for || ((!e.for.apps || !app || e.for.apps.includes(app)) && (!e.for.forms || !form || e.for.forms.includes(form) || (p === 'gestures' && !!input && e.for.forms.includes(input))))) && !e.elsewhere;
+  return PARTS.filter((p) => (p === 'modules' ? pack.modules.some((m) => (!app || m.slot.split('.')[0] === app) && here(m)) : pack[p].some((e) => here(e, p) && hasValues(p, e))));
 }
 function hasValues(part, e) {
   if (part === 'look') return ['colors', 'motion', 'shape', 'type', 'feel'].some((k) => isObj(e[k]) && Object.keys(e[k]).length);
@@ -2743,9 +2979,11 @@ function hasValues(part, e) {
   if (part === 'settings' || part === 'gestures') return isObj(e.values) && Object.keys(e.values).length > 0;
   return isObj(e.files) && Object.keys(e.files).length > 0;
 }
-function summarise(pack, dropped, app, W = EN) {
-  const bits = partsHere(pack, app).map((p) => W.part[p]);
+/** code: false leaves its modules out, for a pack whose code was not allowed; null when nothing else is in it. */
+function summarise(pack, dropped, app, W = EN, code = true) {
+  const bits = partsHere(pack, app).filter((p) => code || p !== 'modules').map((p) => W.part[p]);
   if (pack.options.length) bits.push(W.options(pack.options.length));
+  if (!code && !bits.length && !dropped.length) return null;
   let s = bits.length ? andList(bits, W.and) : W.nothing;
   if (dropped.length) s += `. ${W.leftOut(dropped.length)}`;
   return s;
@@ -2771,15 +3009,22 @@ const entryHolds = (layer, e, app, form) => {
   return true;
 };
 
-function resolveStack(stack, { app, form = 'desktop', contract, words = EN } = {}) {
+/* form: how the page is laid out. input: what the person holds, when it is not the form's own: a
+   desktop app in a narrow window has the phone's layout and still a mouse and keys, so gestures
+   for either hold there, the form's own first. */
+const inputForms = (form, input) => [...new Set([form, input].filter(Boolean))];
+const gesturesHere = (C, forms) => forms.flatMap((f, i) => C.gestures.filter((g) => g.forms.includes(f) && !forms.slice(0, i).some((x) => g.forms.includes(x))))
+  .filter((g, i, all) => all.findIndex((x) => x.trigger === g.trigger) === i);
+
+function resolveStack(stack, { app, form = 'desktop', input = null, contract, words = EN } = {}) {
   const C = normaliseContract(contract);
   const live = stack.filter((l) => l.on !== false);
   const notes = new Map();
   const note = (layer, n) => { const id = layer.pack.id; if (!notes.has(id)) notes.set(id, []); notes.get(id).push(n); };
   const partOn = (l, p) => l.user || l.pack.builtin && l.pack.id === STILL_ID || (l.parts?.[p] ?? PART_ON[p]);
-  const entries = (part) => {
+  const entries = (part, forms = [form]) => {
     const out = [];
-    for (const l of live) if (partOn(l, part)) for (const e of l.pack[part] || []) if (entryHolds(l, e, app, form)) out.push([l, e]);
+    for (const l of live) if (partOn(l, part)) for (const e of l.pack[part] || []) if (forms.some((f) => entryHolds(l, e, app, f))) out.push([l, e]);
     return out;
   };
 
@@ -2825,7 +3070,11 @@ function resolveStack(stack, { app, form = 'desktop', contract, words = EN } = {
     if (!offered) continue;
     if (!layout) layout = { name, from: l.pack.id };
     if (layout.name !== name) continue;
-    for (const [k, raw] of Object.entries(e.options || {})) if (!own(layoutOptions, k)) layoutOptions[k] = { value: deref(l, raw), from: l.pack.id };
+    // One entry may be for both forms: what this form lacks, or takes otherwise, stays out here.
+    for (const [k, raw] of Object.entries(e.options || {})) {
+      const value = deref(l, raw);
+      if (!own(layoutOptions, k) && offered.options[k] && !fits(offered.options[k], value).why) layoutOptions[k] = { value, from: l.pack.id };
+    }
   }
   if (!layout) layout = { name: C.layouts.find((x) => x.forms.includes(form))?.name || 'still', from: STILL_ID };
   const L = C.layouts.find((x) => x.name === layout.name && x.forms.includes(form));
@@ -2847,11 +3096,11 @@ function resolveStack(stack, { app, form = 'desktop', contract, words = EN } = {
 
   // Gestures and keys: the person's, then the packs', then the app's own.
   const gestures = {};
-  for (const g of C.gestures) {
-    if (!g.forms.includes(form) || own(gestures, g.trigger)) continue;
+  const forms = inputForms(form, input);
+  for (const g of gesturesHere(C, forms)) {
     const take = (value, from, among) => { if (!own(gestures, g.trigger) && among.includes(value)) gestures[g.trigger] = { value, from }; };
     for (const l of live) if (l.user && l.gestures) take(l.gestures[g.trigger], 'user', g.choices);
-    for (const [l, e] of entries('gestures')) if (own(e.values || {}, g.trigger)) take(deref(l, e.values[g.trigger]), l.pack.id, g.packable);
+    for (const [l, e] of entries('gestures', forms.filter((f) => g.forms.includes(f)))) if (own(e.values || {}, g.trigger)) take(deref(l, e.values[g.trigger]), l.pack.id, g.packable);
     take(g.default, STILL_ID, g.choices);
   }
 
@@ -3035,7 +3284,58 @@ function lookCss(look, { font } = {}) {
     v.root['--st-font'] = `"Still Hyphen", "${font}", "Still Inter", Inter, system-ui, sans-serif`;
     v.root['--st-font-plain'] = `"${font}", "Still Inter", sans-serif`;
   }
-  return ['light', 'dark', 'oled', 'root'].map((b) => `${SELECTOR[b]} {\n${Object.entries(v[b]).map(([k, x]) => `  ${k}: ${x};`).join('\n')}\n}`).join('\n\n');
+  const trusted = trustedVars(look);
+  for (const cx of CONTEXTS) Object.assign(v[cx], trusted[cx]);
+  return `${['light', 'dark', 'oled', 'root'].map((b) => `${SELECTOR[b]} {\n${cssLines(v[b])}\n}`).join('\n\n')}\n\n${trusted.rules}`;
+}
+const cssLines = (vars) => Object.entries(vars).map(([k, x]) => `  ${k}: ${x};`).join('\n');
+
+/* ------------------------------------------------------- trusted parts
+   What a pack never changes (PACK-FORMAT.md, Trusted parts): the review sheet,
+   Connect, permission and update rows, every warning. The page marks them:
+     .st-trusted                    a row or a line on the page's own ground: Still's
+                                    icons, font and the colours that mean something
+     .st-trusted.st-trusted-sheet   a surface of its own: Still's whole look
+   Each theme block carries Still's own values under --own-*, so the right
+   theme's values arrive wherever the part stands. */
+const MEANING = ['still-switch-on', 'still-danger', 'still-danger-press', 'still-changed'];
+// Still alone, in resolveStack's shape.
+const STILL_ONLY = {
+  colors: Object.fromEntries(CONTEXTS.map((cx) => [cx, Object.fromEntries(Object.entries(STILL_COLORS[cx]).map(([k, v]) => [k, { css: v }]))])),
+  ...Object.fromEntries(['motion', 'shape', 'type'].map((g) => [g, Object.fromEntries(Object.entries(STILL_LOOK[g]).map(([k, value]) => [k, { value }]))])),
+};
+const STILL_FONTS = { '--st-font': '"Still Hyphen", "Still Inter", Inter, system-ui, sans-serif', '--st-font-plain': '"Still Inter", sans-serif' };
+/** The colours that mean something, for a row on a pack's canvas: Still's own, moved
+    towards black or white only as far as this canvas needs (4.5:1, or the colour's own
+    contrast on Still's canvas where that is lower). */
+function trustedColors(look, cx) {
+  const ground = lookColor(look, cx, 'still-canvas'), home = parseColor(STILL_COLORS[cx]['still-canvas']);
+  const end = contrast([255, 255, 255, 1], ground) >= contrast([0, 0, 0, 1], ground) ? 255 : 0;
+  return Object.fromEntries(MEANING.map((key) => {
+    const own = parseColor(STILL_COLORS[cx][key]), floor = Math.min(4.5, contrast(own, home));
+    for (let i = 0; i <= 20; i++) {
+      const c = [0, 1, 2].map((n) => Math.round(own[n] + (end - own[n]) * (i / 20))).concat(1);
+      if (contrast(c, ground) + 1e-9 >= floor) return [key, i ? `#${c.slice(0, 3).map((n) => n.toString(16).padStart(2, '0')).join('')}` : STILL_COLORS[cx][key]];
+    }
+    return [key, end ? '#ffffff' : '#000000'];
+  }));
+}
+function trustedVars(look) {
+  const own = lookVars(STILL_ONLY), out = {};
+  const alias = (k) => k.replace(/^--still-/, '--own-');
+  for (const cx of CONTEXTS) {
+    out[cx] = Object.fromEntries(Object.entries(own[cx]).map(([k, x]) => [alias(k), x.replace(/var\(--still-/g, 'var(--own-')]));
+    for (const [k, x] of Object.entries(trustedColors(look, cx))) out[cx][`--sure-${k.slice(6)}`] = x;
+  }
+  const row = { ...STILL_FONTS, ...Object.fromEntries(MEANING.map((k) => [`--${k}`, `var(--sure-${k.slice(6)})`])) };
+  const sheet = { ...Object.fromEntries(Object.keys(own.light).map((k) => [k, `var(${alias(k)})`])), ...own.root, '--st-r': 1, '--st-density': 1, '--st-type': 1,
+    // A trusted row inside it stands on Still's canvas, not the pack's.
+    ...Object.fromEntries(MEANING.map((k) => [`--sure-${k.slice(6)}`, `var(--own-${k.slice(6)})`])) };
+  const scale = look.type.scale?.value ?? 1;
+  out.rules = `.st-trusted {\n${cssLines(row)}\n  font-family: var(--st-font);\n}\n\n`
+    // Text without a size of its own takes the page's, which the pack scaled.
+    + `.st-trusted.st-trusted-sheet {\n${cssLines(sheet)}\n${scale === 1 ? '' : `  font-size: calc(1em / ${num(scale)});\n`}}`;
+  return out;
 }
 /** The motion values JavaScript animates with, in TOKENS' own names. */
 function lookForScript(look) {
@@ -3247,6 +3547,7 @@ function merge3(base, mine, theirs, at) {
     return Object.values(out || {}).sort((a, b) => (a.at || 0) - (b.at || 0));
   }
   if (at[0] === 'removed:map' && at.length === 2) return clone(mine);
+  if (at[0] === 'user' && at[1] === 'contract') return clone(mine);
   if (key === 'order' && Array.isArray(mine) && Array.isArray(theirs)) return mergeIds(Array.isArray(base) ? base : [], mine, theirs);
   if (isObj(mine) && isObj(theirs)) {
     const b = isObj(base) ? base : {};
@@ -3344,7 +3645,10 @@ function sharedStore(host, first = {}, { tries = 6, tell = (e) => console.warn('
    state.json        { v: 1, shared: { order, packs }, installed: { id: { fingerprint,
                      source, added } }, removed: [{ id, at, name, lists,
                      installed: { fingerprint, source, added } }] }
-   apps/<app>.json   { v: 1, list: { follow, order, packs }, user: { settings, layout } }
+   apps/<app>.json   { v: 1, list: { follow, order, packs }, user: { settings, layout,
+                     arrange, gestures, made, contract } } (for the sync service. made:
+                     a mark written once, when the file is new. contract: what the app
+                     takes of them, declaredContract)
 
    A pack whose file is missing, unreadable or not what its fingerprint says
    stays in the state as the folder has it (no manifest, no files), so it is
@@ -3421,17 +3725,20 @@ const packsFolder = Object.freeze({
 });
 
 /* --------------------------------------------------------------- engine
-   createPacks({ app, appName, form, contract, store, root, lang, labels })
+   createPacks({ app, appName, form, input, contract, store, root, lang, labels })
+   input: 'desktop' in a desktop app whose window may take the phone's layout: its mouse and
+   keys keep the gestures the contract offers for the desktop.
    The one object an app talks to. See COMPONENTS.md, Packs. lang picks
    the engine's words (PACK_TEXT); labels changes any of them. */
 function createPacks({
-  app = 'still', appName = 'this app', form = 'desktop', contract = {}, store = memoryStore(),
+  app = 'still', appName = 'this app', form = 'desktop', input = null, contract = {}, store = memoryStore(),
   root = typeof document !== 'undefined' ? document : null, lang = 'en', labels = {}, autoApply = true,
   approvals: approvalStore = typeof localStorage !== 'undefined' ? localStore('still-packs-approvals') : memoryStore(),
 } = {}) {
   const C = normaliseContract(contract);
   const W = packWords(lang, labels);
   const ctx = { app, appName, contract, words: W, lang };
+  const here = { ...ctx, installed: true }; // for packs this computer has already
   const still = validatePack(STILL_PACK, new Map(), { ...ctx, builtin: true }).pack;
   const base = validatePack(BASE_PACK, new Map(), { ...ctx, builtin: true }).pack;
   const listeners = new Set();
@@ -3454,7 +3761,7 @@ function createPacks({
     for (const [id, rec] of Object.entries(state.installed)) {
       try {
         const files = new Map(Object.entries(rec.files || {}).map(([p, s]) => [p, b64.to(s)]));
-        const v = validatePack(rec.manifest, files, ctx);
+        const v = validatePack(rec.manifest, files, here);
         const body = { ...v, files, fingerprint: rec.fingerprint, checked: false };
         bodies.set(id, body);
         verify(id, body);
@@ -3534,8 +3841,7 @@ function createPacks({
   const packOf = (id) => (id === BASE_ID ? base : id === STILL_ID ? still : bodies.get(id)?.pack);
   const userPack = () => {
     const values = {};
-    for (const [k, v] of Object.entries(state.user.settings || {})) if (C.settings[k]) values[k] = v;
-    for (const [k, v] of Object.entries(values)) if (C.settings[k].type === 'list' && !Array.isArray(v)) delete values[k];
+    for (const [k, v] of Object.entries(state.user.settings || {})) if (own(C.settings, k) && !fits(C.settings[k], v).why) values[k] = v;
     const lay = state.user.layout?.[form_];
     return { id: 'user', builtin: false, options: [], look: [], images: [], sounds: [], modules: [],
       gestures: [], settings: [{ values }], layouts: lay ? [{ layout: lay.layout, options: lay.options || {} }] : [] };
@@ -3545,7 +3851,7 @@ function createPacks({
     ...order().map((id) => { const e = entry(id); return { pack: packOf(id), on: e.on, parts: e.parts, options: e.options }; }),
     { pack: still, on: true },
   ];
-  const resolveNow = () => resolveStack(stack(), { app, form: form_, contract, words: W });
+  const resolveNow = () => resolveStack(stack(), { app, form: form_, input, contract, words: W });
 
   let edition = 0;
   function emit(kind, id) {
@@ -3629,7 +3935,7 @@ function createPacks({
     /** One pack's row, from the list or from what is available; null when it is not here. */
     row: (id) => (id === BASE_ID || bodies.has(id) ? { ...rowOf(id), ...(told(id) ? {} : { available: true, canMove: false, canRemove: false }) } : null),
     /** "Ember, Calm and Still": what is on, for the Packs row's note. */
-    describe() { return andList([...order().filter((id) => entry(id).on && partsHere(packOf(id), app, form_).length).map((id) => packOf(id).name), still.name], W.and); },
+    describe() { return andList([...order().filter((id) => entry(id).on && partsHere(packOf(id), app, form_, input).length).map((id) => packOf(id).name), still.name], W.and); },
 
     async add(input, { source = 'file' } = {}) {
       try {
@@ -3678,7 +3984,7 @@ function createPacks({
           list().packs[id] = before;
           commit('on', id);
         };
-        return { ok: true, id, name: v.pack.name, undo, same, updated: was && !fresh, on: e.on, summary: v.summary, left: v.dropped, notes: v.notes, required: e.on ? [] : required, fingerprint: fp, modules: v.pack.modules.length > 0, revoked: changedCode.has(id) };
+        return { ok: true, id, name: v.pack.name, undo, same, updated: was && !fresh, on: e.on, summary: v.summary, summaryNoCode: summarise(v.pack, v.dropped, app, W, false), left: v.dropped, notes: v.notes, required: e.on ? [] : required, fingerprint: fp, modules: v.pack.modules.length > 0, revoked: changedCode.has(id) };
       } catch (err) {
         if (err instanceof PackError) return { ok: false, reason: err.say(W) };
         throw err;
@@ -3728,7 +4034,7 @@ function createPacks({
       let v, files;
       try {
         files = new Map(Object.entries(r.installed.files).map(([p, s]) => [p, b64.to(s)]));
-        v = validatePack(r.installed.manifest, files, ctx);
+        v = validatePack(r.installed.manifest, files, here);
         // What the page found out about these files still holds: the same parts, the same count.
         const old = gone.get(id);
         if (old?.fingerprint === r.installed.fingerprint) v = { pack: old.pack, dropped: old.dropped, notes: old.notes, summary: old.summary };
@@ -3809,11 +4115,14 @@ function createPacks({
       return {
         id, name: p.name, author: p.author, version: p.version, description: text(p.description, lang), fingerprint: b.fingerprint,
         // sees: what the slot shows the module, in the app's own plain words (contracts/slots.json).
-        modules: p.modules.map((m) => ({ slot: m.slot, hosts: m.hosts, wasm: m.wasm.length > 0, sees: C.slots.has(m.slot) ? text(C.slots.get(m.slot).sees, lang) || null : null })),
+        // title: what the app calls it; shows: where, when it is not in this form.
+        modules: p.modules.map((m) => ({ slot: m.slot, title: StillModules.slotTitle(C.slots, m.slot, W, lang), hosts: m.hosts, wasm: m.wasm.length > 0, sees: C.slots.has(m.slot) ? text(C.slots.get(m.slot).sees, lang) || null : null, shows: StillModules.slotElsewhere(C.slots.get(m.slot), m, form_, W, lang) })),
         hosts: [...new Set(p.modules.flatMap((m) => m.hosts))],
         new: StillModules.newSince(approvals.packs[id], p.modules), approved: modulesOn(id), locked: lockedHere(id),
       };
     },
+    /** Its code has a place in this app and was not allowed on this device yet: the page asks, right after adding. */
+    asks: (id) => codeHere(id) && !approvedHere(id),
     /** The person's own Add on this device: the modules may run, for this fingerprint only. */
     approve(id) {
       const b = bodies.get(id);
@@ -3926,7 +4235,7 @@ function createPacks({
       const L = layoutNow();
       const rows = Object.values(L?.options || {}).filter((o) => o.title);
       if (!rows.length) return [];
-      const without = resolveStack(stack().map((l) => (l.user ? { ...l, arrange: null } : l)), { app, form: form_, contract, words: W }).layout.options;
+      const without = resolveStack(stack().map((l) => (l.user ? { ...l, arrange: null } : l)), { app, form: form_, input, contract, words: W }).layout.options;
       return rows.map((o) => ({
         key: o.key, type: o.type, title: text(o.title, lang), line: text(o.line, lang),
         ...(o.type === 'choice' ? { choices: o.choices.map((v) => ({ value: v, title: text(o.names[v], lang) })) } : {}),
@@ -3941,7 +4250,7 @@ function createPacks({
       const mineNow = state.user.gestures ||= {};
       if (action === undefined) delete mineNow[trigger];
       else {
-        const g = C.gestures.find((x) => x.trigger === trigger && x.forms.includes(form_));
+        const g = gesturesHere(C, inputForms(form_, input)).find((x) => x.trigger === trigger);
         if (!g) return { ok: false, reason: StillArrange.triggerKind(trigger) === 'never' ? W.neverTrigger : W.noGesture(appName, trigger) };
         if (!g.choices.includes(action)) return { ok: false, reason: W.notOneOf(action, g.choices) };
         mineNow[trigger] = action;
@@ -3952,8 +4261,8 @@ function createPacks({
     /** The gestures and keys as rows: [{ trigger, title, choices: [{ value, title }], value, usual, from, changed }]. */
     gestures() {
       if (!C.gestures.length) return [];
-      const without = resolveStack(stack().map((l) => (l.user ? { ...l, gestures: null } : l)), { app, form: form_, contract, words: W }).gestures;
-      return C.gestures.filter((g) => g.forms.includes(form_)).map((g) => ({
+      const without = resolveStack(stack().map((l) => (l.user ? { ...l, gestures: null } : l)), { app, form: form_, input, contract, words: W }).gestures;
+      return gesturesHere(C, inputForms(form_, input)).map((g) => ({
         trigger: g.trigger, title: g.title ? text(g.title, lang) : StillArrange.triggerTitle(g.trigger, lang),
         choices: g.choices.map((a) => ({ value: a, title: a === 'none' ? text(StillArrange.PLACES.none, lang) : text(C.actions.get(a).title, lang) })),
         value: resolved.gestures[g.trigger].value, usual: without[g.trigger].value, from: resolved.gestures[g.trigger].from, changed: own(state.user.gestures || {}, g.trigger),
@@ -4070,15 +4379,24 @@ function createPacks({
     }
     return out;
   }
+  const slotNamed = (slot) => W.slotQuote(StillModules.slotTitle(C.slots, slot, W, lang));
+  /** This app has a place for some of its code, in the version it was made for. */
+  const codeHere = (id) => !!bodies.get(id)?.pack.modules.some((m) => m.web && C.slots.get(m.slot)?.version === m.contract);
   function moduleNotes(id) {
     const p = bodies.get(id)?.pack;
     if (!p?.modules.length) return [];
     const out = [];
     if (lockedHere(id)) out.push(W.arrivedLocked);
     else if (changedCode.has(id)) out.push(W.codeChanged);
+    else if (codeHere(id) && !modulesOn(id)) out.push(W.codeOff);
+    // What waits for another version of the app is worth knowing before it is turned on, too.
+    for (const n of StillModules.slotNotes(p.modules, C.slots, app)) out.push(say(W, n.key, [slotNamed(n.slot), appName]));
     if (!modulesOn(id)) return out;
-    for (const n of StillModules.slotNotes(p.modules, C.slots, app)) out.push(say(W, n.key, [n.slot, appName]));
-    for (const [slot, why] of stopped.get(id) || []) out.push(W.moduleStopped(slot, StillModules.whyWords(W, why)));
+    for (const m of p.modules) {
+      const where = m.web && !stopped.get(id)?.has(m.slot) && StillModules.slotElsewhere(C.slots.get(m.slot), m, form_, W, lang);
+      if (where) out.push(W.slotShows(slotNamed(m.slot), where));
+    }
+    for (const [slot, why] of stopped.get(id) || []) out.push(W.moduleStopped(slotNamed(slot), StillModules.whyWords(W, why)));
     return out;
   }
   function noteLines(id) {
@@ -4098,6 +4416,17 @@ function createPacks({
   resolved = resolveNow();
   if (autoApply) api.apply();
   store.attach?.({ state: () => state, reload: (next) => api.reload(next) });
+  // The shared folder also says what this app takes, so the sync service, which
+  // knows no app, can check what a person set here and what another device sends;
+  // and since when this file is, so a file that starts anew never reads as a reset.
+  if (store.attach && Object.keys(contract).length) {
+    const declared = declaredContract(contract);
+    if (!state.user.made || !sameValue(state.user.contract, declared)) {
+      state.user.made ||= [...globalThis.crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, '0')).join('');
+      state.user.contract = declared;
+      save();
+    }
+  }
   return api;
 }
 
@@ -4138,8 +4467,8 @@ const MARKET_TEXT = Object.freeze({
     shaMismatch: 'The download does not match the marketplace\'s sha256, so Still refused it',
     entry: 'is not an entry',
     entryId: 'id must be 3 to 64 lower case letters and digits, joined by dots or dashes, and not app.still.',
-    entryName: 'name must be 1 to 40 letters',
-    entryAuthor: 'author says who made it',
+    entryName: 'name must be 1 to 40 letters people can see, and may not say Still, official, verified or checked',
+    entryAuthor: 'author must be the maker\'s name in 1 to 40 letters, no sentence, and may not say Still, official, verified or checked',
     entryDescription: 'description must be one line of up to 140 letters',
     entryVersion: 'version must look like 1.2.0',
     entryUrl: 'url must be an https address of a .stillpack, without a query',
@@ -4165,8 +4494,8 @@ const MARKET_TEXT = Object.freeze({
     shaMismatch: 'Der Download passt nicht zur sha256 des Marktplatzes, darum hat Still ihn abgelehnt',
     entry: 'ist kein Eintrag',
     entryId: 'id muss 3 bis 64 Kleinbuchstaben und Ziffern haben, verbunden durch Punkte oder Bindestriche, und nicht app.still.',
-    entryName: 'name muss 1 bis 40 Zeichen haben',
-    entryAuthor: 'author sagt, wer es gemacht hat',
+    entryName: 'name muss 1 bis 40 sichtbare Zeichen haben und darf nicht Still, offiziell, verifiziert oder geprüft sagen',
+    entryAuthor: 'author muss der Name des Autors in 1 bis 40 Zeichen sein, kein Satz, und darf nicht Still, offiziell, verifiziert oder geprüft sagen',
     entryDescription: 'description muss eine Zeile mit bis zu 140 Zeichen sein',
     entryVersion: 'version muss wie 1.2.0 aussehen',
     entryUrl: 'url muss eine https Adresse einer .stillpack sein, ohne Abfrage',
@@ -4213,8 +4542,8 @@ function compareVersions(a, b) {
 function entryProblem(e, M) {
   if (!isObj(e)) return M.entry;
   if (typeof e.id !== 'string' || !ID.test(e.id) || e.id.length < 3 || e.id.length > 64 || e.id.startsWith('app.still.')) return M.entryId;
-  if (typeof e.name !== 'string' || !e.name.trim() || e.name.length > 40) return M.entryName;
-  if (typeof e.author !== 'string' || !e.author.trim() || e.author.length > 64) return M.entryAuthor;
+  if (nameProblem(e.name, 'name')) return M.entryName;
+  if (nameProblem(e.author, 'author')) return M.entryAuthor;
   if (e.description != null && !textOk(e.description, 140)) return M.entryDescription;
   if (typeof e.version !== 'string' || !SEMVER.test(e.version)) return M.entryVersion;
   if (!marketAddress(e.url) || !/\.stillpack$/.test(e.url)) return M.entryUrl;
@@ -4419,7 +4748,7 @@ const { arrange, PLACES, GESTURES, GESTURE_PLACES, triggerKind, triggerTitle, ke
 /** Readable source for every module (still-modules.js), for check.mjs and the marketplace. */
 const moduleSourceProblems = StillModules.moduleSourceProblems;
 
-return Object.freeze({ PACK_FORMAT, LOOK_CONTRACT, STILL_ID, BASE_ID, CONTEXTS, PARTS, LIMITS, SOUND_MOMENTS, parseColor, over, contrast, huesApart, parseShadow, LOOK, text, PACK_TEXT, packWords, PackError, readZip, writeZip, fingerprint, shortPrint, readPack, cleanSvg, pictureSize, fontCovers, normaliseContract, leftOutWords, validatePack, soundSeconds, partsHere, resolveStack, mutedOnPicture, scrimFor, lookVars, lookCss, lookForScript, memoryStore, localStore, APPROVALS_FILE, approvalRecord, hostApprovals, sameValue, mergeState, sharedStore, packsFolder, createPacks, MARKET, MARKET_TEXT, marketWords, appTitle, marketAddress, compareVersions, parseIndex, marketUpdates, checkDownload, createMarket, marketFetch, moduleSourceProblems, arrange, PLACES, GESTURES, GESTURE_PLACES, triggerKind, triggerTitle, keyTrigger, STILL_PACK, BASE_PACK });
+return Object.freeze({ PACK_FORMAT, LOOK_CONTRACT, STILL_ID, BASE_ID, CONTEXTS, PARTS, LIMITS, SOUND_MOMENTS, parseColor, over, contrast, huesApart, parseShadow, LOOK, text, PACK_TEXT, packWords, PackError, readZip, writeZip, fingerprint, shortPrint, readPack, cleanSvg, pictureSize, fontCovers, isNever, normaliseContract, declaredContract, ownOf, leftOutWords, nameProblem, validatePack, soundSeconds, partsHere, resolveStack, mutedOnPicture, scrimFor, lookVars, lookCss, trustedColors, lookForScript, memoryStore, localStore, APPROVALS_FILE, approvalRecord, hostApprovals, sameValue, mergeState, sharedStore, packsFolder, createPacks, MARKET, MARKET_TEXT, marketWords, appTitle, marketAddress, compareVersions, parseIndex, marketUpdates, checkDownload, createMarket, marketFetch, moduleSourceProblems, arrange, PLACES, GESTURES, GESTURE_PLACES, triggerKind, triggerTitle, keyTrigger, STILL_PACK, BASE_PACK });
 })();
 
 const doc = typeof document !== 'undefined' ? document : null;
@@ -4434,6 +4763,20 @@ const EASE = Object.fromEntries(Object.entries(TOKENS.easings).map(([k, v]) => [
 const SHAPE = { ...TOKENS.shape };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const h = (html) => { const t = doc.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+
+/* Trusted parts (PACK-FORMAT.md, Trusted parts): the review sheet, Connect,
+   permission and update rows, every warning. Inside .st-trusted a pack changes
+   no icon, picture, font, sound or colour that means something; with
+   .st-trusted-sheet (a surface of its own) nothing at all. The kit marks its
+   own; an app marks what it draws itself with trusted(el, { sheet }). */
+const inTrusted = (el) => !!el?.closest?.('.st-trusted');
+function trusted(el, { sheet = false } = {}) {
+  el.classList.add('st-trusted');
+  if (sheet) el.classList.add('st-trusted-sheet');
+  redrawIcons(el);
+  redrawParts();
+  return el;
+}
 
 /* Glyphs come from the shared icon set (icons/icons.json), never inline paths. */
 const ICON = {
@@ -4479,21 +4822,47 @@ function useLook(look) {
    Silent by default. A pack may bring six moments (PACK-FORMAT.md, Sounds),
    once the person turns its Sounds part on; they play from the same places
    that already answer in the hand, so an app does nothing for them. Quiet
-   while anything plays, while the window is hidden, and when the app's shell
-   says so: StillUI.sounds.quietWhen(() => true while the system is in Do Not
-   Disturb or music plays outside the page). One at a time, at half volume. */
+   while anything plays, while the window is hidden, and when the app says so:
+   StillUI.sounds.quietWhen(() => true while the app itself plays elsewhere).
+   What only the computer knows, Do Not Disturb and another app's media, comes
+   from the shell: StillUI.sounds.quietFrom(watch). One at a time, at half
+   volume. */
 const MOMENT = { tick: 'tick', arm: 'tick', confirm: 'confirm', toggleOn: 'toggle-on', toggleOff: 'toggle-off' };
 const RANK = { tick: 0, toast: 1, 'toggle-on': 2, 'toggle-off': 2, confirm: 2, error: 3 };
 const soundFiles = new Map(); // moment -> { blob, buffer }
 let audio = null, voice = null, quietFn = null, soundSet = 0;
+// The shell's watch (still-quiet.mjs, still_quiet.py, still_quiet_qt.h): it runs only while a
+// pack's sounds are on, and until its first answer they stay silent.
+let shellWatch = null, shellOn = null;
+function askShell() {
+  if (shellWatch && soundFiles.size) {
+    if (shellOn) return;
+    const me = shellOn = { quiet: true, stop: null };
+    try { me.stop = shellWatch((quiet) => { me.quiet = !!quiet; }); } catch { me.quiet = false; }
+  } else if (shellOn) {
+    const { stop } = shellOn;
+    shellOn = null;
+    try { if (typeof stop === 'function') stop(); } catch {}
+  }
+}
+function quietFrom(watch) {
+  const next = typeof watch === 'function' ? watch : null;
+  if (next === shellWatch) return;
+  shellWatch = null;
+  askShell();
+  shellWatch = next;
+  askShell();
+}
+// No pack's sound answers in a trusted part, nor while a trusted sheet is open.
+const inTrustedNow = () => openSheets().some((s) => s.trusted) || inTrusted(globalThis.event?.target);
 const quietNow = () => {
-  if (doc.hidden || navigator.mediaSession?.playbackState === 'playing') return true;
+  if (doc.hidden || shellOn?.quiet || navigator.mediaSession?.playbackState === 'playing') return true;
   try { if (quietFn?.()) return true; } catch { return true; }
   return [...doc.querySelectorAll('audio, video')].some((m) => !m.paused && !m.ended && !m.muted && m.volume > 0);
 };
 async function playSound(moment) {
   const f = soundFiles.get(moment);
-  if (!f) return false;
+  if (!f || inTrustedNow()) return false;
   const at = performance.now();
   // A press that also shows a toast makes one sound, the one that says more.
   if (voice && at - voice.at < 60 && RANK[moment] <= RANK[voice.moment]) return false;
@@ -4521,6 +4890,7 @@ async function loadSounds(packs) {
   if (set !== soundSet) return;
   soundFiles.clear();
   for (const [m, s] of got) if (s) soundFiles.set(m, { blob: s.blob, buffer: null });
+  askShell();
 }
 
 /* ----------------------------------------------------------------- spring */
@@ -4628,20 +4998,24 @@ const themeChoice = () => {
   try { const v = localStorage.getItem(THEME_KEY); return THEMES.includes(v) ? v : 'oled'; } catch { return 'oled'; }
 };
 const themeFor = (choice) => (choice === 'system' ? (SYSTEM_LIGHT.matches ? 'light' : 'dark') : choice);
+let themeTurn = 0;
 function applyTheme(choice = themeChoice(), { persist = false } = {}) {
   if (!THEMES.includes(choice)) choice = 'oled';
   const th = themeFor(choice);
   if (persist) { try { localStorage.setItem(THEME_KEY, choice); } catch {} }
   if (!doc) return th;
   const root = doc.documentElement;
+  // The cross-fade draws a moment later: when two choices come fast, only the last one lands.
+  const turn = ++themeTurn;
   const go = () => {
+    if (turn !== themeTurn) return;
     root.dataset.stillTheme = th;
     const meta = doc.querySelector('meta[name="theme-color"]');
     if (meta) meta.content = cssVar('still-canvas') || TOKENS.colors[th]['still-canvas'];
     for (const p of doc.querySelectorAll('.st-theme-picker')) markPicker(p, choice);
     doc.dispatchEvent(new CustomEvent('still-theme', { detail: { choice, theme: th } }));
   };
-  if (persist && th !== root.dataset.stillTheme && doc.startViewTransition && !reduce.matches) doc.startViewTransition(go);
+  if (persist && th !== root.dataset.stillTheme && doc.startViewTransition && !reduce.matches) { const t = doc.startViewTransition(go); for (const x of [t.ready, t.finished]) x?.catch?.(() => {}); }
   else go();
   return th;
 }
@@ -4661,18 +5035,20 @@ if (doc) {
 
 /* ---------------------------------------------------------------- toast
    A true pill at the bottom centre. 3200 ms, 6000 ms with an action.
-   error: it says something went wrong (only its sound differs).
+   error: it says something went wrong: Still's own look, whatever a pack changes,
+   and its own moment (sounds).
    toastInset(what): what the app keeps at the bottom (a playing bar, player
    controls, a tab bar), said once: an element or a list of them, a number of
    px, or a function giving px. Every toast then stands clear above it, also
-   when that part grows, moves or goes. null: nothing there. */
+   when that part grows, moves or goes. null: nothing there. A tab bar (.st-tabbar)
+   at the bottom of the window is seen by itself. */
 let toastEl = null, toastTimer = 0, inset = null;
 function placeToast() {
   if (!toastEl) return;
   const v = typeof inset === 'function' ? inset() : inset;
-  let px = 0;
-  if (typeof v === 'number') px = v;
-  else for (const el of [v].flat()) {
+  let px = typeof v === 'number' ? v : 0;
+  const tabs = [...doc.querySelectorAll('.st-tabbar')].filter((el) => { const r = el.getBoundingClientRect(); return r.bottom > innerHeight - 24 && r.width > innerWidth / 2; });
+  for (const el of [typeof v === 'number' ? null : v, tabs].flat()) {
     const r = el?.isConnected && el.getBoundingClientRect();
     // Only what stands at the bottom now: not a bar slid out of the window or a tall side.
     if (r && r.height && r.top < innerHeight && r.bottom > innerHeight - 160 && r.height < innerHeight / 2) px = Math.max(px, innerHeight - r.top);
@@ -4694,6 +5070,7 @@ function toast(message, { action, onAction, bold, duration, error = false } = {}
   const close = () => { clearTimeout(toastTimer); toastEl.classList.remove('st-show'); };
   if (action) toastEl.querySelector('button').onclick = () => { close(); haptic('confirm'); onAction?.(); };
   toastEl.classList.remove('st-show');
+  for (const c of ['st-trusted', 'st-trusted-sheet']) toastEl.classList.toggle(c, error);
   placeToast();
   void toastEl.offsetWidth;
   toastEl.classList.add('st-show');
@@ -4919,7 +5296,40 @@ function themePicker({ names = THEME_NAMES, label = 'Theme' } = {}) {
    settings({ title, note, closeLabel, onClose, groups: [{ title, rows, more, picker }] })
    rows: elements, or specs { switch: {...} } | { action: {...} } | { info: {...} }.
    A group with `more: true` is folded under a "More" button. Esc closes
-   while the page is in the document. */
+   while the page is in the document. A row that opens a page of its own (Packs,
+   Language) and comes back finds Settings as it was: the same row under the
+   eye and in focus, More still open. So does a page built again over the one
+   on screen (another language, the phone layout). Closing Settings forgets it, and so does
+   settings.forget(): call it when a page that Settings opened is left for another part of the
+   app (the gear, a tab), so Settings starts at the top the next time. */
+let settingsAt = null; // { row, index, top, more, focus, inRow }: where the person was
+let settingsOn = null; // the last page built with remember
+const shownNow = (el) => !!el?.isConnected && el.getClientRects().length > 0;
+const pressables = (el) => [...el.querySelectorAll('button, input, [tabindex]')];
+/** Where the person is on the page now: the row in focus, else the first one in sight. */
+function placeOn(el) {
+  const rows = [...el.querySelectorAll('.st-settings-row')];
+  const at = el.contains(doc.activeElement) ? doc.activeElement : null;
+  const box = scrollerOf(el), top = !box || box === doc.scrollingElement ? 0 : box.getBoundingClientRect().top;
+  const row = at?.closest('.st-settings-row') || rows.find((r) => r.getClientRects().length && r.getBoundingClientRect().top >= top) || rows[0];
+  if (!row) return null;
+  return { row: rowKey(row), index: rows.indexOf(row), top: row.getBoundingClientRect().top, more: !!el.querySelector('.st-more[aria-expanded="true"]'), focus: at ? pressables(el).indexOf(at) : -1, inRow: at && row.contains(at) ? [row, ...pressables(row)].indexOf(at) : -1 };
+}
+const rowKey = (el) => el.dataset.row || el.querySelector('strong')?.textContent || '';
+const scrollerOf = (el) => { for (let x = el.parentElement; x; x = x.parentElement) if (/(auto|scroll)/.test(getComputedStyle(x).overflowY) && x.scrollHeight > x.clientHeight) return x; return doc.scrollingElement; };
+function comeBack(el) {
+  const at = settingsAt;
+  if (!at) return;
+  settingsAt = null;
+  // Its own row first, also when rows came or went above it; the same place only when it is gone.
+  const rows = [...el.querySelectorAll('.st-settings-row')], old = rows[at.index];
+  const row = old && rowKey(old) === at.row ? old : rows.find((r) => rowKey(r) === at.row) || old;
+  if (!row) return;
+  const box = scrollerOf(row);
+  if (box) box.scrollTop += row.getBoundingClientRect().top - at.top;
+  if (at.focus != null) { if (at.focus >= 0) (at.inRow >= 0 ? [row, ...pressables(row)][at.inRow] : pressables(el)[at.focus])?.focus({ preventScroll: true }); return; }
+  (row.matches('button, [tabindex]') ? row : row.querySelector('[aria-checked="true"], button'))?.focus({ preventScroll: true });
+}
 function updateRow(spec) {
   return createUpdateRow(doc, (name) => h(icon(name)), spec);
 }
@@ -4931,7 +5341,8 @@ function rowFrom(spec) {
   if (spec.info) return infoRow(spec.info);
   throw new Error('StillUI.settings: unknown row');
 }
-function settings({ title = 'Settings', note, closeLabel = 'Close', moreLabel = 'More', onClose, groups = [] } = {}) {
+function settings({ title = 'Settings', note, closeLabel = 'Close', moreLabel = 'More', onClose, groups = [], remember = false } = {}) {
+  if (remember && !settingsAt && shownNow(settingsOn)) settingsAt = placeOn(settingsOn);
   const el = h(`<div class="st-settings st-ui">
     <header class="st-settings-head"><div><h1 class="st-h1">${esc(title)}</h1>${note ? `<p>${esc(note)}</p>` : ''}</div>
       <button class="st-settings-close" type="button" aria-label="${esc(closeLabel)}" title="${esc(closeLabel)}">${ICON.close}</button></header>
@@ -4939,9 +5350,11 @@ function settings({ title = 'Settings', note, closeLabel = 'Close', moreLabel = 
   const body = el.querySelector('.st-settings-body');
   for (const g of groups.filter(Boolean)) {
     const sec = h('<section class="st-settings-group"></section>');
+    if (g.id) sec.dataset.group = g.id;
     if (g.more) {
       const btn = h(`<button class="st-more" type="button" aria-expanded="false"><span>${esc(g.title || moreLabel)}</span>${ICON.down}</button>`);
       const rows = h('<div class="st-settings-rows" hidden></div>');
+      if (remember && settingsAt?.more) { rows.hidden = false; btn.setAttribute('aria-expanded', 'true'); }
       btn.addEventListener('click', () => {
         const open = rows.hidden;
         rows.hidden = !open;
@@ -4960,14 +5373,119 @@ function settings({ title = 'Settings', note, closeLabel = 'Close', moreLabel = 
     }
     body.append(sec);
   }
-  const close = () => onClose?.(el);
+  const close = () => { if (remember) settingsAt = null; onClose?.(el); };
   el.querySelector('.st-settings-close').addEventListener('click', close);
+  if (remember) {
+    // Before the row's own handler: it may take this page off at once.
+    el.addEventListener('click', (e) => {
+      const row = e.target.closest('.st-settings-row');
+      if (!row || row.getAttribute('role') === 'switch') return;
+      const at = settingsAt = { row: rowKey(row), index: [...el.querySelectorAll('.st-settings-row')].indexOf(row), top: row.getBoundingClientRect().top, more: !!el.querySelector('.st-more[aria-expanded="true"]') };
+      // Still on this page: the row opened no page of its own.
+      setTimeout(() => { if (settingsAt === at && el.getClientRects().length) settingsAt = null; }, 600);
+      // Settings hidden from the page that row opened (the gear, a tab): forgotten too.
+      const host = el.parentElement;
+      if (host && typeof ResizeObserver === 'function') {
+        const seen = new ResizeObserver(() => {
+          if (settingsAt !== at) return seen.disconnect();
+          if (host.isConnected && !host.getClientRects().length) { settingsAt = null; seen.disconnect(); }
+        });
+        seen.observe(host);
+      }
+    }, true);
+    settingsOn = el;
+    el.comeBack = () => comeBack(el);
+    if (settingsAt) requestAnimationFrame(() => { if (el.isConnected) comeBack(el); });
+  }
   const onKey = (e) => {
     if (!el.isConnected) return doc.removeEventListener('keydown', onKey);
-    if (e.key === 'Escape' && !menuEl && !e.defaultPrevented) { e.preventDefault(); close(); }
+    // A page that is hidden (another view in front, Settings closed) leaves the key alone.
+    if (e.key === 'Escape' && !menuEl && !e.defaultPrevented && el.getClientRects().length) { e.preventDefault(); close(); }
   };
   doc.addEventListener('keydown', onKey);
   return el;
+}
+/** The person went on to another part of the app from a page Settings opened: it starts at the top the next time. */
+settings.forget = () => { settingsAt = null; };
+
+/* --------------------------------------------------------- settings page
+   settingsPage(spec): the one Settings page of every Still app (DESIGN.md,
+   Settings page). The app gives what is its own; the kit names, words and
+   orders everything shared, in English and German, and leaves out a row that
+   could not do anything here.
+
+   { lang, app: { name, version }, onClose, labels,
+     groups:   [{ title, rows }]            the app's own, first
+     packs, onPacks,                         the engine, and what opens its page
+     theme:    { rows }                      the app's own rows under Theme
+     haptics:  { on, onChange }              phones only
+     agents:   { on, onChange }              asks before it turns on
+     devices:  { host, home, packs, ... }    home: false | 'library' | { en, de } | true
+     more:     [rows], language: { value: 'system' | 'en' | 'de', onChange }
+     updates:  { row, auto: { on, onChange }, onWhatsNew, back: { version, run } } }
+   updates.row: the update row's state (updateRow), or none without a release
+   source: then the version and one line say so, and neither Update by itself
+   nor Go back is shown. Returns the page, with .updateRow and .devices. */
+const SETTINGS_WORDS = {
+  en: {
+    title: 'Settings', close: 'Close', more: 'More', theme: 'Theme', themes: { system: 'System', light: 'Light', dark: 'Dark', oled: 'OLED' },
+    haptics: 'Haptics', hapticsLine: 'Controls answer in your hand',
+    agents: 'Agents', agentsLine: 'Let AI agents use this app as you, after a warning',
+    agentsAsk: (app) => `Let agents use ${app}?`, agentsWhat: (app) => `An agent on this device can then do what you can do in ${app}. Turn it off here at any time.`, turnOn: 'Turn on', cancel: 'Cancel',
+    language: 'Language', languageLine: 'Follows your system unless you choose one', languages: { system: 'System', en: 'English', de: 'Deutsch' },
+    updates: 'Updates', noSource: 'No release source yet. A new version comes as a new copy of the app.',
+    auto: 'Update by itself', autoLine: 'Installs while you are away, never mid use',
+    whatsNew: "What's new", whatsNewLine: (v) => `What changed in ${v}`,
+    back: 'Go back to the previous version', backLine: (v) => `${v} is kept on this device`,
+  },
+  de: {
+    title: 'Einstellungen', close: 'Schließen', more: 'Mehr', theme: 'Design', themes: { system: 'System', light: 'Hell', dark: 'Dunkel', oled: 'OLED' },
+    haptics: 'Haptik', hapticsLine: 'Bedienelemente antworten in deiner Hand',
+    agents: 'Agenten', agentsLine: 'Lass KI-Agenten diese App als du nutzen, nach einer Warnung',
+    agentsAsk: (app) => `Agenten ${app} nutzen lassen?`, agentsWhat: (app) => `Ein Agent auf diesem Gerät kann dann tun, was du in ${app} tun kannst. Hier jederzeit ausschalten.`, turnOn: 'Einschalten', cancel: 'Abbrechen',
+    language: 'Sprache', languageLine: 'Folgt deinem System, außer du wählst eine', languages: { system: 'System', en: 'English', de: 'Deutsch' },
+    updates: 'Updates', noSource: 'Noch keine Quelle für Updates. Eine neue Version kommt als neue Kopie der App.',
+    auto: 'Von selbst aktualisieren', autoLine: 'Installiert, während du weg bist, nie mittendrin',
+    whatsNew: 'Was ist neu', whatsNewLine: (v) => `Was sich in ${v} geändert hat`,
+    back: 'Zur vorherigen Version zurück', backLine: (v) => `${v} ist auf diesem Gerät aufgehoben`,
+  },
+};
+/** The page's words in a language, with the app's own lines over them. */
+const settingsWords = (lang = 'en', labels = {}) => ({ ...SETTINGS_WORDS.en, ...SETTINGS_WORDS[lang], ...labels });
+function settingsPage({ lang = 'en', app = {}, onClose, labels = {}, groups = [], packs, onPacks, packLabels, theme: look = {}, haptics, agents, devices: dev, more = [], language, updates = {}, sheetHost } = {}) {
+  const L = settingsWords(lang, labels);
+  const named = (row, name) => { row.dataset.row = name; return row; };
+  let page;
+  const shared = [];
+  shared.push({ id: 'theme', title: L.theme, picker: themePicker({ names: L.themes, label: L.theme }), rows: [...(packs && onPacks ? [named(packsRow(packs, { onOpen: onPacks, labels: packLabels }), 'packs')] : []), ...(look.rows || [])] });
+  if (haptics) shared.push({ id: 'haptics', title: L.haptics, rows: [named(switchRow({ title: L.haptics, note: L.hapticsLine, checked: haptics.on, onChange: haptics.onChange }), 'haptics')] });
+  if (agents) {
+    const row = switchRow({
+      title: L.agents, note: L.agentsLine, checked: agents.on,
+      onChange: (on) => {
+        if (!on) { agents.onChange?.(false); return; }
+        // On only after the warning was read; closing it any other way leaves it off.
+        ask({ title: L.agentsAsk(app.name), text: L.agentsWhat(app.name), yes: L.turnOn, no: L.cancel, host: sheetHost?.() || hostFor(page),
+          onAnswer: (yes) => { if (yes) agents.onChange?.(true); else row.setAttribute('aria-checked', 'false'); } });
+      },
+    });
+    shared.push({ id: 'agents', title: L.agents, rows: [trusted(named(row, 'agents'))] });
+  }
+  const near = dev?.host ? devicesGroup(dev.host, { lang, packs, sheetHost, ...dev }) : null;
+  if (near) shared.push({ ...near, id: 'devices' });
+  const rare = [...(language ? [named(chipsRow({ title: L.language, note: L.languageLine, value: language.value || 'system', choices: ['system', 'en', 'de'].map((value) => ({ value, title: L.languages[value] })), onChange: language.onChange }), 'language')] : []), ...more];
+  if (rare.length) shared.push({ id: 'more', more: true, title: L.more, rows: rare });
+  const row = updateRow(updates.row || { title: [app.name, app.version].filter(Boolean).join(' '), note: L.noSource });
+  shared.push({ id: 'updates', title: L.updates, rows: [
+    named(row, 'update'),
+    ...(updates.row && updates.auto ? [named(switchRow({ title: L.auto, note: L.autoLine, checked: updates.auto.on, onChange: updates.auto.onChange }), 'auto')] : []),
+    ...(updates.onWhatsNew ? [named(actionRow({ title: L.whatsNew, note: L.whatsNewLine(app.version), run: updates.onWhatsNew }), 'whatsnew')] : []),
+    ...(updates.row && updates.back ? [named(actionRow({ title: L.back, note: L.backLine(updates.back.version), run: updates.back.run }), 'back')] : []),
+  ].map((x) => trusted(x)) });
+  page = settings({ title: L.title, closeLabel: L.close, moreLabel: L.more, onClose, remember: true, groups: [...groups.filter(Boolean).map((g) => ({ id: 'own', ...g })), ...shared] });
+  page.updateRow = row;
+  page.devices = near?.devices || null;
+  return page;
 }
 
 /* ------------------------------------------------------------------ seam
@@ -5166,23 +5684,27 @@ function rowSwipe(container, { rows = '.st-swipe-row', onRight, onLeft, arm: arm
 
 /* ------------------------------------------------------- window controls
    windowControls({ utility, utilityLabel, onUtility, onMinimize, onMaximize, onClose, labels })
-   Returns the group; .setMaximized(bool) switches maximize to restore.
+   Returns the group; .setMaximized(bool) switches maximize to restore. A
+   desktop window has them at every width, also in the phone layout. window:
+   false: a page without a window of its own (a phone's browser), so the
+   utility button stands alone.
    topBand(el, { onToggleMaximize }) makes a frameless window's top band
    drag the window (app-region) and double-click maximize. */
-function windowControls({ utility = false, utilityIcon = ICON.gear, onUtility, onMinimize, onMaximize, onClose, labels = {} } = {}) {
+function windowControls({ window: own = true, utility = false, utilityIcon = ICON.gear, onUtility, onMinimize, onMaximize, onClose, labels = {} } = {}) {
   const L = { utility: 'Settings', minimize: 'Minimize', maximize: 'Maximize', restore: 'Restore', close: 'Close', ...labels };
   const el = h(`<div class="st-window-controls st-ui">
-    ${utility ? `<button class="st-wc st-wc-utility" type="button" aria-label="${esc(L.utility)}" title="${esc(L.utility)}" aria-expanded="false"><span class="st-wc-stage">${utilityIcon}</span></button>` : ''}
+    ${utility ? `<button class="st-wc st-wc-utility" type="button" aria-label="${esc(L.utility)}" title="${esc(L.utility)}" aria-expanded="false"><span class="st-wc-stage">${utilityIcon}</span></button>` : ''}${own ? `
     <button class="st-wc st-wc-min" type="button" aria-label="${esc(L.minimize)}" title="${esc(L.minimize)}"><svg class="st-wc-icon" viewBox="0 0 24 24" aria-hidden="true">${iconInner('window-minimize')}</svg></button>
     <button class="st-wc st-wc-max" type="button" aria-label="${esc(L.maximize)}" title="${esc(L.maximize)}"><svg class="st-wc-icon" viewBox="0 0 24 24" aria-hidden="true"><path class="st-wc-back" d="M9.5 6.5h6.3a1.7 1.7 0 0 1 1.7 1.7v6.3"/><g class="st-wc-front">${iconInner('window-maximize')}</g></svg></button>
-    <button class="st-wc st-wc-close" type="button" aria-label="${esc(L.close)}" title="${esc(L.close)}"><svg class="st-wc-icon" viewBox="0 0 24 24" aria-hidden="true">${iconInner('window-close')}</svg></button>
+    <button class="st-wc st-wc-close" type="button" aria-label="${esc(L.close)}" title="${esc(L.close)}"><svg class="st-wc-icon" viewBox="0 0 24 24" aria-hidden="true">${iconInner('window-close')}</svg></button>` : ''}
   </div>`);
   const max = el.querySelector('.st-wc-max');
   el.querySelector('.st-wc-utility')?.addEventListener('click', (e) => onUtility?.(e.currentTarget));
-  el.querySelector('.st-wc-min').addEventListener('click', () => onMinimize?.());
-  max.addEventListener('click', () => onMaximize?.());
-  el.querySelector('.st-wc-close').addEventListener('click', () => onClose?.());
+  el.querySelector('.st-wc-min')?.addEventListener('click', () => onMinimize?.());
+  max?.addEventListener('click', () => onMaximize?.());
+  el.querySelector('.st-wc-close')?.addEventListener('click', () => onClose?.());
   el.setMaximized = (on) => {
+    if (!max) return;
     max.classList.toggle('st-restore', !!on);
     max.setAttribute('aria-label', on ? L.restore : L.maximize);
     max.title = on ? L.restore : L.maximize;
@@ -5199,8 +5721,10 @@ function topBand(el, { onToggleMaximize } = {}) {
 
 /* ------------------------------------------------------------ what's new
    whatsNew(notes, { onClose, phone, container, open = true, labels })
-   labels: the words in another language, { kicker, new, more, changed, removed,
-   was, done } (English by default).
+   lang: 'en' or 'de'; labels: an app's own words over them, { kicker, new, more,
+   changed, removed, was, done }. picture: what stands on top when the first new
+   feature brings neither media nor a demo: { src, alt } or an element (the
+   app's own drawing); without one the words lead.
    notes: { app, version, date?, summary?,
             new:     [{ title, line?, media?, demo?: 'switch' | 'tabs', tab? }],
             changed: [{ title, was?, now?, line?, media? }],
@@ -5209,8 +5733,12 @@ function topBand(el, { onToggleMaximize } = {}) {
    Additional features and changes fold. Removals stay visible. Centred on the desktop, the
    draggable bottom sheet on phones. Shown once per version: see
    whatsNew.due(key, version) and whatsNew.seen(key, version). */
-function whatsNew(notes = {}, { onClose, phone, container = doc.body, open = true, labels = {} } = {}) {
-  const L = { kicker: "What's new", new: 'New', more: 'Also new', changed: 'Changed', removed: 'Removed', was: 'was', done: 'Continue', ...labels };
+const WHATSNEW_WORDS = {
+  en: { kicker: "What's new", new: 'New', more: 'Also new', changed: 'Changed', removed: 'Removed', was: 'was', done: 'Continue' },
+  de: { kicker: 'Was ist neu', new: 'Neu', more: 'Außerdem neu', changed: 'Geändert', removed: 'Entfernt', was: 'vorher', done: 'Weiter' },
+};
+function whatsNew(notes = {}, { onClose, phone, container = doc.body, open = true, lang = 'en', labels = {}, picture } = {}) {
+  const L = { ...WHATSNEW_WORDS.en, ...WHATSNEW_WORDS[lang], ...labels };
   const el = (tag, cls, text) => {
     const n = doc.createElement(tag);
     if (cls) n.className = cls;
@@ -5329,6 +5857,8 @@ function whatsNew(notes = {}, { onClose, phone, container = doc.body, open = tru
       trial.classList.add('st-wn-trial');
       fig.append(trial);
     } else if (lead.media?.src) fig.append(media(lead.media));
+    else if (picture instanceof Element) { const frame = el('div', 'st-wn-media'); frame.append(picture); fig.append(frame); }
+    else if (picture?.src) fig.append(media(picture));
     const cap = el('figcaption');
     cap.append(title);
     if (lead.line || notes.summary) cap.append(el('p', 'st-wn-sum', lead.line || notes.summary));
@@ -5421,7 +5951,11 @@ function whatsNew(notes = {}, { onClose, phone, container = doc.body, open = tru
   return { el: root, show: () => api.show(), close: () => api.close() };
 }
 const seenKey = (key) => `still-whatsnew-${key}`;
-whatsNew.due = (key, version) => { try { return localStorage.getItem(seenKey(key)) !== String(version); } catch { return false; } };
+/** Is it time to show it by itself: only after a real update, never on a fresh install
+    (nothing seen before) and never after going back. seen: the version last opened here. */
+whatsNew.after = (seen, version) => !!seen && !!version && StillPacks.compareVersions(String(version), String(seen)) > 0;
+/** The same, kept in this page's own storage. A first start is remembered, and says no. */
+whatsNew.due = (key, version) => { try { const seen = localStorage.getItem(seenKey(key)); if (seen == null) { whatsNew.seen(key, version); return false; } return whatsNew.after(seen, version); } catch { return false; } };
 whatsNew.seen = (key, version) => { try { localStorage.setItem(seenKey(key), String(version)); } catch {} };
 
 /* ------------------------------------------------------------ phone mode
@@ -5434,15 +5968,72 @@ function autoPhone(query = '(max-width: 760px)') {
   return m;
 }
 
-/** Single-choice view switcher. Drag previews the position and commits once. */
-function segments({ label, items, value, onChange }) {
+/* --------------------------------------------------------------- views
+   views({ label, items: [{ value, label, icon, disabled }], value, onChange, at })
+   The app's views, the same list in three places: at 'top' the compact
+   selector in the top band, 'side' a list down the left edge (Base), 'bottom'
+   tabs across a narrow window. onChange(value) also comes when the view that is
+   lit already is pressed again, so an app that shows Settings leaves them for
+   it. Returns the element with setValue(value); for another place build it
+   again. Toasts stand clear of the tabs by themselves. */
+function views({ label, items, value, onChange, at = 'top' } = {}) {
+  if (at === 'top') return segments({ label, items, value, onChange, onAgain: onChange });
+  const side = at === 'side';
+  const el = h(`<div class="${side ? 'st-side' : 'st-tabbar'}" role="group"></div>`);
+  el.setAttribute('aria-label', label || '');
+  const buttons = items.map((item) => {
+    const b = h(`<button class="${side ? 'st-row' : 'st-tab'}" type="button">${item.icon ? icon(item.icon, { cls: 'st-ic' }) : ''}</button>`);
+    b.append(item.label);
+    b.dataset.value = item.value;
+    b.disabled = !!item.disabled;
+    b.addEventListener('click', () => { if (!side) haptic('tick'); el.setValue(item.value); onChange?.(item.value); });
+    return b;
+  });
+  el.append(...buttons);
+  el.addEventListener('keydown', (e) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const on = buttons.filter((b) => !b.disabled), i = on.indexOf(doc.activeElement);
+    const next = { [side ? 'ArrowUp' : 'ArrowLeft']: i - 1, [side ? 'ArrowDown' : 'ArrowRight']: i + 1, Home: 0, End: on.length - 1 }[e.key];
+    if (next == null || i < 0) return;
+    e.preventDefault();
+    on[(next + on.length) % on.length].focus();
+  });
+  el.setValue = (v) => { for (const b of buttons) if (b.dataset.value === String(v)) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); };
+  el.setValue(value);
+  return el;
+}
+
+/** Single-choice view switcher. Drag previews the position and commits once.
+    onAgain(value): the chosen one was pressed again. */
+function segments({ label, items, value, onChange, onAgain }) {
   const root = h('<div class="st-segments" role="radiogroup"><span class="st-segment-selection" aria-hidden="true"></span></div>');
   root.setAttribute('aria-label', label);
   const marker = root.firstChild, count = items.length;
   root.style.setProperty('--segments', count);
   let active = 0, pending = 0;
+  // Equal parts while every word fits its own. Else each part is as wide as its word needs
+  // (st-fit), and when even that is too wide the words stand as chips on two lines (st-wrap).
+  let boxes = null, wide = -1;
   function position(i) {
-    marker.style.transform = 'translateX(' + i * 100 + '%)';
+    if (!boxes) { marker.style.width = ''; marker.style.transform = 'translateX(' + i * 100 + '%)'; return; }
+    const a = boxes[Math.floor(i)], b = boxes[Math.ceil(i)], k = i - Math.floor(i);
+    marker.style.width = `${a.w + (b.w - a.w) * k}px`;
+    marker.style.transform = `translateX(${a.x + (b.x - a.x) * k - 3}px)`;
+  }
+  function fit() {
+    if (!root.clientWidth) return;
+    wide = root.clientWidth;
+    root.classList.remove('st-fit', 'st-wrap');
+    root.classList.add('st-measure');
+    const need = buttons.map((b) => b.offsetWidth), room = wide - 6;
+    root.classList.remove('st-measure');
+    boxes = null;
+    if (Math.max(...need) > room / count) {
+      const wrap = need.reduce((a, b) => a + b, 0) > room;
+      root.classList.add(wrap ? 'st-wrap' : 'st-fit');
+      if (!wrap) boxes = buttons.map((b) => ({ x: b.offsetLeft, w: b.offsetWidth }));
+    }
+    position(active);
   }
   function select(index, notify = false) {
     const changed = index !== active;
@@ -5462,7 +6053,7 @@ function segments({ label, items, value, onChange }) {
     if (item.icon) b.innerHTML = icon(item.icon);
     b.append(item.label);
     if (item.title) b.title = item.title;
-    b.onclick = () => select(i, true);
+    b.onclick = () => { if (i === active) onAgain?.(item.value); else select(i, true); };
     b.onkeydown = e => {
       if (e.altKey || e.ctrlKey || e.metaKey) return;
       const next = { ArrowLeft: (i+count-1)%count, ArrowRight: (i+1)%count, Home: 0, End: count-1 }[e.key];
@@ -5476,12 +6067,23 @@ function segments({ label, items, value, onChange }) {
   });
   root.setValue = key => select(Math.max(0, items.findIndex(item => item.value === key)));
   root.setValue(value);
+  if (typeof ResizeObserver === 'function') {
+    new ResizeObserver(() => { if (root.clientWidth !== wide) fit(); }).observe(root);
+    doc.fonts?.ready.then(fit);
+  }
   drag(root, {
     axis: 'x',
-    start() { pending = active; root.classList.add('st-tracking'); },
+    start() { if (root.classList.contains('st-wrap')) return false; pending = active; root.classList.add('st-tracking'); },
     move(g) {
       const first = buttons[0].getBoundingClientRect();
-      const at = Math.max(0, Math.min(count-1, (g.x0+g.dx-first.left)/first.width - .5));
+      let at = (g.x0+g.dx-first.left)/first.width - .5;
+      if (boxes) {
+        // Between the middles of the two parts around the pointer.
+        const x = g.x0 + g.dx - first.left + boxes[0].x, mid = boxes.map((b) => b.x + b.w / 2);
+        const i = Math.max(0, mid.findLastIndex((m) => m <= x));
+        at = i === count - 1 || x < mid[0] ? i : i + (x - mid[i]) / (mid[i + 1] - mid[i]);
+      }
+      at = Math.max(0, Math.min(count-1, at));
       pending = Math.round(at);
       position(reduce.matches ? pending : at);
     },
@@ -5494,6 +6096,14 @@ function segments({ label, items, value, onChange }) {
   return root;
 }
 
+/** An amount as the page's language writes it: 1.25 and 1,250, in German 1,25 and 1.250.
+    lang: the page's (or the packs engine's) by default. group: false where the number is
+    a name and not an amount: a year, a port. */
+function num(v, { digits = 4, lang, group = true } = {}) {
+  const [point, comma] = /^de/i.test(lang || pagePacks?.lang || doc?.documentElement.lang || 'en') ? [',', '.'] : ['.', ','];
+  const [whole, part] = String(+Number(v).toFixed(digits)).split('.');
+  return (group ? whole.replace(/\B(?=(\d{3})+$)/g, comma) : whole) + (part ? point + part : '');
+}
 /* ----------------------------------------------------------- choice rows
    chipsRow({ title, note, choices: [{ value, title }], value, onChange })
    Two or three choices as chips; more become the segmented control.
@@ -5538,9 +6148,9 @@ function chipsRow({ title, note, choices = [], value, onChange } = {}) {
   row.setNote = (t) => { const s = row.querySelector('small'); if (s) s.textContent = t; };
   return row;
 }
-function sliderRow({ title, note, min = 0, max = 1, step, value, defaultValue, unit, format, onChange } = {}) {
+function sliderRow({ title, note, min = 0, max = 1, step, value, defaultValue, unit, format, lang, onChange } = {}) {
   const st = step || (max - min) / 100;
-  const show = format || ((v) => `${+v.toFixed(4)}${unit === '%' ? ' %' : unit ? ` ${unit}` : ''}`);
+  const show = format || ((v) => `${num(v, { lang })}${unit === '%' ? ' %' : unit ? ` ${unit}` : ''}`);
   const row = h(`<div class="st-settings-row st-slide"><span class="st-slide-head">${copy(title, note)}<output class="st-slide-value"></output></span><input class="st-range" type="range" min="${min}" max="${max}" step="${st}" aria-label="${esc(title)}"></div>`);
   const input = row.querySelector('input'), out = row.querySelector('output');
   let last = value;
@@ -5765,11 +6375,14 @@ function hostFor(el) {
 }
 // Sheets open now, the last on top: Escape closes only that one.
 const sheets = [];
-function reviewSheet({ host = doc.body, build, label, onClose } = {}) {
+// One an app took off the page without closing it asks nothing any more.
+const openSheets = () => { for (const close of [...sheets]) if (!close.el.isConnected) close(); return sheets; };
+function reviewSheet({ host = doc.body, build, label, onClose, trusted: own = false } = {}) {
   const ret = doc.activeElement;
   const scrim = h('<div class="st-scrim" aria-hidden="true"></div>');
   const el = h(`<div class="st-review st-ui" role="dialog" aria-modal="true" aria-label="${esc(label || '')}"><div class="st-review-body"></div><div class="st-review-foot"></div></div>`);
   if (host !== doc.body || doc.documentElement.classList.contains('st-phone')) el.classList.add('st-as-sheet');
+  if (own) for (const x of [scrim, el]) trusted(x, { sheet: true });
   host.append(scrim, el);
   let open = true;
   const close = () => {
@@ -5779,11 +6392,13 @@ function reviewSheet({ host = doc.body, build, label, onClose } = {}) {
     el.classList.remove('st-open');
     scrim.classList.remove('st-show');
     doc.removeEventListener('keydown', key, true);
-    setTimeout(() => { el.remove(); scrim.remove(); }, reduce.matches ? 0 : D.sheetExit);
-    ret?.focus?.({ preventScroll: true });
+    setTimeout(() => { el.remove(); scrim.remove(); }, reduce.matches ? 0 : (own ? TOKENS.durations : D).sheetExit);
+    if (el.isConnected || doc.activeElement === doc.body) ret?.focus?.({ preventScroll: true });
     onClose?.();
   };
-  const key = (e) => { if (e.key === 'Escape' && sheets.at(-1) === close) { e.preventDefault(); e.stopImmediatePropagation(); close(); } };
+  const key = (e) => { if (e.key === 'Escape' && openSheets().at(-1) === close) { e.preventDefault(); e.stopImmediatePropagation(); close(); } };
+  close.trusted = own;
+  close.el = el;
   sheets.push(close);
   doc.addEventListener('keydown', key, true);
   scrim.addEventListener('click', close);
@@ -5794,6 +6409,28 @@ function reviewSheet({ host = doc.body, build, label, onClose } = {}) {
     (el.querySelector('[aria-checked="true"]') || el.querySelector('button, input'))?.focus({ preventScroll: true });
   });
   return { el, close };
+}
+/* ask({ title, text, note, yes, no, danger, content, host, onAnswer }): one
+   question in the kit's sheet, always in Still's own look (a trusted part).
+   text: a line, or a list of them; note: a quieter one in a box; content(body, close):
+   what the question needs besides (a field, a list). yes: what happens, as a verb
+   ("Turn on"); no: Cancel by itself, in lang. danger: it cannot be taken back, so the
+   button is red under the pointer. Cancel has the focus, so Enter never says yes by itself. Cancel, Escape and a tap
+   outside all answer no. Returns { el, close, answer }: answer is a promise of
+   true or false, told to onAnswer too. */
+function ask({ title, text = [], note, yes, no, lang, danger = false, content, host, onAnswer } = {}) {
+  let sure = false, tell;
+  const answer = new Promise((done) => { tell = done; });
+  const sheet = reviewSheet({
+    host: host || doc.body, label: title, trusted: true, onClose: () => { tell(sure); onAnswer?.(sure); },
+    build(body, foot, close) {
+      body.innerHTML = `<h2>${esc(title)}</h2>${[text].flat().filter(Boolean).map((t) => `<p class="st-review-what">${esc(t)}</p>`).join('')}${note ? `<p class="st-review-note">${esc(note)}</p>` : ''}`;
+      content?.(body, close);
+      foot.innerHTML = `<button class="st-pill" type="button">${esc(no || settingsWords(lang || pagePacks?.lang).cancel)}</button><button class="st-pill ${danger ? 'st-danger' : 'st-primary'}" type="button" data-act="on">${esc(yes)}</button>`;
+      foot.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { sure = b.dataset.act === 'on'; if (sure) haptic('confirm'); close(); } });
+    },
+  });
+  return { ...sheet, answer };
 }
 function colorSheet({ title, note, value, defaultValue, palette = PALETTE, onChange, host, labels = {} } = {}) {
   const L = { done: 'Done', code: 'Colour code', standard: 'The pack’s own', ...labels };
@@ -5862,8 +6499,10 @@ const PACK_WORDS = {
   continue: 'Continue',
   close: 'Close',
   required: 'Set this before it applies.',
+  quote: (t) => `“${t}”`,
   by: (author, version) => `by ${author} · version ${version}`,
   added: (name, summary) => `${name} added: ${summary}`,
+  addedOnly: (name) => `${name} added`,
   addedOff: (name) => `${name} added, off for now`,
   same: (name, version) => `${name} ${version} is already here`,
   updated: (name, version) => `${name} updated to ${version}`,
@@ -5888,11 +6527,11 @@ const PACK_WORDS = {
   hasCode: 'Has code',
   code: 'Has code',
   replaces: (thing) => `Replaces ${thing}`,
-  slot: { tabs: 'the tabs', player: 'the player', library: 'the library', toast: 'the toasts', sheet: 'the sheets', 'settings.rows': 'settings rows' },
   slotIn: (thing, app) => `${thing} in ${app}`,
   reachesNothing: 'Reaches nothing on the internet',
   reaches: (hosts) => `Reaches ${hosts}`,
-  codeStaysOff: 'Its code stays off until you turn Modules on under it. Its values apply now.',
+  codeStaysOff: 'Cancel leaves its code off; the rest applies. You can turn Modules on later.',
+  codeOff: 'Its code stays off',
   // Turning Modules on: the review sheet (PACK-FORMAT.md, Packs with modules).
   turnOn: 'Turn on',
   wasm: 'Runs compiled code (WebAssembly)',
@@ -5936,8 +6575,10 @@ const PACK_WORDS_DE = {
   continue: 'Weiter',
   close: 'Schließen',
   required: 'Leg das fest, bevor es gilt.',
+  quote: (t) => `„${t}“`,
   by: (author, version) => `von ${author} · Version ${version}`,
   added: (name, summary) => `${name} hinzugefügt: ${summary}`,
+  addedOnly: (name) => `${name} hinzugefügt`,
   addedOff: (name) => `${name} hinzugefügt, noch aus`,
   same: (name, version) => `${name} ${version} ist schon da`,
   updated: (name, version) => `${name} auf ${version} aktualisiert`,
@@ -5961,11 +6602,11 @@ const PACK_WORDS_DE = {
   hasCode: 'Enthält Code',
   code: 'Enthält Code',
   replaces: (thing) => `Ersetzt ${thing}`,
-  slot: { tabs: 'die Tabs', player: 'den Player', library: 'die Mediathek', toast: 'die Hinweise', sheet: 'die Blätter', 'settings.rows': 'Zeilen der Einstellungen' },
   slotIn: (thing, app) => `${thing} in ${app}`,
   reachesNothing: 'Erreicht nichts im Internet',
   reaches: (hosts) => `Erreicht ${hosts}`,
-  codeStaysOff: 'Sein Code bleibt aus, bis du darunter Module einschaltest. Seine Werte gelten jetzt.',
+  codeStaysOff: 'Mit Abbrechen bleibt der Code aus, der Rest gilt. Module kannst du später einschalten.',
+  codeOff: 'Der Code bleibt aus',
   turnOn: 'Einschalten',
   wasm: 'Führt kompilierten Code aus (WebAssembly)',
   sealed: (hosts) => `Es läuft abgeschottet: Es sieht nur, was dieser Teil zeigt, und nutzt nur, was dieser Teil anbietet${hosts ? ', und erreicht nur die Hosts oben' : ''}.`,
@@ -5989,7 +6630,7 @@ function packWordsFor(packs, labels = {}) {
   return {
     ...PACK_WORDS, ...lang, ...labels,
     part: { ...PACK_WORDS.part, ...packs?.words?.part, ...labels.part },
-    slot: { ...PACK_WORDS.slot, ...lang.slot, ...labels.slot },
+    slot: { ...labels.slot }, // an app's own words for a part; its contract's title otherwise
     color: { ...lang.color, ...labels.color },
   };
 }
@@ -6012,11 +6653,12 @@ function keepPart(el, packs, draw) {
   if (engine) draw(el, engine);
   return { refresh: () => { const e = packs || pagePacks; if (e) draw(el, e); }, stop: () => parts.delete(p) };
 }
+/** Every part that follows this engine; without one, every part. */
 function redrawParts(engine) {
   for (const p of parts) {
-    const el = p.ref.deref();
+    const el = p.ref.deref(), its = p.packs || pagePacks;
     if (!el) parts.delete(p);
-    else if (engine === (p.packs || pagePacks)) p.draw(el, engine);
+    else if (its && (!engine || engine === its)) p.draw(el, its);
   }
 }
 if (doc) doc.addEventListener('still-theme', () => { for (const p of parts) { const el = p.ref.deref(), e = p.packs || pagePacks; if (el && e) p.draw(el, e); } });
@@ -6030,7 +6672,7 @@ const drawnBackground = new WeakMap(); // el -> what is drawn
 function background(el, place, { packs } = {}) {
   return keepPart(el, packs, async (node, engine) => {
     const theme = themeOf(node);
-    const r = engine.resolved.backgrounds[place]?.[theme];
+    const r = !inTrusted(node) && engine.resolved.backgrounds[place]?.[theme];
     const key = r ? JSON.stringify([engine.edition, theme, r, engine.mutedOnPicture(theme), engine.look().colors[theme]['still-canvas'], engine.look().colors[theme]['still-pill'], engine.look().colors[theme]['still-text'], engine.look().colors[theme]['still-accent']]) : null;
     if ((drawnBackground.get(node) ?? null) === key) return;
     drawnBackground.set(node, key);
@@ -6091,7 +6733,7 @@ function cover(el, { packs } = {}) {
   el.classList.add('st-cover');
   let drawn = 'null';
   return keepPart(el, packs, async (node, engine) => {
-    const { key, src } = coverFor(engine);
+    const { key, src } = inTrusted(node) ? { key: 'null', src: null } : coverFor(engine);
     if (key === drawn) return;
     drawn = key;
     const c = await src;
@@ -6117,7 +6759,7 @@ function logo(el, { packs } = {}) {
   el.classList.add('st-logo');
   let drawn = null;
   return keepPart(el, packs, (node, engine) => {
-    const svg = engine.resolved.images.logo?.svg || null;
+    const svg = (!inTrusted(node) && engine.resolved.images.logo?.svg) || null;
     if (svg === drawn) return;
     drawn = svg;
     node.querySelector(':scope > .st-logo-pack')?.remove();
@@ -6293,10 +6935,11 @@ function gestures(el, { place, rows, actions = {}, icons = {}, when, packs } = {
 }
 /* keys({ actions, root, when, packs }): the keys (key.space, key.ctrl-k, ...)
    the app offers. Typing stays typing: a plain key is left alone in a field,
-   while a menu is open, and on the control that needs it (Space on a button). */
+   while a menu is open, and on the control that needs it (Space on a button).
+   While one of the kit's sheets asks something, no key does anything else. */
 function keys({ actions = {}, root = doc, when, packs } = {}) {
   const onKey = (e) => {
-    if (e.defaultPrevented || e.isComposing || menuEl || (when && !when(e))) return;
+    if (e.defaultPrevented || e.isComposing || menuEl || openSheets().length || (when && !when(e))) return;
     const trigger = StillPacks.keyTrigger(e), engine = packs || pagePacks;
     const name = trigger && engine?.gesture(trigger), run = name && actions[name];
     if (!run) return;
@@ -6335,35 +6978,51 @@ function packsRow(packs, { onOpen, labels = {} } = {}) {
   const off = packs.on(() => { if (!row.isConnected && row.dataset.seen) return off(); row.dataset.seen = '1'; row.querySelector('small').textContent = packs.describe(); });
   return row;
 }
-/** "Replaces the tabs in Still Music". */
-function slotLine(L, slotId) {
-  const [app, ...rest] = slotId.split('.');
-  const part = rest.join('.');
-  return L.replaces(L.slotIn(L.slot[part] || part || slotId, StillPacks.appTitle(app)));
+/** 'Replaces "Section tabs" in Still Music', with the app's own name for it. */
+function slotLine(L, m, packs) {
+  const [app, ...rest] = m.slot.split('.');
+  return L.replaces(L.slotIn(L.slot[rest.join('.')] || packs.words.slotQuote(m.title), StillPacks.appTitle(app)));
 }
 /* moduleReview(packs, id, { labels, host }): the review sheet before a pack's
    modules run on this device (PACK-FORMAT.md, Packs with modules): who made
    it, what it replaces, what it may reach, its fingerprint. On an update
-   only what is new is marked. Turn on approves it for this fingerprint. */
-function moduleReview(packs, id, { labels = {}, host, onDone } = {}) {
+   only what is new is marked. Turn on approves it for this fingerprint.
+   added: right after adding it, where Cancel only leaves the code off and
+   the page says the rest (no toast here); market: it came from there. */
+/** "Strip: modules on", and where to find it when that is not here. */
+function modulesOnLine(L, packs, info) {
+  const where = info.modules.map((m) => m.shows).find(Boolean);
+  return `${L.modulesOn(info.name)}${where ? `. ${packs.words.shows(where)}` : ''}`;
+}
+// A pack's own words in the review sheet: one line, plain letters (nothing that turns the
+// reading direction or hides), and never so long that what follows is pushed out of sight.
+const plainLine = (v, max) => {
+  const t = String(v ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u115f\u1160\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\u3164\ufeff\uffa0]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
+};
+// The author's own sentence stands in quotation marks there, so it never reads as Still's word; marks inside it become single ones.
+const quoted = (v, max) => plainLine(v, max).replace(/["\u201c\u201d\u201e\u201f\u00ab\u00bb\uff02\u2033\u275d\u275e\u301d-\u301f]/g, "'");
+function moduleReview(packs, id, { labels = {}, host, onDone, added = false, market = false } = {}) {
   const L = packWordsFor(packs, labels);
-  const info = packs.review(id);
-  if (!info) return null;
+  const its = packs.review(id);
+  if (!its) return null;
+  const info = { ...its, name: plainLine(its.name, 40), author: plainLine(its.author, 40), description: quoted(its.description, 140) };
   let chose = false;
   return reviewSheet({
-    host: host || doc.body, label: info.name, onClose: () => { if (!chose) onDone?.(false); },
+    host: host || doc.body, label: info.name, trusted: true, onClose: () => { if (!chose) onDone?.(false); },
     build(b, foot, close) {
       const fresh = (line, isNew) => [isNew && !info.new.first ? L.isNew(line) : line, isNew && !info.new.first];
       // Per module: what it replaces, then what that part shows it, in the app's own words (contracts/slots.json, sees).
       const lines = info.modules.flatMap((m) => [
-        [icon('file', { cls: 'st-ic' }), ...fresh(slotLine(L, m.slot), info.new.slots.includes(m.slot))],
+        [icon('file', { cls: 'st-ic' }), ...fresh(slotLine(L, m, packs), info.new.slots.includes(m.slot))],
+        ...(m.shows ? [[icon('devices', { cls: 'st-ic' }), packs.words.shows(m.shows), false]] : []),
         ...(m.sees ? [[icon('eye', { cls: 'st-ic' }), m.sees, info.new.slots.includes(m.slot) && !info.new.first]] : []),
       ]);
       lines.push(info.hosts.length ? [icon('globe', { cls: 'st-ic' }), ...fresh(L.reaches(info.hosts.join(', ')), info.new.hosts.length > 0)] : [icon('globe', { cls: 'st-ic' }), L.reachesNothing, false]);
       if (info.modules.some((m) => m.wasm)) lines.push([icon('alert', { cls: 'st-ic' }), L.wasm, true]);
-      b.innerHTML = `<h2>${esc(info.name)}</h2><p class="st-review-by">${esc(L.by(info.author, info.version))}</p>${info.description ? `<p class="st-review-what">${esc(info.description)}</p>` : ''}
+      b.innerHTML = `<h2>${esc(info.name)}</h2><p class="st-review-by">${esc(L.by(info.author, info.version))}</p>${info.description ? `<p class="st-review-what">${esc(L.quote(info.description))}</p>` : ''}
         <p class="st-review-label">${esc(L.code)}</p><ul class="st-perms">${lines.map(([ic, t, mark]) => `<li${mark ? ' class="st-new"' : ''}>${ic}<span>${esc(t)}</span></li>`).join('')}</ul>
-        <p class="st-review-note">${esc(L.sealed(info.hosts.length > 0))}</p><p class="st-review-note">${esc(L.perDevice)}</p>`;
+        <p class="st-review-note">${esc(L.sealed(info.hosts.length > 0))}</p><p class="st-review-note">${esc(added ? `${L.perDevice} ${L.codeStaysOff}` : L.perDevice)}</p>${market ? `<p class="st-review-note">${esc(L.from)}</p>` : ''}`;
       foot.innerHTML = `<span class="st-fingerprint">${esc(StillPacks.shortPrint(info.fingerprint))}</span><button class="st-pill" type="button" data-act="cancel">${esc(L.cancel)}</button><button class="st-pill st-primary" type="button" data-act="on">${esc(L.turnOn)}</button>`;
       foot.addEventListener('click', (ev) => {
         const act = ev.target.closest('[data-act]')?.dataset.act;
@@ -6371,7 +7030,8 @@ function moduleReview(packs, id, { labels = {}, host, onDone } = {}) {
         chose = true;
         close();
         const ok = act === 'on' && packs.approve(id);
-        if (ok) { haptic('confirm'); toast(L.modulesOn(info.name), { bold: info.name }); }
+        if (ok) haptic('confirm');
+        if (ok && !added) toast(modulesOnLine(L, packs, info), { bold: info.name });
         onDone?.(!!ok);
       });
     },
@@ -6401,19 +7061,32 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
   const busy = new Set(); // entry ids being downloaded
   const pictures = new Map(); // entry id -> object URL of its preview
 
-  // After any add: the refusal, or the toast with Undo (after the required sheet).
-  function added(r) {
-    if (!r.ok) { toast(L.notAdded(r.reason), { error: true }); haptic('arm', null); return; }
+  // After any add: the refusal, or what still needs an answer (the options it
+  // cannot do without, then whether its code may run), then the toast with Undo.
+  // One pack at a time: the next one waits for this one's answers.
+  function added(r, { market = false } = {}) {
+    if (!r.ok) { toast(L.notAdded(r.reason), { error: true }); haptic('arm', null); return Promise.resolve(); }
     haptic('confirm');
-    const say = (on = true) => {
-      const version = packs.row(r.id)?.version || '';
-      toast(r.updated ? (r.same ? L.same : L.updated)(r.name, version) : on ? L.added(r.name, r.summary) : L.addedOff(r.name), { bold: r.name, action: r.updated ? undefined : L.undo, onAction: r.undo });
-    };
-    if (r.required.length) requiredSheet(r.id, say);
-    else say();
+    return new Promise((done) => {
+      const say = (on, code = '') => {
+        const version = packs.row(r.id)?.version || '';
+        const line = r.updated ? (r.same ? L.same : L.updated)(r.name, version) : !on ? L.addedOff(r.name) : code !== L.codeOff ? L.added(r.name, r.summary) : r.summaryNoCode ? L.added(r.name, r.summaryNoCode) : L.addedOnly(r.name);
+        toast(`${line}${code && `. ${code}`}`, { bold: r.name, action: r.updated ? undefined : L.undo, onAction: r.undo });
+        done();
+      };
+      const code = (on) => askCode(r.id, on && !r.same, { market }, (yes, info) => say(on, yes == null ? '' : yes ? (info.modules.some((m) => m.shows) ? packs.words.shows(info.modules.find((m) => m.shows).shows) : '') : L.codeOff));
+      if (r.required.length) requiredSheet(r.id, code);
+      else code(packs.row(r.id)?.on === true);
+    });
+  }
+  // Whether a pack's code may run here, asked once, when it has a place in this app: then(true | false | null when there is nothing to ask).
+  function askCode(id, on, { market } = {}, then) {
+    if (!on || !packs.asks(id)) { then(null); return; }
+    const info = packs.review(id);
+    moduleReview(packs, id, { labels, host: host(), added: true, market, onDone: (ok) => then(ok, info) });
   }
   async function addFiles(list) {
-    for (const f of list) added(await packs.add(f));
+    for (const f of list) await added(await packs.add(f));
   }
 
   /* ----- the marketplace */
@@ -6438,8 +7111,7 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
     for (const u of StillPacks.marketUpdates(got.packs || [], installed())) updates.set(u.id, u);
     if (page.isConnected) render();
   }
-  // Download, check against the index, then the normal add. A pack with code
-  // shows the review sheet first.
+  // Download, check against the index, then the normal add, which asks about code.
   async function fromMarket(e) {
     if (busy.has(e.id)) return;
     busy.add(e.id);
@@ -6447,40 +7119,11 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
     const done = () => { busy.delete(e.id); paintMarket(); };
     const d = await shop.download(e);
     if (!d.ok) { done(); toast(L.notAdded(d.reason), { error: true }); haptic('arm', null); return; }
-    const info = await packs.inspect(d.bytes);
-    if (!info.ok) { done(); toast(L.notAdded(info.reason), { error: true }); haptic('arm', null); return; }
-    const go = async () => {
-      const r = await packs.add(d.bytes, { source: 'market' });
-      if (r.ok) updates.delete(r.id);
-      busy.delete(e.id);
-      added(r);
-      render();
-    };
-    if (info.modules.length || e.modules) codeSheet(info, go, done, info.installed ? L.update : L.get);
-    else await go();
-  }
-  const replacesLine = (slotId) => slotLine(L, slotId);
-  function codeSheet(info, onAdd, onCancel, action) {
-    let chose = false;
-    reviewSheet({
-      host: host(), label: info.name, onClose: () => { if (!chose) onCancel(); },
-      build(b, foot, close) {
-        const lines = info.modules.map((m) => [icon('file', { cls: 'st-ic' }), replacesLine(m.slot)]);
-        const hosts = [...new Set(info.modules.flatMap((m) => m.hosts))];
-        lines.push([icon('globe', { cls: 'st-ic' }), hosts.length ? L.reaches(hosts.join(', ')) : L.reachesNothing]);
-        b.innerHTML = `<h2>${esc(info.name)}</h2><p class="st-review-by">${esc(L.by(info.author, info.version))}</p>${info.description ? `<p class="st-review-what">${esc(info.description)}</p>` : ''}
-          <p class="st-review-label">${esc(L.code)}</p><ul class="st-perms">${lines.map(([ic, t]) => `<li>${ic}<span>${esc(t)}</span></li>`).join('')}</ul>
-          <p class="st-review-note">${esc(L.codeStaysOff)}</p><p class="st-review-note">${esc(L.from)}</p>`;
-        foot.innerHTML = `<span class="st-fingerprint">${esc(StillPacks.shortPrint(info.fingerprint))}</span><button class="st-pill" type="button" data-act="cancel">${esc(L.cancel)}</button><button class="st-pill st-primary" type="button" data-act="add">${esc(action)}</button>`;
-        foot.addEventListener('click', (ev) => {
-          const act = ev.target.closest('[data-act]')?.dataset.act;
-          if (!act) return;
-          if (act === 'add') chose = true;
-          close();
-          if (act === 'add') onAdd();
-        });
-      },
-    });
+    const r = await packs.add(d.bytes, { source: 'market' });
+    if (r.ok) updates.delete(r.id);
+    busy.delete(e.id);
+    render();
+    added(r, { market: true });
   }
   function marketSection() {
     const sec = h(`<section class="st-settings-group st-market" aria-label="${esc(L.browse)}"><div class="st-settings-rows st-market-list" aria-busy="${!!listing?.loading}"></div></section>`);
@@ -6500,7 +7143,7 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
     const desc = StillPacks.text(e.description, packs.lang);
     const row = h(`<div class="st-settings-row st-info st-market-card" data-id="${esc(e.id)}">
       <span class="st-market-preview" aria-hidden="true"><span>${esc(e.name.charAt(0))}</span></span>
-      <span class="st-settings-copy"><strong>${esc(e.name)} <small>${esc(e.version)}</small></strong>${desc ? `<small>${esc(desc)}</small>` : ''}<small>${esc(`${L.madeBy(e.author)} · ${L.size(e.size)}`)}</small><small>${esc(apps)}</small>${e.modules ? `<small class="st-market-code">${icon('alert', { cls: 'st-ic' })}${esc(L.hasCode)}</small>` : ''}</span>
+      <span class="st-settings-copy"><strong>${esc(e.name)} <small>${esc(e.version)}</small></strong>${desc ? `<small>${esc(desc)}</small>` : ''}<small>${esc(`${L.madeBy(e.author)} · ${L.size(e.size)}`)}</small><small>${esc(apps)}</small>${e.modules ? `<small class="st-market-code st-trusted">${icon('alert', { cls: 'st-ic' })}${esc(L.hasCode)}</small>` : ''}</span>
       <button class="st-pill st-sm" type="button"></button>
     </div>`);
     const pic = pictures.get(e.id);
@@ -6553,7 +7196,12 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
   // On, or first this device's review sheet when the pack arrived from
   // another device with modules (locked here until approved here).
   function turnOn(id, refused) {
-    if (!packs.setOn(id, true)?.review) return;
+    const fresh = packs.row(id)?.available;
+    if (!packs.setOn(id, true)?.review) {
+      // Taken into this list just now: its code asks, as after adding it.
+      if (fresh) askCode(id, true, {}, () => {});
+      return;
+    }
     refused?.();
     moduleReview(packs, id, { labels, host: host(), onDone: (ok) => { if (ok) packs.setOn(id, true); } });
   }
@@ -6655,7 +7303,7 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
       parts = chipsLike(p);
       bodyEl.append(parts);
     }
-    const notes = h('<div class="st-pack-notes" hidden></div>');
+    const notes = h('<div class="st-pack-notes st-trusted" hidden></div>');
     bodyEl.append(notes);
     g.append(bodyEl);
     if (p.canRemove) {
@@ -6859,10 +7507,15 @@ const SYNC_WORDS = {
   en: {
     title: 'Devices',
     home: 'Home',
-    homeLine: 'Sync and one library through your own home',
+    homeLine: 'Your packs and settings the same, through your own home',
+    homeLibrary: 'Sync and one library through your own home',
     connect: 'Connect a device',
     connectLine: 'Your packs and settings the same on your own devices, over Tailscale',
     connectTitle: 'Connect a device',
+    startWhat: 'Continue starts a small sync service on this computer. It keeps your packs and settings the same on your own devices, also while no Still app is open.',
+    startNet: 'Only you can reach it, over your own Tailscale network.',
+    startOff: 'To turn it off, disconnect every device here. With none left, it stops by itself.',
+    goOn: 'Continue',
     connectWhat: 'Open Settings on the other device and press Connect a device there too. Then pick it here, or there.',
     looking: 'Looking for your devices',
     nobody: 'No other device is showing Connect yet.',
@@ -6887,7 +7540,7 @@ const SYNC_WORDS = {
     hours: (n) => `${n} h ago`,
     yesterday: 'yesterday',
     days: (n) => `${n} days ago`,
-    held: (n, by) => `${n} packs were removed on ${by || 'another device'}. Remove them here too?`,
+    held: (n, by) => `${n === 1 ? '1 pack was' : `${n} packs were`} removed on ${by || 'another device'}. Remove ${n === 1 ? 'it' : 'them'} here too?`,
     remove: 'Remove',
     keep: 'Keep',
     locked: (name) => `${name} has parts that run code. Turn it on under Packs to check them here.`,
@@ -6911,10 +7564,15 @@ const SYNC_WORDS = {
   de: {
     title: 'Geräte',
     home: 'Zuhause',
-    homeLine: 'Abgleich und eine Mediathek über dein eigenes Zuhause',
+    homeLine: 'Deine Packs und Einstellungen gleich, über dein eigenes Zuhause',
+    homeLibrary: 'Abgleich und eine Mediathek über dein eigenes Zuhause',
     connect: 'Gerät verbinden',
     connectLine: 'Deine Packs und Einstellungen gleich auf deinen eigenen Geräten, über Tailscale',
     connectTitle: 'Gerät verbinden',
+    startWhat: 'Weiter startet einen kleinen Dienst für den Abgleich auf diesem Computer. Er hält deine Packs und Einstellungen auf deinen eigenen Geräten gleich, auch wenn keine Still-App offen ist.',
+    startNet: 'Nur du erreichst ihn, über dein eigenes Tailscale-Netz.',
+    startOff: 'Zum Ausschalten trenn hier alle Geräte. Ist keins mehr da, hört er von selbst auf.',
+    goOn: 'Weiter',
     connectWhat: 'Öffne die Einstellungen auf dem anderen Gerät und drück dort auch Gerät verbinden. Dann wähl es hier aus, oder dort.',
     looking: 'Suche deine Geräte',
     nobody: 'Noch zeigt kein anderes Gerät Verbinden.',
@@ -6939,7 +7597,7 @@ const SYNC_WORDS = {
     hours: (n) => `vor ${n} Std.`,
     yesterday: 'gestern',
     days: (n) => `vor ${n} Tagen`,
-    held: (n, by) => `${n} Packs wurden auf ${by || 'einem anderen Gerät'} entfernt. Hier auch entfernen?`,
+    held: (n, by) => `${n === 1 ? '1 Pack wurde' : `${n} Packs wurden`} auf ${by || 'einem anderen Gerät'} entfernt. Hier auch entfernen?`,
     remove: 'Entfernen',
     keep: 'Behalten',
     locked: (name) => `${name} hat Teile, die Code ausführen. Schalte es unter Packs ein, um sie hier zu prüfen.`,
@@ -6983,7 +7641,7 @@ const reasonWords = (L, why) => L.needs[why] || L.needs.failed;
 
 function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now = () => Date.now(), home: withHome = true, packs = null } = {}) {
   const L = syncWords(lang, labels);
-  const el = h('<div class="st-devices"></div>');
+  const el = h('<div class="st-devices st-trusted"></div>');
   let status = null, timer = 0, stopped = false, sheet = null, asked = null, installFailed = false;
   const hidden = new Map(); // device id -> name: Disconnect pressed here, not in the service's answer yet
   const unsent = new Map(); // device id -> { name, until, tries, timer }: the call failed, tried again
@@ -7008,13 +7666,14 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
     const list = shown();
     const home = switchRow({
       title: L.home,
-      note: L.homeLine,
-      checked: running() && status.home && list.length > 0,
-      disabled: !running() || !list.length,
+      // Only what this app really syncs: 'library' where there is one, or the app's own { en, de }.
+      note: withHome === 'library' ? L.homeLibrary : typeof withHome === 'object' ? StillPacks.text(withHome, lang) : L.homeLine,
+      checked: running() && status.home,
       onChange: (on) => ask('home.set', { on }),
     });
     home.dataset.row = 'home';
-    if (withHome) rows.push(home);
+    // With no device connected it could not do anything, so it is not there yet.
+    if (withHome && list.length) rows.push(home);
     if (running() && status.held?.ids?.length) {
       const held = h(`<div class="st-settings-row st-info st-devices-held" role="group"><span class="st-settings-copy"><strong>${esc(L.held(status.held.ids.length, status.held.by))}</strong><small>${esc(status.held.names.filter(Boolean).join(', '))}</small></span><span class="st-devices-ask"><button class="st-pill st-sm" type="button" data-keep>${esc(L.keep)}</button><button class="st-pill st-sm st-danger" type="button" data-remove>${esc(L.remove)}</button></span></div>`);
       held.querySelector('[data-keep]').addEventListener('click', () => { haptic('tick'); ask('held.answer', { remove: false }); });
@@ -7093,25 +7752,36 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
   const shrink = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { if (!el.getClientRects().length) flush(); }) : null;
   shrink?.observe(el);
 
+  /** The Connect sheet. With no device connected yet its first step says what will run here; until
+      Continue nothing was started, asked or changed. With one connected the service runs already. */
   function openConnect() {
     if (status && status.running === false && status.runtime === false) return;
     haptic('tick');
-    let shownDone = false;
+    let shownDone = false, begun = !!(running() && status.devices.length), starting = false, drawn = '';
     const s = reviewSheet({
-      host: sheetHost?.() || hostFor(el), label: L.connectTitle,
+      host: sheetHost?.() || hostFor(el), label: L.connectTitle, trusted: true,
       onClose: () => {
         sheet = null;
-        if (running() && status.connect && status.connect.phase !== 'done') ask('connect.cancel');
+        if (begun && running() && status.connect && status.connect.phase !== 'done') ask('connect.cancel');
         poll();
       },
       build(body, foot, close) {
         sheet = {
           render() {
             const c = running() ? status.connect : null;
-            const phase = c?.phase || (status?.running === false && (status.runtime === false || installFailed) ? 'failed' : 'starting');
+            const phase = !begun ? 'intro' : c?.phase || (starting ? 'starting' : installFailed || status?.runtime === false ? 'failed' : running() ? 'starting' : 'intro');
             const who = c?.name || '';
+            // Only when something changed: the button in focus stays the one in focus.
+            const key = JSON.stringify([phase, who, c?.code, c?.nearby, c?.reason, asked, status?.runtime]);
+            if (key === drawn) return;
+            const held = drawn && [body, foot].some((x) => x.contains(doc.activeElement));
+            drawn = key;
             body.dataset.phase = phase;
-            if (phase === 'code' || phase === 'waiting') {
+            if (phase === 'intro') {
+              body.innerHTML = `<h2>${esc(L.connectTitle)}</h2><p class="st-review-what">${esc(L.startWhat)}</p><p class="st-review-what">${esc(L.startNet)}</p><p class="st-review-what st-muted">${esc(L.startOff)}</p>`;
+              foot.innerHTML = `<button class="st-pill" type="button" data-cancel>${esc(L.cancel)}</button><button class="st-pill st-primary" type="button" data-go>${esc(L.goOn)}</button>`;
+              foot.querySelector('[data-go]').addEventListener('click', () => { haptic('tick'); begun = true; start(); });
+            } else if (phase === 'code' || phase === 'waiting') {
               body.innerHTML = `<h2>${esc(L.sameCode)}</h2><p class="st-review-by">${esc(L.on(who))}</p><p class="st-connect-code" aria-live="polite">${esc(c.code)}</p>${phase === 'waiting' ? `<p class="st-review-what st-muted">${esc(L.waitingFor(who))}</p>` : ''}`;
               foot.innerHTML = `<button class="st-pill" type="button" data-cancel>${esc(L.cancel)}</button><button class="st-pill st-primary" type="button" data-confirm${phase === 'waiting' ? ' disabled' : ''}>${esc(L.connectBtn)}</button>`;
               foot.querySelector('[data-confirm]').addEventListener('click', () => { haptic('confirm'); ask('connect.confirm'); });
@@ -7139,6 +7809,8 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
               foot.innerHTML = `<button class="st-pill" type="button" data-cancel>${esc(L.cancel)}</button>`;
             }
             foot.querySelector('[data-cancel]')?.addEventListener('click', close);
+            // The step changed under the keyboard: Cancel, never the button that goes on.
+            if (held && doc.activeElement === doc.body) foot.querySelector('button')?.focus({ preventScroll: true });
           },
         };
         sheet.render();
@@ -7146,13 +7818,21 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
     });
     const start = async () => {
       installFailed = false;
-      if (!running()) {
-        await ask('install');
-        if (!running()) { installFailed = true; sheet?.render(); return; }
+      starting = true;
+      sheet?.render();
+      // Twice: the service may just have switched itself off.
+      for (let i = 0; i < 2 && sheet; i++) {
+        if (!running()) await ask('install');
+        if (!running()) { installFailed = true; break; }
+        await ask('connect.start');
+        if (running()) break;
       }
-      await ask('connect.start');
+      starting = false;
+      // Closed meanwhile: nobody is connecting.
+      if (!sheet) { if (running() && status.connect) ask('connect.cancel'); return; }
+      sheet.render();
     };
-    start();
+    if (begun) start();
     poll();
     return s;
   }
@@ -7200,6 +7880,15 @@ function qtMarketFetch(api) {
     try { done?.(JSON.parse(raw)); } catch { done?.({ error: 'unreachable' }); }
   });
   return StillPacks.marketFetch((url, { etag, max }) => new Promise((resolve) => { const id = ++n; waiting.set(id, resolve); api.marketGet(id, url, etag, max); }));
+}
+/** The computer's quiet through a Qt host (still_quiet.py, still_quiet_qt.h), for sounds.quietFrom.
+    api: the QWebChannel object with quietWatch(on) and the signal quietChanged(quiet). */
+function qtQuiet(api) {
+  return (tell) => {
+    api.quietChanged.connect(tell);
+    api.quietWatch(true);
+    return () => { api.quietWatch(false); api.quietChanged.disconnect(tell); };
+  };
 }
 function qtSyncHost(api) {
   let n = 0;
@@ -7360,7 +8049,7 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
     f.setAttribute('referrerpolicy', 'no-referrer');
     f.setAttribute('credentialless', '');
     f.className = 'st-slot-frame';
-    f.title = `${pick.name}: ${M.slotName(id)}`;
+    f.title = `${pick.name}: ${M.slotTitle(new Map([[id, pick.slot]]), id, packs.words, packs.lang)}`;
     f.style.height = `${Math.max(pick.slot.area.minHeight, 0)}px`;
     // The token names this frame in the host guard's reports; the hosts let
     // the guard check requests itself. Both ride in the first address, which
@@ -7553,16 +8242,21 @@ const StillUI = Object.freeze({
   sliderRow,
   colorRow,
   colorSheet,
+  ask,
   listRow,
   pickRow,
   reorder,
   segments,
+  views,
   grabSwitch,
   actionRow,
   infoRow,
   updateRow,
   themePicker,
   settings,
+  settingsPage,
+  settingsWords,
+  num,
   seam,
   sheet,
   whatsNew,
@@ -7574,14 +8268,15 @@ const StillUI = Object.freeze({
   playPause,
   setPlayPause,
   setIcons,
+  trusted,
   ICONS,
   ICON_NAMES,
   autoPhone,
   haptic,
   setHaptics: (on) => { hapticsOn = !!on; },
   setHapticHandler: (fn) => { nativeHaptic = typeof fn === 'function' ? fn : null; },
-  /** The six moments: play(moment) for an app's own place, quietWhen(fn) for the shell's Do Not Disturb. */
-  sounds: Object.freeze({ play: playSound, quietWhen: (fn) => { quietFn = typeof fn === 'function' ? fn : null; } }),
+  /** The six moments: play(moment) for an app's own place, quietWhen(fn) while the app itself plays, quietFrom(watch) for the computer's Do Not Disturb and media. */
+  sounds: Object.freeze({ play: playSound, quietWhen: (fn) => { quietFn = typeof fn === 'function' ? fn : null; }, quietFrom }),
   spring,
   stretch,
   rubber,
@@ -7622,6 +8317,7 @@ const StillUI = Object.freeze({
   syncWords,
   qtSyncHost,
   qtMarketFetch,
+  qtQuiet,
 });
 if (typeof window !== 'undefined') window.StillUI = StillUI;
 })();

@@ -57,15 +57,15 @@ async function main() {
       await m.run('document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); document.querySelector(".slot-menu, #still-slot-menu")?.hidePopup?.();');
       await wait(300);
       // Settings, top and Agents.
-      await m.run('StillChrome.showSettings(); document.querySelector("#still-settings .agent-gallery-scroll").scrollTop = 0;');
+      await m.run('StillChrome.showSettings(); document.getElementById("still-pages").contentDocument.querySelector("main").scrollTop = 0;');
       await wait(900);
       await shot(`${look}-settings-top`);
       await m.run('StillChrome.showSettings({ section: "agents" });');
       await wait(900);
-      await m.run('[...document.querySelectorAll("#still-settings .settings-row")].find((r) => /Let agents use Still/.test(r.textContent)).click();');
+      await m.run('[...document.getElementById("still-pages").contentDocument.querySelectorAll(".st-settings-row")].find((r) => /Let agents use Still/.test(r.textContent)).click();');
       await wait(500);
       await shot(`${look}-settings-agents`);
-      await m.run('document.querySelector("#still-settings .agent-gallery-close").click();');
+      await m.run('document.getElementById("still-pages").contentDocument.querySelector(".st-settings-close").click();');
       await wait(400);
       // The side chat.
       await m.run('window.StillChat?.toggle();');

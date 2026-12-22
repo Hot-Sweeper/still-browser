@@ -72,6 +72,11 @@ async function main() {
         out.allowed = StillHost.hasCommand("tailscale") ? await run("tailscale", ["status", "--json"]) : null;
         out.t3 = StillHost.hasCommand("t3") ? await run("t3", ["--version"]) : null;
         try { await StillHost.readJSON(home + "/.ssh/config"); out.readSecret = true; } catch { out.readSecret = false; }
+        // Do Not Disturb, for a pack's sounds: one word, yes or no.
+        const quiet = await StillHost.quiet();
+        out.quiet = await quiet.stdout.readString();
+        await quiet.stdin.close();
+        out.quietEnds = (await quiet.wait()).exitCode;
         return out;
       })().then(done, (error) => done({ error: String(error) }));`);
     assert.ok(!seen.error, seen.error);
@@ -92,6 +97,8 @@ async function main() {
     assert.equal(seen.refused.exitCode, 126, 'the broker refuses bash');
     assert.match(seen.refused.text, /not allowed/);
     assert.equal(seen.refusedArgs.exitCode, 126, 'the broker refuses tailscale up');
+    assert.match(seen.quiet, /^[01]\n$/, 'Do Not Disturb is a yes or no');
+    assert.equal(seen.quietEnds, 0, 'and the question ends when nobody listens');
     assert.equal(seen.readSecret, false, 'the broker reads only its three settings files');
     if (seen.allowed) assert.match(seen.allowed.text, /^\s*\{/, 'tailscale status runs outside and answers');
     if (seen.t3) assert.equal(seen.t3.exitCode, 0, `t3 runs outside for the side chat: ${seen.t3.text}`);
@@ -125,12 +132,37 @@ async function main() {
     // Still Search (its sidecar runs inside the sandbox too).
     await m.chrome();
     const search = await m.run(`return WebExtensionPolicy.getByID('still-prototype@tim.local')?.getURL('newtab.html') || '';`);
-    if (search) {
-      await m.content();
-      await m.send('WebDriver:Navigate', { url: `${search}?q=firefox` });
-      await until(() => m.run('return document.querySelectorAll("a[href^=\\"http\\"]").length > 5;'), 'Still Search results', 30000);
-      console.log('search: Still Search answers inside the sandbox');
-    }
+    assert.ok(search, "Still's own pages are there");
+    await m.content();
+    await m.send('WebDriver:Navigate', { url: `${search}?q=firefox` });
+    await until(() => m.run('return document.querySelectorAll("a[href^=\\"http\\"]").length > 5;'), 'Still Search results', 30000);
+    console.log('search: Still Search answers inside the sandbox');
+
+    // The start page's own settings: the language and the search address reach
+    // it although the runtime is read only (it once stayed English and always
+    // used Still Search).
+    await m.chrome();
+    const own = await m.runAsync(`const done = arguments[arguments.length - 1];
+      (async () => {
+        const { StillShared } = ChromeUtils.importESModule("resource://still/StillShared.sys.mjs");
+        const file = Services.dirsvc.get("GreD", Ci.nsIFile).path + "/still-chrome/extension/local-config.json";
+        const started = await IOUtils.readJSON(file);
+        Services.prefs.setStringPref("still.language", "de");
+        Services.prefs.setStringPref("still.search.engine", "duckduckgo");
+        await StillShared.refreshSearchConfig();
+        const changed = await IOUtils.readJSON(file);
+        const code = await IOUtils.writeUTF8(file.replace("local-config.json", "newtab.js"), "no").then(() => "written", () => "refused");
+        Services.prefs.clearUserPref("still.language");
+        Services.prefs.clearUserPref("still.search.engine");
+        await StillShared.refreshSearchConfig();
+        return { started, changed, code };
+      })().then(done, (error) => done({ error: String(error) }));`);
+    assert.ok(!own.error, own.error);
+    assert.ok(own.started.language, 'the start page is told the language at the start');
+    assert.equal(own.changed.language, 'de', 'a language chosen in Settings reaches the start page');
+    assert.match(own.changed.searchUrl, /^https:\/\/duckduckgo\.com\//, 'a search engine chosen in Settings reaches the start page');
+    assert.equal(own.code, 'refused', "the extension's code beside it stays read only");
+    console.log('start page: language and search engine reach it, its code stays read only');
 
     const agentDir = session.agentDir;
     await until(() => fs.existsSync(path.join(agentDir, 'agent.json')), 'agent socket');

@@ -27,6 +27,7 @@ const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 const { setAppIcon } = require('./identity');
+const { LOCAL_CONFIG } = require('./install-runtime');
 
 const APP_ID = 'app.still.Browser';
 const home = os.homedir();
@@ -140,9 +141,13 @@ function serveConnection(socket) {
         return socket.end(Buffer.concat([frame('o', data), exitFrame(0)]));
       }
       if (op === 'icon') { setAppIcon(String(request.look)); return socket.end(exitFrame(0)); }
-      if (op !== 'run') return fail('unknown request');
-      const args = Array.isArray(request.args) ? request.args.map(String) : [];
-      const command = allowedCommand(request.command, args);
+      // Always this build's own files: devices.js for Settings' Devices group,
+      // which knows a fixed list of calls to the sync service, and quiet.js,
+      // which says yes or no (Do Not Disturb) and hears nothing.
+      const own = op === 'devices' || op === 'quiet';
+      if (op !== 'run' && !own) return fail('unknown request');
+      const args = own ? [path.join(__dirname, 'launcher.js'), op] : Array.isArray(request.args) ? request.args.map(String) : [];
+      const command = own ? process.execPath : allowedCommand(request.command, args);
       if (!command) return fail(`not allowed outside the sandbox: ${path.basename(String(request.command || ''))}`);
       // Agents and helpers start in the home folder or Still's chat folder,
       // never anywhere the sandbox names.
@@ -230,7 +235,7 @@ async function startDbusProxy(dir, { file: info, instance }) {
 
 // ------------------------------------------------------------ bubblewrap
 
-function bwrapArgs({ runtime, profile, dataRoot, bus, broker, docs, extraBinds = [] }) {
+function bwrapArgs({ runtime, profile, dataRoot, bus, broker, docs, config, extraBinds = [] }) {
   const args = ['--die-with-parent', '--new-session', '--unshare-ipc', '--unshare-uts', '--unshare-cgroup-try'];
   const ro = (source, target = source) => { if (fs.existsSync(source)) args.push('--ro-bind', source, target); };
   const rw = (source, target = source) => { if (fs.existsSync(source)) args.push('--bind', source, target); };
@@ -286,6 +291,12 @@ function bwrapArgs({ runtime, profile, dataRoot, bus, broker, docs, extraBinds =
   // The phone app that sync offers for download.
   ro(path.join(dataRoot, 'android'));
   ro(runtime);
+  // The one file in it that Still writes: what the start page needs to know
+  // (language, search address, summary server). It lies in this run's own
+  // folder, made new by the launcher on every start and never in a folder
+  // Still can write to, where a link could point the mount somewhere else.
+  const local = path.join(runtime, 'still-chrome', 'extension', LOCAL_CONFIG);
+  if (config && fs.existsSync(local)) rw(config, local);
   rw(profile);
   const downloads = xdgDir('DOWNLOAD', 'Downloads');
   fs.mkdirSync(downloads, { recursive: true });
@@ -409,7 +420,9 @@ async function prepare({ runtime, profile, dataRoot, extraBinds }) {
   const broker = path.join(run, 'host.sock');
   const server = startBroker(broker);
   const docs = path.join(runtimeDir, 'doc', 'by-app', APP_ID);
-  const args = bwrapArgs({ runtime, profile, dataRoot, bus, broker, docs: fs.existsSync(docs) ? docs : '', extraBinds });
+  const config = path.join(run, LOCAL_CONFIG);
+  fs.writeFileSync(config, '{}', { mode: 0o600 });
+  const args = bwrapArgs({ runtime, profile, dataRoot, bus, broker, docs: fs.existsSync(docs) ? docs : '', config, extraBinds });
   // bubblewrap reads the filter from file descriptor 3 (see stdio below).
   const filter = process.env.STILL_SECCOMP === '0' ? null : seccompFilter();
   let filterFd = null;
