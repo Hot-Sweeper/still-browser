@@ -1001,6 +1001,7 @@ private fun SettingsList(app: StillApp, onPair: () -> Unit, onPacks: () -> Unit,
         // group below is the other link: packs and settings with all your computers.
         BasicText(stringResource(R.string.home_what), Modifier.padding(start = 6.dp, end = 6.dp, bottom = 10.dp).offset(y = (-4).dp),
             style = t.type.small.copy(color = t.c.muted))
+        store.version // connected or not shows at once
         val pairing = store.pairing
         Column(group) {
             if (pairing == null) {

@@ -131,6 +131,8 @@ class EdgeBand {
     fun file(shot: IntArray, from: Float, to: Float) {
         val count = shot.size / COLS
         if (count == 0 || shot.all { (it ushr 24) < 16 }) return
+        // The page's scroll bar is in the picture too: the edge takes what is beside it.
+        for (r in 0 until count) shot.fill(shot[r * COLS + COLS - BAR - 1], (r + 1) * COLS - BAR, (r + 1) * COLS)
         val a = (from / CELL).roundToInt()
         val b = (to / CELL).roundToInt()
         val at = place(shot, count, minOf(a, b), maxOf(a, b), b)
@@ -309,6 +311,9 @@ class EdgeBand {
 
     companion object {
         const val COLS = 168
+
+        /** Columns at the right edge that the page's own scroll bar may cover. */
+        private const val BAR = 4
         /** Rows of the screen in one kept row. */
         const val CELL = 4
         /** Kept rows read each time: enough that a fast fling leaves no gap. */

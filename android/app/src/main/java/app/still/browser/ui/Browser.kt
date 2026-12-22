@@ -600,8 +600,8 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     }
     LaunchedEffect(starting) { if (!starting) enter.animateTo(1f, tween(StillTokens.barEntranceMs, easing = StillTokens.ease)) }
     // Keep a picture of the page as it settles: after it loads, after you
-    // scroll, after you arrive on it. It also gives the status bar its colour.
-    LaunchedEffect(slots.current, current.session, current.loading, current.title, scrollTick, geckoView) {
+    // scroll, after you arrive on it, after a sheet over it closes. It also gives the status bar its colour.
+    LaunchedEffect(slots.current, current.session, current.loading, current.title, scrollTick, geckoView, sheet == null) {
         if (current.empty) return@LaunchedEffect
         delay(if (current.loading) 1200 else 380)
         if (!stripOn && sheet == null) capture()
@@ -1012,7 +1012,8 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                 // The sheet is up: the page steps back behind it.
                 val behind = sheet?.let { pictureOf(slots.current) }
                 if (behind != null && !stripOn && !current.empty) {
-                    Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    // On the canvas, like the status bar above it: one surface around the page.
+                    Box(Modifier.fillMaxSize().background(t.canvas)) {
                         Image(
                             behind, null,
                             Modifier.fillMaxSize().graphicsLayer {
