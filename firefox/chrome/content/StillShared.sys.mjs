@@ -217,7 +217,7 @@ function reopenStartPages() {
   const ownHost = policy?.mozExtensionHostname;
   const principal = Services.scriptSecurityManager.getSystemPrincipal();
   for (const win of lazy.BrowserWindowTracker.orderedWindows) {
-    const repair = (tab) => {
+    const repair = (tab, tries = 0) => {
       if (tab.closing || win.closed || tab.hasAttribute("pending")) return;
       // One of our own pages that the session brought back before the extension
       // was there failed, and is never reported as restored: the slot in front
@@ -231,6 +231,12 @@ function reopenStartPages() {
       let spec = browser.currentURI?.spec || "";
       try { if (browser.documentURI?.spec.startsWith("about:neterror")) spec = browser.documentURI.spec; } catch {}
       const startUrl = win.BROWSER_NEW_TAB_URL;
+      // On its way, perhaps to Firefox's own start page (a new slot opened in
+      // the first second): look again once it is there.
+      if (spec === "about:blank" && tab.hasAttribute("busy") && tries < 20) {
+        win.setTimeout(() => repair(tab, tries + 1), 250);
+        return;
+      }
       if (spec === "about:home" || spec === "about:newtab" || (spec === "about:blank" && !tab.hasAttribute("busy") && !browser.userTypedValue)) {
         if (startUrl?.startsWith("moz-extension:")) browser.fixupAndLoadURIString(startUrl, { triggeringPrincipal: principal });
         return;
