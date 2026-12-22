@@ -1,9 +1,10 @@
 // Still's own passkeys end to end, against a local relying party that checks
 // them the way a server does (attestation, COSE key, origin, challenge,
 // ES256 signatures), plus exclude lists, a wrong account password, abort,
-// the security key fallback and a foreign rpId. Disposable profile.
+// the security key fallback and a foreign rpId. Disposable profile and
+// keyring. --sandbox runs it inside Still's outer sandbox, as you use it.
 const http=require('http'),crypto=require('crypto'),fs=require('fs'),path=require('path'),os=require('os'),assert=require('assert/strict');
-const {launch}=require('./session');
+const {launch}=require('./session');const {keyring}=require('./keyring');
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const b64u=b=>Buffer.from(b).toString('base64url'); const unb=s=>Buffer.from(s,'base64url');
 function cborDecode(buf){let i=0;const rd=()=>{const ib=buf[i++],mt=ib>>5,ai=ib&31;let v=ai;if(ai===24)v=buf[i++];else if(ai===25){v=buf.readUInt16BE(i);i+=2}else if(ai===26){v=buf.readUInt32BE(i);i+=4}
@@ -21,7 +22,8 @@ window.doGet=async(uv,allow,rpId)=>{document.documentElement.dataset.out='';try{
   const srv=http.createServer((q,s)=>{s.setHeader('Content-Type','text/html');s.end(PAGE)});
   await new Promise(r=>srv.listen(0,'127.0.0.1',r)); const origin=`http://localhost:${srv.address().port}`;
   const profile=fs.mkdtempSync(path.join(os.tmpdir(),'still-pk-'));
-  const s=await launch({profile,headless:true});const m=s.marionette;
+  const keys=await keyring();
+  const s=await launch({profile,headless:true,sandbox:process.argv.includes('--sandbox')});const m=s.marionette;
   const page=async(js)=>{await m.content(); await m.run(`const sc=document.createElement('script'); sc.textContent=arguments[0]; document.body.append(sc); sc.remove();`,[js]); await m.chrome();};
   const result=async(ms=8000)=>{await m.content();for(let i=0;i<ms/100;i++){const o=await m.run('return document.documentElement.dataset.out');if(o){await m.chrome();return JSON.parse(o)}await wait(100)}await m.chrome();return null};
   const sheet=async()=>{for(let i=0;i<50;i++){const t=await m.run(`const s=document.getElementById('still-passkey-sheet'); return s&&s.classList.contains('visible')?s.textContent:null`);if(t)return t;await wait(100)}return null};
@@ -66,5 +68,5 @@ window.doGet=async(uv,allow,rpId)=>{document.documentElement.dataset.out='';try{
     // 8. rpId for another domain is refused
     await page(`doGet('discouraged',[],'example.com')`); r=await result(); console.log('foreign rpId ->', r?.name); assert.equal(r?.name,'SecurityError');
     console.log('ALL PASS');
-  }catch(e){console.error('FAIL',e.message);process.exitCode=1}finally{await s.stop();fs.rmSync(profile,{recursive:true,force:true});srv.close();}
+  }catch(e){console.error('FAIL',e.message);process.exitCode=1}finally{await s.stop();keys.stop();fs.rmSync(profile,{recursive:true,force:true});srv.close();}
 })();
