@@ -9,6 +9,9 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function main() {
   const dir = path.join(install(testRuntime), 'still-chrome');
+  // Without its engine Still never looks after the service at all, and nothing here means anything.
+  const engine = path.join(dir, 'searxng', process.platform === 'win32' ? 'searxng-sidecar.exe' : 'searxng-sidecar');
+  assert.ok(fs.existsSync(engine), 'Still Search is not built in this checkout (build/searxng-sidecar): run node scripts/build-searxng.js, or link the folder of a checkout that has it');
   const originals = new Map();
   let checks = 0, session;
   const server = http.createServer((req, res) => {

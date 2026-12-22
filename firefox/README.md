@@ -470,8 +470,9 @@ solid tints instead of backdrop blur to avoid extra render passes while scrollin
 
 `npm run firefox:check-refresh` scrolls Still's actual YouTube home UI with
 200 cards and local thumbnails. It records content animation intervals and
-compositor frame intervals, checking both against the detected monitor refresh
-rate. This is a local rendering workload, not a guarantee for arbitrary live
+compositor frame intervals. On Linux it runs on a desktop of its own at 144 Hz
+and scrolls with real wheel notches; elsewhere it measures against the detected
+monitor refresh rate. This is a local rendering workload, not a guarantee for arbitrary live
 website scripts or network activity.
 
 ### Native watch-page playback
@@ -486,11 +487,11 @@ Live mirrored edges are now off by default. The one-time
 edge default while retaining other Player Lab settings. After that migration,
 an explicit opt-in is preserved. Player Lab labels this effect as extra GPU work.
 
-If enabled, optional decoration stays below the native video, is capped at
-1920 pixels/1x CSS resolution, and stops uploading only when offscreen, hidden or paused.
-Live edges keep updating during scrolling, gated by video frame changes. It never replaces the picture. Perfect synchronization between separate
-video/canvas
-surfaces is not guaranteed; playback performance takes precedence.
+If enabled, the edges are copies of the video element that play its own captured
+stream, below the native video. They share its decoded frames, upload nothing
+themselves, and keep moving during scrolling. They never replace the picture.
+A looping video that has already been round once can stand still when Firefox
+captures it; the edges notice that and seek it to where it is.
 
 Player time/control and comment mutations do not trigger broad page scans.
 The home helper skips watch-page mutations. Native smooth scrolling, spring

@@ -1,7 +1,7 @@
 // A desktop of its own for the checks that need a real window (Linux): a KWin
 // without a screen, with its own runtime folder and message bus. Nothing
 // appears on the desktop you work on, and nothing there can disturb a check.
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -11,7 +11,8 @@ async function until(check, label) {
   throw new Error(`The check's own desktop did not start: ${label}`);
 }
 
-async function desktop({ width = 1600, height = 1000 } = {}) {
+/** hz: how often its screen is drawn in a second (KWin's own without a screen is 60). */
+async function desktop({ width = 1600, height = 1000, hz = 60 } = {}) {
   // Sockets only, and their paths must stay short.
   const run = fs.mkdtempSync('/tmp/still-desk-');
   fs.chmodSync(run, 0o700);
@@ -41,6 +42,13 @@ async function desktop({ width = 1600, height = 1000 } = {}) {
     start('kwin_wayland', ['--virtual', '--socket', 'still-check', '--width', String(width), '--height', String(height),
       '--no-lockscreen', '--no-global-shortcuts', '--no-kactivities'], { KWIN_WAYLAND_NO_PERMISSION_CHECKS: '1' });
     await until(() => fs.existsSync(path.join(run, 'still-check')), 'kwin_wayland');
+    if (hz !== 60) {
+      const kscreen = (...list) => spawnSync('kscreen-doctor', list, { env: { ...env, WAYLAND_DISPLAY: 'still-check' }, encoding: 'utf8', timeout: 10000 }).stdout || '';
+      const set = () => new RegExp(`@${hz - 1}\\.\\d+\\*|@${hz}(\\.\\d+)?\\*`).test(kscreen('-o').replace(/\x1b\[[0-9;]*m/g, ''));
+      kscreen(`output.Virtual-0.addCustomMode.${width}.${height}.${hz * 1000}.full`);
+      kscreen(`output.Virtual-0.mode.${width}x${height}@${hz}`);
+      await until(set, `a screen at ${hz} Hz (kscreen-doctor)`);
+    }
   } catch (error) { await stop(); throw error; }
   return { env: { ...env, WAYLAND_DISPLAY: 'still-check' }, stop };
 }
