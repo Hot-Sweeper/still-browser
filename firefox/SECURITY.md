@@ -24,7 +24,10 @@ only:
 - Downloads, which it can write;
 - Desktop, Documents, Pictures, Videos and Music, read only, so uploads and
   drag and drop just work;
-- its own runtime, read only, so nothing inside can change Still itself.
+- its own runtime, read only, so nothing inside can change Still itself. One
+  small data file in it is the exception: what the start page needs to know
+  (language, search address, summary server). The launcher makes it new for
+  every run, outside every folder Still can write to.
 
 The rest of the home folder is not there: SSH and GPG keys, other apps'
 settings and tokens, T3's data, projects, shell startup files and autostart.
