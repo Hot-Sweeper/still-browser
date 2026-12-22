@@ -334,15 +334,34 @@ let start = { look: { vars: {}, sections: ["brand", "search"], logo: "", picture
 const pages = new Set();
 /** Only plain values: names of Still's own tokens, colours and numbers. */
 const VALUE = /^[#a-z0-9(),.%\s-]{1,120}$/i;
-export function setStartLook({ vars = {}, sections, logo = "", picture = "", veil = 0 }) {
+// What the next start has to know before the packs are read: nothing for Still's own look, or the
+// theme and, where a pack changes it, the canvas in it ("dark #1b1512"). See firstLook and groundOf.
+const FIRST_PREF = "still.packs.firstLook";
+const plain = JSON.stringify(start.look);
+let known;
+const lookKnown = new Promise((resolve) => { known = resolve; });
+export function setStartLook({ vars = {}, sections, logo = "", picture = "", veil = 0, theme = "" }) {
   const clean = {};
   for (const [name, value] of Object.entries(vars)) if (/^--still-[a-z0-9-]+$/.test(name) && VALUE.test(value) && !/url\s*\(/i.test(value)) clean[name] = value;
   const image = (url) => /^data:image\/(png|webp);base64,[a-z0-9+/=]*$/i.test(url) ? url : "";
   const look = { vars: clean, sections: sections.filter((name) => ["brand", "search", "sites", "bookmarks"].includes(name)),
     logo: image(logo), picture: image(picture), veil: Math.max(0, Math.min(1, Number(veil) || 0)) };
+  const first = JSON.stringify(look) === plain ? "" : `${theme} ${clean["--still-canvas"] || ""}`.trim();
+  if (first !== Services.prefs.getStringPref(FIRST_PREF, "")) Services.prefs.setStringPref(FIRST_PREF, first);
+  known();
   if (JSON.stringify(look) === JSON.stringify(start.look)) return;
   start = { look, version: start.version + 1 };
   for (const page of pages) page.look();
 }
 export const startLook = () => start.look;
+/** The look for a page about to be drawn. Right after a start with a pack it waits for the pack, a moment at most. */
+export async function firstLook() {
+  if (Services.prefs.getStringPref(FIRST_PREF, "")) await Promise.race([lookKnown, new Promise((resolve) => lazy.setTimeout(resolve, 2000))]);
+  return start.look;
+}
+/** The pack's canvas as it was last seen in this theme, "" for Still's own. */
+export function groundOf(theme) {
+  const [was, ...canvas] = Services.prefs.getStringPref(FIRST_PREF, "").split(" ");
+  return was === theme && theme !== "oled" ? canvas.join(" ") : "";
+}
 export const startPages = pages;

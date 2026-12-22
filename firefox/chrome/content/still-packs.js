@@ -13,7 +13,7 @@
 // icon and the red of "Not secure" are Still's.
 window.installStillPacks = function (still) {
   const { h, layer, chrome, slotRow, topControls, buttons, icon, localize, address } = still;
-  const { safePicture, pictureUrl, safeSound, setStartLook, joinSettings, mirrorSettings } = ChromeUtils.importESModule("resource://still/StillPacks.sys.mjs");
+  const { safePicture, pictureUrl, safeSound, setStartLook, firstLook, groundOf, joinSettings, mirrorSettings } = ChromeUtils.importESModule("resource://still/StillPacks.sys.mjs");
   const { hearQuiet } = ChromeUtils.importESModule("resource://still/StillQuiet.sys.mjs");
   const root = document.documentElement;
   const PARTS = ["#still-chrome", "#still-address", "#still-tab-dock", "#still-chat", "#still-toast", "#still-replacement-backdrop",
@@ -95,6 +95,24 @@ window.installStillPacks = function (still) {
   }
 
   /* ---------------------------------------------------------- the new tab */
+  // The picture behind it, drawn once: a start asks for it several times in its first second.
+  let behind = null;
+  async function behindStart(blob) {
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const key = `${blob.type} ${new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)).join(" ")}`;
+    if (behind?.key !== key) {
+      const mine = behind = { key, drawn: (async () => {
+        const image = await safePicture(bytes, blob.type);
+        const small = new OffscreenCanvas(48, 48), pen = small.getContext("2d");
+        pen.drawImage(image.canvas, 0, 0, 48, 48);
+        const { data } = pen.getImageData(0, 0, 48, 48), pixels = [];
+        for (let i = 0; i < data.length; i += 4) pixels.push([data[i], data[i + 1], data[i + 2]]);
+        return { pixels, url: await pictureUrl(image, true) };
+      })() };
+      mine.drawn.catch(() => { if (behind === mine) behind = null; });
+    }
+    return behind.drawn;
+  }
   let startRun = 0;
   async function drawStart(changes, theme) {
     const run = ++startRun, vars = { ...changes }, sections = engine.layout().options["newtab.sections"];
@@ -103,17 +121,13 @@ window.installStillPacks = function (still) {
     try {
       const file = await engine.background("newtab", theme);
       if (file) {
-        const image = await safePicture(new Uint8Array(await file.blob.arrayBuffer()), file.blob.type);
-        const small = new OffscreenCanvas(48, 48), pen = small.getContext("2d");
-        pen.drawImage(image.canvas, 0, 0, 48, 48);
-        const { data } = pen.getImageData(0, 0, 48, 48), pixels = [];
-        for (let i = 0; i < data.length; i += 4) pixels.push([data[i], data[i + 1], data[i + 2]]);
+        const { url, pixels } = await behindStart(file.blob);
         veil = engine.scrim(theme, pixels);
-        picture = await pictureUrl(image, true);
+        picture = url;
         vars["--still-picture-muted"] = engine.mutedOnPicture(theme);
       }
     } catch (error) { console.error(error); }
-    if (run === startRun) setStartLook({ vars, sections, logo, picture, veil });
+    if (run === startRun) setStartLook({ vars, sections, logo, picture, veil, theme });
   }
 
   /* ----------------------------------------------------------- the places */
@@ -245,6 +259,7 @@ window.installStillPacks = function (still) {
   let given = "", leave = null;
   function apply(from, changes, theme, site) {
     engine = from;
+    ground(theme === "oled" ? "" : changes["--still-canvas"]);
     paint(changes, site);
     place();
     still.motion(engine.script());
@@ -258,6 +273,16 @@ window.installStillPacks = function (still) {
     still.refresh(now !== given);
     given = now;
   }
+  // What lies behind the pages and the start's mark (--still-ground in still-window.css): from the first
+  // picture on in the pack's canvas, as it was last time, before the packs are read. Only there: a
+  // prompt never gets it.
+  const groundSheet = new CSSStyleSheet();
+  document.adoptedStyleSheets.push(groundSheet);
+  function ground(canvas) {
+    groundSheet.replaceSync(canvas ? ":root[still] :is(#tabbrowser-tabpanels, #still-splash) {}" : "");
+    groundSheet.cssRules[0]?.style.setProperty("--still-ground", canvas);
+  }
+  ground(groundOf(still.pages.theme()));
   const frame = h("iframe", { id: "still-pages", title: localize("Settings") });
   const insets = () => {
     const now = getComputedStyle(root);
@@ -280,7 +305,7 @@ window.installStillPacks = function (still) {
   frame.src = still.pagesUrl;
   window.addEventListener("unload", () => { leave?.(); unhear?.(); }, { once: true });
 
-  const api = { frame, sync, sound: play, get pages() { return frame.dataset.ready ? pages() : null; }, update: () => pages()?.updateTheme?.(),
+  const api = { frame, sync, firstLook, sound: play, get pages() { return frame.dataset.ready ? pages() : null; }, update: () => pages()?.updateTheme?.(),
     /** Runs when the pages are ready (at once when they are). */
     ready: (then) => { if (frame.dataset.ready || frame.dataset.error) then(); else later.push(then); },
     addressShown: () => root.hasAttribute("still-address"),

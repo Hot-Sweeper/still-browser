@@ -337,6 +337,11 @@ and live view as above).
   Started from a checkout any other way, Still builds the extension itself when
   a source changed since the last build (`check-build` tests it).
 - `npm run firefox:check` checks syntax and lints the extension.
+- `npm run firefox:check-first-paint` records a screen of its own (Xvfb and
+  ffmpeg) with the browser slowed down and looks at every picture of a first
+  start, a later start and three new tabs, in OLED, dark, light and with a pack:
+  the right ground from the first one on, no flash. `STILL_CHECK_OUT=<folder>`
+  keeps the pictures.
 - `npm run firefox:check-packs`, `check-pack-parts`, `check-pack-safety` and
   `check-own-settings` put a loud pack (`tools/fixtures/carnival`) and a hostile
   one in a disposable window: every part on, changed and off, every type of

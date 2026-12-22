@@ -10,7 +10,7 @@ const { browserArgs, browserEnv } = require('../identity');
 
 const extensionDir = path.join(__dirname, '..', 'build');
 
-async function launch({ profile, port = 2828 + Math.floor(Math.random() * 500), headless = false, extension = false, imports = false, cleanup = false, args = [], marionette: useMarionette = true, prefs = {}, sandbox = false } = {}) {
+async function launch({ profile, port = 2828 + Math.floor(Math.random() * 500), headless = false, extension = false, imports = false, cleanup = false, args = [], marionette: useMarionette = true, prefs = {}, sandbox = false, wrap = [] } = {}) {
   const runtime = install(testRuntime);
   const disposable = !profile;
   const profileDir = profile || fs.mkdtempSync(path.join(os.tmpdir(), 'still-ff-'));
@@ -43,7 +43,8 @@ async function launch({ profile, port = 2828 + Math.floor(Math.random() * 500), 
     // checks want them.
     ...(imports ? [] : ['user_pref("still.import.electron.done", true);', 'user_pref("still.import.history.done", true);'])
   ].join('\n'));
-  const firefox = [path.join(runtime, executableName),
+  // wrap: what the browser is started through (a slower computer, another screen); it must hand over with exec.
+  const firefox = [...wrap, path.join(runtime, executableName),
     ...browserArgs(), '-no-remote', '-profile', profileDir, ...(useMarionette ? ['--marionette', '--remote-allow-system-access'] : []),
     ...(headless ? ['--headless'] : []), ...args
   ];
