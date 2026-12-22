@@ -99,7 +99,7 @@ const READ = `
     /* ---- the questions */
     // Every part of the window that is not one of Still's packable parts.
     const questions = () => run(`const out = {};
-      const PARTS = ["still-chrome","still-address","still-tab-dock","still-chat","still-toast","still-replacement-backdrop","still-agent-gallery","still-settings","still-new-slot-edge"];
+      const PARTS = ["still-chrome","still-address","still-tab-dock","still-chat","still-toast","still-replacement-backdrop","still-agent-gallery","still-settings","still-new-slot-edge","still-start"];
       const name = (node) => node.id || node.className || node.localName;
       for (const node of [root, document.body, document.getElementById("notification-popup"), ...document.querySelectorAll("#still-layer > *, #mainPopupSet > panel, popupset > menupopup")]) {
         if (!node || PARTS.includes(node.id) || node.matches(".still-slot-float, .st-menu")) continue;
