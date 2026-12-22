@@ -730,8 +730,10 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     }
 
     BackHandler(enabled = fullScreen) { current.session?.exitFullScreen() }
-    BackHandler(enabled = baseEditing) { baseEditing = false }
     BackHandler(enabled = sheet == null && !pairOpen && !fullScreen && current.canGoBack) { current.session?.goBack() }
+    // Back puts the Base layout's tab strip or menu away before it leaves a page or Still.
+    BackHandler(enabled = base && (tabsOpen || baseMenu) && !baseEditing && !fullScreen && sheet == null) { tabsOpen = false; baseMenu = false }
+    BackHandler(enabled = baseEditing && sheet == null) { baseEditing = false }
     // The sheet follows the back swipe down, the page showing under it, and
     // springs back up if the swipe is let go short.
     BackFollow(
@@ -1758,11 +1760,18 @@ private fun StartPage(
         val siteRows = if ("sites" in sections) minOf(2, (sites.size + 3) / 4) else 0
         val sitesHeight = if (siteRows == 0) 0.dp else TileHeight * siteRows + 6.dp * (siteRows - 1) + 14.dp
         val shown = sections.filter { it == "search" || it == "brand" || (it == "sites" && siteRows > 0) }
-        fun heightOf(section: String) = when (section) { "brand" -> head; "search" -> SearchHeight + if (paired) 0.dp else 54.dp; else -> sitesHeight }
+        // The name keeps its room under it; set after another section it gets the same room above it too.
+        val brandRoom = head - 52.dp
+        val brandAfter = shown.indexOf("brand") > 0
+        fun heightOf(section: String) = when (section) {
+            "brand" -> if (brandAfter) head + brandRoom else head
+            "search" -> SearchHeight + if (paired) 0.dp else 54.dp
+            else -> sitesHeight
+        }
         val restHeight = shown.fold(0.dp) { sum, it -> sum + heightOf(it) }
         val stackTop = ((maxHeight - 120.dp - restHeight) / 2).coerceAtLeast(16.dp)
         val at = HashMap<String, androidx.compose.ui.unit.Dp>()
-        shown.fold(stackTop) { y, it -> at[it] = y; y + heightOf(it) }
+        shown.fold(stackTop) { y, it -> at[it] = if (it == "brand" && brandAfter) y + brandRoom else y; y + heightOf(it) }
         val restTop = at.getValue("search")
         travel[0] = with(density) { (restTop - 10.dp).toPx() }.coerceAtLeast(1f)
         val top = androidx.compose.ui.unit.lerp(restTop, 10.dp, k) + with(density) { pull.value.toDp() }
