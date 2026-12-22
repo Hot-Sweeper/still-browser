@@ -1,0 +1,2072 @@
+{
+ "note": "Who counts and what is kept (takeRecords, storeSettle, storeHeal). Here a signature is \"ok:\" and the public key, and a device id the first 16 letters of it. uses: the apps here by their contracts, the apps with lists, the packs with their options.",
+ "me": {
+  "id": "aaaaaaaaaaaaaaaa",
+  "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+  "s": "aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+ },
+ "now": 1766200001000,
+ "uses": {
+  "contracts": {
+   "still-music": {
+    "app": "still-music",
+    "version": 1,
+    "settings": [
+     {
+      "key": "crossfade",
+      "type": "number",
+      "min": 0,
+      "max": 12
+     },
+     {
+      "key": "volume",
+      "type": "number",
+      "min": 0,
+      "max": 1,
+      "local": true
+     }
+    ]
+   }
+  },
+  "lists": [
+   "still-music"
+  ],
+  "packs": {
+   "ink": [
+    "tone"
+   ]
+  },
+  "unread": [
+   "still-unread"
+  ]
+ },
+ "take": [
+  {
+   "name": "a connected device is heard, one nobody knows is not",
+   "store": {
+    "seq": 1,
+    "records": {
+     "devices|aaaaaaaaaaaaaaaa": {
+      "type": "devices",
+      "key": "aaaaaaaaaaaaaaaa",
+      "fields": {
+       "bbbbbbbbbbbbbbbb": {
+        "v": {
+         "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+         "s": "bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        },
+        "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+        "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 1
+       }
+      }
+     }
+    }
+   },
+   "records": [
+    {
+     "type": "settings",
+     "key": "still-music",
+     "fields": {
+      "crossfade": {
+       "v": 4,
+       "at": "019b39b93e03-0000-bbbbbbbbbbbbbbbb",
+       "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "fade": {
+       "v": 4,
+       "at": "019b39b93e03-0000-cccccccccccccccc",
+       "sig": "ok:ccccccccccccccccAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "got": {
+     "changed": 1,
+     "refused": 1,
+     "waiting": false,
+     "newest": "019b39b93e03-0000-bbbbbbbbbbbbbbbb"
+    },
+    "store": {
+     "seq": 2,
+     "records": {
+      "devices|aaaaaaaaaaaaaaaa": {
+       "type": "devices",
+       "key": "aaaaaaaaaaaaaaaa",
+       "fields": {
+        "bbbbbbbbbbbbbbbb": {
+         "v": {
+          "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+          "s": "bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+         },
+         "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+         "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 1
+        }
+       }
+      },
+      "settings|still-music": {
+       "type": "settings",
+       "key": "still-music",
+       "fields": {
+        "crossfade": {
+         "v": 4,
+         "at": "019b39b93e03-0000-bbbbbbbbbbbbbbbb",
+         "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 2
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "a device counts through one that does, in whatever order it comes",
+   "store": {
+    "seq": 1,
+    "records": {
+     "devices|aaaaaaaaaaaaaaaa": {
+      "type": "devices",
+      "key": "aaaaaaaaaaaaaaaa",
+      "fields": {
+       "bbbbbbbbbbbbbbbb": {
+        "v": {
+         "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+         "s": "bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        },
+        "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+        "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 1
+       }
+      }
+     }
+    }
+   },
+   "records": [
+    {
+     "type": "settings",
+     "key": "still-music",
+     "fields": {
+      "crossfade": {
+       "v": 4,
+       "at": "019b39b93e03-0000-dddddddddddddddd",
+       "sig": "ok:ddddddddddddddddAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      }
+     }
+    },
+    {
+     "type": "devices",
+     "key": "cccccccccccccccc",
+     "fields": {
+      "dddddddddddddddd": {
+       "v": {
+        "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+        "s": "ddddddddddddddddAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+       },
+       "at": "019b39b93e02-0000-cccccccccccccccc",
+       "sig": "ok:ccccccccccccccccAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      }
+     }
+    },
+    {
+     "type": "devices",
+     "key": "bbbbbbbbbbbbbbbb",
+     "fields": {
+      "cccccccccccccccc": {
+       "v": {
+        "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+        "s": "ccccccccccccccccAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+       },
+       "at": "019b39b93e02-0000-bbbbbbbbbbbbbbbb",
+       "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "got": {
+     "changed": 3,
+     "refused": 0,
+     "waiting": false,
+     "newest": "019b39b93e03-0000-dddddddddddddddd"
+    },
+    "store": {
+     "seq": 4,
+     "records": {
+      "devices|aaaaaaaaaaaaaaaa": {
+       "type": "devices",
+       "key": "aaaaaaaaaaaaaaaa",
+       "fields": {
+        "bbbbbbbbbbbbbbbb": {
+         "v": {
+          "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+          "s": "bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+         },
+         "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+         "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 1
+        }
+       }
+      },
+      "devices|bbbbbbbbbbbbbbbb": {
+       "type": "devices",
+       "key": "bbbbbbbbbbbbbbbb",
+       "fields": {
+        "cccccccccccccccc": {
+         "v": {
+          "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+          "s": "ccccccccccccccccAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+         },
+         "at": "019b39b93e02-0000-bbbbbbbbbbbbbbbb",
+         "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 2
+        }
+       }
+      },
+      "devices|cccccccccccccccc": {
+       "type": "devices",
+       "key": "cccccccccccccccc",
+       "fields": {
+        "dddddddddddddddd": {
+         "v": {
+          "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+          "s": "ddddddddddddddddAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+         },
+         "at": "019b39b93e02-0000-cccccccccccccccc",
+         "sig": "ok:ccccccccccccccccAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 3
+        }
+       }
+      },
+      "settings|still-music": {
+       "type": "settings",
+       "key": "still-music",
+       "fields": {
+        "crossfade": {
+         "v": 4,
+         "at": "019b39b93e03-0000-dddddddddddddddd",
+         "sig": "ok:ddddddddddddddddAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 4
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "nobody counts by their own word, or by a wrong id",
+   "store": {
+    "seq": 1,
+    "records": {
+     "devices|aaaaaaaaaaaaaaaa": {
+      "type": "devices",
+      "key": "aaaaaaaaaaaaaaaa",
+      "fields": {
+       "bbbbbbbbbbbbbbbb": {
+        "v": {
+         "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+         "s": "bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        },
+        "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+        "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 1
+       }
+      }
+     }
+    }
+   },
+   "records": [
+    {
+     "type": "devices",
+     "key": "cccccccccccccccc",
+     "fields": {
+      "cccccccccccccccc": {
+       "v": {
+        "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+        "s": "ccccccccccccccccAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+       },
+       "at": "019b39b93e02-0000-cccccccccccccccc",
+       "sig": "ok:ccccccccccccccccAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "dddddddddddddddd": {
+       "v": {
+        "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+        "s": "ddddddddddddddddAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+       },
+       "at": "019b39b93e02-0000-cccccccccccccccc",
+       "sig": "ok:ccccccccccccccccAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      }
+     }
+    },
+    {
+     "type": "devices",
+     "key": "bbbbbbbbbbbbbbbb",
+     "fields": {
+      "eeeeeeeeeeeeeeee": {
+       "v": {
+        "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+        "s": "ffffffffffffffffAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+       },
+       "at": "019b39b93e02-0000-bbbbbbbbbbbbbbbb",
+       "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      }
+     }
+    },
+    {
+     "type": "devices",
+     "key": "cccccccccccccccc",
+     "fields": {
+      "dddddddddddddddd": {
+       "v": {
+        "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+        "s": "ddddddddddddddddAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+       },
+       "at": "019b39b93e02-0000-bbbbbbbbbbbbbbbb",
+       "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      }
+     }
+    },
+    {
+     "type": "settings",
+     "key": "still-music",
+     "fields": {
+      "crossfade": {
+       "v": 4,
+       "at": "019b39b93e03-0000-dddddddddddddddd",
+       "sig": "ok:ddddddddddddddddAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "fade": {
+       "v": 4,
+       "at": "019b39b93e03-0000-eeeeeeeeeeeeeeee",
+       "sig": "ok:eeeeeeeeeeeeeeeeAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "got": {
+     "changed": 0,
+     "refused": 3,
+     "waiting": false,
+     "newest": null
+    },
+    "store": {
+     "seq": 1,
+     "records": {
+      "devices|aaaaaaaaaaaaaaaa": {
+       "type": "devices",
+       "key": "aaaaaaaaaaaaaaaa",
+       "fields": {
+        "bbbbbbbbbbbbbbbb": {
+         "v": {
+          "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+          "s": "bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+         },
+         "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+         "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 1
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "Disconnected, and whoever only it named goes with it",
+   "store": {
+    "seq": 2,
+    "records": {
+     "devices|aaaaaaaaaaaaaaaa": {
+      "type": "devices",
+      "key": "aaaaaaaaaaaaaaaa",
+      "fields": {
+       "bbbbbbbbbbbbbbbb": {
+        "v": {
+         "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+         "s": "bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        },
+        "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+        "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 1
+       },
+       "cccccccccccccccc": {
+        "v": {
+         "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+         "s": "ccccccccccccccccAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        },
+        "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+        "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 2
+       }
+      }
+     }
+    }
+   },
+   "records": [
+    {
+     "type": "settings",
+     "key": "still-music",
+     "fields": {
+      "crossfade": {
+       "v": 4,
+       "at": "019b39b93e03-0000-cccccccccccccccc",
+       "sig": "ok:ccccccccccccccccAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "fade": {
+       "v": 4,
+       "at": "019b39b93e03-0000-dddddddddddddddd",
+       "sig": "ok:ddddddddddddddddAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "x": {
+       "v": 1,
+       "at": "019b39b93e03-0000-bbbbbbbbbbbbbbbb",
+       "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      }
+     }
+    },
+    {
+     "type": "devices",
+     "key": "cccccccccccccccc",
+     "fields": {
+      "dddddddddddddddd": {
+       "v": {
+        "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+        "s": "ddddddddddddddddAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+       },
+       "at": "019b39b93e02-0000-cccccccccccccccc",
+       "sig": "ok:ccccccccccccccccAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      }
+     }
+    },
+    {
+     "type": "revoked",
+     "key": "",
+     "fields": {
+      "device/cccccccccccccccc": {
+       "v": {
+        "name": "c"
+       },
+       "at": "019b39b93e05-0000-bbbbbbbbbbbbbbbb",
+       "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "got": {
+     "changed": 3,
+     "refused": 2,
+     "waiting": false,
+     "newest": "019b39b93e05-0000-bbbbbbbbbbbbbbbb"
+    },
+    "store": {
+     "seq": 5,
+     "records": {
+      "devices|aaaaaaaaaaaaaaaa": {
+       "type": "devices",
+       "key": "aaaaaaaaaaaaaaaa",
+       "fields": {
+        "bbbbbbbbbbbbbbbb": {
+         "v": {
+          "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+          "s": "bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+         },
+         "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+         "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 1
+        },
+        "cccccccccccccccc": {
+         "v": {
+          "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+          "s": "ccccccccccccccccAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+         },
+         "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+         "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 2
+        }
+       }
+      },
+      "devices|cccccccccccccccc": {
+       "type": "devices",
+       "key": "cccccccccccccccc",
+       "fields": {
+        "dddddddddddddddd": {
+         "v": {
+          "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+          "s": "ddddddddddddddddAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+         },
+         "at": "019b39b93e02-0000-cccccccccccccccc",
+         "sig": "ok:ccccccccccccccccAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 3
+        }
+       }
+      },
+      "revoked|": {
+       "type": "revoked",
+       "key": "",
+       "fields": {
+        "device/cccccccccccccccc": {
+         "v": {
+          "name": "c"
+         },
+         "at": "019b39b93e05-0000-bbbbbbbbbbbbbbbb",
+         "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 4
+        }
+       }
+      },
+      "settings|still-music": {
+       "type": "settings",
+       "key": "still-music",
+       "fields": {
+        "x": {
+         "v": 1,
+         "at": "019b39b93e03-0000-bbbbbbbbbbbbbbbb",
+         "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 5
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "a Disconnect of a device nobody named is none",
+   "store": {
+    "seq": 1,
+    "records": {
+     "devices|aaaaaaaaaaaaaaaa": {
+      "type": "devices",
+      "key": "aaaaaaaaaaaaaaaa",
+      "fields": {
+       "bbbbbbbbbbbbbbbb": {
+        "v": {
+         "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+         "s": "bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        },
+        "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+        "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 1
+       }
+      }
+     }
+    }
+   },
+   "records": [
+    {
+     "type": "revoked",
+     "key": "",
+     "fields": {
+      "device/eeeeeeeeeeeeeeee": {
+       "v": {
+        "name": "e"
+       },
+       "at": "019b39b93e05-0000-bbbbbbbbbbbbbbbb",
+       "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "got": {
+     "changed": 0,
+     "refused": 1,
+     "waiting": false,
+     "newest": null
+    },
+    "store": {
+     "seq": 1,
+     "records": {
+      "devices|aaaaaaaaaaaaaaaa": {
+       "type": "devices",
+       "key": "aaaaaaaaaaaaaaaa",
+       "fields": {
+        "bbbbbbbbbbbbbbbb": {
+         "v": {
+          "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+          "s": "bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+         },
+         "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+         "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 1
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "a wrong signature is refused and takes no room",
+   "store": {
+    "seq": 1,
+    "records": {
+     "devices|aaaaaaaaaaaaaaaa": {
+      "type": "devices",
+      "key": "aaaaaaaaaaaaaaaa",
+      "fields": {
+       "bbbbbbbbbbbbbbbb": {
+        "v": {
+         "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+         "s": "bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        },
+        "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+        "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 1
+       }
+      }
+     }
+    }
+   },
+   "records": [
+    {
+     "type": "settings",
+     "key": "still-player",
+     "fields": {
+      "a": {
+       "v": 1,
+       "at": "019b39b93e03-0000-bbbbbbbbbbbbbbbb",
+       "sig": "no"
+      },
+      "b": {
+       "v": 1,
+       "at": "019b39b93e03-0000-bbbbbbbbbbbbbbbb",
+       "sig": "no"
+      },
+      "c": {
+       "v": 1,
+       "at": "019b39b93e03-0000-bbbbbbbbbbbbbbbb",
+       "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "d": {
+       "v": 1,
+       "at": "019b39b93e03-0000-bbbbbbbbbbbbbbbb",
+       "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      }
+     }
+    }
+   ],
+   "limits": {
+    "fields": 2,
+    "bytes": 1000,
+    "allFields": 10,
+    "allBytes": 1000
+   },
+   "expect": {
+    "got": {
+     "changed": 2,
+     "refused": 2,
+     "waiting": false,
+     "newest": "019b39b93e03-0000-bbbbbbbbbbbbbbbb"
+    },
+    "store": {
+     "seq": 3,
+     "records": {
+      "devices|aaaaaaaaaaaaaaaa": {
+       "type": "devices",
+       "key": "aaaaaaaaaaaaaaaa",
+       "fields": {
+        "bbbbbbbbbbbbbbbb": {
+         "v": {
+          "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+          "s": "bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+         },
+         "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+         "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 1
+        }
+       }
+      },
+      "settings|still-player": {
+       "type": "settings",
+       "key": "still-player",
+       "fields": {
+        "c": {
+         "v": 1,
+         "at": "019b39b93e03-0000-bbbbbbbbbbbbbbbb",
+         "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 2
+        },
+        "d": {
+         "v": 1,
+         "at": "019b39b93e03-0000-bbbbbbbbbbbbbbbb",
+         "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 3
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "too far ahead: it waits and is not taken; the rest is",
+   "store": {
+    "seq": 1,
+    "records": {
+     "devices|aaaaaaaaaaaaaaaa": {
+      "type": "devices",
+      "key": "aaaaaaaaaaaaaaaa",
+      "fields": {
+       "bbbbbbbbbbbbbbbb": {
+        "v": {
+         "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+         "s": "bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        },
+        "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+        "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 1
+       }
+      }
+     }
+    }
+   },
+   "records": [
+    {
+     "type": "settings",
+     "key": "still-music",
+     "fields": {
+      "crossfade": {
+       "v": 4,
+       "at": "019b39c269a8-0000-bbbbbbbbbbbbbbbb",
+       "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "fade": {
+       "v": 4,
+       "at": "019b39c269a9-0000-bbbbbbbbbbbbbbbb",
+       "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "x": {
+       "v": 1,
+       "at": "019b39c269a9-0000-bbbbbbbbbbbbbbbb",
+       "sig": "no"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "got": {
+     "changed": 1,
+     "refused": 1,
+     "waiting": true,
+     "newest": "019b39c269a8-0000-bbbbbbbbbbbbbbbb"
+    },
+    "store": {
+     "seq": 2,
+     "records": {
+      "devices|aaaaaaaaaaaaaaaa": {
+       "type": "devices",
+       "key": "aaaaaaaaaaaaaaaa",
+       "fields": {
+        "bbbbbbbbbbbbbbbb": {
+         "v": {
+          "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+          "s": "bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+         },
+         "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+         "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 1
+        }
+       }
+      },
+      "settings|still-music": {
+       "type": "settings",
+       "key": "still-music",
+       "fields": {
+        "crossfade": {
+         "v": 4,
+         "at": "019b39c269a8-0000-bbbbbbbbbbbbbbbb",
+         "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 2
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "room per device: what nothing here uses stops at the limit, what something uses does not, a newer value takes the old one's place",
+   "store": {
+    "seq": 4,
+    "records": {
+     "devices|aaaaaaaaaaaaaaaa": {
+      "type": "devices",
+      "key": "aaaaaaaaaaaaaaaa",
+      "fields": {
+       "bbbbbbbbbbbbbbbb": {
+        "v": {
+         "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+         "s": "bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        },
+        "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+        "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 1
+       },
+       "cccccccccccccccc": {
+        "v": {
+         "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+         "s": "ccccccccccccccccAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        },
+        "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+        "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 2
+       }
+      }
+     },
+     "settings|still-player": {
+      "type": "settings",
+      "key": "still-player",
+      "fields": {
+       "a": {
+        "v": 1,
+        "at": "019b39b93e03-0000-bbbbbbbbbbbbbbbb",
+        "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 3
+       },
+       "b": {
+        "v": 1,
+        "at": "019b39b93e03-0000-bbbbbbbbbbbbbbbb",
+        "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 4
+       }
+      }
+     }
+    }
+   },
+   "records": [
+    {
+     "type": "settings",
+     "key": "still-player",
+     "fields": {
+      "a": {
+       "v": 2,
+       "at": "019b39b93e04-0000-bbbbbbbbbbbbbbbb",
+       "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "c": {
+       "v": 1,
+       "at": "019b39b93e04-0000-bbbbbbbbbbbbbbbb",
+       "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "d": {
+       "v": 1,
+       "at": "019b39b93e04-0000-cccccccccccccccc",
+       "sig": "ok:ccccccccccccccccAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      }
+     }
+    },
+    {
+     "type": "settings",
+     "key": "still-music",
+     "fields": {
+      "crossfade": {
+       "v": 4,
+       "at": "019b39b93e04-0000-bbbbbbbbbbbbbbbb",
+       "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "volume": {
+       "v": 1,
+       "at": "019b39b93e04-0000-bbbbbbbbbbbbbbbb",
+       "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      }
+     }
+    },
+    {
+     "type": "packs-state",
+     "key": "",
+     "fields": {
+      "pack/calm": {
+       "v": {
+        "file": "2222222222222222222222222222222222222222222222222222222222222222"
+       },
+       "at": "019b39b93e04-0000-bbbbbbbbbbbbbbbb",
+       "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "list/shared/ink/on": {
+       "v": true,
+       "at": "019b39b93e04-0000-bbbbbbbbbbbbbbbb",
+       "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "list/shared/ink/option/tone": {
+       "v": 1,
+       "at": "019b39b93e04-0000-bbbbbbbbbbbbbbbb",
+       "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "list/shared/ink/option/x": {
+       "v": 1,
+       "at": "019b39b93e04-0000-bbbbbbbbbbbbbbbb",
+       "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "list/still-player/ink/on": {
+       "v": true,
+       "at": "019b39b93e04-0000-bbbbbbbbbbbbbbbb",
+       "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      }
+     }
+    }
+   ],
+   "limits": {
+    "fields": 2,
+    "bytes": 1000,
+    "allFields": 10,
+    "allBytes": 1000
+   },
+   "expect": {
+    "got": {
+     "changed": 5,
+     "refused": 5,
+     "waiting": false,
+     "newest": "019b39b93e04-0000-cccccccccccccccc"
+    },
+    "store": {
+     "seq": 9,
+     "records": {
+      "devices|aaaaaaaaaaaaaaaa": {
+       "type": "devices",
+       "key": "aaaaaaaaaaaaaaaa",
+       "fields": {
+        "bbbbbbbbbbbbbbbb": {
+         "v": {
+          "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+          "s": "bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+         },
+         "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+         "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 1
+        },
+        "cccccccccccccccc": {
+         "v": {
+          "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+          "s": "ccccccccccccccccAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+         },
+         "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+         "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 2
+        }
+       }
+      },
+      "settings|still-player": {
+       "type": "settings",
+       "key": "still-player",
+       "fields": {
+        "a": {
+         "v": 2,
+         "at": "019b39b93e04-0000-bbbbbbbbbbbbbbbb",
+         "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 5
+        },
+        "b": {
+         "v": 1,
+         "at": "019b39b93e03-0000-bbbbbbbbbbbbbbbb",
+         "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 4
+        },
+        "d": {
+         "v": 1,
+         "at": "019b39b93e04-0000-cccccccccccccccc",
+         "sig": "ok:ccccccccccccccccAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 6
+        }
+       }
+      },
+      "settings|still-music": {
+       "type": "settings",
+       "key": "still-music",
+       "fields": {
+        "crossfade": {
+         "v": 4,
+         "at": "019b39b93e04-0000-bbbbbbbbbbbbbbbb",
+         "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 7
+        }
+       }
+      },
+      "packs-state|": {
+       "type": "packs-state",
+       "key": "",
+       "fields": {
+        "list/shared/ink/on": {
+         "v": true,
+         "at": "019b39b93e04-0000-bbbbbbbbbbbbbbbb",
+         "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 8
+        },
+        "list/shared/ink/option/tone": {
+         "v": 1,
+         "at": "019b39b93e04-0000-bbbbbbbbbbbbbbbb",
+         "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 9
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "room for all of them together",
+   "store": {
+    "seq": 2,
+    "records": {
+     "devices|aaaaaaaaaaaaaaaa": {
+      "type": "devices",
+      "key": "aaaaaaaaaaaaaaaa",
+      "fields": {
+       "bbbbbbbbbbbbbbbb": {
+        "v": {
+         "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+         "s": "bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        },
+        "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+        "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 1
+       },
+       "cccccccccccccccc": {
+        "v": {
+         "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+         "s": "ccccccccccccccccAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        },
+        "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+        "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 2
+       }
+      }
+     }
+    }
+   },
+   "records": [
+    {
+     "type": "settings",
+     "key": "still-player",
+     "fields": {
+      "a": {
+       "v": 1,
+       "at": "019b39b93e03-0000-bbbbbbbbbbbbbbbb",
+       "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "b": {
+       "v": 1,
+       "at": "019b39b93e03-0000-cccccccccccccccc",
+       "sig": "ok:ccccccccccccccccAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "c": {
+       "v": 1,
+       "at": "019b39b93e03-0000-bbbbbbbbbbbbbbbb",
+       "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "d": {
+       "v": 1,
+       "at": "019b39b93e03-0000-cccccccccccccccc",
+       "sig": "ok:ccccccccccccccccAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      }
+     }
+    }
+   ],
+   "limits": {
+    "fields": 9,
+    "bytes": 1000,
+    "allFields": 3,
+    "allBytes": 1000
+   },
+   "expect": {
+    "got": {
+     "changed": 3,
+     "refused": 1,
+     "waiting": false,
+     "newest": "019b39b93e03-0000-cccccccccccccccc"
+    },
+    "store": {
+     "seq": 5,
+     "records": {
+      "devices|aaaaaaaaaaaaaaaa": {
+       "type": "devices",
+       "key": "aaaaaaaaaaaaaaaa",
+       "fields": {
+        "bbbbbbbbbbbbbbbb": {
+         "v": {
+          "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+          "s": "bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+         },
+         "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+         "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 1
+        },
+        "cccccccccccccccc": {
+         "v": {
+          "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+          "s": "ccccccccccccccccAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+         },
+         "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+         "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 2
+        }
+       }
+      },
+      "settings|still-player": {
+       "type": "settings",
+       "key": "still-player",
+       "fields": {
+        "a": {
+         "v": 1,
+         "at": "019b39b93e03-0000-bbbbbbbbbbbbbbbb",
+         "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 3
+        },
+        "b": {
+         "v": 1,
+         "at": "019b39b93e03-0000-cccccccccccccccc",
+         "sig": "ok:ccccccccccccccccAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 4
+        },
+        "c": {
+         "v": 1,
+         "at": "019b39b93e03-0000-bbbbbbbbbbbbbbbb",
+         "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 5
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "room in bytes",
+   "store": {
+    "seq": 1,
+    "records": {
+     "devices|aaaaaaaaaaaaaaaa": {
+      "type": "devices",
+      "key": "aaaaaaaaaaaaaaaa",
+      "fields": {
+       "bbbbbbbbbbbbbbbb": {
+        "v": {
+         "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+         "s": "bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        },
+        "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+        "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 1
+       }
+      }
+     }
+    }
+   },
+   "records": [
+    {
+     "type": "settings",
+     "key": "still-player",
+     "fields": {
+      "a": {
+       "v": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+       "at": "019b39b93e03-0000-bbbbbbbbbbbbbbbb",
+       "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "b": {
+       "v": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+       "at": "019b39b93e03-0000-bbbbbbbbbbbbbbbb",
+       "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "c": {
+       "v": 1,
+       "at": "019b39b93e03-0000-bbbbbbbbbbbbbbbb",
+       "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      }
+     }
+    }
+   ],
+   "limits": {
+    "fields": 9,
+    "bytes": 100,
+    "allFields": 9,
+    "allBytes": 1000
+   },
+   "expect": {
+    "got": {
+     "changed": 2,
+     "refused": 1,
+     "waiting": false,
+     "newest": "019b39b93e03-0000-bbbbbbbbbbbbbbbb"
+    },
+    "store": {
+     "seq": 3,
+     "records": {
+      "devices|aaaaaaaaaaaaaaaa": {
+       "type": "devices",
+       "key": "aaaaaaaaaaaaaaaa",
+       "fields": {
+        "bbbbbbbbbbbbbbbb": {
+         "v": {
+          "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+          "s": "bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+         },
+         "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+         "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 1
+        }
+       }
+      },
+      "settings|still-player": {
+       "type": "settings",
+       "key": "still-player",
+       "fields": {
+        "a": {
+         "v": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+         "at": "019b39b93e03-0000-bbbbbbbbbbbbbbbb",
+         "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 2
+        },
+        "c": {
+         "v": 1,
+         "at": "019b39b93e03-0000-bbbbbbbbbbbbbbbb",
+         "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 3
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "a Disconnect of this very device is taken: it needs new keys",
+   "store": {
+    "seq": 1,
+    "records": {
+     "devices|aaaaaaaaaaaaaaaa": {
+      "type": "devices",
+      "key": "aaaaaaaaaaaaaaaa",
+      "fields": {
+       "bbbbbbbbbbbbbbbb": {
+        "v": {
+         "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+         "s": "bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        },
+        "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+        "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 1
+       }
+      }
+     }
+    }
+   },
+   "records": [
+    {
+     "type": "revoked",
+     "key": "",
+     "fields": {
+      "device/aaaaaaaaaaaaaaaa": {
+       "v": {
+        "name": "Me"
+       },
+       "at": "019b39b93e05-0000-bbbbbbbbbbbbbbbb",
+       "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "got": {
+     "changed": 1,
+     "refused": 0,
+     "waiting": false,
+     "newest": "019b39b93e05-0000-bbbbbbbbbbbbbbbb"
+    },
+    "store": {
+     "seq": 2,
+     "records": {
+      "devices|aaaaaaaaaaaaaaaa": {
+       "type": "devices",
+       "key": "aaaaaaaaaaaaaaaa",
+       "fields": {
+        "bbbbbbbbbbbbbbbb": {
+         "v": {
+          "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+          "s": "bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+         },
+         "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+         "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 1
+        }
+       }
+      },
+      "revoked|": {
+       "type": "revoked",
+       "key": "",
+       "fields": {
+        "device/aaaaaaaaaaaaaaaa": {
+         "v": {
+          "name": "Me"
+         },
+         "at": "019b39b93e05-0000-bbbbbbbbbbbbbbbb",
+         "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 2
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ ],
+ "settle": [
+  {
+   "name": "nobody Disconnected: nothing changes",
+   "store": {
+    "seq": 2,
+    "records": {
+     "devices|aaaaaaaaaaaaaaaa": {
+      "type": "devices",
+      "key": "aaaaaaaaaaaaaaaa",
+      "fields": {
+       "bbbbbbbbbbbbbbbb": {
+        "v": {
+         "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+         "s": "bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        },
+        "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+        "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 1
+       }
+      }
+     },
+     "settings|still-music": {
+      "type": "settings",
+      "key": "still-music",
+      "fields": {
+       "crossfade": {
+        "v": 4,
+        "at": "019b39b93e03-0000-bbbbbbbbbbbbbbbb",
+        "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 2
+       }
+      }
+     }
+    }
+   },
+   "expect": {
+    "dropped": 0,
+    "store": {
+     "seq": 2,
+     "records": {
+      "devices|aaaaaaaaaaaaaaaa": {
+       "type": "devices",
+       "key": "aaaaaaaaaaaaaaaa",
+       "fields": {
+        "bbbbbbbbbbbbbbbb": {
+         "v": {
+          "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+          "s": "bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+         },
+         "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+         "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 1
+        }
+       }
+      },
+      "settings|still-music": {
+       "type": "settings",
+       "key": "still-music",
+       "fields": {
+        "crossfade": {
+         "v": 4,
+         "at": "019b39b93e03-0000-bbbbbbbbbbbbbbbb",
+         "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 2
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "what a Disconnected device made: mine now where it is used, at the time it was made; gone where nothing uses it",
+   "store": {
+    "seq": 12,
+    "records": {
+     "devices|aaaaaaaaaaaaaaaa": {
+      "type": "devices",
+      "key": "aaaaaaaaaaaaaaaa",
+      "fields": {
+       "bbbbbbbbbbbbbbbb": {
+        "v": {
+         "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+         "s": "bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        },
+        "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+        "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 1
+       },
+       "cccccccccccccccc": {
+        "v": {
+         "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+         "s": "ccccccccccccccccAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        },
+        "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+        "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 2
+       }
+      }
+     },
+     "devices|cccccccccccccccc": {
+      "type": "devices",
+      "key": "cccccccccccccccc",
+      "fields": {
+       "dddddddddddddddd": {
+        "v": {
+         "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+         "s": "ddddddddddddddddAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        },
+        "at": "019b39b93e02-0000-cccccccccccccccc",
+        "sig": "ok:ccccccccccccccccAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 3
+       }
+      }
+     },
+     "devices|bbbbbbbbbbbbbbbb": {
+      "type": "devices",
+      "key": "bbbbbbbbbbbbbbbb",
+      "fields": {
+       "cccccccccccccccc": {
+        "v": {
+         "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+         "s": "ccccccccccccccccAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        },
+        "at": "019b39b93e02-0000-bbbbbbbbbbbbbbbb",
+        "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 4
+       }
+      }
+     },
+     "revoked|": {
+      "type": "revoked",
+      "key": "",
+      "fields": {
+       "device/cccccccccccccccc": {
+        "v": {
+         "name": "c"
+        },
+        "at": "019b39b93e05-0000-bbbbbbbbbbbbbbbb",
+        "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 5
+       }
+      }
+     },
+     "settings|still-music": {
+      "type": "settings",
+      "key": "still-music",
+      "fields": {
+       "crossfade": {
+        "v": 4,
+        "at": "019b39b93e03-0000-cccccccccccccccc",
+        "sig": "ok:ccccccccccccccccAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 6
+       },
+       "volume": {
+        "v": 1,
+        "at": "019b39b93e03-0000-cccccccccccccccc",
+        "sig": "ok:ccccccccccccccccAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 7
+       },
+       "x": {
+        "v": 1,
+        "at": "019b39b93e03-0000-bbbbbbbbbbbbbbbb",
+        "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 8
+       }
+      }
+     },
+     "settings|still-player": {
+      "type": "settings",
+      "key": "still-player",
+      "fields": {
+       "a": {
+        "v": 1,
+        "at": "019b39b93e03-0000-cccccccccccccccc",
+        "sig": "ok:ccccccccccccccccAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 9
+       },
+       "b": {
+        "v": 1,
+        "at": "019b39b93e03-0000-dddddddddddddddd",
+        "sig": "ok:ddddddddddddddddAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 10
+       }
+      }
+     },
+     "packs-state|": {
+      "type": "packs-state",
+      "key": "",
+      "fields": {
+       "list/shared/ink/on": {
+        "gone": true,
+        "at": "019b39b93e03-0000-cccccccccccccccc",
+        "sig": "ok:ccccccccccccccccAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 11
+       },
+       "pack/calm": {
+        "v": {
+         "file": "2222222222222222222222222222222222222222222222222222222222222222"
+        },
+        "at": "019b39b93e03-0000-cccccccccccccccc",
+        "sig": "ok:ccccccccccccccccAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 12
+       }
+      }
+     }
+    }
+   },
+   "expect": {
+    "dropped": 5,
+    "store": {
+     "seq": 14,
+     "records": {
+      "devices|aaaaaaaaaaaaaaaa": {
+       "type": "devices",
+       "key": "aaaaaaaaaaaaaaaa",
+       "fields": {
+        "bbbbbbbbbbbbbbbb": {
+         "v": {
+          "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+          "s": "bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+         },
+         "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+         "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 1
+        },
+        "cccccccccccccccc": {
+         "v": {
+          "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+          "s": "ccccccccccccccccAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+         },
+         "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+         "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 2
+        }
+       }
+      },
+      "devices|bbbbbbbbbbbbbbbb": {
+       "type": "devices",
+       "key": "bbbbbbbbbbbbbbbb",
+       "fields": {
+        "cccccccccccccccc": {
+         "v": {
+          "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+          "s": "ccccccccccccccccAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+         },
+         "at": "019b39b93e02-0000-bbbbbbbbbbbbbbbb",
+         "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 4
+        }
+       }
+      },
+      "revoked|": {
+       "type": "revoked",
+       "key": "",
+       "fields": {
+        "device/cccccccccccccccc": {
+         "v": {
+          "name": "c"
+         },
+         "at": "019b39b93e05-0000-bbbbbbbbbbbbbbbb",
+         "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 5
+        }
+       }
+      },
+      "settings|still-music": {
+       "type": "settings",
+       "key": "still-music",
+       "fields": {
+        "crossfade": {
+         "v": 4,
+         "at": "019b39b93e03-0000-aaaaaaaaaaaaaaaa",
+         "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 14
+        },
+        "x": {
+         "v": 1,
+         "at": "019b39b93e03-0000-bbbbbbbbbbbbbbbb",
+         "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 8
+        }
+       }
+      },
+      "packs-state|": {
+       "type": "packs-state",
+       "key": "",
+       "fields": {
+        "list/shared/ink/on": {
+         "gone": true,
+         "at": "019b39b93e03-0000-aaaaaaaaaaaaaaaa",
+         "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 13
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "its word on others Disconnected stays, on made-up ones it goes",
+   "store": {
+    "seq": 6,
+    "records": {
+     "devices|aaaaaaaaaaaaaaaa": {
+      "type": "devices",
+      "key": "aaaaaaaaaaaaaaaa",
+      "fields": {
+       "bbbbbbbbbbbbbbbb": {
+        "v": {
+         "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+         "s": "bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        },
+        "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+        "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 1
+       },
+       "cccccccccccccccc": {
+        "v": {
+         "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+         "s": "ccccccccccccccccAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        },
+        "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+        "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 2
+       },
+       "dddddddddddddddd": {
+        "v": {
+         "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+         "s": "ddddddddddddddddAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        },
+        "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+        "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 3
+       }
+      }
+     },
+     "revoked|": {
+      "type": "revoked",
+      "key": "",
+      "fields": {
+       "device/cccccccccccccccc": {
+        "v": {
+         "name": "c"
+        },
+        "at": "019b39b93e05-0000-bbbbbbbbbbbbbbbb",
+        "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 4
+       },
+       "device/dddddddddddddddd": {
+        "v": {
+         "name": "d"
+        },
+        "at": "019b39b93e05-0000-cccccccccccccccc",
+        "sig": "ok:ccccccccccccccccAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 5
+       },
+       "device/eeeeeeeeeeeeeeee": {
+        "v": {
+         "name": "e"
+        },
+        "at": "019b39b93e05-0000-cccccccccccccccc",
+        "sig": "ok:ccccccccccccccccAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 6
+       }
+      }
+     }
+    }
+   },
+   "expect": {
+    "dropped": 1,
+    "store": {
+     "seq": 7,
+     "records": {
+      "devices|aaaaaaaaaaaaaaaa": {
+       "type": "devices",
+       "key": "aaaaaaaaaaaaaaaa",
+       "fields": {
+        "bbbbbbbbbbbbbbbb": {
+         "v": {
+          "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+          "s": "bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+         },
+         "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+         "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 1
+        },
+        "cccccccccccccccc": {
+         "v": {
+          "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+          "s": "ccccccccccccccccAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+         },
+         "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+         "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 2
+        },
+        "dddddddddddddddd": {
+         "v": {
+          "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+          "s": "ddddddddddddddddAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+         },
+         "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+         "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 3
+        }
+       }
+      },
+      "revoked|": {
+       "type": "revoked",
+       "key": "",
+       "fields": {
+        "device/cccccccccccccccc": {
+         "v": {
+          "name": "c"
+         },
+         "at": "019b39b93e05-0000-bbbbbbbbbbbbbbbb",
+         "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 4
+        },
+        "device/dddddddddddddddd": {
+         "v": {
+          "name": "d"
+         },
+         "at": "019b39b93e05-0000-aaaaaaaaaaaaaaaa",
+         "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 7
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ ],
+ "heal": [
+  {
+   "name": "the clock is right: nothing changes",
+   "store": {
+    "seq": 3,
+    "records": {
+     "devices|aaaaaaaaaaaaaaaa": {
+      "type": "devices",
+      "key": "aaaaaaaaaaaaaaaa",
+      "fields": {
+       "bbbbbbbbbbbbbbbb": {
+        "v": {
+         "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+         "s": "bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        },
+        "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+        "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 1
+       }
+      }
+     },
+     "settings|still-music": {
+      "type": "settings",
+      "key": "still-music",
+      "fields": {
+       "crossfade": {
+        "v": 4,
+        "at": "019b39b93e03-0000-bbbbbbbbbbbbbbbb",
+        "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 2
+       },
+       "x": {
+        "v": 4,
+        "at": "019b39c269a8-0000-bbbbbbbbbbbbbbbb",
+        "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 3
+       }
+      }
+     }
+    }
+   },
+   "clock": {
+    "l": 1766200601000,
+    "c": 4
+   },
+   "expect": {
+    "healed": 0,
+    "clock": {
+     "l": 1766200601000,
+     "c": 4
+    },
+    "store": {
+     "seq": 3,
+     "records": {
+      "devices|aaaaaaaaaaaaaaaa": {
+       "type": "devices",
+       "key": "aaaaaaaaaaaaaaaa",
+       "fields": {
+        "bbbbbbbbbbbbbbbb": {
+         "v": {
+          "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+          "s": "bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+         },
+         "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+         "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 1
+        }
+       }
+      },
+      "settings|still-music": {
+       "type": "settings",
+       "key": "still-music",
+       "fields": {
+        "crossfade": {
+         "v": 4,
+         "at": "019b39b93e03-0000-bbbbbbbbbbbbbbbb",
+         "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 2
+        },
+        "x": {
+         "v": 4,
+         "at": "019b39c269a8-0000-bbbbbbbbbbbbbbbb",
+         "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 3
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "the clock was a year ahead: it starts again after what is stored, and what it stamped then is stamped now; up to twenty minutes ahead may come from a clock that is right",
+   "store": {
+    "seq": 6,
+    "records": {
+     "devices|aaaaaaaaaaaaaaaa": {
+      "type": "devices",
+      "key": "aaaaaaaaaaaaaaaa",
+      "fields": {
+       "bbbbbbbbbbbbbbbb": {
+        "v": {
+         "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+         "s": "bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        },
+        "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+        "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 1
+       },
+       "cccccccccccccccc": {
+        "v": {
+         "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+         "s": "ccccccccccccccccAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        },
+        "at": "01a2916a6a00-0000-aaaaaaaaaaaaaaaa",
+        "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 5
+       }
+      }
+     },
+     "settings|still-music": {
+      "type": "settings",
+      "key": "still-music",
+      "fields": {
+       "crossfade": {
+        "v": 4,
+        "at": "01a2916a6a00-0000-aaaaaaaaaaaaaaaa",
+        "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 2
+       },
+       "x": {
+        "v": 4,
+        "at": "019b39cb9168-0000-bbbbbbbbbbbbbbbb",
+        "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 3
+       },
+       "y": {
+        "gone": true,
+        "at": "019b39cb9169-0000-bbbbbbbbbbbbbbbb",
+        "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 4
+       }
+      }
+     },
+     "devices|bbbbbbbbbbbbbbbb": {
+      "type": "devices",
+      "key": "bbbbbbbbbbbbbbbb",
+      "fields": {
+       "cccccccccccccccc": {
+        "v": {
+         "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+         "s": "ccccccccccccccccAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        },
+        "at": "01a2916a6a00-0000-bbbbbbbbbbbbbbbb",
+        "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "seq": 6
+       }
+      }
+     }
+    }
+   },
+   "clock": {
+    "l": 1797736000000,
+    "c": 4
+   },
+   "expect": {
+    "healed": 4,
+    "clock": {
+     "l": 1766201201000,
+     "c": 4
+    },
+    "store": {
+     "seq": 9,
+     "records": {
+      "devices|aaaaaaaaaaaaaaaa": {
+       "type": "devices",
+       "key": "aaaaaaaaaaaaaaaa",
+       "fields": {
+        "bbbbbbbbbbbbbbbb": {
+         "v": {
+          "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+          "s": "bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+         },
+         "at": "019b39b93e01-0000-aaaaaaaaaaaaaaaa",
+         "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 1
+        },
+        "cccccccccccccccc": {
+         "v": {
+          "x": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+          "s": "ccccccccccccccccAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+         },
+         "at": "019b39cb9168-0002-aaaaaaaaaaaaaaaa",
+         "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 7
+        }
+       }
+      },
+      "settings|still-music": {
+       "type": "settings",
+       "key": "still-music",
+       "fields": {
+        "crossfade": {
+         "v": 4,
+         "at": "019b39cb9168-0003-aaaaaaaaaaaaaaaa",
+         "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 8
+        },
+        "x": {
+         "v": 4,
+         "at": "019b39cb9168-0000-bbbbbbbbbbbbbbbb",
+         "sig": "ok:bbbbbbbbbbbbbbbbAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 3
+        },
+        "y": {
+         "gone": true,
+         "at": "019b39cb9168-0004-aaaaaaaaaaaaaaaa",
+         "sig": "ok:aaaaaaaaaaaaaaaaAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "seq": 9
+        }
+       }
+      },
+      "devices|bbbbbbbbbbbbbbbb": {
+       "type": "devices",
+       "key": "bbbbbbbbbbbbbbbb",
+       "fields": {}
+      }
+     }
+    }
+   }
+  }
+ ],
+ "usesOf": [
+  {
+   "type": "packs-state",
+   "key": "",
+   "path": "list/shared/app.still.base/on",
+   "field": {
+    "v": true
+   },
+   "ok": true
+  },
+  {
+   "type": "packs-state",
+   "key": "",
+   "path": "list/shared/app.still.still/place",
+   "field": {
+    "v": 1
+   },
+   "ok": true
+  },
+  {
+   "type": "packs-state",
+   "key": "",
+   "path": "list/still-nowhere/app.still.base/on",
+   "field": {
+    "v": true
+   },
+   "ok": false
+  },
+  {
+   "type": "packs-state",
+   "key": "",
+   "path": "list/shared/app.still.base/option/x",
+   "field": {
+    "v": true
+   },
+   "ok": false
+  },
+  {
+   "type": "packs-state",
+   "key": "",
+   "path": "pack/app.still.base",
+   "field": {
+    "v": {
+     "file": "1111111111111111111111111111111111111111111111111111111111111111"
+    }
+   },
+   "ok": false
+  },
+  {
+   "type": "packs-state",
+   "key": "",
+   "path": "list/shared/made-up/on",
+   "field": {
+    "v": true
+   },
+   "ok": false
+  },
+  {
+   "type": "settings",
+   "key": "still-unread",
+   "path": "any",
+   "field": {
+    "v": 1
+   },
+   "ok": true
+  },
+  {
+   "type": "profile",
+   "key": "still-unread/own",
+   "path": "layout/desktop",
+   "field": {
+    "v": {
+     "layout": "x"
+    }
+   },
+   "ok": true
+  },
+  {
+   "type": "packs-state",
+   "key": "",
+   "path": "list/still-unread/app.still.base/on",
+   "field": {
+    "v": true
+   },
+   "ok": true
+  }
+ ]
+}

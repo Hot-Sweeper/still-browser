@@ -38,17 +38,13 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
 /**
- * What Still on the phone lets packs change (still-ecosystem plans/PACK-FORMAT.md): its two
- * layouts, new defaults for the two switches every Still shares, and the logo. The look comes
- * from the look contract the kit knows. The same keys as desktop (firefox packs-page.js).
+ * What Still on the phone lets packs change: the contracts in contracts/ (settings, layouts,
+ * gestures, images, slots), merged by the stillContract build step into assets/still-contract.json,
+ * the same files the computer reads. Never what keeps you safe: the address, the lock, permission
+ * questions, sign-ins, blocking and the protections stay Still's own (firefox/SECURITY.md).
  */
-const val STILL_PHONE_CONTRACT = """{"version":1,
-"layouts":[{"name":"still","forms":["phone"]},{"name":"base","forms":["phone"]}],
-"settings":[{"key":"pages_follow_theme","type":"switch","default":true},{"key":"reading_progress","type":"switch","default":true}],
-"images":["logo"]}"""
-
-/** The packs in use, for anything under the theme root. */
-val LocalPacks = staticCompositionLocalOf<PacksState?> { null }
+fun stillContract(context: android.content.Context): String? =
+    runCatching { context.assets.open("still-contract.json").use { it.readBytes().decodeToString() } }.getOrNull()
 
 /**
  * The kit's phone sync (packs and settings with the person's computers, still-ecosystem
@@ -58,13 +54,65 @@ val LocalPacks = staticCompositionLocalOf<PacksState?> { null }
 class Devices(val sync: app.still.kit.sync.PhoneSync?, val toasts: StillToasts)
 val LocalDevices = staticCompositionLocalOf<Devices?> { null }
 
-/** The Base layout: the address bar at the top with a tab count, no bottom bar. */
-@Composable
-fun baseLayout(): Boolean {
-    val packs = LocalPacks.current ?: return false
-    packs.version
-    return packs.engine.layout().name == "base"
+/**
+ * The phone layout as the packs and you chose it (contracts/layouts.json, phone): Still's own
+ * (the slot bar floating at the bottom) or Base (the address bar with tabs and a menu, as people
+ * know it from Chrome), where the address sits, the buttons beside it in their order and the new
+ * tab page's sections.
+ */
+data class PhoneLayout(
+    val base: Boolean,
+    /** The address (Still's slot bar, Base's address bar) at the top of the screen. */
+    val addressTop: Boolean,
+    /** By the address, in this order: Still's sheet bar (bookmark, reload, share, back, forward), Base's bar (newTab, tabs, back, forward, reload, bookmarks, menu). */
+    val buttons: List<String>,
+    /** The new tab page, in this order: brand, search, sites. */
+    val sections: List<String>,
+) {
+    companion object {
+        val Still = PhoneLayout(base = false, addressTop = false, buttons = listOf("bookmark", "reload"), sections = listOf("brand", "search"))
+        val Base = PhoneLayout(base = true, addressTop = true, buttons = listOf("tabs", "menu"), sections = listOf("brand", "search"))
+        private val STILL_BUTTONS = setOf("bookmark", "reload", "share", "back", "forward")
+        private val BASE_BUTTONS = setOf("newTab", "tabs", "back", "forward", "reload", "bookmarks", "menu")
+
+        fun of(engine: app.still.kit.packs.StillPacks?): PhoneLayout {
+            val l = runCatching { engine?.layout() }.getOrNull() ?: return Still
+            val base = l.name == "base"
+            val usual = if (base) Base else Still
+            val o = l.options
+            fun strings(k: String) = (o[k] as? List<*>)?.filterIsInstance<String>()?.distinct()
+            val buttons = strings("bar.buttons")?.filter { it in (if (base) BASE_BUTTONS else STILL_BUTTONS) }
+                // Base keeps its menu: Settings is always in it.
+                ?.let { if (base && "menu" !in it) it.take(3) + "menu" else it } ?: usual.buttons
+            val sections = strings("newtab.sections")?.filter { it == "brand" || it == "search" || it == "sites" }
+                ?.let { if ("search" in it) it else it + "search" } ?: usual.sections
+            return PhoneLayout(base, (o["address.position"] ?: if (base) "top" else "bottom") == "top", buttons, sections)
+        }
+    }
 }
+
+/** The layout in use, read again whenever the packs or you change it. */
+@Composable
+fun phoneLayout(): PhoneLayout {
+    val packs = LocalPacks.current ?: return PhoneLayout.Still
+    packs.version
+    return remember(packs.version) { PhoneLayout.of(packs.engine) }
+}
+
+/** The Base layout: the address bar with tabs and a menu, no floating slot bar. */
+@Composable
+fun baseLayout(): Boolean = phoneLayout().base
+
+/** What a gesture on the phone does (contracts/gestures.json, phone), or null for nothing. */
+@Composable
+fun gestures(): (String) -> String? {
+    val packs = LocalPacks.current
+    packs?.version
+    return { trigger -> runCatching { packs?.engine?.gesture(trigger) }.getOrNull() ?: if (packs == null) STILL_GESTURES[trigger] else null }
+}
+
+/** Still's own gestures, for a preview without packs. */
+private val STILL_GESTURES = mapOf("bar.swipeLeft" to "nextTab", "bar.swipeRight" to "previousTab", "bar.swipeUp" to "sheet", "page.swipeUp" to "editAddress")
 
 /** A pack's own logo as a cleaned SVG, or null for Still's mark. */
 @Composable
@@ -82,19 +130,72 @@ fun StillLogo(size: Int) {
 }
 
 /**
- * A pack only changes defaults: a switch you set yourself keeps your value
- * ([Store.chosen]); the others follow the packs, then Still's own default.
+ * The settings a pack may change (contracts/settings.json), kept by the packs engine as on the
+ * computer: your own choice wins over every pack, a pack's default fills in where you chose
+ * nothing, then Still's own. The Store keeps the value in use for the parts of Still that read
+ * it without the UI (the cookie bridge, the page scripts).
  */
-fun applyPackSettings(packs: PacksState, store: Store) {
-    var changed = false
-    fun follow(key: String, get: () -> Boolean, set: (Boolean) -> Unit) {
-        if (key in store.chosen) return
-        val value = packs.engine.setting(key) as? Boolean ?: true
-        if (get() != value) { set(value); changed = true }
+object Packed {
+    /** The packable settings and where the Store keeps their value in use. */
+    private val KEYS: List<Triple<String, (Store) -> Boolean, (Store, Boolean) -> Unit>> = listOf(
+        Triple("pages_follow_theme", { it.darkPages }, { st, v -> st.darkPages = v }),
+        Triple("reading_progress", { it.readingProgress }, { st, v -> st.readingProgress = v }),
+        Triple("peek_links", { it.peekLinks }, { st, v -> st.peekLinks = v }),
+    )
+    val keys: List<String> get() = KEYS.map { it.first }
+
+    /**
+     * Once, at the first start with the packs engine keeping these: what you chose before (the
+     * Store's "chosen", or a switch you turned off before packs came) becomes your own choice
+     * there, so it survives and wins over any pack.
+     */
+    fun move(packs: PacksState, store: Store) {
+        if (store.packedMoved) return
+        moveChoices(packs.engine, store.chosen, KEYS.associate { (key, get, _) -> key to get(store) })
+        store.chosen.clear()
+        store.packedMoved = true
+        store.changed()
     }
-    follow("pages_follow_theme", { store.darkPages }, { store.darkPages = it })
-    follow("reading_progress", { store.readingProgress }, { store.readingProgress = it })
-    if (changed) store.changed()
+
+    /**
+     * [now]: each packable switch as the Store had it; [chosen]: the ones you set by hand.
+     * Those, and any that differ from what the packs give (set before packs came), become
+     * your own choices in [engine]. One you already have there stays.
+     */
+    internal fun moveChoices(engine: app.still.kit.packs.StillPacks, chosen: Set<String>, now: Map<String, Boolean>) {
+        for ((key, value) in now) {
+            val mine = runCatching { engine.resolved.settings[key]?.from == "user" }.getOrDefault(false)
+            if (mine) continue
+            val theirs = engine.setting(key) as? Boolean ?: true
+            if (key in chosen || value != theirs) runCatching { engine.setUserSetting(key, value) }
+        }
+    }
+
+    /** The values in use into the Store, after any change of the packs or your own. */
+    fun apply(packs: PacksState, store: Store) {
+        var changed = false
+        for ((key, get, set) in KEYS) {
+            val v = packs.engine.setting(key) as? Boolean ?: true
+            if (get(store) != v) { set(store, v); changed = true }
+        }
+        if (changed) store.changed()
+    }
+
+    /** Your own choice for [key]; null takes it back (the pack's or Still's again). */
+    fun set(packs: PacksState, store: Store, key: String, v: Boolean?) {
+        runCatching { packs.engine.setUserSetting(key, v) }
+        apply(packs, store)
+    }
+
+    /** The name of the pack that decides [key] now, or null when you or Still do. */
+    fun from(packs: PacksState, key: String): String? {
+        val id = runCatching { packs.engine.resolved.settings[key]?.from }.getOrNull() ?: return null
+        if (id == "user" || id == app.still.kit.packs.Look.STILL_ID) return null
+        return packs.engine.row(id)?.name ?: id
+    }
+
+    /** You chose [key] yourself. */
+    fun yours(packs: PacksState, key: String): Boolean = runCatching { packs.engine.resolved.settings[key]?.from == "user" }.getOrDefault(false)
 }
 
 /**
@@ -132,7 +233,8 @@ fun PacksScreen(packs: PacksState, onClose: () -> Unit) {
                 BasicText(stringResource(app.still.kit.R.string.still_packs), Modifier.semantics { heading() }, style = t.type.sheetTitle.copy(color = t.c.text))
             }
             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-                PacksPage(packs, toasts)
+                // Layout and gestures are in Settings (the Layout group), so not again here.
+                PacksPage(packs, toasts, arrange = false, sync = LocalDevices.current?.sync)
             }
         }
         ToastHost(toasts)

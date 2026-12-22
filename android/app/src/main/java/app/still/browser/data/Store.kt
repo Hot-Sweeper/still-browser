@@ -111,15 +111,19 @@ class Store(context: Context) {
     var haptics by mutableStateOf(true)
     // Bright sites turn dark while Still is dark, as on the computer.
     var darkPages by mutableStateOf(true)
+    // Peek in the menu a held link opens (contracts/settings.json peek_links).
+    var peekLinks by mutableStateOf(true)
     var siteNotifications by mutableStateOf(true)
     // Updates download quietly and install when Still is not in use.
     var autoUpdate by mutableStateOf(true)
     // How often the page bar has been held for its actions: the hint under
     // it goes once the hold has been learnt.
     var barHolds by mutableIntStateOf(0)
-    // The packable settings you set yourself (pages_follow_theme, reading_progress): a pack
-    // only changes the defaults of the others (still-ecosystem PACK-FORMAT.md, Settings).
+    // The packable settings you set yourself before the packs engine kept them (pages_follow_theme,
+    // reading_progress): read once by Packed.move, which makes them your own choices there.
     val chosen: MutableSet<String> = mutableSetOf()
+    /** Packed.move ran: the packs engine keeps your packable settings since. */
+    var packedMoved by mutableStateOf(false)
 
     /** Bumped by changes worth syncing soon (bookmarks, passwords). */
     var syncDirty by mutableIntStateOf(0)
@@ -288,6 +292,8 @@ class Store(context: Context) {
         put("autoUpdate", autoUpdate)
         put("barHolds", barHolds)
         put("chosen", org.json.JSONArray(chosen.toList()))
+        put("packedMoved", packedMoved)
+        put("peekLinks", peekLinks)
         put("slots", JSONArray().apply {
             slots.forEach { s ->
                 put(if (s == null) JSONObject.NULL else JSONObject().put("url", s.url).put("title", s.title).put("sessionState", s.sessionState ?: JSONObject.NULL))
@@ -331,6 +337,8 @@ class Store(context: Context) {
             siteNotifications = o.optBoolean("siteNotifications", true)
             autoUpdate = o.optBoolean("autoUpdate", true)
             barHolds = o.optInt("barHolds", 0)
+            packedMoved = o.optBoolean("packedMoved", false)
+            peekLinks = o.optBoolean("peekLinks", true)
             o.optJSONArray("chosen")?.let { a -> chosen.clear(); for (i in 0 until a.length()) chosen += a.getString(i) }
             o.optJSONArray("slots")?.let { a ->
                 for (i in 0 until minOf(5, a.length())) {

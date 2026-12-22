@@ -161,7 +161,8 @@ fun PressMenu(
 
     val rows = buildList<Triple<StillGlyph, Int, () -> Unit>> {
         if (link != null) {
-            add(Triple(StillGlyph.Eye, R.string.menu_peek, then { onPeek(link) }))
+            // Peek at links (contracts/settings.json peek_links): yours, a pack's, or Still's.
+            if (app.still.browser.StillApp.instance.store.peekLinks) add(Triple(StillGlyph.Eye, R.string.menu_peek, then { onPeek(link) }))
             add(Triple(StillGlyph.NewTab, R.string.menu_new_slot, then { onNewSlot(link) }))
             add(Triple(StillGlyph.Copy, R.string.menu_copy_link, then { copy(link) }))
             add(Triple(StillGlyph.Share, R.string.menu_share_link, then { share(link) }))
@@ -600,6 +601,74 @@ fun AdBlockerPanel(session: GeckoSession, onClose: () -> Unit) {
                 onRelease = { view -> runCatching { view.releaseSession() } },
                 modifier = Modifier.fillMaxWidth().height(560.dp).clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)),
             )
+        }
+    }
+}
+
+/**
+ * Base's menu (its ⋮ button), as people know it from other browsers, in Still's card: a row of
+ * the page's quick buttons (forward, bookmark, reload), then a new slot, Bookmarks, History,
+ * Share and Settings. Settings is always here, whatever else the bar shows.
+ */
+@Composable
+internal fun BaseMenu(
+    page: Boolean,
+    canForward: Boolean,
+    starred: Boolean,
+    onForward: () -> Unit,
+    onStar: () -> Unit,
+    onReload: () -> Unit,
+    onNewTab: (() -> Unit)?,
+    onBookmarks: () -> Unit,
+    onHistory: () -> Unit,
+    onShare: () -> Unit,
+    onSettings: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val t = LocalStill.current
+    var closing by remember { mutableStateOf(false) }
+    fun then(block: () -> Unit): () -> Unit = { block(); closing = true }
+    Floating(closing, onDismiss = { closing = true }, onGone = onClose) { enter, card ->
+        Column(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(10.dp)
+                .rising(enter, closing)
+                .then(card)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(28.dp))
+                .background(t.c.pillStrong)
+                .border(1.dp, t.c.line, RoundedCornerShape(28.dp))
+                .clickable(remember { MutableInteractionSource() }, null) {}
+                .padding(8.dp),
+        ) {
+            SheetHandle()
+            if (page) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    RoundButton(StillGlyph.Forward, stringResource(R.string.forward), then(onForward), size = 48.dp, enabled = canForward)
+                    RoundButton(if (starred) StillGlyph.StarFilled else StillGlyph.Star, stringResource(if (starred) R.string.bookmarked else R.string.bookmark), then(onStar), size = 48.dp)
+                    RoundButton(StillGlyph.Reload, stringResource(R.string.reload), then(onReload), size = 48.dp)
+                }
+                Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp).height(1.dp).background(t.c.line))
+            }
+            val rows = buildList<Triple<StillGlyph, Int, () -> Unit>> {
+                onNewTab?.let { add(Triple(StillGlyph.NewTab, R.string.menu_new_slot_plain, then(it))) }
+                add(Triple(StillGlyph.Star, R.string.bookmarks, then(onBookmarks)))
+                add(Triple(StillGlyph.History, R.string.history, then(onHistory)))
+                if (page) add(Triple(StillGlyph.Share, R.string.share, then(onShare)))
+                add(Triple(StillGlyph.Settings, R.string.settings, then(onSettings)))
+            }
+            rows.forEach { (glyph, label, action) ->
+                Row(
+                    Modifier.fillMaxWidth().height(52.dp).pressRow(RoundedCornerShape(20.dp), onClick = action).padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    GlyphIcon(glyph, t.c.text, 20.dp)
+                    Spacer(Modifier.width(14.dp))
+                    BasicText(stringResource(label), style = Type.body.copy(color = t.c.text))
+                }
+            }
         }
     }
 }

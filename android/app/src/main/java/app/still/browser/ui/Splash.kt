@@ -143,7 +143,10 @@ fun StartupSplash(ready: Boolean, onDone: () -> Unit) {
             scaleY = markScale.value
             alpha = markAlpha.value
         }) {
-            paths.forEachIndexed { i, path ->
+            // A pack's logo stands in for the bars, still and whole.
+            val logo = packLogo()
+            if (logo != null) PackSvg(logo, BAR_COLOR, MARK_DP.dp)
+            else paths.forEachIndexed { i, path ->
                 val side = MARK_BARS[i].second
                 Canvas(Modifier.matchParentSize().graphicsLayer {
                     val p = enter[i].value

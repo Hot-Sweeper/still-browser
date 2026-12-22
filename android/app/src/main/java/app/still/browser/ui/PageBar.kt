@@ -154,6 +154,9 @@ internal fun PageBar(
     /** Let go: where (in the window), or null when the touch was taken away. */
     onHoldEnd: (Offset?) -> Unit,
     onIconTap: () -> Unit,
+    /** Beside the address, in this order (contracts/layouts.json, still, bar.buttons): bookmark, reload, share, back, forward. */
+    buttons: List<String> = PhoneLayout.Still.buttons,
+    onShare: () -> Unit = {},
 ) {
     val t = LocalStill.current
     val view = androidx.compose.ui.platform.LocalView.current
@@ -196,7 +199,8 @@ internal fun PageBar(
                     alpha = if (page) ((k - 0.35f) / 0.65f).coerceIn(0f, 1f) else 1f
                     translationY = (1f - alpha) * 6.dp.toPx()
                 }) {
-                    if (shown != null) BasicText(shown, style = SearchTyped, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false)
+                    // The address is Still's: no pack's font or colour on it.
+                    if (shown != null) Trusted { BasicText(shown, style = SearchTyped, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) }
                     else SearchPlaceholder()
                 }
             } else if (field.text.isEmpty()) {
@@ -249,8 +253,8 @@ internal fun PageBar(
                 if (field.text.isNotEmpty()) BarIcon(StillGlyph.Close, androidx.compose.ui.res.stringResource(app.still.browser.R.string.cancel), t.c.muted) {
                     onField(TextFieldValue(""))
                 }
-            } else if (page) {
-                BarIcon(
+            } else if (page) for (button in buttons) when (button) {
+                "bookmark" -> BarIcon(
                     if (starred) StillGlyph.StarFilled else StillGlyph.Star,
                     androidx.compose.ui.res.stringResource(if (starred) app.still.browser.R.string.bookmarked else app.still.browser.R.string.bookmark),
                     t.c.titleLit,
@@ -265,11 +269,18 @@ internal fun PageBar(
                     }
                     onStar(Offset(starCentre[0], starCentre[1]))
                 }
-                if (slot.loading) BarIcon(StillGlyph.Close, androidx.compose.ui.res.stringResource(app.still.browser.R.string.stop), t.c.titleLit) {
+                "reload" -> if (slot.loading) BarIcon(StillGlyph.Close, androidx.compose.ui.res.stringResource(app.still.browser.R.string.stop), t.c.titleLit) {
                     slot.session?.stop()
                 } else BarIcon(StillGlyph.Reload, androidx.compose.ui.res.stringResource(app.still.browser.R.string.reload), t.c.titleLit, Modifier.graphicsLayer { rotationZ = spin.value }) {
                     scope.launch { spin.snapTo(0f); spin.animateTo(360f, tween(600, easing = StillTokens.ease)) }
                     onReload()
+                }
+                "share" -> BarIcon(StillGlyph.Share, androidx.compose.ui.res.stringResource(app.still.browser.R.string.share), t.c.titleLit) { onShare() }
+                "back" -> BarIcon(StillGlyph.Back, androidx.compose.ui.res.stringResource(app.still.browser.R.string.back), t.c.titleLit.copy(alpha = if (slot.canGoBack) 1f else 0.35f)) {
+                    if (slot.canGoBack) slot.session?.goBack()
+                }
+                "forward" -> BarIcon(StillGlyph.Forward, androidx.compose.ui.res.stringResource(app.still.browser.R.string.forward), t.c.titleLit.copy(alpha = if (slot.canGoForward) 1f else 0.35f)) {
+                    if (slot.canGoForward) slot.session?.goForward()
                 }
             }
         }
@@ -278,7 +289,7 @@ internal fun PageBar(
 
 /** Read-only twin of [PageBar] drawn beside it while swiping to a neighbouring slot. */
 @Composable
-internal fun PageBarPreview(slot: Slot, shownUrl: String, starred: Boolean) {
+internal fun PageBarPreview(slot: Slot, shownUrl: String, starred: Boolean, buttons: List<String> = PhoneLayout.Still.buttons) {
     val t = LocalStill.current
     val page = !slot.empty
     SearchPill(
@@ -292,17 +303,21 @@ internal fun PageBarPreview(slot: Slot, shownUrl: String, starred: Boolean) {
     ) {
         Box(Modifier.weight(1f).fillMaxSize(), contentAlignment = Alignment.CenterStart) {
             if (page) {
-                BasicText(addressLine(shownUrl, t.c.text, t.c.muted), style = SearchTyped, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false)
+                Trusted { BasicText(addressLine(shownUrl, t.c.text, t.c.muted), style = SearchTyped, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false) }
             } else {
                 SearchPlaceholder()
             }
         }
         if (page) Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                GlyphIcon(if (starred) StillGlyph.StarFilled else StillGlyph.Star, t.c.titleLit, 20.dp)
-            }
-            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                GlyphIcon(if (slot.loading) StillGlyph.Close else StillGlyph.Reload, t.c.titleLit, 20.dp)
+            for (button in buttons) Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                val glyph = when (button) {
+                    "bookmark" -> if (starred) StillGlyph.StarFilled else StillGlyph.Star
+                    "reload" -> if (slot.loading) StillGlyph.Close else StillGlyph.Reload
+                    "share" -> StillGlyph.Share
+                    "back" -> StillGlyph.Back
+                    else -> StillGlyph.Forward
+                }
+                GlyphIcon(glyph, t.c.titleLit, 20.dp)
             }
         }
     }

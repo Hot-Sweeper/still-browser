@@ -99,10 +99,11 @@ object Tactile {
     /** A switch flipping to [on]: Android's own toggle haptics. */
     fun flip(on: Boolean): Tap = if (on) Tap.On else Tap.Off
 
-    fun play(view: View?, tap: Tap) {
+    /** [sound]: false in a trusted part ([LocalTrusted]), where no pack's sound answers. */
+    fun play(view: View?, tap: Tap, sound: Boolean = true) {
         if (view == null || tap == Tap.None) return
         // The sound a pack brings for this moment (Sounds); its own switch, not Haptics'.
-        Moments.of(tap)?.let { Sounds.play(it) }
+        if (sound) Moments.of(tap)?.let { Sounds.play(it) }
         feel(view, tap)
     }
 
@@ -148,8 +149,8 @@ internal object Pulse {
 }
 
 /** A view's hand, for code that holds no View of its own. */
-class Feel(val view: View) {
-    fun play(tap: Tap) = Tactile.play(view, tap)
+class Feel(val view: View, private val sound: Boolean = true) {
+    fun play(tap: Tap) = Tactile.play(view, tap, sound)
     /** Something gave way or settled. */
     fun tick() = play(Tap.Tick)
     /** A threshold armed: the gesture now completes on release. */
@@ -163,7 +164,8 @@ class Feel(val view: View) {
 @Composable
 fun rememberFeel(): Feel {
     val view = LocalView.current
-    return remember(view) { Feel(view) }
+    val sound = !LocalTrusted.current
+    return remember(view, sound) { Feel(view, sound) }
 }
 
 /**
@@ -220,9 +222,10 @@ fun Modifier.clickable(
     onClick: () -> Unit,
 ): Modifier {
     val view = LocalView.current
+    val sound = !LocalTrusted.current
     val t = tap ?: Tactile.forRole(role)
     val source = tapOnPress(interactionSource ?: remember { MutableInteractionSource() }, t)
-    return plainClickable(source, indication, enabled, onClickLabel, role) { Tactile.play(view, onClickTap(t)); onClick() }
+    return plainClickable(source, indication, enabled, onClickLabel, role) { Tactile.play(view, onClickTap(t), sound); onClick() }
 }
 
 /** Clickable with a long press: a light tap as the finger presses, the long-press tap when it fires. */
@@ -237,11 +240,12 @@ fun Modifier.combinedClickable(
     onClick: () -> Unit,
 ): Modifier {
     val view = LocalView.current
+    val sound = !LocalTrusted.current
     val t = Tactile.forRole(role)
     val source = tapOnPress(interactionSource ?: remember { MutableInteractionSource() }, t)
     return plainCombinedClickable(
         source, indication, enabled = enabled, role = role,
-        onLongClick = onLongClick?.let { { Tactile.play(view, Tap.Long); it() } },
-        onClick = { Tactile.play(view, onClickTap(t)); onClick() },
+        onLongClick = onLongClick?.let { { Tactile.play(view, Tap.Long, sound); it() } },
+        onClick = { Tactile.play(view, onClickTap(t), sound); onClick() },
     )
 }

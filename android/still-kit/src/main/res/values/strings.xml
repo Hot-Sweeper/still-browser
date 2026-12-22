@@ -45,7 +45,8 @@
     <string name="still_packs">Packs</string>
     <string name="still_packs_note">Top wins. What a pack leaves out comes from the next one down.</string>
     <string name="still_packs_follow">Follow shared packs</string>
-    <string name="still_packs_follow_line">Uses the packs from your other devices</string>
+    <string name="still_packs_follow_line">Uses the packs all your Still apps share</string>
+    <string name="still_packs_follow_alone">Packs you add in another Still app on this phone come here through a connected computer.</string>
     <string name="still_packs_own_line">This app has its own packs now. Turn it on to use the shared ones again.</string>
     <string name="still_packs_list">Top wins</string>
     <string name="still_packs_unused">Not used here (%d)</string>
@@ -60,6 +61,7 @@
     <string name="still_packs_why">Why</string>
     <string name="still_packs_authors">For pack authors</string>
     <string name="still_packs_required">Set this before it applies.</string>
+    <string name="still_packs_quote">“%1$s”</string>
     <string name="still_packs_by">by %1$s · version %2$s</string>
     <string name="still_packs_added">%1$s added: %2$s</string>
     <string name="still_packs_added_off">%s added, off for now</string>
@@ -87,6 +89,8 @@
     <string name="still_packs_mb">%s MB</string>
     <string name="still_packs_every_app">Works in every Still app</string>
     <string name="still_packs_works_in">Works in %s</string>
+    <string name="still_packs_changed_meanwhile">The pack changed while this was open. This is what it brings now.</string>
+    <string name="still_packs_check_number">Check number</string>
     <string name="still_packs_has_code">Has code</string>
     <string name="still_packs_replaces">Replaces %1$s in %2$s</string>
     <string name="still_packs_slot_tabs">the tabs</string>
@@ -98,6 +102,8 @@
     <string name="still_packs_reaches_nothing">Reaches nothing on the internet</string>
     <string name="still_packs_reaches">Reaches %s</string>
     <string name="still_packs_code_stays_off">Its code stays off: it runs only in a later Still, after you turn Modules on. Its values apply now.</string>
+    <string name="still_packs_turn_on">Turn on</string>
+    <string name="still_packs_arrived">It came from another of your devices. Turning it on here turns it on only here.</string>
     <string name="still_packs_from_market">From the Still packs marketplace. The file matched the sha256 the marketplace lists.</string>
     <string name="still_cancel">Cancel</string>
     <plurals name="still_packs_options">
@@ -119,9 +125,13 @@
     <string name="still_sync_device_name">%1$s on %2$s</string>
     <string name="still_sync_title">Devices</string>
     <string name="still_sync_home">Home</string>
-    <string name="still_sync_home_line">Sync and one library through your own home</string>
+    <string name="still_sync_home_line">Your packs and settings the same, through your own home</string>
+    <string name="still_sync_home_library">Sync and one library through your own home</string>
     <string name="still_sync_connect">Connect a device</string>
     <string name="still_sync_connect_line">Your packs and settings the same on your own devices, over Tailscale</string>
+    <string name="still_sync_start_what">Your packs and settings then stay the same here and on your computer: when you open this app, and now and then in the background.</string>
+    <string name="still_sync_start_net">This phone only asks your own computer, over your own Tailscale network. Nothing can reach it from outside.</string>
+    <string name="still_sync_start_off">To turn it off, press Disconnect here.</string>
     <string name="still_sync_connect_what">On your computer, open Settings and press Connect a device. Then type its name in Tailscale here.</string>
     <string name="still_sync_name">Computer name</string>
     <string name="still_sync_name_hint">like ares</string>
@@ -134,7 +144,7 @@
     <string name="still_sync_try_again">Try again</string>
     <string name="still_sync_close">Close</string>
     <string name="still_sync_disconnect">Disconnect</string>
-    <string name="still_sync_disconnected">%1$s disconnected</string>
+    <string name="still_sync_disconnected">%1$s disconnected from all your devices</string>
     <string name="still_sync_disconnecting">Disconnecting %1$s, not done yet</string>
     <string name="still_sync_last">Last synced %1$s</string>
     <string name="still_sync_not_yet">Not synced yet</string>
@@ -161,7 +171,6 @@
     <string name="still_sync_another_device">another device</string>
     <string name="still_sync_remove">Remove</string>
     <string name="still_sync_keep">Keep</string>
-    <string name="still_sync_locked">%1$s has parts that run code. Turn it on under Packs to check them here.</string>
     <string name="still_sync_this_disconnected">This phone was disconnected on another device. Connect it again to sync.</string>
     <string name="still_sync_why_busy">The other device is busy connecting. Try again in a moment.</string>
     <string name="still_sync_why_refused">The other device said no.</string>
@@ -180,6 +189,7 @@
     <string name="still_yours_usually">Yours, usually %s</string>
     <string name="still_put_back">Put back</string>
     <string name="still_put_back_line">The way your packs and Still have it</string>
+    <string name="still_put_back_layout">The way your packs and Still have it, in every layout</string>
     <string name="still_is_back">Back to the usual</string>
     <string name="still_order_stays">Always there</string>
     <string name="still_order_show">Show %s</string>

@@ -43,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -57,10 +58,11 @@ import androidx.compose.ui.unit.sp
 
 /**
  * The Base layout's bar (Base pack, still-ecosystem PACK-FORMAT.md, Layouts): the layout
- * people know from other browsers, in Still's look. Still's mark (or the pack's logo), the
- * address as a pill (a tap goes to the address sheet, or Still Search on an open place), and
- * the count of open pages in a rounded square; the count opens a strip of the pages under the
- * bar, Still's own slot row. No bottom bar in this layout.
+ * people know from Chrome on Android, in Still's look. Still's mark (or the pack's logo), the
+ * address as a pill (a tap types in place), then the buttons the layout puts beside it
+ * (contracts/layouts.json, base, bar.buttons): the count of open pages in a rounded square,
+ * the menu, and any of new slot, back, forward, reload and bookmarks. The count opens a strip
+ * of the pages by the bar, Still's own slot row. At the top or the bottom ([bottom]).
  */
 @Composable
 internal fun BaseBar(
@@ -69,18 +71,34 @@ internal fun BaseBar(
     tabsOpen: Boolean,
     onAddress: () -> Unit,
     onCount: () -> Unit,
-    /** Typing in the address, in place at the top (as other browsers do). */
+    /** Typing in the address, in place (as other browsers do). */
     editing: Boolean = false,
     field: TextFieldValue = TextFieldValue(),
     onField: (TextFieldValue) -> Unit = {},
     onGo: () -> Unit = {},
     onStopEditing: () -> Unit = {},
+    buttons: List<String> = PhoneLayout.Base.buttons,
+    bottom: Boolean = false,
+    canBack: Boolean = false,
+    canForward: Boolean = false,
+    onButton: (String) -> Unit = { if (it == "tabs") onCount() },
+    modifier: Modifier = Modifier,
     tabs: @Composable () -> Unit,
 ) {
     val t = LocalStill.current
     val m = t.motion
-    Column(Modifier.fillMaxWidth().background(t.canvas)) {
-        Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    val strip: @Composable () -> Unit = {
+        AnimatedVisibility(
+            tabsOpen,
+            enter = expandVertically(tween(m.sheetEnterMs, easing = m.easeDrawer), expandFrom = if (bottom) Alignment.Bottom else Alignment.Top) + fadeIn(tween(m.sheetEnterMs)),
+            exit = shrinkVertically(tween(m.sheetExitMs, easing = m.easeOut), shrinkTowards = if (bottom) Alignment.Bottom else Alignment.Top) + fadeOut(tween(m.sheetExitMs)),
+        ) {
+            Box(Modifier.fillMaxWidth().padding(start = 5.dp, end = 5.dp, top = if (bottom) 8.dp else 0.dp, bottom = if (bottom) 0.dp else 8.dp)) { tabs() }
+        }
+    }
+    Column(modifier.fillMaxWidth().background(t.canvas)) {
+        if (bottom) strip()
+        Row(Modifier.fillMaxWidth().height(56.dp).padding(start = 12.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             StillLogo(22)
             Spacer(Modifier.width(12.dp))
             val shape = RoundedCornerShape(20.dp)
@@ -102,6 +120,7 @@ internal fun BaseBar(
                 }
                 Spacer(Modifier.width(6.dp))
                 RoundButton(StillGlyph.Close, stringResource(R.string.cancel), onStopEditing, size = 40.dp)
+                Spacer(Modifier.width(6.dp))
                 return@Row
             }
             Box(
@@ -110,38 +129,63 @@ internal fun BaseBar(
                     .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                BasicText(
-                    address ?: stringResource(R.string.search_hint),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = t.type.body.copy(color = if (address != null) t.c.text else t.c.muted),
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-            // The count: a rounded square, as other browsers draw it, lit while the strip is open.
-            val label = pluralStringResource(R.plurals.base_pages, count, count)
-            Box(
-                Modifier.size(40.dp).clip(RoundedCornerShape(12.dp))
-                    .stillClickable(remember { MutableInteractionSource() }, StillRipple, role = Role.Button, onClick = onCount)
-                    .semantics { contentDescription = label },
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    Modifier.size(24.dp).clip(RoundedCornerShape(7.dp))
-                        .background(if (tabsOpen) t.c.text else Color.Transparent)
-                        .border(1.8.dp, t.c.text, RoundedCornerShape(7.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    BasicText(count.toString(), style = t.type.small.copy(color = if (tabsOpen) t.canvas else t.c.text, fontSize = 12.sp, fontWeight = FontWeight(650)))
+                // The address is Still's: no pack's font on it.
+                Trusted {
+                    BasicText(
+                        address ?: stringResource(R.string.search_hint),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = LocalStill.current.type.body.copy(color = if (address != null) t.c.text else t.c.muted),
+                    )
                 }
             }
+            Spacer(Modifier.width(4.dp))
+            for (button in buttons) when (button) {
+                "tabs" -> TabCount(count, tabsOpen) { onButton("tabs") }
+                "menu" -> BaseButton(StillGlyph.More, stringResource(R.string.base_menu), turn = 90f) { onButton("menu") }
+                "newTab" -> BaseButton(StillGlyph.NewTab, stringResource(R.string.menu_new_slot_plain)) { onButton("newTab") }
+                "back" -> BaseButton(StillGlyph.Back, stringResource(R.string.back), enabled = canBack) { onButton("back") }
+                "forward" -> BaseButton(StillGlyph.Forward, stringResource(R.string.forward), enabled = canForward) { onButton("forward") }
+                "reload" -> BaseButton(StillGlyph.Reload, stringResource(R.string.reload)) { onButton("reload") }
+                "bookmarks" -> BaseButton(StillGlyph.Star, stringResource(R.string.bookmarks)) { onButton("bookmarks") }
+            }
         }
-        AnimatedVisibility(
-            tabsOpen,
-            enter = expandVertically(tween(m.sheetEnterMs, easing = m.easeDrawer)) + fadeIn(tween(m.sheetEnterMs)),
-            exit = shrinkVertically(tween(m.sheetExitMs, easing = m.easeOut)) + fadeOut(tween(m.sheetExitMs)),
+        if (!bottom) strip()
+    }
+}
+
+/** The count: a rounded square, as other browsers draw it, lit while the strip is open. */
+@Composable
+private fun TabCount(count: Int, open: Boolean, onClick: () -> Unit) {
+    val t = LocalStill.current
+    val label = pluralStringResource(R.plurals.base_pages, count, count)
+    Box(
+        Modifier.size(44.dp).clip(RoundedCornerShape(12.dp))
+            .stillClickable(remember { MutableInteractionSource() }, StillRipple, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.size(24.dp).clip(RoundedCornerShape(7.dp))
+                .background(if (open) t.c.text else Color.Transparent)
+                .border(1.8.dp, t.c.text, RoundedCornerShape(7.dp)),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(Modifier.fillMaxWidth().padding(start = 5.dp, end = 5.dp, bottom = 8.dp)) { tabs() }
+            BasicText(count.toString(), style = t.type.small.copy(color = if (open) t.canvas else t.c.text, fontSize = 12.sp, fontWeight = FontWeight(650)))
         }
+    }
+}
+
+/** One of Base's buttons: a glyph in a round touch target, no fill (Chrome's bar has none). */
+@Composable
+private fun BaseButton(glyph: StillGlyph, label: String, enabled: Boolean = true, turn: Float = 0f, onClick: () -> Unit) {
+    val t = LocalStill.current
+    Box(
+        Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape)
+            .stillClickable(remember { MutableInteractionSource() }, StillRipple, enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        GlyphIcon(glyph, t.c.text.copy(alpha = if (enabled) 1f else 0.35f), 20.dp, Modifier.graphicsLayer { rotationZ = turn })
     }
 }
 

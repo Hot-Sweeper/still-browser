@@ -3,7 +3,7 @@
   "id": "org.still-gallery.strip",
   "name": "Strip",
   "version": "1.0.0",
-  "author": "Still gallery",
+  "author": "Gallery",
   "license": "MIT",
   "description": { "en": "Still Music's tabs as a quiet line of words with a sliding mark", "de": "Die Tabs von Still Music als ruhige Wortzeile mit gleitender Marke" },
   "needs": { "look": 1, "still-music": 1 },

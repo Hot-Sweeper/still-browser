@@ -17,10 +17,16 @@ interface PackStore {
     fun readPack(fingerprint: String): ByteArray?
     fun writePack(fingerprint: String, zip: ByteArray)
     fun deletePack(fingerprint: String)
+    /** This phone's own yes to packs' modules ([Approvals]). Kept apart from the state: it never syncs and goes into no backup. */
+    fun loadApprovals(): String?
+    fun saveApprovals(json: String)
 }
 
 class MemoryPackStore : PackStore {
     private var state: String? = null
+    private var approvals: String? = null
+    override fun loadApprovals() = approvals
+    override fun saveApprovals(json: String) { approvals = json }
     val packs = LinkedHashMap<String, ByteArray>()
     override fun loadState() = state
     override fun saveState(json: String) { state = json }
@@ -29,8 +35,13 @@ class MemoryPackStore : PackStore {
     override fun deletePack(fingerprint: String) { packs.remove(fingerprint) }
 }
 
-/** packs/state.json and packs/files/<sha256>.stillpack, written through a temp file and a rename. */
-class FolderPackStore(val dir: File) : PackStore {
+/**
+ * packs/state.json and packs/files/<sha256>.stillpack, written through a temp file and a rename.
+ * [approvals]: a file outside what a backup carries to another phone (Context.noBackupFilesDir).
+ */
+class FolderPackStore(val dir: File, private val approvals: File = File(dir, "approvals.json")) : PackStore {
+    override fun loadApprovals(): String? = approvals.takeIf { it.isFile }?.readText()
+    override fun saveApprovals(json: String) = write(approvals, json.toByteArray())
     private val files = File(dir, "files")
     private val name = Regex("^[0-9a-f]{64}$")
     override fun loadState(): String? = File(dir, "state.json").takeIf { it.isFile }?.readText()
@@ -48,8 +59,8 @@ class FolderPackStore(val dir: File) : PackStore {
 
 /** What only the device can check: woff2 fonts (the web page's deepChecks). */
 interface PackChecks {
-    /** Does the font have every letter of [letters]? */
-    fun fontCovers(bytes: ByteArray, letters: String): Boolean
+    /** Does the font have every letter of [letters]? null: this phone cannot read the file (a .woff2). */
+    fun fontCovers(bytes: ByteArray, letters: String): Boolean?
 }
 
 class PacksEvent(val kind: String, val id: String?, val changed: List<String>)
@@ -87,6 +98,8 @@ class PackRow(
     val swatches: List<String>,
     /** On this phone, but not in this app's list ([StillPacks.available]). */
     val available: Boolean = false,
+    /** What a yes to its modules stands for ([PackZip.codePrint]); empty without modules. */
+    val code: String = "",
 )
 class AddResult(
     val ok: Boolean, val reason: String? = null, val id: String? = null, val name: String? = null,
@@ -106,7 +119,11 @@ class InspectResult(
     val ok: Boolean, val reason: String? = null, val id: String? = null, val name: String = "", val version: String = "", val author: String = "",
     val description: String = "", val modules: List<ModuleLine> = emptyList(), val fingerprint: String? = null, val summary: String = "",
     val left: List<LeftOut> = emptyList(), val installed: String? = null,
+    /** What a yes to its modules stands for ([PackZip.codePrint]): the sheet shows it, [StillPacks.approve] takes it. */
+    val code: String = "",
 )
+/** What the last yes on this phone did not cover yet. [first]: there was none. */
+class NewSince(val slots: List<String>, val hosts: List<String>, val first: Boolean)
 class RemovedPack(val id: String, val name: String, val at: Long)
 class LayoutChoice(val name: String, val from: String, val options: Map<String, Any?>)
 sealed class PackImage(val from: String) {
@@ -132,12 +149,17 @@ class StillPacks(
     val appName: String = appName ?: words.thisApp
     private val c = Contract.of(contract)
     private val ctx = PackContext(app, this.appName, contract, words = words)
+    private val here = PackContext(app, this.appName, contract, installed = true, words = words) // for packs this phone has already
     private val still = PackValidator.validate(Look.STILL_PACK, emptyMap(), PackContext(app, this.appName, contract, builtin = true, words = words)).pack
     private val base = PackValidator.validate(Look.BASE_PACK, emptyMap(), PackContext(app, this.appName, contract, builtin = true, words = words)).pack
     private val listeners = LinkedHashSet<(PacksEvent) -> Unit>()
     private val state: MutableMap<String, Any?>
-    private class Body(val v: Validated, val files: PackFiles, val fingerprint: String)
+    /** [code]: what a yes to its modules stands for ([PackZip.codePrint]); empty without modules. */
+    private class Body(val v: Validated, val files: PackFiles, val fingerprint: String, val code: String)
     private val bodies = LinkedHashMap<String, Body>()
+    private val approvals = Approvals({ store.loadApprovals() }, { store.saveApprovals(it) })
+    // Yes to exactly the files that are here, whether or not Modules is on.
+    private fun approvedHere(id: String) = bodies[id].let { it != null && approvals.holds(id, it.fingerprint, it.code) }
 
     /** oled, dark or light: the theme in use, for option notes and swatches. */
     var theme: String? = null
@@ -158,7 +180,9 @@ class StillPacks(
     private fun load() {
         state.clear()
         bodies.clear()
-        (try { store.loadState()?.let { Json.parse(it) } } catch (_: Exception) { null } as? MutableMap<*, *>)?.obj()?.let { state.putAll(it) }
+        var fresh = false
+        var read = true // a file that cannot be read now is not written over just to mark it
+        (try { store.loadState()?.let { Json.parse(it) } } catch (_: Exception) { read = false; null } as? MutableMap<*, *>)?.obj()?.let { state.putAll(it) }
         state["v"] = 1.0
         if (state["shared"] !is Map<*, *>) state["shared"] = linkedMapOf<String, Any?>("order" to mutableListOf<Any?>(Look.BASE_ID), "packs" to LinkedHashMap<String, Any?>())
         for (k in listOf("apps", "installed")) if (state[k] !is Map<*, *>) state[k] = LinkedHashMap<String, Any?>()
@@ -168,10 +192,13 @@ class StillPacks(
         if (user["settings"] !is Map<*, *>) user["settings"] = LinkedHashMap<String, Any?>()
         if (user["layout"] !is Map<*, *>) user["layout"] = LinkedHashMap<String, Any?>()
         for (k in listOf("arrange", "gestures")) if (user.containsKey(k) && user[k] !is Map<*, *>) user.remove(k)
+        // Since when this file is, so one that starts anew never reads as a reset to sync.
+        if (contract != null && user["made"] !is String) { user["made"] = newMark(); fresh = true }
         for ((id, rec) in installed().entries.toList()) {
             val b = rec.let { loadBody(it.obj()) }
-            if (b == null) installed().remove(id) else bodies[id] = b
+            if (b == null) installed().remove(id) else { bodies[id] = b; approvals.keep(id, b.fingerprint, b.code) }
         }
+        if (fresh && read) save()
     }
 
     /**
@@ -228,7 +255,7 @@ class StillPacks(
 
     private fun userPack(): Pack {
         val values = LinkedHashMap<String, Any?>()
-        for ((k, v) in userState()["settings"].obj()) if (c.settings.containsKey(k) && !(c.settings.getValue(k).type == "list" && v !is List<*>)) values[k] = v
+        for ((k, v) in userState()["settings"].obj()) if (c.settings[k]?.let { fits(it, v) is Fit.Ok } == true) values[k] = v
         val lay = userState()["layout"].obj()[form] as? Map<*, *>
         val layouts = if (lay != null) listOf(linkedMapOf<String, Any?>("layout" to lay["layout"], "options" to ((lay["options"] as? Map<*, *>) ?: LinkedHashMap<String, Any?>()))) else emptyList()
         return Pack(1, "user", "", "", "", "", null, null, null, emptyMap(), emptyList(), emptyList(), emptyList(), layouts, listOf(linkedMapOf<String, Any?>("values" to values)), emptyList(), emptyList(), emptyList(), emptyList(), false)
@@ -275,11 +302,15 @@ class StillPacks(
     private fun loadBody(rec: Map<String, Any?>): Body? = try {
         val fp = rec["fingerprint"] as String
         val files = PackZip.normalise(PackZip.read(store.readPack(fp)!!))
-        val v = PackValidator.validate(manifestOf(files), files, ctx)
+        val manifest = manifestOf(files)
+        val v = PackValidator.validate(manifest, files, here)
         deepChecks(v, files)
-        Body(v, files, fp)
+        // A stored fingerprint is only a claim. For a pack with code it is worked out again, so a yes
+        // never holds for files that changed on the disk.
+        Body(v, files, if (v.pack.modules.isEmpty()) fp else PackZip.fingerprint(files), codeOf(v, manifest, files))
     } catch (_: Exception) { null }
 
+    private fun codeOf(v: Validated, manifest: Any?, files: PackFiles) = if (v.pack.modules.isEmpty()) "" else PackZip.codePrint(manifest.obj(), files)
     private fun manifestOf(files: Map<String, ByteArray>): Any? = try {
         Json.parse(String(files.getValue("still-pack.json"), Charsets.UTF_8).removePrefix("﻿"))
     } catch (_: Exception) { refuse { it.badJson } }
@@ -288,10 +319,14 @@ class StillPacks(
         val ch = checks ?: return
         for (e in v.pack.look) {
             val t = e["type"] as? MutableMap<*, *> ?: continue
-            if (t["fontUnchecked"] != true) continue
-            val ok = runCatching { ch.fontCovers(files.getValue(t["font"] as String), PackZip.LETTERS) }.getOrDefault(false)
-            if (!ok) { t.remove("font"); v.dropped += LeftOutWords.of("look.type.font", words.fontLetters(null), "letters", c, words, emptyMap()) }
-            t.remove("fontUnchecked")
+            for (k in t.remove("unchecked") as? List<*> ?: continue) {
+                val file = t[k] as? String ?: continue
+                val covers = runCatching { ch.fontCovers(files.getValue(file), PackZip.LETTERS) }.getOrNull()
+                if (covers == true) continue
+                t.remove(k)
+                if (k == "font") t.remove("fontBold")
+                v.dropped += LeftOutWords.of("look.type.$k", if (covers == null) words.fontUnread else words.fontLetters(null), if (covers == null) "read" else "letters", c, words, emptyMap())
+            }
         }
     }
 
@@ -310,6 +345,9 @@ class StillPacks(
     /** One pack's row, from the list or from what is [available]; null when it is not here. */
     fun row(id: String): PackRow? = if (known(id)) rowOf(id) else null
 
+    /** "Look, Sounds (off) and 2 options": sounds are off until the person turns them on. */
+    private fun summaryOf(v: Validated) = v.summary(form, parts(entry(v.pack.id))["sounds"] ?: Look.PART_ON.getValue("sounds"))
+
     private fun rowOf(id: String): PackRow {
         val p = packOf(id)!!
         val e = entry(id)
@@ -322,8 +360,8 @@ class StillPacks(
             e["asked"] == true || p.options.none { it.required }, !p.builtin && here, here,
             has.map { PartRow(it, words.part.getValue(it), ps[it] ?: Look.PART_ON.getValue(it), it == "modules") },
             has.isNotEmpty(), optionsOf(id),
-            body?.v?.dropped?.toList() ?: emptyList(), (body?.v?.notes ?: emptyList()) + noteLines(id),
-            body?.v?.summary ?: "", body?.fingerprint, swatchesOf(p), available = !here,
+            body?.v?.dropped?.toList() ?: emptyList(), (body?.v?.notes ?: emptyList()) + noteLines(id) + moduleNotes(id),
+            body?.v?.let(::summaryOf) ?: "", body?.fingerprint, swatchesOf(p), available = !here, code = body?.code.orEmpty(),
         )
     }
 
@@ -334,7 +372,7 @@ class StillPacks(
     )
 
     /** A .stillpack (zip) as it arrived. */
-    fun add(zip: ByteArray, source: String = "file"): AddResult = addWith(source) {
+    fun add(zip: ByteArray, source: String = "file"): AddResult = addWith(source, zip) {
         if (zip.size > PackLimits.TOTAL) refuse { it.packBig(PackLimits.TOTAL / (1024 * 1024)) }
         PackZip.read(zip)
     }
@@ -354,17 +392,15 @@ class StillPacks(
         val files = PackZip.normalise(PackZip.read(zip))
         val manifest = manifestOf(files)
         val v = PackValidator.validate(manifest, files, ctx)
-        val modules = ((manifest as? Map<*, *>)?.get("modules") as? List<*>).orEmpty().filterIsInstance<Map<*, *>>().map { m ->
-            val net = ((m["permissions"] as? Map<*, *>)?.get("network") as? List<*>).orEmpty().filterIsInstance<String>()
-            ModuleLine((m["slot"] as? String).orEmpty(), net)
-        }
-        InspectResult(true, null, v.pack.id, v.pack.name, v.pack.version, v.pack.author, PackText.of(v.pack.description, lang),
-            modules, PackZip.fingerprint(files), v.summary, v.dropped.toList(), bodies[v.pack.id]?.v?.pack?.version)
+        about(v, PackZip.fingerprint(files), codeOf(v, manifest, files), bodies[v.pack.id]?.v?.pack?.version)
     } catch (err: PackError) {
         InspectResult(false, err.say(words))
     }
+    private fun about(v: Validated, fp: String, code: String, installed: String?) = InspectResult(true, null, v.pack.id, v.pack.name, v.pack.version, v.pack.author, PackText.of(v.pack.description, lang),
+        v.pack.modules.groupBy { it.slot }.map { (slot, its) -> ModuleLine(slot, its.flatMap { it.hosts }.distinct()) }, fp, summaryOf(v), v.dropped.toList(), installed, code)
 
-    private fun addWith(source: String, read: () -> PackFiles): AddResult {
+    // [zip]: the file as it came, kept as it is, so what this phone shares or syncs is the very file it was given.
+    private fun addWith(source: String, zip: ByteArray? = null, read: () -> PackFiles): AddResult {
         try {
             val files = PackZip.normalise(read())
             val manifest = manifestOf(files)
@@ -375,8 +411,10 @@ class StillPacks(
             val was = bodies.containsKey(id)
             val same = was && bodies[id]?.fingerprint == fp
             val old = installed()[id] as? Map<*, *>
-            store.writePack(fp, PackZip.write(files))
-            bodies[id] = Body(v, files, fp)
+            store.writePack(fp, zip ?: PackZip.write(files))
+            val body = Body(v, files, fp, codeOf(v, manifest, files))
+            bodies[id] = body
+            approvals.keep(id, fp, body.code)
             installed()[id] = linkedMapOf<String, Any?>("fingerprint" to fp, "source" to source, "added" to ((old?.get("added") as? Number)?.toDouble() ?: now().toDouble()))
             (old?.get("fingerprint") as? String)?.let { if (it != fp) dropFileIfUnused(it) }
             removedList().removeAll { (it as? Map<*, *>)?.get("id") == id }
@@ -398,7 +436,7 @@ class StillPacks(
             if (on) e["asked"] = true
             if (fresh) toTop(id)
             commit(if (was && !fresh) "update" else "add", id)
-            return AddResult(true, null, id, v.pack.name, was && !fresh, on, v.summary, v.dropped.toList(), v.notes, if (on) emptyList() else required, fp, v.pack.modules.isNotEmpty(), same) {
+            return AddResult(true, null, id, v.pack.name, was && !fresh, on, summaryOf(v), v.dropped.toList(), v.notes, if (on) emptyList() else required, fp, v.pack.modules.isNotEmpty(), same) {
                 if (!was) remove(id)
                 else if (fresh) { current()["packs"].obj()[id] = before; commit("on", id) }
             }
@@ -481,6 +519,7 @@ class StillPacks(
         commit("order", id)
     }
 
+    /** On or off in this list. Its code asks nobody here: a pack with modules counts at once, and only they wait. */
     fun setOn(id: String, on: Boolean) {
         if (!known(id)) return
         val fresh = !told(id)
@@ -490,6 +529,39 @@ class StillPacks(
         if (on) e["asked"] = true
         if (fresh) toTop(id)
         commit("on", id)
+    }
+
+    /* ----- modules: this phone's own yes (PACK-FORMAT.md, Packs with modules) */
+    /** What the review sheet shows of a pack that is here and has modules, or null. */
+    fun review(id: String): InspectResult? = bodies[id]?.takeIf { it.v.pack.modules.isNotEmpty() }?.let { about(it.v, it.fingerprint, it.code, it.v.pack.version) }
+    /** What of it this phone never said yes to. */
+    fun newSince(id: String): NewSince {
+        val mods = bodies[id]?.v?.pack?.modules.orEmpty()
+        val slots = mods.map { it.slot }.distinct(); val hosts = mods.flatMap { it.hosts }.distinct()
+        val (hadSlots, hadHosts) = approvals.last(id) ?: return NewSince(slots, hosts, true)
+        return NewSince(slots - hadSlots.toSet(), hosts - hadHosts.toSet(), false)
+    }
+    /**
+     * The person's own yes on this phone, for exactly the code they were shown: [shown] is the
+     * [InspectResult.code] of the [review] on the sheet. False, and nothing allowed, when the pack has
+     * other code by now; then the question is asked again. Its
+     * modules stay off with it: nothing in this kit runs them yet.
+     */
+    fun approve(id: String, shown: String): Boolean {
+        val b = bodies[id] ?: return false
+        if (b.v.pack.modules.isEmpty() || shown.isEmpty() || shown != b.code) return false
+        approvals.approve(id, b.fingerprint, b.code, b.v.pack.modules, now(), off = true)
+        commit("modules", id)
+        return true
+    }
+    /** Forget this phone's yes. */
+    fun revoke(id: String) { if (approvals.known(id)) { approvals.forget(id); commit("modules", id) } }
+    /** Pack id to the fingerprint of the pack here, where this phone said yes to its code. Never synced. */
+    fun approvals(): Map<String, String> = bodies.filterKeys(::approvedHere).mapValues { it.value.fingerprint }
+    private fun moduleNotes(id: String): List<String> = when {
+        // There is a yes here, but for other code than the pack has now.
+        approvals.known(id) && !approvedHere(id) && bodies[id]?.v?.pack?.modules?.isNotEmpty() == true -> listOf(words.codeChanged)
+        else -> emptyList()
     }
 
     fun setPart(id: String, part: String, on: Boolean) {
@@ -567,7 +639,7 @@ class StillPacks(
                 o.key!!, o.type, PackText.of(o.title, lang), PackText.of(o.line, lang),
                 if (o.type == "choice") o.choices.orEmpty().map { ChoiceRow(tpl(it), name(o, tpl(it))) } else null,
                 if (o.type == "list") o.members.orEmpty().map { MemberRow(it, name(o, it), it in o.required.orEmpty()) } else null,
-                o.min, o.max, now?.value, without[o.key]?.value, now?.from, ownArrange().containsKey(o.key),
+                o.min, o.max, now?.value, without[o.key]?.value, now?.from, now?.from == "user" && ownArrange().containsKey(o.key),
             )
         }
     }
@@ -597,12 +669,19 @@ class StillPacks(
             GestureRow(
                 g.trigger, if (g.title != null) PackText.of(g.title, lang) else Arrange.triggerTitle(g.trigger, lang),
                 g.choices.map { ChoiceRow(it, if (it == "none") PackText.of(Arrange.PLACES["none"], lang) else actionTitle(it)) },
-                now.value as String, without.getValue(g.trigger).value as String, now.from, ownGestures().containsKey(g.trigger),
+                now.value as String, without.getValue(g.trigger).value as String, now.from, now.from == "user",
             )
         }
     }
 
     /** An action in the person's words, for a hint under the finger. */
+    /** The slots with a name: this app's own, and those of the other Still apps. */
+    val slotNames: Set<String> get() = c.slotTitles.keys + ModuleCheck.SLOT_NAMES.keys
+    /** What this app calls one of its slots, quoted: "Section tabs"; an id made readable when its contract has no name for it. */
+    fun slotTitle(slot: String): String {
+        val part = slot.substringAfter('.').replace(Regex("([a-z0-9])([A-Z])"), "$1 $2").replace(Regex("[._-]+"), " ").lowercase().replaceFirstChar { it.uppercase() }
+        return words.names.quote(PackText.of(c.slotTitles[slot] ?: ModuleCheck.SLOT_NAMES[slot], lang).ifEmpty { part })
+    }
     fun actionTitle(name: String): String = PackText.of(c.actions[name]?.title, lang)
 
     /** The picture behind a page (background/<place>) in one theme, or null. In OLED only when a pack brings one for OLED. */
@@ -636,16 +715,19 @@ class StillPacks(
     }
 
     /** The pack font in use, or null for Inter. */
-    fun font(): PackFont? {
-        val f = resolved.look.type["font"] ?: return null
+    fun font(): PackFont? = fontOf("font")
+    /** Its bold one, when the pack has one ("fontBold"). */
+    fun fontBold(): PackFont? = fontOf("fontBold")
+    private fun fontOf(key: String): PackFont? {
+        val f = resolved.look.type[key] ?: return null
         val path = f.value as? String ?: return null
         if (path == "inter") return null
         val bytes = bodies[f.from]?.files?.get(path) ?: return null
         return PackFont(bytes, path, f.from)
     }
 
-    /** The pack as a .stillpack (zip) to share. */
-    fun exportPack(id: String): ByteArray? = bodies[id]?.files?.let { PackZip.write(it) }
+    /** The pack as a .stillpack (zip) to share: the file as it came. */
+    fun exportPack(id: String): ByteArray? = bodies[id]?.let { b -> (installed()[id] as? Map<*, *>)?.get("fingerprint")?.let { store.readPack(it as String) } ?: PackZip.write(b.files) }
 
     fun on(fn: (PacksEvent) -> Unit): () -> Unit { listeners += fn; return { listeners -= fn } }
 
@@ -656,10 +738,7 @@ class StillPacks(
         val opts = e["options"].obj()
         val notes = noteMap(id)
         return p.options
-            .filter { o ->
-                val f = o.forWhom as? Map<*, *>
-                f == null || (((f["apps"] as? List<*>)?.contains(app) ?: true) && ((f["forms"] as? List<*>)?.contains(form) ?: true))
-            }
+            .filter { PackValidator.optionHere(it, app, form) }
             .map { o ->
                 OptionRow(
                     o.key, o.type, PackText.of(o.title, lang), PackText.of(o.line, lang), o.required, o.more,
@@ -676,7 +755,7 @@ class StillPacks(
         val out = LinkedHashMap<String, String>()
         val ns = (resolved.notes[id] ?: emptyList()).sortedByDescending { it.context == theme }
         for (n in ns) {
-            for (e in p.look) for (cx in listOf(n.context, if (n.context == "oled") "dark" else null)) {
+            for (e in p.look.asReversed()) for (cx in listOf(n.context, if (n.context == "oled") "dark" else null)) {
                 val raw = cx?.let { ((e["colors"] as? Map<*, *>)?.get(it) as? Map<*, *>)?.get(n.key) }
                 if (raw is OptionRef && !out.containsKey(raw.option)) {
                     val winner = resolved.look.colors.getValue(n.context).getValue(n.key).from
@@ -695,15 +774,20 @@ class StillPacks(
     private fun swatchesOf(p: Pack): List<String> {
         val cx = theme ?: "oled"
         val layer = Layer(p, options = entry(p.id)["options"].obj())
+        // As the app shows it: only what holds here, the last one first, OLED before dark.
+        val mine = p.look.filter { PackResolver.entryHolds(layer, it, app, form) }.asReversed()
         fun pick(key: String): String? {
-            for (e in p.look) {
-                val colors = e["colors"] as? Map<*, *>
-                val raw = (colors?.get(cx) as? Map<*, *>)?.get(key) ?: if (cx == "oled") (colors?.get("dark") as? Map<*, *>)?.get(key) else null
-                val v = PackResolver.deref(layer, raw)
+            for (from in if (cx == "oled") listOf("oled", "dark") else listOf(cx)) for (e in mine) {
+                val v = PackResolver.deref(layer, ((e["colors"] as? Map<*, *>)?.get(from) as? Map<*, *>)?.get(key))
                 if (v is String && PackColors.parse(v) != null) return v
             }
             return null
         }
         return listOf("still-canvas", "still-text", "still-accent").mapNotNull { pick(it) }
+    }
+
+    internal companion object {
+        /** A mark for a person's own when it is new (user.made): 16 hex letters. */
+        fun newMark() = ByteArray(8).also { java.security.SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
     }
 }

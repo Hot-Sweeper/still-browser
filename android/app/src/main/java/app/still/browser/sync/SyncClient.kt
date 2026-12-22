@@ -138,10 +138,11 @@ class SyncClient(private val store: Store, private val cookies: CookieBridge) {
 
     suspend fun unpair() {
         val pairing = store.pairing ?: return
-        runCatching { post(pairing.host, pairing.port, "/v1/unpair", JSONObject(), "${pairing.deviceId}.${pairing.secret}") }
+        // Gone here at once; the computer hears of it if it can be reached.
         store.pairing = null
         store.agreed.clear()
         store.changed()
+        runCatching { post(pairing.host, pairing.port, "/v1/unpair", JSONObject(), "${pairing.deviceId}.${pairing.secret}") }
     }
 
     // ---------------------------------------------------------------- sync
@@ -208,6 +209,7 @@ class SyncClient(private val store: Store, private val cookies: CookieBridge) {
                 if (cookiesNow != null) body.put("cookies", JSONObject().put("sealed", SyncCrypto.seal(key, "cookies", JSONObject().put("changes", outgoing("cookies", cookiesNow)))))
 
                 val answer = post(pairing.host, pairing.port, "/v1/sync", body, auth)
+                if (store.pairing == null) break // disconnected while it was under way
 
                 // Bookmarks and logins from the computer.
                 answer.optJSONObject("bookmarks")?.optJSONArray("changes")?.forEachObject {

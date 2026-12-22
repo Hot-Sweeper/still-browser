@@ -157,4 +157,15 @@ class ArrangeTest {
         assertNull(Arrange.keyTrigger("left", alt = true))
         assertNull(Arrange.keyTrigger("k", meta = true))
     }
+
+    @Test fun aNameAboutSafetyIsKnownByAnyWordInIt() {
+        val f = read("never.json")
+        for (k in texts(f["never"])) assertTrue(k, Look.isNever(k))
+        for (k in texts(f["fine"])) assertFalse(k, Look.isNever(k))
+        for (k in f["kinds"] as List<*>) (k as Map<*, *>).let { assertEquals("$it", it["never"], Look.isNever(it["key"] as String, it["kind"] as String)) }
+        // A layout option like that is no pack's either.
+        val contract = Json.parse("""{"app":"still-music","layouts":[{"name":"still","options":[{"key":"updates.auto","type":"switch","default":true},{"key":"rows","type":"switch","default":true}]}]}""").obj()
+        val v = PackValidator.validate(Json.parse("""{"format":1,"id":"org.t.t","name":"T","version":"1.0.0","author":"T","layouts":[{"layout":"still","options":{"updates.auto":false,"rows":false}}]}""").obj(), emptyMap(), PackContext("still-music", "Still Music", contract))
+        assertJson(mapOf("rows" to false), v.pack.layouts[0]["options"], "options")
+    }
 }

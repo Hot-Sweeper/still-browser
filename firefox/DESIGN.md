@@ -1218,14 +1218,24 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
 - The status bar continues the page: it carries the colours of the page's
   top edge, left to right in 12 stops (each the average of its twelfth of
   the width over the first rows), so a header, YouTube's red glow or a
-  gradient reaches the top of the screen without a band. While the page
-  moves (a drag, a fling coasting on, and 450 ms after) the edge is read
-  live every frame: the top 6 rows shrunk on the GPU to a 48 × 2 strip, so
-  the colour changes with the page, meeting each frame within 70 ms. A new
-  page, a load settling (looked at again 1.4 s after loading ends) or
-  another slot fades over 280 ms; with the sheet open or on an open place
-  it is the theme's canvas. Its icons go dark on light edges, with a
-  margin (light above 58%, back below 42%) so a grey never flickers them.
+  gradient reaches the top of the screen without a band. A new page, a load
+  settling (looked at again 1.4 s after loading ends) or another slot fades
+  over 280 ms; with the sheet open or on an open place it is the theme's
+  canvas.
+- Scrolled, the page itself goes up behind the clock, sharp and fully
+  see-through, as in a native app: no strip, no blur, no veil
+  (`ui/PageView.kt`). At its top it rests below the clock; the first pull up
+  moves the page there under the finger, then it scrolls on. A flick carries
+  through both at one speed, and a page coasting up to its top comes back
+  down on a spring. A site whose header (or dialog) stays at the top keeps it
+  below the clock, with the header's colour behind the clock, so nothing you
+  tap is ever covered (`still-ext/ends.js` says which). One whose header
+  steps away as you read (Still Search's field) goes up once it is gone and
+  comes down again with it. Part way down a page with a fixed header
+   the bar has one plain colour, never stripes of what is passing. The
+  clock and icons go light or dark by what lies right behind them, the
+  page's margins aside, with a margin of their own (dark icons above 62%
+  brightness, light ones below 52%).
 - Pages stretch past their ends, as Android's own lists do: pull down at
   the top or up at the bottom and the page grows away from that edge with
   the finger (at most 12% of its height, rubber-banded, so it slows as you

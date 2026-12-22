@@ -1,0 +1,104 @@
+{
+ "$comment": "A second font file for bold words (type.fontBold): it stands beside the font it belongs to, counts from the very entry that font came from, and is nothing alone. The files are only heads of a woff2: `data` for each. `cases`: the look of a pack, the faces in use as [path, web weight], and what is left out.",
+ "data": {
+  "fonts/a.woff2": "wOF2a",
+  "fonts/a-bold.woff2": "wOF2ab",
+  "fonts/b.woff2": "wOF2b"
+ },
+ "cases": [
+  {
+   "look": [
+    {
+     "type": {
+      "font": "fonts/a.woff2"
+     }
+    }
+   ],
+   "faces": [
+    [
+     "fonts/a.woff2",
+     "400"
+    ]
+   ],
+   "left": []
+  },
+  {
+   "look": [
+    {
+     "type": {
+      "font": "fonts/a.woff2",
+      "fontBold": "fonts/a-bold.woff2"
+     }
+    }
+   ],
+   "faces": [
+    [
+     "fonts/a.woff2",
+     "100 559"
+    ],
+    [
+     "fonts/a-bold.woff2",
+     "560 900"
+    ]
+   ],
+   "left": []
+  },
+  {
+   "look": [
+    {
+     "type": {
+      "font": "fonts/a.woff2",
+      "fontBold": "fonts/a-bold.woff2"
+     }
+    },
+    {
+     "type": {
+      "font": "fonts/b.woff2"
+     }
+    }
+   ],
+   "faces": [
+    [
+     "fonts/b.woff2",
+     "400"
+    ]
+   ],
+   "left": []
+  },
+  {
+   "look": [
+    {
+     "type": {
+      "fontBold": "fonts/a-bold.woff2"
+     }
+    }
+   ],
+   "faces": [],
+   "left": [
+    [
+     "look[0].type.fontBold",
+     "stands beside a \"font\" from fonts/, in the same entry",
+     "Bold font"
+    ]
+   ]
+  },
+  {
+   "look": [
+    {
+     "type": {
+      "font": "inter",
+      "fontBold": "fonts/a-bold.woff2"
+     }
+    }
+   ],
+   "faces": [],
+   "left": [
+    [
+     "look[0].type.fontBold",
+     "stands beside a \"font\" from fonts/, in the same entry",
+     "Bold font"
+    ]
+   ]
+  }
+ ]
+}

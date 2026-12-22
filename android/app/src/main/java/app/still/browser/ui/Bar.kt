@@ -1,6 +1,7 @@
 package app.still.browser.ui
 
 import app.still.kit.*
+import app.still.kit.clickable as stillClickable
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -557,7 +558,8 @@ private fun BoxScope.FilledSlot(slot: Slot, look: SlotLook, light: Float, isCurr
                     .graphicsLayer { alpha = closeAlpha }
                     .clip(CircleShape)
                     .semantics { contentDescription = closeLabel }
-                    .clickable(onClick = onClose),
+                    // The kit's clickable: closing a slot answers in the hand like every control.
+                    .stillClickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClose),
                 contentAlignment = Alignment.Center,
             ) {
                 GlyphIcon(StillGlyph.Close, titleColor.copy(alpha = titleColor.alpha * 0.75f), 14.dp)

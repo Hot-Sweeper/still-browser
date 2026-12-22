@@ -1,0 +1,409 @@
+{
+  "$comment": "Which entry of a pack counts where several say something about the same place: the last one that holds here (PACK-FORMAT.md, Stacking), against contract-deep.json. And Base dragged above a pack is the app's own arrangement whole. Both kits read this. `never`: what `kit/pack.mjs check` names as an entry that can never apply.",
+  "manifest": {
+    "format": 1,
+    "id": "org.test.order",
+    "name": "Order",
+    "version": "1.0.0",
+    "author": "Test",
+    "options": [
+      {
+        "key": "other",
+        "type": "switch",
+        "title": "Other",
+        "default": false
+      }
+    ],
+    "look": [
+      {
+        "colors": {
+          "dark": {
+            "still-accent": "#9fd3c7",
+            "still-pill": "#202020"
+          },
+          "oled": {
+            "still-pill": "#101010"
+          }
+        },
+        "shape": {
+          "radius": 0.5
+        }
+      },
+      {
+        "when": {
+          "option": "other",
+          "is": true
+        },
+        "colors": {
+          "dark": {
+            "still-accent": "#ffb454",
+            "still-pill": "#303030"
+          }
+        },
+        "shape": {
+          "radius": 0.8
+        }
+      }
+    ],
+    "layouts": [
+      {
+        "layout": "base",
+        "options": {
+          "library.side": "right"
+        }
+      },
+      {
+        "when": {
+          "option": "other",
+          "is": true
+        },
+        "layout": "base",
+        "options": {
+          "library.side": "hidden"
+        }
+      },
+      {
+        "for": {
+          "forms": [
+            "phone"
+          ]
+        },
+        "layout": "base",
+        "options": {
+          "tabs.position": "top",
+          "mini.style": "floating"
+        }
+      },
+      {
+        "for": {
+          "forms": [
+            "phone"
+          ]
+        },
+        "when": {
+          "option": "other",
+          "is": true
+        },
+        "layout": "base",
+        "options": {
+          "mini.style": "bar"
+        }
+      }
+    ],
+    "settings": [
+      {
+        "values": {
+          "player.buttons": [
+            "play",
+            "next"
+          ]
+        }
+      },
+      {
+        "when": {
+          "option": "other",
+          "is": true
+        },
+        "values": {
+          "player.buttons": [
+            "queue",
+            "play"
+          ]
+        }
+      }
+    ],
+    "gestures": [
+      {
+        "values": {
+          "cover.doubleTap": "like"
+        }
+      },
+      {
+        "when": {
+          "option": "other",
+          "is": true
+        },
+        "values": {
+          "cover.doubleTap": "none"
+        }
+      }
+    ]
+  },
+  "cases": [
+    {
+      "form": "desktop",
+      "options": {},
+      "want": {
+        "colors.dark.still-accent": "#9fd3c7",
+        "colors.oled.still-pill": "#101010",
+        "shape.radius": 0.5,
+        "layout.options.library.side": "right",
+        "settings.player.buttons": [
+          "play",
+          "next"
+        ]
+      },
+      "gestures": {
+        "cover.doubleTap": "like"
+      }
+    },
+    {
+      "form": "desktop",
+      "options": {
+        "other": true
+      },
+      "want": {
+        "colors.dark.still-accent": "#ffb454",
+        "colors.oled.still-pill": "#101010",
+        "shape.radius": 0.8,
+        "layout.options.library.side": "hidden",
+        "settings.player.buttons": [
+          "queue",
+          "play"
+        ]
+      },
+      "gestures": {
+        "cover.doubleTap": null
+      }
+    },
+    {
+      "form": "phone",
+      "options": {},
+      "want": {
+        "layout.options.tabs.position": "top",
+        "layout.options.mini.style": "floating"
+      },
+      "gestures": {
+        "cover.doubleTap": "like"
+      }
+    },
+    {
+      "form": "phone",
+      "options": {
+        "other": true
+      },
+      "want": {
+        "layout.options.tabs.position": "top",
+        "layout.options.mini.style": "bar"
+      },
+      "gestures": {
+        "cover.doubleTap": null
+      }
+    },
+    {
+      "form": "desktop",
+      "options": {},
+      "below": true,
+      "want": {
+        "colors.dark.still-accent": "#9fd3c7",
+        "layout.options.library.side": "left",
+        "settings.player.buttons": [
+          "play",
+          "next"
+        ]
+      },
+      "gestures": {
+        "cover.doubleTap": "like"
+      }
+    },
+    {
+      "form": "phone",
+      "options": {},
+      "below": true,
+      "want": {
+        "layout.options.tabs.position": "bottom",
+        "layout.options.mini.style": "bar",
+        "layout.options.tabs.shown": [
+          "home",
+          "library",
+          "search",
+          "settings"
+        ]
+      },
+      "gestures": {
+        "cover.doubleTap": "like"
+      }
+    }
+  ],
+  "never": [
+    {
+      "look": [
+        {
+          "when": {
+            "option": "other",
+            "is": true
+          },
+          "shape": {
+            "radius": 0.8
+          }
+        },
+        {
+          "shape": {
+            "radius": 0.5
+          }
+        }
+      ],
+      "names": {
+        "look[0]": [
+          "look[1]"
+        ]
+      }
+    },
+    {
+      "layouts": [
+        {
+          "for": {
+            "apps": [
+              "still-music"
+            ]
+          },
+          "layout": "base",
+          "options": {
+            "library.side": "right"
+          }
+        },
+        {
+          "layout": "base",
+          "options": {
+            "library.side": "left"
+          }
+        }
+      ],
+      "names": {
+        "layouts[0]": [
+          "layouts[1]"
+        ]
+      }
+    },
+    {
+      "layouts": [
+        {
+          "layout": "base",
+          "options": {
+            "library.side": "left"
+          }
+        },
+        {
+          "for": {
+            "apps": [
+              "still-music"
+            ]
+          },
+          "layout": "base",
+          "options": {
+            "library.side": "right"
+          }
+        }
+      ],
+      "names": {}
+    },
+    {
+      "layouts": [
+        {
+          "layout": "base",
+          "options": {
+            "library.side": "left"
+          }
+        },
+        {
+          "layout": "still"
+        }
+      ],
+      "names": {
+        "layouts[0]": [
+          "layouts[1]"
+        ]
+      }
+    },
+    {
+      "images": [
+        {
+          "files": {
+            "background/home": "a.webp",
+            "logo": "a.svg"
+          }
+        },
+        {
+          "contexts": [
+            "oled"
+          ],
+          "files": {
+            "background/home": "b.webp",
+            "logo": "b.svg"
+          }
+        }
+      ],
+      "names": {}
+    },
+    {
+      "images": [
+        {
+          "files": {
+            "logo": "a.svg"
+          }
+        },
+        {
+          "files": {
+            "logo": "b.svg"
+          }
+        }
+      ],
+      "names": {
+        "images[0]": [
+          "images[1]"
+        ]
+      }
+    },
+    {
+      "settings": [
+        {
+          "values": {
+            "a": 1,
+            "b": 2
+          }
+        },
+        {
+          "values": {
+            "a": 1
+          }
+        },
+        {
+          "when": {
+            "option": "x",
+            "is": 1
+          },
+          "values": {
+            "b": 1
+          }
+        }
+      ],
+      "names": {}
+    },
+    {
+      "settings": [
+        {
+          "values": {
+            "a": 1,
+            "b": 2
+          }
+        },
+        {
+          "values": {
+            "a": 1
+          }
+        },
+        {
+          "values": {
+            "b": 1
+          }
+        }
+      ],
+      "names": {
+        "settings[0]": [
+          "settings[1]",
+          "settings[2]"
+        ]
+      }
+    }
+  ]
+}

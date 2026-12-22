@@ -17,8 +17,7 @@
     "gestures[0].values.back",
     "gestures[1].values.key.escape",
     "gestures[2].values.key.meta-l",
-    "images[2].contexts",
-    "images[2].files.background/library"
+    "images[2].contexts"
   ],
   "notes": [],
   "resolved": {

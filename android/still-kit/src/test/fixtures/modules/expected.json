@@ -4,5 +4,6 @@
   "form": "desktop",
   "refused": null,
   "leftOut": [],
-  "modules": ["still-music.tabs"]
+  "modules": ["still-music.tabs"],
+  "fingerprint": "3edc3628afb8f3bf5d67ff91753cf6558e31791b86515a15ad1dd22c6b0c3c71"
 }
