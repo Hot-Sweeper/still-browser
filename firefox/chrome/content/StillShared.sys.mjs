@@ -219,7 +219,11 @@ function reopenStartPages() {
   for (const win of lazy.BrowserWindowTracker.orderedWindows) {
     const repair = (tab) => {
       if (tab.closing || win.closed || tab.hasAttribute("pending")) return;
-      if (lazy.SessionStore.isTabRestoring(tab)) {
+      // One of our own pages that the session brought back before the extension
+      // was there failed, and is never reported as restored: the slot in front
+      // stayed an empty white page after a restart.
+      const lost = ownHost && tab.linkedBrowser.currentURI?.spec.startsWith(`moz-extension://${ownHost}/`);
+      if (!lost && lazy.SessionStore.isTabRestoring(tab)) {
         tab.addEventListener("SSTabRestored", () => repair(tab), { once: true });
         return;
       }

@@ -73,10 +73,20 @@ async function main() {
     await m.run(`for(let i=0;i<20;i++) StillChrome.activate(i%2 ? slowTab : workTab); StillChrome.activate(workTab);`);
     await until(() => m.run(`return !StillChrome.state.strip && gBrowser.tabpanels.querySelector('.deck-selected')?.id === workTab.linkedPanel;`), 'Rapid switches did not settle on selected page');
     console.log('PASS: selection during flush, slow loading and rapid switching');
+    // The start page is in front when Still quits, and has to be there again.
+    await m.run(`gBrowser.selectedTab = homeTab;`);
+    await until(() => m.run(`return !StillChrome.state.strip && gBrowser.selectedBrowser.documentURI?.spec.startsWith('moz-extension:') && !homeTab.hasAttribute('busy');`), 'The start page did not open');
+    await wait(1000);
     await session.stop(); session = null;
     session = await launch({ profile, headless: true }); m = session.marionette;
     await m.chrome();
     await until(() => m.run(`return StillChrome.state.restored && gBrowser.tabs.length === 3;`), 'Session did not restore');
+    assert.match(await m.run(`return gBrowser.selectedBrowser.currentURI.spec;`), /^moz-extension:.*newtab\.html/, 'Restart changed the slot in front');
+    await until(() => m.run(`return gBrowser.selectedBrowser.documentURI?.spec === gBrowser.selectedBrowser.currentURI.spec && !gBrowser.selectedTab.hasAttribute('busy');`), 'The start page came back as an empty page');
+    await m.content();
+    await until(() => m.run(`return !!document.querySelector('input')?.getBoundingClientRect().width;`), 'The start page came back without its search field');
+    await m.chrome();
+    console.log('PASS: the start page in front is there again after a restart');
     assert.ok(await m.run(`return gBrowser.tabs.some(t=>t.linkedBrowser.currentURI.spec === arguments[0]);`, [base + '/work']), 'Restart lost saved page');
     assert.ok(await m.run(`return gBrowser.tabs.some(t=>t.linkedBrowser.currentURI.spec === arguments[0]);`, [base + '/slow']), 'Restart lost slow page');
     for (const url of [base + '/slow', base + '/work', base + '/slow', base + '/work']) {
