@@ -13,7 +13,7 @@ const PAGES = 8;
 async function sites() {
   const db = await lazy.PlacesUtils.promiseDBConnection();
   const rows = await db.executeCached(`SELECT url, title FROM moz_places WHERE hidden = 0 AND visit_count > 0
-    AND (url LIKE 'https://%' OR url LIKE 'http://%') ORDER BY frecency DESC LIMIT 80`);
+    AND (substr(url, 1, 8) = 'https://' OR substr(url, 1, 7) = 'http://') ORDER BY frecency DESC LIMIT 80`);
   const seen = new Set(), list = [];
   for (const row of rows) {
     const url = row.getResultByName("url");
@@ -45,7 +45,7 @@ export class StillStartParent extends JSWindowActorParent {
     if (name === "Still:StartPages" && this.manager.documentURI?.filePath === "/newtab.html") {
       const { sections } = startLook();
       const [often, marked] = await Promise.all([sections.includes("sites") ? sites() : [], sections.includes("bookmarks") ? bookmarks() : []]);
-      return { sites: often, bookmarks: marked };
+      return { sites: often, bookmarks: marked, language: Services.prefs.getStringPref("still.language", "") || Services.locale.systemLocale };
     }
     return null;
   }

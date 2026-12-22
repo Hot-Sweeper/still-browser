@@ -49,9 +49,10 @@
   window.addEventListener('still-sections', (event) => {
     let data;
     try { data = JSON.parse(event.detail); } catch { return; }
-    const text = words[/^de/i.test(document.documentElement.lang) ? 'de' : 'en'];
+    const text = words[/^de/i.test(data.language || document.documentElement.lang) ? 'de' : 'en'];
     const order = data.sections;
     for (const old of main.querySelectorAll('.start-section')) old.remove();
+    main.toggleAttribute('data-arranged', order.join() !== 'brand,search');
     brand.hidden = !order.includes('brand');
     const at = order.indexOf('search');
     order.forEach((name, index) => {

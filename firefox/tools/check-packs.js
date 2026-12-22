@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { launch } = require('./session');
+const { packBytes, addPack } = require('./fixture-pack');
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const demo = {
   format: 1, id: 'org.example.tide', name: 'Tide', version: '1.0.0', author: 'Still',
@@ -93,6 +94,27 @@ const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="n
     fs.writeFileSync(path.join(dir,'state.json'),JSON.stringify(state,null,2));
     await wait(2700);
     assert(await run('return !root.hasAttribute("still-base") && !!e.resolved.images.logo'));
+    // The new tab page: a pack's picture, its logo, and the sections in its
+    // order, with real pages in them.
+    await m.runAsync(`const done = arguments[arguments.length - 1];
+      const { PlacesUtils } = ChromeUtils.importESModule("resource://gre/modules/PlacesUtils.sys.mjs");
+      Services.prefs.setStringPref("still.language", "de");
+      Promise.all([PlacesUtils.history.insert({ url: "https://often.example/", title: "Often", visits: [{ date: new Date() }] }),
+        PlacesUtils.bookmarks.insert({ parentGuid: PlacesUtils.bookmarks.unfiledGuid, url: "https://marked.example/", title: "Marked" })]).then(() => done(1), (error) => done(String(error)));`);
+    await run('e.remove("org.example.tide"); StillChrome.applyTheme("oled")');
+    assert.equal((await addPack(m, await packBytes())).ok, true);
+    await wait(1500);
+    await run('gBrowser.selectedBrowser.reload()');
+    await wait(1500);
+    await m.content();
+    const start = await m.run(`return { order: [...document.getElementById("page").children].filter((n) => !n.hidden && getComputedStyle(n).display !== "none" && (n.dataset.section || n.id === "brand" || n.id === "bar")).sort((a, b) => a.style.order - b.style.order).map((n) => n.dataset.section || n.id),
+      picture: getComputedStyle(document.documentElement).backgroundImage.includes("data:image/webp"), body: getComputedStyle(document.body).backgroundColor,
+      titles: [...document.querySelectorAll(".start-section h2")].map((n) => n.textContent), links: [...document.querySelectorAll(".start-pages a")].map((n) => n.href) }`);
+    await m.chrome();
+    assert.deepEqual(start.order, ['bookmarks', 'bar', 'brand', 'sites']);
+    assert.deepEqual([start.picture, start.body], [true, 'rgba(0, 0, 0, 0)'], 'the picture shows, in OLED too');
+    assert.deepEqual(start.titles.sort(), ['Lesezeichen', 'Oft besucht']);
+    assert(start.links.includes('https://often.example/') && start.links.includes('https://marked.example/'));
     console.log('PASS desktop packs');
   } finally { await session.stop(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

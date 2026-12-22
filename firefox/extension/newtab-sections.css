@@ -1,8 +1,8 @@
 /* The start page's sections on the desktop (newtab-sections.js). */
 [hidden].st-search-brand { display: none; }
 html[data-view="results"] .start-section { display: none; }
-.start-section { margin-top: 28px; }
-.start-section + .bar, .start-section:first-child { margin-top: 0; }
+#page[data-arranged] { gap: 28px; }
+#page[data-arranged] .st-search-brand { margin: 0; }
 .start-section h2 { margin: 0 0 10px; color: var(--muted); font-size: 12.5px; font-weight: 560; }
 .start-section p { margin: 0; color: var(--muted); font-size: 13px; }
 .start-pages { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }

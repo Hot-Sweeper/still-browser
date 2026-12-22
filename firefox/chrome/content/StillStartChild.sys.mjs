@@ -47,8 +47,9 @@ export class StillStartChild extends JSWindowActorChild {
     if (text === (this.sheet || "")) return;
     const utils = this.contentWindow.windowUtils;
     const uri = (part) => `data:text/css;charset=utf-8,${encodeURIComponent(part)}`;
-    if (text) utils.loadSheetUsingURIString(uri(text), utils.AUTHOR_SHEET);
-    if (this.sheet) utils.removeSheetUsingURIString(uri(this.sheet), utils.AUTHOR_SHEET);
+    // Above Still's own black for these pages (OLED_SHEET in still-window.js).
+    if (text) utils.loadSheetUsingURIString(uri(text), utils.USER_SHEET);
+    if (this.sheet) utils.removeSheetUsingURIString(uri(this.sheet), utils.USER_SHEET);
     this.sheet = text;
   }
   async sections({ sections }) {

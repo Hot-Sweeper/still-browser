@@ -109,7 +109,9 @@ window.startPages = async function (bridge) {
 
   // The kit's own moments (a switch, a drag) play the pack's sounds.
   const MOMENT = { tick: "tick", arm: "tick", confirm: "confirm", toggleOn: "toggle-on", toggleOff: "toggle-off" };
-  StillUI.setHapticHandler((kind) => bridge.sound(MOMENT[kind]));
+  // Never in a part no pack may touch (Agents, Devices, Updates, a question).
+  const trusted = () => document.querySelector(".st-trusted-sheet") || window.event?.target?.closest?.(".st-trusted, .st-trusted-sheet");
+  StillUI.setHapticHandler((kind) => { if (!trusted()) bridge.sound(MOMENT[kind]); });
 
   Object.assign(window, { openSettings, closeSettings, openPacks,
     /** Something Settings shows changed elsewhere: drawn again, in its place. */

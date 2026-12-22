@@ -163,7 +163,9 @@ window.installStillPacks = function (still) {
   narrow.addEventListener("change", () => { if (engine) place(); });
 
   /* -------------------------------------------------------------- sounds */
-  let audio = null;
+  // One at a time: of a press and the toast it brings, the one that says more.
+  const RANK = { tick: 0, toast: 1, "toggle-on": 2, "toggle-off": 2, confirm: 2, error: 3 };
+  let audio = null, last = null;
   const samples = new Map(); // moment -> { from, sound }
   async function play(moment) {
     if (!moment || !engine || document.hidden) return;
@@ -171,11 +173,16 @@ window.installStillPacks = function (still) {
       const file = await engine.sound(moment);
       if (!file) return;
       if (gBrowser.tabs.some((tab) => tab.hasAttribute("soundplaying"))) return;
+      const now = performance.now();
+      if (last && now - last.at < 60 && RANK[moment] <= RANK[last.moment]) return;
+      try { last?.voice?.stop(); } catch { /* it had ended */ }
+      const mine = last = { moment, at: now, voice: null };
       const bytes = new Uint8Array(await file.blob.arrayBuffer());
       const known = samples.get(moment);
       const same = known?.from === file.from && known.edition === engine.edition;
       const sound = same ? known.sound : await safeSound(bytes);
       if (!same) samples.set(moment, { from: file.from, edition: engine.edition, sound });
+      if (last !== mine) return;
       audio ||= new AudioContext();
       const buffer = audio.createBuffer(sound.channels.length, sound.channels[0].length, sound.rate);
       sound.channels.forEach((channel, index) => buffer.copyToChannel(channel, index));
@@ -184,7 +191,7 @@ window.installStillPacks = function (still) {
       voice.buffer = buffer;
       voice.connect(level).connect(audio.destination);
       voice.start();
-      api.played = moment;
+      mine.voice = voice;
     } catch (error) { console.error(error); }
   }
 
