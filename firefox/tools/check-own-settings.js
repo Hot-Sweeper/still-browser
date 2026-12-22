@@ -15,6 +15,7 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'still-own-'));
 const calls = path.join(work, 'calls.jsonl');
+const phase = path.join(work, 'phase');
 // Stands in for `still devices`: one phone here, and every call written down.
 fs.writeFileSync(path.join(work, 'devices.js'), `
 const fs = require('node:fs');
@@ -23,7 +24,9 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
   const { id, call, args } = JSON.parse(line);
   if (call === 'pack.remove') gone = true;
   fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ call, args }) + '\\n');
-  const result = ['status', 'pack.remove'].includes(call) ? { installed: true, running: true, on: true, name: 'This desktop', tailnet: 'ok', address: 'https://desktop.example.ts.net:4750', home: false, held: null,
+  let phase = null; try { phase = fs.readFileSync(${JSON.stringify(phase)}, 'utf8'); } catch {}
+  const result = ['status', 'pack.remove', 'connect.start', 'connect.cancel'].includes(call) ? { installed: true, running: true, on: true, name: 'This desktop', tailnet: 'ok', address: 'https://desktop.example.ts.net:4750', home: false, held: null,
+    connect: phase && { phase, code: '123 456', name: 'Still on Pixel', nearby: [] },
     missing: gone ? [] : [{ id: 'org.example.moss', name: 'Moss' }],
     devices: [{ id: 'aaaa', name: 'Still on Pixel', app: 'still', kind: 'phone', lastSeen: Date.now() - 60000, state: 'ok', online: true }] } : {};
   process.stdout.write(JSON.stringify({ id, ok: true, result }) + '\\n');
@@ -121,6 +124,18 @@ async function main() {
     await run('d.querySelector("[data-group=devices]").scrollIntoView({ block: "center" })');
     await wait(400);
     if (shots) fs.writeFileSync(path.join(shots, 'devices.png'), Buffer.from(await m.screenshot(), 'base64'));
+
+    // Settings drawn again under the open Connect sheet (a setting that just came over): the sheet goes on.
+    fs.writeFileSync(phase, 'open');
+    await run('d.querySelector(".st-devices [data-row=connect]").click()');
+    await until(() => run('return !!d.querySelector(".st-review-body[data-phase=open]")'), 'the Connect sheet');
+    await run('const was = d.querySelector(".st-devices"); w.redrawSettings(); w.stillWas = was');
+    await until(() => run('return !w.stillWas.isConnected'), 'Settings drawn again');
+    fs.writeFileSync(phase, 'code');
+    await until(() => run('return d.querySelector(".st-review-body[data-phase=code] .st-connect-code")?.textContent === "123 456"'), 'the code on the open sheet');
+    fs.rmSync(phase);
+    await run('d.querySelector(".st-review [data-cancel]").click()');
+    await until(() => run('return !d.querySelector(".st-review")'), 'the sheet closed');
 
     // Packs, with the same service: a pack whose file never came is named, and Remove goes there.
     await run('d.querySelector("[data-row=packs]").click()');

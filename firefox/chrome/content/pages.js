@@ -71,7 +71,8 @@ window.startPages = async function (bridge) {
   const labels = lang === "de" ? { fontLetters: "Schriften aus Packs nutzt Still nicht" } : { fontLetters: "Still does not use fonts from packs" };
   // What stood there goes: a Disconnect that could still be undone is done now.
   const clear = () => main.querySelector(".st-devices")?.stop?.();
-  const place = (page) => { clear(); main.replaceChildren(page); return page; };
+  // Drawn again under the open Connect sheet: the group goes on asking for it, and ends by itself after it.
+  const place = (page) => { if (!document.querySelector(".st-review")) clear(); main.replaceChildren(page); return page; };
 
   /* ----- what is on screen: nothing, Settings, or Packs opened from it */
   let view = "", turn = 0, page = null;
