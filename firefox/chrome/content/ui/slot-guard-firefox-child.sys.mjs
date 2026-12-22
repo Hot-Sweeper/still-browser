@@ -127,7 +127,11 @@ export class StillSlotChild extends JSWindowActorChild {
     if (event.type === "DOMContentLoaded") { if (!this.browsingContext.parent) this.start(); return; }
     // A link does nothing by itself: not here, not in a new tab, and its address shows nowhere.
     if (event.type === "click" || event.type === "mouseover") {
-      for (let node = event.composedTarget; node; node = node.flattenedTreeParentNode) if (/^(a|area)$/i.test(node.localName || "")) { event.preventDefault(); return; }
+      for (let node = event.composedTarget; node; node = node.flattenedTreeParentNode) if (/^(a|area)$/i.test(node.localName || "")) {
+        // One the module clicks by itself is a try to leave and ends it, but not its own "#part": that leads nowhere either way.
+        if (event.isTrusted || /^\s*#/.test(node.getAttribute("href") || "")) event.preventDefault();
+        return;
+      }
       return;
     }
     // Menus, lists drawn by the window, drags, links opened with the middle button or a modifier, a

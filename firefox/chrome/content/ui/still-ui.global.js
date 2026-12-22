@@ -1852,7 +1852,7 @@ const PACK_TEXT = Object.freeze({
     version: 'still-pack.json: "version" must look like 1.2.0',
     author: 'still-pack.json: "author" must be the maker\'s name: 1 to 40 letters on one line, no sentence and no symbols',
     hiddenLetters: (field) => `still-pack.json: "${field}" has letters nobody can see or tell apart`,
-    claims: (field) => `still-pack.json: "${field}" may not say Still, official, verified or checked. Only Still\'s own packs do`,
+    claims: (field) => `still-pack.json: "${field}" may not say Still, official, verified or checked, nor sound like a message of the app. Only Still\'s own packs do`,
     noName: 'Unnamed pack', noAuthor: 'unknown',
     // Notes on the pack.
     someNewer: (app) => `Some parts need a newer ${app}`,
@@ -1997,7 +1997,7 @@ const PACK_TEXT = Object.freeze({
     version: 'still-pack.json: "version" muss wie 1.2.0 aussehen',
     author: 'still-pack.json: "author" muss der Name des Autors sein: 1 bis 40 Zeichen in einer Zeile, kein Satz und keine Symbole',
     hiddenLetters: (field) => `still-pack.json: "${field}" hat Zeichen, die man nicht sieht oder verwechselt`,
-    claims: (field) => `still-pack.json: "${field}" darf nicht Still, offiziell, verifiziert oder geprüft sagen. Das tun nur Stills eigene Packs`,
+    claims: (field) => `still-pack.json: "${field}" darf nicht Still, offiziell, verifiziert oder geprüft sagen, und nicht wie eine Meldung der App klingen. Das tun nur Stills eigene Packs`,
     noName: 'Pack ohne Namen', noAuthor: 'unbekannt',
     someNewer: (app) => `Manche Teile brauchen eine neuere Version von ${app}`,
     older: (app) => `Für eine ältere Version von ${app} gemacht`,
@@ -2502,7 +2502,8 @@ function leftOutWords(where, kind, { C, W, lang = 'en', titles = new Map() } = {
    nothing invisible or turning the reading direction. An author is a plain
    name besides: no sentence, no symbol. A word that only holds "still"
    (Stillman, Bestill) and "still" as a plain word or a family name (Be Still,
-   Clyfford Still) are fine. Kotlin: packs/Names.kt; both are held to
+   Clyfford Still) are fine. Nor may a name be made of the app's own words
+   alone (Browser security, Password). Kotlin: packs/Names.kt; both are held to
    ui/packs/fixtures/names.json. */
 // Letters that look like others, after NFKD: the plain one, then its lookalikes. "|" is an i or an l.
 const LOOKALIKES = ['aаαɑᴀꓮᎪΑА', 'bЬьƅʙꓐᏴΒВвɓ', 'cсϲᴄꓚᏟСϹⲥ', 'dԁᴅꓓᎠɗđԀ', 'eеεєҽᴇꓰᎬΕЕɛ', 'fƒꜰꓝϝϜ', 'gɡԍɢցꓖᏀǥɠԌ', 'hһнʜꓧᎻհħΗНҺ',
@@ -2523,7 +2524,13 @@ const STILL_PARTS = IL('teams?|apps?|project|projekt|music|player|browser|storag
 const STILL_GLUED = new RegExp(`^(the|team|project|projekt)?${IL('still')}(${STILL_PARTS})?$`);
 const STILL_AFTER = new RegExp(`^(${STILL_PARTS})$`);
 // Before "still" these make it a sender or a place of Still's: by Still, Team Still, the real Still, sign in to Still, unlock Still.
-const STILL_BEFORE = new RegExp(`^(${IL('the|der|die|das|by|von|vom|from|for|fur|fuer|with|mit|of|at|bei|and|und|aus|durch|via|to|into|onto|in|inside|within|on|zu|zum|zur|im|ins|auf|your|our|my|dein|euer|unser|mein|unlock|update|upgrade|restart|reset|team|project|projekt|apps?|packs?|real|true|original|genuine|echte?[rs]?')})$`);
+const STILL_BEFORE = new RegExp(`^(${IL('the|der|die|das|by|von|vom|from|for|fur|fuer|with|mit|of|at|bei|and|und|aus|durch|via|to|into|onto|in|inside|within|on|zu|zum|zur|im|ins|auf|your|our|my|dein|euer|unser|mein|accounts?|konto|passwords?|passwort|passworter|passwoerter|login|logon|signin|anmeldung|security|sicherheit|session|sitzung|settings?|einstellungen|unlock|update|upgrade|restart|reset|team|project|projekt|apps?|packs?|real|true|original|genuine|echte?[rs]?')})$`);
+// After a word like "on" or "my" it is an ordinary word all the same before these: My Still Life, On Still Waters.
+const STILL_SMALL = new RegExp(`^(${IL('by|von|vom|from|for|fur|fuer|with|mit|of|at|bei|and|und|aus|durch|via|to|into|onto|in|inside|within|on|zu|zum|zur|im|ins|auf|your|our|my|dein|euer|unser|mein')})$`), STILL_THINGS = new RegExp(`^(${IL('life|lifes|lives|waters?|nights?|air|moments?|minds?|mornings?|evenings?|days?|lakes?|seas?|hearts?|hours?|frames?|images?|winds?|winters?')})$`);
+// A name made of nothing but the app's own words reads like the app: Browser security, Session expired. One word more is a name.
+const APP_SAYS = new RegExp(`^(${IL('security|sicherheit|passwords?|passwort|passworter|passwoerter|accounts?|konto|login|logon|signin|anmeldung|anmelden|expired|abgelaufen|permissions?|berechtigung|berechtigungen|updates?|aktualisierung|aktualisierungen')})$`), APP_WORDS = new RegExp(`^(${IL('sign|log|signed|logged|in|on|out|into|to|for|the|an?|your|my|is|are|has|have|new|again|now|please|required|needed|needs|ended|locked|unlock|enter|confirm|check|center|centre|browser|system|app|window|settings?|tabs?|bar|address|device|computer|notice|notification|message|error|warning|alert|session|saved|important|urgent|available|der|die|das|dein|deine|ist|erneut|jetzt|bitte|notig|noetig|erforderlich|gesperrt|fenster|einstellungen|gerat|geraet|meldung|hinweis|warnung|fehler|neue?|sitzung|wichtig|verfugbar|verfuegbar')})$`);
+const likeTheApp = (words) => words.every(({ word }) => APP_SAYS.test(word) || APP_WORDS.test(word))
+  && words.some(({ word }, i) => APP_SAYS.test(word) || (/^(s[i|]gn|[l|]og)$/.test(word) && /^([i|]n|on|[i|]nto)$/.test(words[i + 1]?.word)));
 const STILL_PHRASE = /^(be|stand|sit|stay|keep|hold|sei|bleib|steh)$/;
 
 /** The words of a text in plain small letters: [{ word, gap }], gap being what stands before it. */
@@ -2551,10 +2558,11 @@ function plainWords(text, { camel, joined }) {
   return runs;
 }
 function claims(words) {
-  return words.some(({ word, gap }, i) => {
+  return likeTheApp(words) || words.some(({ word, gap }, i) => {
     if (TRUST.test(word) && !NO_TRUST.test(word)) return true;
     if (!STILL_WORD.test(word)) return STILL_GLUED.test(word);
     const before = words[i - 1]?.word;
+    if (before && /^ $/.test(gap) && STILL_SMALL.test(before) && words[i + 1]?.gap === ' ' && STILL_THINGS.test(words[i + 1].word)) return false;
     if (before == null || !(/^[ _-]$/.test(gap) || (gap === '. ' && before.length < 4)) || STILL_BEFORE.test(before)) return true;
     return !STILL_PHRASE.test(before) && !!words[i + 1] && STILL_AFTER.test(words[i + 1].word);
   });
@@ -4531,8 +4539,8 @@ const MARKET_TEXT = Object.freeze({
     shaMismatch: 'The download does not match the marketplace\'s sha256, so Still refused it',
     entry: 'is not an entry',
     entryId: 'id must be 3 to 64 lower case letters and digits, joined by dots or dashes, and not app.still.',
-    entryName: 'name must be 1 to 40 letters people can see, and may not say Still, official, verified or checked',
-    entryAuthor: 'author must be the maker\'s name in 1 to 40 letters, no sentence, and may not say Still, official, verified or checked',
+    entryName: 'name must be 1 to 40 letters people can see, and may not say Still, official, verified or checked, nor sound like a message of the app',
+    entryAuthor: 'author must be the maker\'s name in 1 to 40 letters, no sentence, and may not say Still, official, verified or checked, nor sound like a message of the app',
     entryDescription: 'description must be one line of up to 140 letters',
     entryVersion: 'version must look like 1.2.0',
     entryUrl: 'url must be an https address of a .stillpack, without a query',
@@ -4558,8 +4566,8 @@ const MARKET_TEXT = Object.freeze({
     shaMismatch: 'Der Download passt nicht zur sha256 des Marktplatzes, darum hat Still ihn abgelehnt',
     entry: 'ist kein Eintrag',
     entryId: 'id muss 3 bis 64 Kleinbuchstaben und Ziffern haben, verbunden durch Punkte oder Bindestriche, und nicht app.still.',
-    entryName: 'name muss 1 bis 40 sichtbare Zeichen haben und darf nicht Still, offiziell, verifiziert oder geprüft sagen',
-    entryAuthor: 'author muss der Name des Autors in 1 bis 40 Zeichen sein, kein Satz, und darf nicht Still, offiziell, verifiziert oder geprüft sagen',
+    entryName: 'name muss 1 bis 40 sichtbare Zeichen haben und darf nicht Still, offiziell, verifiziert oder geprüft sagen, und nicht wie eine Meldung der App klingen',
+    entryAuthor: 'author muss der Name des Autors in 1 bis 40 Zeichen sein, kein Satz, und darf nicht Still, offiziell, verifiziert oder geprüft sagen, und nicht wie eine Meldung der App klingen',
     entryDescription: 'description muss eine Zeile mit bis zu 140 Zeichen sein',
     entryVersion: 'version muss wie 1.2.0 aussehen',
     entryUrl: 'url muss eine https Adresse einer .stillpack sein, ohne Abfrage',

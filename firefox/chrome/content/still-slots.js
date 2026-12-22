@@ -118,17 +118,23 @@ window.installStillSlots = function ({ h, chrome, slotRow, topControls, actions,
     one.handle.destroy();
     one.start.remove();
   }
+  /** Zoomed with the page: its place and the module's own page, which does not follow by itself. */
+  function zoomed(browser, section) {
+    const zoom = browser.fullZoom || 1, inner = section.querySelector("browser")?.browsingContext;
+    section.style.zoom = zoom;
+    if (inner && inner.fullZoom !== zoom) inner.fullZoom = zoom;
+  }
   function startSection(browser) {
     const section = h("div", { class: "still-start-section" }), start = h("div", { class: "still-start" }, section);
     const one = { start, section, rest: 0, size: new ResizeObserver(() => {
-      const now = Math.round(section.getBoundingClientRect().height);
+      const now = section.offsetHeight; // in the page's own pixels, whatever its zoom
       if (start.hidden || section.dataset.mode !== "module" || Math.abs(now - height) < 2) return;
       height = now;
       askRoom();
     }) };
     sections.set(browser, one);
     browser.parentNode.append(start);
-    one.handle = kit.slot(section, SECTION, { packs: engine, state: plain({}), actions: {}, onChange: () => { if (!wanted()) { askRoom(); drawSections(); } } });
+    one.handle = kit.slot(section, SECTION, { packs: engine, state: plain({}), actions: {}, onChange: () => { zoomed(browser, section); if (!wanted()) { askRoom(); drawSections(); } } });
     one.size.observe(section);
     return one;
   }
@@ -145,8 +151,8 @@ window.installStillSlots = function ({ h, chrome, slotRow, topControls, actions,
     if (free && seen) {
       clearTimeout(one.rest);
       one.rest = 0;
-      const zoom = browser.fullZoom || 1;
-      Object.assign(one.section.style, { left: `${place.x * zoom}px`, top: `${place.y * zoom}px`, width: `${place.width * zoom}px` });
+      zoomed(browser, one.section); // so everything here counts in the page's own pixels
+      Object.assign(one.section.style, { left: `${place.x}px`, top: `${place.y}px`, width: `${place.width}px` });
     } else one.rest ||= setTimeout(endSection, REST_MS, browser);
   }
   function drawSections() {

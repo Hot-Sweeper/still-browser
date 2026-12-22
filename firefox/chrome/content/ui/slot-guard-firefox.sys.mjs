@@ -42,6 +42,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
   setInterval: "resource://gre/modules/Timer.sys.mjs",
   clearInterval: "resource://gre/modules/Timer.sys.mjs"
 });
+import { linkIn } from "./slot-guard-firefox-link.sys.mjs";
+
 const HERE = import.meta.url;
 const GROUP = "still-slot";
 const MB = 1024 * 1024;
@@ -176,7 +178,7 @@ function register() {
       esModuleURI: new URL("slot-guard-firefox-child.sys.mjs", HERE).href,
       events: {
         DOMWindowCreated: {}, DOMContentLoaded: {},
-        click: { capture: true }, mouseover: { capture: true }, mozshowdropdown: { capture: true }, "mozshowdropdown-sourcetouch": { capture: true },
+        click: { capture: true, wantUntrusted: true }, mouseover: { capture: true }, mozshowdropdown: { capture: true }, "mozshowdropdown-sourcetouch": { capture: true },
         contextmenu: { capture: true, mozSystemGroup: true }, dragstart: { capture: true }, auxclick: { capture: true, mozSystemGroup: true },
         DOMWindowClose: { capture: true }
       }
@@ -185,6 +187,8 @@ function register() {
     allFrames: true,
     safeForUntrustedWebProcess: true
   });
+  // Asked of other pages, only while a module is there: which link is under the pointer (linkNow).
+  ChromeUtils.registerWindowActor("StillSlotLink", { child: { esModuleURI: new URL("slot-guard-firefox-link.sys.mjs", HERE).href }, allFrames: true, safeForUntrustedWebProcess: true });
 }
 export class StillSlotParent extends JSWindowActorParent {
   get frame() { const id = this.browsingContext?.originAttributes?.userContextId ?? 0; const frame = live.get(id); return frame?.browser.browsingContext === this.browsingContext.top ? frame : null; }
@@ -270,42 +274,73 @@ const SHEET = `data:text/css,${encodeURIComponent(`.st-slot { position: relative
 .st-slot[data-mode="default"] > .st-slot-frame { position: absolute; inset: 0 auto auto 0; visibility: hidden; pointer-events: none; }
 .st-slot[data-mode="module"] > .st-slot-default { display: none; }`)}`;
 const windows = new WeakSet();
-const TIPS = ["showTooltip", "setOverLink"], POPUPS = ["remoteBrowserTooltip", "contentAreaContextMenu", "PopupAutoComplete"];
+const TIPS = ["showTooltip", "setOverLink"];
+// What a page asks the window to draw over itself: a list, a picker, a menu. Each asks through a part of
+// Firefox that knows its page, so a module's are turned off there and every other page keeps its own.
+const LISTS = ["Select", "AutoComplete", "DateTimePicker", "ColorPicker", "ContextMenu"];
+function noLists(page) {
+  try { for (const name of LISTS) page.getActor(name).receiveMessage = () => null; return true; } catch { return false; }
+}
+/** The link under the pointer, or else the focused one, as the page there says it: { url, focus }. */
+async function linkNow(win) {
+  const ask = async (kind) => {
+    let at = linkIn(win.document, kind);
+    for (let deep = 0; at.inside && deep < 9; deep++) {
+      const inside = BrowsingContext.get(at.inside), id = inside?.originAttributes?.userContextId;
+      if (!inside?.currentWindowGlobal || isOurs(id)) return "";
+      at = await inside.currentWindowGlobal.getActor("StillSlotLink").sendQuery("link", kind);
+    }
+    return typeof at.url === "string" ? at.url : "";
+  };
+  const safe = (kind) => ask(kind).catch(() => ""); // the page is on its way out
+  const under = await safe("hover");
+  return { url: under || await safe("focus"), focus: !under };
+}
 /**
- * What Firefox would draw over the window for the page under the pointer (a tooltip, a list) is not
- * drawn for a module. False: this window lacks something that is held on to here (another Firefox
- * than the one this was made for), so no module may run in it.
+ * What Firefox would draw over the window for the page under the pointer is not drawn for a module.
+ * False: this window lacks something that is held on to here (another Firefox than the one this was
+ * made for), so no module may run in it.
  */
 function watchWindow(win) {
   if (windows.has(win)) return true;
   const bar = win.XULBrowserWindow;
-  if (!bar || TIPS.some((name) => typeof bar[name] !== "function") || POPUPS.some((id) => !win.document.getElementById(id))) return false;
+  if (!bar || TIPS.some((name) => typeof bar[name] !== "function") || !win.document.getElementById("remoteBrowserTooltip")) return false;
   windows.add(win);
   win.windowUtils.loadSheetUsingURIString(SHEET, win.windowUtils.AUTHOR_SHEET);
-  const inModule = () => [...live.values()].some((frame) => frame.browser.ownerDocument === win.document && (frame.browser.matches(":hover") || win.document.activeElement === frame.browser));
+  const here = () => [...live.values()].filter((frame) => frame.browser.ownerDocument === win.document);
+  const inModule = () => here().some((frame) => frame.browser.matches(":hover") || win.document.activeElement === frame.browser);
   const { showTooltip, setOverLink } = bar;
   // A tooltip says which page wants it, also when it comes late. One that does not say is a module's while a module has the pointer.
   bar.showTooltip = function (x, y, text, direction, from) {
     if (from ? from.classList?.contains("st-slot-frame") || [...live.values()].some((frame) => frame.browser === from) : inModule()) return undefined;
     return showTooltip.call(this, x, y, text, direction, from);
   };
-  // The address of the link under the pointer comes without a page. So it counts as a module's while one has
-  // the pointer or the keyboard, and after that until the module has answered: what it said before came first.
-  const said = new Set();
-  const left = (event) => {
-    const frame = [...live.values()].find((one) => one.browser === event.target);
-    if (!frame?.actor) return;
-    const turn = {};
-    said.add(turn);
-    // Behind Firefox's own word to the page that it lost the pointer or the keyboard. One that never answers ends (watch).
-    lazy.setTimeout(() => frame.answer().then(() => said.delete(turn), () => lazy.setTimeout(() => said.delete(turn), 500)), 0);
+  // The address of the link under the pointer comes without a page, so with a module in the window it is
+  // only a hint to look: what shows is what the page under the pointer says, never what was handed in.
+  // A module can neither show an address of its own nor take a page's away, however late it speaks.
+  let shown = "", named = null, looking = false, modules = -1e9;
+  async function look() {
+    looking = true;
+    while (named) {
+      const said = named;
+      const { url, focus } = await linkNow(win);
+      if (win.closed) return;
+      if (!named) break; // the window itself has spoken since
+      // A focused link counts when Firefox has just named it, or when it stands there already.
+      const real = focus && !said.has(url) && url !== shown ? "" : url;
+      if (named === said) named = null; else for (const one of said) named.add(one);
+      if (real || shown) setOverLink.call(bar, shown = real);
+    }
+    looking = false;
+  }
+  bar.setOverLink = function (...given) {
+    const now = ChromeUtils.now();
+    if (here().length) modules = now;
+    // The window's own (a bookmark, a page in the history list), or no module for a while.
+    if (Components.stack.caller || now - modules > 5000) { named = null; shown = given[0] || ""; setOverLink.apply(this, given); return; }
+    named = new Set([given[0]]);
+    if (!looking) look();
   };
-  for (const name of ["mouseout", "blur"]) win.addEventListener(name, left, true);
-  bar.setOverLink = function (...given) { return inModule() || said.size ? setOverLink.call(this, "") : setOverLink.apply(this, given); };
-  win.addEventListener("popupshowing", (event) => {
-    if (!inModule()) return;
-    if (/^(aHTMLTooltip|ContentSelectDropdown(Popup)?|DateTimePickerPanel|PopupAutoComplete|clipboardReadPasteMenuPopup|contentAreaContextMenu)$/.test(event.target.id)) event.preventDefault();
-  }, true);
   return true;
 }
 
@@ -325,7 +360,6 @@ function open({ doc, hosts = [], on }) {
     fail(why) { if (!frame.over) { close(); on.stop(why); } },
     blocked(what) { if (!frame.over) { close(); on.stop(null, what); } },
     message(text) { if (frame.open) on.message(text); },
-    async answer() { if (!frame.over) await frame.actor.sendQuery("ping"); },
     /** The child sealed its process. Does the browser see the same? */
     async sealed(actor, { secret }) {
       const global = actor.manager, mine = global.domProcess;
@@ -334,7 +368,7 @@ function open({ doc, hosts = [], on }) {
         && global.documentPrincipal.isNullPrincipal && !global.documentPrincipal.precursorPrincipal && global.documentPrincipal.originAttributes.userContextId === id
         && global.documentURI.schemeIs("data") && (browser.browsingContext.sandboxFlags & SANDBOX) === SANDBOX
         && mine.getActor && ChromeUtils.getAllDOMProcesses().filter((one) => one.osPid === global.osPid).length === 1;
-      if (!good) { frame.fail(["whyHost"]); return null; }
+      if (!good || !noLists(global)) { frame.fail(["whyHost"]); return null; }
       frame.actor = actor;
       frame.pid = global.osPid;
       if (!await watched(id, frame.pid) || frame.over) { frame.fail(["whyHost"]); return null; }

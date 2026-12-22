@@ -53,6 +53,21 @@ const ID = 'org.still-test.dots';
     await until(shown, 'the section on the new tab page');
     await never('the new tab page itself');
 
+    // Zoomed with the page: it fills the room the page keeps, no more and no less.
+    const fits = async (zoom) => {
+      await run('ZoomManager.setZoomForBrowser(gBrowser.selectedBrowser, given[0])', [zoom]);
+      await wait(700);
+      await m.content();
+      const room = await m.run('const b = document.querySelector(".start-module").lastElementChild.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom].map((v) => v * devicePixelRatio)');
+      await m.chrome();
+      const [part, page, look] = await run('const p = gBrowser.selectedBrowser.getBoundingClientRect(), one = look.drawn(window)[0]; return [...[one.closest(".still-start-section"), one].map((node) => { const b = node.getBoundingClientRect(); return [b.left - p.left, b.top - p.top, b.right - p.left, b.bottom - p.top].map((v) => v * devicePixelRatio); }), one.browsingContext.fullZoom]');
+      const off = (box) => Math.max(...box.map((v, i) => Math.abs(v - room[i])));
+      assert.ok(Math.abs(look - zoom) < 0.01, 'the module is zoomed with the page');
+      assert.ok(off(part) <= 2 && off(page) <= 2, `the section fits its room at ${zoom * 100} %`);
+    };
+    for (const zoom of [1, 1.5, 0.8, 1]) await fits(zoom);
+    console.log('ok   zoomed with the page');
+
     await go(site);
     await until(`gBrowser.currentURI.spec === ${JSON.stringify(site)}`, 'the site');
     await wait(700);
