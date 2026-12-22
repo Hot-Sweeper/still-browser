@@ -71,6 +71,14 @@
       }
     },
     {
+      "title": "Still Search",
+      "line": "It uses the search on your phone from the start. It no longer asks to reach devices on your network first.",
+      "de": {
+        "title": "Still Search",
+        "line": "Nutzt von Anfang an die Suche auf deinem Handy. Fragt nicht mehr vorher, ob es Geräte in deinem Netzwerk erreichen darf."
+      }
+    },
+    {
       "title": "Pictures",
       "line": "Swiping through pictures goes on when the picture under your finger changes.",
       "de": {
