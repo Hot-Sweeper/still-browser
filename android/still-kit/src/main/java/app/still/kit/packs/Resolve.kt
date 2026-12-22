@@ -141,9 +141,11 @@ object PackResolver {
         val notes = LinkedHashMap<String, MutableList<ColorNote>>()
         val report = { layer: Layer, n: ColorNote -> notes.getOrPut(layer.pack.id) { ArrayList() }.add(n); Unit }
         fun partOn(l: Layer, p: String) = l.user || (l.pack.builtin && l.pack.id == Look.STILL_ID) || (l.parts[p] ?: Look.PART_ON.getValue(p))
+        // The first one here that says something counts: packs from the top down, and inside a pack its entries from
+        // the last up, so a later entry changes what an earlier one said.
         fun entries(part: String): List<Pair<Layer, Map<String, Any?>>> {
             val out = ArrayList<Pair<Layer, Map<String, Any?>>>()
-            for (l in live) if (partOn(l, part)) for (e in l.pack.part(part)) if (entryHolds(l, e, app, form)) out += l to e
+            for (l in live) if (partOn(l, part)) for (e in l.pack.part(part).asReversed()) if (entryHolds(l, e, app, form)) out += l to e
             return out
         }
 
@@ -184,6 +186,11 @@ object PackResolver {
         for (k in Look.STILL_LOOK["shape"].obj().keys) shape[k] = firstOf("shape", k)
         val type = LinkedHashMap<String, From?>()
         for (k in listOf("font", "scale")) type[k] = firstOf("type", k)
+        // The bold one of the very entry the font came from.
+        type["font"]?.takeIf { it.value != "inter" }?.let { font ->
+            val bold = lookEntries.first { (it.second["type"] as? Map<*, *>)?.containsKey("font") == true }.second["type"].obj()["fontBold"]
+            if (bold != null) type["fontBold"] = From(bold, font.from)
+        }
         val feel = linkedMapOf("haptics" to firstOf("feel", "haptics"))
 
         // Layout: one per app and form.
@@ -202,6 +209,8 @@ object PackResolver {
                 val value = deref(l, raw)
                 if (!layoutOptions.containsKey(key) && fits(spec, value) is Fit.Ok) layoutOptions[key] = From(value, l.pack.id)
             }
+            // Base is the app's own arrangement whole: nothing from a pack below it shines through.
+            if (l.pack.id == Look.BASE_ID && l.pack.builtin) for ((k, spec) in offered.options) if (!layoutOptions.containsKey(k) && spec.default !== Undefined) layoutOptions[k] = From(spec.default, Look.BASE_ID)
         }
         if (layoutName == null) { layoutName = c.layouts.firstOrNull { form in it.forms }?.name ?: "still"; layoutFrom = Look.STILL_ID }
         val chosen = c.layouts.firstOrNull { it.name == layoutName && form in it.forms }

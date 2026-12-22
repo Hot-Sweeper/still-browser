@@ -30,8 +30,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -90,7 +88,7 @@ fun RoundButton(glyph: StillGlyph, description: String, onClick: () -> Unit, siz
         Modifier
             .size(size)
             .pressable(source)
-            .clip(CircleShape)
+            .clip(pill(size))
             .background(fill ?: t.c.text.copy(alpha = 0.07f))
             .clickable(source, StillRipple, enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
@@ -110,7 +108,7 @@ fun PillButton(text: String, onClick: () -> Unit, filled: Boolean = false, heigh
         modifier
             .height(height)
             .pressable(source)
-            .clip(RoundedCornerShape(height / 2))
+            .clip(pill(height))
             .background(if (filled) t.c.text else t.c.text.copy(alpha = 0.08f))
             .clickable(source, StillRipple, enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 18.dp),
@@ -130,7 +128,7 @@ fun ActionPill(text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
     val source = remember { MutableInteractionSource() }
     val fg = if (filled) th.canvas else th.c.text
     Row(
-        modifier.height(height).pressable(source).clip(CircleShape)
+        modifier.height(height).pressable(source).clip(pill(height))
             .background(if (filled) th.c.text else th.c.text.copy(alpha = 0.09f))
             .clickable(source, StillRipple, enabled = !busy, role = Role.Button, onClick = onClick)
             .padding(horizontal = if (compact) 12.dp else 20.dp),
@@ -300,7 +298,7 @@ private fun SegmentTrack(options: List<String>, chosen: Int, onSelect: (Int) -> 
         Modifier
             .fillMaxWidth()
             .height(40.dp)
-            .clip(RoundedCornerShape(20.dp))
+            .clip(pill(40.dp))
             .background(t.c.text.copy(alpha = 0.08f))
             .pointerInput(parts) {
                 val inset = 3.dp.toPx()
@@ -353,9 +351,9 @@ private fun SegmentTrack(options: List<String>, chosen: Int, onSelect: (Int) -> 
                 .graphicsLayer { alpha = if (hidden) 0f else 1f }
                 .width(with(density) { parts.widthAt(position.value).toDp() })
                 .fillMaxHeight()
-                .clip(RoundedCornerShape(17.dp))
+                .clip(pill(34.dp))
                 .background(t.own(if (t.dark) t.c.text.copy(alpha = 0.22f) else t.c.pillStrong) { it.soulFill })
-                .border(1.dp, t.own(if (t.dark) Color.Transparent else t.c.text.copy(alpha = 0.1f)) { it.soulEdge }, RoundedCornerShape(17.dp)),
+                .border(1.dp, t.own(if (t.dark) Color.Transparent else t.c.text.copy(alpha = 0.1f)) { it.soulEdge }, pill(34.dp)),
         )
         Row(Modifier.fillMaxHeight(), horizontalArrangement = Arrangement.Start, verticalAlignment = Alignment.CenterVertically) {
             options.forEachIndexed { i, label ->
@@ -363,7 +361,7 @@ private fun SegmentTrack(options: List<String>, chosen: Int, onSelect: (Int) -> 
                     Modifier
                         .width(with(density) { parts.width(i).toDp() })
                         .fillMaxHeight()
-                        .clip(RoundedCornerShape(17.dp))
+                        .clip(pill(34.dp))
                         .clickable(role = Role.RadioButton, tap = if (i == chosen) Tap.None else null) { onSelect(i) }
                         .semantics { selected = i == chosen; role = Role.RadioButton; contentDescription = label },
                     contentAlignment = Alignment.Center,

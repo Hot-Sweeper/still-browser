@@ -78,8 +78,13 @@ import kotlinx.coroutines.launch
 /** Where an item lifted from [from] and moved [offset] px stands among items [heights] tall, [gap] apart. */
 internal fun reorderTarget(heights: List<Float>, gap: Float, from: Int, offset: Float): Int {
     val tops = heights.runningFold(0f) { y, h -> y + h + gap }
-    val mid = tops[from] + heights[from] / 2f + offset
-    return heights.indices.count { it != from && tops[it] + heights[it] / 2f < mid }
+    fun mid(i: Int) = tops[i] + heights[i] / 2f
+    // The edge that goes first passes the middle of the others: so a tall one gets above a short one too.
+    val top = tops[from] + offset
+    var t = from
+    if (offset < 0) while (t > 0 && top < mid(t - 1)) t--
+    else while (t < heights.lastIndex && top + heights[from] > mid(t + 1)) t++
+    return t
 }
 /** How far that item travels to stand at [to], the others having made room. */
 internal fun reorderTravel(heights: List<Float>, gap: Float, from: Int, to: Int): Float =
@@ -226,7 +231,7 @@ fun ListRow(title: String, detail: String?, members: List<MemberRow>, value: Lis
                 Spacer(Modifier.width(14.dp))
                 BasicText(m.title, Modifier.weight(1f), style = th.type.body.copy(color = if (on) th.c.text else th.c.muted, fontWeight = FontWeight(if (on) 560 else 450)))
                 Spacer(Modifier.width(SettingsGap))
-                if (m.required) BasicText(stringResource(R.string.still_order_stays), style = th.type.small.copy(color = if (th.dark) th.c.muted else th.c.accent))
+                if (m.required) BasicText(stringResource(R.string.still_order_stays), style = th.type.small.copy(color = th.quiet))
                 else {
                     val full = !on && max != null && list.size >= max
                     val show = stringResource(R.string.still_order_show, m.title)

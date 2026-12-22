@@ -35,7 +35,7 @@ class PackModule(
     val slot: String, val contract: Int, val web: String?, val css: String?, val wasm: List<String>, val hosts: List<String>,
     val android: String?,
     /** The author made it for a phone too ("android": { "web": true }, route B). */
-    val onPhone: Boolean, private val apps: List<*>?, private val forms: List<*>?,
+    val onPhone: Boolean, internal val apps: List<*>?, internal val forms: List<*>?,
 ) {
     /** The app its slot belongs to. */
     val app: String get() = slot.substringBefore('.')
@@ -45,6 +45,23 @@ class PackModule(
 }
 
 internal object ModuleCheck {
+    /** What each Still app calls its slots, for a pack looked at in another app (SLOT_NAMES in still-modules.js; a test holds it to reference/contracts.json). */
+    val SLOT_NAMES: Map<String, Map<String, String>> = mapOf(
+        "still.newtab" to linkedMapOf("en" to "New tab section", "de" to "Bereich im neuen Tab"),
+        "still.strip" to linkedMapOf("en" to "Strip in the bar", "de" to "Streifen in der Leiste"),
+        "still-music.tabs" to linkedMapOf("en" to "Section tabs", "de" to "Tabs der Bereiche"),
+        "still-music.player" to linkedMapOf("en" to "Player bar", "de" to "Player-Leiste"),
+        "still-music.full" to linkedMapOf("en" to "Full player", "de" to "Großer Player"),
+        "still-music.panel" to linkedMapOf("en" to "Now playing panel", "de" to "Läuft gerade"),
+        "still-music.library" to linkedMapOf("en" to "Library head", "de" to "Kopf der Mediathek"),
+        "still-player.controls" to linkedMapOf("en" to "Player controls", "de" to "Steuerung"),
+        "still-player.song" to linkedMapOf("en" to "Song card", "de" to "Liedkarte"),
+        "still-storage.overview" to linkedMapOf("en" to "Drive summary", "de" to "Laufwerksübersicht"),
+        "still-storage.details" to linkedMapOf("en" to "Details", "de" to "Details"),
+        "still-health.today" to linkedMapOf("en" to "Progress of the day", "de" to "Fortschritt des Tages"),
+        "still-health.water" to linkedMapOf("en" to "Water amount", "de" to "Trinkmenge"),
+    )
+
     // JavaScript's \s, spelled out: this kit runs on the JVM and on Android's ICU, which each read \s their own way.
     private const val SPACE = "\\t\\n\\x0B\\f\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff"
     private const val IN_LINE = "\\t\\x0B\\f \\u00a0\\u1680\\u2000-\\u200a\\u202f\\u205f\\u3000\\ufeff"
@@ -130,6 +147,7 @@ internal object ModuleCheck {
      */
     fun modules(entries: Any?, files: Map<String, ByteArray>, w: PackWords, drop: (String, String) -> Unit): List<PackModule> {
         val out = ArrayList<PackModule>()
+        val places = java.util.IdentityHashMap<PackModule, String>()
         fun isFile(p: Any?, vararg ends: String) = p is String && p.startsWith("modules/") && !p.startsWith("modules/android/") && ends.any { p.endsWith(it) } && files.containsKey(p)
         for ((i, x) in (entries as? List<*>).orEmpty().withIndex()) {
             val slot = (x as? Map<*, *>)?.get("slot") as? String
@@ -154,8 +172,16 @@ internal object ModuleCheck {
             val sources = listOfNotNull(web as String?, css as String?) + if (native != null) files.keys.filter { it.startsWith(native) && it.endsWith(".kt") } else emptyList()
             val bad = sources.firstNotNullOfOrNull { p -> sourceProblem(p, files.getValue(p))?.let { "$p ${it(w)}" } }
             if (bad != null) { drop(where, bad); continue }
-            if (out.any { it.slot == slot }) { drop(where, w.moduleTwice(slot)); continue }
-            out += PackModule(slot, asDouble(contract).toInt(), web, css, wasm.map { it as String }, net.map { it as String }.distinct(), native, (x["android"] as? Map<*, *>)?.get("web") == true, (whom as? Map<*, *>)?.get("apps") as? List<*>, (whom as? Map<*, *>)?.get("forms") as? List<*>)
+            val m = PackModule(slot, asDouble(contract).toInt(), web, css, wasm.map { it as String }, net.map { it as String }.distinct(), native, (x["android"] as? Map<*, *>)?.get("web") == true, (whom as? Map<*, *>)?.get("apps") as? List<*>, (whom as? Map<*, *>)?.get("forms") as? List<*>)
+            // The last entry for a place counts, as everywhere: one for the desktop and one for the phone stand side by
+            // side, and one that is for all an earlier one is for takes its place.
+            fun wide(mine: List<*>?, its: List<*>?) = mine == null || its != null && mine.containsAll(its)
+            for (one in out.filter { it.slot == slot && it.contract == m.contract && wide(m.apps, it.apps) && wide(m.forms, it.forms) }) {
+                out -= one
+                drop(places.getValue(one), w.moduleTwice(slot))
+            }
+            places[m] = where
+            out += m
         }
         return out
     }
@@ -166,10 +192,11 @@ internal object ModuleCheck {
 }
 
 /**
- * This phone's own yes to packs' modules: { v: 1, packs: { id: { fingerprint, at, slots, hosts, off,
- * revoked } } }, the same record as packs/approvals.json on the computer and never synced. One yes
- * holds for one fingerprint; when the files change it stays, marked revoked, so the next sheet can
- * show what is new.
+ * This phone's own yes to packs' modules: { v: 1, packs: { id: { fingerprint, code, at, slots, hosts,
+ * off, revoked } } }, the same record as packs/approvals.json on the computer and never synced. One yes
+ * holds for one [PackZip.codePrint] (code); fingerprint is the whole pack as it was then, which older
+ * kits go by. When the code changes the record stays as it is, so the next sheet can show what is new;
+ * a person takes a yes back by removing it. revoked is an older kit's own mark: neither set nor followed.
  */
 internal class Approvals(private val load: () -> String?, private val save: (String) -> Unit) {
     private val packs: MutableMap<String, Any?> = (runCatching { load()?.let { Json.parse(it) } }.getOrNull() as? Map<*, *>)
@@ -178,28 +205,24 @@ internal class Approvals(private val load: () -> String?, private val save: (Str
     private fun of(id: String): MutableMap<String, Any?>? = packs[id]?.obj()
     private fun write() = save(Json.stringify(linkedMapOf("v" to 1.0, "packs" to packs)))
 
-    /** Yes for exactly these files, on or off. */
-    fun holds(id: String, fp: String?) = of(id).let { it != null && fp != null && it["fingerprint"] == fp && it["revoked"] == null }
-    fun isOn(id: String, fp: String?) = holds(id, fp) && of(id)?.get("off") != true
+    /** Yes for exactly this code, on or off. A record of an older kit names the whole pack ([whole]), or the code print in its place. */
+    fun holds(id: String, whole: String, code: String) = code.isNotEmpty() && of(id).let { it != null && (it["fingerprint"] == whole || it["code"] == code || it["fingerprint"] == code) }
+    fun isOn(id: String, whole: String, code: String) = holds(id, whole, code) && of(id)?.get("off") != true
     fun known(id: String) = packs.containsKey(id)
-    fun revoked(id: String) = of(id)?.get("revoked") != null
 
-    fun approve(id: String, fp: String, modules: List<PackModule>, at: Long, off: Boolean) {
-        packs[id] = linkedMapOf<String, Any?>("fingerprint" to fp, "at" to at.toDouble(), "slots" to modules.map { it.slot }.distinct(), "hosts" to modules.flatMap { it.hosts }.distinct()).apply { if (off) put("off", true) }
+    fun approve(id: String, whole: String, code: String, modules: List<PackModule>, at: Long, off: Boolean) {
+        packs[id] = linkedMapOf<String, Any?>("fingerprint" to whole, "code" to code, "at" to at.toDouble(), "slots" to modules.map { it.slot }.distinct(), "hosts" to modules.flatMap { it.hosts }.distinct()).apply { if (off) put("off", true) }
         write()
     }
     fun setOn(id: String, on: Boolean) { val r = of(id) ?: return; if (on) r.remove("off") else r["off"] = true; write() }
-    /** Other files than the yes was for: it no longer holds. True when it held until now. */
-    fun changed(id: String, fp: String, at: Long): Boolean {
-        val r = of(id) ?: return false
-        if (r["revoked"] != null || r["fingerprint"] == fp) return false
-        r["revoked"] = at.toDouble(); write()
-        return true
+    /** Where the yes holds, its record is kept up to date with the pack as it is now. */
+    fun keep(id: String, whole: String, code: String) {
+        val r = of(id) ?: return
+        if (!holds(id, whole, code) || r["fingerprint"] == whole && r["code"] == code && r["revoked"] == null) return
+        r["fingerprint"] = whole; r["code"] = code; r.remove("revoked"); write()
     }
     fun forget(id: String) { if (packs.remove(id) != null) write() }
 
     /** What the last yes was for: slots and hosts, or null when there was none. */
     fun last(id: String): Pair<List<String>, List<String>>? = of(id)?.let { r -> (r["slots"] as? List<*>).orEmpty().filterIsInstance<String>() to (r["hosts"] as? List<*>).orEmpty().filterIsInstance<String>() }
-    /** Pack id to the fingerprint this phone said yes to, for sync. */
-    fun prints(): Map<String, String> = packs.keys.filter { !revoked(it) }.mapNotNull { id -> (of(id)?.get("fingerprint") as? String)?.let { id to it } }.toMap()
 }

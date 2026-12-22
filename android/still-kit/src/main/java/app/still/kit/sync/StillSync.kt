@@ -477,7 +477,7 @@ object StillSync {
 
     class Applied(
         val state: LinkedHashMap<String, Any?>, val base: PacksBase, val pending: List<String>, val need: List<String>,
-        val removed: List<String>, val held: List<String>, val locked: List<String>,
+        val removed: List<String>, val held: List<String>,
     )
 
     private class Word(val what: String, val sub: String?, val f: Field)
@@ -488,9 +488,8 @@ object StillSync {
      * lists that take part (base.lists; the others are still fresh); only apps that are here get
      * anything. A pack whose file is not among [files] waits, and until it arrives an older version
      * here stays. [checked]: sha256 to { id, fingerprint, modules } or { refused: true }, what this
-     * device found when it checked each file as if dropped; [approved]: id to fingerprint, this
-     * device's own module approvals: a pack with modules not approved for its fingerprint is
-     * locked, off here. Removals go into the Undo list at [now]; more than HOLD_REMOVALS at once (or
+     * device found when it checked each file as if dropped. Modules turn no pack off: what waits for
+     * a device's own yes is only their code (StillPacks). Removals go into the Undo list at [now]; more than HOLD_REMOVALS at once (or
      * every pack) are held until the person answers ([confirm]: the ids they agreed to remove), and
      * what was held before ([heldBefore]) stays held, however few are left of it.
      */
@@ -498,7 +497,7 @@ object StillSync {
     fun applyPacksState(
         fields: Map<String, Field>, state: Map<*, *>, lists: Collection<String>? = null, files: Collection<String> = emptyList(),
         now: Long = System.currentTimeMillis(), confirm: Collection<String> = emptyList(), checked: Map<*, *>? = null,
-        approved: Map<*, *> = emptyMap<String, Any?>(), heldBefore: Collection<String> = emptyList(),
+        heldBefore: Collection<String> = emptyList(),
     ): Applied {
         val known = lists ?: (listOf("shared") + listsHere(state))
         val have = files.toSet()
@@ -543,12 +542,6 @@ object StillSync {
             installed[id] = rec
         }
         if (next["installed"] is Map<*, *> || installed.isNotEmpty()) next["installed"] = installed
-
-        // Modules not approved here: the pack stays off on this device.
-        val locked = installed.keys.sorted().filter { id ->
-            val r = installed[id] as? Map<*, *>
-            r != null && r["modules"] == true && !(approved.containsKey(id) && r["fingerprint"] is String && approved[id] == r["fingerprint"])
-        }
 
         // Lists: what the record says about each pack in each of them.
         val told = LinkedHashMap<String, LinkedHashMap<String, ArrayList<Word>>>()
@@ -600,12 +593,6 @@ object StillSync {
             if ((l["order"] as List<*>).isNotEmpty() || (l["packs"] as Map<*, *>).isNotEmpty()) out.putAll(l)
         }
 
-        // Locked packs are off here, in every list.
-        for (l in listOf(next["shared"]) + next.o("apps")?.values.orEmpty()) {
-            val packs = (l as? Map<*, *>)?.get("packs") as? Map<String, Any?> ?: continue
-            for (id in locked) (packs[id] as? MutableMap<String, Any?>)?.set("on", false)
-        }
-
         // The Undo list, as the engine's own Remove writes it.
         if (removed.isNotEmpty()) {
             val undo = ArrayList<Any?>((next["removed"] as? List<*>) ?: emptyList<Any?>())
@@ -626,7 +613,7 @@ object StillSync {
             next["removed"] = undo
         }
         val values = packsValues(next) { path -> fields[path]?.takeIf { it.live }?.v }
-        return Applied(next, PacksBase(listsHere(next).filter { it in known }, inLists(values, known)), pending, need, removed, held, locked)
+        return Applied(next, PacksBase(listsHere(next).filter { it in known }, inLists(values, known)), pending, need, removed, held)
     }
 
     /* -------------------------------------------------------------- profiles */

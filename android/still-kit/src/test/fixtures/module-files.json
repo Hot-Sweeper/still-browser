@@ -1518,22 +1518,134 @@
    "left": {
     "en": [
      [
-      "modules[1] (still-music.tabs)",
-      "a second module for still-music.tabs; the first one counts",
+      "modules[0] (still-music.tabs)",
+      "a second module for still-music.tabs; the last one counts",
       "Part with code",
       "Its code does not follow the rules"
      ]
     ],
     "de": [
      [
-      "modules[1] (still-music.tabs)",
-      "ein zweites Modul für still-music.tabs; das erste zählt",
+      "modules[0] (still-music.tabs)",
+      "ein zweites Modul für still-music.tabs; das letzte zählt",
       "Teil mit Code",
       "Der Code hält sich nicht an die Regeln"
      ]
     ]
    },
    "fingerprint": "17c18c3e70c622ec322af6960d5bd6f5c2ec59995e11568359b4af8ea02aa444",
+   "keeps": [
+    [
+     "still-music.tabs",
+     []
+    ]
+   ],
+   "parts": [
+    "look",
+    "modules"
+   ]
+  },
+  {
+   "name": "one place, one for the desktop and one for the phone",
+   "files": {
+    "modules/m.mjs": "still.mount(() => {});\n",
+    "modules/n.mjs": "still.mount(() => {});\n"
+   },
+   "modules": [
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs",
+     "for": {
+      "forms": [
+       "desktop"
+      ]
+     }
+    },
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/n.mjs",
+     "for": {
+      "forms": [
+       "phone"
+      ]
+     },
+     "permissions": {
+      "network": [
+       "a.example.org"
+      ]
+     }
+    }
+   ],
+   "fingerprint": "9cd81bb9afec4d8d6708af0ad978a1a3783c59336c286abd1e8eaf79ea85e963",
+   "keeps": [
+    [
+     "still-music.tabs",
+     [
+      "a.example.org"
+     ]
+    ]
+   ],
+   "parts": [
+    "look",
+    "modules"
+   ]
+  },
+  {
+   "name": "one place, one for all and one for the phone",
+   "files": {
+    "modules/m.mjs": "still.mount(() => {});\n",
+    "modules/n.mjs": "still.mount(() => {});\n"
+   },
+   "modules": [
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs"
+    },
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/n.mjs",
+     "for": {
+      "forms": [
+       "phone"
+      ]
+     }
+    }
+   ],
+   "fingerprint": "f937b1f4dbc5d7e9d28b9917045829d5f3120a560e151f3c4d06a483209a41f5",
+   "keeps": [
+    [
+     "still-music.tabs",
+     []
+    ]
+   ],
+   "parts": [
+    "look",
+    "modules"
+   ]
+  },
+  {
+   "name": "one place, a module for its next version too",
+   "files": {
+    "modules/m.mjs": "still.mount(() => {});\n",
+    "modules/n.mjs": "still.mount(() => {});\n"
+   },
+   "modules": [
+    {
+     "slot": "still-music.tabs",
+     "contract": 2,
+     "web": "modules/m.mjs"
+    },
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/n.mjs"
+    }
+   ],
+   "fingerprint": "296f1ee1b181986be65a32f1bf54fc7ab51082d0c3136f3505f43eb240c8cc6e",
    "keeps": [
     [
      "still-music.tabs",

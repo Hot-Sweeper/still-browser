@@ -138,7 +138,7 @@ fun Modifier.underWords(): Modifier = startIn(52.dp, 14.dp)
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     val t = LocalStill.current
-    BasicText(text, style = t.type.section.copy(color = if (t.dark) t.c.muted else t.c.accent), modifier = modifier.padding(start = 6.dp, bottom = 8.dp))
+    BasicText(text, style = t.type.section.copy(color = t.quiet), modifier = modifier.padding(start = 6.dp, bottom = 8.dp))
 }
 
 /** The line between rows on a card, starting under the words. */
@@ -161,7 +161,7 @@ object SettingsTags {
 @Composable
 fun noteStyle(): TextStyle {
     val t = LocalStill.current
-    return t.type.small.copy(color = if (t.dark) t.c.muted else t.c.accent, lineBreak = LineBreak.Heading)
+    return t.type.small.copy(color = t.quiet, lineBreak = LineBreak.Heading)
 }
 
 @Composable
@@ -303,7 +303,7 @@ fun Chip(label: String, on: Boolean, enabled: Boolean = true, role: Role = Role.
     val th = LocalStill.current
     val source = remember { MutableInteractionSource() }
     Box(
-        Modifier.height(40.dp).pressable(source).clip(CircleShape)
+        Modifier.height(40.dp).pressable(source).clip(pill(40.dp))
             .background(if (on) th.c.text else th.c.text.copy(alpha = 0.08f))
             .clickable(source, StillRipple, enabled = enabled, role = role, tap = if (role == Role.RadioButton && on) Tap.None else Tap.Segment, onClick = onClick)
             .semantics { selected = on }

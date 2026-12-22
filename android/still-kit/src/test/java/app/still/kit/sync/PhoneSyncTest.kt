@@ -135,11 +135,11 @@ class PhoneSyncTest {
         assertThrows(KeysLater::class.java) { PhoneSync(config(dir), box, offline) }
         assertTrue("the sealed keys are as they were", sealed.contentEquals(File(dir, "sync/device.sealed").readBytes()))
         // The app's holder says later, and the next time asked it is the same device.
-        val one = PhoneSyncHolder { c, a -> PhoneSync(c, box, offline, approvals = a) }
-        assertNull(one.app(config(dir), "Still Music", { emptyMap() }))
+        val one = PhoneSyncHolder { c -> PhoneSync(c, box, offline) }
+        assertNull(one.app(config(dir), "Still Music"))
         assertTrue(one.later)
         box.fail = null
-        val back = one.app(config(dir), "Still Music", { emptyMap() })!!
+        val back = one.app(config(dir), "Still Music")!!
         assertFalse(one.later)
         assertEquals(id, back.status.value.device)
         back.close()
@@ -198,15 +198,15 @@ class PhoneSyncTest {
     /** What the app says counts, whoever made the instance: the job first, then the app. */
     @Test fun theAppHasTheLastWord() = temp { dir ->
         val contract = Json.parse("""{"settings":[{"key":"volume","type":"number","local":true},{"key":"density","type":"text"}]}""") as Map<String, Any?>
-        fun holder() = PhoneSyncHolder { c, a -> PhoneSync(c, PlainBox, offline, approvals = a) }
+        fun holder() = PhoneSyncHolder { c -> PhoneSync(c, PlainBox, offline) }
         val c = config(dir)
         assertNull("the app never set it up", holder().job(c.dir, c.packs) { it })
-        holder().app(c.copy(contract = contract), "Still Music", { emptyMap() })!!.close()
+        holder().app(c.copy(contract = contract), "Still Music")!!.close()
         val one = holder()
         val job = one.job(c.dir, c.packs) { "$it on Test" }!!
         assertEquals("the job knows which settings sync, from the contract", setOf("density"), job.config.syncedSettings)
         assertEquals("Still Music on Test", job.config.name)
-        val app = one.app(c.copy(contract = null), "Still Music", { emptyMap() })!!
+        val app = one.app(c.copy(contract = null), "Still Music")!!
         assertTrue("one per process", app === job)
         assertEquals("no contract: no setting syncs", emptySet<String>(), app.config.syncedSettings)
         app.close()
@@ -216,8 +216,8 @@ class PhoneSyncTest {
     @Test fun aFailureIsSaid() = temp { dir ->
         val said = ArrayList<String>()
         val c = config(dir)
-        val h = PhoneSyncHolder({ said += failureWords(it) }) { _, _ -> throw KeysLater(IllegalStateException("Not initialized")) }
-        assertNull(h.app(c, "Still Music", { emptyMap() }))
+        val h = PhoneSyncHolder({ said += failureWords(it) }) { throw KeysLater(IllegalStateException("Not initialized")) }
+        assertNull(h.app(c, "Still Music"))
         assertTrue(h.later)
         assertEquals(listOf("KeysLater: The device's keys cannot be opened now, from IllegalStateException: Not initialized"), said)
         val secret = SyncKeys.b64(ByteArray(32) { 7 })

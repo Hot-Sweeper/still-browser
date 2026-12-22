@@ -80,8 +80,8 @@ class Spec(
 /** A value that fits its place, or why it does not. */
 sealed class Fit {
     /** [fixed]: what was put right on the way (a list's unknown, missing or surplus parts). */
-    class Ok(val value: Any?, val fixed: List<String> = emptyList()) : Fit()
-    class Why(val why: String) : Fit()
+    class Ok(val value: Any?, val fixed: List<String> = emptyList(), val names: Int = 0) : Fit()
+    class Why(val why: String, val names: Int = 0) : Fit()
 }
 
 class LayoutSpec(val name: String, val forms: List<String>, val options: Map<String, Spec>)
@@ -175,11 +175,11 @@ internal fun fits(spec: Spec, v: Any?, w: PackWords = PackWords.EN): Fit = when 
         (spec.min != null && asDouble(v) < spec.min) || (spec.max != null && asDouble(v) > spec.max) -> Fit.Why(w.outside(tpl(v), tpl(spec.min ?: Undefined), tpl(spec.max ?: Undefined)))
         else -> Fit.Ok(v)
     }
-    "choice" -> if (spec.choices.orEmpty().any { same(it, v) }) Fit.Ok(v) else Fit.Why(w.notOneOf(v, spec.choices.orEmpty().joinToString(", ") { tpl(it) }))
+    "choice" -> if (spec.choices.orEmpty().any { same(it, v) }) Fit.Ok(v) else Fit.Why(w.notOneOf(v, spec.choices.orEmpty().joinToString(", ") { tpl(it) }), if (v is String) 1 else 0)
     "switch" -> if (v is Boolean) Fit.Ok(v) else Fit.Why(w.notSwitch(v))
     // An ordered list: what the app lacks goes, what must stay comes back (Arrange).
     "list" -> if (v !is List<*> || v.any { it !is String }) Fit.Why(w.notList) else Arrange.arrange(spec, v).let { a ->
-        Fit.Ok(a.list, a.unknown.map { w.notMember(it) } + a.added.map { w.mustStay(it) } + a.cut.map { w.listMax(it, spec.max?.toInt() ?: 0) })
+        Fit.Ok(a.list, a.unknown.map { w.notMember(it) } + a.added.map { w.mustStay(it) } + a.cut.map { w.listMax(it, spec.max?.toInt() ?: 0) }, a.unknown.size)
     }
     "text" -> if (v is String && v.length <= 200) Fit.Ok(v) else Fit.Why(w.notShortText)
     else -> Fit.Why(w.notSettable)

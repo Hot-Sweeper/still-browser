@@ -47,7 +47,7 @@ internal fun StillTheme.trustedRow(): StillTheme {
     return copy(
         c = c.copy(
             switchOn = of("still-switch-on"), danger = of("still-danger"), dangerPress = of("still-danger-press"), changed = of("still-changed"),
-            // Notes take the accent in Light: a pack's red one would read as an error.
+            // A pack's red accent would read as an error here.
             accent = if (c.accent == own.accent) c.accent else c.muted,
         ),
         type = StillType(look.typeScale, Inter),

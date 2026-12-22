@@ -11,7 +11,6 @@
     ]
   },
   "left": [
-    { "where": "layouts[0].options.nowhere", "en": ["Layout \"nowhere\"", "This app does not have it"], "de": ["Anordnung „nowhere“", "Das gibt es in dieser App nicht"] },
     { "where": "layouts[1].options.library.side", "en": ["Library", "Only on the desktop"], "de": ["Mediathek", "Nur am Desktop"] },
     { "where": "gestures[0].values.key.l", "en": ["L key", "Only on the desktop"], "de": ["Taste L", "Nur am Desktop"] }
   ],

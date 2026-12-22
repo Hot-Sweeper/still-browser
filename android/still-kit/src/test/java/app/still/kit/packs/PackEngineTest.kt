@@ -367,13 +367,15 @@ class PackEngineTest {
             "still-pack.json" to enc(packJson("look" to listOf(mapOf("type" to mapOf("font" to "fonts/a.woff2")))) ),
             "fonts/a.woff2" to enc("wOF2...."),
         )
-        val checks = object : PackChecks {
-            override fun fontCovers(bytes: ByteArray, letters: String) = false
+        for ((covers, why) in listOf(false to "It lacks some letters", null to "This phone cannot read this font file")) {
+            val checks = object : PackChecks {
+                override fun fontCovers(bytes: ByteArray, letters: String) = covers
+            }
+            val packs = StillPacks(app = "still-music", contract = Fx.contract, checks = checks)
+            val r = packs.addFolder(files)
+            assertEquals(listOf("look.type.font" to why), r.left.map { it.where to it.why })
+            assertNull(packs.font())
         }
-        val packs = StillPacks(app = "still-music", contract = Fx.contract, checks = checks)
-        val r = packs.addFolder(files)
-        assertEquals(listOf("look.type.font"), r.left.map { it.where })
-        assertNull(packs.font())
     }
 
     @Test fun aSoundIsReadForItsLengthAndLeftOutWhenItIsNone() {

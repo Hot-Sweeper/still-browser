@@ -72,7 +72,7 @@ class DevicesPageTest {
         "again" to PhoneSyncStatus(home = true, again = listOf("Ares", "Black Pearl"), devices = listOf(space)),
         "lost" to PhoneSyncStatus(lost = true),
         "moved" to PhoneSyncStatus(moved = true),
-        "held" to PhoneSyncStatus(home = true, devices = listOf(space), held = HeldRemovals(listOf("ink", "moss", "dune"), listOf("Ink", "Moss", "Dune"), "Space Station"), disconnecting = listOf("x" to "Ares"), locked = listOf("Slate")),
+        "held" to PhoneSyncStatus(home = true, devices = listOf(space), held = HeldRemovals(listOf("ink", "moss", "dune"), listOf("Ink", "Moss", "Dune"), "Space Station"), disconnecting = listOf("x" to "Ares")),
         "list" to PhoneSyncStatus(home = true, devices = listOf(space), trouble = listOf("list")),
         "disk" to PhoneSyncStatus(home = true, devices = listOf(space), trouble = listOf("disk")),
         "files" to PhoneSyncStatus(home = true, devices = listOf(space), trouble = listOf("files")),
@@ -81,7 +81,7 @@ class DevicesPageTest {
     private val says = mapOf(
         "none" to listOf(R.string.still_sync_connect_line), "apart" to listOf(R.string.still_sync_clock_off, R.string.still_sync_not_known, R.string.still_sync_cannot_save, R.string.still_sync_full),
         "out" to listOf(R.string.still_sync_this_disconnected), "again" to listOf(R.string.still_sync_again), "lost" to listOf(R.string.still_sync_lost, R.string.still_sync_lost_why), "moved" to listOf(R.string.still_sync_moved),
-        "held" to listOf(R.string.still_sync_keep, R.string.still_sync_disconnecting, R.string.still_sync_locked),
+        "held" to listOf(R.string.still_sync_keep, R.string.still_sync_disconnecting),
         "list" to listOf(R.string.still_sync_trouble_list, R.string.still_sync_trouble_list_what), "disk" to listOf(R.string.still_sync_trouble_disk, R.string.still_sync_trouble_disk_what), "files" to listOf(R.string.still_sync_trouble_files, R.string.still_sync_trouble_files_what),
     )
     /** The fixed words of a string, before its first name or number. */

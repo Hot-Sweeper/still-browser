@@ -4,7 +4,7 @@
   "version": 1,
   "layouts": [
     { "name": "still", "forms": ["desktop", "phone"], "options": [
-      { "key": "start.sections", "type": "list", "title": { "en": "Home", "de": "Startseite" }, "line": { "en": "What Home shows, in this order", "de": "Was die Startseite zeigt, in dieser Reihenfolge" },
+      { "key": "home.sections", "type": "list", "title": { "en": "Home", "de": "Startseite" }, "line": { "en": "What Home shows, in this order", "de": "Was die Startseite zeigt, in dieser Reihenfolge" },
         "members": [
           { "value": "recent", "title": { "en": "Recent", "de": "Zuletzt" } },
           { "value": "albums", "title": { "en": "Albums", "de": "Alben" } },

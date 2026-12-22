@@ -46,7 +46,7 @@ class ModulesTest {
             assertEquals(want["fingerprint"], r.fingerprint)
             val row = packs.row(r.id!!)!!
             assertEquals(listOf(listOf("modules", false, true)), row.parts.map { listOf(it.part, it.on, it.later) })
-            assertFalse(row.locked)
+            assertTrue(row.on)
             assertJson(want["modules"], packs.review(r.id!!)!!.modules.map { it.slot }, name)
             assertEquals("Modules", r.summary)
         }
@@ -99,7 +99,7 @@ class ModulesTest {
             assertTrue(r.reason ?: "", r.ok)
             assertArrayEquals(came, File(dir, "packs/files/${r.fingerprint}.stillpack").readBytes())
             assertArrayEquals(came, a.exportPack(strip))
-            assertTrue(a.approve(strip))
+            assertTrue(a.approve(strip, a.review(strip)!!.code))
             val b = engine(FolderPackStore(File(dir, "packs"), approvals))
             assertArrayEquals(came, b.exportPack(strip))
             assertEquals(mapOf(strip to r.fingerprint), b.approvals())
@@ -125,32 +125,44 @@ class ModulesTest {
         store.saveState(Json.stringify(s))
     }
 
-    @Test fun `a pack with modules from another device waits for this phone's yes`() {
+    @Test fun `a pack with modules counts at once wherever it came from, and only its code waits for this phone's yes`() {
+        fun colour(p: StillPacks) = p.resolved.look.colors.getValue("dark").getValue("still-accent").value
+        fun with(accent: String, change: (LinkedHashMap<String, ByteArray>) -> Unit = {}) = zip(LinkedHashMap(Fx.folder("modules")).also(change).also {
+            val m = Json.parse(String(it.getValue("still-pack.json"))).obj(); m["look"] = listOf(mapOf("colors" to mapOf("dark" to mapOf("still-accent" to accent))))
+            it["still-pack.json"] = Json.stringify(m).toByteArray()
+        })
+        fun check(what: String, p: StillPacks, accent: String, notes: List<String> = emptyList()) {
+            p.row(strip)!!.let { assertTrue(what, it.on); assertEquals(what, notes, it.notes); assertFalse("$what: the code itself stays off", it.parts.single { x -> x.part == "modules" }.on) }
+            assertEquals(what, accent, colour(p))
+        }
+        // Added on this phone.
+        check("added here", engine().also { assertTrue(it.add(with("#9fd3c7")).ok) }, "#9fd3c7")
+        // One another device sent, then with other colours, then with other code.
         val store = MemoryPackStore()
-        val came = zip(Fx.folder("modules"))
-        val fp = PackZip.fingerprint(PackZip.normalise(PackZip.read(came)))
-        arrive(store, came, fp)
+        fun came(z: ByteArray) = arrive(store, z, PackZip.fingerprint(PackZip.normalise(PackZip.read(z))))
+        came(with("#9fd3c7"))
         val packs = engine(store)
-        packs.row(strip)!!.let { assertTrue(it.locked); assertFalse(it.on); assertEquals(listOf(PackWords.EN.arrivedLocked), it.notes) }
-        assertFalse(packs.setOn(strip, true))
-        assertFalse(packs.row(strip)!!.on)
+        check("arrived", packs, "#9fd3c7")
         assertEquals(emptyMap<String, String>(), packs.approvals())
-        assertEquals(fp, packs.review(strip)!!.fingerprint)
+        came(with("#f0a35e")); packs.reload()
+        check("arrived, other colours", packs, "#f0a35e")
+        val asks: (LinkedHashMap<String, ByteArray>) -> Unit = { it["still-pack.json"] = String(it.getValue("still-pack.json")).replace("\"network\": []", "\"network\": [\"a.example.org\"]").toByteArray() }
+        came(with("#f0a35e", asks)); packs.reload()
+        check("arrived, other code", packs, "#f0a35e")
+        // The switch is the person's own, off and on.
+        packs.setOn(strip, false); assertFalse(packs.row(strip)!!.on)
+        packs.setOn(strip, true); check("switched on again", packs, "#f0a35e")
+        // A yes here is for exactly this code: other colours keep it, other code ends it, and the pack stays on.
         assertTrue(packs.newSince(strip).let { it.first && it.slots == listOf("still-music.tabs") })
-        assertTrue(packs.approve(strip))
-        assertTrue(packs.setOn(strip, true))
-        packs.row(strip)!!.let { assertTrue(it.on); assertFalse(it.locked); assertEquals(emptyList<String>(), it.notes); assertFalse("the code itself stays off", it.parts.single().on) }
-        assertEquals(mapOf(strip to fp), packs.approvals())
-
-        // A new version from the other device: other files, so it waits again and says why.
-        val next = LinkedHashMap(Fx.folder("modules"))
-        next["still-pack.json"] = String(next.getValue("still-pack.json")).replace("\"network\": []", "\"network\": [\"a.example.org\"]").replace("1.0.0", "1.1.0").toByteArray()
-        val z2 = zip(next)
-        arrive(store, z2, PackZip.fingerprint(next))
-        packs.reload()
-        assertTrue(packs.row(strip)!!.locked)
+        assertTrue(packs.approve(strip, packs.review(strip)!!.code))
+        assertEquals(setOf(strip), packs.approvals().keys)
+        came(with("#9fd3c7", asks)); packs.reload()
+        assertEquals(setOf(strip), packs.approvals().keys)
+        check("a yes, then other colours", packs, "#9fd3c7")
+        came(with("#9fd3c7") { asks(it); it["still-pack.json"] = String(it.getValue("still-pack.json")).replace("a.example.org", "b.example.org").toByteArray() }); packs.reload()
         assertEquals(emptyMap<String, String>(), packs.approvals())
-        assertEquals(listOf("a.example.org"), packs.newSince(strip).hosts)
+        assertEquals(listOf("b.example.org"), packs.newSince(strip).hosts)
+        check("a yes, then other code", packs, "#9fd3c7", listOf(PackWords.EN.codeChanged))
         packs.revoke(strip)
         assertTrue(packs.newSince(strip).first)
     }
@@ -159,27 +171,107 @@ class ModulesTest {
         val store = MemoryPackStore()
         val a = engine(store)
         val fp = a.add(zip(Fx.folder("modules"))).fingerprint!!
-        a.approve(strip)
+        a.approve(strip, a.review(strip)!!.code)
         // Somebody writes other code under the same name; the record still says the old fingerprint.
         val other = LinkedHashMap(Fx.folder("modules")).apply { put("modules/tabs.mjs", "still.mount(() => {}); // other\n".toByteArray()) }
         store.writePack(fp, zip(other))
         val b = engine(store)
         assertEquals(emptyMap<String, String>(), b.approvals())
         assertEquals(listOf(PackWords.EN.codeChanged), b.row(strip)!!.notes)
-        assertFalse(b.review(strip)!!.fingerprint == fp)
+        assertFalse(b.review(strip)!!.code == a.review(strip)!!.code)
         // And your own new version on this phone says the same.
-        val c = engine(MemoryPackStore()).also { it.add(zip(Fx.folder("modules"))); it.approve(strip); it.add(zip(other)) }
+        val c = engine(MemoryPackStore()).also { it.add(zip(Fx.folder("modules"))); it.approve(strip, it.review(strip)!!.code); it.add(zip(other)) }
         assertEquals(listOf(PackWords.EN.codeChanged), c.row(strip)!!.notes)
         assertTrue(c.row(strip)!!.on)
+    }
+
+    @Test fun `what a yes stands for is the same print as on the web`() {
+        val fx = Fx.json(java.io.File(Fx.dir, "code-print.json").readText()).obj()
+        // A change lies over the pack's own; null takes a file away.
+        fun print(c: Map<String, Any?>?) = PackZip.codePrint(fx["manifest"].obj() + (c?.get("manifest")?.obj() ?: emptyMap()), (fx["files"].obj() + (c?.get("files")?.obj() ?: emptyMap())).filterValues { it != null }.mapValues { (it.value as String).toByteArray() })
+        assertEquals(fx["print"], print(null))
+        for (c in (fx["same"] as List<*>)) assertEquals(c.obj()["what"] as String, fx["print"], print(c.obj()))
+        for (c in (fx["other"] as List<*>)) assertFalse(c.obj()["what"] as String, fx["print"] == print(c.obj()))
+    }
+
+    @Test fun `a yes holds for exactly what was shown, and another colour asks nobody again`() {
+        val store = MemoryPackStore()
+        val a = engine(store).also { it.add(zip(Fx.folder("modules"))) }
+        val shown = a.review(strip)!!.code
+        fun with(change: (LinkedHashMap<String, ByteArray>) -> Unit) = zip(LinkedHashMap(Fx.folder("modules")).also(change))
+        fun LinkedHashMap<String, ByteArray>.manifest(from: String, to: String) { val s = String(getValue("still-pack.json")); assertTrue(from, from in s); put("still-pack.json", s.replace(from, to).toByteArray()) }
+        val other = with { it["modules/tabs.mjs"] = "still.mount(() => {}); // other\n".toByteArray() }
+        a.add(other)
+        assertFalse("other code came while the sheet was open", a.approve(strip, shown))
+        assertFalse(a.approve(strip, ""))
+        assertEquals(emptyMap<String, String>(), a.approvals())
+        assertTrue(a.approve(strip, a.review(strip)!!.code))
+        a.add(zip(Fx.folder("modules")))
+        assertEquals(listOf(PackWords.EN.codeChanged), a.row(strip)!!.notes)
+        assertTrue(a.approve(strip, shown))
+        val r = a.add(with { it.manifest("1.0.0", "1.2.0") })
+        assertEquals(emptyList<String>(), a.row(strip)!!.notes)
+        assertEquals("sync knows the pack as it is now", mapOf(strip to r.fingerprint), a.approvals())
+        assertEquals(shown, a.row(strip)!!.code)
+    }
+
+    @Test fun `one record serves every kit, and only a person takes a yes back`() {
+        val dir = File.createTempFile("still-packs", "").apply { delete(); mkdirs() }
+        try {
+            val file = File(dir, "approvals.json")
+            fun app() = engine(FolderPackStore(File(dir, "packs"), file))
+            fun record() = Json.parse(file.readText()).obj()["packs"].obj()[strip].obj()
+            fun write(vararg r: Pair<String, Any?>) = file.writeText(Json.stringify(linkedMapOf("v" to 1.0, "packs" to linkedMapOf(strip to linkedMapOf("at" to 1.0, "slots" to listOf<String>(), "hosts" to listOf<String>(), *r)))))
+            val a = app()
+            val fp = a.add(zip(Fx.folder("modules"))).fingerprint!!
+            val code = a.review(strip)!!.code
+            assertTrue(a.approve(strip, code))
+            assertEquals(listOf<Any?>(fp, code), listOf(record()["fingerprint"], record()["code"]))
+            // An older kit's: the whole pack alone, the code print in its place, and either with the mark it sets for files it does not know.
+            for (r in listOf(arrayOf("fingerprint" to fp), arrayOf("fingerprint" to code), arrayOf("fingerprint" to code, "revoked" to 5.0), arrayOf("fingerprint" to "d".repeat(64), "code" to code, "revoked" to 5.0))) {
+                write(*r)
+                assertEquals(r.toList().toString(), mapOf(strip to fp), app().approvals())
+                assertEquals(listOf<Any?>(fp, code, null), listOf(record()["fingerprint"], record()["code"], record()["revoked"]))
+            }
+            // Never for other files, and what was said stays as it is.
+            write("fingerprint" to "d".repeat(64))
+            val other = app()
+            assertEquals(emptyMap<String, String>(), other.approvals())
+            assertEquals(listOf(PackWords.EN.codeChanged), other.row(strip)!!.notes)
+            assertEquals(listOf<Any?>("d".repeat(64), null), listOf(record()["fingerprint"], record()["revoked"]))
+            // Taken back by the person.
+            write("fingerprint" to fp)
+            app().revoke(strip)
+            assertEquals(emptyMap<String, String>(), app().approvals())
+            assertTrue(app().newSince(strip).first)
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun `a part of another Still app has the name it has there`() {
+        assertEquals("\"Drive summary\"", engine().slotTitle("still-storage.overview"))
+        assertEquals("„Fortschritt des Tages“", engine(lang = "de").slotTitle("still-health.today"))
     }
 
     @Test fun `a pack without modules has nothing to ask`() {
         val packs = engine()
         val id = packs.addManifest(Fx.pack("look" to listOf(mapOf("colors" to mapOf("dark" to mapOf("still-accent" to "#9fd3c7")))))).id!!
         assertNull(packs.review(id))
-        assertFalse(packs.approve(id))
+        assertFalse(packs.approve(id, ""))
         assertNotNull(packs.row(id))
         assertEquals(emptyMap<String, String>(), packs.approvals())
+    }
+
+    @Test fun `a second font file for bold words belongs to the font beside it`() {
+        val fx = Json.parse(File(Fx.dir, "font-bold.json").readText()).obj()
+        for (one in fx["cases"] as List<*>) {
+            val c = one.obj()
+            val packs = StillPacks("still", "Still", "phone")
+            val manifest = Fx.pack("look" to c["look"])
+            val r = packs.addFolder(linkedMapOf("still-pack.json" to Json.stringify(manifest).toByteArray()) + fx["data"].obj().mapValues { (it.value as String).toByteArray() })
+            assertTrue(r.reason ?: "", r.ok)
+            assertJson((c["faces"] as List<*>).map { (it as List<*>)[0] }, listOfNotNull(packs.font()?.path, packs.fontBold()?.path), "faces")
+            assertJson(c["left"], r.left.map { listOf(it.where, it.reason, it.thing) }, "left")
+        }
     }
 
     @Test fun `an app that keeps its own fonts says so on the pack's page`() {

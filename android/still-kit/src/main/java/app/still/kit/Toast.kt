@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -295,10 +294,10 @@ fun ToastHost(toasts: StillToasts, bottom: Dp = 16.dp, maxWidth: Dp = 560.dp) {
                         }
                     }
                 }
-                .shadows(shadows, RoundedCornerShape(percent = 50))
-                .clip(RoundedCornerShape(percent = 50))
+                .shadows(shadows, pill(ToastLook.height))
+                .clip(pill(ToastLook.height))
                 .background(th.c.pillStrong.copy(alpha = 1f))
-                .border(1.dp, th.c.slotActiveEdge, RoundedCornerShape(percent = 50)),
+                .border(1.dp, th.c.slotActiveEdge, pill(ToastLook.height)),
         ) {
             key(cur.id) {
                 Row(
@@ -312,7 +311,7 @@ fun ToastHost(toasts: StillToasts, bottom: Dp = 16.dp, maxWidth: Dp = 560.dp) {
                         Spacer(Modifier.width(10.dp))
                         val source = remember { MutableInteractionSource() }
                         Box(
-                            Modifier.heightIn(min = ToastLook.actionHeight).pressable(source).clip(RoundedCornerShape(percent = 50))
+                            Modifier.heightIn(min = ToastLook.actionHeight).pressable(source).clip(pill(ToastLook.actionHeight))
                                 .background(th.c.text.copy(alpha = ToastLook.ACTION_FILL))
                                 .clickable(source, StillRipple, role = Role.Button) { toasts.act() }.padding(horizontal = 14.dp),
                             contentAlignment = Alignment.Center,

@@ -2252,7 +2252,7 @@
       }
     },
     {
-      "name": "held removals and packs locked here are as this device left them: no change",
+      "name": "held removals are as this device left them: no change",
       "fields": {
         "list/shared/app.still.base/place": {
           "v": 4,
@@ -2935,8 +2935,7 @@
         "pending": [],
         "need": [],
         "removed": [],
-        "held": [],
-        "locked": []
+        "held": []
       },
       "now": 1766300000000
     },
@@ -3179,8 +3178,7 @@
           "2222222222222222222222222222222222222222222222222222222222222222"
         ],
         "removed": [],
-        "held": [],
-        "locked": []
+        "held": []
       },
       "now": 1766300000000
     },
@@ -3438,8 +3436,7 @@
         "pending": [],
         "need": [],
         "removed": [],
-        "held": [],
-        "locked": []
+        "held": []
       },
       "now": 1766300000000
     },
@@ -3658,8 +3655,7 @@
         "removed": [
           "ink"
         ],
-        "held": [],
-        "locked": []
+        "held": []
       },
       "now": 1766300000000
     },
@@ -3825,8 +3821,7 @@
         "pending": [],
         "need": [],
         "removed": [],
-        "held": [],
-        "locked": []
+        "held": []
       },
       "now": 1766300000000
     },
@@ -4030,8 +4025,7 @@
           "calm",
           "dusk",
           "ink"
-        ],
-        "locked": []
+        ]
       }
     },
     {
@@ -4248,8 +4242,7 @@
           "dusk",
           "ink"
         ],
-        "held": [],
-        "locked": []
+        "held": []
       }
     },
     {
@@ -4408,8 +4401,7 @@
         "held": [
           "calm",
           "ink"
-        ],
-        "locked": []
+        ]
       }
     },
     {
@@ -4622,12 +4614,11 @@
         "removed": [
           "dusk"
         ],
-        "held": [],
-        "locked": []
+        "held": []
       }
     },
     {
-      "name": "a pack with modules from another device: values here, but off until approved here; the modules part stays this device's",
+      "name": "a pack with modules from another device: on as the record says, only its code waits; the modules part stays this device's",
       "fields": {
         "list/shared/app.still.base/place": {
           "v": 4,
@@ -4721,186 +4712,6 @@
           "fingerprint": "g1",
           "modules": true
         }
-      },
-      "now": 1766300000000,
-      "expect": {
-        "state": {
-          "v": 1,
-          "shared": {
-            "order": [
-              "ink",
-              "gear",
-              "app.still.base"
-            ],
-            "packs": {
-              "app.still.base": {
-                "parts": {},
-                "options": {},
-                "on": false
-              },
-              "gear": {
-                "parts": {
-                  "modules": true,
-                  "look": true
-                },
-                "options": {},
-                "on": false
-              },
-              "ink": {
-                "parts": {},
-                "options": {},
-                "on": true
-              }
-            }
-          },
-          "installed": {
-            "ink": {
-              "file": "1111111111111111111111111111111111111111111111111111111111111111",
-              "source": "drop",
-              "added": 1,
-              "fingerprint": "f1",
-              "modules": false
-            },
-            "gear": {
-              "file": "5555555555555555555555555555555555555555555555555555555555555555",
-              "source": "drop",
-              "added": 5,
-              "fingerprint": "g1",
-              "modules": true
-            }
-          }
-        },
-        "base": {
-          "lists": [
-            "shared"
-          ],
-          "v": {
-            "list/shared/ink/place": 1,
-            "list/shared/gear/place": 2,
-            "list/shared/app.still.base/place": 4,
-            "list/shared/app.still.base/on": false,
-            "list/shared/gear/on": false,
-            "list/shared/gear/part/look": true,
-            "list/shared/ink/on": true,
-            "pack/gear": {
-              "file": "5555555555555555555555555555555555555555555555555555555555555555",
-              "source": "drop",
-              "added": 5
-            },
-            "pack/ink": {
-              "file": "1111111111111111111111111111111111111111111111111111111111111111",
-              "source": "drop",
-              "added": 1
-            }
-          }
-        },
-        "pending": [],
-        "need": [],
-        "removed": [],
-        "held": [],
-        "locked": [
-          "gear"
-        ]
-      }
-    },
-    {
-      "name": "approved here for this fingerprint: on as the record says",
-      "fields": {
-        "list/shared/app.still.base/place": {
-          "v": 4,
-          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
-        },
-        "list/shared/app.still.base/on": {
-          "v": false,
-          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
-        },
-        "pack/ink": {
-          "v": {
-            "file": "1111111111111111111111111111111111111111111111111111111111111111",
-            "source": "drop",
-            "added": 1
-          },
-          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
-        },
-        "list/shared/ink/place": {
-          "v": 1,
-          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
-        },
-        "list/shared/ink/on": {
-          "v": true,
-          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
-        },
-        "pack/gear": {
-          "v": {
-            "file": "5555555555555555555555555555555555555555555555555555555555555555",
-            "source": "drop",
-            "added": 5
-          },
-          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
-        },
-        "list/shared/gear/place": {
-          "v": 2,
-          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
-        },
-        "list/shared/gear/on": {
-          "v": true,
-          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
-        },
-        "list/shared/gear/part/look": {
-          "v": true,
-          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
-        }
-      },
-      "state": {
-        "v": 1,
-        "shared": {
-          "order": [
-            "ink",
-            "gear",
-            "app.still.base"
-          ],
-          "packs": {
-            "ink": {
-              "on": true,
-              "parts": {},
-              "options": {}
-            },
-            "gear": {
-              "on": true,
-              "parts": {
-                "modules": true
-              },
-              "options": {}
-            }
-          }
-        },
-        "installed": {
-          "ink": {
-            "file": "1111111111111111111111111111111111111111111111111111111111111111",
-            "fingerprint": "f1",
-            "source": "drop",
-            "added": 1
-          }
-        }
-      },
-      "files": [
-        "1111111111111111111111111111111111111111111111111111111111111111",
-        "5555555555555555555555555555555555555555555555555555555555555555"
-      ],
-      "checked": {
-        "1111111111111111111111111111111111111111111111111111111111111111": {
-          "id": "ink",
-          "fingerprint": "f1",
-          "modules": false
-        },
-        "5555555555555555555555555555555555555555555555555555555555555555": {
-          "id": "gear",
-          "fingerprint": "g1",
-          "modules": true
-        }
-      },
-      "approved": {
-        "gear": "g1"
       },
       "now": 1766300000000,
       "expect": {
@@ -4977,12 +4788,11 @@
         "pending": [],
         "need": [],
         "removed": [],
-        "held": [],
-        "locked": []
+        "held": []
       }
     },
     {
-      "name": "approved for another fingerprint (an update): off again",
+      "name": "a pack with modules added on this device: it stays on, said yes to or not",
       "fields": {
         "list/shared/app.still.base/place": {
           "v": 4,
@@ -5058,6 +4868,13 @@
             "fingerprint": "f1",
             "source": "drop",
             "added": 1
+          },
+          "gear": {
+            "file": "5555555555555555555555555555555555555555555555555555555555555555",
+            "source": "drop",
+            "added": 5,
+            "fingerprint": "g1",
+            "modules": true
           }
         }
       },
@@ -5076,9 +4893,6 @@
           "fingerprint": "g1",
           "modules": true
         }
-      },
-      "approved": {
-        "gear": "g0"
       },
       "now": 1766300000000,
       "expect": {
@@ -5102,7 +4916,7 @@
                   "look": true
                 },
                 "options": {},
-                "on": false
+                "on": true
               },
               "ink": {
                 "parts": {},
@@ -5137,7 +4951,7 @@
             "list/shared/gear/place": 2,
             "list/shared/app.still.base/place": 4,
             "list/shared/app.still.base/on": false,
-            "list/shared/gear/on": false,
+            "list/shared/gear/on": true,
             "list/shared/gear/part/look": true,
             "list/shared/ink/on": true,
             "pack/gear": {
@@ -5155,10 +4969,375 @@
         "pending": [],
         "need": [],
         "removed": [],
-        "held": [],
-        "locked": [
-          "gear"
-        ]
+        "held": []
+      }
+    },
+    {
+      "name": "another device sent other files of it (colours or code): it stays on",
+      "fields": {
+        "list/shared/app.still.base/place": {
+          "v": 4,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/app.still.base/on": {
+          "v": false,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/ink": {
+          "v": {
+            "file": "1111111111111111111111111111111111111111111111111111111111111111",
+            "source": "drop",
+            "added": 1
+          },
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/place": {
+          "v": 1,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/on": {
+          "v": true,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/gear": {
+          "v": {
+            "file": "8888888888888888888888888888888888888888888888888888888888888888",
+            "source": "drop",
+            "added": 5
+          },
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/gear/place": {
+          "v": 2,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/gear/on": {
+          "v": true,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/gear/part/look": {
+          "v": true,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        }
+      },
+      "state": {
+        "v": 1,
+        "shared": {
+          "order": [
+            "ink",
+            "gear",
+            "app.still.base"
+          ],
+          "packs": {
+            "ink": {
+              "on": true,
+              "parts": {},
+              "options": {}
+            },
+            "gear": {
+              "on": true,
+              "parts": {
+                "modules": true
+              },
+              "options": {}
+            }
+          }
+        },
+        "installed": {
+          "ink": {
+            "file": "1111111111111111111111111111111111111111111111111111111111111111",
+            "fingerprint": "f1",
+            "source": "drop",
+            "added": 1
+          },
+          "gear": {
+            "file": "5555555555555555555555555555555555555555555555555555555555555555",
+            "source": "drop",
+            "added": 5,
+            "fingerprint": "g1",
+            "modules": true
+          }
+        }
+      },
+      "files": [
+        "1111111111111111111111111111111111111111111111111111111111111111",
+        "8888888888888888888888888888888888888888888888888888888888888888",
+        "5555555555555555555555555555555555555555555555555555555555555555"
+      ],
+      "checked": {
+        "1111111111111111111111111111111111111111111111111111111111111111": {
+          "id": "ink",
+          "fingerprint": "f1",
+          "modules": false
+        },
+        "5555555555555555555555555555555555555555555555555555555555555555": {
+          "id": "gear",
+          "fingerprint": "g1",
+          "modules": true
+        },
+        "8888888888888888888888888888888888888888888888888888888888888888": {
+          "id": "gear",
+          "fingerprint": "g2",
+          "modules": true
+        }
+      },
+      "now": 1766300000000,
+      "expect": {
+        "state": {
+          "v": 1,
+          "shared": {
+            "order": [
+              "ink",
+              "gear",
+              "app.still.base"
+            ],
+            "packs": {
+              "app.still.base": {
+                "parts": {},
+                "options": {},
+                "on": false
+              },
+              "gear": {
+                "parts": {
+                  "modules": true,
+                  "look": true
+                },
+                "options": {},
+                "on": true
+              },
+              "ink": {
+                "parts": {},
+                "options": {},
+                "on": true
+              }
+            }
+          },
+          "installed": {
+            "ink": {
+              "file": "1111111111111111111111111111111111111111111111111111111111111111",
+              "source": "drop",
+              "added": 1,
+              "fingerprint": "f1",
+              "modules": false
+            },
+            "gear": {
+              "file": "8888888888888888888888888888888888888888888888888888888888888888",
+              "source": "drop",
+              "added": 5,
+              "fingerprint": "g2",
+              "modules": true
+            }
+          }
+        },
+        "base": {
+          "lists": [
+            "shared"
+          ],
+          "v": {
+            "list/shared/ink/place": 1,
+            "list/shared/gear/place": 2,
+            "list/shared/app.still.base/place": 4,
+            "list/shared/app.still.base/on": false,
+            "list/shared/gear/on": true,
+            "list/shared/gear/part/look": true,
+            "list/shared/ink/on": true,
+            "pack/gear": {
+              "file": "8888888888888888888888888888888888888888888888888888888888888888",
+              "source": "drop",
+              "added": 5
+            },
+            "pack/ink": {
+              "file": "1111111111111111111111111111111111111111111111111111111111111111",
+              "source": "drop",
+              "added": 1
+            }
+          }
+        },
+        "pending": [],
+        "need": [],
+        "removed": [],
+        "held": []
+      }
+    },
+    {
+      "name": "a pack an older kit turned off here because of its modules: on again as the record says",
+      "fields": {
+        "list/shared/app.still.base/place": {
+          "v": 4,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/app.still.base/on": {
+          "v": false,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/ink": {
+          "v": {
+            "file": "1111111111111111111111111111111111111111111111111111111111111111",
+            "source": "drop",
+            "added": 1
+          },
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/place": {
+          "v": 1,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/ink/on": {
+          "v": true,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "pack/gear": {
+          "v": {
+            "file": "5555555555555555555555555555555555555555555555555555555555555555",
+            "source": "drop",
+            "added": 5
+          },
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/gear/place": {
+          "v": 2,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/gear/on": {
+          "v": true,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        },
+        "list/shared/gear/part/look": {
+          "v": true,
+          "at": "019b3fae34a0-0000-aaaaaaaaaaaaaaaa"
+        }
+      },
+      "state": {
+        "v": 1,
+        "shared": {
+          "order": [
+            "ink",
+            "gear",
+            "app.still.base"
+          ],
+          "packs": {
+            "ink": {
+              "on": true,
+              "parts": {},
+              "options": {}
+            },
+            "gear": {
+              "on": false,
+              "parts": {
+                "modules": true
+              },
+              "options": {}
+            }
+          }
+        },
+        "installed": {
+          "ink": {
+            "file": "1111111111111111111111111111111111111111111111111111111111111111",
+            "fingerprint": "f1",
+            "source": "drop",
+            "added": 1
+          },
+          "gear": {
+            "file": "5555555555555555555555555555555555555555555555555555555555555555",
+            "source": "drop",
+            "added": 5,
+            "fingerprint": "g1",
+            "modules": true
+          }
+        }
+      },
+      "files": [
+        "1111111111111111111111111111111111111111111111111111111111111111",
+        "5555555555555555555555555555555555555555555555555555555555555555"
+      ],
+      "checked": {
+        "1111111111111111111111111111111111111111111111111111111111111111": {
+          "id": "ink",
+          "fingerprint": "f1",
+          "modules": false
+        },
+        "5555555555555555555555555555555555555555555555555555555555555555": {
+          "id": "gear",
+          "fingerprint": "g1",
+          "modules": true
+        }
+      },
+      "now": 1766300000000,
+      "expect": {
+        "state": {
+          "v": 1,
+          "shared": {
+            "order": [
+              "ink",
+              "gear",
+              "app.still.base"
+            ],
+            "packs": {
+              "app.still.base": {
+                "parts": {},
+                "options": {},
+                "on": false
+              },
+              "gear": {
+                "parts": {
+                  "modules": true,
+                  "look": true
+                },
+                "options": {},
+                "on": true
+              },
+              "ink": {
+                "parts": {},
+                "options": {},
+                "on": true
+              }
+            }
+          },
+          "installed": {
+            "ink": {
+              "file": "1111111111111111111111111111111111111111111111111111111111111111",
+              "source": "drop",
+              "added": 1,
+              "fingerprint": "f1",
+              "modules": false
+            },
+            "gear": {
+              "file": "5555555555555555555555555555555555555555555555555555555555555555",
+              "source": "drop",
+              "added": 5,
+              "fingerprint": "g1",
+              "modules": true
+            }
+          }
+        },
+        "base": {
+          "lists": [
+            "shared"
+          ],
+          "v": {
+            "list/shared/ink/place": 1,
+            "list/shared/gear/place": 2,
+            "list/shared/app.still.base/place": 4,
+            "list/shared/app.still.base/on": false,
+            "list/shared/gear/on": true,
+            "list/shared/gear/part/look": true,
+            "list/shared/ink/on": true,
+            "pack/gear": {
+              "file": "5555555555555555555555555555555555555555555555555555555555555555",
+              "source": "drop",
+              "added": 5
+            },
+            "pack/ink": {
+              "file": "1111111111111111111111111111111111111111111111111111111111111111",
+              "source": "drop",
+              "added": 1
+            }
+          }
+        },
+        "pending": [],
+        "need": [],
+        "removed": [],
+        "held": []
       }
     },
     {
@@ -5295,8 +5474,7 @@
         "pending": [],
         "need": [],
         "removed": [],
-        "held": [],
-        "locked": []
+        "held": []
       }
     },
     {
@@ -5416,8 +5594,7 @@
         "pending": [],
         "need": [],
         "removed": [],
-        "held": [],
-        "locked": []
+        "held": []
       }
     },
     {
@@ -5528,8 +5705,7 @@
         "pending": [],
         "need": [],
         "removed": [],
-        "held": [],
-        "locked": []
+        "held": []
       }
     },
     {
@@ -5692,8 +5868,7 @@
         "pending": [],
         "need": [],
         "removed": [],
-        "held": [],
-        "locked": []
+        "held": []
       },
       "now": 1766300000000
     },
@@ -5845,8 +6020,7 @@
         "pending": [],
         "need": [],
         "removed": [],
-        "held": [],
-        "locked": []
+        "held": []
       },
       "now": 1766300000000,
       "lists": [
@@ -6088,8 +6262,7 @@
           "1111111111111111111111111111111111111111111111111111111111111111"
         ],
         "removed": [],
-        "held": [],
-        "locked": []
+        "held": []
       },
       "now": 1766300000000
     },
@@ -6326,8 +6499,7 @@
           "2222222222222222222222222222222222222222222222222222222222222222"
         ],
         "removed": [],
-        "held": [],
-        "locked": []
+        "held": []
       },
       "now": 1766300000000,
       "checked": {
@@ -6535,8 +6707,7 @@
         "pending": [],
         "need": [],
         "removed": [],
-        "held": [],
-        "locked": []
+        "held": []
       },
       "now": 1766300000000
     },
@@ -6735,8 +6906,7 @@
         "held": [
           "calm",
           "ink"
-        ],
-        "locked": []
+        ]
       }
     },
     {
@@ -6936,8 +7106,7 @@
           "calm",
           "ink"
         ],
-        "held": [],
-        "locked": []
+        "held": []
       }
     },
     {
@@ -7143,8 +7312,7 @@
         "pending": [],
         "need": [],
         "removed": [],
-        "held": [],
-        "locked": []
+        "held": []
       }
     },
     {
@@ -7396,8 +7564,7 @@
         "pending": [],
         "need": [],
         "removed": [],
-        "held": [],
-        "locked": []
+        "held": []
       }
     }
   ],

@@ -141,6 +141,24 @@ object PackZip {
         return sha256(lines.toString().toByteArray(Charsets.UTF_8))
     }
 
+    private val CODE = Regex("^(modules|fonts)/")
+    /** One text for one value: names sorted, nothing between them. */
+    private fun canonical(v: Any?): String = when (v) {
+        is Map<*, *> -> v.keys.map { it.toString() }.sorted().joinToString(",", "{", "}") { "${Json.stringify(it)}:${canonical(v[it])}" }
+        is List<*> -> v.joinToString(",", "[", "]") { canonical(it) }
+        else -> Json.stringify(v)
+    }
+    /**
+     * What a yes to a pack's code stands for (PACK-FORMAT.md, Safety): its id, name and author, its
+     * `modules` as written, and every file under modules/ and fonts/. Nothing else, so another colour,
+     * picture or version asks nobody again. As ui/still-packs.js works it out (fixtures/code-print.json).
+     */
+    fun codePrint(manifest: Map<*, *>, files: Map<String, ByteArray>): String {
+        val lines = StringBuilder("still-pack code 1\u0000").append(canonical(listOf("id", "name", "author", "modules").filter { manifest.containsKey(it) }.associateWith { manifest[it] })).append('\n')
+        for (p in files.keys.filter { CODE.containsMatchIn(it) }.sorted()) lines.append(p).append('\u0000').append(sha256(files.getValue(p))).append('\n')
+        return sha256(lines.toString().toByteArray(Charsets.UTF_8))
+    }
+
     /** "3f2a 9c1b 77e0 41d8", the way plugins show theirs. */
     fun shortPrint(fp: String?): String = (fp ?: "").take(16).chunked(4).joinToString(" ")
 

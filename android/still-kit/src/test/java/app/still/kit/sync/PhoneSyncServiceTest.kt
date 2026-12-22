@@ -131,8 +131,8 @@ class PhoneSyncServiceTest {
 
     private val loopback = setOf("127.0.0.1")
     private fun config(contract: Map<String, Any?>? = null) = File(tmp, "phone").let { PhoneSyncConfig(File(it, "sync"), File(it, "packs"), "still-music", "Still Music on Test", contract = contract) }
-    private fun phone(net: SyncTransport = UrlTransport(), config: PhoneSyncConfig = config(), approvals: (() -> Map<String, String>)? = { emptyMap() }) =
-        PhoneSync(config, PlainBox, net, approvals = approvals, testHosts = loopback)
+    private fun phone(net: SyncTransport = UrlTransport(), config: PhoneSyncConfig = config()) =
+        PhoneSync(config, PlainBox, net, testHosts = loopback)
     private fun phoneJson(name: String) = Json.parse(File(tmp, "phone/$name").readText()).m()
 
     /** Connect as two people do it: both screens show the same code, both press Connect. */
@@ -252,41 +252,52 @@ class PhoneSyncServiceTest {
         }
     }
 
-    /** The periodic job starts the process: an approved pack with modules stays on, then the app comes and is heard. */
-    @Test fun theJobLeavesApprovedModulesOn() = runBlocking {
-        withTimeout(120_000) {
-            val gear = PackFiles().apply { put("still-pack.json", """{"format":1,"id":"gear","name":"Gear","version":"1.0.0","author":"Example","look":[{"colors":{"dark":{"still-accent":"#b9a7ff"}}}],"modules":[{"slot":"still.tabs","contract":1}]}""".toByteArray()) }
-            val c = Computer("Ares", "home3", listOf(gear to "gear"))
-            var approved = emptyMap<String, String>()
-            fun holder() = PhoneSyncHolder { cfg, a -> PhoneSync(cfg, PlainBox, approvals = a, testHosts = loopback) }
-            fun on() = phoneJson("packs/state.json")["shared"].m()["packs"].m()["gear"].m()["on"]
-            fun turn(v: Boolean) {
-                val st = LinkedHashMap(phoneJson("packs/state.json")); val shared = LinkedHashMap(st["shared"].m()); val packs = LinkedHashMap(shared["packs"].m())
-                packs["gear"] = LinkedHashMap(packs["gear"].m()).also { it["on"] = v }; shared["packs"] = packs; st["shared"] = shared
-                File(tmp, "phone/packs/state.json").writeText(Json.stringify(st))
+    /**
+     * A phone runs no module, so nothing about them turns a pack off here: one added on this phone, one that arrived,
+     * one that arrived and changed its colours, and one whose code changed are on after every sync, in the lists and in
+     * the engine, with their look. Also when the periodic job starts the process.
+     */
+    @Test fun modulesTurnNoPackOff() = runBlocking {
+        withTimeout(180_000) {
+            fun pack(id: String, accent: String, code: String) = PackFiles().apply {
+                put("still-pack.json", """{"format":1,"id":"$id","name":"${id.replaceFirstChar { it.uppercase() }}","version":"1.0.0","author":"Example","look":[{"colors":{"dark":{"still-accent":"$accent"}}}],"modules":[{"slot":"still.tabs","contract":1,"web":"modules/tabs.mjs"}]}""".toByteArray())
+                put("modules/tabs.mjs", "still.mount(() => {}); // $code\n".toByteArray())
             }
-            val app = holder().app(config(), "Still Music", { approved })!!
-            connect(app, c)
-            assertEquals("off until it is approved here", false, on())
-            assertEquals(listOf("gear"), app.status.value.locked)
-            approved = mapOf("gear" to phoneJson("packs/state.json")["installed"].m()["gear"].m()["fingerprint"] as String)
-            turn(true)
-            app.close() // the app is gone before it synced the approval
-
-            val process = holder()
-            val job = process.job(config().dir, config().packs) { "$it on Test" }!!
+            val c = Computer("Ares", "home3", listOf(pack("gear", "#b9a7ff", "one") to "gear"))
+            val a = File(tmp, "phone"); val b = File(tmp, "phone2")
+            fun sync(dir: File) = PhoneSync(PhoneSyncConfig(File(dir, "sync"), File(dir, "packs"), "still-music", "Still Music on ${dir.name}"), PlainBox, testHosts = loopback)
+            fun engine(dir: File) = StillPacks("still-music", store = FolderPackStore(File(dir, "packs")))
+            fun check(what: String, dir: File, id: String, accent: String) {
+                val e = engine(dir)
+                assertEquals("$what: the list", true, Json.parse(File(dir, "packs/state.json").readText()).m()["shared"].m()["packs"].m()[id]?.m()?.get("on"))
+                assertEquals("$what: the engine", true, e.row(id)?.on)
+                e.move(id, 0)
+                assertEquals("$what: its look", accent, e.resolved.look.colors.getValue("dark").getValue("still-accent").value)
+            }
+            val sa = sync(a); val sb = sync(b)
+            connect(sa, c); connect(sb, c)
+            assertTrue(engine(a).add(PackZip.write(pack("reel", "#9ccf8f", "mine")), "file").ok)
+            repeat(2) { sa.syncNow() }
+            check("added here", a, "reel", "#9ccf8f")
+            check("arrived", a, "gear", "#b9a7ff")
+            sb.syncNow()
+            check("arrived from the other phone", b, "reel", "#9ccf8f")
+            for ((what, accent, code) in listOf(Triple("other colours", "#f0a35e", "one"), Triple("other code", "#f0a35e", "two"))) {
+                assertTrue(engine(b).add(PackZip.write(pack("gear", accent, code)), "file").ok)
+                sb.syncNow()
+                check("$what, where they were made", b, "gear", accent)
+                val was = engine(a).row("gear")!!.fingerprint
+                for (i in 1..40) if (engine(a).row("gear")!!.fingerprint == was) { sa.syncNow(); delay(100) }
+                assertTrue("$what: the new files came", engine(a).row("gear")!!.fingerprint != was)
+                check("$what, arrived", a, "gear", accent)
+            }
+            sa.close(); sb.close()
+            val job = PhoneSyncHolder { cfg -> PhoneSync(cfg, PlainBox, testHosts = loopback) }.let { h -> h.app(config(), "Still Music")!!.close(); PhoneSyncHolder { cfg -> PhoneSync(cfg, PlainBox, testHosts = loopback) } }
+                .job(config().dir, config().packs) { "$it on Test" }!!
             job.runJob()
-            assertEquals("the job turns nothing off", true, on())
-            val back = process.app(config(), "Still Music", { approved })!!
-            assertTrue(back === job)
-            back.syncNow()
-            assertEquals(true, on())
-            assertEquals(emptyList<String>(), back.status.value.locked)
-            // And the app's word counts in this very instance: taken back, it goes off.
-            approved = emptyMap()
-            back.syncNow()
-            assertEquals(false, on())
-            back.close()
+            check("after the job", a, "gear", "#f0a35e")
+            check("after the job", a, "reel", "#9ccf8f")
+            job.close()
         }
     }
 

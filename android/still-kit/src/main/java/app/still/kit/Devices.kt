@@ -33,7 +33,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -110,14 +109,13 @@ private fun since(at: Long?, now: Long): String? = when (val a = at?.let { Since
  * and a few seconds after a pack change, and the packs engine reads the folder again when sync
  * changed it. [app]: "still-music"; [appName]: "Still Music". Which settings stay on this phone
  * comes from [packs]' own contract (`local: true`), so nothing has to be listed; [localSettings]
- * adds more. [approvals]: this phone's module approvals; packs with modules it does not name stay off.
+ * adds more.
  */
 @Composable
-fun rememberPhoneSync(app: String, appName: String, packs: PacksState? = null, localSettings: List<String> = emptyList(), approvals: () -> Map<String, String> = { emptyMap() }): PhoneSync? {
+fun rememberPhoneSync(app: String, appName: String, packs: PacksState? = null, localSettings: List<String> = emptyList()): PhoneSync? {
     val context = LocalContext.current
-    val approved by rememberUpdatedState(approvals)
     val contract = packs?.engine?.contract
-    fun ask() = StillPhoneSync.get(context, app, appName, localSettings, { approved() }, contract = contract)
+    fun ask() = StillPhoneSync.get(context, app, appName, localSettings, contract = contract)
     var made by remember(app, contract, localSettings) { mutableStateOf(ask()) }
     if (made == null && StillPhoneSync.supported) DisposableEffect(app, contract, localSettings) {
         // A Keystore that did not answer: a few tries soon, then each time the app comes to the front.
@@ -159,9 +157,10 @@ private fun activityOf(context: android.content.Context): ComponentActivity? =
  * The Devices group. [sync]: from [rememberPhoneSync] (null: Android 12 or a Keystore that does
  * not answer; the group says which and stays off). [home]: false where the app shows its own Home row (Still Music).
  * The Home row is there once a device is connected; [homeLine] says only what this app syncs: the packs and settings, or
- * R.string.still_sync_home_library where there is one library. [packs]: names
- * for packs with modules that arrived from another device and stay off here until approved.
+ * R.string.still_sync_home_library where there is one library. [packs]: the
+ * app's, for what a later kit says about their code here; nothing on a phone runs it yet.
  */
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun DevicesGroup(sync: PhoneSync?, toasts: StillToasts, packs: PacksState? = null, home: Boolean = true, title: String = stringResource(R.string.still_sync_title), homeLine: String = stringResource(R.string.still_sync_home_line)) {
     var connecting by rememberSaveable { mutableStateOf(false) }
@@ -169,14 +168,14 @@ fun DevicesGroup(sync: PhoneSync?, toasts: StillToasts, packs: PacksState? = nul
     SettingsGroup(title) {
         Trusted {
             if (sync == null) ConnectUnavailable(stringResource(if (StillPhoneSync.supported) R.string.still_sync_later else R.string.still_sync_needs_13))
-            else DeviceRows(sync, toasts, packs, home, homeLine) { connecting = true }
+            else DeviceRows(sync, toasts, home, homeLine) { connecting = true }
         }
     }
     if (sync != null) Trusted(sheet = true) { ConnectSheet(sync, connecting) { connecting = false } }
 }
 
 @Composable
-private fun DeviceRows(sync: PhoneSync, toasts: StillToasts, packs: PacksState?, home: Boolean, homeLine: String, onConnect: () -> Unit) {
+private fun DeviceRows(sync: PhoneSync, toasts: StillToasts, home: Boolean, homeLine: String, onConnect: () -> Unit) {
     val th = LocalStill.current
     val view = LocalView.current
     val scope = rememberCoroutineScope()
@@ -222,8 +221,6 @@ private fun DeviceRows(sync: PhoneSync, toasts: StillToasts, packs: PacksState?,
         }
     }
     for ((_, name) in st.disconnecting) { line(); InfoRow(null, stringResource(R.string.still_sync_disconnecting, name)) }
-    val names = packs?.let { p -> p.version; (p.engine.list() + p.engine.available()).associate { it.id to it.name } }.orEmpty()
-    for (id in st.locked) { line(); InfoRow(StillGlyph.Lock, names[id] ?: id, stringResource(R.string.still_sync_locked, names[id] ?: id)) }
     line()
     ActionRow(StillGlyph.Devices, stringResource(R.string.still_sync_connect), stringResource(R.string.still_sync_connect_line)) { onConnect() }
 }

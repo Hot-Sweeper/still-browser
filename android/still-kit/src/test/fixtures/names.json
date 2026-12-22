@@ -120,7 +120,11 @@
    "Ver1fied",
    "OffIcial",
    "\u13da\u13a2\u13a5\u13de\u13de",
-   "\ua4e2\ua4d4\ua4f2\ua4e1\ua4e1"
+   "\ua4e2\ua4d4\ua4f2\ua4e1\ua4e1",
+   "Ada to Still",
+   "Ada in Still",
+   "Ada für Still",
+   "Ada zu Still"
   ]
  },
  "name": {
@@ -138,7 +142,24 @@
    "Stillness",
    "Checkered",
    "AC/DC",
-   "50% Grey"
+   "50% Grey",
+   "To Be Still",
+   "In Stillness",
+   "For Stillwater",
+   "Zu Stille Nacht",
+   "My Still Life",
+   "On Still Waters",
+   "In Still Air",
+   "Social Security",
+   "Security Blanket",
+   "Red Alert",
+   "404 Error",
+   "The Session",
+   "New Sign",
+   "Browser",
+   "Night Window",
+   "System",
+   "Error"
   ],
   "empty": [
    "",
@@ -165,7 +186,40 @@
    "Ink [Still]",
    "🅂🅃🄸🄻🄻",
    "Ⓢtill",
-   "🇸🇹🇮🇱🇱"
+   "🇸🇹🇮🇱🇱",
+   "Sign in to Still",
+   "Sign into Still",
+   "Signed in at Still",
+   "Welcome in Still",
+   "Log in on Still",
+   "Anmelden bei Still",
+   "Zugang zu Still",
+   "Weiter zum Still",
+   "Passwort für Still",
+   "Passwort fuer Still",
+   "Im Still",
+   "Unlock Still",
+   "Update Still",
+   "Your Still",
+   "Dein Still",
+   "SignInToStill",
+   "Bring to St1ll",
+   "Account Still",
+   "Password Still",
+   "Konto Still",
+   "Unlock Still Life",
+   "Your Still Account",
+   "Still Life in Still",
+   "Browser security",
+   "Browser Secur1ty",
+   "BrowserSecurity",
+   "Session expired. Sign in again",
+   "Sitzung abgelaufen",
+   "Permission needed",
+   "Password",
+   "Dein Passwort",
+   "Anmeldung erforderlich",
+   "Sign in"
   ]
  },
  "says": [
@@ -190,14 +244,14 @@
   {
    "field": "author",
    "value": "Safe Studio checked by Still",
-   "en": "still-pack.json: \"author\" may not say Still, official, verified or checked. Only Still's own packs do",
-   "de": "still-pack.json: \"author\" darf nicht Still, offiziell, verifiziert oder geprüft sagen. Das tun nur Stills eigene Packs"
+   "en": "still-pack.json: \"author\" may not say Still, official, verified or checked, nor sound like a message of the app. Only Still's own packs do",
+   "de": "still-pack.json: \"author\" darf nicht Still, offiziell, verifiziert oder geprüft sagen, und nicht wie eine Meldung der App klingen. Das tun nur Stills eigene Packs"
   },
   {
    "field": "name",
    "value": "Checked by Still",
-   "en": "still-pack.json: \"name\" may not say Still, official, verified or checked. Only Still's own packs do",
-   "de": "still-pack.json: \"name\" darf nicht Still, offiziell, verifiziert oder geprüft sagen. Das tun nur Stills eigene Packs"
+   "en": "still-pack.json: \"name\" may not say Still, official, verified or checked, nor sound like a message of the app. Only Still's own packs do",
+   "de": "still-pack.json: \"name\" darf nicht Still, offiziell, verifiziert oder geprüft sagen, und nicht wie eine Meldung der App klingen. Das tun nur Stills eigene Packs"
   }
  ],
  "installed": {

@@ -14,13 +14,13 @@ class LeftOutNames(
         val EN = LeftOutNames(
             plain = mapOf(
                 "value" to "The pack's value does not fit here", "none" to "This app does not have it", "never" to "Packs may not change this", "unknown" to "Still does not know this",
-                "file" to "Its file is missing or cannot be read", "long" to "It is longer than 2 seconds", "big" to "The picture is too large", "letters" to "It lacks some letters", "fonts" to "This app keeps its own fonts",
+                "file" to "Its file is missing or cannot be read", "long" to "It is longer than 2 seconds", "big" to "The picture is too large", "letters" to "It lacks some letters", "read" to "This phone cannot read this font file", "fonts" to "This app keeps its own fonts",
                 "oled" to "OLED always stays black", "code" to "Its code does not follow the rules",
                 "desktop" to "Only on the desktop", "phone" to "Only on the phone",
             ),
             color = mapOf("canvas" to "Background colour", "text" to "Text colour", "muted" to "Quiet text colour", "accent" to "Accent colour", "line" to "Line colour", "danger" to "Warning colour", "switch" to "Switch colour", "changed" to "Colour of what changed", "pill" to "Button colour", "slot" to "Card colour", "soul" to "Glow colour", "title" to "Title colour", "shadow" to "Shadow", "" to "Colour"),
             context = mapOf("oled" to "OLED", "dark" to "dark", "light" to "light"),
-            look = mapOf("radius" to "Corners", "density" to "Spacing", "liftScale" to "Lifted cards", "pressScale" to "Pressed buttons", "rowPressScale" to "Pressed rows", "font" to "Font", "scale" to "Text size", "haptics" to "Vibration", "motion" to "Motion"),
+            look = mapOf("radius" to "Corners", "density" to "Spacing", "liftScale" to "Lifted cards", "pressScale" to "Pressed buttons", "rowPressScale" to "Pressed rows", "font" to "Font", "fontBold" to "Bold font", "scale" to "Text size", "haptics" to "Vibration", "motion" to "Motion"),
             image = mapOf("logo" to "App mark", "cover" to "Default cover", "background" to "Background picture", "icon" to "Icon", "" to "Picture"),
             sound = mapOf("tick" to "Tick sound", "toggle-on" to "Switch-on sound", "toggle-off" to "Switch-off sound", "confirm" to "Confirm sound", "toast" to "Message sound", "error" to "Error sound", "" to "Sound"),
             about = mapOf("description" to "Description", "homepage" to "Website", "updates" to "Update address", "license" to "Licence"),
@@ -29,13 +29,13 @@ class LeftOutNames(
         val DE = LeftOutNames(
             plain = mapOf(
                 "value" to "Der Wert aus dem Pack passt hier nicht", "none" to "Das gibt es in dieser App nicht", "never" to "Das dürfen Packs nicht ändern", "unknown" to "Das kennt Still nicht",
-                "file" to "Die Datei fehlt oder ist nicht lesbar", "long" to "Länger als 2 Sekunden", "big" to "Das Bild ist zu groß", "letters" to "Es fehlen Buchstaben", "fonts" to "Diese App behält ihre eigenen Schriften",
+                "file" to "Die Datei fehlt oder ist nicht lesbar", "long" to "Länger als 2 Sekunden", "big" to "Das Bild ist zu groß", "letters" to "Es fehlen Buchstaben", "read" to "Dieses Handy kann diese Schriftdatei nicht lesen", "fonts" to "Diese App behält ihre eigenen Schriften",
                 "oled" to "OLED bleibt immer schwarz", "code" to "Der Code hält sich nicht an die Regeln",
                 "desktop" to "Nur am Desktop", "phone" to "Nur am Handy",
             ),
             color = mapOf("canvas" to "Hintergrundfarbe", "text" to "Textfarbe", "muted" to "Farbe für leisen Text", "accent" to "Akzentfarbe", "line" to "Linienfarbe", "danger" to "Warnfarbe", "switch" to "Schalterfarbe", "changed" to "Farbe für Geändertes", "pill" to "Knopffarbe", "slot" to "Kartenfarbe", "soul" to "Leuchtfarbe", "title" to "Titelfarbe", "shadow" to "Schatten", "" to "Farbe"),
             context = mapOf("oled" to "OLED", "dark" to "dunkel", "light" to "hell"),
-            look = mapOf("radius" to "Ecken", "density" to "Abstände", "liftScale" to "Angehobene Karten", "pressScale" to "Gedrückte Knöpfe", "rowPressScale" to "Gedrückte Zeilen", "font" to "Schrift", "scale" to "Textgröße", "haptics" to "Vibration", "motion" to "Bewegung"),
+            look = mapOf("radius" to "Ecken", "density" to "Abstände", "liftScale" to "Angehobene Karten", "pressScale" to "Gedrückte Knöpfe", "rowPressScale" to "Gedrückte Zeilen", "font" to "Schrift", "fontBold" to "Fette Schrift", "scale" to "Textgröße", "haptics" to "Vibration", "motion" to "Bewegung"),
             image = mapOf("logo" to "App-Zeichen", "cover" to "Standard-Cover", "background" to "Hintergrundbild", "icon" to "Symbol", "" to "Bild"),
             sound = mapOf("tick" to "Tick-Klang", "toggle-on" to "Klang beim Einschalten", "toggle-off" to "Klang beim Ausschalten", "confirm" to "Klang beim Bestätigen", "toast" to "Klang bei Meldungen", "error" to "Klang bei Fehlern", "" to "Klang"),
             about = mapOf("description" to "Beschreibung", "homepage" to "Website", "updates" to "Update-Adresse", "license" to "Lizenz"),

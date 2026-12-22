@@ -33,7 +33,7 @@ private fun cases(f: Map<String, Any?>, k: String) = f.getValue(k).l().map { it.
 private fun strings(v: Any?) = (v as? List<*>)?.map { it as String } ?: emptyList()
 
 private fun merged(r: StillSync.Merged) = linkedMapOf("fields" to wireOf(r.fields), "changed" to r.changed, "refused" to r.refused)
-private fun applied(r: StillSync.Applied) = linkedMapOf("state" to r.state, "pending" to r.pending, "need" to r.need, "removed" to r.removed, "held" to r.held, "locked" to r.locked, "base" to r.base.json())
+private fun applied(r: StillSync.Applied) = linkedMapOf("state" to r.state, "pending" to r.pending, "need" to r.need, "removed" to r.removed, "held" to r.held, "base" to r.base.json())
 private fun same(expect: Any?, actual: Any?, name: Any?) = assertEquals(name.toString(), canonical(expect), canonical(actual))
 
 class SyncFixturesTest {
@@ -87,7 +87,7 @@ class SyncFixturesTest {
         for (c in cases(f, "apply")) {
             val r = StillSync.applyPacksState(
                 Field.fieldsFrom(c["fields"]), c["state"].m(), (c["lists"] as? List<*>)?.let { strings(it) }, strings(c["files"]), c["now"].long(), strings(c["confirm"]),
-                c["checked"] as? Map<*, *>, (c["approved"] as? Map<*, *>) ?: emptyMap<String, Any?>(), strings(c["held"]),
+                c["checked"] as? Map<*, *>, strings(c["held"]),
             )
             same(c["expect"], applied(r), c["name"])
         }

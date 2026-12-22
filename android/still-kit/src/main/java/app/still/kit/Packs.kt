@@ -12,6 +12,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,10 +53,17 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.pluralStringResource
@@ -68,16 +77,11 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import app.still.kit.packs.FileMarketStore
+import app.still.kit.packs.FolderPackStore
+import app.still.kit.packs.InspectResult
 import app.still.kit.packs.Json
 import app.still.kit.packs.Look
-import app.still.kit.packs.OptionRow
-import app.still.kit.packs.PackChecks
-import app.still.kit.packs.PackLimits
-import app.still.kit.packs.PackRow
-import app.still.kit.packs.PackZip
-import app.still.kit.packs.FolderPackStore
-import app.still.kit.packs.FileMarketStore
-import app.still.kit.packs.InspectResult
 import app.still.kit.packs.Market
 import app.still.kit.packs.MarketClient
 import app.still.kit.packs.MarketEntry
@@ -85,28 +89,35 @@ import app.still.kit.packs.MarketHttp
 import app.still.kit.packs.MarketList
 import app.still.kit.packs.MarketUpdate
 import app.still.kit.packs.MarketWords
-import app.still.kit.packs.UrlMarketHttp
+import app.still.kit.packs.OptionRow
+import app.still.kit.packs.PackChecks
+import app.still.kit.packs.PackFont
+import app.still.kit.packs.PackLimits
+import app.still.kit.packs.PackRow
 import app.still.kit.packs.PackText
+import app.still.kit.packs.PackZip
 import app.still.kit.packs.StillPacks
+import app.still.kit.packs.UrlMarketHttp
 import app.still.kit.sync.PhoneSync
+import java.io.File
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
-import kotlin.math.roundToInt
 
 /** What only the device can check: a font's letters (Android's own font loader) and a sound's length. */
 class AndroidPackChecks(private val context: Context) : PackChecks {
-    override fun fontCovers(bytes: ByteArray, letters: String): Boolean {
+    override fun fontCovers(bytes: ByteArray, letters: String): Boolean? {
         val f = File(context.cacheDir, "still-pack-check-${System.nanoTime()}")
         return try {
             f.writeBytes(bytes)
-            val tf = Typeface.Builder(f).build() ?: return false
-            if (tf == Typeface.DEFAULT) return false
+            val tf = Typeface.Builder(f).build() ?: return null
+            if (tf == Typeface.DEFAULT) return null
             val paint = Paint().apply { typeface = tf }
             letters.all { paint.hasGlyph(it.toString()) }
-        } catch (_: Exception) { false } finally { f.delete() }
+        } catch (_: Exception) { null } finally { f.delete() }
     }
 }
 
@@ -142,11 +153,15 @@ class PacksState(val engine: StillPacks, private val context: Context) {
         val f = engine.font() ?: return null
         return runCatching {
             val dir = File(context.cacheDir, "still-pack-fonts").apply { mkdirs() }
-            val file = File(dir, "${PackZip.sha256(f.bytes).take(24)}.${f.path.substringAfterLast('.')}")
-            if (!file.isFile) file.writeBytes(f.bytes)
-            FontFamily(Font(file, FontWeight.Normal), Font(file, FontWeight(560)), Font(file, FontWeight(600)), Font(file, FontWeight(650)))
+            fun fileOf(f: PackFont) = File(dir, "${PackZip.sha256(f.bytes).take(24)}.${f.path.substringAfterLast('.')}").also { if (!it.isFile) it.writeBytes(f.bytes) }
+            val file = fileOf(f)
+            val bold = engine.fontBold()?.let(::fileOf) ?: file
+            FontFamily(Font(file, FontWeight.Normal), Font(file, FontWeight(500)), Font(bold, FontWeight(560)), Font(bold, FontWeight(600)), Font(bold, FontWeight(650)), Font(bold, FontWeight(700)))
         }.getOrNull()
     }
+
+    /** The card that stays in its place for a moment, while its pack comes on or goes; whoever draws the page then reads it. */
+    internal var held by mutableStateOf<HeldCard?>(null)
 
     /** Packs the person removed on this phone's Packs page, and when: their Undo is the toast's. */
     internal val removedHere = HashMap<String, Long>()
@@ -206,9 +221,37 @@ fun rememberPacksMarket(packs: PacksState, index: String? = Market.INDEX, http: 
  */
 private class CardHooks(
     val updates: Map<String, MarketUpdate>, val busy: Collection<String>, val back: MutableState<String?>, val closing: Boolean,
-    val onRemoved: () -> Unit, val onRestore: (String, String) -> Unit, val onLocked: (String) -> Unit, val onUpdate: (MarketEntry) -> Unit,
+    val place: PagePlace, val onRemoved: () -> Unit, val onRestore: (String, String) -> Unit, val onUpdate: (MarketEntry) -> Unit,
 )
 private const val REMOVE_WAIT_MS = 700L
+
+/** The card whose switch somebody just pressed, and how far below the top of what shows of the page it stood. */
+internal class HeldCard(val id: String, val at: Float) {
+    /** The first frame it was seen in; it is let go [HOLD_NS] later. */
+    var since = 0L
+}
+private const val HOLD_NS = 900_000_000L
+
+/** Where this drawing of the Packs page is, to keep a card where it was while a pack's layout, font and spacing draw the page anew. */
+private class PagePlace(private val packs: PacksState) {
+    var page: LayoutCoordinates? = null
+    /** Pack id to its card, or its row under Available. */
+    val cards = HashMap<String, LayoutCoordinates>()
+    private fun shown() = page?.takeIf { it.isAttached }?.boundsInWindow()?.takeIf { it.height > 0f }
+    fun hold(id: String) {
+        val top = shown()?.top ?: return
+        val card = cards[id]
+        if (card?.isAttached == true) packs.held = HeldCard(id, card.positionInWindow().y - top)
+    }
+    /** What has to come into view so that the card stands where it stood, in its own coordinates; null when it does. */
+    fun astray(held: HeldCard): Rect? {
+        val now = shown() ?: return null
+        val card = cards[held.id]
+        if (card?.isAttached != true || abs(card.positionInWindow().y - now.top - held.at) < 2f) return null
+        // As tall as the view, less a hair, so there is one place to scroll to.
+        return Rect(0f, 1f - held.at, card.size.width.toFloat(), now.height - 1f - held.at)
+    }
+}
 /** A pack with code waits for its review sheet. */
 private class Review(val info: InspectResult, val bytes: ByteArray, val entry: MarketEntry)
 
@@ -276,9 +319,8 @@ fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modif
     val updates = remember { mutableStateMapOf<String, MarketUpdate>() }
     val busy = remember { mutableStateListOf<String>() }
     var review by remember { mutableStateOf<Review?>(null) }
-    // A pack another device sent, with modules: its switch asks first.
-    var locked by remember { mutableStateOf<String?>(null) }
     val hooksBack = remember { mutableStateOf<String?>(null) }
+    val place = remember(packs) { PagePlace(packs) }
     // After a Remove the cards close up: the next pack's Remove waits a moment, so a second tap does not reach it.
     var closing by remember { mutableIntStateOf(0) }
     LaunchedEffect(closing) { if (closing > 0) { delay(REMOVE_WAIT_MS); closing = 0 } }
@@ -341,7 +383,7 @@ fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modif
             if (info.modules.isNotEmpty() || e.modules) review = Review(info, d.bytes, e) else install(d.bytes, e)
         }
     }
-    val hooks = CardHooks(updates, busy, hooksBack, closing > 0, { closing++ }, { id, name -> restore(id, name) }, { locked = it }) { fromMarket(it) }
+    val hooks = CardHooks(updates, busy, hooksBack, closing > 0, place, { closing++ }, { id, name -> restore(id, name) }) { fromMarket(it) }
 
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         val id = sharing ?: return@rememberLauncherForActivityResult
@@ -362,7 +404,10 @@ fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modif
 
     val used = rows.filter { it.usedHere || it.id == Look.STILL_ID }
     val unused = rows.filter { !it.usedHere && it.id != Look.STILL_ID }
-    Column(modifier.fillMaxWidth()) {
+    Column(modifier.fillMaxWidth().onPlaced { place.page = it }.pointerInput(packs) {
+        // A finger on the page moves it from here on.
+        awaitEachGesture { awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial); packs.held = null }
+    }) {
         BasicText(stringResource(R.string.still_packs_note), Modifier.padding(start = 22.dp, end = 22.dp, top = 4.dp), style = noteStyle())
         SettingsGroup(null) {
             SwitchRow(StillGlyph.Sync, stringResource(R.string.still_packs_follow), stringResource(if (engine.follow) R.string.still_packs_follow_line else R.string.still_packs_own_line), engine.follow) { engine.follow = it }
@@ -376,7 +421,11 @@ fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modif
             SettingsGroup(stringResource(R.string.still_packs_available), stringResource(R.string.still_packs_available_line)) {
                 available.forEachIndexed { i, p ->
                     if (i > 0) Hairline()
-                    key(p.id) { SwitchRow(StillGlyph.Palette, p.name, p.description.ifBlank { null }, false) { if (p.locked) locked = p.id else if (p.asked) engine.setOn(p.id, true) else { required = p.id; requiredThen = null } } }
+                    key(p.id) {
+                        Box(Modifier.onPlaced { place.cards[p.id] = it }) {
+                            SwitchRow(StillGlyph.Palette, p.name, p.description.ifBlank { null }, false) { if (p.asked) { place.hold(p.id); engine.setOn(p.id, true) } else { required = p.id; requiredThen = null } }
+                        }
+                    }
                 }
             }
         }
@@ -422,7 +471,7 @@ fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modif
     fun answer(on: Boolean) {
         val id = required ?: return
         required = null
-        if (on) engine.setOn(id, true)
+        if (on) { place.hold(id); engine.setOn(id, true) }
         requiredThen?.invoke(on); requiredThen = null
     }
     Sheet(open = reqRow != null, onDismiss = { answer(false) }, footer = {
@@ -453,16 +502,6 @@ fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modif
     }, onAdd = {
         review?.let { r -> review = null; install(r.bytes, r.entry) }
     })
-    // A pack with modules that came from another device: this phone's own look at it, before it turns on.
-    ReviewSheet(locked?.let { packs.version; engine.review(it) }, engine, arrived = true, onCancel = { locked = null }, onAdd = {
-        locked?.let { id ->
-            locked = null
-            if (engine.approve(id)) {
-                Tactile.play(view, Tap.Confirm)
-                if (engine.row(id)?.asked == false) { required = id; requiredThen = null } else engine.setOn(id, true)
-            }
-        }
-    })
 
     val c = color
     ColorSheet(c != null, c?.second?.title ?: "", c?.second?.let { it.note ?: it.line.ifBlank { null } }, (c?.let { (id, o) -> engine.options(id).firstOrNull { it.key == o.key }?.value } as? String) ?: "",
@@ -491,13 +530,21 @@ private fun PackCard(packs: PacksState, p: PackRow, toasts: StillToasts, hooks: 
     val fill = if (lifted) th.c.slotLifted else th.c.text.copy(alpha = th.shape.emptySlotFill)
     val intoView = remember { BringIntoViewRequester() }
     LaunchedEffect(hooks.back.value) { if (hooks.back.value == p.id) { hooks.back.value = null; withFrameNanos { }; intoView.bringIntoView() } }
-    Column(Modifier.fillMaxWidth().bringIntoViewRequester(intoView).clip(rounded(16.dp)).background(fill)) {
+    val held = packs.held?.takeIf { it.id == p.id }
+    LaunchedEffect(held) {
+        while (held != null && packs.held === held) {
+            val now = withFrameNanos { it }
+            if (held.since == 0L) held.since = now
+            if (now - held.since > HOLD_NS) packs.held = null else hooks.place.astray(held)?.let { intoView.bringIntoView(it) }
+        }
+    }
+    Column(Modifier.fillMaxWidth().onPlaced { hooks.place.cards[p.id] = it }.bringIntoViewRequester(intoView).clip(rounded(16.dp)).background(fill)) {
         if (p.id == Look.STILL_ID) {
             InfoRow(StillGlyph.Theme, p.name, p.description.ifBlank { stringResource(R.string.still_packs_still_line) })
             return@Column
         }
         SettingsRow(StillGlyph.Palette, p.name, p.description.ifBlank { null }, onClick = {
-            if (!p.on && p.locked) hooks.onLocked(p.id) else if (!p.on && engine.row(p.id)?.asked == false) onRequired(p.id) else engine.setOn(p.id, !p.on)
+            if (!p.on && engine.row(p.id)?.asked == false) onRequired(p.id) else { hooks.place.hold(p.id); engine.setOn(p.id, !p.on) }
         }, switch = p.on) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (p.on) for (s in p.swatches) {
@@ -522,7 +569,7 @@ private fun PackCard(packs: PacksState, p: PackRow, toasts: StillToasts, hooks: 
             FlowRow(Modifier.padding(start = 52.dp, end = 12.dp, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (part in p.parts) Chip(partWord(part.part), part.on, enabled = !part.later) { engine.setPart(p.id, part.part, !part.on) }
             }
-            if (p.parts.any { it.later }) Trusted { BasicText(stringResource(R.string.still_packs_modules_later), Modifier.padding(start = 52.dp, end = 16.dp, bottom = 12.dp), style = noteStyle()) }
+            if (p.parts.any { it.later }) BasicText(stringResource(R.string.still_packs_modules_later), Modifier.padding(start = 52.dp, end = 16.dp, bottom = 12.dp), style = noteStyle())
         }
         val lines = p.notes.toMutableList()
         if (p.left.isNotEmpty()) lines += pluralStringResource(R.plurals.still_packs_left_out, p.left.size, p.left.size)
@@ -536,7 +583,7 @@ private fun PackCard(packs: PacksState, p: PackRow, toasts: StillToasts, hooks: 
             Hairline()
             Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 val modules = p.parts.any { it.part == "modules" }
-                BasicText(if (modules) PackZip.shortPrint(p.fingerprint) else "", Modifier.weight(1f), style = th.type.small.copy(color = th.c.muted, fontFamily = FontFamily.Monospace))
+                if (modules) CheckNumber(p.code, Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
                 hooks.updates[p.id]?.let { up ->
                     PillButton(stringResource(R.string.still_packs_update_to, up.to), { hooks.onUpdate(up.entry) }, filled = true, height = 36.dp, enabled = p.id !in hooks.busy)
                     Spacer(Modifier.width(8.dp))
@@ -589,20 +636,49 @@ internal fun plainLine(v: String?, max: Int): String {
     return if (s.length > max) "${s.take(max - 1).trimEnd()}\u2026" else s
 }
 
+/** The code a pack's modules are known by, with a word for what it is for: two devices that show the same number run the same code. */
+@Composable
+private fun CheckNumber(code: String?, modifier: Modifier) {
+    val th = LocalStill.current
+    Column(modifier) {
+        BasicText(stringResource(R.string.still_packs_check_number), style = th.type.small.copy(color = th.c.muted))
+        BasicText(PackZip.shortPrint(code), style = th.type.small.copy(color = th.c.muted, fontFamily = FontFamily.Monospace))
+    }
+}
+
 /**
- * Before a pack with code is added: who made it, what it replaces, what it reaches. Always in
- * Still's own look ([Trusted]): the pack it asks about may be the one that is on. [arrived]: it came
- * from another device and is here already, off.
+ * The question about the code of a pack that is here, for the kit that runs it (nothing asks it on a phone yet:
+ * a pack with modules counts without them). It stays as it was drawn while the pack changes under it (a sync, another
+ * screen), and a yes holds for exactly that. Changed meanwhile, nothing is allowed: it says so and shows the new pack.
  */
 @Composable
-internal fun ReviewSheet(info: InspectResult?, engine: StillPacks, arrived: Boolean = false, onCancel: () -> Unit, onAdd: () -> Unit) = Trusted(sheet = true) {
+internal fun ReviewHere(id: String?, engine: StillPacks, onClose: () -> Unit, onYes: (String) -> Unit) {
+    var shown by remember(id) { mutableStateOf(id?.let(engine::review)) }
+    var again by remember(id) { mutableStateOf(false) }
+    ReviewSheet(shown, engine, arrived = true, onCancel = onClose, again = again) {
+        if (id == null) return@ReviewSheet
+        if (engine.approve(id, shown?.code.orEmpty())) { onClose(); onYes(id) }
+        else { shown = engine.review(id); again = true; if (shown == null) onClose() }
+    }
+}
+
+/**
+ * Before a pack with code is added: who made it, what it replaces, what it reaches. Always in
+ * Still's own look ([Trusted]): the pack it asks about may be the one that is on. [arrived]: it is
+ * here already, and only its code is asked about.
+ */
+@Composable
+internal fun ReviewSheet(info: InspectResult?, engine: StillPacks, arrived: Boolean = false, onCancel: () -> Unit, again: Boolean = false, onAdd: () -> Unit) = Trusted(sheet = true) {
     val th = LocalStill.current
+    // Asked again: Turn on rests a second, so a second tap meant for the first question never answers this one.
+    var rested by remember(info) { mutableStateOf(!again) }
+    LaunchedEffect(info) { if (again) { delay(1000); rested = true } }
     Sheet(open = info != null, onDismiss = onCancel, footer = {
         Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            BasicText(PackZip.shortPrint(info?.fingerprint), Modifier.weight(1f), style = th.type.small.copy(color = th.c.muted, fontFamily = FontFamily.Monospace))
+            CheckNumber(info?.code, Modifier.weight(1f))
             PillButton(stringResource(R.string.still_cancel), onCancel, height = 44.dp)
             Spacer(Modifier.width(8.dp))
-            PillButton(stringResource(if (arrived) R.string.still_packs_turn_on else if (info?.installed != null) R.string.still_packs_update else R.string.still_packs_get), onAdd, filled = true, height = 44.dp)
+            PillButton(stringResource(if (arrived) R.string.still_packs_turn_on else if (info?.installed != null) R.string.still_packs_update else R.string.still_packs_get), { if (rested) onAdd() }, filled = true, height = 44.dp, enabled = rested)
         }
     }) {
         if (info == null) return@Sheet
@@ -611,6 +687,7 @@ internal fun ReviewSheet(info: InspectResult?, engine: StillPacks, arrived: Bool
         Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp)) {
             BasicText(plainLine(info.name, 40), style = th.type.heading.copy(color = th.c.text))
             BasicText(stringResource(R.string.still_packs_by, plainLine(info.author, 40), plainLine(info.version, 20)), Modifier.padding(top = 4.dp), style = noteStyle())
+            if (again) BasicText(stringResource(R.string.still_packs_changed_meanwhile), Modifier.padding(top = 10.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = th.type.body.copy(color = th.c.text))
             if (what.isNotEmpty()) BasicText(stringResource(R.string.still_packs_quote, what), Modifier.padding(top = 10.dp), style = th.type.body.copy(color = th.c.text))
             BasicText(stringResource(R.string.still_packs_has_code), Modifier.padding(top = 14.dp, bottom = 10.dp), style = th.type.section.copy(color = th.c.muted))
         }

@@ -69,8 +69,6 @@ data class PhoneSyncStatus(
     val held: HeldRemovals? = null,
     /** Disconnects whose window ended but that the other device has not confirmed yet (a quiet line). */
     val disconnecting: List<Pair<String, String>> = emptyList(),
-    /** Packs with modules that arrived from another device and stay off until approved here. */
-    val locked: List<String> = emptyList(),
     val syncing: Boolean = false,
     val lastSync: Long? = null,
     /** This phone was Disconnected on another device: Connect, and Try again there, makes it new keys. */
@@ -125,12 +123,6 @@ class PhoneSync(
     private val box: SecretBox,
     private val transport: SyncTransport = UrlTransport(),
     private val now: () -> Long = System::currentTimeMillis,
-    /**
-     * This phone's own module approvals (pack id to fingerprint). Sync only reads what the app
-     * says. null: nobody can say (the periodic job, without the app): what the app said last
-     * holds, and a pack that is on here stays on.
-     */
-    private var approvals: (() -> Map<String, String>)? = { emptyMap() },
     /** The validator every app runs on a dropped file. */
     private val checkPack: (ByteArray) -> PackCheck = defaultCheck(config.app),
     /** The phone's tailnet suffix ("tail1234.ts.net"), so a machine name is enough. */
@@ -229,7 +221,6 @@ class PhoneSync(
     private var stuckFolder: String? = null
     private val checked = LinkedHashMap<String, MutableMap<String, Any?>>() // sha256 -> { id, fingerprint, modules, name, options, arrived or other (not the pack its record names) } or { refused }
     private var held = HeldRemovals(emptyList(), emptyList(), null)
-    private var locked = listOf<String>()
     private var home = false
     /** The app's folder as this phone last left it (StillSync.diffPacksState and diffOwn): what the person changed since is told against this. */
     private class Base(val packs: StillSync.PacksBase? = null, val own: Map<String, Any?>? = null)
@@ -244,7 +235,6 @@ class PhoneSync(
     private var moved = false
     private var lost = false
     private var full = false
-    private var approved: Map<String, String> = emptyMap() // what the app said last
     private var planned: Job? = null
     private var connectState: ConnectState? = null
     private var asking: Asking? = null
@@ -333,9 +323,7 @@ class PhoneSync(
                 if (sha is String && c is Map<*, *> && (c["fingerprint"] as? String)?.let { SHA.matches(it) } != false) checked[sha] = LinkedHashMap(c as Map<String, Any?>)
             }
             (saved["held"] as? Map<*, *>)?.let { h -> held = HeldRemovals((h["ids"] as? List<*>).orEmpty().filterIsInstance<String>(), emptyList(), h["by"] as? String) }
-            locked = (saved["locked"] as? List<*>).orEmpty().filterIsInstance<String>()
             (saved["base"] as? Map<*, *>)?.let { base = Base(StillSync.PacksBase.from(it["packs"]), it["own"] as? Map<String, Any?>) }
-            approved = (saved["approved"] as? Map<*, *>).orEmpty().entries.filter { it.key is String && it.value is String }.associate { it.key as String to it.value as String }
         } else for (p in peers.values) p["theirs"] = "" // no records: all of them, from everyone, again
         readJson(files.pending)?.forEach { (id, p) ->
             if (peers.containsKey(id) && p is Map<*, *>) pending[id] = linkedMapOf("name" to ((p["name"] as? String) ?: id).take(80), "until" to num(p["until"]).toDouble(), "tries" to num(p["tries"]).toDouble())
@@ -380,7 +368,7 @@ class PhoneSync(
         writeJson(files.store, linkedMapOf(
             "v" to 4.0, "device" to me.id, "seq" to store.seq.toDouble(), "clock" to linkedMapOf("l" to clock.state.l.toDouble(), "c" to clock.state.c.toDouble()),
             "lastSync" to lastSync.toDouble(), "need" to need, "since" to since.mapValues { it.value.toDouble() }, "checked" to checked,
-            "held" to linkedMapOf("ids" to held.ids, "by" to held.by), "locked" to locked, "base" to linkedMapOf("packs" to base.packs?.json(), "own" to base.own), "approved" to approved, "records" to records,
+            "held" to linkedMapOf("ids" to held.ids, "by" to held.by), "base" to linkedMapOf("packs" to base.packs?.json(), "own" to base.own), "records" to records,
         ))
     }
     private fun savePeers() = writeJson(files.peers, linkedMapOf("v" to 3.0, "device" to me.id, "peers" to peers))
@@ -397,12 +385,11 @@ class PhoneSync(
     }
 
     /**
-     * The app speaks for itself: its contract and approvals count from now on, also
+     * The app speaks for itself: its contract counts from now on, also
      * when the periodic job made this instance before the app was there.
      */
-    fun appSays(config: PhoneSyncConfig, approvals: (() -> Map<String, String>)?) {
+    fun appSays(config: PhoneSyncConfig) {
         this.config = config.copy(dir = this.config.dir, packs = this.config.packs)
-        this.approvals = approvals
     }
 
     /* ------------------------------------------------------------ status */
@@ -423,7 +410,7 @@ class PhoneSync(
         _status.value = PhoneSyncStatus(
             device = me.id, home = home && shown.isNotEmpty(), devices = shown, connect = connectState,
             held = if (held.ids.isEmpty()) null else HeldRemovals(held.ids, held.ids.map { nameOf(it) }, byName),
-            disconnecting = late, locked = locked, syncing = syncing, lastSync = lastSync.takeIf { it > 0 },
+            disconnecting = late, syncing = syncing, lastSync = lastSync.takeIf { it > 0 },
             disconnected = out,
             job = homeOn || pending.isNotEmpty() || leaving.values.any { !given(it) },
             moved = moved && shown.isEmpty(), again = again.values.toList(), lost = lost && shown.isEmpty(), full = full,
@@ -800,17 +787,6 @@ class PhoneSync(
         }
     }
 
-    /** The approvals that count now: the app's, or without it the last it said and every pack that is on here as it is. */
-    private suspend fun approvedNow(view: Map<String, Any?>): Map<String, String> {
-        val said = approvals?.let { ask -> withContext(folderContext) { runCatching { ask() }.getOrNull() } }
-        if (said != null) { approved = LinkedHashMap(said); return approved }
-        val out = LinkedHashMap(approved)
-        val lists = listOf(view["shared"]) + (view["apps"] as? Map<*, *>).orEmpty().values
-        val on = lists.flatMap { l -> ((l as? Map<*, *>)?.get("packs") as? Map<*, *>).orEmpty().entries.filter { (it.value as? Map<*, *>)?.get("on") == true }.map { it.key.toString() } }
-        for (id in on) (((view["installed"] as? Map<*, *>)?.get(id) as? Map<*, *>)?.get("fingerprint") as? String)?.let { out[id] = it }
-        return out
-    }
-
     /** What the person changed in the app's folder, into the records. [join]: another device was heard, so what is fresh here joins. True when there was anything. */
     private fun tell(here: Folder, join: Boolean = false): Boolean {
         if (packsDir == null) return false
@@ -832,12 +808,11 @@ class PhoneSync(
     @Suppress("UNCHECKED_CAST")
     private suspend fun bring(here: Folder, confirm: List<String>): Left {
         if (packsDir == null) return Left(here.view, null, base)
-        val r = StillSync.applyPacksState(packsRecord(), here.view, base.packs?.lists.orEmpty(), haveFiles(), now(), confirm, checked, approvedNow(here.view), held.ids)
+        val r = StillSync.applyPacksState(packsRecord(), here.view, base.packs?.lists.orEmpty(), haveFiles(), now(), confirm, checked, held.ids)
         need = r.need
         since = need.associateWith { since[it] ?: now() }
         val tomb = r.held.mapNotNull { packsRecord()[key("pack", it)] }.firstOrNull { it.gone }
         held = HeldRemovals(r.held, emptyList(), if (r.held.isNotEmpty()) Stamp.parse(tomb?.at)?.device else null)
-        locked = r.locked
         val own = config.own?.let { own ->
             // Whoever makes the person's own first marks it (StillPacks does too).
             val user = LinkedHashMap(here.user.orEmpty() as Map<String, Any?>).also { if (it["made"] !is String) it["made"] = StillPacks.newMark() }
@@ -1207,7 +1182,7 @@ class PhoneSync(
         newIdentity()
         clock = SyncClock(me.id, now)
         peers.clear(); store = SyncStore(id = newCount()); checked.clear(); outgoing.clear(); pending.clear(); errors.clear()
-        lastSync = 0; base = Base(); need = emptyList(); since = emptyMap(); held = HeldRemovals(emptyList(), emptyList(), null); locked = emptyList()
+        lastSync = 0; base = Base(); need = emptyList(); since = emptyMap(); held = HeldRemovals(emptyList(), emptyList(), null)
         vouch()
         saveStore(); savePeers(); savePending()
         plan()
@@ -1362,11 +1337,11 @@ private val SECRETIVE = Regex("[a-z]+://\\S+|[A-Za-z0-9.-]+\\.ts\\.net\\S*|\\b\\
 
 /**
  * The one PhoneSync of an app's process, whoever comes first: the app, which says its contract
- * and approvals each time it asks, or the periodic job in a process the app did not
+ * each time it asks, or the periodic job in a process the app did not
  * start, from what the app said last (sync/app.json). The app always has the last word.
  * [log]: hears why sync could not start (the app logs it with [failureWords]).
  */
-class PhoneSyncHolder(private val log: (Throwable) -> Unit = {}, private val open: (PhoneSyncConfig, (() -> Map<String, String>)?) -> PhoneSync) {
+class PhoneSyncHolder(private val log: (Throwable) -> Unit = {}, private val open: (PhoneSyncConfig) -> PhoneSync) {
     private var one: PhoneSync? = null
     /** The keys could not be opened last time, and may be later: ask again. */
     @Volatile var later = false
@@ -1374,18 +1349,18 @@ class PhoneSyncHolder(private val log: (Throwable) -> Unit = {}, private val ope
 
     private fun said(dir: File) = File(dir, "app.json")
 
-    private fun start(config: PhoneSyncConfig, approvals: (() -> Map<String, String>)?): PhoneSync? = try {
-        open(config, approvals).also { one = it; later = false }
+    private fun start(config: PhoneSyncConfig): PhoneSync? = try {
+        open(config).also { one = it; later = false }
     } catch (e: Exception) { later = true; log(e); null }
 
     @Synchronized
-    fun app(config: PhoneSyncConfig, appName: String, approvals: () -> Map<String, String>): PhoneSync? {
+    fun app(config: PhoneSyncConfig, appName: String): PhoneSync? {
         runCatching {
             config.dir.mkdirs()
             said(config.dir).writeText(Json.stringify(linkedMapOf("app" to config.app, "appName" to appName, "local" to config.localSettings, "contract" to config.contract?.let { Own.declared(it) })))
         }.onFailure(log)
-        one?.let { it.appSays(config, approvals); return it }
-        return start(config, approvals)
+        one?.let { it.appSays(config); return it }
+        return start(config)
     }
 
     /** [name]: how other devices list this phone, from the app's name. null: the app never set sync up, or [later]. */
@@ -1398,7 +1373,7 @@ class PhoneSyncHolder(private val log: (Throwable) -> Unit = {}, private val ope
         val m = runCatching { Json.parse(said(dir).readText()) as? Map<*, *> }.onFailure(log).getOrNull() ?: return null
         val app = m["app"] as? String ?: return null
         val local = (m["local"] as? List<*>).orEmpty().filterIsInstance<String>()
-        return start(PhoneSyncConfig(dir, packs, app, name(m["appName"] as? String ?: app), "phone", local, m["contract"] as? Map<String, Any?>), null)
+        return start(PhoneSyncConfig(dir, packs, app, name(m["appName"] as? String ?: app), "phone", local, m["contract"] as? Map<String, Any?>))
     }
 }
 

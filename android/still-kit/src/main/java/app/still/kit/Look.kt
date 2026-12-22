@@ -5,6 +5,7 @@ package app.still.kit
 
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
@@ -151,10 +152,24 @@ data class StillTheme(
     val dangerPress: Color get() = c.dangerPress
 }
 
-/** [at] as the look rounds corners (shape.radius). Circles and true pills stay what they are. */
+/** [at] as the look rounds corners (shape.radius): 0 is square. */
 fun StillTheme.corner(at: Dp): Dp = at * shape.radius
 @Composable
 fun rounded(at: Dp): RoundedCornerShape = RoundedCornerShape(LocalStill.current.corner(at))
+
+/**
+ * A pill or a round button [height] tall: half its height as the look rounds corners, a true pill
+ * from 1 up, however tall larger text makes it. What is round by what it is (switch, slider knob,
+ * swatches, progress ring) stays a CircleShape.
+ */
+@Composable
+fun pill(height: Dp): RoundedCornerShape = LocalStill.current.let { if (it.shape.radius >= 1f) CircleShape else RoundedCornerShape(it.corner(height / 2)) }
+
+/**
+ * Quiet small words: a row's second line, a group's title. The muted colour, a pack's as it is, never its accent.
+ * Still's own muted is pale for small words in Light on a phone, so there they are Still's darker grey.
+ */
+val StillTheme.quiet: Color get() = if (!dark && c.muted == StillTokens.light.muted) StillTokens.light.accent else c.muted
 
 /** A colour the kit mixes itself ([was]) where a token has a say too: [was] while [of] is Still's own, the pack's once it is not. */
 internal fun StillTheme.own(was: Color, of: (StillColors) -> Color): Color =

@@ -40,7 +40,15 @@ internal object PackNames {
     private val STILL_GLUED = Regex("^(the|team|project|projekt)?${il("still")}($PARTS)?$")
     private val STILL_AFTER = Regex("^($PARTS)$")
     // Before "still" these make it a sender: by Still, Team Still, the real Still.
-    private val STILL_BEFORE = Regex("^(${il("the|der|die|das|by|von|vom|from|for|fur|fuer|with|mit|of|at|bei|and|und|aus|durch|via|team|project|projekt|apps?|packs?|real|true|original|genuine|echte?[rs]?")})$")
+    private val STILL_BEFORE = Regex("^(${il("the|der|die|das|by|von|vom|from|for|fur|fuer|with|mit|of|at|bei|and|und|aus|durch|via|to|into|onto|in|inside|within|on|zu|zum|zur|im|ins|auf|your|our|my|dein|euer|unser|mein|accounts?|konto|passwords?|passwort|passworter|passwoerter|login|logon|signin|anmeldung|security|sicherheit|session|sitzung|settings?|einstellungen|unlock|update|upgrade|restart|reset|team|project|projekt|apps?|packs?|real|true|original|genuine|echte?[rs]?")})$")
+    // After a word like "on" or "my" it is an ordinary word all the same before these: My Still Life, On Still Waters.
+    private val STILL_SMALL = Regex("^(${il("by|von|vom|from|for|fur|fuer|with|mit|of|at|bei|and|und|aus|durch|via|to|into|onto|in|inside|within|on|zu|zum|zur|im|ins|auf|your|our|my|dein|euer|unser|mein")})$")
+    private val STILL_THINGS = Regex("^(${il("life|lifes|lives|waters?|nights?|air|moments?|minds?|mornings?|evenings?|days?|lakes?|seas?|hearts?|hours?|frames?|images?|winds?|winters?")})$")
+    // A name made of nothing but the app's own words reads like the app: Browser security, Session expired. One word more is a name.
+    private val APP_SAYS = Regex("^(${il("security|sicherheit|passwords?|passwort|passworter|passwoerter|accounts?|konto|login|logon|signin|anmeldung|anmelden|expired|abgelaufen|permissions?|berechtigung|berechtigungen|updates?|aktualisierung|aktualisierungen")})$")
+    private val APP_WORDS = Regex("^(${il("sign|log|signed|logged|in|on|out|into|to|for|the|an?|your|my|is|are|has|have|new|again|now|please|required|needed|needs|ended|locked|unlock|enter|confirm|check|center|centre|browser|system|app|window|settings?|tabs?|bar|address|device|computer|notice|notification|message|error|warning|alert|session|saved|important|urgent|available|der|die|das|dein|deine|ist|erneut|jetzt|bitte|notig|noetig|erforderlich|gesperrt|fenster|einstellungen|gerat|geraet|meldung|hinweis|warnung|fehler|neue?|sitzung|wichtig|verfugbar|verfuegbar")})$")
+    private val SIGN = Regex("^(s[i|]gn|[l|]og)$")
+    private val SIGN_IN = Regex("^([i|]n|on|[i|]nto)$")
     private val STILL_PHRASE = Regex("^(be|stand|sit|stay|keep|hold|sei|bleib|steh)$")
 
     private val MARKS = Regex("\\p{M}")
@@ -78,10 +86,14 @@ internal object PackNames {
         }
         return runs
     }
-    private fun claims(words: List<Word>) = words.withIndex().any { (i, w) ->
+    private fun likeTheApp(words: List<Word>) = words.all { APP_SAYS.matches(it.word) || APP_WORDS.matches(it.word) } &&
+        words.withIndex().any { (i, w) -> APP_SAYS.matches(w.word) || (SIGN.matches(w.word) && words.getOrNull(i + 1)?.let { SIGN_IN.matches(it.word) } == true) }
+    private fun claims(words: List<Word>) = likeTheApp(words) || words.withIndex().any { (i, w) ->
         if (TRUST.containsMatchIn(w.word) && !NO_TRUST.containsMatchIn(w.word)) return@any true
         if (!STILL_WORD.matches(w.word)) return@any STILL_GLUED.matches(w.word)
         val before = words.getOrNull(i - 1)?.word
+        val next = words.getOrNull(i + 1)
+        if (before != null && w.gap == " " && STILL_SMALL.matches(before) && next?.gap == " " && STILL_THINGS.matches(next.word)) return@any false
         if (before == null || !(GAP.matches(w.gap) || (w.gap == ". " && before.length < 4)) || STILL_BEFORE.matches(before)) return@any true
         val after = words.getOrNull(i + 1)?.word
         !STILL_PHRASE.matches(before) && after != null && STILL_AFTER.matches(after)

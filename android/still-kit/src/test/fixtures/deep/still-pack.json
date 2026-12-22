@@ -13,7 +13,7 @@
   ],
   "layouts": [
     { "for": { "apps": ["still-music"], "forms": ["phone"] }, "layout": "base", "options": { "tabs.position": "top", "tabs.shown": { "option": "tabs" }, "mini.style": "floating" } },
-    { "for": { "apps": ["still-music"], "forms": ["desktop"] }, "layout": "still", "options": { "start.sections": ["mixes", "recent", "weather", "mixes"] } },
+    { "for": { "apps": ["still-music"], "forms": ["desktop"] }, "layout": "still", "options": { "home.sections": ["mixes", "recent", "weather", "mixes"] } },
     { "for": { "apps": ["still-music"], "forms": ["phone"] }, "layout": "base", "options": { "tabs.shown": { "option": "warp" } } }
   ],
   "settings": [{ "for": { "apps": ["still-music"] }, "values": { "player.buttons": ["queue", "next"] } }],

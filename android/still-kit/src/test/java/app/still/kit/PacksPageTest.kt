@@ -4,16 +4,25 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.still.kit.packs.Json
 import app.still.kit.packs.StillPacks
@@ -107,4 +116,41 @@ class PacksPageTest {
         act { e.setLayoutOption("bar.position", "top") }
         assertEquals(listOf("base", "top", 0, 1, 1), now())
     }
+
+    /** A pack with a layout, a font size and wider rows of its own, and the app that draws its page anew for it: the card stays where the finger was. */
+    @Test @Config(sdk = [36], qualifiers = "w384dp-h800dp-xhdpi")
+    fun theListStaysAtTheCardThatWasSwitched() {
+        val contract = mapOf("app" to "still-test", "version" to 1.0, "layouts" to listOf(mapOf("name" to "still", "forms" to listOf("phone"), "options" to emptyList<Any>()), mapOf("name" to "base", "forms" to listOf("phone"), "options" to emptyList<Any>())))
+        for (rebuilds in listOf(false, true)) {
+            val packs = PacksState(StillPacks("still-test", form = "phone", contract = contract), rule.activity)
+            val e = packs.engine
+            for (n in listOf("Moss", "Carnival", "Dusk")) assertTrue(e.addManifest(Json.parse(pack("org.test." + n.lowercase(), n)).obj()).ok)
+            assertTrue(e.addManifest(Json.parse("""{"format":1,"id":"org.test.kiln","name":"Kiln","version":"1.0.0","author":"Example","options":[{"key":"a","type":"switch","title":"Glaze","default":true},{"key":"b","type":"switch","title":"Embers","default":true}],"look":[{"type":{"scale":1.2},"shape":{"density":"roomy","radius":0},"feel":{"haptics":"light"}},{"when":{"option":"a","is":true},"motion":{"hover":120}},{"when":{"option":"b","is":true},"motion":{"glide":320}}],"layouts":[{"layout":"base"}]}""").obj()).ok)
+            for (n in listOf("Ash", "Bone", "Clay", "Dune", "Fern")) assertTrue(e.addManifest(Json.parse(pack("org.test." + n.lowercase(), n)).obj()).ok)
+            e.setOn("org.test.kiln", false)
+            rule.runOnUiThread { shown.value = null }; rule.waitForIdle()
+            rule.runOnUiThread { shown.value = { Themed(packs) {
+                val layout = packs.look.let { e.layout().name }
+                val body = @Composable { LazyColumn(Modifier.fillMaxSize().testTag("list")) { item { Box(Modifier.height(90.dp)) }; item { PacksPage(packs, rememberStillToasts(), market = null) }; item { Box(Modifier.height(60.dp)) } } }
+                if (rebuilds) key(layout) { body() } else body()
+            } } }
+            if (!started) { started = true; rule.setContent { shown.value?.invoke() } }
+            rule.waitForIdle()
+            val row = { rule.onNodeWithText("Kiln", useUnmergedTree = true) }
+            row().performScrollTo()
+            // Its card near the top of the view.
+            rule.onNodeWithTag("list").performTouchInput { val by = row().fetchSemanticsNode().positionInRoot.y - 120f; down(center); moveBy(androidx.compose.ui.geometry.Offset(0f, -viewConfiguration.touchSlop)); repeat(10) { moveBy(androidx.compose.ui.geometry.Offset(0f, -by / 10)) ; advanceEventTime(200) }; up() }
+            rule.waitForIdle()
+            for (on in listOf(true, false)) {
+                val before = row().fetchSemanticsNode().positionInRoot.y
+                row().performClick()
+                rule.waitForIdle()
+                assertEquals(on, e.row("org.test.kiln")!!.on)
+                assertEquals("on $on, drawn anew $rebuilds", before, row().fetchSemanticsNode().positionInRoot.y, 12f)
+            }
+        }
+    }
+    private val shown = mutableStateOf<(@Composable () -> Unit)?>(null)
+    private var started = false
+    @Composable private fun Themed(packs: PacksState, content: @Composable () -> Unit) = StillThemed("oled", packs.look, packs.font, packs) { content() }
 }

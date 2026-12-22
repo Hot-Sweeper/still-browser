@@ -84,6 +84,8 @@
     <string name="still_packs_mb">%s MB</string>
     <string name="still_packs_every_app">Läuft in jeder Still App</string>
     <string name="still_packs_works_in">Läuft in %s</string>
+    <string name="still_packs_changed_meanwhile">Das Pack hat sich geändert, während das hier offen war. Das bringt es jetzt mit.</string>
+    <string name="still_packs_check_number">Prüfnummer</string>
     <string name="still_packs_has_code">Enthält Code</string>
     <string name="still_packs_replaces">Ersetzt %1$s in %2$s</string>
     <string name="still_packs_slot_tabs">die Tabs</string>
@@ -164,7 +166,6 @@
     <string name="still_sync_another_device">einem anderen Gerät</string>
     <string name="still_sync_remove">Entfernen</string>
     <string name="still_sync_keep">Behalten</string>
-    <string name="still_sync_locked">%1$s hat Teile, die Code ausführen. Schalte es unter Packs ein, um sie hier zu prüfen.</string>
     <string name="still_sync_this_disconnected">Dieses Handy wurde auf einem anderen Gerät getrennt. Verbinde es neu, um abzugleichen.</string>
     <string name="still_sync_why_busy">Das andere Gerät verbindet gerade. Versuch es gleich nochmal.</string>
     <string name="still_sync_why_refused">Das andere Gerät hat abgelehnt.</string>
