@@ -95,6 +95,8 @@
     <string name="still_packs_reaches_nothing">Erreicht nichts im Internet</string>
     <string name="still_packs_reaches">Erreicht %s</string>
     <string name="still_packs_code_stays_off">Sein Code bleibt aus: Er läuft erst in einem späteren Still, nachdem du Module einschaltest. Seine Werte gelten jetzt.</string>
+    <string name="still_packs_turn_on">Einschalten</string>
+    <string name="still_packs_arrived">Es kam von einem deiner anderen Geräte. Hier eingeschaltet gilt es nur hier.</string>
     <string name="still_packs_from_market">Vom Still Packs Marktplatz. Die Datei passt zur sha256, die der Marktplatz nennt.</string>
     <string name="still_cancel">Abbrechen</string>
     <plurals name="still_packs_options">

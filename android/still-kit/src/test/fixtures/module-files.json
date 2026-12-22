@@ -1,0 +1,2220 @@
+{
+ "$comment": "Files under modules/ and module entries, with what both engines must say to each: the whole pack refused (one line), or a module left out (where, exact reason, plain words) and the rest kept. A file is text, { base64 }, or a list of text and [text, times]. The manifest is base plus the case's modules; its text is JSON.stringify of that, so the fingerprint is one, too.",
+ "base": {
+  "format": 1,
+  "id": "org.test.files",
+  "name": "Files",
+  "version": "1.0.0",
+  "author": "Test",
+  "look": [
+   {
+    "colors": {
+     "dark": {
+      "still-accent": "#9fd3c7"
+     }
+    }
+   }
+  ]
+ },
+ "cases": [
+  {
+   "name": "plain",
+   "files": {
+    "modules/m.mjs": "still.mount(() => {});\n"
+   },
+   "modules": [
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs"
+    }
+   ],
+   "fingerprint": "fe865d99dfae4816d66196461f95655b1381af6bb7f5c959d94a955a19b1b115",
+   "keeps": [
+    [
+     "still-music.tabs",
+     []
+    ]
+   ],
+   "parts": [
+    "look",
+    "modules"
+   ]
+  },
+  {
+   "name": "every kind of file",
+   "files": {
+    "modules/m.js": "still.mount(() => {});\n",
+    "modules/m.css": ".a { color: red }\n",
+    "modules/a.png": {
+     "base64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+    },
+    "modules/a.svg": "<svg viewBox=\"0 0 1 1\"><path d=\"M0 0h1\"/></svg>",
+    "modules/a.wasm": {
+     "base64": "AGFzbQEAAAA="
+    },
+    "modules/android/src/a.kt": "class A\n"
+   },
+   "modules": [
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.js",
+     "css": "modules/m.css",
+     "wasm": [
+      "modules/a.wasm"
+     ],
+     "permissions": {
+      "network": [
+       "a.example.org",
+       "a.example.org",
+       "b.example.org"
+      ]
+     },
+     "android": {
+      "build": "modules/android/src"
+     },
+     "for": {
+      "forms": [
+       "desktop"
+      ]
+     }
+    }
+   ],
+   "fingerprint": "0e27293c464a81f01a9b52c2dc6247c83ec45766e5cc38ad7fab0ce06fd0fdab",
+   "keeps": [
+    [
+     "still-music.tabs",
+     [
+      "a.example.org",
+      "b.example.org"
+     ]
+    ]
+   ],
+   "parts": [
+    "look",
+    "modules"
+   ]
+  },
+  {
+   "name": "for another app",
+   "files": {
+    "modules/m.mjs": "still.mount(() => {});\n"
+   },
+   "modules": [
+    {
+     "slot": "still-player.controls",
+     "contract": 1,
+     "web": "modules/m.mjs"
+    }
+   ],
+   "fingerprint": "c870ea955141d21a234f3f864b9cb350ce3e9c309ac7ab81b8c4cc986ccd6f0a",
+   "keeps": [
+    [
+     "still-player.controls",
+     []
+    ]
+   ],
+   "parts": [
+    "look"
+   ]
+  },
+  {
+   "name": "declared without code",
+   "files": {},
+   "modules": [
+    {
+     "slot": "still-music.player",
+     "contract": 1
+    }
+   ],
+   "fingerprint": "a96c529c9f9f226a8b8a436a6174034feb22f495c3c52c67896eb8fa41b6af3a",
+   "keeps": [
+    [
+     "still-music.player",
+     []
+    ]
+   ],
+   "parts": [
+    "look",
+    "modules"
+   ]
+  },
+  {
+   "name": "a font in modules",
+   "files": {
+    "modules/a.woff2": "x"
+   },
+   "refused": {
+    "en": "modules/a.woff2: .woff2 files are not allowed in modules/ (only .mjs, .js, .css, .svg, .png, declared .wasm, and .kt under modules/android/)",
+    "de": "modules/a.woff2: .woff2 Dateien sind in modules/ nicht erlaubt (nur .mjs, .js, .css, .svg, .png, angemeldetes .wasm und .kt in modules/android/)"
+   }
+  },
+  {
+   "name": "a name JavaScript has",
+   "files": {
+    "modules/a.constructor": "x"
+   },
+   "refused": {
+    "en": "modules/a.constructor: .constructor files are not allowed in modules/ (only .mjs, .js, .css, .svg, .png, declared .wasm, and .kt under modules/android/)",
+    "de": "modules/a.constructor: .constructor Dateien sind in modules/ nicht erlaubt (nur .mjs, .js, .css, .svg, .png, angemeldetes .wasm und .kt in modules/android/)"
+   }
+  },
+  {
+   "name": "no ending",
+   "files": {
+    "modules/readme": "x"
+   },
+   "refused": {
+    "en": "modules/readme: .modules/readme files are not allowed in modules/ (only .mjs, .js, .css, .svg, .png, declared .wasm, and .kt under modules/android/)",
+    "de": "modules/readme: .modules/readme Dateien sind in modules/ nicht erlaubt (nur .mjs, .js, .css, .svg, .png, angemeldetes .wasm und .kt in modules/android/)"
+   }
+  },
+  {
+   "name": "a file outside with a name JavaScript has",
+   "files": {
+    "a.constructor": "x"
+   },
+   "refused": {
+    "en": "a.constructor: .constructor files are not allowed in a pack",
+    "de": "a.constructor: .constructor-Dateien sind in einem Pack nicht erlaubt"
+   }
+  },
+  {
+   "name": "Kotlin in the wrong folder",
+   "files": {
+    "modules/a.kt": "class A\n"
+   },
+   "refused": {
+    "en": "modules/a.kt: .kt files belong in modules/android/",
+    "de": "modules/a.kt: .kt Dateien gehören nach modules/android/"
+   }
+  },
+  {
+   "name": "capital letters",
+   "files": {
+    "modules/A.mjs": "still.mount(() => {});\n"
+   },
+   "refused": {
+    "en": "modules/A.mjs: file names use a to z, 0 to 9, dots, dashes and folders only",
+    "de": "modules/A.mjs: Dateinamen nutzen nur a bis z, 0 bis 9, Punkte, Bindestriche und Ordner"
+   }
+  },
+  {
+   "name": "source too large",
+   "files": {
+    "modules/m.mjs": [
+     [
+      "// a line\n",
+      26215
+     ]
+    ]
+   },
+   "refused": {
+    "en": "modules/m.mjs: a module file may be 256 KB at most",
+    "de": "modules/m.mjs: eine Moduldatei darf höchstens 256 KB haben"
+   }
+  },
+  {
+   "name": "source as large as it may be",
+   "files": {
+    "modules/m.mjs": [
+     [
+      "// line\n",
+      32768
+     ]
+    ]
+   },
+   "modules": [
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs"
+    }
+   ],
+   "fingerprint": "e2fe168c1fddfff5df2c4673260bde98eb34eeaf962042c3b80e87c12f5d6c39",
+   "keeps": [
+    [
+     "still-music.tabs",
+     []
+    ]
+   ],
+   "parts": [
+    "look",
+    "modules"
+   ]
+  },
+  {
+   "name": "picture too large",
+   "files": {
+    "modules/a.png": [
+     [
+      "x",
+      524289
+     ]
+    ]
+   },
+   "refused": {
+    "en": "modules/a.png: a module file may be 512 KB at most",
+    "de": "modules/a.png: eine Moduldatei darf höchstens 512 KB haben"
+   }
+  },
+  {
+   "name": "wasm too large",
+   "files": {
+    "modules/a.wasm": [
+     [
+      "x",
+      2097153
+     ]
+    ]
+   },
+   "refused": {
+    "en": "modules/a.wasm: a module file may be 2048 KB at most",
+    "de": "modules/a.wasm: eine Moduldatei darf höchstens 2048 KB haben"
+   }
+  },
+  {
+   "name": "all of it too large",
+   "files": {
+    "modules/a.svg": [
+     "<svg>",
+     [
+      " ",
+      480000
+     ],
+     "</svg>"
+    ],
+    "modules/b.svg": [
+     "<svg>",
+     [
+      " ",
+      480000
+     ],
+     "</svg>"
+    ],
+    "modules/c.svg": [
+     "<svg>",
+     [
+      " ",
+      480000
+     ],
+     "</svg>"
+    ],
+    "modules/d.svg": [
+     "<svg>",
+     [
+      " ",
+      480000
+     ],
+     "</svg>"
+    ],
+    "modules/e.svg": [
+     "<svg>",
+     [
+      " ",
+      480000
+     ],
+     "</svg>"
+    ],
+    "modules/f.svg": [
+     "<svg>",
+     [
+      " ",
+      480000
+     ],
+     "</svg>"
+    ],
+    "modules/g.svg": [
+     "<svg>",
+     [
+      " ",
+      480000
+     ],
+     "</svg>"
+    ],
+    "modules/h.svg": [
+     "<svg>",
+     [
+      " ",
+      480000
+     ],
+     "</svg>"
+    ],
+    "modules/i.svg": [
+     "<svg>",
+     [
+      " ",
+      480000
+     ],
+     "</svg>"
+    ]
+   },
+   "refused": {
+    "en": "modules/ is larger than 4 MB",
+    "de": "modules/ ist größer als 4 MB"
+   }
+  },
+  {
+   "name": "png that is none",
+   "files": {
+    "modules/a.png": "<svg></svg>"
+   },
+   "refused": {
+    "en": "modules/a.png is not a real .png file",
+    "de": "modules/a.png ist keine echte .png Datei"
+   }
+  },
+  {
+   "name": "wasm that is none",
+   "files": {
+    "modules/a.wasm": "text"
+   },
+   "refused": {
+    "en": "modules/a.wasm is not a real .wasm file",
+    "de": "modules/a.wasm ist keine echte .wasm Datei"
+   }
+  },
+  {
+   "name": "svg that is none",
+   "files": {
+    "modules/a.svg": "<svgx>"
+   },
+   "refused": {
+    "en": "modules/a.svg is not a real .svg file",
+    "de": "modules/a.svg ist keine echte .svg Datei"
+   }
+  },
+  {
+   "name": "svg that is not text",
+   "files": {
+    "modules/a.svg": {
+     "base64": "PHN2Zz7/"
+    }
+   },
+   "refused": {
+    "en": "modules/a.svg is not a real .svg file",
+    "de": "modules/a.svg ist keine echte .svg Datei"
+   }
+  },
+  {
+   "name": "svg that runs 1",
+   "files": {
+    "modules/a.svg": "<svg><script>1</script></svg>"
+   },
+   "refused": {
+    "en": "modules/a.svg: a picture in modules/ may not carry script, event handlers or embedded pages",
+    "de": "modules/a.svg: ein Bild in modules/ darf kein Skript, keine Ereignis-Handler und keine eingebetteten Seiten tragen"
+   }
+  },
+  {
+   "name": "svg that runs 2",
+   "files": {
+    "modules/a.svg": "<svg><\n SCRIPT/></svg>"
+   },
+   "refused": {
+    "en": "modules/a.svg: a picture in modules/ may not carry script, event handlers or embedded pages",
+    "de": "modules/a.svg: ein Bild in modules/ darf kein Skript, keine Ereignis-Handler und keine eingebetteten Seiten tragen"
+   }
+  },
+  {
+   "name": "svg that runs 3",
+   "files": {
+    "modules/a.svg": "<svg onload=\"a()\"/>"
+   },
+   "refused": {
+    "en": "modules/a.svg: a picture in modules/ may not carry script, event handlers or embedded pages",
+    "de": "modules/a.svg: ein Bild in modules/ darf kein Skript, keine Ereignis-Handler und keine eingebetteten Seiten tragen"
+   }
+  },
+  {
+   "name": "svg that runs 4",
+   "files": {
+    "modules/a.svg": "<svg ONLOAD \n=\"a()\"/>"
+   },
+   "refused": {
+    "en": "modules/a.svg: a picture in modules/ may not carry script, event handlers or embedded pages",
+    "de": "modules/a.svg: ein Bild in modules/ darf kein Skript, keine Ereignis-Handler und keine eingebetteten Seiten tragen"
+   }
+  },
+  {
+   "name": "svg that runs 5",
+   "files": {
+    "modules/a.svg": "<svg><a href=\"JavaScript:1\"/></svg>"
+   },
+   "refused": {
+    "en": "modules/a.svg: a picture in modules/ may not carry script, event handlers or embedded pages",
+    "de": "modules/a.svg: ein Bild in modules/ darf kein Skript, keine Ereignis-Handler und keine eingebetteten Seiten tragen"
+   }
+  },
+  {
+   "name": "svg that runs 6",
+   "files": {
+    "modules/a.svg": "<svg><foreignObject/></svg>"
+   },
+   "refused": {
+    "en": "modules/a.svg: a picture in modules/ may not carry script, event handlers or embedded pages",
+    "de": "modules/a.svg: ein Bild in modules/ darf kein Skript, keine Ereignis-Handler und keine eingebetteten Seiten tragen"
+   }
+  },
+  {
+   "name": "svg that runs 7",
+   "files": {
+    "modules/a.svg": "<svg><iframe src=\"x\"/></svg>"
+   },
+   "refused": {
+    "en": "modules/a.svg: a picture in modules/ may not carry script, event handlers or embedded pages",
+    "de": "modules/a.svg: ein Bild in modules/ darf kein Skript, keine Ereignis-Handler und keine eingebetteten Seiten tragen"
+   }
+  },
+  {
+   "name": "svg that runs 8",
+   "files": {
+    "modules/a.svg": "<!DOCTYPE svg [<!ENTITY a \"b\">]><svg/>  <svg>"
+   },
+   "refused": {
+    "en": "modules/a.svg: a picture in modules/ may not carry script, event handlers or embedded pages",
+    "de": "modules/a.svg: ein Bild in modules/ darf kein Skript, keine Ereignis-Handler und keine eingebetteten Seiten tragen"
+   }
+  },
+  {
+   "name": "svg that runs 9",
+   "files": {
+    "modules/a.svg": "<svg><style>@import \"x\";</style></svg>"
+   },
+   "refused": {
+    "en": "modules/a.svg: a picture in modules/ may not carry script, event handlers or embedded pages",
+    "de": "modules/a.svg: ein Bild in modules/ darf kein Skript, keine Ereignis-Handler und keine eingebetteten Seiten tragen"
+   }
+  },
+  {
+   "name": "svg words that only look like it",
+   "files": {
+    "modules/a.svg": "<svg><scripture/><g stone=\"1\"/><objects/></svg>"
+   },
+   "fingerprint": "e32498ea05f336a8263101ca09977bd01807719af82be74cf3e4737aad294e63",
+   "keeps": [],
+   "parts": [
+    "look"
+   ]
+  },
+  {
+   "name": "wasm nobody declares",
+   "files": {
+    "modules/a.wasm": {
+     "base64": "AGFzbQEAAAA="
+    },
+    "modules/m.mjs": "still.mount(() => {});\n"
+   },
+   "modules": [
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs"
+    }
+   ],
+   "refused": {
+    "en": "modules/a.wasm: WebAssembly runs only when a module declares it (\"wasm\")",
+    "de": "modules/a.wasm: WebAssembly läuft nur, wenn ein Modul es anmeldet (\"wasm\")"
+   }
+  },
+  {
+   "name": "wasm in the wrong field",
+   "files": {
+    "modules/a.wasm": {
+     "base64": "AGFzbQEAAAA="
+    },
+    "modules/m.mjs": "still.mount(() => {});\n"
+   },
+   "modules": [
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs",
+     "wasm": 5
+    }
+   ],
+   "refused": {
+    "en": "modules/a.wasm: WebAssembly runs only when a module declares it (\"wasm\")",
+    "de": "modules/a.wasm: WebAssembly läuft nur, wenn ein Modul es anmeldet (\"wasm\")"
+   }
+  },
+  {
+   "name": "not a module",
+   "modules": [
+    5,
+    null,
+    "x",
+    {},
+    {
+     "slot": 5
+    },
+    {
+     "slot": "tabs",
+     "contract": 1
+    },
+    {
+     "slot": "Still-music.tabs",
+     "contract": 1
+    }
+   ],
+   "left": {
+    "en": [
+     [
+      "modules[0]",
+      "needs a slot like still-music.player",
+      "Part with code",
+      "Its code does not follow the rules"
+     ],
+     [
+      "modules[1]",
+      "needs a slot like still-music.player",
+      "Part with code",
+      "Its code does not follow the rules"
+     ],
+     [
+      "modules[2]",
+      "needs a slot like still-music.player",
+      "Part with code",
+      "Its code does not follow the rules"
+     ],
+     [
+      "modules[3]",
+      "needs a slot like still-music.player",
+      "Part with code",
+      "Its code does not follow the rules"
+     ],
+     [
+      "modules[4]",
+      "needs a slot like still-music.player",
+      "Part with code",
+      "Its code does not follow the rules"
+     ],
+     [
+      "modules[5] (tabs)",
+      "needs a slot like still-music.player",
+      "Part with code",
+      "Its code does not follow the rules"
+     ],
+     [
+      "modules[6] (Still-music.tabs)",
+      "needs a slot like still-music.player",
+      "Part with code",
+      "Its code does not follow the rules"
+     ]
+    ],
+    "de": [
+     [
+      "modules[0]",
+      "braucht einen Platz wie still-music.player",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ],
+     [
+      "modules[1]",
+      "braucht einen Platz wie still-music.player",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ],
+     [
+      "modules[2]",
+      "braucht einen Platz wie still-music.player",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ],
+     [
+      "modules[3]",
+      "braucht einen Platz wie still-music.player",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ],
+     [
+      "modules[4]",
+      "braucht einen Platz wie still-music.player",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ],
+     [
+      "modules[5] (tabs)",
+      "braucht einen Platz wie still-music.player",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ],
+     [
+      "modules[6] (Still-music.tabs)",
+      "braucht einen Platz wie still-music.player",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ]
+    ]
+   },
+   "fingerprint": "7278eb352972ddec4070e35fd0e2264a7153647a1ff1133c723a5c03dbcbb1eb",
+   "keeps": [],
+   "parts": [
+    "look"
+   ]
+  },
+  {
+   "name": "no slot version",
+   "modules": [
+    {
+     "slot": "still-music.tabs"
+    },
+    {
+     "slot": "still-music.tabs",
+     "contract": 0
+    },
+    {
+     "slot": "still-music.tabs",
+     "contract": 1.5
+    },
+    {
+     "slot": "still-music.tabs",
+     "contract": "1"
+    }
+   ],
+   "left": {
+    "en": [
+     [
+      "modules[0] (still-music.tabs)",
+      "needs \"contract\", the slot version it was made for",
+      "Part with code",
+      "Its code does not follow the rules"
+     ],
+     [
+      "modules[1] (still-music.tabs)",
+      "needs \"contract\", the slot version it was made for",
+      "Part with code",
+      "Its code does not follow the rules"
+     ],
+     [
+      "modules[2] (still-music.tabs)",
+      "needs \"contract\", the slot version it was made for",
+      "Part with code",
+      "Its code does not follow the rules"
+     ],
+     [
+      "modules[3] (still-music.tabs)",
+      "needs \"contract\", the slot version it was made for",
+      "Part with code",
+      "Its code does not follow the rules"
+     ]
+    ],
+    "de": [
+     [
+      "modules[0] (still-music.tabs)",
+      "braucht \"contract\", die Version des Platzes, für die es gebaut ist",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ],
+     [
+      "modules[1] (still-music.tabs)",
+      "braucht \"contract\", die Version des Platzes, für die es gebaut ist",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ],
+     [
+      "modules[2] (still-music.tabs)",
+      "braucht \"contract\", die Version des Platzes, für die es gebaut ist",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ],
+     [
+      "modules[3] (still-music.tabs)",
+      "braucht \"contract\", die Version des Platzes, für die es gebaut ist",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ]
+    ]
+   },
+   "fingerprint": "d6321bb82896ff4b04ba9ff766f33e3683a56eef15d22ab562380a47deea5cff",
+   "keeps": [],
+   "parts": [
+    "look"
+   ]
+  },
+  {
+   "name": "files that are not there",
+   "files": {
+    "modules/m.mjs": "still.mount(() => {});\n",
+    "modules/android/a.kt": "class A\n"
+   },
+   "modules": [
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/x.mjs"
+    },
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": 5
+    },
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": ""
+    },
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "still-pack.json"
+    },
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs",
+     "css": "modules/m.mjs"
+    },
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs",
+     "wasm": "modules/m.mjs"
+    },
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs",
+     "wasm": [
+      null
+     ]
+    },
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": [
+      "modules/m.mjs"
+     ]
+    }
+   ],
+   "left": {
+    "en": [
+     [
+      "modules[0] (still-music.tabs)",
+      "\"modules/x.mjs\" is not an .mjs or .js file under modules/ in the pack",
+      "Part with code",
+      "Its code does not follow the rules"
+     ],
+     [
+      "modules[1] (still-music.tabs)",
+      "5 is not an .mjs or .js file under modules/ in the pack",
+      "Part with code",
+      "Its code does not follow the rules"
+     ],
+     [
+      "modules[2] (still-music.tabs)",
+      "\"\" is not an .mjs or .js file under modules/ in the pack",
+      "Part with code",
+      "Its code does not follow the rules"
+     ],
+     [
+      "modules[3] (still-music.tabs)",
+      "\"still-pack.json\" is not an .mjs or .js file under modules/ in the pack",
+      "Part with code",
+      "Its code does not follow the rules"
+     ],
+     [
+      "modules[4] (still-music.tabs)",
+      "\"modules/m.mjs\" is not a .css file under modules/ in the pack",
+      "Part with code",
+      "Its code does not follow the rules"
+     ],
+     [
+      "modules[5] (still-music.tabs)",
+      "\"modules/m.mjs\" is not a .wasm file under modules/ in the pack",
+      "Part with code",
+      "Its code does not follow the rules"
+     ],
+     [
+      "modules[6] (still-music.tabs)",
+      "null is not a .wasm file under modules/ in the pack",
+      "Part with code",
+      "Its code does not follow the rules"
+     ],
+     [
+      "modules[7] (still-music.tabs)",
+      "[\"modules/m.mjs\"] is not an .mjs or .js file under modules/ in the pack",
+      "Part with code",
+      "Its code does not follow the rules"
+     ]
+    ],
+    "de": [
+     [
+      "modules[0] (still-music.tabs)",
+      "\"modules/x.mjs\" ist keine .mjs oder .js Datei in modules/ im Pack",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ],
+     [
+      "modules[1] (still-music.tabs)",
+      "5 ist keine .mjs oder .js Datei in modules/ im Pack",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ],
+     [
+      "modules[2] (still-music.tabs)",
+      "\"\" ist keine .mjs oder .js Datei in modules/ im Pack",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ],
+     [
+      "modules[3] (still-music.tabs)",
+      "\"still-pack.json\" ist keine .mjs oder .js Datei in modules/ im Pack",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ],
+     [
+      "modules[4] (still-music.tabs)",
+      "\"modules/m.mjs\" ist keine .css Datei in modules/ im Pack",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ],
+     [
+      "modules[5] (still-music.tabs)",
+      "\"modules/m.mjs\" ist keine .wasm Datei in modules/ im Pack",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ],
+     [
+      "modules[6] (still-music.tabs)",
+      "null ist keine .wasm Datei in modules/ im Pack",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ],
+     [
+      "modules[7] (still-music.tabs)",
+      "[\"modules/m.mjs\"] ist keine .mjs oder .js Datei in modules/ im Pack",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ]
+    ]
+   },
+   "fingerprint": "6ab05115a5d925a72ac4246c00f9c6c87c60b01f31a9136a11f982cc9585bca2",
+   "keeps": [],
+   "parts": [
+    "look"
+   ]
+  },
+  {
+   "name": "hosts",
+   "files": {
+    "modules/m.mjs": "still.mount(() => {});\n"
+   },
+   "modules": [
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs",
+     "permissions": {
+      "network": [
+       "ok.example.org",
+       "*.example.org"
+      ]
+     }
+    },
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs",
+     "permissions": {
+      "network": [
+       "ok.example.org",
+       "https://a.example.org"
+      ]
+     }
+    },
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs",
+     "permissions": {
+      "network": [
+       "ok.example.org",
+       "a.example.org:80"
+      ]
+     }
+    },
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs",
+     "permissions": {
+      "network": [
+       "ok.example.org",
+       "A.example.org"
+      ]
+     }
+    },
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs",
+     "permissions": {
+      "network": [
+       "ok.example.org",
+       "localhost"
+      ]
+     }
+    },
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs",
+     "permissions": {
+      "network": [
+       "ok.example.org",
+       "127.0.0.1"
+      ]
+     }
+    },
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs",
+     "permissions": {
+      "network": [
+       "ok.example.org",
+       "a..org"
+      ]
+     }
+    },
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs",
+     "permissions": {
+      "network": [
+       "ok.example.org",
+       "-a.example.org"
+      ]
+     }
+    },
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs",
+     "permissions": {
+      "network": [
+       "ok.example.org",
+       "a.example.org\n"
+      ]
+     }
+    },
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs",
+     "permissions": {
+      "network": [
+       "ok.example.org",
+       ""
+      ]
+     }
+    },
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs",
+     "permissions": {
+      "network": [
+       "ok.example.org",
+       5
+      ]
+     }
+    },
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs",
+     "permissions": {
+      "network": [
+       "ok.example.org",
+       null
+      ]
+     }
+    }
+   ],
+   "left": {
+    "en": [
+     [
+      "modules[0] (still-music.tabs)",
+      "\"*.example.org\" is not a host name like music.example.org (https only, no ports or wildcards)",
+      "Part with code",
+      "Its code does not follow the rules"
+     ],
+     [
+      "modules[1] (still-music.tabs)",
+      "\"https://a.example.org\" is not a host name like music.example.org (https only, no ports or wildcards)",
+      "Part with code",
+      "Its code does not follow the rules"
+     ],
+     [
+      "modules[2] (still-music.tabs)",
+      "\"a.example.org:80\" is not a host name like music.example.org (https only, no ports or wildcards)",
+      "Part with code",
+      "Its code does not follow the rules"
+     ],
+     [
+      "modules[3] (still-music.tabs)",
+      "\"A.example.org\" is not a host name like music.example.org (https only, no ports or wildcards)",
+      "Part with code",
+      "Its code does not follow the rules"
+     ],
+     [
+      "modules[4] (still-music.tabs)",
+      "\"localhost\" is not a host name like music.example.org (https only, no ports or wildcards)",
+      "Part with code",
+      "Its code does not follow the rules"
+     ],
+     [
+      "modules[5] (still-music.tabs)",
+      "\"127.0.0.1\" is not a host name like music.example.org (https only, no ports or wildcards)",
+      "Part with code",
+      "Its code does not follow the rules"
+     ],
+     [
+      "modules[6] (still-music.tabs)",
+      "\"a..org\" is not a host name like music.example.org (https only, no ports or wildcards)",
+      "Part with code",
+      "Its code does not follow the rules"
+     ],
+     [
+      "modules[7] (still-music.tabs)",
+      "\"-a.example.org\" is not a host name like music.example.org (https only, no ports or wildcards)",
+      "Part with code",
+      "Its code does not follow the rules"
+     ],
+     [
+      "modules[8] (still-music.tabs)",
+      "\"a.example.org\\n\" is not a host name like music.example.org (https only, no ports or wildcards)",
+      "Part with code",
+      "Its code does not follow the rules"
+     ],
+     [
+      "modules[9] (still-music.tabs)",
+      "\"\" is not a host name like music.example.org (https only, no ports or wildcards)",
+      "Part with code",
+      "Its code does not follow the rules"
+     ],
+     [
+      "modules[10] (still-music.tabs)",
+      "5 is not a host name like music.example.org (https only, no ports or wildcards)",
+      "Part with code",
+      "Its code does not follow the rules"
+     ],
+     [
+      "modules[11] (still-music.tabs)",
+      "null is not a host name like music.example.org (https only, no ports or wildcards)",
+      "Part with code",
+      "Its code does not follow the rules"
+     ]
+    ],
+    "de": [
+     [
+      "modules[0] (still-music.tabs)",
+      "\"*.example.org\" ist kein Hostname wie music.example.org (nur https, ohne Port und Platzhalter)",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ],
+     [
+      "modules[1] (still-music.tabs)",
+      "\"https://a.example.org\" ist kein Hostname wie music.example.org (nur https, ohne Port und Platzhalter)",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ],
+     [
+      "modules[2] (still-music.tabs)",
+      "\"a.example.org:80\" ist kein Hostname wie music.example.org (nur https, ohne Port und Platzhalter)",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ],
+     [
+      "modules[3] (still-music.tabs)",
+      "\"A.example.org\" ist kein Hostname wie music.example.org (nur https, ohne Port und Platzhalter)",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ],
+     [
+      "modules[4] (still-music.tabs)",
+      "\"localhost\" ist kein Hostname wie music.example.org (nur https, ohne Port und Platzhalter)",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ],
+     [
+      "modules[5] (still-music.tabs)",
+      "\"127.0.0.1\" ist kein Hostname wie music.example.org (nur https, ohne Port und Platzhalter)",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ],
+     [
+      "modules[6] (still-music.tabs)",
+      "\"a..org\" ist kein Hostname wie music.example.org (nur https, ohne Port und Platzhalter)",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ],
+     [
+      "modules[7] (still-music.tabs)",
+      "\"-a.example.org\" ist kein Hostname wie music.example.org (nur https, ohne Port und Platzhalter)",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ],
+     [
+      "modules[8] (still-music.tabs)",
+      "\"a.example.org\\n\" ist kein Hostname wie music.example.org (nur https, ohne Port und Platzhalter)",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ],
+     [
+      "modules[9] (still-music.tabs)",
+      "\"\" ist kein Hostname wie music.example.org (nur https, ohne Port und Platzhalter)",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ],
+     [
+      "modules[10] (still-music.tabs)",
+      "5 ist kein Hostname wie music.example.org (nur https, ohne Port und Platzhalter)",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ],
+     [
+      "modules[11] (still-music.tabs)",
+      "null ist kein Hostname wie music.example.org (nur https, ohne Port und Platzhalter)",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ]
+    ]
+   },
+   "fingerprint": "0db530b6588ac873c9d5229306aae79423fb314aa615a9a40e2a787599c4f2ce",
+   "keeps": [],
+   "parts": [
+    "look"
+   ]
+  },
+  {
+   "name": "too many hosts",
+   "files": {
+    "modules/m.mjs": "still.mount(() => {});\n"
+   },
+   "modules": [
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs",
+     "permissions": {
+      "network": [
+       "a.example.org",
+       "b.example.org",
+       "c.example.org",
+       "d.example.org",
+       "e.example.org",
+       "f.example.org",
+       "g.example.org",
+       "h.example.org",
+       "i.example.org"
+      ]
+     }
+    }
+   ],
+   "left": {
+    "en": [
+     [
+      "modules[0] (still-music.tabs)",
+      "declares more than 8 hosts",
+      "Part with code",
+      "Its code does not follow the rules"
+     ]
+    ],
+    "de": [
+     [
+      "modules[0] (still-music.tabs)",
+      "nennt mehr als 8 Hosts",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ]
+    ]
+   },
+   "fingerprint": "a79895885c5ad2ce8798bf210c93d5e96107039ba4145b7ad7abae2f64908433",
+   "keeps": [],
+   "parts": [
+    "look"
+   ]
+  },
+  {
+   "name": "network that is no list",
+   "files": {
+    "modules/m.mjs": "still.mount(() => {});\n"
+   },
+   "modules": [
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs",
+     "permissions": {
+      "network": "a.example.org"
+     }
+    }
+   ],
+   "fingerprint": "535187cf67d367b202377086d2f6c5cf9b0ec810bdc9e9de08e16cc0322f955a",
+   "keeps": [
+    [
+     "still-music.tabs",
+     []
+    ]
+   ],
+   "parts": [
+    "look",
+    "modules"
+   ]
+  },
+  {
+   "name": "for that says nothing",
+   "files": {
+    "modules/m.mjs": "still.mount(() => {});\n"
+   },
+   "modules": [
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs",
+     "for": "phone"
+    },
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs",
+     "for": 5
+    },
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs",
+     "for": []
+    },
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs",
+     "for": {
+      "apps": 5
+     }
+    },
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs",
+     "for": {
+      "apps": "still-music"
+     }
+    },
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs",
+     "for": {
+      "apps": [
+       "music"
+      ]
+     }
+    },
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs",
+     "for": {
+      "forms": "phone"
+     }
+    },
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs",
+     "for": {
+      "forms": [
+       "watch"
+      ]
+     }
+    },
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs",
+     "for": {
+      "forms": [
+       null
+      ]
+     }
+    }
+   ],
+   "left": {
+    "en": [
+     [
+      "modules[0] (still-music.tabs)",
+      "\"for\" names apps (still-*) and forms (phone, desktop)",
+      "Part with code",
+      "Its code does not follow the rules"
+     ],
+     [
+      "modules[1] (still-music.tabs)",
+      "\"for\" names apps (still-*) and forms (phone, desktop)",
+      "Part with code",
+      "Its code does not follow the rules"
+     ],
+     [
+      "modules[2] (still-music.tabs)",
+      "\"for\" names apps (still-*) and forms (phone, desktop)",
+      "Part with code",
+      "Its code does not follow the rules"
+     ],
+     [
+      "modules[3] (still-music.tabs)",
+      "\"for\" names apps (still-*) and forms (phone, desktop)",
+      "Part with code",
+      "Its code does not follow the rules"
+     ],
+     [
+      "modules[4] (still-music.tabs)",
+      "\"for\" names apps (still-*) and forms (phone, desktop)",
+      "Part with code",
+      "Its code does not follow the rules"
+     ],
+     [
+      "modules[5] (still-music.tabs)",
+      "\"for\" names apps (still-*) and forms (phone, desktop)",
+      "Part with code",
+      "Its code does not follow the rules"
+     ],
+     [
+      "modules[6] (still-music.tabs)",
+      "\"for\" names apps (still-*) and forms (phone, desktop)",
+      "Part with code",
+      "Its code does not follow the rules"
+     ],
+     [
+      "modules[7] (still-music.tabs)",
+      "\"for\" names apps (still-*) and forms (phone, desktop)",
+      "Part with code",
+      "Its code does not follow the rules"
+     ],
+     [
+      "modules[8] (still-music.tabs)",
+      "\"for\" names apps (still-*) and forms (phone, desktop)",
+      "Part with code",
+      "Its code does not follow the rules"
+     ]
+    ],
+    "de": [
+     [
+      "modules[0] (still-music.tabs)",
+      "\"for\" nennt Apps (still-*) und Formen (phone, desktop)",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ],
+     [
+      "modules[1] (still-music.tabs)",
+      "\"for\" nennt Apps (still-*) und Formen (phone, desktop)",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ],
+     [
+      "modules[2] (still-music.tabs)",
+      "\"for\" nennt Apps (still-*) und Formen (phone, desktop)",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ],
+     [
+      "modules[3] (still-music.tabs)",
+      "\"for\" nennt Apps (still-*) und Formen (phone, desktop)",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ],
+     [
+      "modules[4] (still-music.tabs)",
+      "\"for\" nennt Apps (still-*) und Formen (phone, desktop)",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ],
+     [
+      "modules[5] (still-music.tabs)",
+      "\"for\" nennt Apps (still-*) und Formen (phone, desktop)",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ],
+     [
+      "modules[6] (still-music.tabs)",
+      "\"for\" nennt Apps (still-*) und Formen (phone, desktop)",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ],
+     [
+      "modules[7] (still-music.tabs)",
+      "\"for\" nennt Apps (still-*) und Formen (phone, desktop)",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ],
+     [
+      "modules[8] (still-music.tabs)",
+      "\"for\" nennt Apps (still-*) und Formen (phone, desktop)",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ]
+    ]
+   },
+   "fingerprint": "add1836b582910829e7518c4e133c6642cdfd2d0838c84061755f4329fbd6ace",
+   "keeps": [],
+   "parts": [
+    "look"
+   ]
+  },
+  {
+   "name": "for that is fine",
+   "files": {
+    "modules/m.mjs": "still.mount(() => {});\n"
+   },
+   "modules": [
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs",
+     "for": {
+      "apps": [
+       "still-music",
+       "still-else"
+      ],
+      "forms": null
+     }
+    }
+   ],
+   "fingerprint": "883779f2583c85073d633df84d2552c763ed7b6a670f2d4d2203095b0e909fd3",
+   "keeps": [
+    [
+     "still-music.tabs",
+     []
+    ]
+   ],
+   "parts": [
+    "look",
+    "modules"
+   ]
+  },
+  {
+   "name": "two for one place",
+   "files": {
+    "modules/m.mjs": "still.mount(() => {});\n",
+    "modules/n.mjs": "still.mount(() => {});\n"
+   },
+   "modules": [
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs"
+    },
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/n.mjs"
+    }
+   ],
+   "left": {
+    "en": [
+     [
+      "modules[1] (still-music.tabs)",
+      "a second module for still-music.tabs; the first one counts",
+      "Part with code",
+      "Its code does not follow the rules"
+     ]
+    ],
+    "de": [
+     [
+      "modules[1] (still-music.tabs)",
+      "ein zweites Modul für still-music.tabs; das erste zählt",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ]
+    ]
+   },
+   "fingerprint": "17c18c3e70c622ec322af6960d5bd6f5c2ec59995e11568359b4af8ea02aa444",
+   "keeps": [
+    [
+     "still-music.tabs",
+     []
+    ]
+   ],
+   "parts": [
+    "look",
+    "modules"
+   ]
+  },
+  {
+   "name": "not text",
+   "files": {
+    "modules/m.mjs": {
+     "base64": "Ly8g/w=="
+    }
+   },
+   "modules": [
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs"
+    }
+   ],
+   "left": {
+    "en": [
+     [
+      "modules[0] (still-music.tabs)",
+      "modules/m.mjs is not UTF-8 text",
+      "Part with code",
+      "Its code does not follow the rules"
+     ]
+    ],
+    "de": [
+     [
+      "modules[0] (still-music.tabs)",
+      "modules/m.mjs ist kein UTF-8 Text",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ]
+    ]
+   },
+   "fingerprint": "98d526ad0943f4ca627e5532a06320b3dccc07ff635e9676c13ae6d7b02b719b",
+   "keeps": [],
+   "parts": [
+    "look"
+   ]
+  },
+  {
+   "name": "a byte order mark",
+   "files": {
+    "modules/m.mjs": {
+     "base64": "77u/c3RpbGw7Cg=="
+    }
+   },
+   "modules": [
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs"
+    }
+   ],
+   "fingerprint": "5e0a8262b65ad84f1ccf3a67df9a6e82ec6574b1f3d5e642aa626c61ba47f256",
+   "keeps": [
+    [
+     "still-music.tabs",
+     []
+    ]
+   ],
+   "parts": [
+    "look",
+    "modules"
+   ]
+  },
+  {
+   "name": "minified",
+   "files": {
+    "modules/m.mjs": [
+     "// a\n",
+     [
+      "x",
+      401
+     ],
+     "\n",
+     [
+      "// b\n",
+      200
+     ]
+    ]
+   },
+   "modules": [
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs"
+    }
+   ],
+   "left": {
+    "en": [
+     [
+      "modules[0] (still-music.tabs)",
+      "modules/m.mjs has a line of 401 characters (minified code is not readable source)",
+      "Part with code",
+      "Its code does not follow the rules"
+     ]
+    ],
+    "de": [
+     [
+      "modules[0] (still-music.tabs)",
+      "modules/m.mjs hat eine Zeile mit 401 Zeichen (verkleinerter Code ist kein lesbarer Quelltext)",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ]
+    ]
+   },
+   "fingerprint": "8f07da57e520ceffe9933332fddef4c184fc6a5b284268cca22c14a77c7016c1",
+   "keeps": [],
+   "parts": [
+    "look"
+   ]
+  },
+  {
+   "name": "400 letters is fine, the line end does not count",
+   "files": {
+    "modules/m.mjs": [
+     "// a\r\n",
+     [
+      "x;",
+      200
+     ],
+     "\r\n",
+     [
+      "// b\r\n",
+      200
+     ]
+    ]
+   },
+   "modules": [
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs"
+    }
+   ],
+   "fingerprint": "3cfcd7595de2fba7f2ffb9ede14f726088dddc461deb3197cf7449101fed3c49",
+   "keeps": [
+    [
+     "still-music.tabs",
+     []
+    ]
+   ],
+   "parts": [
+    "look",
+    "modules"
+   ]
+  },
+  {
+   "name": "long lines in a small file",
+   "files": {
+    "modules/m.mjs": [
+     [
+      "x;",
+      450
+     ]
+    ]
+   },
+   "modules": [
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs"
+    }
+   ],
+   "fingerprint": "fc9bc1edd6de4c6d759aa8faace92f5f987f58b0d81310ca79f7828bb1f4b5e5",
+   "keeps": [
+    [
+     "still-music.tabs",
+     []
+    ]
+   ],
+   "parts": [
+    "look",
+    "modules"
+   ]
+  },
+  {
+   "name": "a blob",
+   "files": {
+    "modules/m.mjs": [
+     "const a = \"",
+     [
+      "QUJD",
+      50
+     ],
+     "\";\n"
+    ]
+   },
+   "modules": [
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs"
+    }
+   ],
+   "left": {
+    "en": [
+     [
+      "modules[0] (still-music.tabs)",
+      "modules/m.mjs carries an encoded blob",
+      "Part with code",
+      "Its code does not follow the rules"
+     ]
+    ],
+    "de": [
+     [
+      "modules[0] (still-music.tabs)",
+      "modules/m.mjs trägt einen kodierten Block",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ]
+    ]
+   },
+   "fingerprint": "38094ca3b81cd42bf77351e5822af4631cbdb6deaea393cf5214c319c050b4eb",
+   "keeps": [],
+   "parts": [
+    "look"
+   ]
+  },
+  {
+   "name": "199 letters is no blob",
+   "files": {
+    "modules/m.mjs": [
+     "const a = \"",
+     [
+      "a",
+      199
+     ],
+     "\";\n"
+    ]
+   },
+   "modules": [
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs"
+    }
+   ],
+   "fingerprint": "6bd3a4a35e5a9c1c85aebf468700aad2b1c67fe8e8e8f1ae8d0fc4f50bcd3b53",
+   "keeps": [
+    [
+     "still-music.tabs",
+     []
+    ]
+   ],
+   "parts": [
+    "look",
+    "modules"
+   ]
+  },
+  {
+   "name": "a source map",
+   "files": {
+    "modules/m.mjs": "a();\n  //# sourceMappingURL=a.map\n"
+   },
+   "modules": [
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs"
+    }
+   ],
+   "left": {
+    "en": [
+     [
+      "modules[0] (still-music.tabs)",
+      "modules/m.mjs points at a source map; ship the source itself",
+      "Part with code",
+      "Its code does not follow the rules"
+     ]
+    ],
+    "de": [
+     [
+      "modules[0] (still-music.tabs)",
+      "modules/m.mjs verweist auf eine Source Map; liefere den Quelltext selbst",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ]
+    ]
+   },
+   "fingerprint": "2711a4a488cf38191a0de153007797525d5aac5b5df55d8170030286e21425d1",
+   "keeps": [],
+   "parts": [
+    "look"
+   ]
+  },
+  {
+   "name": "a source map in a comment",
+   "files": {
+    "modules/m.mjs": "a();\r/*@ sourceMappingURL=a.map*/\n"
+   },
+   "modules": [
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs"
+    }
+   ],
+   "left": {
+    "en": [
+     [
+      "modules[0] (still-music.tabs)",
+      "modules/m.mjs points at a source map; ship the source itself",
+      "Part with code",
+      "Its code does not follow the rules"
+     ]
+    ],
+    "de": [
+     [
+      "modules[0] (still-music.tabs)",
+      "modules/m.mjs verweist auf eine Source Map; liefere den Quelltext selbst",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ]
+    ]
+   },
+   "fingerprint": "d5fbe85d2ab13e892f21958832c8fda2dc5c19f0e6754b3a4c9691b8a52c8916",
+   "keeps": [],
+   "parts": [
+    "look"
+   ]
+  },
+  {
+   "name": "words about source maps",
+   "files": {
+    "modules/m.mjs": "a(); // ends in //# sourceMappingURL=a.map\n"
+   },
+   "modules": [
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs"
+    }
+   ],
+   "fingerprint": "26647c6ca9e1147ff8879f4bd8ce8c1066df6af4b7119a3b5183271f4b19cd00",
+   "keeps": [
+    [
+     "still-music.tabs",
+     []
+    ]
+   ],
+   "parts": [
+    "look",
+    "modules"
+   ]
+  },
+  {
+   "name": "thousands of empty lines",
+   "files": {
+    "modules/m.mjs": [
+     [
+      "\n",
+      250000
+     ]
+    ]
+   },
+   "modules": [
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs"
+    }
+   ],
+   "fingerprint": "5e2c9aa4eada0c902a02cab595e94051ffd3485f65d13d80e7892402550297a3",
+   "keeps": [
+    [
+     "still-music.tabs",
+     []
+    ]
+   ],
+   "parts": [
+    "look",
+    "modules"
+   ]
+  },
+  {
+   "name": "packed",
+   "files": {
+    "modules/m.mjs": "eval ( function(p , a, c,k){})\n"
+   },
+   "modules": [
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs"
+    }
+   ],
+   "left": {
+    "en": [
+     [
+      "modules[0] (still-music.tabs)",
+      "modules/m.mjs is packed code",
+      "Part with code",
+      "Its code does not follow the rules"
+     ]
+    ],
+    "de": [
+     [
+      "modules[0] (still-music.tabs)",
+      "modules/m.mjs ist gepackter Code",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ]
+    ]
+   },
+   "fingerprint": "6b48a91f873cad010ab56fd2573d344f944712ba29aaa947cc15855ee21961e2",
+   "keeps": [],
+   "parts": [
+    "look"
+   ]
+  },
+  {
+   "name": "capital Kotlin name",
+   "files": {
+    "modules/android/A.kt": "class A"
+   },
+   "refused": {
+    "en": "modules/android/A.kt: file names use a to z, 0 to 9, dots, dashes and folders only",
+    "de": "modules/android/A.kt: Dateinamen nutzen nur a bis z, 0 bis 9, Punkte, Bindestriche und Ordner"
+   }
+  },
+  {
+   "name": "many escapes",
+   "files": {
+    "modules/m.mjs": [
+     "const a = \"",
+     [
+      "\\x41",
+      20
+     ],
+     [
+      "\\U0041",
+      21
+     ],
+     "\";\n"
+    ]
+   },
+   "modules": [
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs"
+    }
+   ],
+   "left": {
+    "en": [
+     [
+      "modules[0] (still-music.tabs)",
+      "modules/m.mjs hides text in escapes",
+      "Part with code",
+      "Its code does not follow the rules"
+     ]
+    ],
+    "de": [
+     [
+      "modules[0] (still-music.tabs)",
+      "modules/m.mjs versteckt Text in Escapes",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ]
+    ]
+   },
+   "fingerprint": "dd7b3adf3bbfd6bb079687c8dd16d416ce0f2438556c8800b2161d0b7ee0fbe9",
+   "keeps": [],
+   "parts": [
+    "look"
+   ]
+  },
+  {
+   "name": "40 escapes is fine",
+   "files": {
+    "modules/m.mjs": [
+     "const a = \"",
+     [
+      "\\x41",
+      40
+     ],
+     "\";\n"
+    ]
+   },
+   "modules": [
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs"
+    }
+   ],
+   "fingerprint": "ede1f894b5bcc7bfb3cb0bdd33f47c59938fc11582556c05d700b381d062d336",
+   "keeps": [
+    [
+     "still-music.tabs",
+     []
+    ]
+   ],
+   "parts": [
+    "look",
+    "modules"
+   ]
+  },
+  {
+   "name": "ends the script",
+   "files": {
+    "modules/m.mjs": "const a = \"</SCRIPT>\";\n"
+   },
+   "modules": [
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs"
+    }
+   ],
+   "left": {
+    "en": [
+     [
+      "modules[0] (still-music.tabs)",
+      "modules/m.mjs contains </script or <!--, which ends inline code; write '<' + '/script'",
+      "Part with code",
+      "Its code does not follow the rules"
+     ]
+    ],
+    "de": [
+     [
+      "modules[0] (still-music.tabs)",
+      "modules/m.mjs enthält </script oder <!--, das beendet eingebetteten Code; schreib '<' + '/script'",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ]
+    ]
+   },
+   "fingerprint": "564aa67a25057fdb6babc1835a9528d2881f87016dc056ad48d69d0dc44b54d7",
+   "keeps": [],
+   "parts": [
+    "look"
+   ]
+  },
+  {
+   "name": "opens a comment",
+   "files": {
+    "modules/m.mjs": "const a = \"<!--\";\n"
+   },
+   "modules": [
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs"
+    }
+   ],
+   "left": {
+    "en": [
+     [
+      "modules[0] (still-music.tabs)",
+      "modules/m.mjs contains </script or <!--, which ends inline code; write '<' + '/script'",
+      "Part with code",
+      "Its code does not follow the rules"
+     ]
+    ],
+    "de": [
+     [
+      "modules[0] (still-music.tabs)",
+      "modules/m.mjs enthält </script oder <!--, das beendet eingebetteten Code; schreib '<' + '/script'",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ]
+    ]
+   },
+   "fingerprint": "cc0ece3cc71620327b0fd47375eaf9f3436eacc537de5913700370b713121a4c",
+   "keeps": [],
+   "parts": [
+    "look"
+   ]
+  },
+  {
+   "name": "a script word in css is fine",
+   "files": {
+    "modules/m.mjs": "still.mount(() => {});\n",
+    "modules/m.css": "/* <script */\n"
+   },
+   "modules": [
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs",
+     "css": "modules/m.css"
+    }
+   ],
+   "fingerprint": "c73d88f9fec5ae92072737414626ece24d7d74c93bf7565852d74243d7ed5671",
+   "keeps": [
+    [
+     "still-music.tabs",
+     []
+    ]
+   ],
+   "parts": [
+    "look",
+    "modules"
+   ]
+  },
+  {
+   "name": "Kotlin that nobody can read",
+   "files": {
+    "modules/m.mjs": "still.mount(() => {});\n",
+    "modules/android/a/a.kt": [
+     "// a\n",
+     [
+      "x",
+      401
+     ],
+     "\n",
+     [
+      "// b\n",
+      200
+     ]
+    ]
+   },
+   "modules": [
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs",
+     "android": {
+      "build": "modules/android/a/"
+     }
+    }
+   ],
+   "left": {
+    "en": [
+     [
+      "modules[0] (still-music.tabs)",
+      "modules/android/a/a.kt has a line of 401 characters (minified code is not readable source)",
+      "Part with code",
+      "Its code does not follow the rules"
+     ]
+    ],
+    "de": [
+     [
+      "modules[0] (still-music.tabs)",
+      "modules/android/a/a.kt hat eine Zeile mit 401 Zeichen (verkleinerter Code ist kein lesbarer Quelltext)",
+      "Teil mit Code",
+      "Der Code hält sich nicht an die Regeln"
+     ]
+    ]
+   },
+   "fingerprint": "d8e8f164b0c7ba19de81aa80a6137707e7c91fe7dfd1f4bf045a5194c5d36f57",
+   "keeps": [],
+   "parts": [
+    "look"
+   ]
+  },
+  {
+   "name": "letters that fold in other alphabets",
+   "files": {
+    "modules/m.mjs": "const a = \"<ſcript <K\";\n"
+   },
+   "modules": [
+    {
+     "slot": "still-music.tabs",
+     "contract": 1,
+     "web": "modules/m.mjs"
+    }
+   ],
+   "fingerprint": "163f578370ebd5299193b65c33d25c9a13ead112e9f6948034b4d7d0b9e246f6",
+   "keeps": [
+    [
+     "still-music.tabs",
+     []
+    ]
+   ],
+   "parts": [
+    "look",
+    "modules"
+   ]
+  }
+ ]
+}

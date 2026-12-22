@@ -119,9 +119,12 @@ class PhoneSyncServiceTest {
         @Volatile var up = true
         /** Once, while the phone waits for the answer to its records. */
         @Volatile var during: (() -> Unit)? = null
+        /** Once, what somebody at the other end says instead to a phone that asks to connect. */
+        @Volatile var instead: ((asked: Map<String, Any?>) -> Map<String, Any?>)? = null
         private val real = UrlTransport()
         override fun send(url: String, headers: Map<String, String>, body: ByteArray?): HttpAnswer {
             if (!up) throw java.io.IOException("offline")
+            if (url.endsWith("/pair/hello")) instead?.let { a -> instead = null; return HttpAnswer(403, Json.stringify(a(Json.parse(String(body!!)).m())).toByteArray()) }
             return real.send(url, headers, body).also { if (url.endsWith("/exchange")) during?.let { d -> during = null; d() } }
         }
     }
@@ -625,6 +628,124 @@ class PhoneSyncServiceTest {
         pcs(one, lap); connect(sync, lap)
         sync.syncNow()
         assertEquals(setOf("Laptop", "Space Station"), sync.status.value.devices.filter { it.error == null }.map { it.name }.toSet())
+        sync.close()
+    }
+
+    /**
+     * The laptop was Disconnected here before this phone got its keys: it never met them, so its word
+     * about them is nobody's, and it cannot make the phone ask for new ones again and again.
+     */
+    @Test fun oneDisconnectedUnderEarlierKeysHasNoWord() = runBlocking {
+        val lap = Computer("Lost Laptop", "lap")
+        val net = Net(); val sync = phone(net)
+        pcs(one, lap); connect(sync, one); connect(sync, lap)
+        repeat(2) { sync.syncNow() }
+        val keys = Json.parse(File(lap.home, ".local/share/still/sync/device.json").readText()).m().let { d ->
+            val pkcs8 = java.util.HexFormat.of().parseHex("302e020100300506032b657004220420") + SyncKeys.unb64(d["sSecret"] as String)!!
+            DeviceKeys.of(mapOf("x" to d["x"], "s" to d["s"], "xSecret" to d["xSecret"], "sKey" to SyncKeys.b64(pkcs8)))!!
+        }
+        /** The laptop's own signed word about whoever asks: what the phone says then. */
+        suspend fun strike(): String? {
+            net.instead = { asked ->
+                val path = key("device", asked["id"] as String)
+                val f = Field(linkedMapOf("name" to "Phone"), Stamp.format(System.currentTimeMillis(), 0, keys.id))
+                val word = f.copy(sig = SyncKeys.b64(keys.sign(fieldMessage(REVOKED, "", path, f).toByteArray())))
+                linkedMapOf("error" to "disconnected", "records" to listOf(linkedMapOf("type" to REVOKED, "key" to "", "fields" to mapOf(path to word.wire()))))
+            }
+            sync.connect(lap.url).join()
+            assertEquals("it was asked", null, net.instead)
+            return sync.status.value.connect?.reason.also { sync.cancelConnect() }
+        }
+        val old = sync.status.value.device
+        net.up = false
+        sync.disconnect(keys.id, 0)
+        net.up = true
+        assertEquals("while they may have Disconnected each other, it may say so", "disconnected", strike())
+        call("disconnect", mapOf("id" to old))
+        call("connect.start"); sync.connect(one.url).join()
+        connect(sync, one)
+        assertTrue(old != sync.status.value.device)
+        assertEquals("not-open", strike())
+        assertEquals(listOf("Space Station"), sync.status.value.devices.map { it.name })
+        sync.close()
+    }
+
+    /**
+     * The home Disconnected this phone, got new keys, was connected with a new computer and is gone
+     * ([Computer.stop]): the new one has only words signed by keys this phone never met. Both compare the
+     * code for that word, nothing is lost by it, and Try again brings the phone back.
+     */
+    @Test fun aWordByNobodyItKnowsNeedsTheCode() = runBlocking {
+        val pc = Computer("Old PC", "old"); val other = Computer("Phone friend", "friend"); val new = Computer("New PC", "new")
+        fun join(a: Computer, b: Computer, fresh: Boolean = false) {
+            b.call("connect.start"); a.call("connect.start", mapOf("fresh" to fresh)); a.call("connect.ask", mapOf("url" to b.url))
+            fun phase(c: Computer, vararg p: String) { val end = System.currentTimeMillis() + 10_000; while (c.call("status")["connect"]?.m()?.get("phase") !in p) { assertTrue("${c.call("status")["connect"]}", System.currentTimeMillis() < end); Thread.sleep(20) } }
+            phase(a, "code"); phase(b, "code"); b.call("connect.confirm"); a.call("connect.confirm"); phase(a, "done"); a.call("connect.cancel"); b.call("connect.cancel")
+        }
+        val net = Net(); val sync = phone(net)
+        pcs(one, pc); connect(sync, one); connect(sync, pc); join(pc, other)
+        repeat(2) { sync.syncNow() }
+        val me = sync.status.value.device
+        net.up = false
+        pc.call("disconnect", mapOf("id" to me))
+        other.call("disconnect", mapOf("id" to pc.call("status")["device"].m()["id"])); pc.call("sync.now")
+        assertEquals(true, pc.call("status")["disconnected"])
+        join(pc, new, fresh = true); new.call("sync.now"); pc.stop()
+        net.up = true
+
+        // The phone asks, and gets the code instead of "said no"; both say yes.
+        suspend fun ask(yes: Boolean) {
+            new.call("connect.start"); sync.connect(new.url).join()
+            assertEquals("code", sync.status.value.connect?.phase)
+            assertEquals(new.call("status")["connect"].m()["code"], sync.status.value.connect?.code)
+            if (!yes) { sync.cancelConnect(); new.call("connect.cancel"); return }
+            val w = sync.confirmConnect()!!
+            new.call("connect.confirm"); w.join()
+        }
+        ask(false)
+        assertEquals(false, sync.status.value.disconnected)
+        ask(true)
+        val c = sync.status.value.connect!!
+        assertEquals(listOf("failed", "disconnected"), listOf(c.phase, c.reason))
+        assertEquals(setOf("Space Station", "Old PC"), c.others.toSet())
+        assertEquals("they-disconnected", new.call("status")["connect"].m()["reason"])
+        assertEquals("nothing is lost before Try again", listOf(me, true), listOf(sync.status.value.device, "Space Station" in sync.status.value.devices.map { it.name }))
+        assertEquals(listOf("Old PC"), new.devices())
+        // Try again, on both as the pages say.
+        connect(sync, new)
+        assertTrue(sync.syncNow())
+        assertTrue("Still Music on Test" in new.devices())
+        sync.close()
+    }
+
+    /** The other way round: the phone knows the computer as Disconnected, by words that computer cannot check. */
+    @Test fun aComputerThatCannotCheckTheWordComparesTheCode() = runBlocking {
+        val lap = Computer("Laptop", "lap2")
+        val net = Net(); val sync = phone(net)
+        pcs(one, lap); connect(sync, one); connect(sync, lap)
+        repeat(2) { sync.syncNow() }
+        val id = sync.status.value.devices.first { it.name == "Laptop" }.id
+        // The laptop has another device, and forgot that it ever met this phone (an old backup).
+        net.up = false
+        sync.disconnect(id, 0)
+        net.up = true
+        val store = File(lap.home, ".local/share/still/sync/store.json"); val peers = File(lap.home, ".local/share/still/sync/peers.json")
+        val back = lap.let { it.stop(); it.home }
+        val me = sync.status.value.device
+        peers.writeText(Json.stringify(LinkedHashMap(Json.parse(peers.readText()).m()).also { p -> p["peers"] = linkedMapOf("0123456789abcdef" to p["peers"].m().getValue(me)) }))
+        store.delete()
+        assertTrue(back.isDirectory)
+        val again = Computer("Laptop", "lap2")
+        assertEquals(id, again.call("status")["device"].m()["id"])
+        again.call("connect.start"); sync.connect(again.url).join()
+        assertEquals("the code, not a page that says to press what is not there", "code", sync.status.value.connect?.phase)
+        val w = sync.confirmConnect()!!
+        again.call("connect.confirm"); w.join()
+        assertEquals("they-disconnected", sync.status.value.connect?.reason)
+        assertEquals("disconnected", again.call("status")["connect"].m()["reason"])
+        again.call("connect.start", mapOf("fresh" to true)); again.call("connect.cancel")
+        connect(sync, again)
+        assertTrue(sync.syncNow())
         sync.close()
     }
 }

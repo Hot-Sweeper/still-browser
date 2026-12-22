@@ -153,6 +153,8 @@ class PhoneSync(
         /** After this long it is only told when the person connects it again. */
         const val LEAVE_DAYS = 30
         private val SHA = PackCheck.SHA
+        /** Another device's own files cannot be written: its answer names the error (ENOSPC, EROFS). */
+        private val DISK = Regex("^E[A-Z]+$")
         private const val DAY_MS = 24 * 3600_000L
         /** Pack files kept here: past this no more are taken from other devices. */
         const val MAX_FILES = 1024L * 1024 * 1024
@@ -453,13 +455,18 @@ class PhoneSync(
     private fun words(records: Any?) = (records as? List<*>).orEmpty().take(8).filter { r -> (r as? Map<*, *>)?.let { it["type"] == REVOKED && it["key"] == "" && it["fields"] is Map<*, *> } == true }
     private fun takeProof(records: Any?) { store.take(mark, words(records), now(), check, { _, _, _, _ -> false }) }
 
-    /** Whether one this phone was connected to itself says so, also one the person Disconnected here: each on its own then Disconnected the other. */
+    /**
+     * Whether one this phone was connected to itself says so, also one the person Disconnected here: each on
+     * its own then Disconnected the other. Not one Disconnected before this phone got its keys: it never met these.
+     */
     private fun crossed(records: Any?): Boolean {
         val path = key("device", me.id)
         val met = store.records[SyncStore.recordId(DEVICES, me.id)]?.fields.orEmpty()
         return words(records).any { r ->
             val f = ((r as Map<*, *>)["fields"] as Map<*, *>)[path]?.let { Field.from(it) }?.takeIf { fieldOk(REVOKED, "", path, it) } ?: return@any false
-            val by = met[Stamp.parse(f.at)?.device]?.v as? Map<*, *> ?: return@any false
+            val who = Stamp.parse(f.at)?.device
+            val by = met[who]?.v as? Map<*, *> ?: return@any false
+            if (shut[who]?.let { Stamp.parse(it["at"] as? String ?: "")?.device != me.id } == true) return@any false
             check.signed(by["s"] as String, fieldMessage(REVOKED, "", path, f), f.sig ?: return@any false)
         }
     }
@@ -467,7 +474,9 @@ class PhoneSync(
     /**
      * A computer says this phone was Disconnected: only new keys can come back, which the person
      * here decides. They cost this phone its connections, so while it has any the word must be a
-     * signed one ([proof]), by a device that counts or one this phone was connected to itself.
+     * signed one ([proof]), by a device that counts or one this phone was connected to itself. Any
+     * other word counts once the person compared the six digits ([Asking]): then it is theirs, not
+     * the device's.
      */
     private suspend fun isOld(records: Any?): Boolean {
         step(first = { takeProof(records) }) {}
@@ -852,6 +861,15 @@ class PhoneSync(
         return a.status to out
     }
 
+    /**
+     * A step of a pairing. That one of the two is Disconnected is only ever this phone's own finding: checked here
+     * ([isOld]), or said by the one whose code the people compared ([Asking]). Said by an answer alone, at whatever
+     * step, it is a no like any other, as it would cost this phone its connections.
+     */
+    private fun say(url: String, step: String, body: Map<String, Any?>) = try { postJson(url, "pair/$step", body) } catch (e: SyncError) {
+        throw if (e.code == "disconnected" || e.code == "they-disconnected") SyncError(403, "refused") else e
+    }
+
     /** A session with [id] at [url], as [who]. */
     private fun session(url: String, id: String, x: String, who: DeviceKeys): Session {
         val hs = NoiseKK(true, SYNC_PROLOGUE, who.x, SyncKeys.unb64(x)!!)
@@ -964,7 +982,7 @@ class PhoneSync(
             try {
                 for (id in lock.withLock { peers.keys.filter { it !in pending } }) {
                     // Whatever a device answers, the next one gets its turn.
-                    val e = try { syncWith(id); any = true; null } catch (e: CancellationException) { throw e } catch (e: Throwable) { (e as? SyncError)?.code ?: "unreachable" }
+                    val e = try { syncWith(id); any = true; null } catch (e: CancellationException) { throw e } catch (e: Throwable) { when { e !is SyncError -> "unreachable"; DISK.matches(e.code) -> "cannot-save"; else -> e.code } }
                     // busy: it still answers this phone's last word; the next sync will do.
                     // This phone's own disk ([stuckOwn]) is no word about the other device.
                     lock.withLock { if (e == null || stuckOwn != null || !peers.containsKey(id)) errors.remove(id) else if (e != "busy") errors[id] = e }
@@ -1023,19 +1041,24 @@ class PhoneSync(
 
     /* ------------------------------------------------------------ Connect (asking) */
 
-    /** The person's side of one pairing: the code to compare, then confirm or cancel. */
-    inner class Asking(val code: String, val id: String, val name: String, val kind: String, private val url: String, private val pairing: String, private val them: Map<String, Any?>, private val k: ByteArray, private val transcript: ByteArray) {
+    /**
+     * The person's side of one pairing: the code to compare, then confirm or cancel. [old]: one of the
+     * two is Disconnected at the other ("disconnected": this phone, "they-disconnected"), which the one
+     * it is about cannot check: the codes are compared for that word, and nothing is connected by it.
+     */
+    inner class Asking(val code: String, val id: String, val name: String, val kind: String, internal val url: String, private val pairing: String, private val them: Map<String, Any?>, private val k: ByteArray, private val transcript: ByteArray, private val old: String? = null) {
         @Volatile var cancelled = false
 
         /** After the person pressed Connect here: waits up to two minutes for the other side. */
         suspend fun confirm(every: Long = 250, within: Long = PAIR_MS) {
             val until = System.currentTimeMillis() + within
-            val proof = SyncKeys.b64(Pairing.proofAsker(k, transcript))
+            val proof = SyncKeys.b64(Pairing.proofAsker(k, transcript, old != null))
             while (true) {
                 if (cancelled) throw SyncError(410, "cancelled")
-                val (status, r) = withContext(io) { postJson(url, "pair/confirm", linkedMapOf("pairing" to pairing, "proof" to proof)) }
+                val (status, r) = withContext(io) { say(url, "confirm", linkedMapOf("pairing" to pairing, "proof" to proof)) }
                 if (status == 200) {
-                    if (!Pairing.same(SyncKeys.unb64(r["proof"] as? String ?: ""), Pairing.proofAnswerer(k, transcript))) throw SyncError(403, "not-them")
+                    if (!Pairing.same(SyncKeys.unb64(r["proof"] as? String ?: ""), Pairing.proofAnswerer(k, transcript, old != null))) throw SyncError(403, "not-them")
+                    if (old != null) throw SyncError(403, old) // the codes were compared for that word alone
                     lock.withLock {
                         if (id in revoked()) throw SyncError(403, "they-disconnected") // here, while both screens showed the code
                         // It answered at the address of one here: that one has new keys now, and its old ones answer no more.
@@ -1056,25 +1079,31 @@ class PhoneSync(
 
     /** Ask the device showing Connect a device at [url] (an origin). */
     suspend fun ask(url: String): Asking = withContext(io) {
-        val (_, hello) = try { postJson(url, "pair/hello", linkedMapOf("id" to me.id, "name" to config.name, "kind" to config.kind, "x" to me.xB64, "s" to me.sB64)) }
-            catch (e: SyncError) { throw if (e.code == "disconnected" && !isOld(e.said["records"])) SyncError(403, "refused") else e }
+        var old: String? = null
+        val hi = linkedMapOf<String, Any?>("id" to me.id, "name" to config.name, "kind" to config.kind, "x" to me.xB64, "s" to me.sB64)
+        val (_, hello) = try { postJson(url, "pair/hello", hi) } catch (e: SyncError) {
+            if (e.code != "disconnected" || isOld(e.said["records"])) throw e
+            old = "disconnected"
+            say(url, "hello", hi + ("old" to true))
+        }
         val hx = hello["x"] as? String ?: ""; val hs = hello["s"] as? String ?: ""; val hid = hello["id"] as? String ?: ""
         if (!key32(hx) || !key32(hs) || SyncKeys.deviceId(SyncKeys.unb64(hx)!!, SyncKeys.unb64(hs)!!) != hid) throw SyncError(400, "bad-key")
         val pairing = hello["pairing"] as? String ?: throw SyncError(400, "bad-request")
         if (hid in revoked()) { // the other one needs new keys: it is told, and its person decides
-            runCatching { postJson(url, "pair/old", linkedMapOf("pairing" to pairing, "records" to proof(hid))) }
-            throw SyncError(403, "they-disconnected")
+            val taken = try { postJson(url, "pair/old", linkedMapOf("pairing" to pairing, "records" to proof(hid))); true } catch (e: SyncError) { e.code != "refused" } catch (_: java.io.IOException) { true }
+            if (taken) throw SyncError(403, "they-disconnected")
+            old = "they-disconnected"
         }
         // It still lists this phone under keys from before: it hears that Disconnect first, so it never keeps two entries.
         if (leaving[hid]?.let { it["as"] != me.id } == true) telling.withLock { leaving[hid]?.let { l -> word(hid, l, whoFor(l), emptyList(), url); heardIt(hid) } }
         val nI = Pairing.nonce()
-        val (_, n) = postJson(url, "pair/nonce", linkedMapOf("pairing" to pairing, "nonce" to SyncKeys.b64(nI)))
+        val (_, n) = say(url, "nonce", linkedMapOf<String, Any?>("pairing" to pairing, "nonce" to SyncKeys.b64(nI)).also { if (old == "they-disconnected") it["old"] = true })
         val nR = SyncKeys.unb64(n["nonce"] as? String ?: "") ?: throw SyncError(400, "bad-nonce")
         val them = PublicKeys(hx, hs)
         if (!Pairing.same(Pairing.commit(them, me.public, nR), SyncKeys.unb64(hello["commit"] as? String ?: ""))) throw SyncError(403, "commit")
         val k = Pairing.key(me.x, me.xB64, hx)
         Asking(Pairing.code(me.public, them, nI, nR), hid, (hello["name"] as? String) ?: "Device", (hello["kind"] as? String) ?: "computer", url, pairing,
-            linkedMapOf("x" to hx, "s" to hs), k, Pairing.transcript(me.public, them, nI, nR))
+            linkedMapOf("x" to hx, "s" to hs), k, Pairing.transcript(me.public, them, nI, nR), old)
     }
 
     /** The first address among [SyncAddress.candidates] that answers as a Still peer. */
@@ -1119,14 +1148,17 @@ class PhoneSync(
                 asking = a
                 connectState = ConnectState("code", a.code, a.name, a.kind, host = SyncAddress.host(url))
             } catch (e: CancellationException) { throw e } catch (e: Throwable) {
-                val why = reasonOf(e)
-                // The computer knows this phone as Disconnected: Try again connects it as a new device.
-                if (why == "disconnected") freshFor = url
-                val others = if (why == "disconnected") peers.values.filter { it["url"] != url }.map { it["name"] as? String ?: "" } else emptyList()
-                if (connectState === mine) connectState = ConnectState("failed", name = mine?.name, reason = why, others = others)
+                if (connectState === mine) connectState = failed(e, url, mine?.name)
             }
             publish()
         }.also { connectJob = it; it.start() }
+    }
+
+    private fun failed(e: Throwable, url: String?, name: String?): ConnectState {
+        val why = reasonOf(e)
+        // The computer knows this phone as Disconnected: Try again connects it as a new device.
+        if (why == "disconnected") freshFor = url
+        return ConnectState("failed", name = name, reason = why, others = if (why == "disconnected") peers.values.filter { it["url"] != url }.map { it["name"] as? String ?: "" } else emptyList())
     }
 
     /** The person compared the codes and pressed Connect here. */
@@ -1145,7 +1177,7 @@ class PhoneSync(
                 publish()
                 syncNow()
             } catch (e: CancellationException) { throw e } catch (e: Throwable) {
-                if (connectState === mine) connectState = c.copy(phase = "failed", reason = reasonOf(e))
+                if (connectState === mine) connectState = failed(e, a.url, c.name)
             }
             asking = null
             publish()

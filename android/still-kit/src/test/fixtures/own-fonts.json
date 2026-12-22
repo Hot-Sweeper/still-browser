@@ -1,0 +1,72 @@
+{
+ "$comment": "\"fonts\": false in an app's contract: it keeps its own fonts, so a pack's is left out with a plain line, an entry for another app is not spoken of, and the rest of the look applies.",
+ "contract": {
+  "fonts": false
+ },
+ "manifest": {
+  "format": 1,
+  "id": "org.test.fonts",
+  "name": "Fonts",
+  "version": "1.0.0",
+  "author": "Test",
+  "look": [
+   {
+    "type": {
+     "font": "fonts/a.ttf",
+     "scale": 1.1
+    }
+   },
+   {
+    "for": {
+     "apps": [
+      "still-music"
+     ]
+    },
+    "type": {
+     "font": "fonts/a.ttf"
+    }
+   },
+   {
+    "type": {
+     "font": "inter"
+    }
+   },
+   {
+    "type": {
+     "font": "fonts/none.ttf"
+    }
+   }
+  ]
+ },
+ "font": "AAEAAAAAAAAAAAAA",
+ "left": {
+  "en": [
+   [
+    "look[0].type.font",
+    "Still keeps its own fonts",
+    "Font",
+    "This app keeps its own fonts"
+   ],
+   [
+    "look[3].type.font",
+    "Still keeps its own fonts",
+    "Font",
+    "This app keeps its own fonts"
+   ]
+  ],
+  "de": [
+   [
+    "look[0].type.font",
+    "Still behält die eigenen Schriften",
+    "Schrift",
+    "Diese App behält ihre eigenen Schriften"
+   ],
+   [
+    "look[3].type.font",
+    "Still behält die eigenen Schriften",
+    "Schrift",
+    "Diese App behält ihre eigenen Schriften"
+   ]
+  ]
+ }
+}

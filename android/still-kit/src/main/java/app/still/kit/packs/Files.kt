@@ -161,9 +161,17 @@ object PackZip {
         if (!raw.containsKey("still-pack.json")) refuse { it.noManifest }
         if (raw.size > PackLimits.FILES) refuse { it.fileCount(raw.size, PackLimits.FILES) }
         var total = 0L
+        var inModules = 0L
         for ((name, data) in raw) {
             total += data.size
             if (!PATH.matches(name) || name.startsWith("/") || name.split('/').any { it == "" || it == ".." || it == "." }) refuse { it.fileName(name) }
+            if (name.startsWith("modules/")) {
+                // Module code and its own pictures, checked in Modules.kt.
+                ModuleCheck.file(name, data)
+                inModules += data.size
+                if (inModules > ModuleLimits.TOTAL) refuse { it.modulesBig(ModuleLimits.TOTAL / (1024 * 1024)) }
+                continue
+            }
             val ext = name.substringAfterLast('.')
             val kind = KINDS[ext] ?: refuse { it.fileType(name, ext) }
             FOLDER[kind]?.let { dir -> if (!name.startsWith(dir)) refuse { it.folder(name, kind, dir) } }

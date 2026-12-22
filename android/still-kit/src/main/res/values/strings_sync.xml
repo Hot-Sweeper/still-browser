@@ -5,6 +5,7 @@
     <string name="still_sync_moved">Not connected on this phone. Your devices did not come along from the old one. Connect them again to sync.</string>
     <string name="still_sync_again">Connect again to sync: %1$s</string>
     <string name="still_sync_others">These need Connect again after that too: %1$s</string>
+    <string name="still_sync_cannot_save">It cannot save anything right now. Open its Devices settings to see why.</string>
     <string name="still_sync_clock_off">The time on one of the two devices is wrong. Set it right, then they sync again.</string>
     <string name="still_sync_not_known">Does not know this phone any more. Connect it again.</string>
     <string name="still_sync_lost">Connect your devices again</string>
@@ -19,5 +20,6 @@
     <string name="still_sync_trouble_files">Sync has stopped: it cannot write its files on this phone</string>
     <string name="still_sync_trouble_files_what">It tries again by itself. If this stays, restart the phone.</string>
     <string name="still_sync_comes_over">Settings and packs from your other devices then come over here, and what you removed meanwhile may come back.</string>
+    <string name="still_packs_missing_newer">Its file has not come from any of your devices. Remove it, then add it again.</string>
     <string name="still_packs_missing">Its file has not come from any of your devices. Add it again on one of them, or remove it.</string>
 </resources>

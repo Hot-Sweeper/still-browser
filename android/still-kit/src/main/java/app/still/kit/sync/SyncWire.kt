@@ -68,8 +68,9 @@ object Pairing {
     fun transcript(asker: PublicKeys, answerer: PublicKeys, nI: ByteArray, nR: ByteArray): ByteArray =
         t(SYNC_PROLOGUE, asker.x, asker.s, answerer.x, answerer.s, nI, nR)
 
-    fun proofAsker(k: ByteArray, transcript: ByteArray) = hmac(k, t("still-pair-confirm-i", transcript))
-    fun proofAnswerer(k: ByteArray, transcript: ByteArray) = hmac(k, t("still-pair-confirm-r", transcript))
+    /** What each side sends once its person said the codes are the same. [old]: the two are not connected by it, it says that one of them is Disconnected at the other. */
+    fun proofAsker(k: ByteArray, transcript: ByteArray, old: Boolean = false) = hmac(k, t(if (old) "still-pair-old-i" else "still-pair-confirm-i", transcript))
+    fun proofAnswerer(k: ByteArray, transcript: ByteArray, old: Boolean = false) = hmac(k, t(if (old) "still-pair-old-r" else "still-pair-confirm-r", transcript))
 
     /** Equal bytes, in a time that does not depend on where they differ. */
     fun same(a: ByteArray?, b: ByteArray?): Boolean = a != null && b != null && java.security.MessageDigest.isEqual(a, b)

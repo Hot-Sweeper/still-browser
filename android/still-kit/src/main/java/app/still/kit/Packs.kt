@@ -160,6 +160,7 @@ val LocalPacks = staticCompositionLocalOf<PacksState?> { null }
 /**
  * The app's packs, kept in its private files/packs/ (PACK-FORMAT.md, Where packs live).
  * [contract]: the app's contract JSON (layouts, settings, images, gestures), null for the defaults.
+ * This phone's own yes to packs' modules is kept in the no-backup files, so no other phone inherits it.
  */
 @Composable
 fun rememberStillPacks(app: String, appName: String, form: String = "phone", contract: String? = null): PacksState {
@@ -168,7 +169,7 @@ fun rememberStillPacks(app: String, appName: String, form: String = "phone", con
     // The engine speaks the app's language; a new language makes a new engine (as on the web).
     val state = remember(app, lang) {
         val c = contract?.let { runCatching { Json.parse(it) as? Map<String, Any?> }.getOrNull() }
-        PacksState(StillPacks(app, appName, form, c, FolderPackStore(File(context.filesDir, "packs")), lang, AndroidPackChecks(context)), context).also { StillPage.packs = it }
+        PacksState(StillPacks(app, appName, form, c, FolderPackStore(File(context.filesDir, "packs"), File(context.noBackupFilesDir, "still-packs-approvals.json")), lang, AndroidPackChecks(context)), context).also { StillPage.packs = it }
     }
     state.engine.setForm(form)
     DisposableEffect(state) { onDispose { state.dispose() } }
@@ -201,7 +202,7 @@ fun rememberPacksMarket(packs: PacksState, index: String? = Market.INDEX, http: 
  */
 private class CardHooks(
     val updates: Map<String, MarketUpdate>, val busy: Collection<String>, val back: MutableState<String?>, val closing: Boolean,
-    val onRemoved: () -> Unit, val onRestore: (String, String) -> Unit, val onUpdate: (MarketEntry) -> Unit,
+    val onRemoved: () -> Unit, val onRestore: (String, String) -> Unit, val onLocked: (String) -> Unit, val onUpdate: (MarketEntry) -> Unit,
 )
 private const val REMOVE_WAIT_MS = 700L
 /** A pack with code waits for its review sheet. */
@@ -220,7 +221,7 @@ private fun partWord(part: String) = stringResource(when (part) {
 
 /** Packs another device added whose file never came: they would wait for good. Not there without one. */
 @Composable
-private fun MissingPacks(sync: PhoneSync) {
+private fun MissingPacks(sync: PhoneSync, packs: StillPacks) {
     val view = LocalView.current
     val scope = rememberCoroutineScope()
     val st by sync.status.collectAsState()
@@ -228,7 +229,7 @@ private fun MissingPacks(sync: PhoneSync) {
         st.missing.forEachIndexed { i, (id, name) ->
             if (i > 0) Hairline()
             key(id) {
-                SettingsRow(StillGlyph.Alert, name, stringResource(R.string.still_packs_missing), trailing = {
+                SettingsRow(StillGlyph.Alert, name, stringResource(if (packs.row(id) != null) R.string.still_packs_missing_newer else R.string.still_packs_missing), trailing = {
                     PillButton(stringResource(R.string.still_sync_remove), { Tactile.play(view, Tap.Confirm, sound = false); scope.launch { sync.removeMissing(id) } }, height = 36.dp, danger = true)
                 })
             }
@@ -247,11 +248,11 @@ private fun MissingPacks(sync: PhoneSync) {
  * index's size and sha256, then goes the normal way, a pack with code through its review sheet.
  * [arrange]: the person's own layout and gestures under the list ([LayoutGroup], [GesturesGroup]);
  * false when the app shows them on a page of its own. [sync]: from [rememberPhoneSync], so a pack
- * whose file came from none of the devices is named here, with Remove.
+ * whose file came from none of the devices is named here, with Remove. [waiting]: as in [LayoutGroup].
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
-fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modifier, market: MarketClient? = rememberPacksMarket(packs), arrange: Boolean = true, sync: PhoneSync? = null) {
+fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modifier, market: MarketClient? = rememberPacksMarket(packs), arrange: Boolean = true, sync: PhoneSync? = null, waiting: (key: String) -> String? = { null }) {
     val th = LocalStill.current
     val view = LocalView.current
     val context = LocalContext.current
@@ -271,6 +272,8 @@ fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modif
     val updates = remember { mutableStateMapOf<String, MarketUpdate>() }
     val busy = remember { mutableStateListOf<String>() }
     var review by remember { mutableStateOf<Review?>(null) }
+    // A pack another device sent, with modules: its switch asks first.
+    var locked by remember { mutableStateOf<String?>(null) }
     val hooksBack = remember { mutableStateOf<String?>(null) }
     // After a Remove the cards close up: the next pack's Remove waits a moment, so a second tap does not reach it.
     var closing by remember { mutableIntStateOf(0) }
@@ -334,7 +337,7 @@ fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modif
             if (info.modules.isNotEmpty() || e.modules) review = Review(info, d.bytes, e) else install(d.bytes, e)
         }
     }
-    val hooks = CardHooks(updates, busy, hooksBack, closing > 0, { closing++ }, { id, name -> restore(id, name) }) { fromMarket(it) }
+    val hooks = CardHooks(updates, busy, hooksBack, closing > 0, { closing++ }, { id, name -> restore(id, name) }, { locked = it }) { fromMarket(it) }
 
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         val id = sharing ?: return@rememberLauncherForActivityResult
@@ -369,11 +372,11 @@ fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modif
             SettingsGroup(stringResource(R.string.still_packs_available), stringResource(R.string.still_packs_available_line)) {
                 available.forEachIndexed { i, p ->
                     if (i > 0) Hairline()
-                    key(p.id) { SwitchRow(StillGlyph.Palette, p.name, p.description.ifBlank { null }, false) { if (p.asked) engine.setOn(p.id, true) else { required = p.id; requiredThen = null } } }
+                    key(p.id) { SwitchRow(StillGlyph.Palette, p.name, p.description.ifBlank { null }, false) { if (p.locked) locked = p.id else if (p.asked) engine.setOn(p.id, true) else { required = p.id; requiredThen = null } } }
                 }
             }
         }
-        if (sync != null) MissingPacks(sync)
+        if (sync != null) MissingPacks(sync, packs.engine)
         if (unused.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 20.dp)) {
                 var show by rememberSaveable { mutableStateOf(false) }
@@ -387,7 +390,7 @@ fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modif
                 }
             }
         }
-        if (arrange) { LayoutGroup(packs, toasts); GesturesGroup(packs, toasts) }
+        if (arrange) { LayoutGroup(packs, toasts, waiting = waiting); GesturesGroup(packs, toasts) }
         SettingsGroup(stringResource(R.string.still_packs_add)) {
             SettingsRow(StillGlyph.Plus, stringResource(R.string.still_packs_add_file), stringResource(R.string.still_packs_add_line), onClick = { open.launch(arrayOf("application/zip", "application/octet-stream", "application/json")) }, chevron = false)
             if (market != null) {
@@ -445,6 +448,16 @@ fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modif
     }, onAdd = {
         review?.let { r -> review = null; install(r.bytes, r.entry) }
     })
+    // A pack with modules that came from another device: this phone's own look at it, before it turns on.
+    ReviewSheet(locked?.let { packs.version; engine.review(it) }, engine, arrived = true, onCancel = { locked = null }, onAdd = {
+        locked?.let { id ->
+            locked = null
+            if (engine.approve(id)) {
+                Tactile.play(view, Tap.Confirm)
+                if (engine.row(id)?.asked == false) { required = id; requiredThen = null } else engine.setOn(id, true)
+            }
+        }
+    })
 
     val c = color
     ColorSheet(c != null, c?.second?.title ?: "", c?.second?.let { it.note ?: it.line.ifBlank { null } }, (c?.let { (id, o) -> engine.options(id).firstOrNull { it.key == o.key }?.value } as? String) ?: "",
@@ -479,7 +492,7 @@ private fun PackCard(packs: PacksState, p: PackRow, toasts: StillToasts, hooks: 
             return@Column
         }
         SettingsRow(StillGlyph.Palette, p.name, p.description.ifBlank { null }, onClick = {
-            if (!p.on && engine.row(p.id)?.asked == false) onRequired(p.id) else engine.setOn(p.id, !p.on)
+            if (!p.on && p.locked) hooks.onLocked(p.id) else if (!p.on && engine.row(p.id)?.asked == false) onRequired(p.id) else engine.setOn(p.id, !p.on)
         }, switch = p.on) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (p.on) for (s in p.swatches) {
@@ -573,17 +586,18 @@ internal fun plainLine(v: String?, max: Int): String {
 
 /**
  * Before a pack with code is added: who made it, what it replaces, what it reaches. Always in
- * Still's own look ([Trusted]): the pack it asks about may be the one that is on.
+ * Still's own look ([Trusted]): the pack it asks about may be the one that is on. [arrived]: it came
+ * from another device and is here already, off.
  */
 @Composable
-internal fun ReviewSheet(info: InspectResult?, engine: StillPacks, onCancel: () -> Unit, onAdd: () -> Unit) = Trusted(sheet = true) {
+internal fun ReviewSheet(info: InspectResult?, engine: StillPacks, arrived: Boolean = false, onCancel: () -> Unit, onAdd: () -> Unit) = Trusted(sheet = true) {
     val th = LocalStill.current
     Sheet(open = info != null, onDismiss = onCancel, footer = {
         Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             BasicText(PackZip.shortPrint(info?.fingerprint), Modifier.weight(1f), style = th.type.small.copy(color = th.c.muted, fontFamily = FontFamily.Monospace))
             PillButton(stringResource(R.string.still_cancel), onCancel, height = 44.dp)
             Spacer(Modifier.width(8.dp))
-            PillButton(stringResource(if (info?.installed != null) R.string.still_packs_update else R.string.still_packs_get), onAdd, filled = true, height = 44.dp)
+            PillButton(stringResource(if (arrived) R.string.still_packs_turn_on else if (info?.installed != null) R.string.still_packs_update else R.string.still_packs_get), onAdd, filled = true, height = 44.dp)
         }
     }) {
         if (info == null) return@Sheet
@@ -608,7 +622,7 @@ internal fun ReviewSheet(info: InspectResult?, engine: StillPacks, onCancel: () 
         }
         Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(top = 12.dp)) {
             BasicText(stringResource(R.string.still_packs_code_stays_off), style = noteStyle())
-            BasicText(stringResource(R.string.still_packs_from_market), Modifier.padding(top = 6.dp), style = noteStyle())
+            BasicText(stringResource(if (arrived) R.string.still_packs_arrived else R.string.still_packs_from_market), Modifier.padding(top = 6.dp), style = noteStyle())
         }
     }
 }

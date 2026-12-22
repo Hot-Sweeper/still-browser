@@ -53,11 +53,11 @@ class Pack(
     val gestures: List<MutableMap<String, Any?>>,
     val images: List<MutableMap<String, Any?>>,
     val sounds: List<MutableMap<String, Any?>>,
-    val modules: List<Map<String, Any?>>,
+    val modules: List<PackModule>,
     val builtin: Boolean,
 ) {
     fun part(name: String): List<Map<String, Any?>> = when (name) {
-        "look" -> look; "layouts" -> layouts; "settings" -> settings; "gestures" -> gestures; "images" -> images; "sounds" -> sounds; "modules" -> modules
+        "look" -> look; "layouts" -> layouts; "settings" -> settings; "gestures" -> gestures; "images" -> images; "sounds" -> sounds
         else -> emptyList()
     }
 }
@@ -392,6 +392,7 @@ object PackValidator {
                 if (typeIn.containsKey("font")) {
                     val f = typeIn["font"]
                     if (f == "inter") type["font"] = "inter"
+                    else if (!c.fonts) { if (meantHere(e)) drop("$where.type.font", W.keepsFonts(appName), "fonts") }
                     else if (f !is String || !f.startsWith("fonts/") || !files.containsKey(f)) drop("$where.type.font", W.fontFile, "file")
                     else {
                         val covers = PackZip.fontCovers(files.getValue(f))
@@ -546,8 +547,9 @@ object PackValidator {
             }
             sounds += e
         }
-        val modules = ((m["modules"] as? List<*>) ?: emptyList<Any?>()).filterIsInstance<Map<*, *>>()
-            .map { x -> linkedMapOf<String, Any?>("slot" to (x["slot"]?.takeIf { it != "" && it != false && it != 0.0 }?.let { tpl(it) } ?: ""), "contract" to x["contract"]) }
+        // Modules: one that breaks a rule is left out, the rest of the pack stays.
+        ModuleCheck.undeclaredWasm(m["modules"], files)?.let { p -> refuse { it.wasmUndeclared(p) } }
+        val modules = ModuleCheck.modules(m["modules"], files, W) { where, reason -> drop(where, reason, "code") }
 
         // An option whose range does not fit a place it stands for is refused, and with it every use of it.
         val refused = badOptions.keys.toList()
@@ -605,7 +607,7 @@ object PackValidator {
             val forms = f?.get("forms") as? List<*>
             return (f == null || ((apps == null || app == null || app in apps) && (forms == null || form == null || form in forms))) && e["elsewhere"] != true
         }
-        return Look.PARTS.filter { p -> if (p == "modules") pack.modules.isNotEmpty() else pack.part(p).any { here(it) && hasValues(p, it) } }
+        return Look.PARTS.filter { p -> if (p == "modules") pack.modules.any { it.isFor(app, form) } else pack.part(p).any { here(it) && hasValues(p, it) } }
     }
 
     private fun hasValues(part: String, e: Map<String, Any?>): Boolean = when (part) {

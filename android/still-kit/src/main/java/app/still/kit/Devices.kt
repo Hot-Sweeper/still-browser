@@ -245,6 +245,7 @@ private fun DeviceRow(d: SyncDevice, now: Long, onDisconnect: () -> Unit) {
     val whenSynced = since(d.lastSync, now)
     val note = when {
         d.error == "clock-off" -> stringResource(R.string.still_sync_clock_off)
+        d.error == "cannot-save" -> stringResource(R.string.still_sync_cannot_save)
         d.error == "not-paired" -> stringResource(R.string.still_sync_not_known)
         d.error != null -> if (whenSynced != null) stringResource(R.string.still_sync_not_reached, whenSynced) else stringResource(R.string.still_sync_not_reached_yet)
         whenSynced != null -> stringResource(R.string.still_sync_last, whenSynced)

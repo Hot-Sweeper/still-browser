@@ -99,6 +99,8 @@
     <string name="still_packs_reaches_nothing">Reaches nothing on the internet</string>
     <string name="still_packs_reaches">Reaches %s</string>
     <string name="still_packs_code_stays_off">Its code stays off: it runs only in a later Still, after you turn Modules on. Its values apply now.</string>
+    <string name="still_packs_turn_on">Turn on</string>
+    <string name="still_packs_arrived">It came from another of your devices. Turning it on here turns it on only here.</string>
     <string name="still_packs_from_market">From the Still packs marketplace. The file matched the sha256 the marketplace lists.</string>
     <string name="still_cancel">Cancel</string>
     <plurals name="still_packs_options">

@@ -24,7 +24,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -227,6 +229,8 @@ fun Sheet(
 /** Where sheets draw: the whole screen. StillThemed puts one at the root; apps need not. */
 class SheetLayer internal constructor() {
     internal val entries = mutableStateListOf<SheetEntry>()
+    /** What the open ones lay over the page, the last on top ([SystemBars]). */
+    internal val covers = mutableStateListOf<SheetCover>()
 }
 
 internal class SheetEntry {
@@ -280,6 +284,19 @@ private fun SheetBody(
         else k.animateTo(0f, tween(m.sheetExitMs, easing = m.easeOut))
     }
     if (!open && k.value == 0f) return
+    val shade = Color.Black.copy(alpha = if (th.dark) 0.6f else 0.35f)
+    fun shown() = k.value * (1f - (drag / h).coerceIn(0f, 1f)) * (1f - aside.value)
+    val layer = LocalSheetLayer.current
+    val navigation = WindowInsets.navigationBars
+    val density = LocalDensity.current
+    DisposableEffect(layer, shade, th.c.slotLifted, navigation, density) {
+        val cover = SheetCover({ shade.copy(alpha = shade.alpha * shown().coerceIn(0f, 1f)) }) {
+            // The sheet's own colour once it stands behind more than half of the bar.
+            th.c.slotLifted.takeIf { h * k.value - drag > navigation.getBottom(density) / 2f && aside.value < 0.5f }
+        }
+        layer?.covers?.add(cover)
+        onDispose { layer?.covers?.remove(cover) }
+    }
     val sideways = if (swipeAside && open) Modifier.pointerInput(reduced) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
@@ -320,8 +337,8 @@ private fun SheetBody(
         val maxH = maxHeight * 0.86f
         val wide = constraints.maxWidth.toFloat()
         Box(
-            Modifier.fillMaxSize().graphicsLayer { alpha = k.value * (1f - (drag / h).coerceIn(0f, 1f)) * (1f - aside.value) }
-                .background(Color.Black.copy(alpha = if (th.dark) 0.6f else 0.35f))
+            Modifier.fillMaxSize().graphicsLayer { alpha = shown() }
+                .background(shade)
                 .clickable(remember { MutableInteractionSource() }, null, tap = Tap.None, onClick = onDismiss),
         )
         Column(
@@ -333,8 +350,11 @@ private fun SheetBody(
                 .navigationBarsPadding().imePadding().padding(bottom = 8.dp),
         ) {
             SheetHandle()
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { content() }
-            footer?.invoke()
+            // Its rows are not part of the settings group it was opened from.
+            CompositionLocalProvider(LocalIconColumn provides null) {
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { content() }
+                footer?.invoke()
+            }
         }
     }
     PredictiveBackHandler(enabled = open) { progress ->

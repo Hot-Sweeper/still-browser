@@ -62,6 +62,9 @@ class PhoneSyncReviewTest {
         fun gone(type: String, key: String, path: String) = signed(type, key, path, Field.from(mapOf("gone" to true, "at" to at()))!!)
         /** What it sends along when it says this phone was Disconnected. */
         var proof: List<Any?> = emptyList()
+        /** It goes on with a pairing for that word (`old`), and says the bare word again at this step: hello, nonce or confirm. */
+        var again = "hello"
+        private val nR = Pairing.nonce()
         /** It refuses every session, with these words. */
         var refuses: List<Any?>? = null
         /** The word that a device was Disconnected, by this one. */
@@ -72,7 +75,12 @@ class PhoneSyncReviewTest {
             val route = url.substringAfter("$SYNC_API/")
             asked += route
             if (route == "hello") return HttpAnswer(200, "{\"still\":\"sync\"}".toByteArray())
-            if (route == "pair/hello") return HttpAnswer(403, Json.stringify(linkedMapOf("error" to "disconnected", "records" to proof)).toByteArray())
+            if (route == "pair/hello" && again != "hello") Json.parse(String(body!!)).m().takeIf { it["old"] == true }?.let { b ->
+                val commit = Pairing.commit(keys.public, PublicKeys(b["x"] as String, b["s"] as String), nR)
+                return HttpAnswer(200, Json.stringify(linkedMapOf("id" to keys.id, "name" to name, "kind" to "computer", "x" to keys.xB64, "s" to keys.sB64, "pairing" to "p1", "commit" to SyncKeys.b64(commit))).toByteArray())
+            }
+            if (route == "pair/nonce" && again != "nonce") return HttpAnswer(200, Json.stringify(linkedMapOf("nonce" to SyncKeys.b64(nR))).toByteArray())
+            if (route.startsWith("pair/")) return HttpAnswer(403, Json.stringify(linkedMapOf("error" to "disconnected", "records" to proof)).toByteArray())
             if (route == "session" && refuses != null) return HttpAnswer(403, Json.stringify(linkedMapOf("error" to "not-paired", "records" to refuses)).toByteArray())
             if (route == "session") {
                 val b = Json.parse(String(body!!)).m()
@@ -574,6 +582,16 @@ class PhoneSyncReviewTest {
         assertEquals("refused", sync.status.value.connect?.reason)
         sync.connect(bad.url).join() // Try again
         assertEquals("refused", sync.status.value.connect?.reason)
+        // Nor at a later step, where the phone went on to have the codes compared.
+        bad.again = "nonce"
+        sync.connect(bad.url).join()
+        assertEquals(listOf("failed", "refused"), sync.status.value.connect.let { listOf(it?.phase, it?.reason) })
+        bad.again = "confirm"
+        sync.connect(bad.url).join()
+        assertEquals("code", sync.status.value.connect?.phase)
+        sync.confirmConnect()!!.join()
+        assertEquals(listOf("failed", "refused"), sync.status.value.connect.let { listOf(it?.phase, it?.reason) })
+        bad.again = "hello"
         assertEquals("the same phone", me, sync.status.value.device)
         assertEquals(listOf("Good"), sync.status.value.devices.map { it.name })
         sync.syncNow()

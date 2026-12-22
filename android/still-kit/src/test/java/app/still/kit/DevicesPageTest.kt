@@ -22,6 +22,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.still.kit.packs.FolderPackStore
+import app.still.kit.packs.PackFiles
+import app.still.kit.packs.PackZip
 import app.still.kit.packs.StillPacks
 import app.still.kit.sync.ConnectState
 import app.still.kit.sync.HeldRemovals
@@ -65,7 +67,7 @@ class DevicesPageTest {
     private val space = device("Space Station")
     private val states = mapOf(
         "none" to PhoneSyncStatus(),
-        "apart" to PhoneSyncStatus(home = true, full = true, devices = listOf(space.copy(error = "clock-off"), device("Black Pearl", "laptop", "not-paired"), device("Ares", error = "unreachable"), device("Studio"))),
+        "apart" to PhoneSyncStatus(home = true, full = true, devices = listOf(space.copy(error = "clock-off"), device("Black Pearl", "laptop", "not-paired"), device("Ares", error = "unreachable"), device("Studio"), device("Attic", error = "cannot-save"))),
         "out" to PhoneSyncStatus(home = true, disconnected = true, devices = listOf(space)),
         "again" to PhoneSyncStatus(home = true, again = listOf("Ares", "Black Pearl"), devices = listOf(space)),
         "lost" to PhoneSyncStatus(lost = true),
@@ -77,7 +79,7 @@ class DevicesPageTest {
     )
     /** What each state has to say, and what it must not. */
     private val says = mapOf(
-        "none" to listOf(R.string.still_sync_connect_line), "apart" to listOf(R.string.still_sync_clock_off, R.string.still_sync_not_known, R.string.still_sync_full),
+        "none" to listOf(R.string.still_sync_connect_line), "apart" to listOf(R.string.still_sync_clock_off, R.string.still_sync_not_known, R.string.still_sync_cannot_save, R.string.still_sync_full),
         "out" to listOf(R.string.still_sync_this_disconnected), "again" to listOf(R.string.still_sync_again), "lost" to listOf(R.string.still_sync_lost, R.string.still_sync_lost_why), "moved" to listOf(R.string.still_sync_moved),
         "held" to listOf(R.string.still_sync_keep, R.string.still_sync_disconnecting, R.string.still_sync_locked),
         "list" to listOf(R.string.still_sync_trouble_list, R.string.still_sync_trouble_list_what), "disk" to listOf(R.string.still_sync_trouble_disk, R.string.still_sync_trouble_disk_what), "files" to listOf(R.string.still_sync_trouble_files, R.string.still_sync_trouble_files_what),
@@ -161,6 +163,8 @@ class DevicesPageTest {
         rule.mainClock.autoAdvance = false
         val lang = RuntimeEnvironment.getApplication().resources.configuration.locales[0].language
         val packs = PacksState(StillPacks("still-music", store = FolderPackStore(File(tmp, "packs")), lang = lang), rule.activity)
+        // An older version of it is here: added again it would change nothing, so it goes first.
+        assertTrue(packs.engine.add(PackZip.write(PackFiles().apply { put("still-pack.json", """{"format":1,"id":"org.test.dune","name":"Dune","version":"1.0.0","author":"Example","look":[{"colors":{"dark":{"still-accent":"#e05a47"}}}]}""".toByteArray()) }), "file").ok)
         rule.setContent {
             StillThemed("oled", packs = null) {
                 Box(Modifier.fillMaxSize().background(LocalStill.current.canvas)) {
@@ -171,8 +175,9 @@ class DevicesPageTest {
         val line = rule.activity.getString(R.string.still_packs_missing)
         put(PhoneSyncStatus())
         assertTrue(rule.onAllNodesWithText(line, useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
-        put(PhoneSyncStatus(missing = listOf("moss" to "Moss", "slate-night" to "Slate Night")))
+        put(PhoneSyncStatus(missing = listOf("moss" to "Moss", "slate-night" to "Slate Night", "org.test.dune" to "Dune")))
         assertTrue(rule.onAllNodesWithText(line, useUnmergedTree = true).fetchSemanticsNodes().size == 2)
+        assertTrue(rule.onAllNodesWithText(rule.activity.getString(R.string.still_packs_missing_newer), useUnmergedTree = true).fetchSemanticsNodes().size == 1)
         shot("missing")
     }
     @Test @Config(qualifiers = "+en") fun packsThatWaitInEnglish() = missing()

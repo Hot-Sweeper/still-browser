@@ -17,10 +17,16 @@ interface PackStore {
     fun readPack(fingerprint: String): ByteArray?
     fun writePack(fingerprint: String, zip: ByteArray)
     fun deletePack(fingerprint: String)
+    /** This phone's own yes to packs' modules ([Approvals]). Kept apart from the state: it never syncs and goes into no backup. */
+    fun loadApprovals(): String?
+    fun saveApprovals(json: String)
 }
 
 class MemoryPackStore : PackStore {
     private var state: String? = null
+    private var approvals: String? = null
+    override fun loadApprovals() = approvals
+    override fun saveApprovals(json: String) { approvals = json }
     val packs = LinkedHashMap<String, ByteArray>()
     override fun loadState() = state
     override fun saveState(json: String) { state = json }
@@ -29,8 +35,13 @@ class MemoryPackStore : PackStore {
     override fun deletePack(fingerprint: String) { packs.remove(fingerprint) }
 }
 
-/** packs/state.json and packs/files/<sha256>.stillpack, written through a temp file and a rename. */
-class FolderPackStore(val dir: File) : PackStore {
+/**
+ * packs/state.json and packs/files/<sha256>.stillpack, written through a temp file and a rename.
+ * [approvals]: a file outside what a backup carries to another phone (Context.noBackupFilesDir).
+ */
+class FolderPackStore(val dir: File, private val approvals: File = File(dir, "approvals.json")) : PackStore {
+    override fun loadApprovals(): String? = approvals.takeIf { it.isFile }?.readText()
+    override fun saveApprovals(json: String) = write(approvals, json.toByteArray())
     private val files = File(dir, "files")
     private val name = Regex("^[0-9a-f]{64}$")
     override fun loadState(): String? = File(dir, "state.json").takeIf { it.isFile }?.readText()
@@ -87,6 +98,8 @@ class PackRow(
     val swatches: List<String>,
     /** On this phone, but not in this app's list ([StillPacks.available]). */
     val available: Boolean = false,
+    /** It came from another device with modules: off here until its review sheet is answered ([StillPacks.review], [StillPacks.approve]). */
+    val locked: Boolean = false,
 )
 class AddResult(
     val ok: Boolean, val reason: String? = null, val id: String? = null, val name: String? = null,
@@ -107,6 +120,8 @@ class InspectResult(
     val description: String = "", val modules: List<ModuleLine> = emptyList(), val fingerprint: String? = null, val summary: String = "",
     val left: List<LeftOut> = emptyList(), val installed: String? = null,
 )
+/** What the last yes on this phone did not cover yet. [first]: there was none. */
+class NewSince(val slots: List<String>, val hosts: List<String>, val first: Boolean)
 class RemovedPack(val id: String, val name: String, val at: Long)
 class LayoutChoice(val name: String, val from: String, val options: Map<String, Any?>)
 sealed class PackImage(val from: String) {
@@ -139,6 +154,12 @@ class StillPacks(
     private val state: MutableMap<String, Any?>
     private class Body(val v: Validated, val files: PackFiles, val fingerprint: String)
     private val bodies = LinkedHashMap<String, Body>()
+    private val approvals = Approvals({ store.loadApprovals() }, { store.saveApprovals(it) })
+    private val changedCode = HashSet<String>()
+    // Yes to exactly the files that are here, whether or not Modules is on.
+    private fun approvedHere(id: String) = bodies[id].let { it != null && approvals.holds(id, it.fingerprint) }
+    /** A pack with modules another device sent stays off until this phone's own yes. The lock is worked out here, never synced. */
+    private fun lockedHere(id: String) = (installed()[id] as? Map<*, *>)?.get("arrived") == true && bodies[id]?.v?.pack?.modules?.isNotEmpty() == true && !approvedHere(id)
 
     /** oled, dark or light: the theme in use, for option notes and swatches. */
     var theme: String? = null
@@ -175,7 +196,7 @@ class StillPacks(
         if (contract != null && user["made"] !is String) { user["made"] = newMark(); fresh = true }
         for ((id, rec) in installed().entries.toList()) {
             val b = rec.let { loadBody(it.obj()) }
-            if (b == null) installed().remove(id) else bodies[id] = b
+            if (b == null) installed().remove(id) else { bodies[id] = b; if (approvals.changed(id, b.fingerprint, now())) changedCode += id }
         }
         if (fresh && read) save()
     }
@@ -213,7 +234,7 @@ class StillPacks(
     /** What the list says about a pack, to read: what was not set reads as its default. */
     private fun entry(id: String): Map<String, Any?> {
         val e = (current()["packs"] as? Map<*, *>)?.get(id) as? Map<*, *>
-        return linkedMapOf("on" to (e?.get("on") == true), "asked" to (e?.get("asked") == true),
+        return linkedMapOf("on" to (e?.get("on") == true && !lockedHere(id)), "asked" to (e?.get("asked") == true),
             "parts" to ((e?.get("parts") as? MutableMap<*, *>) ?: LinkedHashMap<String, Any?>()), "options" to ((e?.get("options") as? MutableMap<*, *>) ?: LinkedHashMap<String, Any?>()))
     }
     /** The same to write: only what is set is kept, a default written down would count as a change. */
@@ -283,7 +304,9 @@ class StillPacks(
         val files = PackZip.normalise(PackZip.read(store.readPack(fp)!!))
         val v = PackValidator.validate(manifestOf(files), files, here)
         deepChecks(v, files)
-        Body(v, files, fp)
+        // A stored fingerprint is only a claim. For a pack with code it is worked out again, so a yes
+        // never holds for files that changed on the disk.
+        Body(v, files, if (v.pack.modules.isEmpty()) fp else PackZip.fingerprint(files))
     } catch (_: Exception) { null }
 
     private fun manifestOf(files: Map<String, ByteArray>): Any? = try {
@@ -328,8 +351,8 @@ class StillPacks(
             e["asked"] == true || p.options.none { it.required }, !p.builtin && here, here,
             has.map { PartRow(it, words.part.getValue(it), ps[it] ?: Look.PART_ON.getValue(it), it == "modules") },
             has.isNotEmpty(), optionsOf(id),
-            body?.v?.dropped?.toList() ?: emptyList(), (body?.v?.notes ?: emptyList()) + noteLines(id),
-            body?.v?.summary ?: "", body?.fingerprint, swatchesOf(p), available = !here,
+            body?.v?.dropped?.toList() ?: emptyList(), (body?.v?.notes ?: emptyList()) + noteLines(id) + moduleNotes(id),
+            body?.v?.summary ?: "", body?.fingerprint, swatchesOf(p), available = !here, locked = lockedHere(id),
         )
     }
 
@@ -340,7 +363,7 @@ class StillPacks(
     )
 
     /** A .stillpack (zip) as it arrived. */
-    fun add(zip: ByteArray, source: String = "file"): AddResult = addWith(source) {
+    fun add(zip: ByteArray, source: String = "file"): AddResult = addWith(source, zip) {
         if (zip.size > PackLimits.TOTAL) refuse { it.packBig(PackLimits.TOTAL / (1024 * 1024)) }
         PackZip.read(zip)
     }
@@ -360,17 +383,15 @@ class StillPacks(
         val files = PackZip.normalise(PackZip.read(zip))
         val manifest = manifestOf(files)
         val v = PackValidator.validate(manifest, files, ctx)
-        val modules = ((manifest as? Map<*, *>)?.get("modules") as? List<*>).orEmpty().filterIsInstance<Map<*, *>>().map { m ->
-            val net = ((m["permissions"] as? Map<*, *>)?.get("network") as? List<*>).orEmpty().filterIsInstance<String>()
-            ModuleLine((m["slot"] as? String).orEmpty(), net)
-        }
-        InspectResult(true, null, v.pack.id, v.pack.name, v.pack.version, v.pack.author, PackText.of(v.pack.description, lang),
-            modules, PackZip.fingerprint(files), v.summary, v.dropped.toList(), bodies[v.pack.id]?.v?.pack?.version)
+        about(v, PackZip.fingerprint(files), bodies[v.pack.id]?.v?.pack?.version)
     } catch (err: PackError) {
         InspectResult(false, err.say(words))
     }
+    private fun about(v: Validated, fp: String, installed: String?) = InspectResult(true, null, v.pack.id, v.pack.name, v.pack.version, v.pack.author, PackText.of(v.pack.description, lang),
+        v.pack.modules.map { ModuleLine(it.slot, it.hosts) }, fp, v.summary, v.dropped.toList(), installed)
 
-    private fun addWith(source: String, read: () -> PackFiles): AddResult {
+    // [zip]: the file as it came, kept as it is, so what this phone shares or syncs is the very file it was given.
+    private fun addWith(source: String, zip: ByteArray? = null, read: () -> PackFiles): AddResult {
         try {
             val files = PackZip.normalise(read())
             val manifest = manifestOf(files)
@@ -381,8 +402,9 @@ class StillPacks(
             val was = bodies.containsKey(id)
             val same = was && bodies[id]?.fingerprint == fp
             val old = installed()[id] as? Map<*, *>
-            store.writePack(fp, PackZip.write(files))
+            store.writePack(fp, zip ?: PackZip.write(files))
             bodies[id] = Body(v, files, fp)
+            if (approvals.changed(id, fp, now())) changedCode += id
             installed()[id] = linkedMapOf<String, Any?>("fingerprint" to fp, "source" to source, "added" to ((old?.get("added") as? Number)?.toDouble() ?: now().toDouble()))
             (old?.get("fingerprint") as? String)?.let { if (it != fp) dropFileIfUnused(it) }
             removedList().removeAll { (it as? Map<*, *>)?.get("id") == id }
@@ -487,15 +509,50 @@ class StillPacks(
         commit("order", id)
     }
 
-    fun setOn(id: String, on: Boolean) {
-        if (!known(id)) return
+    /** False when nothing was turned on because this pack waits for its review sheet first ([PackRow.locked]). */
+    fun setOn(id: String, on: Boolean): Boolean {
+        if (!known(id)) return true
+        if (on && lockedHere(id)) return false
         val fresh = !told(id)
-        if (fresh && !on) return
+        if (fresh && !on) return true
         val e = entryW(id)
         e["on"] = on
         if (on) e["asked"] = true
         if (fresh) toTop(id)
         commit("on", id)
+        return true
+    }
+
+    /* ----- modules: this phone's own yes (PACK-FORMAT.md, Packs with modules) */
+    /** What the review sheet shows of a pack that is here and has modules, or null. */
+    fun review(id: String): InspectResult? = bodies[id]?.takeIf { it.v.pack.modules.isNotEmpty() }?.let { about(it.v, it.fingerprint, it.v.pack.version) }
+    /** What of it this phone never said yes to. */
+    fun newSince(id: String): NewSince {
+        val mods = bodies[id]?.v?.pack?.modules.orEmpty()
+        val slots = mods.map { it.slot }.distinct(); val hosts = mods.flatMap { it.hosts }.distinct()
+        val (hadSlots, hadHosts) = approvals.last(id) ?: return NewSince(slots, hosts, true)
+        return NewSince(slots - hadSlots.toSet(), hosts - hadHosts.toSet(), false)
+    }
+    /**
+     * The person's own yes on this phone, for exactly the files that are here now. It frees a pack
+     * another device sent. Its modules stay off with it: nothing in this kit runs them yet.
+     */
+    fun approve(id: String): Boolean {
+        val b = bodies[id] ?: return false
+        if (b.v.pack.modules.isEmpty()) return false
+        approvals.approve(id, b.fingerprint, b.v.pack.modules, now(), off = true)
+        changedCode -= id
+        commit("modules", id)
+        return true
+    }
+    /** Forget this phone's yes. */
+    fun revoke(id: String) { if (approvals.known(id)) { approvals.forget(id); commit("modules", id) } }
+    /** Pack id to the fingerprint this phone said yes to: what rememberPhoneSync(approvals = ...) asks for. */
+    fun approvals(): Map<String, String> = approvals.prints()
+    private fun moduleNotes(id: String): List<String> = when {
+        lockedHere(id) -> listOf(words.arrivedLocked)
+        id in changedCode && bodies[id]?.v?.pack?.modules?.isNotEmpty() == true -> listOf(words.codeChanged)
+        else -> emptyList()
     }
 
     fun setPart(id: String, part: String, on: Boolean) {
@@ -657,8 +714,8 @@ class StillPacks(
         return PackFont(bytes, path, f.from)
     }
 
-    /** The pack as a .stillpack (zip) to share. */
-    fun exportPack(id: String): ByteArray? = bodies[id]?.files?.let { PackZip.write(it) }
+    /** The pack as a .stillpack (zip) to share: the file as it came. */
+    fun exportPack(id: String): ByteArray? = bodies[id]?.let { b -> (installed()[id] as? Map<*, *>)?.get("fingerprint")?.let { store.readPack(it as String) } ?: PackZip.write(b.files) }
 
     fun on(fn: (PacksEvent) -> Unit): () -> Unit { listeners += fn; return { listeners -= fn } }
 

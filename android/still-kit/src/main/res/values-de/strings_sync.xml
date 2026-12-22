@@ -5,6 +5,7 @@
     <string name="still_sync_moved">Auf diesem Handy nicht verbunden. Deine Geräte sind vom alten nicht mitgekommen. Verbinde sie neu, um abzugleichen.</string>
     <string name="still_sync_again">Zum Abgleichen neu verbinden: %1$s</string>
     <string name="still_sync_others">Diese musst du danach auch neu verbinden: %1$s</string>
+    <string name="still_sync_cannot_save">Es kann gerade nichts speichern. Warum, steht dort in den Einstellungen unter Geräte.</string>
     <string name="still_sync_clock_off">Auf einem der beiden Geräte stimmt die Uhrzeit nicht. Stell sie richtig, dann gleichen sie wieder ab.</string>
     <string name="still_sync_not_known">Kennt dieses Handy nicht mehr. Verbinde es neu.</string>
     <string name="still_sync_lost">Verbinde deine Geräte nochmal</string>
@@ -19,5 +20,6 @@
     <string name="still_sync_trouble_files">Der Abgleich steht: Er kann seine Dateien auf diesem Handy nicht schreiben</string>
     <string name="still_sync_trouble_files_what">Er versucht es von selbst wieder. Bleibt das so, starte das Handy neu.</string>
     <string name="still_sync_comes_over">Einstellungen und Packs deiner anderen Geräte kommen dann hierher, und inzwischen Entferntes kann wieder da sein.</string>
+    <string name="still_packs_missing_newer">Die Datei von diesem Pack kam von keinem deiner Geräte. Entfern es, dann füg es neu hinzu.</string>
     <string name="still_packs_missing">Die Datei von diesem Pack kam von keinem deiner Geräte. Füg es auf einem davon neu hinzu, oder entfern es.</string>
 </resources>

@@ -103,6 +103,8 @@ class Contract(
     val gestures: List<GestureSpec> = emptyList(),
     /** Slot id to its name for a person (contracts/slots.json, title), as the contract holds it. */
     val slotTitles: Map<String, Any?> = emptyMap(),
+    /** False: the app keeps its own fonts ("fonts": false in its contract), so a pack's is left out. */
+    val fonts: Boolean = true,
 ) {
     companion object {
         /** [json]: the app's contract as JSON (layouts, settings, images, actions, gestures); null for the defaults. */
@@ -157,7 +159,7 @@ class Contract(
                 )
             }
             return Contract((c["version"] as? Number)?.toDouble() ?: 1.0, layouts, settings, images, icons, actions, gestures,
-                ((c["slots"] as? List<*>) ?: emptyList<Any?>()).filterIsInstance<Map<*, *>>().filter { it["title"] != null }.associate { it["id"].toString() to it["title"] })
+                ((c["slots"] as? List<*>) ?: emptyList<Any?>()).filterIsInstance<Map<*, *>>().filter { it["title"] != null }.associate { it["id"].toString() to it["title"] }, c["fonts"] != false)
         }
 
         fun parse(json: String): Contract = of(Json.parse(json).obj())

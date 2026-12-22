@@ -14,7 +14,7 @@ class LeftOutNames(
         val EN = LeftOutNames(
             plain = mapOf(
                 "value" to "The pack's value does not fit here", "none" to "This app does not have it", "never" to "Packs may not change this", "unknown" to "Still does not know this",
-                "file" to "Its file is missing or cannot be read", "long" to "It is longer than 2 seconds", "big" to "The picture is too large", "letters" to "It lacks some letters",
+                "file" to "Its file is missing or cannot be read", "long" to "It is longer than 2 seconds", "big" to "The picture is too large", "letters" to "It lacks some letters", "fonts" to "This app keeps its own fonts",
                 "oled" to "OLED always stays black", "code" to "Its code does not follow the rules",
                 "desktop" to "Only on the desktop", "phone" to "Only on the phone",
             ),
@@ -29,7 +29,7 @@ class LeftOutNames(
         val DE = LeftOutNames(
             plain = mapOf(
                 "value" to "Der Wert aus dem Pack passt hier nicht", "none" to "Das gibt es in dieser App nicht", "never" to "Das dürfen Packs nicht ändern", "unknown" to "Das kennt Still nicht",
-                "file" to "Die Datei fehlt oder ist nicht lesbar", "long" to "Länger als 2 Sekunden", "big" to "Das Bild ist zu groß", "letters" to "Es fehlen Buchstaben",
+                "file" to "Die Datei fehlt oder ist nicht lesbar", "long" to "Länger als 2 Sekunden", "big" to "Das Bild ist zu groß", "letters" to "Es fehlen Buchstaben", "fonts" to "Diese App behält ihre eigenen Schriften",
                 "oled" to "OLED bleibt immer schwarz", "code" to "Der Code hält sich nicht an die Regeln",
                 "desktop" to "Nur am Desktop", "phone" to "Nur am Handy",
             ),
@@ -47,6 +47,7 @@ class LeftOutNames(
 internal object LeftOutWords {
     private val WHERE = Regex("^(\\w+)(?:\\[\\d+\\])?(?:\\.(\\w+)(?:\\.(.+))?)?")
     private val OPTION = Regex("^option \"(.+)\"$")
+    private val SLOT = Regex("\\(([\\w.-]+)\\)")
     private val GROUP = Regex("^still-(canvas|text|muted|accent|line|danger|switch|changed|pill|slot|soul|title)")
     private fun spaced(key: String) = key.replace(Regex("([a-z0-9])([A-Z])"), "$1 $2").replace(Regex("[._/-]+"), " ").trim().lowercase().take(40)
 
@@ -63,7 +64,7 @@ internal object LeftOutWords {
             option != null -> titles[option] ?: quoted(t.option, option)
             where in t.about -> t.about[where]
             part == "options" -> t.option
-            part == "modules" -> t.module
+            part == "modules" -> SLOT.find(where)?.groupValues?.get(1)?.let { named(c.slotTitles[it]) } ?: t.module
             part == "look" && sub == "colors" -> {
                 val name = key.substringAfter('.', "")
                 val group = if (name.endsWith("-shadow")) "shadow" else GROUP.find(name)?.groupValues?.get(1) ?: ""
