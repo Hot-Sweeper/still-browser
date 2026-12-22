@@ -11,7 +11,10 @@
 //   setStartLook() what the new tab page shows of a pack, handed only to
 //                  Still's own page (StillStartParent.sys.mjs)
 //
-// Nothing of a pack goes to websites, and nothing in it runs.
+//   approvalsHost(P)  which packs may run code of their own on this computer
+//
+// Nothing of a pack goes to websites. Its code runs only in sealed pages
+// (ui/slot-guard-firefox.sys.mjs), never here.
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   HiddenFrame: "resource://gre/modules/HiddenFrame.sys.mjs",
@@ -26,6 +29,7 @@ const dir = Services.prefs.getStringPref("still.packs.testDir", "") || PathUtils
 const statePath = PathUtils.join(dir, "state.json");
 const ownPath = PathUtils.join(dir, "apps", "still.json");
 const lockPath = PathUtils.join(dir, ".lock");
+const approvalsPath = PathUtils.join(dir, "approvals.json");
 const PRINT = /^[0-9a-f]{64}$/;
 const STALE_MS = 10000; // a lock older than this was left behind (PACK-FORMAT.md)
 const WAIT_MS = 2000;
@@ -69,6 +73,17 @@ async function takeLock() {
   }
 }
 
+/** Two lists that say the same; the order of their keys does not count. */
+function sameList(one, other) {
+  const flat = (value) => Array.isArray(value) ? value.map(flat)
+    : value && typeof value === "object" ? Object.keys(value).sort().map((key) => [key, flat(value[key])]) : value;
+  try {
+    const lists = [one, other].map((text) => JSON.parse(text));
+    if (lists.some((list) => !list || typeof list !== "object" || Array.isArray(list))) return false;
+    return JSON.stringify(flat(lists[0])) === JSON.stringify(flat(lists[1]));
+  } catch { return false; }
+}
+
 function namedIn(stateBytes) {
   let disk = null;
   try { disk = JSON.parse(textOf(stateBytes)); } catch {}
@@ -101,23 +116,72 @@ export function packsHost(P, win) {
     async write(state, hash) {
       await IOUtils.makeDirectory(PathUtils.join(dir, "files"), { createAncestors: true });
       await IOUtils.makeDirectory(PathUtils.join(dir, "apps"), { createAncestors: true });
-      const have = new win.Set((await IOUtils.getChildren(PathUtils.join(dir, "files")))
-        .map((path) => PathUtils.filename(path).replace(/\.stillpack$/, "")).filter((print) => PRINT.test(print)));
-      const out = P.packsFolder.write(state, { app: "still", have });
-      for (const [print, bytes] of Object.entries(out.files)) if (PRINT.test(print)) await writeAtomic(archive(print), bytes);
+      // The lock before any look at the folder: the sync service takes away
+      // pack files nobody names, so what was there a moment ago may be gone.
       const release = await takeLock();
       if (!release) return { conflict: true };
       try {
-        if (await hashOf(await bytesOf(statePath), await bytesOf(ownPath)) !== hash) return { conflict: true };
-        await writeAtomic(statePath, out.state);
-        await writeAtomic(ownPath, out.app);
+        const there = await Promise.all([statePath, ownPath].map(bytesOf));
+        if (await hashOf(...there) !== hash) return { conflict: true };
+        const have = new win.Set((await IOUtils.getChildren(PathUtils.join(dir, "files")))
+          .map((path) => PathUtils.filename(path).replace(/\.stillpack$/, "")).filter((print) => PRINT.test(print)));
+        const out = P.packsFolder.write(state, { app: "still", have });
+        for (const [print, bytes] of Object.entries(out.files)) if (PRINT.test(print)) await writeAtomic(archive(print), bytes);
+        // A list that says the same stays as it is, however it is laid out:
+        // when a file was written is the time sync gives what changed in it.
+        const now = [];
+        for (const [index, [path, text]] of [[statePath, out.state], [ownPath, out.app]].entries()) {
+          if (sameList(text, textOf(there[index]))) { now.push(there[index]); continue; }
+          await writeAtomic(path, text);
+          now.push(new TextEncoder().encode(text));
+        }
         seen = await stamp();
-        const encoder = new TextEncoder();
-        return { ok: true, hash: await hashOf(encoder.encode(out.state), encoder.encode(out.app)) };
+        return { ok: true, hash: await hashOf(...now) };
       } finally { await release(); }
     },
     /** Another Still app wrote the lists since the last read or write. */
     changed: async () => seen !== null && await stamp() !== seen
+  };
+}
+
+/**
+ * packs/approvals.json: which packs may run code here, one file every Still app
+ * on this computer shares, never synced. host for the kit's hostApprovals. Only
+ * whole, exact records are read or written; a file that cannot be read is
+ * nobody approved.
+ */
+export function approvalsHost(P) {
+  let seen = null;
+  const read = async () => {
+    const out = { v: 1, packs: {} };
+    try {
+      if ((await IOUtils.stat(approvalsPath)).size > 4 * 1024 * 1024) return out;
+      for (const [id, record] of Object.entries(JSON.parse(await IOUtils.readUTF8(approvalsPath))?.packs || {})) {
+        const good = P.approvalRecord(id, record);
+        if (good) out.packs[id] = good;
+      }
+    } catch { /* no file yet */ }
+    return out;
+  };
+  return {
+    async read() { seen = await stampOf(approvalsPath); return read(); },
+    async write(changes) {
+      await IOUtils.makeDirectory(dir, { createAncestors: true });
+      const release = await takeLock();
+      if (!release) throw new Error("the packs folder is busy");
+      try {
+        const now = await read();
+        for (const [id, record] of Object.entries(changes || {})) {
+          const good = record === null ? null : P.approvalRecord(id, record);
+          if (good) now.packs[id] = good; else if (record === null) delete now.packs[id];
+        }
+        await writeAtomic(approvalsPath, `${JSON.stringify(now, null, 1)}\n`);
+        await IOUtils.setPermissions(approvalsPath, 0o600, false);
+        seen = await stampOf(approvalsPath);
+        return now;
+      } finally { await release(); }
+    },
+    changed: async () => seen !== null && await stampOf(approvalsPath) !== seen
   };
 }
 

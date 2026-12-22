@@ -915,7 +915,7 @@
   place-items: center;
   padding: 0;
   border: 1px solid var(--still-line);
-  border-radius: 17px;
+  border-radius: calc(17px * var(--still-radius, 1));
   background: var(--still-pill-strong);
   box-shadow: var(--still-shadow);
   opacity: 0;
@@ -1095,17 +1095,17 @@
   width: 22px;
   height: 22px;
   object-fit: contain;
-  border-radius: 6px;
+  border-radius: calc(6px * var(--still-radius, 1));
 }
 
-#still-layer .slot-favicon.brand-favicon { border-radius: 7px; }
+#still-layer .slot-favicon.brand-favicon { border-radius: calc(7px * var(--still-radius, 1)); }
 
 #still-layer .slot-favicon.placeholder {
   display: grid;
   place-items: center;
   color: var(--still-muted);
   background: color-mix(in srgb, var(--still-muted) 14%, transparent);
-  border-radius: 50%;
+  border-radius: calc(50% * var(--still-radius, 1));
   font-size: 13px;
   font-weight: 650;
 }
@@ -1133,7 +1133,7 @@
 #still-chrome .slot > .slot-icon .slot-favicon {
   width: calc(var(--slot-control) - 6px);
   height: calc(var(--slot-control) - 6px);
-  border-radius: 6px;
+  border-radius: calc(6px * var(--still-radius, 1));
 }
 #still-chrome .slot > .slot-icon .slot-favicon.placeholder {
   width: 100%;
@@ -1142,7 +1142,7 @@
 #still-chrome .slot > .slot-icon .slot-favicon.placeholder {
   color: var(--still-prompt-secondary);
   background: var(--still-prompt-button);
-  border-radius: 50%;
+  border-radius: calc(50% * var(--still-radius, 1));
   font-size: 14px;
 }
 #still-chrome .slot > .slot-title { translate: var(--slot-inset) 0; }
@@ -1170,7 +1170,7 @@
   color: var(--still-text);
   background: var(--still-prompt-button);
   border: 0;
-  border-radius: 50%;
+  border-radius: calc(50% * var(--still-radius, 1));
   cursor: pointer;
   opacity: 0;
   pointer-events: none;
@@ -1423,14 +1423,14 @@
   text-align: start;
   background: transparent;
   border: 0;
-  border-radius: 11px;
+  border-radius: calc(11px * var(--still-radius, 1));
   cursor: pointer;
   transition: background 140ms ease;
 }
 
 #still-layer .utility-list-item:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--still-accent) 13%, transparent); }
 #still-layer .utility-list-item:disabled { opacity: .42; cursor: default; background: transparent; }
-#still-layer .utility-list-item.action { margin-bottom: 5px; border-bottom: 1px solid var(--still-line); border-radius: 11px 11px 6px 6px; }
+#still-layer .utility-list-item.action { margin-bottom: 5px; border-bottom: 1px solid var(--still-line); border-radius: calc(11px * var(--still-radius, 1)) calc(11px * var(--still-radius, 1)) calc(6px * var(--still-radius, 1)) calc(6px * var(--still-radius, 1)); }
 #still-layer .utility-list-item.action.active { color: var(--still-accent); }
 .utility-list-item span,
 .utility-list-item small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1438,11 +1438,11 @@
 .utility-list-item small { margin-top: 2px; color: var(--still-muted); font-size: 11px; }
 .utility-panel-empty { padding: 18px 10px; color: var(--still-muted); text-align: center; font-size: 12px; }
 
-.download-item { padding: 10px; border-radius: 12px; }
+.download-item { padding: 10px; border-radius: calc(12px * var(--still-radius, 1)); }
 .download-item:hover { background: color-mix(in srgb, var(--still-accent) 9%, transparent); }
 .download-title { overflow: hidden; font-size: 13px; font-weight: 620; text-overflow: ellipsis; white-space: nowrap; }
 .download-meta { margin-top: 3px; color: var(--still-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
-.download-progress { height: 3px; margin-top: 8px; overflow: hidden; background: color-mix(in srgb, var(--still-muted) 22%, transparent); border-radius: 3px; }
+.download-progress { height: 3px; margin-top: 8px; overflow: hidden; background: color-mix(in srgb, var(--still-muted) 22%, transparent); border-radius: calc(3px * var(--still-radius, 1)); }
 .download-progress[hidden] { display: none; }
 .download-progress > div { width: 0; height: 100%; background: var(--still-accent); border-radius: inherit; transition: width 180ms ease; }
 .download-progress.indeterminate > div { width: 30%; animation: still-download-indeterminate 1.1s linear infinite; }
@@ -1499,7 +1499,7 @@
   padding: 12px 18px;
   background: rgba(246, 246, 247, .824);
   border: 1px solid rgba(0, 0, 0, .11);
-  border-radius: 57px;
+  border-radius: calc(57px * var(--still-radius, 1));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .46), 0 11px 52px rgba(0, 0, 0, .42), 0 3px 18px rgba(0, 0, 0, .48);
   opacity: 0;
   pointer-events: none;
@@ -1542,7 +1542,7 @@
   padding: 0;
   background: transparent;
   border: 0;
-  border-radius: 999px;
+  border-radius: calc(43px * var(--still-radius, 1));
   cursor: pointer;
   opacity: 0;
   filter: blur(38px);
@@ -1570,12 +1570,12 @@
   transition: transform 82ms ease-out, filter 82ms ease-out;
 }
 
-#still-layer .tab-dock-favicon { width: 58px; height: 58px; border-radius: 14px; pointer-events: none; }
+#still-layer .tab-dock-favicon { width: 58px; height: 58px; border-radius: calc(14px * var(--still-radius, 1)); pointer-events: none; }
 #still-layer .tab-dock-favicon.placeholder {
   font-size: 24px;
   background: color-mix(in srgb, var(--still-muted) 18%, transparent);
   border: 1px solid color-mix(in srgb, var(--still-text) 12%, transparent);
-  border-radius: 50%;
+  border-radius: calc(50% * var(--still-radius, 1));
 }
 .tab-dock-empty-icon {
   width: 58px;
@@ -1608,7 +1608,8 @@
   color: var(--still-text);
   background: var(--still-prompt-bg);
   border: 1px solid var(--still-slot-active-edge);
-  border-radius: 999px;
+  /* A pill however many lines it has, until a pack asks for less than Still's corners. */
+  border-radius: max(calc(21px * var(--still-radius, 1)), calc((var(--still-radius, 1) - .999) * 999999px));
   box-shadow: var(--still-slot-shadow);
   opacity: 0;
   visibility: hidden;
@@ -1627,7 +1628,7 @@
   flex: none;
   height: var(--toast-control);
   background: var(--still-prompt-button);
-  border-radius: 999px;
+  border-radius: calc(15px * var(--still-radius, 1));
 }
 #still-toast .toast-bookmark { width: var(--toast-control); display: grid; place-items: center; }
 #still-toast .toast-bookmark svg { width: 18px; height: 18px; fill: currentColor; stroke-width: 1px; }
@@ -1713,7 +1714,7 @@
   padding: 18px;
   background: color-mix(in srgb, var(--still-pill-strong) 92%, transparent);
   border: 1px solid color-mix(in srgb, var(--still-text) 17%, transparent);
-  border-radius: 24px;
+  border-radius: calc(24px * var(--still-radius, 1));
   box-shadow: 0 30px 90px rgba(0, 0, 0, .46), 0 6px 22px rgba(0, 0, 0, .23);
   transform: translateY(14px) scale(.965);
   filter: blur(8px);
@@ -1741,7 +1742,7 @@
   padding: 0;
   background: color-mix(in srgb, var(--still-muted) 13%, transparent);
   border: 1px solid var(--still-line);
-  border-radius: 11px;
+  border-radius: calc(11px * var(--still-radius, 1));
   cursor: pointer;
 }
 
@@ -1751,7 +1752,7 @@
   overflow: hidden;
   color: var(--still-muted);
   background: color-mix(in srgb, var(--still-muted) 9%, transparent);
-  border-radius: 13px;
+  border-radius: calc(13px * var(--still-radius, 1));
   font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1770,7 +1771,7 @@
   text-align: start;
   background: transparent;
   border: 1px solid transparent;
-  border-radius: 16px;
+  border-radius: calc(16px * var(--still-radius, 1));
   cursor: pointer;
   transition: background 130ms ease, border-color 130ms ease;
 }
@@ -1780,7 +1781,7 @@
   border-color: color-mix(in srgb, var(--still-text) 11%, transparent);
 }
 
-#still-layer .replacement-favicon { width: 27px; height: 27px; border-radius: 8px; }
+#still-layer .replacement-favicon { width: 27px; height: 27px; border-radius: calc(8px * var(--still-radius, 1)); }
 .replacement-copy { min-width: 0; display: grid; gap: 3px; }
 .replacement-copy strong,
 .replacement-copy span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1879,7 +1880,7 @@
   /* Twice the slightly see-through fill: solid over the page. */
   background: linear-gradient(var(--still-pill-strong), var(--still-pill-strong)), var(--still-pill-strong);
   border: 1px solid color-mix(in srgb, var(--still-accent) 55%, transparent);
-  border-radius: calc(var(--still-toolbar-height) / 2 + 1px);
+  border-radius: calc((var(--field-height, 43px) / 2 + 1px) * var(--still-radius, 1));
   box-shadow: 0 2px 6px rgba(0, 0, 0, .18), 0 18px 38px -16px rgba(0, 0, 0, .6);
   pointer-events: auto;
   -moz-window-dragging: no-drag;
@@ -1953,7 +1954,7 @@
   text-align: start;
   background: transparent;
   border: 0;
-  border-radius: 999px;
+  border-radius: calc(19px * var(--still-radius, 1));
   cursor: pointer;
   animation: still-row-in 140ms var(--still-ease) both;
 }
@@ -1970,7 +1971,7 @@
 #still-layer .address-icon {
   width: 20px;
   height: 20px;
-  border-radius: 5px;
+  border-radius: calc(5px * var(--still-radius, 1));
   object-fit: contain;
 }
 
@@ -2351,7 +2352,7 @@
   align-items: center;
   gap: 9px;
   padding: 0 10px;
-  border-radius: 999px;
+  border-radius: calc((var(--still-toolbar-height, 43px) / 2) * var(--still-radius, 1));
   color: var(--still-text);
   background: var(--still-slot-lifted);
   border: 1px solid var(--still-slot-lifted-edge);
@@ -2388,7 +2389,7 @@
   gap: 9px;
   padding: 0 10px;
   border: 1.5px dashed rgba(var(--still-agent-rgb), .8);
-  border-radius: 999px;
+  border-radius: calc((var(--still-toolbar-height, 43px) / 2) * var(--still-radius, 1));
   color: var(--still-text);
   background: color-mix(in srgb, var(--still-pill) 78%, transparent);
   opacity: 0;
@@ -3189,7 +3190,7 @@
   font-weight: 560;
   background: color-mix(in srgb, var(--still-text) 7%, transparent);
   border: 0;
-  border-radius: 9px;
+  border-radius: calc(9px * var(--still-radius, 1));
   cursor: pointer;
   transition: background-color 130ms var(--still-ease-out), color 130ms var(--still-ease-out), scale 160ms var(--still-ease-out-strong);
 }
@@ -3211,7 +3212,7 @@
   justify-content: center;
   margin-left: 4px;
   padding: 0;
-  border-radius: 50%;
+  border-radius: calc(50% * var(--still-radius, 1));
   background: color-mix(in srgb, var(--still-text) 6%, transparent);
   box-shadow: inset 0 0 0 1px transparent;
   transition: background-color 130ms var(--still-ease-out), box-shadow 130ms var(--still-ease-out), scale 220ms var(--still-ease-out-strong);
@@ -3283,7 +3284,7 @@
   position: relative;
   aspect-ratio: 16 / 10;
   overflow: hidden;
-  border-radius: 10px;
+  border-radius: calc(10px * var(--still-radius, 1));
   background: color-mix(in srgb, var(--still-text) 7%, transparent);
   transition: box-shadow 160ms var(--still-ease-out);
 }
@@ -3329,7 +3330,7 @@
   font-weight: 650;
   white-space: nowrap;
   background: rgb(var(--still-agent-rgb));
-  border-radius: 6px;
+  border-radius: calc(6px * var(--still-radius, 1));
 }
 .agent-tile-who:empty { display: none; }
 .agent-tile-info {
@@ -3371,7 +3372,7 @@
   color: #fff;
   background: rgba(0, 0, 0, .58);
   border: 0;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--still-radius, 1));
   opacity: 0;
   cursor: pointer;
   transition: opacity 130ms var(--still-ease-out), background-color 130ms var(--still-ease-out), scale 160ms var(--still-ease-out-strong);
@@ -3545,7 +3546,7 @@
   align-items: center;
   gap: 8px;
   padding: 0 5px 0 7px;
-  border-radius: 999px;
+  border-radius: calc((var(--still-toolbar-height) / 2 - 3px) * var(--still-radius, 1));
   outline: none;
   transition: background-color 150ms var(--still-ease-out);
 }
@@ -3777,7 +3778,7 @@
   height: 28px;
   padding: 7px;
   border: none;
-  border-radius: 50%;
+  border-radius: calc(50% * var(--still-radius, 1));
   color: var(--still-text);
   cursor: pointer;
   background: transparent;
@@ -3810,7 +3811,7 @@
   color: var(--still-text);
   background: color-mix(in srgb, var(--still-text) 6%, transparent);
   border: 0;
-  border-radius: 999px;
+  border-radius: calc(17px * var(--still-radius, 1));
   outline: none;
   font: inherit;
   font-size: 13px;
@@ -3837,7 +3838,7 @@
   text-align: start;
   background: transparent;
   border: 0;
-  border-radius: 11px;
+  border-radius: calc(11px * var(--still-radius, 1));
   cursor: pointer;
   transition: scale 220ms var(--still-ease-out-strong), background-color 130ms var(--still-ease-out);
 }
@@ -3854,7 +3855,7 @@
   display: grid;
   place-items: center;
 }
-#still-layer .history-icon img { width: 18px; height: 18px; border-radius: 4px; object-fit: contain; }
+#still-layer .history-icon img { width: 18px; height: 18px; border-radius: calc(4px * var(--still-radius, 1)); object-fit: contain; }
 #still-layer .history-letter {
   width: 24px;
   height: 24px;
@@ -3862,7 +3863,7 @@
   place-items: center;
   color: var(--still-muted);
   background: color-mix(in srgb, var(--still-muted) 16%, transparent);
-  border-radius: 50%;
+  border-radius: calc(50% * var(--still-radius, 1));
   font-size: 11px;
   font-weight: 650;
 }
@@ -3880,7 +3881,7 @@
 /* An icon that would sink into the theme: one colour takes the text's, a
    coloured one sits on a small plate of the opposite tone. */
 #still-layer .history-icon.recolour img { filter: brightness(0) invert(.92); }
-#still-layer .history-icon.plate { background: rgba(241, 241, 238, .95); border-radius: 6px; width: 22px; height: 22px; flex-basis: 22px; margin: 1px; }
+#still-layer .history-icon.plate { background: rgba(241, 241, 238, .95); border-radius: calc(6px * var(--still-radius, 1)); width: 22px; height: 22px; flex-basis: 22px; margin: 1px; }
 @media (prefers-color-scheme: light) {
   #still-layer .history-icon.recolour img { filter: brightness(0) opacity(.8); }
   #still-layer .history-icon.plate { background: #1d1d1e; }
@@ -4083,7 +4084,16 @@
   gap: 10px;
   width: var(--still-column);
   padding: 10px;
-  & .top-controls { flex-wrap: wrap; }
+  /* As many to a row as fit; minimise, maximise and Close always end the first one. */
+  & .top-controls {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, var(--still-toolbar-height));
+    justify-content: space-between;
+    & > .close-control { grid-area: 1 / -2; }
+    & > .minimize-control { grid-area: 1 / -3; }
+    &:has(> .maximize-control:not([hidden])) > .minimize-control { grid-area: 1 / -4; }
+    & > .maximize-control { grid-area: 1 / -3; }
+  }
   & .slide-nav { flex-wrap: wrap; order: 1; }
   & .slot-row { flex: 0 1 auto; grid-template-columns: minmax(0, 1fr); }
   & .slot.carried { z-index: 5; }
@@ -4130,7 +4140,7 @@
   padding: 0;
   background: transparent;
   border: none;
-  border-radius: 50%;
+  border-radius: calc(50% * var(--still-radius, 1));
   cursor: pointer;
   -moz-window-dragging: no-drag;
   transition: background-color var(--still-dur-hover, 130ms) var(--still-ease-out), scale var(--still-dur-press-out, 220ms) var(--still-ease-out-strong);
@@ -4139,8 +4149,9 @@
 #still-layer #still-address .nav-control:active { scale: var(--still-press-scale, .93); transition-duration: 70ms; }
 #still-layer #still-address .nav-control:disabled { color: color-mix(in srgb, var(--still-text) 34%, transparent); background: transparent; cursor: default; }
 
-/* The site: its connection and its address. Always Still's own colours and
-   size, on a ground of its own (OWN in still-packs.js). */
+/* The site: its connection and its address. Always Still's own size, font,
+   icon and red; ground, text and corners go with a pack (SITE in
+   still-packs.js, siteLook in pages.js). */
 #still-address .site {
   flex: 1 1 0;
   min-width: 0;
@@ -4148,8 +4159,8 @@
   display: flex;
   align-items: center;
   color: var(--still-text);
-  background: color-mix(in srgb, var(--still-text) 7%, var(--still-canvas));
-  border-radius: 18px;
+  background: var(--still-site-field, color-mix(in srgb, var(--still-text) 7%, var(--still-canvas)));
+  border-radius: calc(18px * var(--still-radius, 1));
   font-size: 14px;
   cursor: text;
   -moz-window-dragging: no-drag;
@@ -4170,7 +4181,7 @@
   padding: 0 8px;
   background: transparent;
   border: none;
-  border-radius: 15px;
+  border-radius: calc(15px * var(--still-radius, 1));
   cursor: pointer;
 }
 #still-layer .site-lock:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--still-text) 9%, transparent); }
@@ -4188,7 +4199,7 @@
   padding: 0 14px 0 0;
   background: transparent;
   border: none;
-  border-radius: 18px;
+  border-radius: calc(18px * var(--still-radius, 1));
   cursor: text;
   text-align: start;
   white-space: nowrap;
@@ -4200,7 +4211,7 @@
 .site-base { flex: none; font-weight: 560; }
 .site-rest { flex: 0 99999 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--still-muted); }
 .site-hint { color: var(--still-muted); }
-.address-sheet.up { display: flex; flex-direction: column; justify-content: flex-end; border-radius: 19px; }
+.address-sheet.up { display: flex; flex-direction: column; justify-content: flex-end; }
 .address-sheet.up[hidden] { display: none; }
 .address-sheet.up::before { top: auto; bottom: var(--field-height, 0px); }
 :root[still-address] #still-chrome .utility-panel[data-at="site"] { position: fixed; right: auto; left: calc(var(--still-inset-left) + 12px); top: calc(var(--still-inset-top) + 8px); transform-origin: 20px top; }
@@ -4228,3 +4239,63 @@
 }
 @media (max-width: 720px) { :root[still-base] .base-brand strong { display: none; } }
 :root[inDOMFullscreen] #still-address { display: none; }
+
+/* ------------------------------------- where a pack's module may draw */
+/* still-slots.js. No edge or fill of Still's own: what a module draws there
+   is never dressed as Still's. */
+#still-strip {
+  flex: 0 0 auto;
+  align-self: center;
+  width: 136px;
+  max-height: var(--still-toolbar-height);
+  overflow: clip;
+  opacity: 0;
+  pointer-events: none;
+  -moz-window-dragging: no-drag;
+  transition: opacity 140ms ease;
+}
+:root[still] browser.st-slot-frame { background: transparent !important; }
+#still-strip:not([data-mode="module"]) { position: absolute; visibility: hidden; }
+#still-chrome:is(.open, :focus-within) #still-strip[data-mode="module"],
+:root[still-tabs] #still-strip[data-mode="module"] { opacity: 1; pointer-events: auto; }
+:root:is([still-tabs="left"], [still-tabs="right"]) #still-strip { width: auto; align-self: stretch; order: 2; }
+:root[still-starting] #still-strip { visibility: hidden; }
+@media (max-width: 900px) { :root:not([still-tabs="left"], [still-tabs="right"]) #still-strip { position: absolute; visibility: hidden; } }
+/* Still's own mark beside it: which pack this is from. It stands still and
+   keeps Still's colours under any pack (OWN in still-packs.js). */
+#still-strip-mark {
+  flex: 0 0 auto;
+  align-self: center;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  margin-inline-end: calc(4px - var(--still-toolbar-gap));
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--still-canvas);
+  opacity: 0;
+  pointer-events: none;
+  cursor: pointer;
+  -moz-window-dragging: no-drag;
+  transition: opacity 140ms ease;
+}
+#still-strip-mark .control-icon { width: 14px; height: 14px; color: var(--still-muted); }
+#still-strip-mark:is(:hover, :focus-visible) .control-icon { color: var(--still-text); }
+#still-strip-mark:focus-visible { outline: 2px solid color-mix(in srgb, var(--still-accent) 70%, transparent); outline-offset: 1px; }
+#still-strip-mark:not(:has(+ #still-strip[data-mode="module"])) { position: absolute; visibility: hidden; }
+#still-chrome:is(.open, :focus-within) #still-strip-mark:has(+ #still-strip[data-mode="module"]),
+:root[still-tabs] #still-strip-mark:has(+ #still-strip[data-mode="module"]) { opacity: 1; pointer-events: auto; }
+:root:is([still-tabs="left"], [still-tabs="right"]) #still-strip-mark { order: 2; }
+:root[still-starting] #still-strip-mark { visibility: hidden; }
+@media (max-width: 900px) { :root:not([still-tabs="left"], [still-tabs="right"]) #still-strip-mark { position: absolute; visibility: hidden; } }
+#still-layer .st-menu.from-pack { min-width: 190px; }
+#still-layer .st-menu.from-pack .st-menu-head { padding: 7px 12px 4px; color: var(--still-muted); font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+.still-start { position: absolute; inset: 0; overflow: clip; pointer-events: none; }
+.still-start[hidden] { display: none; }
+/* Its page is not painted yet (Firefox's own rule for the browser): neither is this. */
+browser:is([blank], [pendingpaint]) ~ .still-start { visibility: hidden; }
+.still-start-section { position: absolute; max-height: 260px; overflow: clip; }
+.still-start-section[data-mode="module"] { pointer-events: auto; }
+.still-slide-out .still-start-section[data-mode="module"] { pointer-events: none; }

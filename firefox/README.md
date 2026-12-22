@@ -207,7 +207,7 @@ tabs, cookies and saved sign-ins.
 - `still agent <command>` does the same from a shell. Run `still agent help`
   for the list (tabs, open, snapshot, click, type, login, signed-in and more).
 - Inside Still, `chrome/content/StillAgent.sys.mjs` listens on
-  `$XDG_RUNTIME_DIR/still/agent.sock`, which only your user can open. When an
+  `$XDG_RUNTIME_DIR/still/browser/agent.sock`, which only your user can open. When an
   agent connects, it starts Firefox's own WebDriver BiDi engine in its
   "dynamic" mode, which Firefox built for AI assistants: `navigator.webdriver`
   stays false and no preferences change. It connects to that engine
@@ -334,11 +334,13 @@ and live view as above).
 - `npm run firefox:run` builds the extension, installs the runtime layers, and
   opens Still with the persistent profile `D:\Still Firefox Prototype\profile`
   (override with `STILL_FIREFOX_PROFILE`). No automation is attached.
+  Started from a checkout any other way, Still builds the extension itself when
+  a source changed since the last build (`check-build` tests it).
 - `npm run firefox:check` checks syntax and lints the extension.
 - `npm run firefox:check-packs`, `check-pack-parts`, `check-pack-safety` and
   `check-own-settings` put a loud pack (`tools/fixtures/carnival`) and a hostile
-  one in a disposable window: every part on, changed and off, the address and
-  questions untouched, your own choice on top, changes from another device.
+  one in a disposable window: every part on, changed and off, every type of
+  option on the Packs page, the address readable, questions untouched, your own choice on top, changes from another device.
 - `npm run firefox:check-chat` checks the side chat with a fake ACP agent
   (`tools/fake-acp-agent.js`); `-- --real` adds one plain Codex reply and
   `-- --t3` one T3 Code thread (both without tools).

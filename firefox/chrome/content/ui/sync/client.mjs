@@ -4,7 +4,7 @@
 //
 //   const answer = await call('status');                 // { device, home, devices, connect, held, ... }
 //   const host = syncHost({ kit: '/path/to/ui/vendor/still' });
-//   await host.call('status');  // { running: false, installed, runtime } when it is not running yet
+//   await host.call('status');  // { running: false, installed, runtime, devices } when it is not running
 //   await host.call('install'); // installs and starts it (the first Connect), then its status
 //   await host.repair();        // at the app's start: a unit whose node is gone is written again
 //   await host.flush();         // at the app's quit: Disconnects waiting out their Undo are done now
@@ -46,6 +46,14 @@ export function findNode(env = process.env) {
   return null;
 }
 
+/** The connected devices as the service left them, while it does not run: they are still connected. */
+function lastDevices(sync) {
+  const read = (n) => { try { return JSON.parse(fs.readFileSync(path.join(sync, n), 'utf8')) || {}; } catch { return {}; } };
+  const pending = read('pending.json');
+  return Object.entries(read('peers.json').peers || {}).filter(([id]) => !Object.hasOwn(pending, id))
+    .map(([id, p]) => ({ id, name: String(p?.name || id), kind: String(p?.kind || 'computer'), lastSync: Number(p?.lastSync) || null }));
+}
+
 /**
  * The host side an app exposes to its page (Settings, Devices). kit: the
  * app's web kit copy (holding sync/service.mjs). runtime: node when the
@@ -56,9 +64,10 @@ export function findNode(env = process.env) {
 export function syncHost({ kit, runtime = findNode(), electron = false, socket = places().socket, env = process.env, unit = places(env).unit, run = runCommand } = {}) {
   if (!runtime && electron) runtime = process.execPath;
   const usesElectron = !!runtime && electron && runtime === process.execPath && !!process.versions.electron;
+  const idle = (o = {}) => ({ running: false, installed: fs.existsSync(unit), runtime: !!runtime, devices: lastDevices(places(env).sync), ...o });
   const queued = new Map(); // device id -> a Disconnect the service did not take yet (it was restarting)
   async function install() {
-    if (!runtime) return { running: false, installed: false, runtime: false };
+    if (!runtime) return idle({ installed: false });
     const args = [path.join(kit, 'sync', 'service.mjs'), 'install', '--runtime', runtime, ...(usesElectron ? ['--electron'] : [])];
     await new Promise((resolve, reject) => {
       const p = spawn(runtime, args, { env: { ...env, ...(usesElectron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) }, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -71,7 +80,7 @@ export function syncHost({ kit, runtime = findNode(), electron = false, socket =
     for (let i = 0; i < 40; i++) {
       try { return await call('status', {}, { socket }); } catch { await new Promise((r) => setTimeout(r, 150)); }
     }
-    return { running: false, installed: true, runtime: true };
+    return idle();
   }
   return {
     async call(name, args = {}) {
@@ -83,7 +92,7 @@ export function syncHost({ kit, runtime = findNode(), electron = false, socket =
       } catch (e) {
         if (name === 'disconnect' && args?.id) queued.set(String(args.id), { ...args, undo: 0 });
         if (e.code !== 'not-running') throw e;
-        return { running: false, installed: fs.existsSync(unit), runtime: !!runtime };
+        return idle();
       }
     },
     /** At the app's start: writes the unit again when the node it names is gone, quietly. */

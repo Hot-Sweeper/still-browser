@@ -7,15 +7,19 @@ const P = StillUI.packs;
 const main = document.querySelector("main");
 
 window.startPages = async function (bridge) {
-  const { packsHost } = ChromeUtils.importESModule("resource://still/StillPacks.sys.mjs");
+  const { packsHost, approvalsHost } = ChromeUtils.importESModule("resource://still/StillPacks.sys.mjs");
+  const { slotFrames } = ChromeUtils.importESModule("resource://still/ui/slot-guard-firefox.sys.mjs");
   const lang = bridge.language;
   const settings = window.installStillSettings(window.parent, bridge.settings);
   document.documentElement.lang = lang;
 
-  // No slot takes a pack's code here (contracts/slots.json), so there is
-  // nothing to approve and no approvals file is read.
-  const options = { app: "still", appName: "Still", form: "desktop", contract: bridge.contract, autoApply: false, approvals: P.memoryStore(), lang };
-  const original = P.lookVars(P.createPacks(options).look());
+  // A pack's own code runs in sealed pages (firefox/SECURITY.md, Modules), and
+  // only what was approved on this computer: one file for every Still app here.
+  StillUI.slotGuard({ navigation: true, permissions: true, requests: true, host: "firefox", frames: slotFrames });
+  const asked = approvalsHost(P);
+  const approvals = P.hostApprovals(asked, await asked.read(), { tell(error) { console.error(error); bridge.failed(); } });
+  const options = { app: "still", appName: "Still", form: "desktop", contract: bridge.contract, autoApply: false, approvals, lang };
+  const original = P.lookVars(P.createPacks({ ...options, approvals: P.memoryStore() }).look());
 
   const host = packsHost(P, window);
   const store = P.sharedStore(host, await host.read(), { tell(error) { console.error(error); bridge.failed(); } });
@@ -35,7 +39,58 @@ window.startPages = async function (bridge) {
     }
     return out;
   }
+  /** The address on a pack's ground (SITE in still-packs.js): the pack's corners, and its colours moved towards
+      black or white only as far as each needs to be read there. The red of "Not secure" stays Still's own red. */
+  const solid = (colour, share, under) => P.over([...colour.slice(0, 3), share], under);
+  const css = (colour) => `rgb(${colour.slice(0, 3).map(Math.round).join(", ")})`;
+  function siteLook(vars, theme) {
+    const out = Object.fromEntries(["--still-radius", "--st-r"].filter((name) => name in vars).map((name) => [name, vars[name]]));
+    const before = original[theme], now = { ...before, ...vars };
+    if (!Object.keys(vars).some((name) => name in before)) return out;
+    const read = (name, from) => {
+      let value = from[`--still-${name}`];
+      for (let n = 0, ref; n < 8 && (ref = /^var\((--[\w-]+)\)$/.exec(value || "")); n++) value = from[ref[1]];
+      return P.parseColor(value) || P.parseColor(before[`--still-${name}`]);
+    };
+    const WHITE = [255, 255, 255, 1], BLACK = [0, 0, 0, 1], TEXT = 4.5;
+    const worst = (colour, grounds) => Math.min(...grounds.map((ground) => P.contrast(colour, ground)));
+    const either = (grounds) => Math.max(worst(WHITE, grounds), worst(BLACK, grounds)) >= TEXT;
+    const readable = (colour, grounds, least = TEXT) => {
+      const end = worst(WHITE, grounds) >= worst(BLACK, grounds) ? WHITE : BLACK;
+      for (let n = 0; n < 20; n++) {
+        const next = solid(end, n / 20, colour).map(Math.round);
+        if (worst(next, grounds) >= least) return next;
+      }
+      return end;
+    };
+    const canvas = P.over(read("canvas", now), BLACK);
+    const pack = Object.fromEntries(["text", "muted", "accent", "pill-strong"].map((name) => [name, P.over(read(name, now), canvas)]));
+    // The field is the canvas with a little of the text in it. The open list
+    // lies on the pack's pill. Where neither black nor white could be read on
+    // all of them, there is one ground less.
+    let field = solid(readable(pack.text, [canvas]), 0.07, canvas), list = pack["pill-strong"];
+    if (!either([canvas, field])) field = canvas;
+    const grounds = () => [canvas, field, list, solid(pack.accent, 0.15, list)];
+    if (!either(grounds())) list = field;
+    if (!either(grounds())) pack.accent = pack.text;
+    const all = grounds(), text = readable(pack.text, all), colours = { text, muted: readable(pack.muted, all), accent: readable(pack.accent, all) };
+    // What Still itself shows with less contrast needs no more here.
+    const home = read("canvas", before), homeField = solid(read("text", before), 0.07, home);
+    for (const name of ["danger", "danger-press", "switch-on", "changed"]) {
+      const own = read(name, before);
+      colours[name] = readable(own, all, Math.min(TEXT, P.contrast(own, homeField)));
+    }
+    const faint = (share) => `rgba(${text.slice(0, 3).join(", ")}, ${share})`;
+    Object.assign(colours, { canvas, "site-field": field, pill: list, "pill-strong": list, "slot-fill": list, "soul-fill": list,
+      "pill-hover": solid(text, 0.06, list), "slot-fill-hover": solid(text, 0.06, list), "title-rest": text, "title-lit": text });
+    for (const [name, colour] of Object.entries(colours)) out[`--still-${name}`] = css(colour);
+    return Object.assign(out, { "--still-line": faint(0.16), "--still-soul-edge": faint(0.2), "--still-slot-edge": faint(0.16), "--still-slot-active-edge": faint(0.2) });
+  }
   let worn = [];
+  // What a pack never changes in these pages: the sheet that reviews its code, Connect, warnings
+  // (.st-trusted in ui/still-packs.js). Their rules come with the engine's own stylesheet.
+  const trustedLook = new CSSStyleSheet();
+  document.adoptedStyleSheets.push(trustedLook);
   function apply() {
     const theme = bridge.theme(), root = document.documentElement, vars = changes(theme);
     root.dataset.stillTheme = theme;
@@ -43,7 +98,8 @@ window.startPages = async function (bridge) {
     for (const name of worn) root.style.removeProperty(name);
     worn = Object.keys(vars);
     for (const name of worn) root.style.setProperty(name, vars[name]);
-    bridge.apply(engine, vars, theme);
+    trustedLook.replaceSync(worn.length ? engine.css() : "");
+    bridge.apply(engine, vars, theme, siteLook(vars, theme));
     // Where the window's bars stand now, and its theme on the picker.
     for (const [side, size] of Object.entries(bridge.insets())) root.style.setProperty(`--page-${side}`, size);
     if (StillUI.theme.get() !== bridge.choice()) StillUI.theme.set(bridge.choice());
@@ -68,8 +124,12 @@ window.startPages = async function (bridge) {
       return { ok: true, bytes: new Uint8Array(await blob.arrayBuffer()), type: "image/png" };
     } catch { return { ok: false }; }
   };
-  const labels = lang === "de" ? { fontLetters: "Schriften aus Packs nutzt Still nicht" } : { fontLetters: "Still does not use fonts from packs" };
-  const place = (page) => { main.replaceChildren(page); return page; };
+  // A toast of these pages (its Undo too) stands clear above an address bar at the bottom.
+  StillUI.toastInset(() => parseFloat(bridge.insets().bottom) || 0);
+  // What stood there goes: a Disconnect that could still be undone is done now.
+  const clear = () => main.querySelector(".st-devices")?.stop?.();
+  // Drawn again under the open Connect sheet: the group goes on asking for it, and ends by itself after it.
+  const place = (page) => { if (!document.querySelector(".st-review")) clear(); main.replaceChildren(page); return page; };
 
   /* ----- what is on screen: nothing, Settings, or Packs opened from it */
   let view = "", turn = 0, page = null;
@@ -94,8 +154,9 @@ window.startPages = async function (bridge) {
   function openPacks() {
     view = "packs";
     turn++;
+    clear();
     settings.close();
-    page = place(StillUI.packsPage(engine, { market, labels, onClose: () => openSettings() }));
+    page = place(StillUI.packsPage(engine, { market, sync: settings.devices, onClose: () => openSettings() }));
     main.scrollTop = 0;
     page.querySelector(".st-settings-close")?.focus({ preventScroll: true });
   }
@@ -103,6 +164,7 @@ window.startPages = async function (bridge) {
     view = "";
     turn++;
     page = null;
+    clear();
     settings.close();
     main.replaceChildren();
   }
@@ -119,7 +181,7 @@ window.startPages = async function (bridge) {
   window.updateTheme = apply;
   apply();
   // Another Still app changed the shared folder.
-  setInterval(async () => { if (await host.changed()) store.changed(); }, 1250);
+  setInterval(async () => { if (await host.changed()) store.changed(); if (await asked.changed()) approvals.refresh(); }, 1250);
 };
 
 window.frameElement.ready();

@@ -21,6 +21,9 @@ Before this change, the copy was made once and never refreshed.
 Still keeps its own Firefox sandbox inside it, unchanged. Inside, Still sees
 only:
 - its profile, side chat folder and icons;
+- the packs folder all Still apps share, which it can write: packs, your look
+  settings and the list of pack code you allowed;
+- one folder for its agent socket (`$XDG_RUNTIME_DIR/still/browser`);
 - Downloads, which it can write;
 - Desktop, Documents, Pictures, Videos and Music, read only, so uploads and
   drag and drop just work;
@@ -56,8 +59,13 @@ Still:
 - Plasma's menu cache.
 
 - Still's own `devices.js`, for the Devices group in Settings. It passes on a
-  fixed list of calls to the sync service all Still apps share. The request
-  names only "devices", never a program, a path or arguments.
+  fixed list of calls to the sync service all Still apps share, and the call
+  behind Continue in the Connect sheet installs and starts that service. The
+  request names only "devices", never a program, a path, arguments or
+  variables. The service's own socket and its keys are not inside the
+  sandbox: they were kept out on purpose, by giving the agent socket a folder
+  of its own, so nothing inside can go around the list or put another socket
+  in its place.
 - Still's own `quiet.js`, only while a pack's sounds are on. It answers yes or
   no: the computer is in Do Not Disturb or plays something. What plays is
   never read.
@@ -69,6 +77,12 @@ checks. Agents outside still reach Still through its agent socket.
 `STILL_SANDBOX=0` starts Still without the outer sandbox.
 
 What the outer sandbox does not stop:
+- A Still taken over completely can change the shared packs folder, and what
+  changes there goes to your other Still apps and connected devices: packs,
+  look, layout, keys. Nothing about safety, permissions, sign-ins, search or
+  agents is in it. It could also ask the sync service for what the Devices
+  group can, such as Disconnect. A new device still needs a person who
+  presses Connect on that device too.
 - The side chat's agents and T3 run outside on purpose, with your full
   access. A Still taken over completely could ask them to do things, as you
   can.
@@ -210,18 +224,31 @@ It can change Still's own parts (`contracts/`) and nothing more.
   written as single property values, never as style text. They reach only
   the parts listed in `PARTS` (`still-packs.js`). Sites never see them; the
   one page that does is Still's own new tab page.
-- *Always Still's own.* The site part of the address bar, the address sheet,
-  a slot being edited and the permissions panel are inside those parts, so
-  each gets Still's colours back (`OWN`). Permission questions, passkeys,
-  sign-in windows, an agent asking to be let in and every other prompt are
-  not in the list at all. A pack cannot hide, cover, move or recolour them,
-  and cannot replace an icon about safety (lock, shield, key, camera).
+- *Always Still's own.* The permissions panel is inside those parts, so it
+  gets Still's colours back (`OWN`). Permission questions, passkeys, sign-in
+  windows, an agent asking to be let in and every other prompt are not in the
+  list at all. A pack cannot hide, cover, move or recolour them, and cannot
+  replace an icon about safety (lock, shield, key, camera).
+- *The address.* The site part of the address bar, the address sheet and a
+  slot being edited (`SITE`) stand on the pack's ground, with its text colours
+  and corners, so the bar is one piece. That is all a pack changes there:
+  words, order, size, weight, font, opacity and the connection's icon are
+  Still's, and nothing can lie over it. Still works the colours out itself
+  (`siteLook` in `pages.js`): the ground is always solid, text has at least
+  4.5 to 1 on it or becomes black or white, and "Not secure" is Still's own
+  red, moved towards black or white only as far as the ground needs, never a
+  colour of the pack. `check-pack-safety.js` holds all of it against a pack
+  that tries.
 - *Pictures and sounds* are files a decoder must read, so no decoder runs on
   them in the browser's own process. An empty page in a sandboxed content
   process reads them and answers with plain pixels or samples, which are
   checked for kind and size (`safePicture`, `safeSound`). SVG is cleaned by
   the kit before. Nothing is ever loaded from the network.
-- *Fonts* in a pack are never opened. Still keeps its own.
+- *Fonts* in a pack are never opened, and the Packs page says so (`"fonts":
+  false` in `contracts/images.json`). In the window a font would be read in
+  the browser's own process. The new tab page does run in a sandboxed process,
+  but in the one of Still's extension, which may read every site and your
+  history: a fault in the font reader there would be worth as much.
 - *Settings.* Packs, and settings from your other devices, can only name
   what `contracts/settings.json` lists: five settings about look and feel.
   Privacy, permissions, protection, sign-ins, search and sites are not in
@@ -230,15 +257,54 @@ It can change Still's own parts (`contracts/`) and nothing more.
   Settings, and none of its keys work on a site or while you type.
 - *The way back.* Settings, Packs and Close are always reachable.
 
-A pack's own code (modules) does not run in Still, so `contracts/slots.json`
-is empty. The kit's module needs a sealed frame and a guard in the app that
-refuses every request the frame makes. The kit has that guard for Electron
-and Qt, not for Firefox. Where the frame would live is the other half. Tried
-in Firefox 160: a sandboxed frame in the window's page runs in the browser's
-own process, and one in Still's extension page has no rights of its own but
-shares a process with an extension that may read every site. What is missing:
-a content process only for modules, and a guard that stops their requests in
-the browser's process.
+**Modules.** A pack can bring code of its own for the places listed in
+`contracts/slots.json`: a section on the new tab page and a small strip in
+the bar. It is treated as an attacker. Each module gets a page with a process
+of its own, and nothing in Still, no site and no extension is in that process
+(`ui/slot-guard-firefox.sys.mjs`, from the shared kit; Linux only).
+
+What was tried first and is not used: a sandboxed frame in Still's window
+runs in the browser's own process, and one in the new tab page runs with
+Still's extension, which may read every site.
+
+| It cannot | because |
+| --- | --- |
+| Run unasked | Off until you approve it on this computer, for exactly the files the question was about (`packs/approvals.json`). It says what the module sees and which hosts it wants. If the pack changes while the question is open, nothing is allowed and it asks again |
+| Share a process | Its page is in a container used once and by nothing else, which Firefox gives a process of its own. Checked before any of its code runs; if the process, the rights or the flags are not as expected, it does not start |
+| Read anything | No origin, no session, no cookies or storage, every sandbox flag but scripts. Still's helpers, Firefox's password manager and those for tabs do not work in its page. A few of Firefox's small ones for every page (scrolling, form history, popup blocking, printing) do; they hold nothing of yours by themselves. It gets numbers for the strip and nothing for the section |
+| Reach the internet | The browser's process refuses every request its process makes, whatever the request says about itself, except https to hosts you approved, and sends those without cookies, sign-in or cache, never to this computer or your home network (the name is looked up just like the connection that follows). Its own process refuses the rest before it is a request (names looked up early, WebRTC, WebTransport) |
+| Leave its place | One load, then no navigation, not even a `#`. No popups, menus, lists, pickers, tooltips, link addresses, dialogs, fullscreen, drags or sounds without a press. Everything of Still lies above it, and the section is cut off at the page's edges. The section belongs to one page of one tab and is drawn only while that page is Still's own new tab page: Back, Forward, a redirect, a crash, another slot, tile or window ask again |
+| Pass for Still | The section stands under "From the pack X", and Still's own mark stands beside the strip, in Still's look, outside the module's reach: it names the pack and turns it off. No password field, no page title and no media information reach you or the desktop from a module, and a pack may not be called "Sign in to Still" or the like |
+| Take the keyboard | Focus comes only with a press on it or Tab. Keys typed elsewhere never reach it |
+| Freeze or fill the browser | The kernel bounds its memory. A thread of the browser's looks at it four times a second and ends it when it takes over 400 MB, works 15 s without rest, or makes the browser stall or grow. No WebGL, no filters or blending, which Firefox draws in its own process |
+| Stay | Turned off, changed or failed: its process is killed and the place is empty again |
+| Go through your slots | The strip's actions count only within a second of a real press on it, one for each press |
+
+Tracking protection, uBlock Origin and every preference are the same with and
+without modules: the guard adds its own observers for its own containers and
+changes no preference.
+
+What remains, worst case:
+
+- A module can cost about a second and some 300 MB, once, before it is ended.
+- Inside its place it can draw what it likes, also a picture of a lock or of a
+  password field. A module never needs a sign-in: do not type one there. The
+  heading and the mark say whose place it is, and a real password field ends it.
+- Someone who breaks out of Firefox's page sandbox with a module has what
+  anyone has who does that with a site: that one process, inside Firefox's
+  sandbox. The browser's process knows every request by the process it came
+  from, so naming another container, or none, does not help. Names could still
+  be looked up (DNS) without a request, since only the module's own process
+  refuses that, and what Firefox's other messages between processes allow is
+  Firefox's own boundary, not Still's.
+- The least tested part of the internet rule is a host you approved that
+  points Firefox elsewhere through its own DNS records or an Alt-Svc answer.
+- An approved host sees your IP address, like any site you open.
+- Still for Android runs no modules.
+
+`npm run firefox:check-modules` runs the example pack and broken ones in the
+real window (`--sandbox`: inside the outer sandbox). Every single attack is in
+the kit's `ui/packs/test/slot-firefox.test.mjs`.
 
 `npm run firefox:check-pack-safety` puts a pack that tries all of this in the
 real window.

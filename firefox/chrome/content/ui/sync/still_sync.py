@@ -3,7 +3,8 @@
 The same calls as client.mjs's syncHost, over the same unix socket
 ($XDG_RUNTIME_DIR/still/sync.sock, one JSON object per line). The page asks
 through the host's bridge; the host answers with what the service says, or,
-before the service runs, {"running": false, "installed": ..., "runtime": ...}.
+while the service does not run, {"running": false, "installed": ..., "runtime": ...,
+"devices": [...]} with the devices as it left them (they are still connected).
 'install' sets the service up (the first Connect) and starts it; that needs
 node on this computer, and says so plainly when it is missing.
 
@@ -104,20 +105,32 @@ class SyncHost:
         self.env = dict(os.environ if env is None else env)
         self.runtime = runtime if runtime is not None else find_node(self.env)
         p = places(self.env)
+        self.sync = p['sync']
         self.service = p['service']
         self.sock = sock_path or p['socket']
         self.unit = unit or p['unit']
         self.queued = {}  # device id -> a Disconnect the service did not take yet
         self.lock = threading.Lock()
 
+    def _read(self, name):
+        try:
+            with open(os.path.join(self.sync, name), encoding='utf-8') as f:
+                v = json.load(f)
+            return v if isinstance(v, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
     def _idle(self):
-        return {'running': False, 'installed': os.path.exists(self.unit), 'runtime': bool(self.runtime)}
+        peers, pending = self._read('peers.json').get('peers'), self._read('pending.json')
+        devices = [{'id': i, 'name': str(p.get('name') or i), 'kind': str(p.get('kind') or 'computer'), 'lastSync': p.get('lastSync') or None}
+                   for i, p in (peers.items() if isinstance(peers, dict) else []) if isinstance(p, dict) and i not in pending]
+        return {'running': False, 'installed': os.path.exists(self.unit), 'runtime': bool(self.runtime), 'devices': devices}
 
     def install(self):
         if not self.can_install:
             return self._idle()
         if not self.runtime:
-            return {'running': False, 'installed': False, 'runtime': False}
+            return {**self._idle(), 'installed': False}
         script = str(self.kit / 'sync' / 'service.mjs')
         r = subprocess.run([self.runtime, script, 'install', '--runtime', self.runtime],
                            env=self.env, capture_output=True, text=True, timeout=60)
@@ -128,7 +141,7 @@ class SyncHost:
                 return call('status', {}, self.sock)
             except SyncError:
                 time.sleep(0.15)
-        return {'running': False, 'installed': True, 'runtime': True}
+        return self._idle()
 
     def call(self, name, args=None):
         if name == 'install':

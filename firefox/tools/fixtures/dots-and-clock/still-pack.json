@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "id": "org.still-test.dots",
+  "name": "Dots and clock",
+  "version": "1.0.0",
+  "author": "Browser tests",
+  "license": "MIT",
+  "description": { "en": "A quiet clock on the new tab page and a dot for each slot in the bar", "de": "Eine ruhige Uhr im neuen Tab und ein Punkt für jeden Slot in der Leiste" },
+  "needs": { "look": 1, "still": 1 },
+  "modules": [
+    { "slot": "still.newtab", "contract": 1, "web": "modules/clock.mjs", "css": "modules/clock.css", "permissions": { "network": [] } },
+    { "slot": "still.strip", "contract": 1, "web": "modules/dots.mjs", "css": "modules/dots.css", "permissions": { "network": [] } }
+  ]
+}

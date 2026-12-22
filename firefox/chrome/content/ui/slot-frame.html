@@ -16,9 +16,13 @@
 <meta http-equiv="x-dns-prefetch-control" content="off">
 <meta name="referrer" content="no-referrer">
 <style>
-  html { color-scheme: dark light; background: transparent; font-family: var(--st-font, Inter, system-ui, sans-serif); font-size: calc(13px * var(--st-type, 1)); line-height: 1.4; color: var(--still-text); -webkit-font-smoothing: antialiased; }
+  /* As the app's own (still-ui.css): the bundled Inter draws "-" as wide as a minus. */
+  @font-face { font-family: "Still Hyphen"; src: local("Noto Sans"), local("Roboto"), local("Segoe UI"), local("Helvetica Neue"), local("DejaVu Sans"); unicode-range: U+002D; }
+  html { color-scheme: dark light; background: transparent; font-family: var(--st-font, Inter, system-ui, sans-serif); font-feature-settings: "cv11", "ss01"; font-size: calc(13px * var(--st-type, 1)); line-height: 1.4; color: var(--still-text); -webkit-font-smoothing: antialiased; }
   body { margin: 0; background: transparent; }
-  #still-slot { display: flow-root; }
+  /* Weightless, so whatever a pack writes for the module's element wins. */
+  :where(#still-slot) { display: flow-root; }
+  :where(#still-slot:focus) { outline: none; }
 </style>
 </head>
 <body>
@@ -63,46 +67,90 @@
   }, true);
   addEventListener('error', (e) => fail(e.message || (e.target && e.target.tagName ? `${e.target.tagName.toLowerCase()} failed` : 'error')), true);
   addEventListener('unhandledrejection', (e) => fail(e.reason && e.reason.message || e.reason), true);
-  // Only a real Escape goes on to the app, and only when the module left it
-  // alone (decided once the event is done). Nothing a script makes up, no
-  // modifiers: the app's shortcuts stay the app's.
+  // Two real keys are told, never as keys for the app: Escape, when the module
+  // left it alone (decided once the event is done), gives the keyboard back;
+  // Tab, because focus may then walk into the next module's frame.
   addEventListener('keydown', (e) => {
-    if (!e.isTrusted || e.key !== 'Escape' || e.ctrlKey || e.altKey || e.metaKey) return;
-    later(() => { if (!e.defaultPrevented) send({ type: 'key', key: 'Escape' }); }, 0);
+    if (!e.isTrusted) return;
+    byPress = false;
+    if ((e.key !== 'Escape' && e.key !== 'Tab') || e.ctrlKey || e.altKey || e.metaKey) return;
+    later(() => { if (!e.defaultPrevented) send({ type: 'key', key: e.key }); }, 0);
   }, true);
   // A real press inside the frame: the app lets keyboard focus follow it.
-  // Focus that arrives without one is taken back (StillUI.slot).
-  let touched = 0;
+  // Focus that arrives without one is taken back (StillUI.slot). When the press
+  // is over the app hears whether it ended in a field people write in: only
+  // then does the module keep the keyboard, else the app has its keys again.
+  let touched = 0, released = -1e9, byPress = false;
   addEventListener('pointerdown', (e) => {
-    if (!e.isTrusted || now() - touched < 150) return;
+    if (!e.isTrusted) return;
+    byPress = true;
+    if (now() - touched < 150) return;
     touched = now();
     send({ type: 'touch' });
   }, true);
-
-  // Ways around the policy's reports, closed before the module exists:
-  // a frame of its own (its blocked requests would be reported there, not
-  // here), document.open (it would remove the listeners above) and a meta
-  // refresh (a navigation; the host guard stops it, this only reports it).
-  const watched = new WeakSet();
-  const FRAMES = /^(IFRAME|FRAME|OBJECT|EMBED|PORTAL|FENCEDFRAME)$/;
-  const inspect = (node) => {
-    if (!node || node.nodeType !== 1) return;
-    if (FRAMES.test(node.nodeName)) { node.remove(); blocked('frame'); return; }
-    if (node.nodeName === 'META' && /refresh/i.test(node.httpEquiv || '')) { node.remove(); blocked('refresh'); return; }
-    if (node.querySelector && node.querySelector('iframe, frame, object, embed, portal, fencedframe, meta[http-equiv]')) for (const c of node.querySelectorAll('iframe, frame, object, embed, portal, fencedframe, meta[http-equiv]')) inspect(c);
+  const TEXT = 'input:not([type="button" i], [type="checkbox" i], [type="radio" i], [type="range" i], [type="color" i], [type="file" i], [type="submit" i], [type="reset" i], [type="image" i]), textarea, select, [contenteditable]:not([contenteditable="false" i])';
+  const matches = Element.prototype.matches, getter = (from) => Object.getOwnPropertyDescriptor(from, 'activeElement').get;
+  const inFocus = { 9: getter(Document.prototype), 11: getter(ShadowRoot.prototype) };
+  // In the page or in any tree inside it (roots, below).
+  const writes = () => {
+    for (let at = roots; at; at = at.next) { const a = apply(inFocus[at.type], at.root, []); if (a && apply(matches, a, [TEXT])) return true; }
+    return false;
   };
-  const mo = new MutationObserver((records) => { for (const r of records) for (const n of r.addedNodes) inspect(n); });
-  const observe = (target) => { if (target && !watched.has(target)) { watched.add(target); mo.observe(target, { childList: true, subtree: true }); } };
+  const rest = (text) => { released = now(); send({ type: 'rest', text }); };
+  for (const type of ['pointerup', 'pointercancel', 'contextmenu', 'dragend']) addEventListener(type, (e) => { if (e.isTrusted) later(() => rest(writes()), 0); }, true);
+  // A press that opens a field a moment later, and a choice made from a list with the mouse.
+  addEventListener('focusin', () => { if (now() - released < 1000 && writes()) send({ type: 'rest', text: true }); }, true);
+  addEventListener('change', (e) => { if (e.isTrusted && byPress && e.target && e.target.localName === 'select') rest(false); }, true);
+
+  // Ways around the policy's reports, closed before the module exists: a
+  // frame of its own (its blocked requests would be reported there, not here,
+  // and its window has everything taken away below), document.open (it would
+  // remove the listeners above) and a meta refresh (a navigation; the host
+  // guard stops it, this only reports it). And a module never asks for a
+  // sign-in, so a password field stops it too. (A drawn imitation of one
+  // cannot be told apart.)
+  // All of them go before they are painted, whichever way they were made.
+  // Everything used here is the page's own from before the module could change
+  // it, the words told were made beforehand, and lists are linked by hand. The
+  // host looks for frames as well (slot-guard.cjs, slot_guard_qt.py).
+  const find = { 9: Document.prototype.querySelector, 11: DocumentFragment.prototype.querySelector }, drop = Element.prototype.remove;
+  const ban = (selector, message, next) => ({ selector, told: JSON.stringify({ v: API, type: 'blocked', message }), said: false, next });
+  const bans = ban('iframe, frame, object, embed, portal, fencedframe', 'frame', ban('input[type="password" i]', 'password', ban('meta[http-equiv="refresh" i]', 'refresh', null)));
+  const tellBan = (one) => { if (one.said || !port) return; one.said = true; try { apply(postTo, port, [one.told]); } catch (e) { /* the app went away */ } };
+  const observeWith = MutationObserver.prototype.observe, WATCH = { childList: true, subtree: true, attributes: true, attributeFilter: ['type', 'http-equiv'] };
+  let roots = null; // every tree in the frame: { root, type, find, next }
+  const sweep = () => {
+    for (let at = roots; at; at = at.next) for (let one = bans; one; one = one.next) {
+      for (let node = apply(at.find, at.root, [one.selector]); node; node = apply(at.find, at.root, [one.selector])) { tellBan(one); apply(drop, node, []); }
+    }
+  };
+  const mo = new MutationObserver(sweep);
+  const observe = (target) => {
+    if (!target) return;
+    for (let at = roots; at; at = at.next) if (at.root === target) return;
+    const type = target === document ? 9 : 11;
+    roots = { root: target, type, find: find[type], next: roots };
+    apply(observeWith, mo, [target, WATCH]);
+  };
   observe(document);
   const attach = Element.prototype.attachShadow;
   const lock = (obj, name, value) => { try { Object.defineProperty(obj, name, { value, configurable: false, writable: false }); } catch (e) { /* already locked */ } };
-  lock(Element.prototype, 'attachShadow', function attachShadow(...a) { const r = apply(attach, this, a); observe(r); return r; });
+  lock(Element.prototype, 'attachShadow', function attachShadow(init) {
+    // Never one that a copy of the element would bring along unseen.
+    const r = apply(attach, this, [{ mode: init && init.mode, delegatesFocus: !!(init && init.delegatesFocus), slotAssignment: init && init.slotAssignment === 'manual' ? 'manual' : 'named', clonable: false }]);
+    observe(r);
+    return r;
+  });
   const refuse = (what) => function () { blocked(what); throw new DOMException('not in a Still module', 'NotAllowedError'); };
-  for (const [obj, names] of [[Document.prototype, ['open', 'write', 'writeln']], [Element.prototype, ['setHTMLUnsafe']], [ShadowRoot.prototype, ['setHTMLUnsafe']], [Document, ['parseHTMLUnsafe']]]) {
-    for (const n of names) if (n in obj) lock(obj, n, refuse('frame'));
+  // Every other way a page reads HTML can bring shadow roots nobody saw being made (setHTML,
+  // setHTMLUnsafe, parseHTML, streamHTMLUnsafe, ... by any name a browser gives them).
+  const PLAIN = /^(innerHTML|outerHTML|getHTML|insertAdjacentHTML)$/;
+  for (const obj of [Document, Document.prototype, DocumentFragment.prototype, ShadowRoot.prototype, Element.prototype, HTMLElement.prototype, HTMLTemplateElement.prototype]) {
+    for (const n of Object.getOwnPropertyNames(obj)) if (/HTML/.test(n) && !PLAIN.test(n)) lock(obj, n, refuse('frame'));
   }
-  for (const n of ['open', 'write', 'writeln']) lock(document, n, refuse('frame'));
-  later(function count() { if (window.length > 0) blocked('frame'); later(count, 500); }, 500);
+  for (const obj of [Document.prototype, document]) for (const n of ['open', 'write', 'writeln']) lock(obj, n, refuse('frame'));
+  const frames = Object.getOwnPropertyDescriptor(window, 'length').get;
+  later(function count() { if (apply(frames, window, []) > 0) tellBan(bans); later(count, 500); }, 500);
 
   const setLook = (l) => {
     look = l;
@@ -111,6 +159,13 @@
     document.documentElement.dataset.stillTheme = l.theme;
     s.colorScheme = l.theme === 'light' ? 'light' : 'dark';
   };
+  // The app's fonts, handed in as their bytes (or base64): the frame asks nobody for them. A family that comes again is another one now.
+  const faces = {};
+  const bytesOf = (b) => { if (typeof b !== 'string') return b; const s = atob(b), out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out; };
+  const addFonts = (list) => Promise.all((Array.isArray(list) ? list : []).flatMap(({ family, faces: all }) => {
+    for (const old of faces[family] || []) document.fonts.delete(old);
+    return (faces[family] = all.map(({ weight, src }) => { const f = new FontFace(family, bytesOf(src), { weight }); document.fonts.add(f); return f; })).map((f) => f.load().catch(() => {}));
+  }));
   const tell = (kind, value) => { for (const fn of listeners[kind]) try { fn(value); } catch (e) { fail(e && e.message); } };
 
   let lastHeight = -1, pending = false;
@@ -161,7 +216,7 @@
     probe.remove();
     if (window.__stillProbe) { fail('the frame could not seal itself'); return; }
     // 3. Ways out a content policy does not cover.
-    for (const k of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel', 'RTCIceCandidate', 'RTCSessionDescription', 'RTCIceTransport', 'WebTransport', 'Notification', 'BroadcastChannel', 'speechSynthesis', 'SpeechSynthesisUtterance']) {
+    for (const k of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel', 'RTCIceCandidate', 'RTCSessionDescription', 'RTCIceTransport', 'WebTransport', 'Notification', 'BroadcastChannel', 'speechSynthesis', 'SpeechSynthesisUtterance', 'MediaMetadata', 'MediaSession']) {
       try { delete window[k]; } catch (e) { /* not there */ }
       try { if (k in window) Object.defineProperty(window, k, { value: undefined, configurable: false, writable: false }); } catch (e) { /* kept off by policy */ }
     }
@@ -185,7 +240,8 @@
       if (auto) try { Object.defineProperty(HTMLMediaElement.prototype, 'autoplay', { get: auto.get, set() {}, configurable: false }); } catch (e) { /* kept by policy */ }
     }
     // No devices to list (the host's permission handler denies them as well).
-    try { Object.defineProperty(Navigator.prototype, 'mediaDevices', { get: () => undefined, configurable: false }); } catch (e) { /* not there */ }
+    // And no words of its own in the computer's media controls.
+    for (const k of ['mediaDevices', 'mediaSession']) try { Object.defineProperty(Navigator.prototype, k, { get: () => undefined, configurable: false }); } catch (e) { /* not there */ }
     // 4. Look, state, pictures, motion.
     setLook(m.look);
     state = m.state;
@@ -196,10 +252,14 @@
     if (m.css) { const st = document.createElement('style'); st.textContent = m.css; document.head.append(st); }
     Object.defineProperty(window, 'still', { value: still, configurable: false, writable: false, enumerable: false });
     // 5. The module itself: exactly the text the hash in the policy names.
-    const s = document.createElement('script');
-    s.type = 'module';
-    s.textContent = m.source;
-    document.body.append(s);
+    // It waits a moment for the fonts, so what it draws first has its size.
+    const run = () => {
+      const s = document.createElement('script');
+      s.type = 'module';
+      s.textContent = m.source;
+      document.body.append(s);
+    };
+    Promise.race([addFonts(m.fonts), new Promise((r) => later(r, 400))]).then(run, run);
   }
 
   function fromApp(e) {
@@ -208,7 +268,7 @@
     if (m.type === 'init') { if (!started) start(m); return; }
     if (!started) return;
     if (m.type === 'state' && m.state && typeof m.state === 'object') { state = m.state; tell('state', state); }
-    else if (m.type === 'look' && m.look && typeof m.look === 'object') { setLook(m.look); tell('look', look); }
+    else if (m.type === 'look' && m.look && typeof m.look === 'object') { addFonts(m.fonts); setLook(m.look); tell('look', look); }
     else if (m.type === 'motion') { reduced = !!m.reduced; tell('motion', reduced); }
     else if (m.type === 'focus') {
       const first = root.querySelector('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');

@@ -28,13 +28,20 @@ export class StillStartChild extends JSWindowActorChild {
   }
   handleEvent({ type }) {
     if (!this.own) return;
+    // Going, or kept for Back: nothing may lie over what comes next. Back again: the same room.
+    if (type === "pagehide") { if (this.kept) this.sendAsyncMessage("Still:StartPlace", null); return; }
+    if (type === "pageshow") { if (this.kept) { this.kept.again(); this.kept.say(); } return; }
     if (type === "DOMDocElementInserted") {
       if (known) this.draw(known);
       this.sendQuery("Still:StartLook").then((look) => this.take(look)).catch(() => {});
-    } else if (type === "DOMContentLoaded" && known) this.sections(known);
+    } else if (type === "DOMContentLoaded") {
+      if (known) this.sections(known);
+      if (this.document.documentURIObject.filePath === "/newtab.html" && !this.browsingContext.parent) this.sendQuery("Still:StartRoom").then((room) => this.room(room)).catch(() => {});
+    }
   }
   receiveMessage({ name, data }) {
     if (name === "Still:StartLook" && this.own) this.take(data);
+    if (name === "Still:StartRoom" && this.own) this.room(data);
   }
   take(look) {
     if (!look || !this.contentWindow) return;
@@ -51,6 +58,49 @@ export class StillStartChild extends JSWindowActorChild {
     if (text) utils.loadSheetUsingURIString(uri(text), utils.USER_SHEET);
     if (this.sheet) utils.removeSheetUsingURIString(uri(this.sheet), utils.USER_SHEET);
     this.sheet = text;
+  }
+  /**
+   * Keeps room under the search field for a pack's module, with "From the pack"
+   * and its name over it, and tells the window where that is. The module itself is never in
+   * this page. While you search or look at results there is no room.
+   */
+  room(room) {
+    const doc = this.document, win = this.contentWindow, main = doc?.getElementById("page");
+    if (!main || (!room && !this.kept)) return;
+    if (!room) {
+      this.kept.box.remove();
+      for (const watch of this.kept.watches) watch.disconnect();
+      this.kept = null;
+      this.sendAsyncMessage("Still:StartPlace", null);
+      return;
+    }
+    if (!this.kept) {
+      const box = doc.createElement("section"), name = doc.createElement("h2"), space = doc.createElement("div");
+      box.className = "start-module";
+      box.append(name, space);
+      main.append(box);
+      let asked = false, said = "";
+      const say = () => {
+        asked = false;
+        if (!this.kept) return;
+        const { x, y, width } = space.getBoundingClientRect(), list = doc.getElementById("suggestions");
+        const place = { x, y, width, free: doc.documentElement.dataset.view === "home" && (!list || list.hidden) };
+        if (JSON.stringify(place) === said) return;
+        said = JSON.stringify(place);
+        this.sendAsyncMessage("Still:StartPlace", place);
+      };
+      const soon = () => { if (!asked) { asked = true; win.requestAnimationFrame(say); } };
+      const seen = new win.MutationObserver(say), size = new win.ResizeObserver(soon);
+      seen.observe(doc.documentElement, { attributes: true, attributeFilter: ["data-view"] });
+      if (doc.getElementById("suggestions")) seen.observe(doc.getElementById("suggestions"), { attributes: true, attributeFilter: ["hidden"] });
+      for (const node of [main, space, doc.documentElement]) size.observe(node);
+      win.addEventListener("scroll", soon, { capture: true, passive: true });
+      this.kept = { box, name, space, watches: [seen, size], say, soon, again: () => { said = ""; } };
+    }
+    this.kept.name.textContent = room.title;
+    this.kept.space.style.height = `${Math.max(0, Math.min(260, Number(room.height) || 0))}px`;
+    this.kept.again(); // asked, so it answers, also when nothing moved (its tab may lie in another window now)
+    this.kept.soon();
   }
   async sections({ sections }) {
     if (this.document.documentURIObject.filePath !== "/newtab.html") return;

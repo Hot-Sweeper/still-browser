@@ -16,7 +16,7 @@
    one plain line. No DOM is needed to validate or resolve (node tests and
    `node ui/packs/check.mjs` use the same code). */
 import { TOKENS } from './still-tokens.js';
-import { STILL_PACK, BASE_PACK } from './packs/builtin.js';
+import { STILL_PACK, BASE_PACK, STILL_ICONS } from './packs/builtin.js';
 import * as StillModules from './still-modules.js';
 import * as StillArrange from './still-arrange.js';
 
@@ -136,12 +136,13 @@ export const LOOK = Object.freeze({
   guarded: [...GUARDED, 'still-canvas (OLED)'],
   motion: Object.keys(MOTION_KIND),
   shape: [...Object.keys(SHAPE_RANGES), 'density'],
-  type: ['font', 'scale'],
+  type: ['font', 'fontBold', 'scale'],
   feel: ['haptics'],
 });
 
 /* ------------------------------------------------------------- values
-   check(spec, value) -> { ok: value } or { why }. A spec says what a place
+   check(spec, value) -> { ok: value } or { why }; names: how many of the
+   reasons are only a name this app lacks. A spec says what a place
    takes: { type: 'color' | 'number' | 'choice' | 'switch' | ..., min, max,
    choices }. Options are checked against the place they stand for. */
 const fits = (spec, v, W = EN) => {
@@ -151,13 +152,13 @@ const fits = (spec, v, W = EN) => {
       if (!isNum(v)) return { why: W.notNumber(v) };
       if (v < spec.min || v > spec.max) return { why: W.outside(v, spec.min, spec.max) };
       return { ok: v };
-    case 'choice': return spec.choices.includes(v) ? { ok: v } : { why: W.notOneOf(v, spec.choices) };
+    case 'choice': return spec.choices.includes(v) ? { ok: v } : { why: W.notOneOf(v, spec.choices), names: typeof v === 'string' ? 1 : 0 };
     case 'switch': return typeof v === 'boolean' ? { ok: v } : { why: W.notSwitch(v) };
     // An ordered list: what the app lacks goes, what must stay comes back (still-arrange.js).
     case 'list': {
       if (!Array.isArray(v) || v.some((x) => typeof x !== 'string')) return { why: W.notList };
       const a = StillArrange.arrange(spec, v);
-      return { ok: a.list, fixed: [...a.unknown.map((m) => W.notMember(m)), ...a.added.map((m) => W.mustStay(m)), ...a.cut.map((m) => W.listMax(m, spec.max))] };
+      return { ok: a.list, names: a.unknown.length, fixed: [...a.unknown.map((m) => W.notMember(m)), ...a.added.map((m) => W.mustStay(m)), ...a.cut.map((m) => W.listMax(m, spec.max))] };
     }
     case 'text': return typeof v === 'string' && v.length <= 200 ? { ok: v } : { why: W.notShortText };
     default: return { why: W.notSettable };
@@ -208,7 +209,7 @@ const deNum = (n) => String(n).replace('.', ',');
 const KIND_DE = { image: 'Bilder', font: 'Schriften', sound: 'Klänge' };
 export const PACK_TEXT = Object.freeze({
   en: {
-    and: 'and', thisApp: 'this app', nothing: 'Nothing for this app',
+    and: 'and', thisApp: 'this app', nothing: 'Nothing for this app', off: (part) => `${part} (off)`,
     part: { look: 'Look', layouts: 'Layouts', settings: 'Settings', gestures: 'Gestures', images: 'Images', sounds: 'Sounds', modules: 'Modules' },
     context: { oled: 'OLED', dark: 'dark', light: 'light' }, // de: whole phrases ("im dunklen Design")
     options: (n) => plural(n, 'option', 'options'),
@@ -216,14 +217,14 @@ export const PACK_TEXT = Object.freeze({
     // A value left out, for whoever uses the pack: what it is and one short why (leftOutWords).
     plain: {
       value: 'The pack\'s value does not fit here', none: 'This app does not have it', never: 'Packs may not change this', unknown: 'Still does not know this',
-      file: 'Its file is missing or cannot be read', long: 'It is longer than 2 seconds', big: 'The picture is too large', letters: 'It lacks some letters',
+      file: 'Its file is missing or cannot be read', long: 'It is longer than 2 seconds', big: 'The picture is too large', letters: 'It lacks some letters', fonts: 'This app keeps its own fonts',
       oled: 'OLED always stays black', code: 'Its code does not follow the rules',
       desktop: 'Only on the desktop', phone: 'Only on the phone',
     },
     thing: {
       color: { canvas: 'Background colour', text: 'Text colour', muted: 'Quiet text colour', accent: 'Accent colour', line: 'Line colour', danger: 'Warning colour', switch: 'Switch colour', changed: 'Colour of what changed', pill: 'Button colour', slot: 'Card colour', soul: 'Glow colour', title: 'Title colour', shadow: 'Shadow', '': 'Colour' },
       context: { oled: 'OLED', dark: 'dark', light: 'light' },
-      look: { radius: 'Corners', density: 'Spacing', liftScale: 'Lifted cards', pressScale: 'Pressed buttons', rowPressScale: 'Pressed rows', font: 'Font', scale: 'Text size', haptics: 'Vibration', motion: 'Motion' },
+      look: { radius: 'Corners', density: 'Spacing', liftScale: 'Lifted cards', pressScale: 'Pressed buttons', rowPressScale: 'Pressed rows', font: 'Font', fontBold: 'Bold font', scale: 'Text size', haptics: 'Vibration', motion: 'Motion' },
       image: { logo: 'App mark', cover: 'Default cover', background: 'Background picture', icon: 'Icon', '': 'Picture' },
       sound: { tick: 'Tick sound', 'toggle-on': 'Switch-on sound', 'toggle-off': 'Switch-off sound', confirm: 'Confirm sound', toast: 'Message sound', error: 'Error sound', '': 'Sound' },
       about: { description: 'Description', homepage: 'Website', updates: 'Update address', license: 'Licence' },
@@ -260,7 +261,7 @@ export const PACK_TEXT = Object.freeze({
     version: 'still-pack.json: "version" must look like 1.2.0',
     author: 'still-pack.json: "author" must be the maker\'s name: 1 to 40 letters on one line, no sentence and no symbols',
     hiddenLetters: (field) => `still-pack.json: "${field}" has letters nobody can see or tell apart`,
-    claims: (field) => `still-pack.json: "${field}" may not say Still, official, verified or checked. Only Still\'s own packs do`,
+    claims: (field) => `still-pack.json: "${field}" may not say Still, official, verified or checked, nor sound like a message of the app. Only Still\'s own packs do`,
     noName: 'Unnamed pack', noAuthor: 'unknown',
     // Notes on the pack.
     someNewer: (app) => `Some parts need a newer ${app}`,
@@ -310,7 +311,9 @@ export const PACK_TEXT = Object.freeze({
     spring: 'needs { omega, zeta }',
     curve: 'a curve is four numbers: x from 0 to 1, y from -0.5 to 1.6',
     fontFile: 'names a file in fonts/ that is not in the pack, or "inter"',
+    fontBoldAlone: 'stands beside a "font" from fonts/, in the same entry',
     fontLetters: (file) => `${file || 'the font'} lacks some Latin or German letters (äöüß), so Inter stays`,
+    keepsFonts: (app) => `${app} keeps its own fonts`,
     layoutOf: (app) => `the layout of ${app}`,
     layoutOption: (key) => `layout option ${key}`,
     noLayoutOption: (app, key) => `${app} has no layout option "${key}"`,
@@ -331,6 +334,7 @@ export const PACK_TEXT = Object.freeze({
     takes: (name, types) => `"${name}" takes ${types.join(' or ')}`,
     notPicture: (path, ext) => `${path} is not a ${ext.toUpperCase()} picture`,
     pixels: (path, px, max) => `${path} is ${px} px on its long side, ${max} at most`,
+    noIcon: (name) => `there is no icon "${name}" in Still\'s set`,
     soundMoment: (m) => `"${m}" is not a moment Still plays a sound for`,
     soundFile: (path) => `${path} is not an .ogg or .opus file in the pack`,
     soundLong: (path, s) => `${path} is longer than ${s} s`,
@@ -354,21 +358,21 @@ export const PACK_TEXT = Object.freeze({
     readable: (n) => `${plural(n, 'colour', 'colours')} from Still or the next pack, to stay readable`,
   },
   de: {
-    and: 'und', thisApp: 'diese App', nothing: 'Nichts für diese App',
+    and: 'und', thisApp: 'diese App', nothing: 'Nichts für diese App', off: (part) => `${part} (aus)`,
     part: { look: 'Aussehen', layouts: 'Anordnung', settings: 'Einstellungen', gestures: 'Gesten', images: 'Bilder', sounds: 'Klänge', modules: 'Module' },
     context: { oled: 'im OLED-Design', dark: 'im dunklen Design', light: 'im hellen Design' },
     options: (n) => plural(n, 'Option', 'Optionen'),
     leftOut: (n) => `${plural(n, 'Wert', 'Werte')} ausgelassen`,
     plain: {
       value: 'Der Wert aus dem Pack passt hier nicht', none: 'Das gibt es in dieser App nicht', never: 'Das dürfen Packs nicht ändern', unknown: 'Das kennt Still nicht',
-      file: 'Die Datei fehlt oder ist nicht lesbar', long: 'Länger als 2 Sekunden', big: 'Das Bild ist zu groß', letters: 'Es fehlen Buchstaben',
+      file: 'Die Datei fehlt oder ist nicht lesbar', long: 'Länger als 2 Sekunden', big: 'Das Bild ist zu groß', letters: 'Es fehlen Buchstaben', fonts: 'Diese App behält ihre eigenen Schriften',
       oled: 'OLED bleibt immer schwarz', code: 'Der Code hält sich nicht an die Regeln',
       desktop: 'Nur am Desktop', phone: 'Nur am Handy',
     },
     thing: {
       color: { canvas: 'Hintergrundfarbe', text: 'Textfarbe', muted: 'Farbe für leisen Text', accent: 'Akzentfarbe', line: 'Linienfarbe', danger: 'Warnfarbe', switch: 'Schalterfarbe', changed: 'Farbe für Geändertes', pill: 'Knopffarbe', slot: 'Kartenfarbe', soul: 'Leuchtfarbe', title: 'Titelfarbe', shadow: 'Schatten', '': 'Farbe' },
       context: { oled: 'OLED', dark: 'dunkel', light: 'hell' },
-      look: { radius: 'Ecken', density: 'Abstände', liftScale: 'Angehobene Karten', pressScale: 'Gedrückte Knöpfe', rowPressScale: 'Gedrückte Zeilen', font: 'Schrift', scale: 'Textgröße', haptics: 'Vibration', motion: 'Bewegung' },
+      look: { radius: 'Ecken', density: 'Abstände', liftScale: 'Angehobene Karten', pressScale: 'Gedrückte Knöpfe', rowPressScale: 'Gedrückte Zeilen', font: 'Schrift', fontBold: 'Fette Schrift', scale: 'Textgröße', haptics: 'Vibration', motion: 'Bewegung' },
       image: { logo: 'App-Zeichen', cover: 'Standard-Cover', background: 'Hintergrundbild', icon: 'Symbol', '': 'Bild' },
       sound: { tick: 'Tick-Klang', 'toggle-on': 'Klang beim Einschalten', 'toggle-off': 'Klang beim Ausschalten', confirm: 'Klang beim Bestätigen', toast: 'Klang bei Meldungen', error: 'Klang bei Fehlern', '': 'Klang' },
       about: { description: 'Beschreibung', homepage: 'Website', updates: 'Update-Adresse', license: 'Lizenz' },
@@ -404,7 +408,7 @@ export const PACK_TEXT = Object.freeze({
     version: 'still-pack.json: "version" muss wie 1.2.0 aussehen',
     author: 'still-pack.json: "author" muss der Name des Autors sein: 1 bis 40 Zeichen in einer Zeile, kein Satz und keine Symbole',
     hiddenLetters: (field) => `still-pack.json: "${field}" hat Zeichen, die man nicht sieht oder verwechselt`,
-    claims: (field) => `still-pack.json: "${field}" darf nicht Still, offiziell, verifiziert oder geprüft sagen. Das tun nur Stills eigene Packs`,
+    claims: (field) => `still-pack.json: "${field}" darf nicht Still, offiziell, verifiziert oder geprüft sagen, und nicht wie eine Meldung der App klingen. Das tun nur Stills eigene Packs`,
     noName: 'Pack ohne Namen', noAuthor: 'unbekannt',
     someNewer: (app) => `Manche Teile brauchen eine neuere Version von ${app}`,
     older: (app) => `Für eine ältere Version von ${app} gemacht`,
@@ -452,7 +456,9 @@ export const PACK_TEXT = Object.freeze({
     spring: 'braucht { omega, zeta }',
     curve: 'eine Kurve sind vier Zahlen: x von 0 bis 1, y von -0,5 bis 1,6',
     fontFile: 'nennt weder eine Datei in fonts/ dieses Packs noch "inter"',
+    fontBoldAlone: 'steht neben einer "font" aus fonts/, im selben Eintrag',
     fontLetters: (file) => `${file ? `${file} fehlen` : 'der Schrift fehlen'} einige lateinische oder deutsche Buchstaben (äöüß), also bleibt Inter`,
+    keepsFonts: (app) => `${app} behält die eigenen Schriften`,
     layoutOf: (app) => `die Anordnung von ${app}`,
     layoutOption: (key) => `die Anordnungsoption ${key}`,
     noLayoutOption: (app, key) => `${app} hat keine Anordnungsoption "${key}"`,
@@ -473,6 +479,7 @@ export const PACK_TEXT = Object.freeze({
     takes: (name, types) => `"${name}" nimmt ${types.join(' oder ')}`,
     notPicture: (path, ext) => `${path} ist kein ${ext.toUpperCase()}-Bild`,
     pixels: (path, px, max) => `${path} hat ${px} px an der langen Seite, höchstens ${max} gehen`,
+    noIcon: (name) => `in Stills Symbolen gibt es kein "${name}"`,
     soundMoment: (m) => `"${m}" ist kein Moment, für den Still einen Klang spielt`,
     soundFile: (path) => `${path} ist keine .ogg- oder .opus-Datei im Pack`,
     soundLong: (path, s) => `${path} ist länger als ${deNum(s)} s`,
@@ -591,6 +598,21 @@ export async function fingerprint(files) {
   for (const p of [...files.keys()].sort()) lines.push(`${p}\0${await sha256(files.get(p))}\n`);
   return sha256(new TextEncoder().encode(lines.join('')));
 }
+/* What a yes to a pack's code stands for (PACK-FORMAT.md, Safety): who the pack
+   says it is (id, name, author), its `modules` as written (places, hosts, files)
+   and every file its frame is given or could name: all of modules/ and the pack's
+   fonts/. Another colour, picture, layout, version or description is the same
+   code, so nobody is asked again. Kotlin works out the same (PackZip.codePrint,
+   fixtures/code-print.json). */
+const canonical = (v) => (Array.isArray(v) ? `[${v.map(canonical).join(',')}]`
+  : isObj(v) ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(',')}}`
+  : JSON.stringify(v));
+export async function codePrint(manifest, files) {
+  const { id, name, author, modules } = manifest;
+  const lines = [`still-pack code 1\0${canonical({ id, name, author, modules })}\n`];
+  for (const p of [...files.keys()].filter((x) => /^(modules|fonts)\//.test(x)).sort()) lines.push(`${p}\0${await sha256(files.get(p))}\n`);
+  return sha256(new TextEncoder().encode(lines.join('')));
+}
 /** "3f2a 9c1b 77e0 41d8", the way plugins show theirs. */
 export const shortPrint = (fp) => (fp || '').slice(0, 16).replace(/(.{4})(?!$)/g, '$1 ');
 
@@ -621,7 +643,7 @@ function normaliseFiles(raw) {
       continue;
     }
     const ext = name.split('.').pop();
-    const kind = KINDS[ext];
+    const kind = own(KINDS, ext) ? KINDS[ext] : null;
     if (!kind) refuse('fileType', name, ext);
     if (FOLDER[kind] && !name.startsWith(FOLDER[kind])) refuse('folder', name, kind, FOLDER[kind]);
     if (kind === 'image' && data.length > LIMITS.image) refuse('imageBig', name, LIMITS.image / MB);
@@ -753,10 +775,11 @@ const BACKGROUND = /^background\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const imageFormat = (name) => (name.startsWith('icons/') ? { types: ['svg'], mono: true, grid: 24 }
   : BACKGROUND.test(name) ? { types: ['png', 'webp'] } : own(IMAGE_FORMATS, name) ? IMAGE_FORMATS[name] : undefined);
 const BOTH = ['desktop', 'phone'];
+const HOME_PAGE = ['home.sections', 'home.order', 'home.shown', 'home.columns', 'home.rows', 'home.style', 'home.size'];
 /** Whether a setting, a layout option or an action is about safety: one word of its name is enough (update-check, autoUpdate, module.approve).
-    "home" is the person's own server, except where it can only be the Home page: the action `home` (go there) and a layout option of that page (`home.sections`).
+    "home" is the person's own server, except where it can only be the Home page: the action `home` (go there) and these layout options of that page (HOME_PAGE).
     @param {'option'|'action'} [kind] a layout option or an action; left out for a setting */
-export const isNever = (key, kind) => (kind === 'action' ? String(key).replace(/^home$/, '') : kind === 'option' ? String(key).replace(/^home\./, '') : String(key)).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z])([A-Z][a-z])/g, '$1 $2').toLowerCase().split(/[^a-z]+/).some((w) => NEVER_PACKABLE.includes(w));
+export const isNever = (key, kind) => ((kind === 'action' && key === 'home') || (kind === 'option' && HOME_PAGE.includes(key)) ? '' : String(key)).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z])([A-Z][a-z])/g, '$1 $2').toLowerCase().split(/[^a-z]+/).some((w) => NEVER_PACKABLE.includes(w));
 export function normaliseContract(contract = {}) {
   const specOf = (o) => {
     if (o.type === 'choice') return { type: 'choice', choices: (o.choices || []).map((c) => (isObj(c) ? c.value : c)), default: o.default };
@@ -788,7 +811,7 @@ export function normaliseContract(contract = {}) {
   });
   let slots;
   try { slots = StillModules.normaliseSlots(contract.slots || [], contract.app || null); } catch (e) { console.warn(`packs: contracts/slots.json: ${e.message}`); slots = new Map(); }
-  return { version: contract.version ?? 1, layouts, settings, images: contract.images || ['logo', 'cover', 'icons/*'], iconNames: contract.iconNames || null, slots, actions, gestures };
+  return { version: contract.version ?? 1, layouts, settings, images: contract.images || ['logo', 'cover', 'icons/*'], iconNames: contract.iconNames || null, fonts: contract.fonts !== false, slots, actions, gestures };
 }
 
 /* ------------------------------------------------- your own, on other devices
@@ -907,7 +930,8 @@ export function leftOutWords(where, kind, { C, W, lang = 'en', titles = new Map(
    nothing invisible or turning the reading direction. An author is a plain
    name besides: no sentence, no symbol. A word that only holds "still"
    (Stillman, Bestill) and "still" as a plain word or a family name (Be Still,
-   Clyfford Still) are fine. Kotlin: packs/Names.kt; both are held to
+   Clyfford Still) are fine. Nor may a name be made of the app's own words
+   alone (Browser security, Password). Kotlin: packs/Names.kt; both are held to
    ui/packs/fixtures/names.json. */
 // Letters that look like others, after NFKD: the plain one, then its lookalikes. "|" is an i or an l.
 const LOOKALIKES = ['aаαɑᴀꓮᎪΑА', 'bЬьƅʙꓐᏴΒВвɓ', 'cсϲᴄꓚᏟСϹⲥ', 'dԁᴅꓓᎠɗđԀ', 'eеεєҽᴇꓰᎬΕЕɛ', 'fƒꜰꓝϝϜ', 'gɡԍɢցꓖᏀǥɠԌ', 'hһнʜꓧᎻհħΗНҺ',
@@ -927,8 +951,14 @@ const STILL_WORD = new RegExp(`^${IL('still')}[|]*$`);
 const STILL_PARTS = IL('teams?|apps?|project|projekt|music|player|browser|storage|health|maps|manager|packs?|gallery|store|market|marketplace|support|developers?|foundation|ecosystem|software');
 const STILL_GLUED = new RegExp(`^(the|team|project|projekt)?${IL('still')}(${STILL_PARTS})?$`);
 const STILL_AFTER = new RegExp(`^(${STILL_PARTS})$`);
-// Before "still" these make it a sender: by Still, Team Still, the real Still.
-const STILL_BEFORE = new RegExp(`^(${IL('the|der|die|das|by|von|vom|from|for|fur|fuer|with|mit|of|at|bei|and|und|aus|durch|via|team|project|projekt|apps?|packs?|real|true|original|genuine|echte?[rs]?')})$`);
+// Before "still" these make it a sender or a place of Still's: by Still, Team Still, the real Still, sign in to Still, unlock Still.
+const STILL_BEFORE = new RegExp(`^(${IL('the|der|die|das|by|von|vom|from|for|fur|fuer|with|mit|of|at|bei|and|und|aus|durch|via|to|into|onto|in|inside|within|on|zu|zum|zur|im|ins|auf|your|our|my|dein|euer|unser|mein|accounts?|konto|passwords?|passwort|passworter|passwoerter|login|logon|signin|anmeldung|security|sicherheit|session|sitzung|settings?|einstellungen|unlock|update|upgrade|restart|reset|team|project|projekt|apps?|packs?|real|true|original|genuine|echte?[rs]?')})$`);
+// After a word like "on" or "my" it is an ordinary word all the same before these: My Still Life, On Still Waters.
+const STILL_SMALL = new RegExp(`^(${IL('by|von|vom|from|for|fur|fuer|with|mit|of|at|bei|and|und|aus|durch|via|to|into|onto|in|inside|within|on|zu|zum|zur|im|ins|auf|your|our|my|dein|euer|unser|mein')})$`), STILL_THINGS = new RegExp(`^(${IL('life|lifes|lives|waters?|nights?|air|moments?|minds?|mornings?|evenings?|days?|lakes?|seas?|hearts?|hours?|frames?|images?|winds?|winters?')})$`);
+// A name made of nothing but the app's own words reads like the app: Browser security, Session expired. One word more is a name.
+const APP_SAYS = new RegExp(`^(${IL('security|sicherheit|passwords?|passwort|passworter|passwoerter|accounts?|konto|login|logon|signin|anmeldung|anmelden|expired|abgelaufen|permissions?|berechtigung|berechtigungen|updates?|aktualisierung|aktualisierungen')})$`), APP_WORDS = new RegExp(`^(${IL('sign|log|signed|logged|in|on|out|into|to|for|the|an?|your|my|is|are|has|have|new|again|now|please|required|needed|needs|ended|locked|unlock|enter|confirm|check|center|centre|browser|system|app|window|settings?|tabs?|bar|address|device|computer|notice|notification|message|error|warning|alert|session|saved|important|urgent|available|der|die|das|dein|deine|ist|erneut|jetzt|bitte|notig|noetig|erforderlich|gesperrt|fenster|einstellungen|gerat|geraet|meldung|hinweis|warnung|fehler|neue?|sitzung|wichtig|verfugbar|verfuegbar')})$`);
+const likeTheApp = (words) => words.every(({ word }) => APP_SAYS.test(word) || APP_WORDS.test(word))
+  && words.some(({ word }, i) => APP_SAYS.test(word) || (/^(s[i|]gn|[l|]og)$/.test(word) && /^([i|]n|on|[i|]nto)$/.test(words[i + 1]?.word)));
 const STILL_PHRASE = /^(be|stand|sit|stay|keep|hold|sei|bleib|steh)$/;
 
 /** The words of a text in plain small letters: [{ word, gap }], gap being what stands before it. */
@@ -956,10 +986,11 @@ function plainWords(text, { camel, joined }) {
   return runs;
 }
 function claims(words) {
-  return words.some(({ word, gap }, i) => {
+  return likeTheApp(words) || words.some(({ word, gap }, i) => {
     if (TRUST.test(word) && !NO_TRUST.test(word)) return true;
     if (!STILL_WORD.test(word)) return STILL_GLUED.test(word);
     const before = words[i - 1]?.word;
+    if (before && /^ $/.test(gap) && STILL_SMALL.test(before) && words[i + 1]?.gap === ' ' && STILL_THINGS.test(words[i + 1].word)) return false;
     if (before == null || !(/^[ _-]$/.test(gap) || (gap === '. ' && before.length < 4)) || STILL_BEFORE.test(before)) return true;
     return !STILL_PHRASE.test(before) && !!words[i + 1] && STILL_AFTER.test(words[i + 1].word);
   });
@@ -993,18 +1024,24 @@ export function nameProblem(v, what) {
    installed (it is here already: a name Still no longer takes is left out),
    lang, labels } (lang and labels: the words, see packWords).
    `dropped` lists every value left out: { where, reason, thing, why }, the
-   last two in plain words (leftOutWords). */
+   last two in plain words (leftOutWords).
+   `elsewhere` lists what an entry for every app (no for.apps) names and this
+   app lacks: { where, reason }. Another app may well have it, and no app
+   knows the others' names, so nobody using the pack is told. Whoever makes
+   it is (kit/pack.mjs check, which has every app's list). */
 export function validatePack(manifest, files = new Map(), ctx = {}) {
   const C = normaliseContract(ctx.contract);
   const W = ctx.words || packWords(ctx.lang, ctx.labels);
   const appName = ctx.appName || W.thisApp;
   const builtin = !!ctx.builtin;
-  const dropped = [], notes = [];
+  const dropped = [], elsewhere = [], notes = [];
+  let open = false; // the entry at hand is for every app: a name this one lacks may be another's
   if (!isObj(manifest)) refuse('notJsonObject');
   const m = manifest;
   const titles = new Map((Array.isArray(m.options) ? m.options : []).filter((o) => isObj(o) && textOk(o.title, 32)).map((o) => [o.key, o.title]));
   const say = { C, W, lang: ctx.lang || 'en', titles };
   const drop = (where, reason, kind = 'value') => { dropped.push({ where, reason, ...leftOutWords(where, kind, say) }); };
+  const lack = (where, reason, kind = 'none') => { if (open && !BOTH.includes(kind)) elsewhere.push({ where, reason }); else drop(where, reason, kind); };
   if (!Number.isInteger(m.format) || m.format < 1) refuse('format');
   if (m.format > PACK_FORMAT) refuse('newerApp', appName);
   if (typeof m.id !== 'string' || !ID.test(m.id) || m.id.length < 3 || m.id.length > 64) refuse('id');
@@ -1069,7 +1106,7 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
   // A value or { option } at a place with a spec. Returns the clean value,
   // or undefined when it was left out.
   const badOptions = new Map();
-  const place = (where, raw, spec, kind) => {
+  const place = (where, raw, spec, kind = 'value') => {
     if (isObj(raw) && own(raw, 'option')) {
       const opt = optionByKey.get(raw.option);
       if (!opt) { drop(where, W.undeclared(raw.option)); return undefined; }
@@ -1078,13 +1115,14 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
       return { option: opt.key };
     }
     const r = spec.check ? spec.check(raw) : fits(spec, raw, W);
-    if (r.why) { drop(where, r.why, kind); return undefined; }
-    for (const f of r.fixed || []) drop(where, f, kind);
+    if (r.why) { (r.names ? lack : drop)(where, r.why, kind); return undefined; }
+    for (const [i, f] of (r.fixed || []).entries()) (i < r.names ? lack : drop)(where, f, kind);
     return r.ok;
   };
   const applies = (entry, where) => {
     // for and when: kept as they are after a check; unknown apps are fine.
     const e = {};
+    open = /^(layouts|settings|gestures|images)/.test(where) && !(isObj(entry.for) && entry.for.apps);
     if (entry.for != null) {
       const f = entry.for;
       if (!isObj(f) || (f.apps != null && !(Array.isArray(f.apps) && f.apps.every((a) => typeof a === 'string' && APP_ID.test(a)))) || (f.forms != null && !(Array.isArray(f.forms) && f.forms.every((x) => x === 'phone' || x === 'desktop')))) { drop(where, W.forBad); return null; }
@@ -1102,7 +1140,7 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
   const lacking = (forms, has) => BOTH.find((f) => !forms.includes(f) && has(f)) || 'none';
   const meantHere = (e) => !e.for || !e.for.apps || !app || e.for.apps.includes(app);
 
-  // Look: checked for every app (the look contract is shared).
+  // Look and sounds: the same names in every app, so whatever is wrong there is wrong everywhere.
   const look = [];
   const stillShadow = (ctxName, key) => parseShadow(STILL_COLORS[ctxName][key]);
   for (const [i, entry] of (Array.isArray(m.look) ? m.look : []).entries()) {
@@ -1159,8 +1197,8 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
         } else if (kind === 'spring') {
           if (!isObj(raw)) { drop(at, W.spring); continue; }
           const sp = {};
-          const om = place(`${at}.omega`, raw.omega ?? still.omega, builtin ? { type: 'number', min: 0, max: 1e3, label: 'omega' } : { type: 'number', min: 8, max: 40, label: `${key} omega` });
-          const ze = place(`${at}.zeta`, raw.zeta ?? still.zeta, builtin ? { type: 'number', min: 0, max: 10, label: 'zeta' } : { type: 'number', min: 0.6, max: 1.2, label: `${key} zeta` });
+          const om = place(`${at}.omega`, raw.omega ?? still.omega, builtin ? { type: 'number', min: 0, max: 1e3, label: 'omega' } : { type: 'number', min: Math.min(8, still.omega), max: Math.max(40, still.omega), label: `${key} omega` });
+          const ze = place(`${at}.zeta`, raw.zeta ?? still.zeta, builtin ? { type: 'number', min: 0, max: 10, label: 'zeta' } : { type: 'number', min: Math.min(0.6, still.zeta), max: Math.max(1.2, still.zeta), label: `${key} zeta` });
           if (om === undefined || ze === undefined) continue;
           sp.omega = om; sp.zeta = ze;
           e.motion[key] = sp;
@@ -1184,15 +1222,18 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
     if (isObj(entry.type)) {
       e.type = {};
       if (own(entry.type, 'scale')) { const v = place(`${where}.type.scale`, entry.type.scale, { type: 'number', min: 0.9, max: 1.2, label: W.typeScale }); if (v !== undefined) e.type.scale = v; }
-      if (own(entry.type, 'font')) {
-        const f = entry.type.font;
-        if (f === 'inter') e.type.font = 'inter';
-        else if (typeof f !== 'string' || !f.startsWith('fonts/') || !files.has(f)) drop(`${where}.type.font`, W.fontFile, 'file');
+      // The bold one belongs to the font beside it: without that it is nothing.
+      for (const k of ['font', 'fontBold']) if (own(entry.type, k)) {
+        const f = entry.type[k];
+        if (f === 'inter' && k === 'font') e.type.font = 'inter';
+        else if (!C.fonts) { if (meantHere(e)) drop(`${where}.type.${k}`, W.keepsFonts(appName), 'fonts'); }
+        else if (typeof f !== 'string' || !f.startsWith('fonts/') || !files.has(f)) drop(`${where}.type.${k}`, W.fontFile, 'file');
+        else if (k === 'fontBold' && !e.type.font?.startsWith('fonts/')) drop(`${where}.type.${k}`, W.fontBoldAlone, 'file');
         else {
           const covers = fontCovers(files.get(f));
-          if (covers === false) drop(`${where}.type.font`, W.fontLetters(f), 'letters');
-          else e.type.font = f;
-          if (covers === null) e.type.fontUnchecked = true;
+          if (covers === false) drop(`${where}.type.${k}`, W.fontLetters(f), 'letters');
+          else e.type[k] = f;
+          if (covers === null) (e.type.unchecked ||= []).push(k);
         }
       }
     }
@@ -1228,7 +1269,7 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
       const takes = (s) => (isObj(raw) && own(raw, 'option') ? optionByKey.has(raw.option) && !optionFits(optionByKey.get(raw.option), s, W) : !fits(s, raw, W).why);
       const spec = specs.find(takes) || specs[0];
       if (isNever(key, 'option')) { drop(`${where}.options.${key}`, W.unsafe, 'never'); continue; }
-      if (!spec) { drop(`${where}.options.${key}`, W.noLayoutOption(appName, key), lacking(forms, (f) => C.layouts.some((l) => named(l) && l.forms.includes(f) && l.options[key]))); continue; }
+      if (!spec) { lack(`${where}.options.${key}`, W.noLayoutOption(appName, key), lacking(forms, (f) => C.layouts.some((l) => named(l) && l.forms.includes(f) && l.options[key]))); continue; }
       const v = place(`${where}.options.${key}`, raw, { ...spec, label: W.layoutOption(key) });
       if (v !== undefined) e.options[key] = v;
     }
@@ -1245,7 +1286,7 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
     for (const [key, raw] of Object.entries(entry.values)) {
       const spec = C.settings[key], at = `${where}.values.${key}`;
       if (isNever(key) || (spec && !spec.packable)) { drop(at, W.unsafe, 'never'); continue; }
-      if (!spec) { drop(at, W.noSetting(appName, key), 'none'); continue; }
+      if (!spec) { lack(at, W.noSetting(appName, key)); continue; }
       const v = place(at, raw, { ...spec, label: W.setting(key) });
       if (v !== undefined) e.values[key] = v;
     }
@@ -1266,7 +1307,7 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
       if (!here) continue;
       if (!kind) { drop(at, W.notTrigger(trigger), 'unknown'); continue; }
       const offered = C.gestures.filter((g) => g.trigger === trigger && g.forms.some((f) => forms.includes(f)));
-      if (!offered.length) { drop(at, W.noGesture(appName, trigger), lacking(forms, (f) => C.gestures.some((g) => g.trigger === trigger && g.forms.includes(f)))); continue; }
+      if (!offered.length) { lack(at, W.noGesture(appName, trigger), lacking(forms, (f) => C.gestures.some((g) => g.trigger === trigger && g.forms.includes(f)))); continue; }
       if (typeof raw === 'string' && isNever(raw, 'action')) { drop(at, W.unsafe, 'never'); continue; }
       const v = place(at, raw, { type: 'choice', choices: offered[0].packable.filter((a) => offered.every((g) => g.packable.includes(a))), label: W.gesture(trigger) }, 'none');
       if (v !== undefined) e.values[trigger] = v;
@@ -1276,6 +1317,7 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
   }
   const images = [], sounds = [];
   const offersImage = (name) => C.images.includes(name) || (name.startsWith('icons/') && C.images.includes('icons/*') && (!C.iconNames || C.iconNames.includes(name.slice(6))));
+  const isIcon = (name) => name.startsWith('icons/'); // Still's own set (icons/icons.json), and what this app adds to it
   const cleaned = new Map();
   for (const [i, entry] of (Array.isArray(m.images) ? m.images : []).entries()) {
     const where = `images[${i}]`;
@@ -1292,7 +1334,8 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
     for (const [name, path] of Object.entries(entry.files)) {
       const at = `${where}.files.${name}`, fmt = imageFormat(name);
       if (!fmt) { drop(at, W.imageName(name), 'unknown'); continue; }
-      if (here && !offersImage(name)) { drop(at, W.notShown(appName, name), 'none'); continue; }
+      if (here && isIcon(name) && !STILL_ICONS.includes(name.slice(6)) && !C.iconNames?.includes(name.slice(6))) { drop(at, W.noIcon(name.slice(6)), 'unknown'); continue; }
+      if (here && !offersImage(name)) { lack(at, W.notShown(appName, name)); continue; }
       if (typeof path !== 'string' || !files.has(path)) { drop(at, W.notInPack(path), 'file'); continue; }
       const ext = path.split('.').pop();
       if (!fmt.types.includes(ext)) { drop(at, W.takes(name, fmt.types), 'file'); continue; }
@@ -1364,7 +1407,7 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
     const unuse = (o) => { if (!isObj(o)) return o; for (const [k, v] of Object.entries(o)) { if (isObj(v) && refused.includes(v.option)) delete o[k]; else if (isObj(v)) unuse(v); } return o; };
     for (const part of ['look', 'layouts', 'settings', 'gestures']) pack[part].forEach(unuse);
   }
-  return { pack, dropped, notes: [...new Set(notes)], summary: summarise(pack, dropped, app, W) };
+  return { pack, dropped, elsewhere, notes: [...new Set(notes)], summary: summarise(pack, dropped, app, W) };
 }
 const isBlack = (v) => { const c = parseColor(v); return !!c && c[0] === 0 && c[1] === 0 && c[2] === 0 && c[3] === 1; };
 
@@ -1405,10 +1448,14 @@ function hasValues(part, e) {
   if (part === 'settings' || part === 'gestures') return isObj(e.values) && Object.keys(e.values).length > 0;
   return isObj(e.files) && Object.keys(e.files).length > 0;
 }
+/** Whether an option is one of this app's, in this form (null: any). */
+const optionHere = (o, app, form) => !o.for || ((!app || !o.for.apps || o.for.apps.includes(app)) && (!form || !o.for.forms || o.for.forms.includes(form)));
 /** code: false leaves its modules out, for a pack whose code was not allowed; null when nothing else is in it. */
-function summarise(pack, dropped, app, W = EN, code = true) {
-  const bits = partsHere(pack, app).filter((p) => code || p !== 'modules').map((p) => W.part[p]);
-  if (pack.options.length) bits.push(W.options(pack.options.length));
+function summarise(pack, dropped, app, W = EN, code = true, form = null, sounds = true) {
+  // Only the options this app shows, in the form it has now.
+  const options = pack.options.filter((o) => optionHere(o, app, form)).length;
+  const bits = partsHere(pack, app).filter((p) => code || p !== 'modules').map((p) => (p === 'sounds' && !sounds ? W.off(W.part[p]) : W.part[p]));
+  if (options) bits.push(W.options(options));
   if (!code && !bits.length && !dropped.length) return null;
   let s = bits.length ? andList(bits, W.and) : W.nothing;
   if (dropped.length) s += `. ${W.leftOut(dropped.length)}`;
@@ -1448,9 +1495,11 @@ export function resolveStack(stack, { app, form = 'desktop', input = null, contr
   const notes = new Map();
   const note = (layer, n) => { const id = layer.pack.id; if (!notes.has(id)) notes.set(id, []); notes.get(id).push(n); };
   const partOn = (l, p) => l.user || l.pack.builtin && l.pack.id === STILL_ID || (l.parts?.[p] ?? PART_ON[p]);
+  // The first one here that says something counts: packs from the top down, and inside a pack its entries from
+  // the last up, so a later entry changes what an earlier one said.
   const entries = (part, forms = [form]) => {
     const out = [];
-    for (const l of live) if (partOn(l, part)) for (const e of l.pack[part] || []) if (forms.some((f) => entryHolds(l, e, app, f))) out.push([l, e]);
+    for (const l of live) if (partOn(l, part)) for (const e of [...(l.pack[part] || [])].reverse()) if (forms.some((f) => entryHolds(l, e, app, f))) out.push([l, e]);
     return out;
   };
 
@@ -1485,6 +1534,11 @@ export function resolveStack(stack, { app, form = 'desktop', input = null, contr
   for (const k of Object.keys(MOTION_KIND)) motion[k] = firstOf('motion', k);
   for (const k of Object.keys(STILL_LOOK.shape)) shape[k] = firstOf('shape', k);
   for (const k of ['font', 'scale']) type[k] = firstOf('type', k);
+  // The bold one of the very entry the font came from.
+  if (type.font && type.font.value !== 'inter') {
+    const bold = lookEntries.find(([, e]) => e.type && own(e.type, 'font'))[1].type.fontBold;
+    if (bold) type.fontBold = { value: bold, from: type.font.from };
+  }
   feel.haptics = firstOf('feel', 'haptics');
 
   // Layout: one per app and form.
@@ -1501,6 +1555,8 @@ export function resolveStack(stack, { app, form = 'desktop', input = null, contr
       const value = deref(l, raw);
       if (!own(layoutOptions, k) && offered.options[k] && !fits(offered.options[k], value).why) layoutOptions[k] = { value, from: l.pack.id };
     }
+    // Base is the app's own arrangement whole: nothing from a pack below it shines through.
+    if (l.pack.id === BASE_ID && l.pack.builtin) for (const [k, spec] of Object.entries(offered.options)) if (!own(layoutOptions, k) && spec.default !== undefined) layoutOptions[k] = { value: spec.default, from: BASE_ID };
   }
   if (!layout) layout = { name: C.layouts.find((x) => x.forms.includes(form))?.name || 'still', from: STILL_ID };
   const L = C.layouts.find((x) => x.name === layout.name && x.forms.includes(form));
@@ -1829,6 +1885,7 @@ export function hostApprovals(host, first = null, { legacyKey = LEGACY_APPROVALS
   const queue = []; // changes not yet written, oldest first
   const listeners = new Set();
   let running = null;
+  let saves = 0, reading = Promise.resolve();
   // What the engine sees: the file, then what is still on its way.
   const view = () => {
     const v = clone(disk);
@@ -1885,16 +1942,27 @@ export function hostApprovals(host, first = null, { legacyKey = LEGACY_APPROVALS
       }
       seen = n;
       if (!Object.keys(changes).length) return running || Promise.resolve();
+      saves++;
       queue.push(changes);
       return kick();
     },
     /** fn(approvals) whenever the file changed under the engine (another app, a write that came back different). */
     changed(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     /** Read the file again (the shell saw the packs folder change). */
-    async refresh() {
-      if (running) await running;
-      disk = tidy(await host.read());
-      tellAll();
+    refresh() {
+      // One reading at a time, and again when something was saved meanwhile: an old
+      // reading would bring back a module just turned off, or drop an approval.
+      const again = async () => {
+        for (;;) {
+          while (running) await running;
+          const at = saves, raw = await host.read();
+          if (at !== saves) continue;
+          disk = tidy(raw);
+          return tellAll();
+        }
+      };
+      reading = reading.then(again, again);
+      return reading;
     },
     /** Settles once the localStorage approvals are in the file (or none were there). */
     ready,
@@ -1936,6 +2004,8 @@ export function sameValue(a, b) {
   }
   return false;
 }
+/** Two packs' files, byte for byte the same. */
+const sameFiles = (a, b) => a.size === b.size && [...a].every(([name, bytes]) => { const c = b.get(name); return c?.length === bytes.length && bytes.every((x, i) => x === c[i]); });
 
 // A list of ids: the side that moved ids leads; the other side's additions go
 // after the id they followed there, its removals go.
@@ -2068,12 +2138,12 @@ export function sharedStore(host, first = {}, { tries = 6, tell = (e) => console
 
 /* The folder's two lists as files (PACK-FORMAT.md, Where packs live):
 
-   state.json        { v: 1, shared: { order, packs }, installed: { id: { fingerprint,
+   state.json        { v: 1, made, shared: { order, packs }, installed: { id: { fingerprint,
                      source, added } }, removed: [{ id, at, name, lists,
                      installed: { fingerprint, source, added } }] }
    apps/<app>.json   { v: 1, list: { follow, order, packs }, user: { settings, layout,
                      arrange, gestures, made, contract } } (for the sync service. made:
-                     a mark written once, when the file is new. contract: what the app
+                     a mark written once, when the file is new, as in state.json. contract: what the app
                      takes of them, declaredContract)
 
    A pack whose file is missing, unreadable or not what its fingerprint says
@@ -2081,6 +2151,15 @@ export function sharedStore(host, first = {}, { tries = 6, tell = (e) => console
    written back untouched. Older shapes are read too: order and packs at the
    top of state.json, removed packs with their fingerprint at the top, an app
    file that is the list itself. */
+/** The parts of an apps/<app>.json: { list, user, rest }. rest: the keys the kit does not know, which go
+    back as they came. The older shape is the list itself, so its own keys (LIST_KEYS) stand at the top. */
+const LIST_KEYS = ['follow', 'order', 'packs'];
+export function appFileParts(file) {
+  const flat = !isObj(file.list);
+  const list = flat ? Object.fromEntries(LIST_KEYS.filter((k) => own(file, k)).map((k) => [k, file[k]])) : file.list;
+  const known = ['v', 'list', 'user', 'format', '$comment', ...(flat ? LIST_KEYS : [])];
+  return { list, user: file.user, rest: Object.fromEntries(Object.entries(file).filter(([k]) => !known.includes(k))) };
+}
 export const packsFolder = Object.freeze({
   /** The engine's state from { state, app (JSON texts or null), files: { fingerprint: bytes } }. */
   async read({ state: stateText, app: appText, files = {} } = {}, { app = 'still' } = {}) {
@@ -2120,32 +2199,34 @@ export const packsFolder = Object.freeze({
       const b = await body(slim);
       out.removed.push({ ...rest, installed: b ? { ...slim, ...b } : slim });
     }
-    const list = isObj(mineFile.list) ? mineFile.list
-      : Object.fromEntries(Object.entries(mineFile).filter(([k]) => !['user', 'v', 'format', '$comment'].includes(k)));
+    const { list, user, rest } = appFileParts(mineFile);
     out.apps = Object.keys(list).length ? { [app]: list } : {};
-    out.user = isObj(mineFile.user) ? mineFile.user : { settings: {}, layout: {} };
+    out.user = isObj(user) ? user : { settings: {}, layout: {} };
+    delete out.appRest;
+    if (Object.keys(rest).length) out.appRest = rest;
     return out;
   },
   /** What to write: { state, app (JSON texts), files: { fingerprint: zip bytes } the folder
       lacks, keep: [every fingerprint the lists name] }. have: fingerprints already there;
-      arrived: { fingerprint: bytes } packs as they arrived, written as they are. */
+      arrived: { fingerprint: bytes } packs as they arrived, written as they are, and given each time: a file
+      nobody named for a while may be gone from the folder since. */
   write(state, { app = 'still', have = new Set(), arrived = {} } = {}) {
     const files = {}, keep = new Set();
     const slim = (rec) => {
       if (!isObj(rec)) return null;
       const fp = rec.fingerprint;
       if (typeof fp === 'string') keep.add(fp);
-      if (isObj(rec.files) && typeof fp === 'string' && !have.has(fp) && !files[fp]) {
+      if (isObj(rec.files) && typeof fp === 'string' && (!have.has(fp) || arrived[fp]) && !files[fp]) {
         files[fp] = arrived[fp] || writeZip(Object.fromEntries(Object.entries(rec.files).map(([p, s]) => [p, b64.to(s)])));
       }
       return Object.fromEntries(Object.entries(rec).filter(([k]) => k !== 'manifest' && k !== 'files'));
     };
     const shared = {};
-    for (const [k, v] of Object.entries(state || {})) if (!['apps', 'user', 'installed', 'removed'].includes(k)) shared[k] = v;
+    for (const [k, v] of Object.entries(state || {})) if (!['apps', 'user', 'installed', 'removed', 'appRest'].includes(k)) shared[k] = v;
     shared.v = 1;
     shared.installed = Object.fromEntries(Object.entries(state?.installed || {}).map(([id, r]) => [id, slim(r)]).filter(([, r]) => r));
     shared.removed = (state?.removed || []).filter(isObj).map((r) => ({ ...r, installed: slim(r.installed) || {} }));
-    const mineFile = { v: 1, list: state?.apps?.[app] || { follow: true }, user: state?.user || { settings: {}, layout: {} } };
+    const mineFile = { ...(isObj(state?.appRest) ? state.appRest : {}), v: 1, list: state?.apps?.[app] || { follow: true }, user: state?.user || { settings: {}, layout: {} } };
     return { state: `${JSON.stringify(shared, null, 1)}\n`, app: `${JSON.stringify(mineFile, null, 1)}\n`, files, keep: [...keep] };
   },
 });
@@ -2169,7 +2250,7 @@ export function createPacks({
   const base = validatePack(BASE_PACK, new Map(), { ...ctx, builtin: true }).pack;
   const listeners = new Set();
   let state = null;
-  let bodies = new Map(); // id -> { pack, files: Map, dropped, notes, summary, fingerprint }
+  let bodies = new Map(); // id -> { pack, files: Map, dropped, notes, fingerprint, code (codePrint, once checked) }
   // Packs this engine cannot read or check (a file gone, a newer format):
   // kept in the list exactly as they are, never shown, never dropped.
   let unread = new Set();
@@ -2181,39 +2262,51 @@ export function createPacks({
     state.apps ||= {};
     state.installed ||= {};
     state.removed ||= [];
-    state.user ||= { settings: {}, layout: {} };
+    const before = bodies;
+    state.user ||= {};
+    state.user.settings ||= {};
+    state.user.layout ||= {};
     bodies = new Map();
     unread = new Set();
     for (const [id, rec] of Object.entries(state.installed)) {
       try {
         const files = new Map(Object.entries(rec.files || {}).map(([p, s]) => [p, b64.to(s)]));
+        // The very bytes this page has checked already: nothing to prove again. Else every
+        // word another app writes in the list would stop a running module for a moment.
+        const was = before.get(id);
+        if (was?.checked && was.fingerprint === rec.fingerprint && sameFiles(was.files, files)) { bodies.set(id, was); continue; }
         const v = validatePack(rec.manifest, files, here);
-        const body = { ...v, files, fingerprint: rec.fingerprint, checked: false };
+        const body = { ...v, files, fingerprint: rec.fingerprint, code: null, checked: false };
         bodies.set(id, body);
-        verify(id, body);
+        verify(id, body, rec.manifest);
       } catch { unread.add(id); }
     }
   }
   // A stored fingerprint is only a claim: modules stay off until the files
   // themselves hash to it. Files that do not are treated as changed code.
-  function verify(id, body) {
+  function verify(id, body, manifest) {
     // The page's own checks ran when it was added; after a start they run again.
     const n = body.dropped.length;
     deepChecks(body, body.files).then(() => { if (bodies.get(id) === body && body.dropped.length > n) emit('checked', id); });
-    fingerprint(body.files).then((fp) => {
+    Promise.all([fingerprint(body.files), codePrint(manifest, body.files)]).then(([fp, code]) => {
       if (bodies.get(id) !== body) return;
       body.checked = true;
+      body.code = code;
       if (fp !== body.fingerprint) body.fingerprint = fp;
-      // An approval holds for one fingerprint: other files (changed on disk, or
-      // a new version from another device) revoke it, kept for the next sheet.
-      const r = approvals.packs[id];
-      if (r && !r.revoked && r.fingerprint !== fp) {
-        approvals.packs[id] = { ...r, revoked: Date.now() };
-        saveApprovals();
-        changedCode.add(id);
-      }
+      revokeOther(id, fp, code);
       if (body.pack.modules?.length) emit('modules', id);
     }, () => { if (bodies.get(id) === body) body.checked = false; });
+  }
+  // An approval holds for one code print: other code (changed on disk, or a new
+  // version from another device) revokes it, kept for the next sheet. A record of
+  // an older kit names the whole pack's fingerprint: for exactly those files it
+  // still counts, and is written anew.
+  function revokeOther(id, fp, code) {
+    const r = approvals.packs[id];
+    if (!r || r.revoked || r.fingerprint === code) return;
+    if (r.fingerprint === fp) approvals.packs[id] = { ...r, fingerprint: code };
+    else { approvals.packs[id] = { ...r, revoked: Date.now() }; changedCode.add(id); }
+    saveApprovals();
   }
   take(store.load());
   // Modules (phase 2): this device's approvals (packs/approvals.json, never
@@ -2222,17 +2315,21 @@ export function createPacks({
   const stopped = new Map(); // id -> Map(slot -> why)
   const changedCode = new Set();
   const saveApprovals = () => { approvalStore.save(approvals); };
-  const modulesOn = (id) => bodies.get(id)?.checked === true && StillModules.approvedFor(approvals, id, bodies.get(id).fingerprint);
-  // Approved here for these very files, whether or not the modules part is on.
-  const approvedHere = (id) => { const r = approvals.packs[id]; return !!r && !r.revoked && !!bodies.get(id) && r.fingerprint === bodies.get(id).fingerprint; };
+  const modulesOn = (id) => bodies.get(id)?.checked === true && StillModules.approvedFor(approvals, id, bodies.get(id).code);
+  // Approved here for this very code, whether or not the modules part is on.
+  const approvedHere = (id) => { const r = approvals.packs[id]; return !!r && !r.revoked && bodies.get(id)?.checked === true && r.fingerprint === bodies.get(id).code; };
   // A pack with modules that arrived from another device (sync marks it
   // arrived) stays off on this device until the person approves it here: the
   // lock lives with the approvals, which sync never reads (HOME-SYNC.md).
-  const lockedHere = (id) => state.installed[id]?.arrived === true && bodies.get(id)?.pack.modules?.length > 0 && !approvedHere(id);
+  // While its files are being checked (right after a start) an approval that
+  // stands is believed: only the colours wait for this, never the code.
+  const lockedHere = (id) => {
+    const b = bodies.get(id), r = approvals.packs[id];
+    return state.installed[id]?.arrived === true && b?.pack.modules?.length > 0 && !(b.checked ? approvedHere(id) : r && !r.revoked);
+  };
   // Another app on this computer changed approvals.json.
   approvalStore.changed?.((raw) => { approvals = StillModules.approvalsOf(raw); emit('modules'); });
-  let fontBytes = null;
-  let resolved = null, form_ = form, fontFace = null, styleEl = null;
+  let resolved = null, form_ = form, fontFamily = null, fontFaces = [], fontText = { now: [], list: [] }, styleEl = null;
   const save = () => store.save(state);
   const mine = () => state.apps[app] ||= { follow: true };
   const list = () => (mine().follow ? state.shared : mine());
@@ -2330,13 +2427,16 @@ export function createPacks({
   async function deepChecks(v, files) {
     // What only a page can check: the letters of a woff2 font.
     if (typeof document === 'undefined') return;
-    for (const e of v.pack.look) if (e.type?.fontUnchecked) {
-      const ok = await pageFontCovers(files.get(e.type.font)).catch(() => false);
-      if (!ok) { delete e.type.font; v.dropped.push({ where: 'look.type.font', reason: W.fontLetters(null), ...leftOutWords('look.type.font', 'letters', { C, W, lang }) }); }
-      delete e.type.fontUnchecked;
-      v.summary = summarise(v.pack, v.dropped, app, W);
+    for (const e of v.pack.look) for (const k of e.type?.unchecked || []) {
+      if (!e.type[k]) continue;
+      const ok = await pageFontCovers(files.get(e.type[k])).catch(() => false);
+      if (!ok) { delete e.type[k]; if (k === 'font') delete e.type.fontBold; v.dropped.push({ where: `look.type.${k}`, reason: W.fontLetters(null), ...leftOutWords(`look.type.${k}`, 'letters', { C, W, lang }) }); }
     }
+    for (const e of v.pack.look) if (e.type) delete e.type.unchecked;
   }
+
+  /** "Look, Sounds (off) and 2 options": what a pack brings to this app, as it is laid out now. Sounds are off until the person turns them on. */
+  const summaryOf = (v, code = true) => summarise(v.pack, v.dropped, app, W, code, form_, !!(list().packs[v.pack.id]?.parts?.sounds ?? PART_ON.sounds));
 
   const api = {
     app, appName, lang, contract: C,
@@ -2370,18 +2470,12 @@ export function createPacks({
         try { manifest = JSON.parse(new TextDecoder().decode(files.get('still-pack.json'))); } catch { refuse('badJson'); }
         const v = validatePack(manifest, files, ctx);
         await deepChecks(v, files);
-        const fp = await fingerprint(files);
+        const fp = await fingerprint(files), code = await codePrint(manifest, files);
         const id = v.pack.id, was = bodies.has(id), same = was && bodies.get(id).fingerprint === fp;
-        // An approval holds for one fingerprint: changed files turn modules off.
-        // The old record stays, marked revoked, so the next sheet can show what is new.
-        const prior = approvals.packs[id];
-        if (prior && prior.fingerprint !== fp && !prior.revoked) {
-          approvals.packs[id] = { ...prior, revoked: Date.now() };
-          saveApprovals();
-          changedCode.add(id);
-        }
+        // The old approval stays, marked revoked, so the next sheet can show what is new.
+        revokeOther(id, fp, code);
         stopped.delete(id);
-        bodies.set(id, { ...v, files, fingerprint: fp, checked: true });
+        bodies.set(id, { ...v, files, fingerprint: fp, code, checked: true });
         unread.delete(id);
         const keep = state.installed[id]?.added;
         state.installed[id] = { manifest, files: Object.fromEntries([...files].filter(([p]) => p !== 'still-pack.json').map(([p, d]) => [p, b64.from(d)])), fingerprint: fp, source, added: keep || Date.now() };
@@ -2410,7 +2504,7 @@ export function createPacks({
           list().packs[id] = before;
           commit('on', id);
         };
-        return { ok: true, id, name: v.pack.name, undo, same, updated: was && !fresh, on: e.on, summary: v.summary, summaryNoCode: summarise(v.pack, v.dropped, app, W, false), left: v.dropped, notes: v.notes, required: e.on ? [] : required, fingerprint: fp, modules: v.pack.modules.length > 0, revoked: changedCode.has(id) };
+        return { ok: true, id, name: v.pack.name, undo, same, updated: was && !fresh, on: e.on, summary: summaryOf(v), summaryNoCode: summaryOf(v, false), left: v.dropped, elsewhere: v.elsewhere, notes: v.notes, required: e.on ? [] : required, fingerprint: fp, code: v.pack.modules.length ? code : null, modules: v.pack.modules.length > 0, revoked: changedCode.has(id) };
       } catch (err) {
         if (err instanceof PackError) return { ok: false, reason: err.say(W) };
         throw err;
@@ -2427,7 +2521,7 @@ export function createPacks({
         const v = validatePack(manifest, files, ctx);
         const modules = v.pack.modules.map((m) => ({ slot: m.slot, hosts: m.hosts, ...(m.wasm.length ? { wasm: true } : {}) }));
         return { ok: true, id: v.pack.id, name: v.pack.name, version: v.pack.version, author: v.pack.author, description: text(v.pack.description, lang),
-          modules, fingerprint: await fingerprint(files), summary: v.summary, left: v.dropped, installed: bodies.get(v.pack.id)?.pack.version || null };
+          modules, fingerprint: await fingerprint(files), code: await codePrint(manifest, files), summary: summaryOf(v), left: v.dropped, installed: bodies.get(v.pack.id)?.pack.version || null };
       } catch (err) {
         if (err instanceof PackError) return { ok: false, reason: err.say(W) };
         throw err;
@@ -2463,13 +2557,13 @@ export function createPacks({
         v = validatePack(r.installed.manifest, files, here);
         // What the page found out about these files still holds: the same parts, the same count.
         const old = gone.get(id);
-        if (old?.fingerprint === r.installed.fingerprint) v = { pack: old.pack, dropped: old.dropped, notes: old.notes, summary: old.summary };
+        if (old?.fingerprint === r.installed.fingerprint) v = { pack: old.pack, dropped: old.dropped, elsewhere: old.elsewhere, notes: old.notes };
       } catch { return false; }
       state.removed = state.removed.filter((x) => x !== r);
       state.installed[id] = r.installed;
-      const body = { ...v, files, fingerprint: r.installed.fingerprint, checked: false };
+      const body = { ...v, files, fingerprint: r.installed.fingerprint, code: null, checked: false };
       bodies.set(id, body);
-      verify(id, body);
+      verify(id, body, r.installed.manifest);
       unread.delete(id);
       for (const [name, snap] of Object.entries(r.lists)) {
         const L = name === 'shared' ? state.shared : state.apps[name];
@@ -2515,7 +2609,7 @@ export function createPacks({
       if (part === 'modules') {
         // Per device, never in the list (it syncs): approvals.json.
         const r = approvals.packs[id];
-        if (on && !(r && !r.revoked && r.fingerprint === bodies.get(id)?.fingerprint)) return { review: true };
+        if (on && !approvedHere(id)) return { review: true };
         if (!r) return { ok: true };
         r.off = !on;
         saveApprovals();
@@ -2532,28 +2626,30 @@ export function createPacks({
     /** The app's slots (contracts/slots.json): Map id -> slot. */
     slots: C.slots,
     /** What the review sheet shows before a pack's modules may run: { id, name,
-        author, version, description, fingerprint, modules: [{ slot, hosts, wasm, sees }],
+        author, version, description, fingerprint (codePrint: what a yes stands for), modules: [{ slot, hosts, wasm, sees }],
         hosts, new: { slots, hosts, first }, approved, locked } or null. */
     review(id) {
       const b = bodies.get(id);
       if (!b || !b.pack.modules.length) return null;
       const p = b.pack;
       return {
-        id, name: p.name, author: p.author, version: p.version, description: text(p.description, lang), fingerprint: b.fingerprint,
+        id, name: p.name, author: p.author, version: p.version, description: text(p.description, lang), fingerprint: b.code,
         // sees: what the slot shows the module, in the app's own plain words (contracts/slots.json).
-        // title: what the app calls it; shows: where, when it is not in this form.
-        modules: p.modules.map((m) => ({ slot: m.slot, title: StillModules.slotTitle(C.slots, m.slot, W, lang), hosts: m.hosts, wasm: m.wasm.length > 0, sees: C.slots.has(m.slot) ? text(C.slots.get(m.slot).sees, lang) || null : null, shows: StillModules.slotElsewhere(C.slots.get(m.slot), m, form_, W, lang) })),
+        // title: what the app calls it; adds: the app has nothing of its own there; shows: where, when it is not in this form.
+        modules: p.modules.map((m) => ({ slot: m.slot, title: StillModules.slotTitle(C.slots, m.slot, W, lang), adds: C.slots.get(m.slot)?.adds === true, hosts: m.hosts, wasm: m.wasm.length > 0, sees: C.slots.has(m.slot) ? text(C.slots.get(m.slot).sees, lang) || null : null, shows: StillModules.slotElsewhere(C.slots.get(m.slot), m, form_, W, lang) })),
         hosts: [...new Set(p.modules.flatMap((m) => m.hosts))],
         new: StillModules.newSince(approvals.packs[id], p.modules), approved: modulesOn(id), locked: lockedHere(id),
       };
     },
     /** Its code has a place in this app and was not allowed on this device yet: the page asks, right after adding. */
     asks: (id) => codeHere(id) && !approvedHere(id),
-    /** The person's own Add on this device: the modules may run, for this fingerprint only. */
-    approve(id) {
+    /** The person's own Turn on, on this device: the modules may run, for this code only.
+        shown: the fingerprint of what the question showed (review(id).fingerprint). When the pack
+        has changed since, nobody saw what is here now: false, and the app asks again. */
+    approve(id, shown) {
       const b = bodies.get(id);
-      if (!b || !b.pack.modules.length || !b.checked) return false;
-      approvals.packs[id] = { fingerprint: b.fingerprint, at: Date.now(), slots: [...new Set(b.pack.modules.map((m) => m.slot))], hosts: [...new Set(b.pack.modules.flatMap((m) => m.hosts))] };
+      if (!b || !b.pack.modules.length || !b.checked || shown !== b.code) return false;
+      approvals.packs[id] = { fingerprint: b.code, at: Date.now(), slots: [...new Set(b.pack.modules.map((m) => m.slot))], hosts: [...new Set(b.pack.modules.flatMap((m) => m.hosts))] };
       saveApprovals();
       changedCode.delete(id);
       stopped.delete(id);
@@ -2581,12 +2677,12 @@ export function createPacks({
         id, name: packOf(id).name, modules: packOf(id).modules, approved: modulesOn(id), failed: new Set(stopped.get(id)?.keys() || []),
       }));
       const r = StillModules.resolveSlot(layers, slot, { form: form_ });
-      return r ? { id: r.layer.id, name: r.layer.name, slot, module: r.module, fingerprint: bodies.get(r.layer.id).fingerprint } : null;
+      return r ? { id: r.layer.id, name: r.layer.name, slot, module: r.module, fingerprint: bodies.get(r.layer.id).code } : null;
     },
     /** A module's files for its frame: { source, css, assets: { path: data URL }, wasm: { path: base64 } } or null. */
     moduleFiles(id, slotId) {
       const b = bodies.get(id);
-      const m = b?.pack.modules.find((x) => x.slot === slotId);
+      const slot = C.slots.get(slotId), m = b && slot ? StillModules.moduleFor(b.pack.modules, slot, form_) : null;
       if (!m?.web || !modulesOn(id)) return null;
       const dec = (p) => new TextDecoder().decode(b.files.get(p));
       const assets = {};
@@ -2666,7 +2762,7 @@ export function createPacks({
         key: o.key, type: o.type, title: text(o.title, lang), line: text(o.line, lang),
         ...(o.type === 'choice' ? { choices: o.choices.map((v) => ({ value: v, title: text(o.names[v], lang) })) } : {}),
         ...(o.type === 'list' ? { members: o.members.map((v) => ({ value: v, title: text(o.names[v], lang), required: o.required.includes(v) })), max: o.max ?? null } : { min: o.min, max: o.max }),
-        value: resolved.layout.options[o.key]?.value, usual: without[o.key]?.value, from: resolved.layout.options[o.key]?.from, changed: own(state.user.arrange?.[form_] || {}, o.key),
+        value: resolved.layout.options[o.key]?.value, usual: without[o.key]?.value, from: resolved.layout.options[o.key]?.from, changed: resolved.layout.options[o.key]?.from === 'user' && own(state.user.arrange?.[form_] || {}, o.key),
       }));
     },
     /** What a trigger does now: the action's name, or null (nothing, or not offered here). */
@@ -2691,7 +2787,7 @@ export function createPacks({
       return gesturesHere(C, inputForms(form_, input)).map((g) => ({
         trigger: g.trigger, title: g.title ? text(g.title, lang) : StillArrange.triggerTitle(g.trigger, lang),
         choices: g.choices.map((a) => ({ value: a, title: a === 'none' ? text(StillArrange.PLACES.none, lang) : text(C.actions.get(a).title, lang) })),
-        value: resolved.gestures[g.trigger].value, usual: without[g.trigger].value, from: resolved.gestures[g.trigger].from, changed: own(state.user.gestures || {}, g.trigger),
+        value: resolved.gestures[g.trigger].value, usual: without[g.trigger].value, from: resolved.gestures[g.trigger].from, changed: resolved.gestures[g.trigger].from === 'user',
       }));
     },
     /** An action in the person's words, for a hint under the finger or a tooltip. */
@@ -2724,26 +2820,37 @@ export function createPacks({
       const bytes = r && bodies.get(r.from)?.files.get(r.path);
       return bytes ? { blob: new Blob([bytes], { type: r.path.endsWith('.opus') ? 'audio/ogg; codecs=opus' : 'audio/ogg' }), from: r.from } : null;
     },
+    /** The font of the pack in use, as faces: [{ family, weight, path, bytes }]; empty for Inter. One file is one weight, a second may be the bold one. */
+    fonts() {
+      const { font, fontBold } = resolved.look.type;
+      const one = (f, weight) => { const bytes = f && f.value !== 'inter' ? bodies.get(f.from)?.files.get(f.value) : null; return bytes ? [{ family: `Still Pack ${f.from}`, weight, path: f.value, bytes }] : []; };
+      const bold = one(fontBold, '560 900');
+      return [...one(font, bold.length ? '100 559' : '400'), ...bold];
+    },
+    /** The same with each file as base64, for a module's sealed frame, which loads nothing by itself: [{ family, faces: [{ weight, src }] }]. */
+    fontData() {
+      const now = api.fonts();
+      // The same list as long as it is the same font: asked with every change of a colour.
+      if (fontText.now.length !== now.length || now.some((f, i) => f.bytes !== fontText.now[i].bytes || f.family !== fontText.now[i].family)) {
+        fontText = { now, list: now.length ? [{ family: now[0].family, faces: now.map((f) => ({ weight: f.weight, src: b64.from(f.bytes) })) }] : [] };
+      }
+      return fontText.list;
+    },
     look: () => resolved.look,
     script: () => lookForScript(resolved.look),
-    css: () => lookCss(resolved.look, { font: fontFace?.family }),
+    css: () => lookCss(resolved.look, { font: fontFamily }),
 
     /** Writes the look onto the page as CSS variables per theme context. */
     apply() {
       const docu = root?.ownerDocument || root;
       if (!docu?.head) return;
-      const font = resolved.look.type.font;
-      const fontFile = font && font.value !== 'inter' ? bodies.get(font.from)?.files.get(font.value) : null;
-      if (fontFile && typeof FontFace === 'function') {
-        const family = `Still Pack ${font.from}`;
-        if (fontFace?.family !== family || fontBytes !== fontFile) {
-          if (fontFace) docu.fonts.delete(fontFace);
-          fontBytes = fontFile;
-          fontFace = new FontFace(family, fontFile);
-          docu.fonts.add(fontFace);
-          fontFace.load().catch(() => {});
-        }
-      } else fontFace = null;
+      const now = typeof FontFace === 'function' ? api.fonts() : [];
+      if (now.length !== fontFaces.length || now.some((f, i) => f.family !== fontFamily || f.bytes !== fontFaces[i].bytes)) {
+        for (const { face } of fontFaces) docu.fonts.delete(face);
+        fontFaces = now.map((f) => ({ bytes: f.bytes, face: new FontFace(f.family, f.bytes, { weight: f.weight }) }));
+        for (const { face } of fontFaces) { docu.fonts.add(face); face.load().catch(() => {}); }
+      }
+      fontFamily = now[0]?.family || null;
       styleEl ||= docu.getElementById('still-packs') || Object.assign(docu.createElement('style'), { id: 'still-packs' });
       styleEl.textContent = `/* Still packs: ${api.describe()}. */\n${api.css()}\n`;
       if (styleEl.parentNode !== docu.head || docu.head.lastElementChild !== styleEl) docu.head.append(styleEl);
@@ -2773,8 +2880,9 @@ export function createPacks({
       options: optionsOf(id),
       left: body ? body.dropped : [],
       notes: [...(body?.notes || []), ...noteLines(id), ...moduleNotes(id)],
-      summary: body?.summary || '',
+      summary: body ? summaryOf(body) : '',
       fingerprint: body?.fingerprint || null,
+      code: body?.pack.modules.length ? body.code : null,
       swatches: swatchesOf(p),
     };
   }
@@ -2785,7 +2893,7 @@ export function createPacks({
     if (!p) return [];
     const notes = noteMap(id);
     return p.options
-      .filter((o) => !o.for || ((!o.for.apps || o.for.apps.includes(app)) && (!o.for.forms || o.for.forms.includes(form_))))
+      .filter((o) => optionHere(o, app, form_))
       .map((o) => ({ ...o, title: text(o.title, lang), line: text(o.line, lang), choices: o.choices?.map((c) => ({ value: c.value, title: text(c.title, lang) })), ...(o.type === 'list' ? { members: o.members.map((c) => ({ value: c.value, title: text(c.title, lang), required: o.keep.includes(c.value) })), keep: undefined } : {}), value: e.options[o.key] ?? o.default, changed: own(e.options, o.key), note: notes.get(o.key) || null }))
       .sort((a, b) => (b.required - a.required));
   }
@@ -2795,7 +2903,7 @@ export function createPacks({
     const now = typeof document !== 'undefined' ? document.documentElement.dataset.stillTheme : null;
     const ns = [...(resolved?.notes?.[id] || [])].sort((a, b) => (b.context === now) - (a.context === now));
     for (const n of ns) {
-      for (const e of p.look) for (const cx of [n.context, n.context === 'oled' ? 'dark' : null]) {
+      for (const e of [...p.look].reverse()) for (const cx of [n.context, n.context === 'oled' ? 'dark' : null]) {
         const raw = cx && e.colors?.[cx]?.[n.key];
         if (isObj(raw) && raw.option && !out.has(raw.option)) {
           const winner = resolved.look.colors[n.context][n.key].from;
@@ -2833,7 +2941,9 @@ export function createPacks({
     const cx = typeof document !== 'undefined' ? (document.documentElement.dataset.stillTheme || 'oled') : 'oled';
     const layer = { pack: p, options: entry(p.id).options };
     const pick = (key) => {
-      for (const e of p.look) { const v = deref(layer, e.colors?.[cx]?.[key] ?? (cx === 'oled' ? e.colors?.dark?.[key] : undefined)); if (typeof v === 'string' && parseColor(v)) return v; }
+      // As the app shows it: only what holds here, the last one first, OLED before dark.
+      const mine = p.look.filter((e) => entryHolds(layer, e, app, form_)).reverse();
+      for (const from of cx === 'oled' ? ['oled', 'dark'] : [cx]) for (const e of mine) { const v = deref(layer, e.colors?.[from]?.[key]); if (typeof v === 'string' && parseColor(v)) return v; }
       return null;
     };
     return ['still-canvas', 'still-text', 'still-accent'].map(pick).filter(Boolean);
@@ -2844,11 +2954,13 @@ export function createPacks({
   store.attach?.({ state: () => state, reload: (next) => api.reload(next) });
   // The shared folder also says what this app takes, so the sync service, which
   // knows no app, can check what a person set here and what another device sends;
-  // and since when this file is, so a file that starts anew never reads as a reset.
-  if (store.attach && Object.keys(contract).length) {
+  // and since when each file is, so one that starts anew never reads as a reset.
+  if (store.attach) {
+    const mark = () => [...globalThis.crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, '0')).join('');
+    if (!state.made) { state.made = mark(); save(); }
     const declared = declaredContract(contract);
-    if (!state.user.made || !sameValue(state.user.contract, declared)) {
-      state.user.made ||= [...globalThis.crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, '0')).join('');
+    if (Object.keys(contract).length && (!state.user.made || !sameValue(state.user.contract, declared))) {
+      state.user.made ||= mark();
       state.user.contract = declared;
       save();
     }
@@ -2893,8 +3005,8 @@ export const MARKET_TEXT = Object.freeze({
     shaMismatch: 'The download does not match the marketplace\'s sha256, so Still refused it',
     entry: 'is not an entry',
     entryId: 'id must be 3 to 64 lower case letters and digits, joined by dots or dashes, and not app.still.',
-    entryName: 'name must be 1 to 40 letters people can see, and may not say Still, official, verified or checked',
-    entryAuthor: 'author must be the maker\'s name in 1 to 40 letters, no sentence, and may not say Still, official, verified or checked',
+    entryName: 'name must be 1 to 40 letters people can see, and may not say Still, official, verified or checked, nor sound like a message of the app',
+    entryAuthor: 'author must be the maker\'s name in 1 to 40 letters, no sentence, and may not say Still, official, verified or checked, nor sound like a message of the app',
     entryDescription: 'description must be one line of up to 140 letters',
     entryVersion: 'version must look like 1.2.0',
     entryUrl: 'url must be an https address of a .stillpack, without a query',
@@ -2920,8 +3032,8 @@ export const MARKET_TEXT = Object.freeze({
     shaMismatch: 'Der Download passt nicht zur sha256 des Marktplatzes, darum hat Still ihn abgelehnt',
     entry: 'ist kein Eintrag',
     entryId: 'id muss 3 bis 64 Kleinbuchstaben und Ziffern haben, verbunden durch Punkte oder Bindestriche, und nicht app.still.',
-    entryName: 'name muss 1 bis 40 sichtbare Zeichen haben und darf nicht Still, offiziell, verifiziert oder geprüft sagen',
-    entryAuthor: 'author muss der Name des Autors in 1 bis 40 Zeichen sein, kein Satz, und darf nicht Still, offiziell, verifiziert oder geprüft sagen',
+    entryName: 'name muss 1 bis 40 sichtbare Zeichen haben und darf nicht Still, offiziell, verifiziert oder geprüft sagen, und nicht wie eine Meldung der App klingen',
+    entryAuthor: 'author muss der Name des Autors in 1 bis 40 Zeichen sein, kein Satz, und darf nicht Still, offiziell, verifiziert oder geprüft sagen, und nicht wie eine Meldung der App klingen',
     entryDescription: 'description muss eine Zeile mit bis zu 140 Zeichen sein',
     entryVersion: 'version muss wie 1.2.0 aussehen',
     entryUrl: 'url muss eine https Adresse einer .stillpack sein, ohne Abfrage',

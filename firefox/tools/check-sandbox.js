@@ -77,6 +77,9 @@ async function main() {
         out.quiet = await quiet.stdout.readString();
         await quiet.stdin.close();
         out.quietEnds = (await quiet.wait()).exitCode;
+        // Beside Still's own folder lies the sync service's socket: not here.
+        out.stillRun = (await IOUtils.getChildren(Services.env.get("XDG_RUNTIME_DIR") + "/still").catch(() => [])).map((p) => PathUtils.filename(p));
+        out.syncKeys = await exists((Services.env.get("XDG_DATA_HOME") || home + "/.local/share") + "/still/sync");
         return out;
       })().then(done, (error) => done({ error: String(error) }));`);
     assert.ok(!seen.error, seen.error);
@@ -99,6 +102,8 @@ async function main() {
     assert.equal(seen.refusedArgs.exitCode, 126, 'the broker refuses tailscale up');
     assert.match(seen.quiet, /^[01]\n$/, 'Do Not Disturb is a yes or no');
     assert.equal(seen.quietEnds, 0, 'and the question ends when nobody listens');
+    assert.deepEqual(seen.stillRun, ['browser'], "only Still's own folder, never the sync service's socket");
+    assert.equal(seen.syncKeys, false, "the sync service's keys are hidden");
     assert.equal(seen.readSecret, false, 'the broker reads only its three settings files');
     if (seen.allowed) assert.match(seen.allowed.text, /^\s*\{/, 'tailscale status runs outside and answers');
     if (seen.t3) assert.equal(seen.t3.exitCode, 0, `t3 runs outside for the side chat: ${seen.t3.text}`);

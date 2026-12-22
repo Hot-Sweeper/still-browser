@@ -904,7 +904,7 @@ window.installStillSettings = function (W, parts) {
     let busy = false;
 
     const describe = (browser, { counts, done, problems }) => {
-      const n = (value, one, many) => `${Number(value).toLocaleString()} ${value === 1 ? one : many}`;
+      const n = (value, one, many) => `${StillUI.num(value, { lang: "en" })} ${value === 1 ? one : many}`;
       const parts = [];
       if (counts.signins) parts.push(n(counts.signins, "sign-in cookie", "sign-in cookies"));
       if (counts.bookmarks) parts.push(n(counts.bookmarks, "bookmark", "bookmarks"));
@@ -1537,5 +1537,5 @@ window.installStillSettings = function (W, parts) {
     return page;
   }
 
-  return { build, choosing: () => choosing, close() { phoneState.close?.(); devices?.close(); } };
+  return { build, devices, choosing: () => choosing, close() { phoneState.close?.(); devices?.close(); } };
 };

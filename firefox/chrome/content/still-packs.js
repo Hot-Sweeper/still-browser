@@ -6,17 +6,21 @@
 // its icons, sounds and gestures.
 //
 // The rule for all of it: a pack changes Still's own parts, listed in PARTS,
-// and nothing else in this document. Everything that says which site this is
-// or asks you for something (OWN, and every prompt, which is not in PARTS at
-// all) keeps Still's own colours and size.
+// and nothing else in this document. What asks you for something (OWN, and
+// every prompt, which is not in PARTS at all) keeps Still's own colours and
+// size. What says which site this is (SITE) stands on the pack's ground with
+// its corners, in colours pages.js made readable there; its size, words, font,
+// icon and the red of "Not secure" are Still's.
 window.installStillPacks = function (still) {
   const { h, layer, chrome, slotRow, topControls, buttons, icon, localize, address } = still;
   const { safePicture, pictureUrl, safeSound, setStartLook, joinSettings, mirrorSettings } = ChromeUtils.importESModule("resource://still/StillPacks.sys.mjs");
   const { hearQuiet } = ChromeUtils.importESModule("resource://still/StillQuiet.sys.mjs");
   const root = document.documentElement;
   const PARTS = ["#still-chrome", "#still-address", "#still-tab-dock", "#still-chat", "#still-toast", "#still-replacement-backdrop",
-    "#still-agent-gallery", "#still-settings", "#still-new-slot-edge", ".still-slot-float", "#still-layer > .st-menu"];
-  const OWN = ["#still-address .site", "#still-layer .address-sheet", "#still-chrome .slot.editing", '#still-layer .utility-panel[data-mode="permissions"]'];
+    "#still-agent-gallery", "#still-settings", "#still-new-slot-edge", ".still-start", ".still-slot-float", "#still-layer > .st-menu"];
+  const SITE = ["#still-address .site", "#still-layer .address-sheet", "#still-chrome .slot.editing"];
+  const OWN = ['#still-layer .utility-panel[data-mode="permissions"]',
+    "#still-strip-mark", "#still-layer > .st-menu.from-pack"];
   let engine = null;
 
   /* ------------------------------------------------------------ the look */
@@ -30,7 +34,7 @@ window.installStillPacks = function (still) {
     "--still-prompt-secondary": "color-mix(in srgb, var(--still-text) 34%, var(--still-muted))", "--st-track": text(20)
   };
   const COLOR = /^--still-(canvas|text|muted|accent|pill|pill-strong)$/;
-  function paint(changes) {
+  function paint(changes, site) {
     const names = Object.keys(changes);
     const vars = { ...changes };
     if (names.some((name) => COLOR.test(name))) {
@@ -40,14 +44,17 @@ window.installStillPacks = function (still) {
         vars["--still-title-lit"] ??= "var(--still-text)";
       }
     }
-    lookSheet.replaceSync(names.length ? `:is(${PARTS.join(", ")}) { color: var(--still-text); }\n:is(${OWN.join(", ")}) { color: var(--still-text); }` : "");
+    lookSheet.replaceSync(names.length ? `:is(${PARTS.join(", ")}) { color: var(--still-text); }\n:is(${OWN.join(", ")}) { color: var(--still-text); }\n:is(${SITE.join(", ")}) { color: var(--still-text); }` : "");
     if (!names.length) return;
-    const [parts, own] = [...lookSheet.cssRules].map((rule) => rule.style);
+    const [parts, own, address] = [...lookSheet.cssRules].map((rule) => rule.style);
     const still = getComputedStyle(root);
     for (const [name, value] of Object.entries(vars)) {
+      const before = still.getPropertyValue(name).trim() || "initial";
       parts.setProperty(name, value);
-      own.setProperty(name, name === "--st-track" ? value : still.getPropertyValue(name).trim() || "initial");
+      own.setProperty(name, name === "--st-track" ? value : before);
+      address.setProperty(name, name in DERIVED ? value : before);
     }
+    for (const [name, value] of Object.entries(site)) address.setProperty(name, value);
   }
 
   /* ----------------------------------------------- pictures: icons, logo */
@@ -77,8 +84,8 @@ window.installStillPacks = function (still) {
       const at = name === "window-maximize" ? ['.maximize-control:not(.restore) svg']
         : name === "window-restore" ? ['.maximize-control.restore svg'] : [`svg[data-icon="${name}"]`];
       const selector = at.map(inParts).join(", ");
-      rules.push(`:is(${selector}):not(.site-lock svg) { background: currentColor; mask: url("${url}") center / contain no-repeat; }`,
-        `:is(${selector}):not(.site-lock svg) > * { display: none; }`);
+      rules.push(`:is(${selector}):not(.site-lock svg, #still-strip-mark svg) { background: currentColor; mask: url("${url}") center / contain no-repeat; }`,
+        `:is(${selector}):not(.site-lock svg, #still-strip-mark svg) > * { display: none; }`);
     }
     let logo = "";
     try { logo = await asUrl(await engine.image("logo"), 128); } catch (error) { console.error(error); }
@@ -234,14 +241,16 @@ window.installStillPacks = function (still) {
   }, { passive: false });
 
   /* ------------------------------------------------------------ the frame */
+  const slots = window.installStillSlots(still);
   let given = "", leave = null;
-  function apply(from, changes, theme) {
+  function apply(from, changes, theme, site) {
     engine = from;
-    paint(changes);
+    paint(changes, site);
     place();
     still.motion(engine.script());
     drawIcons();
     drawStart(changes, theme);
+    slots.sync(engine, pages(), theme);
     hearComputer();
     leave ??= joinSettings(engine);
     const now = JSON.stringify(engine.settings());

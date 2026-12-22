@@ -27,6 +27,11 @@ async function main() {
     'user_pref("still.import.electron.done", true);',
     'user_pref("still.import.history.done", true);'
   ].join('\n'));
+  // As if a source had changed since the last build: the launcher makes a new one first.
+  const extension = require('../build.js');
+  const builtFrom = path.join(__dirname, '../.local/build-sources.json');
+  fs.rmSync(builtFrom, { force: true });
+  assert.equal(extension.stale(), true);
   const log = fs.openSync(path.join(profile, 'launch.log'), 'w');
   const desk = await desktop();
   // A desktop entry and icons of its own, too: Still changes its icon with the
@@ -41,6 +46,7 @@ async function main() {
     await m.connect(45000);
     await m.session();
     await m.chrome();
+    assert.equal(extension.stale(), false, 'the launcher built the new tab page before Still started');
     const pid = await m.run('return Services.appinfo.processID;');
     assert.equal(path.basename(fs.readlinkSync(`/proc/${pid}/exe`)), 'still');
     execFileSync('qml6', [path.join(__dirname, 'check-linux-taskbar.qml'), '--', String(pid)], {
@@ -67,7 +73,7 @@ async function main() {
       await new Promise(r => setTimeout(r, 100));
     }
     assert.equal(await m.run('return Services.appinfo.processID;'), pid);
-    console.log('PASS: Still identity, interface startup, links reuse the same process, unchanged install preserves caches');
+    console.log('PASS: Still identity, interface startup, links reuse the same process, unchanged install preserves caches, a changed source is built first');
   } catch (error) {
     console.error(fs.readFileSync(path.join(profile, 'launch.log'), 'utf8').slice(-4000));
     throw error;

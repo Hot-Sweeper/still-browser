@@ -16,6 +16,12 @@ module until the host declares this guard. The guard:
     (notifications, camera, microphone, clipboard, fonts, ...),
   - blocks requests from sandboxed frames to anything but the hosts the
     modules declared (QWebEngineUrlRequestInterceptor),
+  - ends a module that makes a frame inside its own, however it was made: in
+    every sandboxed frame WebRTC and the like are taken away before anything
+    of it runs (FRAME_SCRIPT, a script of the page's at document creation),
+    and the frames are looked over ten times a second, from before a slot
+    frame's first load until a second after the last one is gone (an app
+    without a module looks at nothing),
   - tells the page what it stopped (StillUI.slotBlocked), so the module stops,
   - declares itself to the page after each load (StillUI.slotGuard),
   - keeps media from starting without a gesture (PlaybackRequiresUserGesture).
@@ -45,9 +51,10 @@ import json
 import re
 from urllib.parse import parse_qs
 
-from PySide6.QtCore import QUrl, Signal
+from PySide6.QtCore import QTimer, QUrl, Signal
 from PySide6.QtWebEngineCore import (
     QWebEnginePage,
+    QWebEngineScript,
     QWebEngineSettings,
     QWebEngineUrlRequestInfo,
     QWebEngineUrlRequestInterceptor,
@@ -56,6 +63,19 @@ from PySide6.QtWebEngineCore import (
 FRAME = re.compile(r"/slot-frame\.html$")
 TOKEN = re.compile(r"^[0-9a-f]{8,64}$")
 HOST = re.compile(r"^[a-z0-9.-]{1,253}$")
+# In every sandboxed frame before anything of its own (the same text in slot_guard_qt.h). Qt has no
+# setting that keeps WebRTC from the network: --force-webrtc-ip-handling-policy leaves TCP and names.
+FRAME_SCRIPT = """(() => {
+  if (window === window.top || window.origin !== 'null') return;
+  for (const k of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel', 'RTCIceCandidate', 'RTCSessionDescription', 'RTCIceTransport', 'WebTransport', 'Notification', 'BroadcastChannel', 'speechSynthesis', 'SpeechSynthesisUtterance', 'MediaMetadata', 'MediaSession']) {
+    try { delete window[k]; if (k in window) Object.defineProperty(window, k, { value: undefined, configurable: false, writable: false }); } catch (e) { /* not there */ }
+  }
+  if (window.parent !== window.top) window.stop();
+})();"""
+
+
+# Looks in a row without a slot frame before the guard stops looking.
+NONE_LEFT = 10
 
 
 def frame_info(url: QUrl) -> tuple[str, list[str]]:
@@ -130,6 +150,38 @@ class SlotGuardPage(QWebEnginePage):
         else:
             self.featurePermissionRequested.connect(self._on_feature)
         self.loadFinished.connect(self._declare)
+        script = QWebEngineScript()
+        script.setName("still-slot-guard")
+        script.setSourceCode(FRAME_SCRIPT)
+        script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
+        script.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
+        script.setRunsOnSubFrames(True)
+        self.scripts().insert(script)
+        self._ended: set[str] = set()
+        self._looking = QTimer(self)
+        self._looking.setInterval(100)
+        self._looking.timeout.connect(self._look)
+        self._none = 0
+
+    # --- frames inside a module's -------------------------------------------
+    def _look(self):
+        there = False
+        stack = list(self.mainFrame().children())
+        while stack:
+            f = stack.pop()
+            # Named by the app's page before its first load, which may still be on its way.
+            there = there or f.htmlName().startswith("still-slot-")
+            if not FRAME.search(f.url().path()):
+                stack.extend(f.children())
+                continue
+            there = True
+            token = frame_info(f.url())[0]
+            if token not in self._ended and f.children():
+                self._ended.add(token)
+                self.report_blocked(token, "frame")
+        self._none = 0 if there else self._none + 1
+        if self._none >= NONE_LEFT:
+            self._looking.stop()
 
     # --- navigation -------------------------------------------------------
     def acceptNavigationRequest(self, url: QUrl, nav_type, is_main_frame: bool) -> bool:  # noqa: N802
@@ -139,6 +191,9 @@ class SlotGuardPage(QWebEnginePage):
             token, hosts = frame_info(url)
             if token and token not in self._tokens and self._bound(token):
                 self._tokens.add(token)
+                if hasattr(self, "mainFrame"):  # Qt 6.8 and later
+                    self._none = 0
+                    self._looking.start()
                 self.slot_interceptor.allow(hosts)
                 return True
         if self._allow_subframe is not None and self._allow_subframe(url):
@@ -201,5 +256,6 @@ class SlotGuardPage(QWebEnginePage):
     def _declare(self, ok: bool):
         self.runJavaScript(
             "window.StillUI && window.StillUI.slotGuard && "
-            "window.StillUI.slotGuard({ navigation: true, permissions: true, requests: true, host: 'qt' })"
+            "window.StillUI.slotGuard({ navigation: true, permissions: true, requests: true, inner: %s, host: 'qt' })"
+            % ("true" if hasattr(self, "mainFrame") else "false")
         )

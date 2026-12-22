@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { launch } = require('./session');
-const { packBytes, addPack } = require('./fixture-pack');
+const { packBytes, addPack, checkPacksPage } = require('./fixture-pack');
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const demo = {
   format: 1, id: 'org.example.tide', name: 'Tide', version: '1.0.0', author: 'Browser tests',
@@ -115,6 +115,37 @@ const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="n
     assert.deepEqual([start.picture, start.body], [true, 'rgba(0, 0, 0, 0)'], 'the picture shows, in OLED too');
     assert.deepEqual(start.titles.sort(), ['Lesezeichen', 'Oft besucht']);
     assert(start.links.includes('https://often.example/') && start.links.includes('https://marked.example/'));
+    // A pack with an option of every type: all of them on the page, and the
+    // slider moves what it says (corners 0 are 0, in the window and the page).
+    await run('StillChrome.showSettings()');
+    await wait(900);
+    await checkPacksPage(m);
+    await run(`const input = w.document.querySelector('[data-option="round"] input'); input.value = "0"; input.dispatchEvent(new w.Event("input", { bubbles: true }));`);
+    await wait(700);
+    await shot('every-option');
+    assert.deepEqual(await run(`const main = w.document.querySelector('[data-option="round"]'); return [e.row("org.still-test.carnival").options.find((o) => o.key === "round").value, /^0\\D|^0$/.test(main.querySelector(".st-slide-value").textContent.trim()),
+      ...["#still-address .site", "#still-address .site-lock", "#still-address .nav-control", "#still-chrome .top-control", "#still-chrome .slot-close", "#still-chrome .slot"].map((name) => parseFloat(getComputedStyle(document.querySelector(name)).borderTopLeftRadius))]`), [0, true, 0, 0, 0, 0, 0, 0]);
+    await m.content();
+    assert.deepEqual(await m.run('return [".st-search", ".start-pages a"].map((name) => parseFloat(getComputedStyle(document.querySelector(name)).borderTopLeftRadius))'), [0, 0]);
+    await m.chrome();
+    // In a column the window's buttons stand together at the end of the first
+    // row, wherever the pack put them; a toast's Undo is clear of the bar below.
+    for (const side of ['left', 'right']) {
+      await run(`e.setUserLayout("base", { "tabs.position": "${side}", "address.position": "bottom" })`);
+      await wait(500);
+      const at = await run(`const box = (name) => { const r = document.querySelector("#still-chrome " + name).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.right)]; };
+        return [box(".close-control"), box(".maximize-control:not([hidden]), .minimize-control"), box(".minimize-control"), Math.round(document.getElementById("still-chrome").getBoundingClientRect().right), Math.min(...[...document.querySelectorAll("#still-chrome .top-control")].filter((n) => n.getClientRects().length).map((n) => Math.round(n.getBoundingClientRect().top)))]`);
+      assert.deepEqual([at[1][1], at[2][1], at[4]], [at[0][1], at[0][1], at[0][1]], `${side}: one row, the first (${JSON.stringify(at)})`);
+      assert(at[0][0] > at[2][0] && at[3] - at[0][2] < 24, `${side}: Close is the last of it (${JSON.stringify(at)})`);
+    }
+    await run('w.StillUI.toast("Removed", { action: "Undo", onAction() {} })');
+    await wait(700);
+    const clear = await run('const b = w.document.querySelector(".st-toast button").getBoundingClientRect(); return document.getElementById("still-address").getBoundingClientRect().top - f.getBoundingClientRect().top - b.bottom');
+    assert(clear >= 8, `Undo stands above the address bar (${clear} px)`);
+    // Still keeps its own fonts, and says so in those words.
+    const fonts = await addPack(m, await packBytes('carnival', (manifest) => { manifest.id = 'org.still-test.letters'; manifest.look[0].type.font = 'fonts/letters.woff2'; return manifest; }));
+    assert.deepEqual([fonts.ok, fonts.left.some((where) => where.endsWith('type.font'))], [true, true]);
+    assert.match(await run('return JSON.stringify(e.row("org.still-test.letters"))'), /keeps its own fonts|behält ihre eigenen Schriften|This app keeps its own fonts/);
     console.log('PASS desktop packs');
   } finally { await session.stop(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

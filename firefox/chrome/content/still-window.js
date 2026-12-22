@@ -3016,6 +3016,9 @@
   // reaches down with the suggestions: at least wide enough to read, kept in
   // the window. Layout coordinates, so it lines up even while the bar slides.
   // Returns the clip that shows only the slot, to grow from or fold back to.
+  // Half of a field's height, as round as a pack has it.
+  const fieldRound = (sheet, half) => half * Number(getComputedStyle(sheet).getPropertyValue("--still-radius").trim() || 1);
+
   function placeSheet(sheet, pill) {
     if (pill.stillText) return placeBarSheet(sheet, pill);
     const box = { x: pill.offsetLeft + slotRow.offsetLeft - 1, y: pill.offsetTop + slotRow.offsetTop - 1, width: pill.offsetWidth + 2, height: pill.offsetHeight + 2 };
@@ -3030,7 +3033,7 @@
     return () => {
       const right = Math.max(0, sheet.offsetWidth - (box.x - left) - box.width);
       const bottom = Math.max(0, sheet.offsetHeight - box.height);
-      return `inset(0 ${right}px ${bottom}px ${Math.max(0, box.x - left)}px round ${box.height / 2}px)`;
+      return `inset(0 ${right}px ${bottom}px ${Math.max(0, box.x - left)}px round ${fieldRound(sheet, box.height / 2)}px)`;
     };
   }
 
@@ -3047,7 +3050,7 @@
     sheet.style.setProperty("--field-height", `${height}px`);
     return () => {
       const rest = Math.max(0, sheet.offsetHeight - height - 2);
-      return `inset(${up ? rest : 0}px 0 ${up ? 0 : rest}px 0 round ${height / 2 + 1}px)`;
+      return `inset(${up ? rest : 0}px 0 ${up ? 0 : rest}px 0 round ${fieldRound(sheet, height / 2 + 1)}px)`;
     };
   }
 
@@ -4366,7 +4369,8 @@
     view.connect((query) => {
       const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
       const hits = words.length ? pages.filter((page) => words.every((word) => page.keywords.includes(word))) : pages;
-      count.textContent = words.length ? `${hits.length} of ${pages.length}` : String(pages.length);
+      const all = pages.length.toLocaleString(locale);
+      count.textContent = words.length ? `${hits.length.toLocaleString(locale)} of ${all}` : all;
       action.hidden = Boolean(words.length);
       const pattern = words.length ? new RegExp(words.map((word) => RegExp.escape(word)).join("|"), "giu") : null;
       view.show(hits, query, pattern);
@@ -4811,7 +4815,7 @@
   async function runHistoryImport({ quiet = false } = {}) {
     try {
       const report = await lazy.StillImport.importHistory(window, "opera");
-      if (report.pages) showToast(`Brought over ${report.pages.toLocaleString()} pages of history and ${report.icons.toLocaleString()} site icons from Opera GX.`);
+      if (report.pages) showToast(`Brought over ${report.pages.toLocaleString("en")} pages of history and ${report.icons.toLocaleString("en")} site icons from Opera GX.`);
       else if (!quiet) showToast("Nothing new to bring over from Opera GX.");
     } catch (error) {
       console.error("Still history import failed", error);
@@ -7198,10 +7202,11 @@
 
   // Chrome uses the shared menu styles with real DOM nodes, never HTML strings.
   let dismissMenu;
-  function openMenu(x, y, items) {
+  // title: a quiet line over the items, already in the person's language.
+  function openMenu(x, y, items, { title = "", className = "" } = {}) {
     dismissMenu?.();
     const previous = document.activeElement;
-    const menu = h("div", { class: "st-menu st-show", role: "menu" });
+    const menu = h("div", { class: `st-menu st-show ${className}`.trim(), role: "menu", ...(title && { "aria-label": title }) }, ...(title ? [h("div", { class: "st-menu-head", text: title })] : []));
     const events = new AbortController();
     const options = { capture: true, signal: events.signal };
     const close = (restore = false) => {
@@ -7223,7 +7228,7 @@
     window.addEventListener("blur", event => { if (event.target === window) close(); }, options);
     window.addEventListener("resize", () => close(), options);
     window.addEventListener("keydown", event => {
-      const buttons = [...menu.children];
+      const buttons = [...menu.querySelectorAll("button")];
       const index = buttons.indexOf(document.activeElement);
       if (event.key === "Escape" || event.key === "Tab") close(true);
       else if (event.key === "Home") buttons[0].focus();
@@ -7234,7 +7239,7 @@
       event.preventDefault();
       event.stopImmediatePropagation();
     }, options);
-    menu.firstElementChild.focus({ preventScroll: true });
+    menu.querySelector("button").focus({ preventScroll: true });
     return menu;
   }
   // Use Firefox's editor commands so the target owns its selection and undo stack.
@@ -8403,7 +8408,7 @@
     if (ease) EASE = Array.isArray(ease) ? `cubic-bezier(${ease.join(", ")})` : ease;
   }
   packs = window.installStillPacks({
-    h, chrome, layer, slotRow, topControls, icon, localize, address, motion: followMotion, actions: barActions, openMode: runUtility, toast: showToast,
+    h, chrome, layer, slotRow, topControls, icon, localize, address, motion: followMotion, actions: barActions, openMode: runUtility, toast: showToast, menu: openMenu,
     buttons: { agent: agentButton, agentTabs: agentDock, tool: utilityButton, minimize: minimizeButton, maximize: maximizeButton, close: closeButton },
     pagesUrl: stillChromeUrl("pages.html"),
     pages: {

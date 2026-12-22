@@ -1,8 +1,7 @@
 {
-  "$comment": "Pictures and sounds a pack may bring. iconNames leaves out every icon that says something about safety or a permission (lock, shield, key, camera and so on): those are always Still’s own. fonts: false, Still keeps its own fonts, so a pack’s font is left out (the pack page says so).",
+  "$comment": "Pictures and sounds a pack may bring. iconNames leaves out every icon that says something about safety or a permission (lock, shield, key, camera and so on): those are always Still’s own. fonts: false, because a font file is a program for a very old kind of reader, and Still would have to open it in its own window or in the new tab page, which belongs to Still’s extension and may read every site (firefox/SECURITY.md, Packs).",
   "app": "still",
   "version": 1,
-  "fonts": false,
   "images": [
     "logo",
     "icons/*",
@@ -35,6 +34,7 @@
     "window-minimize",
     "window-restore"
   ],
+  "fonts": false,
   "sounds": [
     "tick",
     "toggle-on",
