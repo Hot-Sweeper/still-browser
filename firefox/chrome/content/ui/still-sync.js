@@ -167,15 +167,17 @@ export function mergeFields(local = {}, remote = {}) {
  * against base, the values as this device last knew them. New or different:
  * a change, unless the record says the same already; no longer there: a
  * removal. The record is never the measure of what is missing here.
+ * at: one stamp, or path -> stamp (lists from files written at different times).
  */
+const atOf = (at, path) => (typeof at === 'function' ? at(path) : at);
 export function diffValues(fields, values, base, at) {
   const changes = {};
   for (const path of sortKeys(values)) {
     if (own(base, path) && same(base[path], values[path])) continue;
     const f = own(fields, path) ? fields[path] : null;
-    if (!live(f) || !same(f.v, values[path])) changes[path] = { v: clone(values[path]), at };
+    if (!live(f) || !same(f.v, values[path])) changes[path] = { v: clone(values[path]), at: atOf(at, path) };
   }
-  for (const path of sortKeys(base)) if (!own(values, path) && own(fields, path) && live(fields[path])) changes[path] = { gone: true, at };
+  for (const path of sortKeys(base)) if (!own(values, path) && own(fields, path) && live(fields[path])) changes[path] = { gone: true, at: atOf(at, path) };
   return changes;
 }
 
@@ -634,7 +636,7 @@ function listsOf(state) {
 }
 
 /** The list a path belongs to: shared (with the installed packs), or an app. */
-const listOfPath = (path) => { const p = splitKey(path); return p[0] === 'pack' ? 'shared' : p[1]; };
+export const listOfPath = (path) => { const p = splitKey(path); return p[0] === 'pack' ? 'shared' : p[1]; };
 const inLists = (values, lists) => Object.fromEntries(Object.entries(values).filter(([p]) => lists.includes(listOfPath(p))));
 /** Whether a pack is here, for the lists: installed, or one every app brings itself. */
 const isHere = (installed, id) => BUILT_IN.includes(id) || (isObj(installed) && own(installed, id));
@@ -701,7 +703,7 @@ export function diffPacksState(fields = {}, state = {}, base, at, { join = false
   const newPack = (id) => id !== null && !BUILT_IN.includes(id) && own(values, key('pack', id)) && !has(key('pack', id));
   for (const path of sortKeys(values)) {
     if (known.includes(listOfPath(path)) || (has(path) && (!newPack(packOfPath(path)) || same(fields[path].v, values[path])))) continue;
-    changes[path] = { v: clone(values[path]), at };
+    changes[path] = { v: clone(values[path]), at: atOf(at, path) };
   }
   return { changes, base: { lists: [...new Set(['shared', ...here])], v: values } };
 }

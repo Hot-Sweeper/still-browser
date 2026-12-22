@@ -259,7 +259,7 @@ export async function startService({ places: P = places(), name = os.hostname(),
           // busy: it still answers this computer's last word; the next round will do.
           try { await peer.sync(d.id); errors.delete(d.id); } catch (e) {
             // This computer's own disk (peer.trouble says it) is no word about the other device.
-            if (/^E[A-Z]+$/.test(e.code || '')) errors.delete(d.id);
+            if (/^E[A-Z]+$/.test(e.code || '')) { if (e.status) errors.set(d.id, 'cannot-save'); else errors.delete(d.id); }
             else if (e.code !== 'busy') errors.set(d.id, e.code || 'failed');
           }
         }
@@ -444,6 +444,7 @@ export async function startService({ places: P = places(), name = os.hostname(),
       if (why) { fail(why); return calls.status(); }
       peer.openPairing({
         onOld: () => { if (connect?.phase === 'open') fail('disconnected'); },
+        onEnd: (why, id) => { if (connect?.id === id) fail(why); },
         onShow: (x) => {
           if (connect?.phase !== 'open') return;
           connect = { ...connect, phase: 'code', role: 'answer', code: x.code, id: x.id, name: x.name, kind: x.kind, until: now() + PAIR_MS };

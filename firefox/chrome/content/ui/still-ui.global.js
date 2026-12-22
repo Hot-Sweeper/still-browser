@@ -571,6 +571,8 @@ const isObj = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const SLOT_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z0-9]+(?:-[a-z0-9]+)*)+$/;
 const ACTION = /^[a-z][a-zA-Z0-9]{0,31}$/;
+const APP_ID = /^still(?:-[a-z0-9]+)*$/;
+const FORMS = ['phone', 'desktop'];
 const HOST = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 
 /* ---------------------------------------------------------------- words
@@ -595,6 +597,7 @@ const MODULE_TEXT = Object.freeze({
     moduleHost: (h) => `${q(h)} is not a host name like music.example.org (https only, no ports or wildcards)`,
     moduleHosts: (n) => `declares more than ${n} hosts`,
     moduleTwice: (slot) => `a second module for ${slot}; the first one counts`,
+    moduleFor: '"for" names apps (still-*) and forms (phone, desktop)',
     // Not readable source, after the file's name.
     srcUtf8: 'is not UTF-8 text',
     srcMinified: (n) => `has a line of ${n} characters (minified code is not readable source)`,
@@ -653,6 +656,7 @@ const MODULE_TEXT = Object.freeze({
     moduleHost: (h) => `${q(h)} ist kein Hostname wie music.example.org (nur https, ohne Port und Platzhalter)`,
     moduleHosts: (n) => `nennt mehr als ${n} Hosts`,
     moduleTwice: (slot) => `ein zweites Modul für ${slot}; das erste zählt`,
+    moduleFor: '"for" nennt Apps (still-*) und Formen (phone, desktop)',
     srcUtf8: 'ist kein UTF-8 Text',
     srcMinified: (n) => `hat eine Zeile mit ${n} Zeichen (verkleinerter Code ist kein lesbarer Quelltext)`,
     srcBlob: 'trägt einen kodierten Block',
@@ -841,7 +845,8 @@ function sourceProblem(path, bytes) {
   const long = s.split(/\r?\n/).reduce((m, l) => Math.max(m, l.length), 0);
   if (bytes.length >= MODULE_LIMITS.lineFrom && long > MODULE_LIMITS.line) return ['srcMinified', long];
   if (/[A-Za-z0-9+/=]{200,}/.test(s)) return ['srcBlob'];
-  if (/(^|\n)\s*(\/\/|\/\*)[#@]\s*sourceMappingURL=/.test(s)) return ['srcMap'];
+  // From a line's own start, so a file of empty lines is read once and not once per line.
+  if (/(?:^|[\n\r\u2028\u2029])[^\S\n\r\u2028\u2029]*(?:\/\/|\/\*)[#@]\s*sourceMappingURL=/.test(s)) return ['srcMap'];
   if (/eval\s*\(\s*function\s*\(\s*p\s*,\s*a\s*,\s*c\s*,\s*k/.test(s)) return ['srcPacked'];
   if ((s.match(/\\x[0-9a-f]{2}|\\u[0-9a-f]{4}/gi) || []).length > 40) return ['srcEscapes'];
   if (/\.(mjs|js)$/.test(path) && /<\/script|<!--|<script/i.test(s)) return ['srcScriptEnd'];
@@ -858,7 +863,7 @@ const SVG_ACTIVE = /<\s*(script|foreignObject|iframe|embed|object|handler|listen
 /** A file under modules/ on install: null, or [refusal key, ...args]. */
 function moduleFileProblem(name, data) {
   const ext = name.split('.').pop();
-  const kind = MODULE_FILES[ext];
+  const kind = own(MODULE_FILES, ext) ? MODULE_FILES[ext] : null;
   if (!kind) return ['moduleType', name, ext];
   if (kind === 'android' && !name.startsWith('modules/android/')) return ['moduleKt', name];
   const cap = kind === 'wasm' ? MODULE_LIMITS.wasm : kind === 'asset' ? MODULE_LIMITS.asset : MODULE_LIMITS.source;
@@ -875,6 +880,7 @@ function moduleFileProblem(name, data) {
   return null;
 }
 
+const forOk = (f) => isObj(f) && (f.apps == null || (Array.isArray(f.apps) && f.apps.every((a) => typeof a === 'string' && APP_ID.test(a)))) && (f.forms == null || (Array.isArray(f.forms) && f.forms.every((x) => FORMS.includes(x))));
 /**
  * The pack's module entries, checked: { modules, dropped }. Each module:
  * { slot, contract, web, css, wasm: [paths], hosts: [names], android, for }.
@@ -903,6 +909,7 @@ function checkModules(entries, files = new Map(), W = null) {
     if (net.length > MODULE_LIMITS.hosts) { drop('moduleHosts', MODULE_LIMITS.hosts); continue; }
     const badHost = net.find((h) => typeof h !== 'string' || !HOST.test(h));
     if (badHost !== undefined) { drop('moduleHost', badHost); continue; }
+    if (x.for != null && !forOk(x.for)) { drop('moduleFor'); continue; }
     const android = isObj(x.android) ? (x.android.web === true ? { web: true } : typeof x.android.build === 'string' ? { build: x.android.build.replace(/\/?$/, '/') } : null) : null;
     let unreadable = null;
     for (const p of [web, css].filter(Boolean)) { const why = sourceProblem(p, files.get(p)); if (why) { unreadable = `${p} ${sayIn(W, why[0], why.slice(1))}`; break; } }
@@ -913,7 +920,7 @@ function checkModules(entries, files = new Map(), W = null) {
     if (seen.has(x.slot)) { drop('moduleTwice', x.slot); continue; }
     seen.add(x.slot);
     const m = { slot: x.slot, contract: x.contract, web, css, wasm: [...wasm], hosts: [...new Set(net)], android };
-    if (isObj(x.for)) m.for = x.for;
+    if (x.for != null) m.for = x.for;
     modules.push(m);
   }
   return { modules, dropped };
@@ -1801,7 +1808,7 @@ const PACK_TEXT = Object.freeze({
     // A value left out, for whoever uses the pack: what it is and one short why (leftOutWords).
     plain: {
       value: 'The pack\'s value does not fit here', none: 'This app does not have it', never: 'Packs may not change this', unknown: 'Still does not know this',
-      file: 'Its file is missing or cannot be read', long: 'It is longer than 2 seconds', big: 'The picture is too large', letters: 'It lacks some letters',
+      file: 'Its file is missing or cannot be read', long: 'It is longer than 2 seconds', big: 'The picture is too large', letters: 'It lacks some letters', fonts: 'This app keeps its own fonts',
       oled: 'OLED always stays black', code: 'Its code does not follow the rules',
       desktop: 'Only on the desktop', phone: 'Only on the phone',
     },
@@ -1896,6 +1903,7 @@ const PACK_TEXT = Object.freeze({
     curve: 'a curve is four numbers: x from 0 to 1, y from -0.5 to 1.6',
     fontFile: 'names a file in fonts/ that is not in the pack, or "inter"',
     fontLetters: (file) => `${file || 'the font'} lacks some Latin or German letters (äöüß), so Inter stays`,
+    keepsFonts: (app) => `${app} keeps its own fonts`,
     layoutOf: (app) => `the layout of ${app}`,
     layoutOption: (key) => `layout option ${key}`,
     noLayoutOption: (app, key) => `${app} has no layout option "${key}"`,
@@ -1946,7 +1954,7 @@ const PACK_TEXT = Object.freeze({
     leftOut: (n) => `${plural(n, 'Wert', 'Werte')} ausgelassen`,
     plain: {
       value: 'Der Wert aus dem Pack passt hier nicht', none: 'Das gibt es in dieser App nicht', never: 'Das dürfen Packs nicht ändern', unknown: 'Das kennt Still nicht',
-      file: 'Die Datei fehlt oder ist nicht lesbar', long: 'Länger als 2 Sekunden', big: 'Das Bild ist zu groß', letters: 'Es fehlen Buchstaben',
+      file: 'Die Datei fehlt oder ist nicht lesbar', long: 'Länger als 2 Sekunden', big: 'Das Bild ist zu groß', letters: 'Es fehlen Buchstaben', fonts: 'Diese App behält ihre eigenen Schriften',
       oled: 'OLED bleibt immer schwarz', code: 'Der Code hält sich nicht an die Regeln',
       desktop: 'Nur am Desktop', phone: 'Nur am Handy',
     },
@@ -2038,6 +2046,7 @@ const PACK_TEXT = Object.freeze({
     curve: 'eine Kurve sind vier Zahlen: x von 0 bis 1, y von -0,5 bis 1,6',
     fontFile: 'nennt weder eine Datei in fonts/ dieses Packs noch "inter"',
     fontLetters: (file) => `${file ? `${file} fehlen` : 'der Schrift fehlen'} einige lateinische oder deutsche Buchstaben (äöüß), also bleibt Inter`,
+    keepsFonts: (app) => `${app} behält die eigenen Schriften`,
     layoutOf: (app) => `die Anordnung von ${app}`,
     layoutOption: (key) => `die Anordnungsoption ${key}`,
     noLayoutOption: (app, key) => `${app} hat keine Anordnungsoption "${key}"`,
@@ -2206,7 +2215,7 @@ function normaliseFiles(raw) {
       continue;
     }
     const ext = name.split('.').pop();
-    const kind = KINDS[ext];
+    const kind = own(KINDS, ext) ? KINDS[ext] : null;
     if (!kind) refuse('fileType', name, ext);
     if (FOLDER[kind] && !name.startsWith(FOLDER[kind])) refuse('folder', name, kind, FOLDER[kind]);
     if (kind === 'image' && data.length > LIMITS.image) refuse('imageBig', name, LIMITS.image / MB);
@@ -2374,7 +2383,7 @@ function normaliseContract(contract = {}) {
   });
   let slots;
   try { slots = StillModules.normaliseSlots(contract.slots || [], contract.app || null); } catch (e) { console.warn(`packs: contracts/slots.json: ${e.message}`); slots = new Map(); }
-  return { version: contract.version ?? 1, layouts, settings, images: contract.images || ['logo', 'cover', 'icons/*'], iconNames: contract.iconNames || null, slots, actions, gestures };
+  return { version: contract.version ?? 1, layouts, settings, images: contract.images || ['logo', 'cover', 'icons/*'], iconNames: contract.iconNames || null, fonts: contract.fonts !== false, slots, actions, gestures };
 }
 
 /* ------------------------------------------------- your own, on other devices
@@ -2773,6 +2782,7 @@ function validatePack(manifest, files = new Map(), ctx = {}) {
       if (own(entry.type, 'font')) {
         const f = entry.type.font;
         if (f === 'inter') e.type.font = 'inter';
+        else if (!C.fonts) { if (meantHere(e)) drop(`${where}.type.font`, W.keepsFonts(appName), 'fonts'); }
         else if (typeof f !== 'string' || !f.startsWith('fonts/') || !files.has(f)) drop(`${where}.type.font`, W.fontFile, 'file');
         else {
           const covers = fontCovers(files.get(f));
@@ -3534,6 +3544,8 @@ function sameValue(a, b) {
   }
   return false;
 }
+/** Two packs' files, byte for byte the same. */
+const sameFiles = (a, b) => a.size === b.size && [...a].every(([name, bytes]) => { const c = b.get(name); return c?.length === bytes.length && bytes.every((x, i) => x === c[i]); });
 
 // A list of ids: the side that moved ids leads; the other side's additions go
 // after the id they followed there, its removals go.
@@ -3666,12 +3678,12 @@ function sharedStore(host, first = {}, { tries = 6, tell = (e) => console.warn('
 
 /* The folder's two lists as files (PACK-FORMAT.md, Where packs live):
 
-   state.json        { v: 1, shared: { order, packs }, installed: { id: { fingerprint,
+   state.json        { v: 1, made, shared: { order, packs }, installed: { id: { fingerprint,
                      source, added } }, removed: [{ id, at, name, lists,
                      installed: { fingerprint, source, added } }] }
    apps/<app>.json   { v: 1, list: { follow, order, packs }, user: { settings, layout,
                      arrange, gestures, made, contract } } (for the sync service. made:
-                     a mark written once, when the file is new. contract: what the app
+                     a mark written once, when the file is new, as in state.json. contract: what the app
                      takes of them, declaredContract)
 
    A pack whose file is missing, unreadable or not what its fingerprint says
@@ -3781,11 +3793,16 @@ function createPacks({
     state.installed ||= {};
     state.removed ||= [];
     state.user ||= { settings: {}, layout: {} };
+    const before = bodies;
     bodies = new Map();
     unread = new Set();
     for (const [id, rec] of Object.entries(state.installed)) {
       try {
         const files = new Map(Object.entries(rec.files || {}).map(([p, s]) => [p, b64.to(s)]));
+        // The very bytes this page has checked already: nothing to prove again. Else every
+        // word another app writes in the list would stop a running module for a moment.
+        const was = before.get(id);
+        if (was?.checked && was.fingerprint === rec.fingerprint && sameFiles(was.files, files)) { bodies.set(id, was); continue; }
         const v = validatePack(rec.manifest, files, here);
         const body = { ...v, files, fingerprint: rec.fingerprint, checked: false };
         bodies.set(id, body);
@@ -4445,11 +4462,13 @@ function createPacks({
   store.attach?.({ state: () => state, reload: (next) => api.reload(next) });
   // The shared folder also says what this app takes, so the sync service, which
   // knows no app, can check what a person set here and what another device sends;
-  // and since when this file is, so a file that starts anew never reads as a reset.
-  if (store.attach && Object.keys(contract).length) {
+  // and since when each file is, so one that starts anew never reads as a reset.
+  if (store.attach) {
+    const mark = () => [...globalThis.crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, '0')).join('');
+    if (!state.made) { state.made = mark(); save(); }
     const declared = declaredContract(contract);
-    if (!state.user.made || !sameValue(state.user.contract, declared)) {
-      state.user.made ||= [...globalThis.crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, '0')).join('');
+    if (Object.keys(contract).length && (!state.user.made || !sameValue(state.user.contract, declared))) {
+      state.user.made ||= mark();
       state.user.contract = declared;
       save();
     }
@@ -6515,6 +6534,7 @@ const PACK_WORDS = {
   available: 'Available',
   availableLine: 'Added in another app or on another device. Turn one on to use it here.',
   missing: 'Its file has not come from any of your devices. Add it again on one of them, or remove it.',
+  missingNewer: 'Its file has not come from any of your devices. Remove it, then add it again.',
   add: 'Add a pack',
   addFile: 'Add from file',
   addLine: 'Drop a .stillpack here, or choose one',
@@ -6594,6 +6614,7 @@ const PACK_WORDS_DE = {
   available: 'Verfügbar',
   availableLine: 'In einer anderen App oder auf einem anderen Gerät hinzugefügt. Schalte eins ein, um es hier zu nutzen.',
   missing: 'Die Datei von diesem Pack kam von keinem deiner Geräte. Füg es auf einem davon neu hinzu, oder entfern es.',
+  missingNewer: 'Die Datei von diesem Pack kam von keinem deiner Geräte. Entfern es, dann füg es neu hinzu.',
   add: 'Pack hinzufügen',
   addFile: 'Aus Datei hinzufügen',
   addLine: 'Lege eine .stillpack hier ab oder wähle eine',
@@ -7438,7 +7459,7 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
     if (lost.length) {
       const rows = h('<div class="st-settings-rows"></div>');
       for (const p of lost) {
-        const row = h(`<div class="st-settings-row st-info st-devices-act" data-missing="${esc(p.id)}">${copy(p.name || p.id, L.missing)}<button class="st-pill st-sm st-danger" type="button">${esc(L.remove)}</button></div>`);
+        const row = h(`<div class="st-settings-row st-info st-devices-act" data-missing="${esc(p.id)}">${copy(p.name || p.id, [...list, ...more].some((x) => x.id === p.id) ? L.missingNewer : L.missing)}<button class="st-pill st-sm st-danger" type="button">${esc(L.remove)}</button></div>`);
         row.querySelector('button').addEventListener('click', () => { haptic('confirm'); askSync('pack.remove', { id: p.id }); });
         rows.append(row);
       }
@@ -7624,6 +7645,7 @@ const SYNC_WORDS = {
     lastSynced: (when) => `Last synced ${when}`,
     notYet: 'Not synced yet',
     notReached: (when) => (when ? `Not reached, last synced ${when}` : 'Not reached yet'),
+    cannotSave: 'It cannot save anything right now. Open its Devices settings to see why.',
     clockOff: 'The time on one of the two devices is wrong. Set it right, then they sync again.',
     notKnown: 'Does not know this device any more. Press Connect a device on both.',
     outTitle: 'This device was disconnected on another one',
@@ -7703,6 +7725,7 @@ const SYNC_WORDS = {
     lastSynced: (when) => `Zuletzt abgeglichen ${when}`,
     notYet: 'Noch nicht abgeglichen',
     notReached: (when) => (when ? `Nicht erreicht, zuletzt abgeglichen ${when}` : 'Noch nicht erreicht'),
+    cannotSave: 'Es kann gerade nichts speichern. Warum, steht dort in den Einstellungen unter Geräte.',
     clockOff: 'Auf einem der beiden Geräte stimmt die Uhrzeit nicht. Stell sie richtig, dann gleichen sie wieder ab.',
     notKnown: 'Kennt dieses Gerät nicht mehr. Drück auf beiden Gerät verbinden.',
     outTitle: 'Dieses Gerät wurde auf einem anderen getrennt',
@@ -7830,7 +7853,7 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
     }
     for (const d of list) {
       const when = sinceWords(d.lastSync, L, now());
-      const note = d.error === 'clock-off' ? L.clockOff : d.error === 'not-paired' ? L.notKnown : d.error ? L.notReached(when) : when ? L.lastSynced(when) : L.notYet;
+      const note = d.error === 'clock-off' ? L.clockOff : d.error === 'not-paired' ? L.notKnown : d.error === 'cannot-save' ? L.cannotSave : d.error ? L.notReached(when) : when ? L.lastSynced(when) : L.notYet;
       const row = h(`<div class="st-settings-row st-device" data-device="${esc(d.id)}"><span class="st-device-icon">${icon(KIND_ICON[d.kind] || 'computer', { cls: 'st-ic' })}</span>${copy(d.name, note)}${running() ? `<button class="st-pill st-sm" type="button">${esc(L.disconnect)}</button>` : ''}</div>`);
       row.querySelector('button')?.addEventListener('click', () => disconnect(d));
       rows.push(row);
@@ -8156,7 +8179,11 @@ const focusSeen = new WeakSet();
 function watchFocus(d) {
   if (!d || focusSeen.has(d)) return;
   focusSeen.add(d);
-  d.addEventListener('focusin', (e) => { const t = e.target; if (t?.nodeType === 1 && t !== d.body && t !== d.documentElement && !isSlotFrame(t)) { appFocus = t; for (const s of liveSlots) s.appFocused(); } }, true);
+  const seen = (t) => { if (t?.nodeType === 1 && t !== d.body && t !== d.documentElement && !isSlotFrame(t)) { appFocus = t; for (const s of liveSlots) s.appFocused(); } };
+  d.addEventListener('focusin', (e) => seen(e.target), true);
+  // A window that is not in front gives no focus event when the app puts the caret in a
+  // field; the caret itself still says so. Without it nobody knew where to give focus back.
+  d.addEventListener('selectionchange', () => { if (d.activeElement !== appFocus) seen(d.activeElement); }, true);
 }
 watchFocus(doc);
 // Messages still on their way when the frame is gone arrive with no source
@@ -8345,7 +8372,7 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
   }
   // When the app last saw a real Tab (focus may then move into the frame).
   let tabAt = -1e9;
-  const focusBack = () => { const a = doc.activeElement; if (!appFocus && a && a !== doc.body && !isSlotFrame(a)) appFocus = a; return appFocus?.isConnected ? appFocus : null; };
+  const focusBack = () => { const a = doc.activeElement; if (!appFocus?.isConnected && a && a !== doc.body && !isSlotFrame(a)) appFocus = a; return appFocus?.isConnected ? appFocus : null; };
   focusBack();
   const onTab = (e) => { if (e.key === 'Tab' && e.isTrusted) tabAt = performance.now(); };
   // Focus moving into a frame in another process shows here only as the

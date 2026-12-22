@@ -38,6 +38,8 @@ const isObj = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const SLOT_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z0-9]+(?:-[a-z0-9]+)*)+$/;
 const ACTION = /^[a-z][a-zA-Z0-9]{0,31}$/;
+const APP_ID = /^still(?:-[a-z0-9]+)*$/;
+const FORMS = ['phone', 'desktop'];
 const HOST = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 
 /* ---------------------------------------------------------------- words
@@ -62,6 +64,7 @@ export const MODULE_TEXT = Object.freeze({
     moduleHost: (h) => `${q(h)} is not a host name like music.example.org (https only, no ports or wildcards)`,
     moduleHosts: (n) => `declares more than ${n} hosts`,
     moduleTwice: (slot) => `a second module for ${slot}; the first one counts`,
+    moduleFor: '"for" names apps (still-*) and forms (phone, desktop)',
     // Not readable source, after the file's name.
     srcUtf8: 'is not UTF-8 text',
     srcMinified: (n) => `has a line of ${n} characters (minified code is not readable source)`,
@@ -120,6 +123,7 @@ export const MODULE_TEXT = Object.freeze({
     moduleHost: (h) => `${q(h)} ist kein Hostname wie music.example.org (nur https, ohne Port und Platzhalter)`,
     moduleHosts: (n) => `nennt mehr als ${n} Hosts`,
     moduleTwice: (slot) => `ein zweites Modul für ${slot}; das erste zählt`,
+    moduleFor: '"for" nennt Apps (still-*) und Formen (phone, desktop)',
     srcUtf8: 'ist kein UTF-8 Text',
     srcMinified: (n) => `hat eine Zeile mit ${n} Zeichen (verkleinerter Code ist kein lesbarer Quelltext)`,
     srcBlob: 'trägt einen kodierten Block',
@@ -308,7 +312,8 @@ export function sourceProblem(path, bytes) {
   const long = s.split(/\r?\n/).reduce((m, l) => Math.max(m, l.length), 0);
   if (bytes.length >= MODULE_LIMITS.lineFrom && long > MODULE_LIMITS.line) return ['srcMinified', long];
   if (/[A-Za-z0-9+/=]{200,}/.test(s)) return ['srcBlob'];
-  if (/(^|\n)\s*(\/\/|\/\*)[#@]\s*sourceMappingURL=/.test(s)) return ['srcMap'];
+  // From a line's own start, so a file of empty lines is read once and not once per line.
+  if (/(?:^|[\n\r\u2028\u2029])[^\S\n\r\u2028\u2029]*(?:\/\/|\/\*)[#@]\s*sourceMappingURL=/.test(s)) return ['srcMap'];
   if (/eval\s*\(\s*function\s*\(\s*p\s*,\s*a\s*,\s*c\s*,\s*k/.test(s)) return ['srcPacked'];
   if ((s.match(/\\x[0-9a-f]{2}|\\u[0-9a-f]{4}/gi) || []).length > 40) return ['srcEscapes'];
   if (/\.(mjs|js)$/.test(path) && /<\/script|<!--|<script/i.test(s)) return ['srcScriptEnd'];
@@ -325,7 +330,7 @@ const SVG_ACTIVE = /<\s*(script|foreignObject|iframe|embed|object|handler|listen
 /** A file under modules/ on install: null, or [refusal key, ...args]. */
 export function moduleFileProblem(name, data) {
   const ext = name.split('.').pop();
-  const kind = MODULE_FILES[ext];
+  const kind = own(MODULE_FILES, ext) ? MODULE_FILES[ext] : null;
   if (!kind) return ['moduleType', name, ext];
   if (kind === 'android' && !name.startsWith('modules/android/')) return ['moduleKt', name];
   const cap = kind === 'wasm' ? MODULE_LIMITS.wasm : kind === 'asset' ? MODULE_LIMITS.asset : MODULE_LIMITS.source;
@@ -342,6 +347,7 @@ export function moduleFileProblem(name, data) {
   return null;
 }
 
+const forOk = (f) => isObj(f) && (f.apps == null || (Array.isArray(f.apps) && f.apps.every((a) => typeof a === 'string' && APP_ID.test(a)))) && (f.forms == null || (Array.isArray(f.forms) && f.forms.every((x) => FORMS.includes(x))));
 /**
  * The pack's module entries, checked: { modules, dropped }. Each module:
  * { slot, contract, web, css, wasm: [paths], hosts: [names], android, for }.
@@ -370,6 +376,7 @@ export function checkModules(entries, files = new Map(), W = null) {
     if (net.length > MODULE_LIMITS.hosts) { drop('moduleHosts', MODULE_LIMITS.hosts); continue; }
     const badHost = net.find((h) => typeof h !== 'string' || !HOST.test(h));
     if (badHost !== undefined) { drop('moduleHost', badHost); continue; }
+    if (x.for != null && !forOk(x.for)) { drop('moduleFor'); continue; }
     const android = isObj(x.android) ? (x.android.web === true ? { web: true } : typeof x.android.build === 'string' ? { build: x.android.build.replace(/\/?$/, '/') } : null) : null;
     let unreadable = null;
     for (const p of [web, css].filter(Boolean)) { const why = sourceProblem(p, files.get(p)); if (why) { unreadable = `${p} ${sayIn(W, why[0], why.slice(1))}`; break; } }
@@ -380,7 +387,7 @@ export function checkModules(entries, files = new Map(), W = null) {
     if (seen.has(x.slot)) { drop('moduleTwice', x.slot); continue; }
     seen.add(x.slot);
     const m = { slot: x.slot, contract: x.contract, web, css, wasm: [...wasm], hosts: [...new Set(net)], android };
-    if (isObj(x.for)) m.for = x.for;
+    if (x.for != null) m.for = x.for;
     modules.push(m);
   }
   return { modules, dropped };

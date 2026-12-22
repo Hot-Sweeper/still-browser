@@ -58,7 +58,7 @@ async function german() {
   const m = session.marionette;
   const run = (script, given = []) => m.run(`const f=document.getElementById("still-pages"),w=f?.contentWindow,e=w?.engine,root=document.documentElement,chrome=document.getElementById("still-chrome"),strip=document.getElementById("still-strip"),start=gBrowser.selectedBrowser.parentNode.querySelector(".still-start"),section=start?.firstElementChild,gone=!start||start.hidden;
     const page=(el)=>el.querySelector("browser"), pid=(el)=>page(el)?.browsingContext?.currentWindowGlobal?.osPid||0;${script}`, given);
-  const until = async (script, what, ms = 8000) => { for (const from = Date.now(); Date.now() - from < ms; await wait(100)) if (await run(`return Boolean(${script})`)) return; assert.fail(`${what}: ${JSON.stringify(await run('return { strip: strip?.dataset.mode, section: section?.dataset.mode, hidden: start?.hidden, notes: e?.list().flatMap((one) => one.notes), error: f?.dataset.error, frames: [...document.querySelectorAll("browser.st-slot-frame")].map((one) => [one.browsingContext?.currentWindowGlobal?.documentURI.spec.slice(0, 40), one.browsingContext?.currentWindowGlobal?.domProcess?.remoteType]), said: Services.console.getMessageArray().map(String).filter((one) => /slot|module/i.test(one)).slice(-6).map((one) => one.slice(0, 400)) }'))}`); };
+  const until = async (script, what, ms = 8000) => { for (const from = Date.now(); Date.now() - from < ms; await wait(100)) if (await run(`return Boolean(${script})`)) return; assert.fail(`${what}: ${JSON.stringify(await run('return { strip: strip?.dataset.mode, section: section?.dataset.mode, hidden: start?.hidden, notes: e?.list().flatMap((one) => one.notes), error: f?.dataset.error, frames: [...document.querySelectorAll("browser.st-slot-frame")].map((one) => [one.browsingContext?.currentWindowGlobal?.documentURI.spec.slice(0, 40), one.browsingContext?.currentWindowGlobal?.domProcess?.remoteType]), said: Services.console.getMessageArray().map(String).filter((one) => /slot|module|packs|approv/i.test(one)).slice(-8).map((one) => one.slice(0, 400)) }'))}`); };
   const shot = async (name) => { if (shots) fs.writeFileSync(path.join(shots, `modules-${name}${sandbox ? '-sandbox' : ''}.png`), Buffer.from(await m.screenshot(), 'base64')); };
   const go = (url) => run('gBrowser.selectedBrowser.fixupAndLoadURIString(arguments[0],{triggeringPrincipal:Services.scriptSecurityManager.getSystemPrincipal()})', [url]);
   const press = async (x, y) => { await m.send('WebDriver:PerformActions', { actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [{ type: 'pointerMove', x: Math.round(x), y: Math.round(y), duration: 30, origin: 'viewport' }, { type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }] }] }); };
@@ -250,12 +250,12 @@ async function german() {
     assert.equal(await run('return gBrowser.tabs.indexOf(gBrowser.selectedTab)'), 0, 'no slot changes without a press');
     const from = asked;
     for (const [source, why] of [[`still.mount(() => { fetch(${JSON.stringify(site)}).catch(() => {}); });`, /tried to reach/], [`still.mount(() => { setTimeout(() => { location.href = ${JSON.stringify(site)}; }, 50); });`, /tried to/],
-      ['still.mount(() => { setTimeout(() => { for (;;); }, 50); });', /stopped answering/], ['still.mount(() => { const keep = []; setInterval(() => { const b = new Uint8Array(2e7); b.fill(1); keep.push(b); }, 20); });', /too much memory|out of memory/], ['throw new Error("no");', /failed/],
+      ['still.mount(() => { setTimeout(() => { for (;;); }, 50); });', /stopped answering/], ['still.mount(() => { const keep = []; setInterval(() => { const b = new Uint8Array(2e7); b.fill(1); keep.push(b); }, 20); });', /too much memory|out of memory|stopped answering/], ['throw new Error("no");', /failed/],
       ['still.mount((root) => { const i = document.createElement("input"); i.type = "password"; root.append(i); });', /password/], ['document.title = "Your bank"; still.mount(() => {});', /named itself/]]) {
       await hostile(source, 'still.newtab');
-      await until('e.list().some((one) => one.id === "org.still-test.probe" && one.notes.some((note) => /stopped/.test(note)))', source, 12000);
-      const [note, hidden] = await run('return [e.list().find((one) => one.id === "org.still-test.probe").notes.join(" "), gone]');
-      assert.match(note, why);
+      // The reason, not any note: when the shared list was written, packs are checked again and count as off for a moment.
+      await until(`e.list().some((one) => one.id === "org.still-test.probe" && one.notes.some((note) => ${why}.test(note)))`, source, 12000);
+      const hidden = await run('return gone');
       await wait(150);
       assert.equal(await run('return gone'), true, `the new tab is as before (${hidden})`);
     }

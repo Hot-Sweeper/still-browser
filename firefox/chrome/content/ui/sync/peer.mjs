@@ -76,6 +76,11 @@ const key32 = (s) => typeof s === 'string' && unb64(s).length === 32;
 export const seal = (key, seq, aad, plain) => C.encrypt(key, seq, aad, plain);
 const open = (key, seq, aad, sealed) => C.decrypt(key, seq, aad, sealed);
 
+/**
+ * What each side of a pairing sends once its person said the codes are the same. old: the two are not
+ * connected by it, it says that one of them is Disconnected at the other (onPair and pair).
+ */
+const confirmed = (k, transcript, side, old) => hmac(k, T(`still-pair-${old ? 'old' : 'confirm'}-${side}`, transcript));
 /** Six digits from both devices' keys and both nonces; neither side can choose them (HOME-SYNC.md, Pairing). */
 export function pairCode(I, R, nI, nR) {
   const n = sha256(T('still-pair-code', PROLOGUE, I.x, I.s, R.x, R.s, nI, nR)).readUInt32BE(0) % 1_000_000;
@@ -284,7 +289,9 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
   if (former.lost !== null || Object.keys(former.again).length) await saveFormer();
   // The apps' folder as this device last left it (ui/still-sync.js, diffPacksState and diffOwn): what the
   // person changed since is told against this. packs: the packs and lists, own: app -> its own values.
-  let base = { packs: saved?.base?.packs || null, own: isObj(saved?.base?.own) ? saved.base.own : {} };
+  // made: the mark of the shared list.
+  const markOf = (x) => (typeof x?.made === 'string' ? x.made : null);
+  let base = { packs: saved?.base?.packs || null, own: isObj(saved?.base?.own) ? saved.base.own : {}, made: markOf(saved?.base) };
   const serial = lock();
   /** Written only when it is not what is there already. */
   const wrote = {};
@@ -413,12 +420,17 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
       if (got === false) { stuck.folder = folder.why || 'files'; return null; }
       const state = await readJson(packsFile, {});
       stuck.apps = unreadApps(state);
-      changedAt = got?.at ?? (await fsp.stat(packsFile).catch(() => null))?.mtimeMs ?? now();
+      changedAt = got?.at ?? { shared: (await fsp.stat(packsFile).catch(() => null))?.mtimeMs };
       return state;
     } catch (e) { log('packs folder', e.message); stuck.folder = e instanceof SyntaxError ? 'list' : whyNot(e); return null; }
   }
-  /** When the apps' folder was last written: a change found in it was made then, however late it is found. */
-  let changedAt = 0;
+  /** When each list of the apps' folder was last written ({ shared, app: ... }): a change found in it was made then, however late it is found. */
+  let changedAt = {};
+  /** A stamp for each list, the oldest first, as no stamp is before one given already: name -> stamp. */
+  function stamps(names) {
+    const when = (n) => changedAt[n] ?? changedAt.shared ?? now();
+    return Object.fromEntries([...names].sort((a, b) => when(a) - when(b)).map((n) => [n, clock.stamp(when(n))]));
+  }
   /** next into the folder; whether it got there. */
   async function writeFolder(state, next) {
     if (!packs) return true;
@@ -491,17 +503,20 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
   function tell(state, { join = false } = {}) {
     let told = false;
     const say = (type, k, changes) => { if (S.storeMerge(store, type, k, signed(type, k, changes)).changed.length) told = true; };
-    // Another mark on an app's file: it started anew, and so does its own list.
-    const anew = ownApps(state).filter(([app, user]) => own(base.own, app) && base.own[app].made !== (typeof user.made === 'string' ? user.made : null)).map(([app]) => app);
-    const P = S.diffPacksState(packsRecord(), state, S.withoutLists(base.packs, anew), clock.stamp(changedAt), { join });
+    // Another mark on a file (made): it started anew, and so does the list in it. Nothing was removed.
+    const anew = ownApps(state).filter(([app, user]) => own(base.own, app) && base.own[app].made !== markOf(user)).map(([app]) => app);
+    const made = markOf(state);
+    if (base.made && made !== base.made) anew.push('shared'); // state.json, with what is installed. (A list from before there were marks gets its first one from any app: the same list.)
+    const at = stamps(new Set(['shared', ...Object.keys(isObj(state.apps) ? state.apps : {}), ...Object.keys(isObj(state.own) ? state.own : {})]));
+    const P = S.diffPacksState(packsRecord(), state, S.withoutLists(base.packs, anew), (path) => at[S.listOfPath(path)] ?? at.shared, { join });
     say(S.PACKS_STATE, '', P.changes);
     const mineNow = unreadOwn(state); // an app that is gone, or says no contract, is fresh when it comes back
     for (const [app, user, takes] of ownApps(state)) {
-      const O = S.diffOwn(S.ownFields(store, app), user, base.own[app], clock.stamp(changedAt), { own: takes, join });
+      const O = S.diffOwn(S.ownFields(store, app), user, base.own[app], at[app], { own: takes, join });
       mineNow[app] = O.base;
       for (const [path, f] of Object.entries(O.changes)) { const [type, k, p] = S.ownRecord(app, path); say(type, k, { [p]: f }); }
     }
-    base = { packs: S.withLists(P.base, base.packs, unreadApps(state)), own: mineNow };
+    base = { packs: S.withLists(P.base, base.packs, unreadApps(state)), own: mineNow, made };
     return told;
   }
 
@@ -525,7 +540,7 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
       r.state.own[app] = o.user;
       mineNow[app] = o.base;
     }
-    return { state: r.state, base: { packs: S.withLists(r.base, base.packs, unreadApps(state)), own: mineNow } };
+    return { state: r.state, base: { packs: S.withLists(r.base, base.packs, unreadApps(state)), own: mineNow, made: markOf(r.state) } };
   }
 
   /** Records from another device, by the rules of takeRecords (ui/still-sync.js). */
@@ -581,19 +596,24 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
   /** Signed words that devices are Disconnected, from one that is not in a sync: those this device can check count. */
   const words = (records) => (Array.isArray(records) ? records.slice(0, 8) : []).filter((r) => isObj(r) && r.type === S.REVOKED && r.key === '' && isObj(r.fields));
   const takeProof = (records) => S.takeRecords(store, mark, words(records), { now: now(), check });
-  /** Whether one it was connected to itself says so, also one the person Disconnected here: each on its own then Disconnected the other. */
+  /**
+   * Whether one it was connected to itself says so, also one the person Disconnected here: each on its own
+   * then Disconnected the other. Not one Disconnected before this device got its keys: it never met these.
+   */
   const crossed = (records) => {
     const p = S.key('device', me.id);
     const met = store.records[S.recordId(S.DEVICES, me.id)]?.fields || {};
     return words(records).some(({ fields: { [p]: f } }) => {
       const by = f && S.fieldOk(S.REVOKED, '', p, f) ? S.parseStamp(f.at).device : null;
+      if (own(former.shut, by) && S.parseStamp(former.shut[by].at)?.device !== me.id) return false;
       return own(met, by) && typeof f.sig === 'string' && check.signed(met[by].v.s, S.fieldMessage(S.REVOKED, '', p, f), f.sig);
     });
   };
   /**
    * Another device says this one was Disconnected: only new keys can come back, which the person here
    * decides. They cost this device its connections, so while it has any the word must be a signed one,
-   * by a device that counts or one this device was connected to itself.
+   * by a device that counts or one this device was connected to itself. Any other word counts once the
+   * two people compared the six digits (old in onPair and pair): then it is theirs, not the device's.
    */
   async function isOld(records) {
     await step({ ahead: true, first: () => { takeProof(records); } });
@@ -608,11 +628,13 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
       if (p.askers.size >= ASKERS) throw new PeerError(429, 'busy');
       if (!key32(body.x) || !key32(body.s) || C.deviceIdOf(body.x, body.s) !== body.id) throw bad('bad-key');
       if (body.id === me.id) throw bad('self');
-      if (revoked().has(body.id)) throw new PeerError(403, 'disconnected').with({ records: proof(body.id) });
+      const old = revoked().has(body.id) ? 'they-disconnected' : null;
+      // old: it cannot check that word. Then the codes are compared for the word alone: nothing is connected by it.
+      if (old && body.old !== true) throw new PeerError(403, 'disconnected').with({ records: proof(body.id) });
       const nR = crypto.randomBytes(16);
       const pid = b64(crypto.randomBytes(16));
       const them = { id: body.id, name: typeof body.name === 'string' ? body.name : 'Device', kind: typeof body.kind === 'string' ? body.kind : 'computer', x: body.x, s: body.s };
-      p.askers.set(pid, { id: pid, them, url: peerUrl(body.url), nR, last: now() });
+      p.askers.set(pid, { id: pid, them, url: peerUrl(body.url), nR, old, last: now() });
       return { pairing: pid, id: me.id, name: device.name, kind: device.kind, x: mine.x, s: mine.s, commit: b64(sha256(T('still-pair-commit', PROLOGUE, mine.x, mine.s, them.x, them.s, nR))) };
     }
     const c = typeof body.pairing === 'string' ? p.askers.get(body.pairing) : null;
@@ -628,6 +650,7 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
       if (p.shown && p.shown !== c.id) throw new PeerError(409, 'busy');
       const nI = unb64(body.nonce);
       if (nI.length !== 16) throw bad('bad-nonce');
+      if (body.old === true) c.old ||= 'disconnected'; // it says this device is Disconnected there, and this one could not check it
       c.nI = nI;
       c.code = pairCode(c.them, mine, c.nI, c.nR);
       c.k = hkdf(C.dh(me.x, unb64(c.them.x)), T('still-pair', PROLOGUE, ...[mine.x, c.them.x].sort()));
@@ -638,7 +661,7 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
     }
     if (what === 'confirm') {
       if (!c.code) throw new PeerError(409, 'early');
-      if (!sameBytes(unb64(body.proof), hmac(c.k, T('still-pair-confirm-i', c.transcript)))) {
+      if (!sameBytes(unb64(body.proof), confirmed(c.k, c.transcript, 'i', c.old))) {
         c.done = true;
         if (p.shown === c.id) p.shown = null;
         if (++p.fails >= 3) pairing = null;
@@ -646,10 +669,11 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
       }
       c.there = true;
       if (!c.here) return { status: 202, body: { waiting: true } };
-      if (!c.stored) await remember(c.them, c.url);
+      if (!c.old && !c.stored) await remember(c.them, c.url);
       c.done = true;
-      pairing = null;
-      return { proof: b64(hmac(c.k, T('still-pair-confirm-r', c.transcript))) };
+      if (pairing === p) pairing = null;
+      if (c.old) p.onEnd?.(c.old, c.them.id);
+      return { proof: b64(confirmed(c.k, c.transcript, 'r', c.old)) };
     }
     throw new PeerError(404, 'no-step');
   }
@@ -1003,8 +1027,8 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
     },
     async close() { if (server) await new Promise((r) => { server.close(r); server.closeAllConnections?.(); }); server = null; },
 
-    /** Show "Connect a device" for two minutes. onShow({ code, name }) when an asker's code is ready; onOld() when the asker knows this device as Disconnected. */
-    openPairing({ onShow, onOld } = {}) { pairing = { until: now() + PAIR_MS, fails: 0, askers: new Map(), shown: null, onOld, onShow: onShow || ((x) => peer.onPairing?.(x)) }; },
+    /** Show "Connect a device" for two minutes. onShow({ code, name }) when an asker's code is ready; onOld() when the asker knows this device as Disconnected; onEnd(why, id) when both people compared the codes and one of the two is: 'disconnected' (this one) or 'they-disconnected'. */
+    openPairing({ onShow, onOld, onEnd } = {}) { pairing = { until: now() + PAIR_MS, fails: 0, askers: new Map(), shown: null, onOld, onEnd, onShow: onShow || ((x) => peer.onPairing?.(x)) }; },
     closePairing() { pairing = null; },
     /** The person compared the code and pressed Connect (true) or Cancel (false). */
     async confirmPairing(yes) {
@@ -1015,7 +1039,7 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
       if (!yes) { c.done = true; pairing = null; return false; }
       c.here = true;
       // The other side's proof is already checked: keep it now; its next ask gets this side's proof.
-      if (c.there) { c.stored = true; await remember(c.them, c.url); }
+      if (c.there && !c.old) { c.stored = true; await remember(c.them, c.url); }
       return true;
     },
 
@@ -1024,15 +1048,25 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
       const url = peerUrl(address);
       if (!url) throw bad('bad-address');
       if (peer.disconnected) throw new PeerError(403, 'disconnected');
-      const hello = await post(url, 'pair/hello', { id: me.id, name: device.name, kind: device.kind, x: mine.x, s: mine.s, url: (typeof advertise === 'function' ? advertise() : advertise) || peer.url })
-        .catch(async (e) => { throw e.code === 'disconnected' && !await isOld(e.said.records) ? new PeerError(403, 'refused') : e; });
+      const hi = { id: me.id, name: device.name, kind: device.kind, x: mine.x, s: mine.s, url: (typeof advertise === 'function' ? advertise() : advertise) || peer.url };
+      // That one of the two is Disconnected is only ever this device's own finding: checked here, or said by the one whose code the people compared.
+      // Said by an answer alone, at whatever step, it is a no like any other, as it would cost this device its connections.
+      const say = (step, body) => post(url, `pair/${step}`, body).catch((e) => { throw ['disconnected', 'they-disconnected'].includes(e.code) ? new PeerError(403, 'refused') : e; });
+      // old: that word, which this device (disconnected) or the other one cannot check: the people compare the codes for it alone.
+      let old = null;
+      const hello = await post(url, 'pair/hello', hi).catch(async (e) => {
+        if (e.code !== 'disconnected' || await isOld(e.said.records)) throw e;
+        old = 'disconnected';
+        return say('hello', { ...hi, old: true });
+      });
       if (!key32(hello.x) || !key32(hello.s) || C.deviceIdOf(hello.x, hello.s) !== hello.id) throw bad('bad-key');
       if (revoked().has(hello.id)) { // the other one needs new keys: it is told, and its person decides
-        await post(url, 'pair/old', { pairing: hello.pairing, records: proof(hello.id) }).catch(() => {});
-        throw new PeerError(403, 'they-disconnected');
+        const taken = await post(url, 'pair/old', { pairing: hello.pairing, records: proof(hello.id) }).then(() => true, (e) => e.code !== 'refused');
+        if (taken) throw new PeerError(403, 'they-disconnected');
+        old = 'they-disconnected';
       }
       const nI = crypto.randomBytes(16);
-      const { nonce } = await post(url, 'pair/nonce', { pairing: hello.pairing, nonce: b64(nI) });
+      const { nonce } = await say('nonce', { pairing: hello.pairing, nonce: b64(nI), ...(old === 'they-disconnected' ? { old: true } : {}) });
       const nR = unb64(nonce);
       if (!sameBytes(sha256(T('still-pair-commit', PROLOGUE, hello.x, hello.s, mine.x, mine.s, nR)), unb64(hello.commit))) throw new PeerError(403, 'commit');
       const them = { id: hello.id, name: hello.name, kind: hello.kind, x: hello.x, s: hello.s };
@@ -1045,12 +1079,13 @@ export async function openPeer({ dir, packs, name = 'Still', kind = 'computer', 
         /** After the person pressed Connect here: waits up to two minutes for the other side. */
         async confirm({ every = 250, within = PAIR_MS } = {}) {
           const until = Date.now() + within;
-          const proof = b64(hmac(k, T('still-pair-confirm-i', transcript)));
+          const proof = b64(confirmed(k, transcript, 'i', old));
           for (;;) {
             if (cancelled) throw new PeerError(410, 'cancelled');
-            const r = await post(url, 'pair/confirm', { pairing: hello.pairing, proof });
+            const r = await say('confirm', { pairing: hello.pairing, proof });
             if (r.status === 200) {
-              if (!sameBytes(unb64(r.proof), hmac(k, T('still-pair-confirm-r', transcript)))) throw new PeerError(403, 'not-them');
+              if (!sameBytes(unb64(r.proof), confirmed(k, transcript, 'r', old))) throw new PeerError(403, 'not-them');
+              if (old) throw new PeerError(403, old);
               await remember(them, url, true);
               return peer.peers().find((p) => p.id === them.id);
             }

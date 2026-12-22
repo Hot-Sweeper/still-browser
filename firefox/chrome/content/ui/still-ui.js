@@ -1748,6 +1748,7 @@ const PACK_WORDS = {
   available: 'Available',
   availableLine: 'Added in another app or on another device. Turn one on to use it here.',
   missing: 'Its file has not come from any of your devices. Add it again on one of them, or remove it.',
+  missingNewer: 'Its file has not come from any of your devices. Remove it, then add it again.',
   add: 'Add a pack',
   addFile: 'Add from file',
   addLine: 'Drop a .stillpack here, or choose one',
@@ -1827,6 +1828,7 @@ const PACK_WORDS_DE = {
   available: 'Verfügbar',
   availableLine: 'In einer anderen App oder auf einem anderen Gerät hinzugefügt. Schalte eins ein, um es hier zu nutzen.',
   missing: 'Die Datei von diesem Pack kam von keinem deiner Geräte. Füg es auf einem davon neu hinzu, oder entfern es.',
+  missingNewer: 'Die Datei von diesem Pack kam von keinem deiner Geräte. Entfern es, dann füg es neu hinzu.',
   add: 'Pack hinzufügen',
   addFile: 'Aus Datei hinzufügen',
   addLine: 'Lege eine .stillpack hier ab oder wähle eine',
@@ -2671,7 +2673,7 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
     if (lost.length) {
       const rows = h('<div class="st-settings-rows"></div>');
       for (const p of lost) {
-        const row = h(`<div class="st-settings-row st-info st-devices-act" data-missing="${esc(p.id)}">${copy(p.name || p.id, L.missing)}<button class="st-pill st-sm st-danger" type="button">${esc(L.remove)}</button></div>`);
+        const row = h(`<div class="st-settings-row st-info st-devices-act" data-missing="${esc(p.id)}">${copy(p.name || p.id, [...list, ...more].some((x) => x.id === p.id) ? L.missingNewer : L.missing)}<button class="st-pill st-sm st-danger" type="button">${esc(L.remove)}</button></div>`);
         row.querySelector('button').addEventListener('click', () => { haptic('confirm'); askSync('pack.remove', { id: p.id }); });
         rows.append(row);
       }
@@ -2857,6 +2859,7 @@ const SYNC_WORDS = {
     lastSynced: (when) => `Last synced ${when}`,
     notYet: 'Not synced yet',
     notReached: (when) => (when ? `Not reached, last synced ${when}` : 'Not reached yet'),
+    cannotSave: 'It cannot save anything right now. Open its Devices settings to see why.',
     clockOff: 'The time on one of the two devices is wrong. Set it right, then they sync again.',
     notKnown: 'Does not know this device any more. Press Connect a device on both.',
     outTitle: 'This device was disconnected on another one',
@@ -2936,6 +2939,7 @@ const SYNC_WORDS = {
     lastSynced: (when) => `Zuletzt abgeglichen ${when}`,
     notYet: 'Noch nicht abgeglichen',
     notReached: (when) => (when ? `Nicht erreicht, zuletzt abgeglichen ${when}` : 'Noch nicht erreicht'),
+    cannotSave: 'Es kann gerade nichts speichern. Warum, steht dort in den Einstellungen unter Geräte.',
     clockOff: 'Auf einem der beiden Geräte stimmt die Uhrzeit nicht. Stell sie richtig, dann gleichen sie wieder ab.',
     notKnown: 'Kennt dieses Gerät nicht mehr. Drück auf beiden Gerät verbinden.',
     outTitle: 'Dieses Gerät wurde auf einem anderen getrennt',
@@ -3063,7 +3067,7 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
     }
     for (const d of list) {
       const when = sinceWords(d.lastSync, L, now());
-      const note = d.error === 'clock-off' ? L.clockOff : d.error === 'not-paired' ? L.notKnown : d.error ? L.notReached(when) : when ? L.lastSynced(when) : L.notYet;
+      const note = d.error === 'clock-off' ? L.clockOff : d.error === 'not-paired' ? L.notKnown : d.error === 'cannot-save' ? L.cannotSave : d.error ? L.notReached(when) : when ? L.lastSynced(when) : L.notYet;
       const row = h(`<div class="st-settings-row st-device" data-device="${esc(d.id)}"><span class="st-device-icon">${icon(KIND_ICON[d.kind] || 'computer', { cls: 'st-ic' })}</span>${copy(d.name, note)}${running() ? `<button class="st-pill st-sm" type="button">${esc(L.disconnect)}</button>` : ''}</div>`);
       row.querySelector('button')?.addEventListener('click', () => disconnect(d));
       rows.push(row);
@@ -3389,7 +3393,11 @@ const focusSeen = new WeakSet();
 function watchFocus(d) {
   if (!d || focusSeen.has(d)) return;
   focusSeen.add(d);
-  d.addEventListener('focusin', (e) => { const t = e.target; if (t?.nodeType === 1 && t !== d.body && t !== d.documentElement && !isSlotFrame(t)) { appFocus = t; for (const s of liveSlots) s.appFocused(); } }, true);
+  const seen = (t) => { if (t?.nodeType === 1 && t !== d.body && t !== d.documentElement && !isSlotFrame(t)) { appFocus = t; for (const s of liveSlots) s.appFocused(); } };
+  d.addEventListener('focusin', (e) => seen(e.target), true);
+  // A window that is not in front gives no focus event when the app puts the caret in a
+  // field; the caret itself still says so. Without it nobody knew where to give focus back.
+  d.addEventListener('selectionchange', () => { if (d.activeElement !== appFocus) seen(d.activeElement); }, true);
 }
 watchFocus(doc);
 // Messages still on their way when the frame is gone arrive with no source
@@ -3578,7 +3586,7 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
   }
   // When the app last saw a real Tab (focus may then move into the frame).
   let tabAt = -1e9;
-  const focusBack = () => { const a = doc.activeElement; if (!appFocus && a && a !== doc.body && !isSlotFrame(a)) appFocus = a; return appFocus?.isConnected ? appFocus : null; };
+  const focusBack = () => { const a = doc.activeElement; if (!appFocus?.isConnected && a && a !== doc.body && !isSlotFrame(a)) appFocus = a; return appFocus?.isConnected ? appFocus : null; };
   focusBack();
   const onTab = (e) => { if (e.key === 'Tab' && e.isTrusted) tabAt = performance.now(); };
   // Focus moving into a frame in another process shows here only as the

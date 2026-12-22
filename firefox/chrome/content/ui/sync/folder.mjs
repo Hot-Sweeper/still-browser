@@ -94,7 +94,7 @@ async function takeLock(dir) {
 async function readLists(dir) {
   const raw = { state: await bytes(path.join(dir, 'state.json')), apps: {} };
   let names = [];
-  try { names = (await fsp.readdir(path.join(dir, 'apps'))).filter((f) => APP_FILE.test(f)); } catch {}
+  try { names = (await fsp.readdir(path.join(dir, 'apps'))).filter((f) => APP_FILE.test(f)); } catch (e) { if (e.code !== 'ENOENT') throw e; } // none yet; any other error is no word that they are gone
   const files = {};
   const unread = [];
   for (const f of names.sort()) {
@@ -158,13 +158,13 @@ export function createFolderBridge({ packs, view, log = () => {} }) {
     return s;
   }
 
-  /** When any of the lists was last written. */
+  /** When each of the lists was last written: { shared (state.json), app: ... }. */
   async function writtenAt() {
-    let at = 0;
-    for (const f of [path.join(packs, 'state.json'), ...(await fsp.readdir(path.join(packs, 'apps')).catch(() => [])).filter((x) => APP_FILE.test(x)).map((x) => path.join(packs, 'apps', x))]) {
-      at = Math.max(at, (await fsp.stat(f).catch(() => null))?.mtimeMs || 0);
-    }
-    return at || undefined;
+    const at = {};
+    const of = async (name, file) => { const t = (await fsp.stat(file).catch(() => null))?.mtimeMs; if (t) at[name] = t; };
+    await of('shared', path.join(packs, 'state.json'));
+    for (const f of (await fsp.readdir(path.join(packs, 'apps')).catch(() => [])).filter((x) => APP_FILE.test(x))) await of(APP_FILE.exec(f)[1], path.join(packs, 'apps', f));
+    return at;
   }
 
   /**
@@ -182,7 +182,7 @@ export function createFolderBridge({ packs, view, log = () => {} }) {
       if (!now.length || parse(now)) return true; // written again meanwhile
       const L = await translate({ ...had, removed: [] }, { shared: null, installed: {}, removed: [], apps: {}, rest: {}, appRest: {} });
       await fsp.rename(file, `${file}.broken`);
-      await writeAtomic(file, Buffer.from(text({ v: 1, ...(L.shared ? { shared: L.shared } : {}), installed: L.installed, removed: [] })));
+      await writeAtomic(file, Buffer.from(text({ v: 1, ...(had.made ? { made: had.made } : {}), ...(L.shared ? { shared: L.shared } : {}), installed: L.installed, removed: [] })));
       log('packs folder', 'state.json was broken: the last list this computer had is back');
       return true;
     } finally { await release(); }
@@ -216,7 +216,7 @@ export function createFolderBridge({ packs, view, log = () => {} }) {
     }
     // What the person set in each app here, with the contract the app wrote beside it.
     const own = Object.fromEntries(Object.entries(L.appRest).filter(([, r]) => isObj(r.user) && isObj(r.user.contract)).map(([app, r]) => [app, clone(r.user)]));
-    const next = { v: 1, ...(L.shared ? { shared: clone(L.shared) } : {}), apps, installed, removed: [], own, ...(read.unread.length ? { unread: read.unread } : {}) };
+    const next = { v: 1, ...(typeof L.rest.made === 'string' ? { made: L.rest.made } : {}), ...(L.shared ? { shared: clone(L.shared) } : {}), apps, installed, removed: [], own, ...(read.unread.length ? { unread: read.unread } : {}) };
     try { if (!sameValue(next, before)) await writeAtomic(viewState, text(next), 0o600); } catch (e) { log('packs folder', e.message); why = whyNot(e); return false; }
     base = read;
     written = next;
@@ -274,7 +274,7 @@ export function createFolderBridge({ packs, view, log = () => {} }) {
   }
 
   async function writeLists(L, theirs) {
-    const stateObj = { v: 1, ...L.rest, ...(L.shared ? { shared: L.shared } : {}), installed: L.installed, removed: L.removed };
+    const stateObj = { v: 1, made: crypto.randomBytes(8).toString('hex'), ...L.rest, ...(L.shared ? { shared: L.shared } : {}), installed: L.installed, removed: L.removed };
     const s = Buffer.from(text(stateObj));
     if (!s.equals(theirs.raw.state)) await writeAtomic(path.join(packs, 'state.json'), s);
     for (const [app, list] of Object.entries(L.apps)) {
