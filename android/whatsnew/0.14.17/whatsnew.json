@@ -1,9 +1,9 @@
 {
   "version": "0.14.17",
   "date": "2026-12-22",
-  "summary": "Packs reach the whole browser now: the bar, the new tab page, the swipes and the icons.",
+  "summary": "Pages run on behind the clock now, and packs reach the whole browser.",
   "de": {
-    "summary": "Packs reichen jetzt in den ganzen Browser: die Leiste, die neue Seite, die Wischgesten und die Symbole."
+    "summary": "Seiten laufen jetzt hinter der Uhr weiter, und Packs reichen in den ganzen Browser."
   },
   "new": [
     {
@@ -22,14 +22,6 @@
       "de": {
         "title": "Packs aus einer Datei",
         "line": "Füge ein .stillpack von deinem Handy hinzu. Es kann Farben, Ecken, Abstände, Symbole, ein Logo, einen Hintergrund, Töne mitbringen, wo die Adressleiste steht, die Reihenfolge der neuen Seite und was jede Wischgeste tut. Reihenfolge, Ausschalten, Entfernen und Rückgängig wirken sofort."
-      }
-    },
-    {
-      "title": "Packs from your computer",
-      "line": "With “Follow shared packs” on, the packs you use on your computer come here too. What a phone cannot use is listed under Why.",
-      "de": {
-        "title": "Packs von deinem Computer",
-        "line": "Ist „Gemeinsamen Packs folgen“ an, kommen die Packs von deinem Computer auch hierher. Was ein Handy nicht nutzen kann, steht unter Warum."
       }
     },
     {
