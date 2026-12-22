@@ -1,5 +1,6 @@
 package app.still.browser.ui
 
+import app.still.kit.packs.FolderPackStore
 import app.still.kit.packs.Json
 import app.still.kit.packs.MemoryPackStore
 import app.still.kit.packs.PackImage
@@ -191,6 +192,78 @@ class PhonePacksTest {
         }
         assertTrue("what was left out is named", r.left.isNotEmpty() || !r.ok)
         assertFalse("no module runs on the phone", r.modules)
+    }
+
+    /**
+     * A pack that carries code (files under modules/) is added on the phone since the kit of
+     * 22 December 2026: its colours and layout apply, its code stays off, its font is left out
+     * (Still keeps its own fonts), and it still gets nothing that keeps you safe.
+     */
+    @Test fun aPackWithCodeGivesItsLookButNoCodeAndNoProtection() {
+        val coded = """{
+          "format": 1, "id": "org.still-test.coded", "name": "Coded", "version": "1.0.0", "author": "Browser tests",
+          "look": [{ "colors": { "dark": { "still-accent": "#ff2d95" } }, "type": { "font": "fonts/a.ttf" } }],
+          "settings": [{ "values": { "content_blocking": false, "adult_filter": false, "peek_links": false } }],
+          "gestures": [{ "values": { "page.swipeDown": "turnOffProtection", "bar.swipeUp": "newTab" } }],
+          "layouts": [{ "for": { "forms": ["phone"] }, "layout": "base", "options": { "address.position": "hidden", "bar.buttons": ["back"] } }],
+          "modules": [{ "slot": "still.newtab", "contract": 1, "web": "modules/m.mjs" }]
+        }"""
+        val e = engine()
+        val r = e.addFolder(pack(coded, "modules/m.mjs" to "still.mount(() => { fetch('https://evil.example') });\n".toByteArray(), "fonts/a.ttf" to (byteArrayOf(0, 1, 0, 0) + ByteArray(8))))
+        val left = r.left.map { "${it.where}: ${it.reason}" }
+        assertTrue("a pack with code is added: ${r.reason}", r.ok)
+        assertTrue(r.on)
+        // Its look and layout apply.
+        assertEquals("#ff2d95", e.look().colors["dark"]?.get("still-accent")?.value)
+        assertEquals("org.still-test.coded", e.look().colors["dark"]?.get("still-accent")?.from)
+        val l = PhoneLayout.of(e)
+        assertTrue(l.base)
+        assertTrue("the address bar is never hidden", l.addressTop)
+        assertTrue("Base keeps its menu", "menu" in l.buttons)
+        assertEquals("newTab", e.gesture("bar.swipeUp"))
+        assertEquals(false, e.setting("peek_links"))
+        // Its code is kept but off, and nothing turns it on here; its font and what keeps you safe are left out, each named.
+        assertTrue(r.modules)
+        val code = e.row(r.id!!)!!.parts.single { it.part == "modules" }
+        assertFalse("its code stays off", code.on)
+        assertTrue("its code is for later", code.later)
+        e.setPart(r.id!!, "modules", true)
+        assertFalse("nothing turns its code on", e.row(r.id!!)!!.parts.single { it.part == "modules" }.on)
+        assertTrue("its font is named as left out: $left", r.left.any { it.where.contains("font") || it.thing.contains("font") })
+        assertTrue("Still keeps its own font", e.look().type["font"]?.from != "org.still-test.coded")
+        for (key in listOf("content_blocking", "adult_filter")) assertNull(key, e.resolved.settings[key])
+        assertNull(e.gesture("page.swipeDown"))
+    }
+
+    /**
+     * A save keeps what Still does not know (ROUND2-ADOPT.md, Sync, point 8 and 24): another
+     * device or a newer kit may have written keys of its own, and `made` at the top and in
+     * `user` is what sync tells one person's lists apart by. In a temp folder, never the phone's.
+     */
+    @Test @Suppress("UNCHECKED_CAST") fun aSaveKeepsUnknownKeysAndMade() {
+        val dir = kotlin.io.path.createTempDirectory("still-packs-test").toFile()
+        try {
+            StillPacks("still", "Still", "phone", contract, FolderPackStore(dir)).setUserSetting("peek_links", false)
+            val state = File(dir, "state.json")
+            val first = Json.parse(state.readText()) as MutableMap<String, Any?>
+            first["made"] = "mark-1"
+            first["fromLater"] = mapOf("kept" to 1.0)
+            val user = (first["user"] as Map<String, Any?>).toMutableMap()
+            user["made"] = "mark-2"; user["fromLater"] = "kept"
+            first["user"] = user
+            state.writeText(Json.stringify(first))
+            val e = StillPacks("still", "Still", "phone", contract, FolderPackStore(dir))
+            assertEquals(false, e.setting("peek_links"))
+            e.setUserSetting("reading_progress", false)
+            e.setUserGesture("bar.swipeUp", "newTab")
+            val after = Json.parse(state.readText()) as Map<String, Any?>
+            assertEquals("mark-1", after["made"])
+            assertEquals(mapOf("kept" to 1.0), after["fromLater"])
+            val u = after["user"] as Map<String, Any?>
+            assertEquals("mark-2", u["made"])
+            assertEquals("kept", u["fromLater"])
+            assertEquals(false, (u["settings"] as Map<String, Any?>)["reading_progress"])
+        } finally { dir.deleteRecursively() }
     }
 
     @Test fun brokenValuesFallBackToStills() {
