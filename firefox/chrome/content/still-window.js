@@ -7513,7 +7513,8 @@
   // of its own (whatsnew.html, with the shared library in ui/, synced by
   // tools/sync-ui.js) over the window. The notes are the release's
   // (firefox/whatsnew/<version>/, installed as resource://still/whatsnew/).
-  // Settings, Updates opens it again.
+  // Settings, Updates opens it again. They are in English, with the same in
+  // German under "de": { summary, new, changed, removed }.
   const WHATS_NEW_NOTES = "resource://still/whatsnew/whatsnew.json";
   const PREF_WHATS_NEW_SEEN = "still.whatsnew.seen";
   let whatsNewNotes;
@@ -7524,7 +7525,10 @@
     try {
       const response = await fetch(WHATS_NEW_NOTES);
       const notes = response.ok ? await response.json() : null;
-      whatsNewNotes = notes?.version ? { app: "Still", ...notes, version: String(notes.version) } : null;
+      if (notes?.version) {
+        const { de, ...all } = notes;
+        whatsNewNotes = { app: "Still", ...all, ...(/^de/i.test(locale) ? de : null), version: String(notes.version) };
+      } else whatsNewNotes = null;
     } catch {
       whatsNewNotes = null;
     }

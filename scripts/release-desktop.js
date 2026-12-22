@@ -55,7 +55,13 @@ function readWhatsNew(version) {
   if (!fs.existsSync(file)) return null;
   const notes = JSON.parse(fs.readFileSync(file, 'utf8'));
   if (String(notes.version) !== version) throw new Error(`${file} is for ${notes.version}, not ${version}`);
-  const items = [...(notes.new || []), ...(notes.changed || []), ...(notes.removed || [])];
+  const groups = ['new', 'changed', 'removed'];
+  const items = groups.flatMap((group) => notes[group] || []);
+  // The same in German under "de", item by item.
+  if (notes.de) {
+    for (const group of groups) if ((notes.de[group] || []).length !== (notes[group] || []).length) throw new Error(`${file}: "${group}" has another number of items in German`);
+    items.push(...groups.flatMap((group) => notes.de[group] || []));
+  }
   if (!items.length) throw new Error(`${file} says nothing is new`);
   for (const item of items) {
     if (!item.title) throw new Error(`${file}: every item needs a title`);

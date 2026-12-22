@@ -64,8 +64,8 @@ async function main() {
     assert.equal(state.pictures.length, notes.new.filter((item) => item.media).length || 1, 'every headline picture loads');
     // The interactive rail presents three headlines before the extra list.
     const headlineCount = notes.new[0].demo === 'tabs' ? 3 : 1;
-    assert.deepEqual(state.groups, [notes.new.length > headlineCount && 'Also new', notes.changed?.length && 'Changed'].filter(Boolean));
-    assert.deepEqual(state.struck, notes.changed.map((item) => item.was).filter(Boolean), 'the old way is struck through');
+    assert.deepEqual(state.groups, [notes.new.length > headlineCount && 'Also new', notes.changed?.length && 'Changed', notes.removed?.length && 'Removed'].filter(Boolean));
+    assert.deepEqual(state.struck, (notes.changed || []).map((item) => item.was).filter(Boolean), 'the old way is struck through');
     const geometry = await m.run(`const doc = document.getElementById("still-whatsnew").contentDocument;
       const panel = doc.querySelector(".st-whatsnew"), button = panel.querySelector(".st-primary");
       const outer = panel.getBoundingClientRect(), inner = button.getBoundingClientRect();
@@ -117,7 +117,33 @@ async function main() {
       await capture(`whatsnew-${theme}`);
       await close('continue');
     }
+    if (notes.de) await german();
     console.log(`PASS what's new: once after an update, pictures, themes, quiet on a new profile, again from Settings (${out})`);
+  } finally {
+    await session.stop();
+  }
+}
+
+// The same notes in German, item by item, for a Still in German.
+async function german() {
+  for (const group of ['new', 'changed', 'removed']) assert.equal((notes.de[group] || []).length, (notes[group] || []).length, `${group}: as many items in German`);
+  const session = await launch({ headless: true, args: ['--width', '1280', '--height', '800'], prefs: { 'still.whatsnew.seen': '0.0.1', 'still.theme': 'light', 'still.language': 'de' } });
+  const m = session.marionette;
+  try {
+    await m.chrome();
+    let state;
+    for (let i = 0; i < 80 && !state?.loaded; i++) {
+      await wait(150);
+      state = await m.run(`const dialog = document.getElementById("still-whatsnew")?.contentDocument?.querySelector(".st-whatsnew.st-open");
+        if (!dialog) return null;
+        return { title: dialog.querySelector("h2").textContent, kicker: dialog.querySelector(".st-wn-kicker").textContent, version: dialog.querySelector(".st-wn-version").textContent,
+          items: dialog.querySelectorAll(".st-wn-item").length, loaded: [...dialog.querySelectorAll(".st-wn-media img")].every((img) => img.complete && img.naturalWidth > 0) };`);
+    }
+    assert.deepEqual(state, { title: notes.de.new[0].title, kicker: 'Was ist neu', version: `Still ${version}`,
+      items: notes.de.new.length - 1 + (notes.de.changed || []).length + (notes.de.removed || []).length, loaded: true });
+    await wait(700);
+    const shot = await m.send('WebDriver:TakeScreenshot', { full: false, hash: false });
+    fs.writeFileSync(path.join(out, 'whatsnew-german.png'), Buffer.from(shot.value || shot, 'base64'));
   } finally {
     await session.stop();
   }
