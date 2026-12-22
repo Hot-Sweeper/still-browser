@@ -1,7 +1,8 @@
 {
-  "$comment": "Pictures and sounds a pack may bring. iconNames leaves out every icon that says something about safety or a permission (lock, shield, key, camera and so on): those are always Still’s own.",
+  "$comment": "Pictures and sounds a pack may bring. iconNames leaves out every icon that says something about safety or a permission (lock, shield, key, camera and so on): those are always Still’s own. fonts: false, Still keeps its own fonts, so a pack’s font is left out (the pack page says so).",
   "app": "still",
   "version": 1,
+  "fonts": false,
   "images": [
     "logo",
     "icons/*",
