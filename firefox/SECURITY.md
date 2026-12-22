@@ -52,6 +52,10 @@ Still:
 - the system password check for passkeys;
 - Plasma's menu cache.
 
+- Still's own `devices.js`, for the Devices group in Settings. It passes on a
+  fixed list of calls to the sync service all Still apps share. The request
+  names only "devices", never a program, a path or arguments.
+
 It also reads three settings files (T3's server address and settings,
 GridUI's server) and sets Still's app icon. Anything else is refused. This
 includes `bash` and `tailscale up`, which `npm run firefox:check-sandbox`
@@ -192,6 +196,46 @@ closes (or on Restart to update), and the build before is kept so Settings
 can go back to it. Agents may check, download and go back, but cannot
 install (`still update apply` and `still install` are not on the sandbox's
 list).
+
+**Packs.** A pack is a file from someone else, so it is treated as hostile.
+It can change Still's own parts (`contracts/`) and nothing more.
+
+- *Values.* Colours, sizes and choices pass the shared kit's checks and are
+  written as single property values, never as style text. They reach only
+  the parts listed in `PARTS` (`still-packs.js`). Sites never see them; the
+  one page that does is Still's own new tab page.
+- *Always Still's own.* The site part of the address bar, the address sheet,
+  a slot being edited and the permissions panel are inside those parts, so
+  each gets Still's colours back (`OWN`). Permission questions, passkeys,
+  sign-in windows, an agent asking to be let in and every other prompt are
+  not in the list at all. A pack cannot hide, cover, move or recolour them,
+  and cannot replace an icon about safety (lock, shield, key, camera).
+- *Pictures and sounds* are files a decoder must read, so no decoder runs on
+  them in the browser's own process. An empty page in a sandboxed content
+  process reads them and answers with plain pixels or samples, which are
+  checked for kind and size (`safePicture`, `safeSound`). SVG is cleaned by
+  the kit before. Nothing is ever loaded from the network.
+- *Fonts* in a pack are never opened. Still keeps its own.
+- *Settings.* Packs, and settings from your other devices, can only name
+  what `contracts/settings.json` lists: five settings about look and feel.
+  Privacy, permissions, protection, sign-ins, search and sites are not in
+  it, and `check-contract.js` fails if one is added.
+- *Keys.* A pack cannot take Ctrl+W, Ctrl+T, Ctrl+L, zoom or the way to
+  Settings, and none of its keys work on a site or while you type.
+- *The way back.* Settings, Packs and Close are always reachable.
+
+A pack's own code (modules) does not run in Still, so `contracts/slots.json`
+is empty. The kit's module needs a sealed frame and a guard in the app that
+refuses every request the frame makes. The kit has that guard for Electron
+and Qt, not for Firefox. Where the frame would live is the other half. Tried
+in Firefox 160: a sandboxed frame in the window's page runs in the browser's
+own process, and one in Still's extension page has no rights of its own but
+shares a process with an extension that may read every site. What is missing:
+a content process only for modules, and a guard that stops their requests in
+the browser's process.
+
+`npm run firefox:check-pack-safety` puts a pack that tries all of this in the
+real window.
 
 ## When a site breaks
 
