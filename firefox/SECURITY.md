@@ -224,18 +224,31 @@ It can change Still's own parts (`contracts/`) and nothing more.
   written as single property values, never as style text. They reach only
   the parts listed in `PARTS` (`still-packs.js`). Sites never see them; the
   one page that does is Still's own new tab page.
-- *Always Still's own.* The site part of the address bar, the address sheet,
-  a slot being edited and the permissions panel are inside those parts, so
-  each gets Still's colours back (`OWN`). Permission questions, passkeys,
-  sign-in windows, an agent asking to be let in and every other prompt are
-  not in the list at all. A pack cannot hide, cover, move or recolour them,
-  and cannot replace an icon about safety (lock, shield, key, camera).
+- *Always Still's own.* The permissions panel is inside those parts, so it
+  gets Still's colours back (`OWN`). Permission questions, passkeys, sign-in
+  windows, an agent asking to be let in and every other prompt are not in the
+  list at all. A pack cannot hide, cover, move or recolour them, and cannot
+  replace an icon about safety (lock, shield, key, camera).
+- *The address.* The site part of the address bar, the address sheet and a
+  slot being edited (`SITE`) stand on the pack's ground, with its text colours
+  and corners, so the bar is one piece. That is all a pack changes there:
+  words, order, size, weight, font, opacity and the connection's icon are
+  Still's, and nothing can lie over it. Still works the colours out itself
+  (`siteLook` in `pages.js`): the ground is always solid, text has at least
+  4.5 to 1 on it or becomes black or white, and "Not secure" is Still's own
+  red, moved towards black or white only as far as the ground needs, never a
+  colour of the pack. `check-pack-safety.js` holds all of it against a pack
+  that tries.
 - *Pictures and sounds* are files a decoder must read, so no decoder runs on
   them in the browser's own process. An empty page in a sandboxed content
   process reads them and answers with plain pixels or samples, which are
   checked for kind and size (`safePicture`, `safeSound`). SVG is cleaned by
   the kit before. Nothing is ever loaded from the network.
-- *Fonts* in a pack are never opened. Still keeps its own.
+- *Fonts* in a pack are never opened, and the Packs page says so (`"fonts":
+  false` in `contracts/images.json`). In the window a font would be read in
+  the browser's own process. The new tab page does run in a sandboxed process,
+  but in the one of Still's extension, which may read every site and your
+  history: a fault in the font reader there would be worth as much.
 - *Settings.* Packs, and settings from your other devices, can only name
   what `contracts/settings.json` lists: five settings about look and feel.
   Privacy, permissions, protection, sign-ins, search and sites are not in
