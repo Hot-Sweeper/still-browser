@@ -697,7 +697,8 @@ settings.forget = () => { settingsAt = null; };
      devices:  { host, home, packs, ... }    home: false | 'library' | { en, de } | true
      more:     [rows], language: { value: 'system' | 'en' | 'de', onChange }
      updates:  { row, auto: { on, onChange }, onWhatsNew, back: { version, run } } }
-   updates.row: the update row's state (updateRow), or none without a release
+   updates.row: the update row's state (updateRow; without a title the page
+   words it from { checked, checking, unreachable, onCheck }), or none without a release
    source: then the version and one line say so, and neither Update by itself
    nor Go back is shown. Returns the page, with .updateRow and .devices. */
 const SETTINGS_WORDS = {
@@ -707,7 +708,8 @@ const SETTINGS_WORDS = {
     agents: 'Agents', agentsLine: 'Let AI agents use this app as you, after a warning',
     agentsAsk: (app) => `Let agents use ${app}?`, agentsWhat: (app) => `An agent on this device can then do what you can do in ${app}. Turn it off here at any time.`, turnOn: 'Turn on', cancel: 'Cancel',
     language: 'Language', languageLine: 'Follows your system unless you choose one', languages: { system: 'System', en: 'English', de: 'Deutsch' },
-    updates: 'Updates', noSource: 'No release source yet. A new version comes as a new copy of the app.',
+    updates: 'Updates', noSource: 'This app cannot look for new versions yet. A new one comes as a new copy of the app.',
+    upToDate: (name) => `${name}, up to date`, checking: 'Checking', unreachable: "Couldn't check for updates", tryAgain: 'Try again',
     auto: 'Update by itself', autoLine: 'Installs while you are away, never mid use',
     whatsNew: "What's new", whatsNewLine: (v) => `What changed in ${v}`,
     back: 'Go back to the previous version', backLine: (v) => `${v} is kept on this device`,
@@ -718,7 +720,8 @@ const SETTINGS_WORDS = {
     agents: 'Agenten', agentsLine: 'Lass KI-Agenten diese App als du nutzen, nach einer Warnung',
     agentsAsk: (app) => `Agenten ${app} nutzen lassen?`, agentsWhat: (app) => `Ein Agent auf diesem Gerät kann dann tun, was du in ${app} tun kannst. Hier jederzeit ausschalten.`, turnOn: 'Einschalten', cancel: 'Abbrechen',
     language: 'Sprache', languageLine: 'Folgt deinem System, außer du wählst eine', languages: { system: 'System', en: 'English', de: 'Deutsch' },
-    updates: 'Updates', noSource: 'Noch keine Quelle für Updates. Eine neue Version kommt als neue Kopie der App.',
+    updates: 'Updates', noSource: 'Diese App kann noch nicht nach neuen Versionen suchen. Eine neue kommt als neue Kopie der App.',
+    upToDate: (name) => `${name}, aktuell`, checking: 'Wird geprüft', unreachable: 'Konnte nicht nach Updates suchen', tryAgain: 'Nochmal versuchen',
     auto: 'Von selbst aktualisieren', autoLine: 'Installiert, während du weg bist, nie mittendrin',
     whatsNew: 'Was ist neu', whatsNewLine: (v) => `Was sich in ${v} geändert hat`,
     back: 'Zur vorherigen Version zurück', backLine: (v) => `${v} ist auf diesem Gerät aufgehoben`,
@@ -749,7 +752,17 @@ function settingsPage({ lang = 'en', app = {}, onClose, labels = {}, groups = []
   if (near) shared.push({ ...near, id: 'devices' });
   const rare = [...(language ? [named(chipsRow({ title: L.language, note: L.languageLine, value: language.value || 'system', choices: ['system', 'en', 'de'].map((value) => ({ value, title: L.languages[value] })), onChange: language.onChange }), 'language')] : []), ...more];
   if (rare.length) shared.push({ id: 'more', more: true, title: L.more, rows: rare });
-  const row = updateRow(updates.row || { title: [app.name, app.version].filter(Boolean).join(' '), note: L.noSource });
+  const version = [app.name, app.version].filter(Boolean).join(' ');
+  // A state without a title is worded here, so "up to date" stands only after a check that worked: { checked, checking, unreachable, onCheck }.
+  const worded = (s) => {
+    if (s.title) return s;
+    const current = !!s.checked && !s.checking && !s.unreachable;
+    return { ...s, title: current ? L.upToDate(version) : version, checked: current, note: s.note ?? (s.checking ? L.checking : s.unreachable ? L.unreachable : ''),
+      ...(s.unreachable && !s.checking && s.onCheck ? { label: L.tryAgain, onAction: s.onCheck } : {}) };
+  };
+  const row = updateRow(worded(updates.row || { note: L.noSource }));
+  const setRow = row.setUpdate;
+  row.setUpdate = (s) => setRow(worded(s));
   shared.push({ id: 'updates', title: L.updates, rows: [
     named(row, 'update'),
     ...(updates.row && updates.auto ? [named(switchRow({ title: L.auto, note: L.autoLine, checked: updates.auto.on, onChange: updates.auto.onChange }), 'auto')] : []),
@@ -1772,9 +1785,12 @@ function colorSheet({ title, note, value, defaultValue, palette = PALETTE, onCha
 const PACK_WORDS = {
   title: 'Packs',
   note: 'Top wins. What a pack leaves out comes from the next one down.',
+  noteFirst: 'A pack changes how this app looks and where things are',
   row: 'Packs',
+  rowLine: 'Looks and layouts',
+  rowInUse: (packs) => `Looks and layouts: ${packs}`,
   follow: 'Follow shared packs',
-  followLine: 'Uses the packs all your Still apps share',
+  followLine: 'What you change here changes every Still app that follows',
   ownLine: 'This app has its own packs now. Turn it on to use the shared ones again.',
   list: 'Top wins',
   unused: 'Not used here',
@@ -1791,7 +1807,7 @@ const PACK_WORDS = {
   remove: 'Remove',
   undo: 'Undo',
   why: 'Why', authors: 'For pack authors',
-  notDrawn: 'This cannot be shown here.',
+  notDrawn: 'This cannot be shown here',
   continue: 'Continue',
   close: 'Close',
   required: 'Set this before it applies.',
@@ -1810,7 +1826,7 @@ const PACK_WORDS = {
   browse: 'Browse packs',
   browseLine: 'Packs others made, each checked before it is added',
   looking: 'Looking for packs',
-  empty: 'No packs here yet.',
+  empty: 'No packs here yet',
   get: 'Add',
   getting: 'Adding',
   got: 'Added',
@@ -1855,9 +1871,12 @@ const PACK_WORDS = {
 const PACK_WORDS_DE = {
   title: 'Packs',
   note: 'Oben gewinnt. Was ein Pack auslässt, kommt vom nächsten darunter.',
+  noteFirst: 'Ein Pack ändert, wie diese App aussieht und wo was ist',
   row: 'Packs',
+  rowLine: 'Aussehen und Anordnung',
+  rowInUse: (packs) => `Aussehen und Anordnung: ${packs}`,
   follow: 'Gemeinsamen Packs folgen',
-  followLine: 'Nutzt die Packs, die alle deine Still Apps teilen',
+  followLine: 'Was du hier änderst, ändert jede Still App, die ihnen folgt',
   ownLine: 'Diese App hat jetzt eigene Packs. Schalte es ein, um wieder die gemeinsamen zu nutzen.',
   list: 'Oben gewinnt',
   unused: 'Hier nicht genutzt',
@@ -1874,7 +1893,7 @@ const PACK_WORDS_DE = {
   remove: 'Entfernen',
   undo: 'Rückgängig',
   why: 'Warum', authors: 'Für Pack-Autoren',
-  notDrawn: 'Das lässt sich hier nicht zeigen.',
+  notDrawn: 'Das lässt sich hier nicht zeigen',
   continue: 'Weiter',
   close: 'Schließen',
   required: 'Leg das fest, bevor es gilt.',
@@ -1892,7 +1911,7 @@ const PACK_WORDS_DE = {
   browse: 'Packs entdecken',
   browseLine: 'Packs von anderen, jedes geprüft, bevor es hinzukommt',
   looking: 'Suche nach Packs',
-  empty: 'Hier gibt es noch keine Packs.',
+  empty: 'Hier gibt es noch keine Packs',
   get: 'Hinzufügen',
   getting: 'Wird hinzugefügt',
   got: 'Hinzugefügt',
@@ -2149,9 +2168,9 @@ function layoutGroup(packs, { title, labels = {}, waiting } = {}) {
     waiting, backLine: L.putBackLayout, // a choice counts in every layout that takes it
     read: () => packs.arrangement(), set: (k, v) => packs.setLayoutOption(k, v),
     putBack() {
-      const had = packs.arrangement().filter((o) => o.changed);
-      for (const o of had) packs.setLayoutOption(o.key, undefined);
-      return () => { for (const o of had) packs.setLayoutOption(o.key, o.value); };
+      const had = packs.arrangement().filter((o) => o.changed).map((o) => [o.key, packs.ownLayoutOption(o.key)]);
+      for (const [k] of had) packs.setLayoutOption(k, undefined);
+      return () => { for (const [k, v] of had) packs.setLayoutOption(k, v); };
     },
   });
   return { title: title ?? L.layout, rows: [rows], refresh: rows.refresh };
@@ -2301,8 +2320,10 @@ function createPacksUI(opts = {}) {
 }
 function packsRow(packs, { onOpen, labels = {} } = {}) {
   const L = packWordsFor(packs, labels);
-  const row = actionRow({ title: L.row, note: packs.describe(), run: () => onOpen?.(row) });
-  const off = packs.on(() => { if (!row.isConnected && row.dataset.seen) return off(); row.dataset.seen = '1'; row.querySelector('small').textContent = packs.describe(); });
+  // What it is for, and the packs in use once there is one besides Still.
+  const line = () => { const used = packs.describe(); return used === StillPacks.text(StillPacks.STILL_PACK.name, packs.lang) ? L.rowLine : L.rowInUse(used); };
+  const row = actionRow({ title: L.row, note: line(), run: () => onOpen?.(row) });
+  const off = packs.on(() => { if (!row.isConnected && row.dataset.seen) return off(); row.dataset.seen = '1'; row.querySelector('small').textContent = line(); });
   return row;
 }
 /** 'Replaces "Section tabs" in Still Music', or 'Adds ... to Still' where the app has nothing of its own, with the app's name for it. */
@@ -2391,6 +2412,7 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
   const rowsOf = new Map(); // pack id -> { group, head, options: Map(key -> row), parts, notes }
   let openNotes = new Set(), openAuthors = new Set();
   // Browse packs (PACK-FORMAT.md, Marketplace; still-packs.js createMarket).
+  // There only while the marketplace is open (MARKET.open), and it asks only when pressed.
   // index: the index.json address (false leaves Browse out); fetch and
   // marketStore stand in for the network and the kept list (tests, gallery).
   const shop = market ?? (index === false ? null : StillPacks.createMarket({
@@ -2434,8 +2456,8 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
   /* ----- the marketplace */
   const installed = () => [...packs.list(), ...packs.available()].filter((x) => !x.builtin && x.version).map((x) => ({ id: x.id, version: x.version }));
   const versionOf = (id) => installed().find((x) => x.id === id)?.version || null;
-  // Newer versions of what is installed, from the list as last read: nothing
-  // is asked of the internet before Browse packs is pressed.
+  // Newer versions of what is installed, from the list as last read: this
+  // look asks nothing of the internet.
   async function lookForUpdates() {
     if (!shop) return;
     const found = await shop.updates(installed(), { ask: false }).catch(() => []);
@@ -2726,7 +2748,11 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
     // follow: false leaves the switch out (Still Manager edits the shared list itself).
     const follow = showFollow ? h('<section class="st-settings-group"><div class="st-settings-rows"></div></section>') : null;
     follow?.firstChild.append(switchRow({ title: L.follow, note: packs.follow ? L.followLine : L.ownLine, checked: packs.follow, onChange: (on) => { packs.follow = on; } }));
-    const main = h(`<section class="st-settings-group"><h3>${esc(L.list)}</h3><div class="st-pack-list"></div></section>`);
+    // Which one wins is a question only once there are two to choose from; Still is always under them.
+    const several = used.filter((p) => p.id !== StillPacks.STILL_ID).length > 1;
+    const note = page.querySelector('.st-settings-head p');
+    if (note) note.textContent = labels.note || (several ? L.note : L.noteFirst);
+    const main = h(`<section class="st-settings-group">${several ? `<h3>${esc(L.list)}</h3>` : ''}<div class="st-pack-list"></div></section>`);
     const listEl = main.querySelector('.st-pack-list');
     for (const p of used) listEl.append(card(p));
     reorder(listEl, { items: '.st-pack[data-movable]', handle: '.st-pack-head', ignore: '.st-switch', move(g, from, to, byKey) {
@@ -2766,7 +2792,7 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
     pick.classList.add('st-drop');
     pick.querySelector('.st-chevron').replaceWith(h(icon('plus', { cls: 'st-chevron' })));
     addRows.append(pick);
-    if (shop) {
+    if (shop?.open) {
       const browse = h(`<button class="st-settings-row st-market-browse" type="button" aria-expanded="${browsing}">${copy(L.browse, L.browseLine)}${ICON.down}</button>`);
       browse.addEventListener('click', () => { haptic('tick'); openBrowse(!browsing); });
       addRows.append(browse);
@@ -2929,6 +2955,7 @@ const SYNC_WORDS = {
     cancel: 'Cancel',
     tryAgain: 'Try again',
     close: 'Close',
+    connectAgain: 'Connect again',
     disconnect: 'Disconnect',
     disconnected: (name) => `${name} disconnected from all your devices`,
     disconnecting: (name) => `Disconnecting ${name}, not done yet`,
@@ -2940,23 +2967,23 @@ const SYNC_WORDS = {
     clockOff: 'The time on one of the two devices is wrong. Set it right, then they sync again.',
     notKnown: 'Does not know this device any more. Press Connect a device on both.',
     outTitle: 'This device was disconnected on another one',
-    outLine: 'Press Connect a device to connect it again.',
+    outLine: 'Press Connect a device to connect it again',
     againTitle: (names) => `Connect again: ${names}`,
     againLine: 'This device is new to them. Press Connect a device here and on each of them.',
     lostTitle: 'Connect your devices again',
-    lostLine: 'The list of them was damaged on this device.',
+    lostLine: 'The list of them was damaged on this device',
     fullTitle: 'Packs fill their 1 GB here',
-    fullLine: 'Remove packs you do not need, then the rest arrive.',
+    fullLine: 'Remove packs you do not need, then the rest arrive',
     othersToo: (names) => `These need Connect again after that too: ${names}.`,
     comesOver: 'Settings and packs from your other devices then come over here, and what you removed meanwhile may come back.',
     start: 'Start',
     stopped: ['Sync is not running', 'Your devices stay connected. Start goes on where it stopped.'],
     trouble: {
-      list: () => ['Sync has stopped: the list of packs on this computer is damaged', 'It goes on once a Still app writes the list again.'],
-      lock: () => ['Sync waits: another program is using the packs folder', 'Close the other Still apps, then it goes on.'],
-      disk: () => ['Sync has stopped: the disk of this computer is full', 'Make room, then it goes on by itself.'],
+      list: () => ['Sync has stopped: the list of packs on this computer is damaged', 'It goes on once a Still app writes the list again'],
+      lock: () => ['Sync waits: another program is using the packs folder', 'Close the other Still apps, then it goes on'],
+      disk: () => ['Sync has stopped: the disk of this computer is full', 'Make room, then it goes on by itself'],
       files: () => ['Sync has stopped: it cannot write its files on this computer', 'The disk may be read only. Once it can be written, sync goes on by itself.'],
-      app: (name) => [`${name} does not sync here, its file is damaged`, 'Open it and change any setting, then it is written anew.'],
+      app: (name) => [`${name} does not sync here, its file is damaged`, 'Open it and change any setting, then it is written anew'],
     },
     justNow: 'just now',
     minutes: (n) => `${n} min ago`,
@@ -2975,8 +3002,8 @@ const SYNC_WORDS = {
       'tailscale-serve': 'Tailscale could not share the connection. Try again.',
       busy: 'The other device is busy connecting. Try again in a moment.',
       refused: 'The other device said no.',
-      disconnected: 'This device was disconnected on another one. Try again connects it as a new device.',
-      'they-disconnected': 'The other device was disconnected from yours. Press Try again there first, then here.',
+      disconnected: 'This device was disconnected on another one. Connect again adds it as a new device.',
+      'they-disconnected': 'The other device was disconnected from yours. Press Connect again there first, then here.',
       'not-open': 'The other device is not showing Connect. Press Connect a device there first.',
       time: 'Time ran out. Try again.',
       cancelled: 'Cancelled on the other device.',
@@ -2993,7 +3020,7 @@ const SYNC_WORDS = {
     connect: 'Gerät verbinden',
     connectLine: 'Deine Packs und Einstellungen gleich auf deinen eigenen Geräten, über Tailscale',
     connectTitle: 'Gerät verbinden',
-    startWhat: 'Weiter startet einen kleinen Dienst für den Abgleich auf diesem Computer. Er hält deine Packs und Einstellungen auf deinen eigenen Geräten gleich, auch wenn keine Still-App offen ist.',
+    startWhat: 'Weiter startet einen kleinen Dienst für den Abgleich auf diesem Computer. Er hält deine Packs und Einstellungen auf deinen eigenen Geräten gleich, auch wenn keine Still App offen ist.',
     startNet: 'Nur du erreichst ihn, über dein eigenes Tailscale-Netz.',
     startOff: 'Zum Ausschalten trenn hier alle Geräte. Ist keins mehr da, hört er von selbst auf.',
     goOn: 'Weiter',
@@ -3009,6 +3036,7 @@ const SYNC_WORDS = {
     cancel: 'Abbrechen',
     tryAgain: 'Nochmal versuchen',
     close: 'Schließen',
+    connectAgain: 'Nochmal verbinden',
     disconnect: 'Trennen',
     disconnected: (name) => `${name} von allen deinen Geräten getrennt`,
     disconnecting: (name) => `${name} wird getrennt, noch nicht fertig`,
@@ -3020,23 +3048,23 @@ const SYNC_WORDS = {
     clockOff: 'Auf einem der beiden Geräte stimmt die Uhrzeit nicht. Stell sie richtig, dann gleichen sie wieder ab.',
     notKnown: 'Kennt dieses Gerät nicht mehr. Drück auf beiden Gerät verbinden.',
     outTitle: 'Dieses Gerät wurde auf einem anderen getrennt',
-    outLine: 'Drück Gerät verbinden, um es wieder zu verbinden.',
+    outLine: 'Drück Gerät verbinden, um es wieder zu verbinden',
     againTitle: (names) => `Nochmal verbinden: ${names}`,
     againLine: 'Für sie ist dieses Gerät neu. Drück hier und auf jedem davon Gerät verbinden.',
     lostTitle: 'Verbinde deine Geräte nochmal',
-    lostLine: 'Die Liste der Geräte war hier beschädigt.',
+    lostLine: 'Die Liste der Geräte war hier beschädigt',
     fullTitle: 'Packs füllen hier ihr 1 GB',
-    fullLine: 'Entfern Packs, die du nicht brauchst, dann kommen die übrigen.',
+    fullLine: 'Entfern Packs, die du nicht brauchst, dann kommen die übrigen',
     othersToo: (names) => `Danach brauchen auch diese nochmal Verbinden: ${names}.`,
     comesOver: 'Einstellungen und Packs deiner anderen Geräte kommen dann hierher, und inzwischen Entferntes kann wieder da sein.',
     start: 'Starten',
     stopped: ['Der Abgleich läuft nicht', 'Deine Geräte bleiben verbunden. Er macht weiter, wo er aufgehört hat.'],
     trouble: {
-      list: () => ['Der Abgleich steht: Die Liste der Packs auf diesem Computer ist beschädigt', 'Er geht weiter, sobald eine Still-App die Liste neu schreibt.'],
-      lock: () => ['Der Abgleich wartet: Ein anderes Programm nutzt gerade den Ordner der Packs', 'Schließ die anderen Still-Apps, dann geht es weiter.'],
-      disk: () => ['Der Abgleich steht: Die Festplatte dieses Computers ist voll', 'Mach Platz, dann geht es von selbst weiter.'],
+      list: () => ['Der Abgleich steht: Die Liste der Packs auf diesem Computer ist beschädigt', 'Er geht weiter, sobald eine Still App die Liste neu schreibt'],
+      lock: () => ['Der Abgleich wartet: Ein anderes Programm nutzt gerade den Ordner der Packs', 'Schließ die anderen Still Apps, dann geht es weiter'],
+      disk: () => ['Der Abgleich steht: Die Festplatte dieses Computers ist voll', 'Mach Platz, dann geht es von selbst weiter'],
       files: () => ['Der Abgleich steht: Er kann seine Dateien auf diesem Computer nicht schreiben', 'Vielleicht ist die Festplatte schreibgeschützt. Geht es wieder, läuft er von selbst weiter.'],
-      app: (name) => [`${name} gleicht hier nicht ab, seine Datei ist beschädigt`, 'Öffne die App und ändere eine Einstellung, dann wird sie neu geschrieben.'],
+      app: (name) => [`${name} gleicht hier nicht ab, seine Datei ist beschädigt`, 'Öffne die App und ändere eine Einstellung, dann wird sie neu geschrieben'],
     },
     justNow: 'gerade eben',
     minutes: (n) => `vor ${n} Min.`,
@@ -3055,8 +3083,8 @@ const SYNC_WORDS = {
       'tailscale-serve': 'Tailscale konnte die Verbindung nicht teilen. Versuch es nochmal.',
       busy: 'Das andere Gerät verbindet gerade. Versuch es gleich nochmal.',
       refused: 'Das andere Gerät hat abgelehnt.',
-      disconnected: 'Dieses Gerät wurde auf einem anderen getrennt. Nochmal versuchen verbindet es als neues Gerät.',
-      'they-disconnected': 'Das andere Gerät wurde von deinen getrennt. Drück dort zuerst Nochmal versuchen, dann hier.',
+      disconnected: 'Dieses Gerät wurde auf einem anderen getrennt. Nochmal verbinden fügt es als neues Gerät hinzu.',
+      'they-disconnected': 'Das andere Gerät wurde von deinen getrennt. Drück dort zuerst Nochmal verbinden, dann hier.',
       'not-open': 'Das andere Gerät zeigt Verbinden nicht. Drück dort zuerst Gerät verbinden.',
       time: 'Die Zeit ist um. Versuch es nochmal.',
       cancelled: 'Auf dem anderen Gerät abgebrochen.',
@@ -3066,7 +3094,7 @@ const SYNC_WORDS = {
     },
   },
 };
-const KIND_ICON = { phone: 'phone', watch: 'watch', tablet: 'tablet', laptop: 'laptop', computer: 'computer', desktop: 'desktop' };
+const KIND_ICON = { home: 'home', phone: 'phone', watch: 'watch', tablet: 'tablet', laptop: 'laptop', computer: 'computer', desktop: 'desktop' };
 
 /** The words for one language, with an app's own lines on top. */
 function syncWords(lang = 'en', labels = {}) {
@@ -3092,6 +3120,7 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
   let status = null, timer = 0, stopped = false, sheet = null, asked = null, installFailed = false, startFailed = false, leaving = false, starts = false;
   const hidden = new Map(); // device id -> name: Disconnect pressed here, not in the service's answer yet
   const unsent = new Map(); // device id -> { name, until, tries, timer }: the call failed, tried again
+  let homeShown = false; // once there it stays while the page is open, so a press never takes the row away
   let inWindow = 0; // Disconnects sent from this page whose Undo window may still be open
   const take = (st) => {
     status = st;
@@ -3119,8 +3148,9 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
       onChange: (on) => ask('home.set', { on }),
     });
     home.dataset.row = 'home';
-    // With no device connected it could not do anything, so it is not there yet.
-    if (running() && withHome && list.length) rows.push(home);
+    // Only with a home among the devices. Turned off it stays, or nothing here could turn sync on again.
+    if (running()) homeShown = !!list.length && (homeShown || list.some((d) => d.kind === 'home') || !status.home);
+    if (running() && withHome && homeShown) rows.push(home);
     // A line with one button at its end.
     const act = (key, [title, note], label, run) => {
       const r = h(`<div class="st-settings-row st-info st-devices-act">${copy(title, note)}<button class="st-pill st-sm" type="button"${run ? '' : ' disabled'}>${esc(label)}</button></div>`);
@@ -3132,7 +3162,7 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
     const say = (key, title, note) => { const r = infoRow({ title, note }); r.dataset.say = key; rows.push(r); };
     if (status?.running === false && list.length) {
       if (status.runtime === false) say('stopped', L.stopped[0], L.needs.runtime);
-      else act('stopped', [L.stopped[0], startFailed ? L.needs.install : L.stopped[1]], L.start, starts ? null : startService);
+      else act('stopped', [L.stopped[0], startFailed ? L.needs.install.replace(/\.$/, '') : L.stopped[1]], L.start, starts ? null : startService);
     }
     // The whole of sync stands still: first, so nobody reads "Last synced just now" as well.
     for (const t of running() ? status.trouble || [] : []) if (L.trouble[t.why]) say(`trouble-${t.why}`, ...L.trouble[t.why](t.app ? StillPacks.appTitle(t.app) : ''));
@@ -3273,7 +3303,7 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
               const why = c?.reason || (status?.runtime === false ? 'runtime' : 'install');
               const others = why === 'disconnected' ? c.others || [] : [];
               body.innerHTML = `<h2>${esc(L.connectTitle)}</h2><p class="st-review-what">${esc(reasonWords(L, why))}</p>${others.length ? `<p class="st-review-what">${esc(L.othersToo(others.join(', ')))}</p>` : ''}${why === 'disconnected' ? `<p class="st-review-what st-muted">${esc(L.comesOver)}</p>` : ''}`;
-              foot.innerHTML = `<button class="st-pill" type="button" data-cancel>${esc(L.close)}</button>${why === 'runtime' ? '' : `<button class="st-pill st-primary" type="button" data-again>${esc(L.tryAgain)}</button>`}`;
+              foot.innerHTML = `<button class="st-pill" type="button" data-cancel>${esc(L.close)}</button>${why === 'runtime' ? '' : `<button class="st-pill st-primary" type="button" data-again>${esc(why === 'disconnected' ? L.connectAgain : L.tryAgain)}</button>`}`;
               foot.querySelector('[data-again]')?.addEventListener('click', () => { haptic('tick'); start({ fresh: why === 'disconnected' }); });
             } else {
               const near = c?.nearby || [];
