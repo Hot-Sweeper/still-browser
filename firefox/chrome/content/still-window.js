@@ -5,6 +5,10 @@
   "use strict";
   const locale = Services.prefs.getStringPref("still.language", "") || Services.locale.systemLocale || Services.locale.appLocaleAsBCP47;
   const localize = window.stillTranslator(locale);
+  /** "A, B and C" in the person's language. */
+  const listed = (names) => new Intl.ListFormat(locale, { type: "conjunction" }).format(names);
+  /** A sentence with an element of the page where its one {name} stands. */
+  const around = (sentence, element) => { const [before, after] = sentence.split(/\{\w+\}/); return [before, element, after].filter(Boolean); };
   if (window.StillChrome) return;
 
   const HTML = "http://www.w3.org/1999/xhtml";
@@ -18,6 +22,9 @@
   const ICON = "resource://still/still-mark.svg";
   const PREF_DOCK_SLIDE = "still.tabdock.slide";
   const PREF_UTILITY = "still.utility.mode";
+  // Until Settings was opened once on this device the tool button is the gear: someone new finds
+  // everything else from there. Afterwards it starts with the bookmarks, or what was chosen on it.
+  const PREF_SETTINGS_OPENED = "still.settings.opened";
   let packs;
   const PREF_THEME = "still.theme";
   const PREF_AGENT_VIEW = "still.agent.liveView";
@@ -58,7 +65,7 @@
     dock: { visible: false, selected: 0, hover: -1, direction: 0, timer: 0 },
     toastTimer: 0,
     overflow: null,
-    utilityMode: Services.prefs.getStringPref(PREF_UTILITY, "bookmarks"),
+    utilityMode: Services.prefs.getStringPref(PREF_UTILITY, "") || (Services.prefs.getBoolPref(PREF_SETTINGS_OPENED, false) ? "bookmarks" : "settings"),
     utilityToken: 0,
     lastUtilityWheel: 0,
     lastSlotWheel: 0,
@@ -110,7 +117,7 @@
     settings: { label: localize("Settings"), icon: "settings" },
     bookmarks: { label: localize("Bookmarks"), icon: "star" },
     history: { label: localize("History"), icon: "history" },
-    downloads: { label: "Downloads", icon: "download" },
+    downloads: { label: localize("Downloads"), icon: "download" },
     permissions: { label: localize("Site permissions"), icon: "shield-check" },
     browser: { label: localize("Browser setup"), icon: "globe" },
     theme: { label: localize("Theme"), className: "theme-mode-icon", icon: "theme", parts: ["theme-circle", "theme-fill"] },
@@ -296,7 +303,7 @@
   function slotTitle(tab) {
     if (tab.stillDownloadTitle) return tab.stillDownloadTitle;
     if (isHomeUrl(tabUrl(tab)) && !tab.hasAttribute("busy")) return "Still";
-    return tab.label || "Untitled";
+    return tab.label || localize("Untitled");
   }
 
   function asAddress(value) {
@@ -380,22 +387,22 @@
   const edgeLeft = h("div", { class: "still-edge-fade left", "aria-hidden": "true" });
   const edgeRight = h("div", { class: "still-edge-fade right", "aria-hidden": "true" });
   const navStage = h("div", { id: "still-nav-stage", "aria-hidden": "true", hidden: true });
-  const newSlotEdge = h("button", { id: "still-new-slot-edge", type: "button", "aria-label": "Open a new slot", tabindex: "-1" },
+  const newSlotEdge = h("button", { id: "still-new-slot-edge", type: "button", "aria-label": localize("Open a new slot"), tabindex: "-1" },
     h("span", { "aria-hidden": "true", text: "+" }));
-  const dock = h("div", { id: "still-tab-dock", "aria-label": "Slot dock", hidden: true });
+  const dock = h("div", { id: "still-tab-dock", "aria-label": localize("Slot dock"), hidden: true });
   const dockIcons = h("div", { id: "still-tab-dock-icons" });
   dock.append(dockIcons);
 
-  const slotRow = h("div", { class: "slot-row", role: "toolbar", "aria-label": "Five browsing slots" });
+  const slotRow = h("div", { class: "slot-row", role: "toolbar", "aria-label": localize("Five browsing slots") });
   const utilityStage = h("span", { class: "utility-icon-stage", "aria-hidden": "true" });
   const utilityButton = h("button", { class: "top-control utility-button", type: "button" }, utilityStage);
-  const minimizeButton = h("button", { class: "top-control minimize-control", type: "button", title: "Minimize", "aria-label": "Minimize" },
+  const minimizeButton = h("button", { class: "top-control minimize-control", type: "button", title: localize("Minimize"), "aria-label": localize("Minimize") },
     icon("window-minimize", "control-icon"));
   // One square while the window is normal; a second square slides in behind
   // it once the window fills the screen, so the button reads as "restore".
   const maximizeButton = h("button", { class: "top-control maximize-control", type: "button" },
     icon(["window-maximize", "window-restore#2"], "control-icon", ["maximize-front", "restore-back"]));
-  const closeButton = h("button", { class: "top-control close-control danger", type: "button", title: localize("Close"), "aria-label": "Close window" },
+  const closeButton = h("button", { class: "top-control close-control danger", type: "button", title: localize("Close"), "aria-label": localize("Close window") },
     icon("window-close", "control-icon"));
   // Shown only while an AI agent is connected (see the agents section).
   const agentButton = h("button", { class: "top-control agent-control", type: "button", hidden: true, "aria-haspopup": "dialog", "aria-expanded": "false" },
@@ -404,7 +411,7 @@
   const topControls = h("div", { class: "top-controls" }, agentButton, utilityButton, minimizeButton, maximizeButton, closeButton);
   const utilityPanel = h("div", { class: "utility-panel", hidden: true });
   // The current slot's soft light. It moves to whichever slot is selected.
-  const chrome = h("div", { id: "still-chrome", role: "banner", "aria-label": "Still controls" }, slotRow, topControls, utilityPanel);
+  const chrome = h("div", { id: "still-chrome", role: "banner", "aria-label": localize("Still controls") }, slotRow, topControls, utilityPanel);
 
   const toastMessage = h("span");
   const toastAction = h("button", { type: "button", hidden: true });
@@ -759,7 +766,7 @@
 
   function syncWindowControls() {
     const filled = window.fullScreen || window.windowState === window.STATE_MAXIMIZED;
-    const label = window.fullScreen ? "Exit full screen" : filled ? "Restore" : "Maximize";
+    const label = window.fullScreen ? localize("Exit full screen") : filled ? localize("Restore") : localize("Maximize");
     maximizeButton.classList.toggle("restore", filled);
     maximizeButton.title = label;
     maximizeButton.setAttribute("aria-label", label);
@@ -920,7 +927,7 @@
     const title = slotTitle(tab);
     const label = `Slot ${index + 1}: ${title}`;
     pill.setAttribute("aria-label", label);
-    pill.title = `${title}\nDouble-click to search or enter an address`;
+    pill.title = `${title}\n${localize("Double-click to search or enter an address")}`;
     pill.querySelector(".slot-close").setAttribute("aria-label", localize("Close slot") + " " + (index + 1));
     const iconHost = pill.querySelector(".slot-icon");
     const iconKey = slotIconKey(tab, title);
@@ -1023,9 +1030,9 @@
       part.setAttribute("aria-pressed", String(current));
       const title = slotTitle(tab);
       titles.push(title);
-      part.setAttribute("aria-label", `${title}, part ${at + 1} of ${members.length} in slot ${index + 1}`);
-      part.title = `${title}\nDouble-click to split them apart`;
-      part.querySelector(".slot-close").setAttribute("aria-label", `Close ${title}`);
+      part.setAttribute("aria-label", localize("{title}, part {part} of {parts} in slot {slot}", { title, part: at + 1, parts: members.length, slot: index + 1 }));
+      part.title = `${title}\n${localize("Double-click to split them apart")}`;
+      part.querySelector(".slot-close").setAttribute("aria-label", localize("Close {name}", { name: title }));
       const iconHost = part.querySelector(".slot-icon");
       const iconKey = slotIconKey(tab, title);
       if (iconHost.dataset.key !== iconKey) {
@@ -1035,7 +1042,7 @@
       const titleNode = part.querySelector(".slot-title");
       if (titleNode && titleNode.textContent !== title) titleNode.textContent = title;
     });
-    pill.setAttribute("aria-label", `Slot ${index + 1}: ${titles.join(" and ")}, side by side`);
+    pill.setAttribute("aria-label", localize("Slot {slot}: {titles}, side by side", { slot: index + 1, titles: listed(titles) }));
   }
 
   // Where a tab sits in the row now: its slot, or its part of a double slot,
@@ -1144,8 +1151,11 @@
         const pill = emptyPill();
         // Counted in pages: a double slot holds two of the five.
         const number = tabs.length + 1;
-        pill.querySelector(".slot-empty-label").textContent = `Slot ${number}`;
-        pill.setAttribute("aria-label", `Open slot ${number}`);
+        // Base speaks like the browsers people know: a plus after the last tab.
+        const base = document.documentElement.hasAttribute("still-base");
+        pill.querySelector(".slot-empty-label").textContent = base ? localize("New tab") : localize("Slot {slot}", { slot: number });
+        pill.setAttribute("aria-label", base ? localize("New tab") : localize("Open slot {slot}", { slot: number }));
+        if (base) pill.title = localize("New tab"); else pill.removeAttribute("title");
         nodes.push(pill);
       }
     }
@@ -1158,6 +1168,7 @@
     const was = elastic ? elasticBefore(shown) : null;
     const tops = changed && slotsStacked() ? new Map(shown.map((node) => [node, node.offsetTop])) : null;
     slotRow.style.setProperty("--slot-cells", String(cells));
+    slotRow.style.setProperty("--slot-pages", String(Math.max(1, units.length)));
     nodes.forEach((node, index) => {
       if (slotRow.children[index] !== node) slotRow.insertBefore(node, slotRow.children[index] || null);
     });
@@ -1717,7 +1728,7 @@
     }
     if (!on) r.redocked = true;
     r.pill.classList.toggle("torn", on);
-    slotLive.textContent = !on ? "" : slotTabs().length >= 2 ? "Release to open this slot in its own window" : "Release to move this slot back";
+    slotLive.textContent = !on ? "" : slotTabs().length >= 2 ? localize("Release to open this slot in its own window") : localize("Release to move this slot back");
   }
 
   // The pointer left this window during a drag (or came back).
@@ -1864,7 +1875,7 @@
       moveUnit(units[from], target, to > from);
       renderSlots();
       rebaseMotion(visual);
-      slotLive.textContent = `${slotTitle(r.tab)} moved to slot ${cellIndex(r.tab) + 1}`;
+      slotLive.textContent = localize("{title} moved to slot {slot}", { title: slotTitle(r.tab), slot: cellIndex(r.tab) + 1 });
     } else {
       for (const pill of r.list) motionOf(pill).target = 0;
     }
@@ -2053,7 +2064,7 @@
       m.spring = DROP_SPRING;
       kickMotion();
     }
-    slotLive.textContent = `${slotTitle(tab)} moved here`;
+    slotLive.textContent = localize("{title} moved here", { title: slotTitle(tab) });
     scheduleChromeHide(1400);
   }
 
@@ -2281,14 +2292,18 @@
     return planOfRects(rects);
   }
 
+  const TILES = {
+    left: { half: localize("Left half"), third: localize("Left third"), wide: localize("Left two thirds"), top: localize("Top left"), bottom: localize("Bottom left") },
+    middle: { third: localize("Middle third"), top: localize("Top middle"), bottom: localize("Bottom middle") },
+    right: { half: localize("Right half"), third: localize("Right third"), wide: localize("Right two thirds"), top: localize("Top right"), bottom: localize("Bottom right") }
+  };
   function tileLabel(r, cols) {
-    const side = r.x === 0 ? "Left" : r.x + r.w === cols ? "Right" : "Middle";
-    const width = cols === 2 ? "half" : r.w === 2 ? "two thirds" : "third";
-    if (r.w === cols && r.h === 2) return "Whole window";
-    if (r.h === 2) return `${side} ${width}`;
-    const vertical = r.y === 0 ? "Top" : "Bottom";
-    if (r.w === cols) return `${vertical} half`;
-    return `${vertical} ${side.toLowerCase()}${cols === 3 && r.w === 2 ? " two thirds" : ""}`;
+    const side = TILES[r.x === 0 ? "left" : r.x + r.w === cols ? "right" : "middle"], wide = cols === 3 && r.w === 2;
+    if (r.w === cols && r.h === 2) return localize("Whole window");
+    if (r.h === 2) return side[cols === 2 ? "half" : wide ? "wide" : "third"];
+    if (r.w === cols) return localize(r.y === 0 ? "Top half" : "Bottom half");
+    const corner = side[r.y === 0 ? "top" : "bottom"];
+    return wide ? localize("{place} two thirds", { place: corner }) : corner;
   }
 
   function slotOrder(tabs) {
@@ -2683,7 +2698,7 @@
     let label;
     if (zone === "page") {
       rect = { left: box.width * .2, top: box.height * .2, width: box.width * .6, height: box.height * .6 };
-      label = own ? (tab?.splitview ? "Show on its own" : "Own window") : "Open here";
+      label = own ? (tab?.splitview ? localize("Show on its own") : localize("Own window")) : localize("Open here");
     } else {
       // Preview the tile it will get once the others have made room.
       const { rects, cols } = layoutOf(planTiles(zone, tab));
@@ -2764,11 +2779,11 @@
     const tabs = slotTabs();
     const units = slotUnits();
     const tab = units[index] ? tabAtCell(units[index], clientX) : null;
-    if (kind === "link") return { kind, index, tab, mode: tab ? "load" : "new", hint: tab ? "Open here" : "Open in a new slot" };
+    if (kind === "link") return { kind, index, tab, mode: tab ? "load" : "new", hint: tab ? localize("Open here") : localize("Open in a new slot") };
     // A slot from another window: the five-slot total stays the same.
     if (kind === "slot") return { kind, index: Math.min(index, units.length), tab, mode: "insert", hint: "", agentTab: draggedSlotTab() };
     const agentTab = state.draggingAgentTab;
-    if (tabs.length >= slotCapacity()) return { kind, index, tab, mode: "replace", hint: "Replace" };
+    if (tabs.length >= slotCapacity()) return { kind, index, tab, mode: "replace", hint: localize("Replace") };
     return { kind, index: Math.min(index, units.length), tab, mode: "insert", hint: "", agentTab };
   }
 
@@ -2827,7 +2842,7 @@
     const tab = plan.agentTab;
     dropGhost.replaceChildren(
       tab ? faviconFor(tab) : h("span", { class: "slot-favicon placeholder", text: "+" }),
-      h("span", { class: "slot-title-plain", text: tab ? slotTitle(tab) : "Agent tab" }));
+      h("span", { class: "slot-title-plain", text: tab ? slotTitle(tab) : localize("Agent tab") }));
     dropGhost.style.left = `${slotRow.offsetLeft + node.offsetLeft}px`;
     dropGhost.style.top = `${slotRow.offsetTop + node.offsetTop}px`;
     dropGhost.style.width = `${node.offsetWidth}px`;
@@ -2933,7 +2948,7 @@
       gBrowser.removeTab(replaced, { animate: false });
       clearDropPreview();
       renderAgentChips();
-      showToast(`${title} closed to make room`, { label: localize("Undo"), run: () => undoAgentReplace(tab, at) });
+      showToast(localize("{title} closed to make room", { title }), { label: localize("Undo"), run: () => undoAgentReplace(tab, at) });
       return;
     }
     const tabs = slotTabs();
@@ -2999,7 +3014,7 @@
     rebaseMotion(visual);
     kickMotion();
     showChrome();
-    slotLive.textContent = `${slotTitle(tab)} moved to slot ${cellIndex(tab) + 1}`;
+    slotLive.textContent = localize("{title} moved to slot {slot}", { title: slotTitle(tab), slot: cellIndex(tab) + 1 });
   }
 
   // ----------------------------------------------------------- slot editor
@@ -3225,7 +3240,7 @@
     const form = h("form", { class: "slot-inline", autocomplete: "off" });
     const current = displayUrl(tabUrl(tab));
     const input = h("input", { type: "text", spellcheck: "false", placeholder: localize("Search or enter address"),
-      "aria-label": `Search or enter address for slot ${slotIndex(tab) + 1}`, "aria-controls": "still-address-list", "aria-autocomplete": "list" });
+      "aria-label": localize("Search or enter address for slot {slot}", { slot: slotIndex(tab) + 1 }), "aria-controls": "still-address-list", "aria-autocomplete": "list" });
     input.value = current;
     const list = h("div", { class: "address-list", id: "still-address-list", role: "listbox" });
     sheet.append(list);
@@ -3317,11 +3332,11 @@
       const direct = !learn && asAddress(query);
       const utility = utilityUrl(query);
       const searchItem = utility
-        ? { kind: "action", url: utility, title: lower === "editor" ? "Open blank editor" : lower === "timer" ? "Open timer" : "Open stopwatch", label: "In this tab" }
+        ? { kind: "action", url: utility, title: lower === "editor" ? localize("Open blank editor") : lower === "timer" ? localize("Open timer") : localize("Open stopwatch"), label: localize("In this tab") }
         : learn
-        ? { kind: "action", url: managerUrl(), title: "Open Still Learn", label: "Your selected YouTube channels only" }
+        ? { kind: "action", url: managerUrl(), title: localize("Open Still Learn"), label: localize("Your selected YouTube channels only") }
         : direct
-          ? { kind: "action", url: direct, title: `Go to ${query}`, label: direct }
+          ? { kind: "action", url: direct, title: localize("Go to {address}", { address: query }), label: direct }
           : { kind: "search", url: normalizeInput(query), title: query, label: localize("Search") };
       // The first five hits and the search row stay where they always were;
       // more of your history follows below, scrolled to.
@@ -3344,7 +3359,7 @@
         row.addEventListener("click", () => commit(item.url));
         return row;
       });
-      if (nodes.length > searchAt + 1) nodes.splice(searchAt + 1, 0, h("div", { class: "address-more", role: "presentation", text: "More from history" }));
+      if (nodes.length > searchAt + 1) nodes.splice(searchAt + 1, 0, h("div", { class: "address-more", role: "presentation", text: localize("More from history") }));
       list.replaceChildren(...nodes);
       list.scrollTop = 0;
       showList(true);
@@ -4107,7 +4122,7 @@
     for (let index = 0, count = dockCount(); index < count; index++) {
       const tab = tabs[index];
       const item = h("button", { type: "button", class: `tab-dock-item${tab ? "" : " empty"}`,
-        title: tab ? slotTitle(tab) : "Empty slot", "aria-label": tab ? `Slot ${index + 1}: ${slotTitle(tab)}` : `Open slot ${index + 1}` });
+        title: tab ? slotTitle(tab) : localize("Empty slot"), "aria-label": tab ? localize("Slot {slot}: {title}", { slot: index + 1, title: slotTitle(tab) }) : localize("Open slot {slot}", { slot: index + 1 }) });
       const distance = Math.abs(index - active);
       item.style.setProperty("--tab-dock-delay", `${distance === 0 ? 0 : 28 + (distance - 1) * (28 + distance * 3)}ms`);
       item.style.setProperty("--tab-dock-scale-duration", `${128 + distance * 72}ms`);
@@ -4268,9 +4283,9 @@
   function renderUtilityButton({ animate = false, direction = 1 } = {}) {
     const meta = utilityMeta[state.utilityMode];
     const slide = dockSlideEnabled();
-    const label = state.utilityMode === "tabdock" ? `${meta.label}: ${slide ? "on" : "off"}` : meta.label;
-    utilityButton.title = `${label}\nScroll to change this button`;
-    utilityButton.setAttribute("aria-label", `${label}. Scroll to change this button.`);
+    const label = state.utilityMode === "tabdock" ? `${meta.label}: ${localize(slide ? "on" : "off")}` : meta.label;
+    utilityButton.title = `${label}\n${localize("Scroll to change this button")}`;
+    utilityButton.setAttribute("aria-label", `${label}. ${localize("Scroll to change this button")}.`);
     utilityButton.classList.toggle("dock-slide-enabled", state.utilityMode === "tabdock" && slide);
     if (state.utilityMode === "bookmarks") {
       const url = tabUrl(gBrowser.selectedTab);
@@ -4323,7 +4338,7 @@
   }
 
   function emptyNote(text) {
-    return h("div", { class: "utility-panel-empty", text });
+    return h("div", { class: "utility-panel-empty", text: localize(text) });
   }
 
   function openPanel(mode) {
@@ -4406,7 +4421,7 @@
       const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
       const hits = words.length ? pages.filter((page) => words.every((word) => page.keywords.includes(word))) : pages;
       const all = pages.length.toLocaleString(locale);
-      count.textContent = words.length ? `${hits.length.toLocaleString(locale)} of ${all}` : all;
+      count.textContent = words.length ? localize("{part} of {all}", { part: hits.length.toLocaleString(locale), all }) : all;
       action.hidden = Boolean(words.length);
       const pattern = words.length ? new RegExp(words.map((word) => RegExp.escape(word)).join("|"), "giu") : null;
       view.show(hits, query, pattern);
@@ -4539,9 +4554,9 @@
   // lookups or phone attribution. Keyboard navigation can advance a batch too.
   function pageList(mode, initialQuery = "") {
     const history = mode === "history";
-    const label = history ? "Search history" : "Search bookmarks";
+    const label = history ? localize("Search history") : localize("Search bookmarks");
     const search = h("input", { class: "history-search", type: "search", placeholder: label, spellcheck: "false", "aria-label": label });
-    const clear = h("button", { class: "page-search-clear", type: "button", "aria-label": "Clear search" }, icon("close"));
+    const clear = h("button", { class: "page-search-clear", type: "button", "aria-label": localize("Clear search") }, icon("close"));
     const list = h("div", { class: "history-list" });
     utilityPanel.append(h("div", { class: "history-top" }, icon("search", "history-search-glyph"), search, clear), list);
     search.value = initialQuery;
@@ -4575,14 +4590,14 @@
             const page = batch[i];
             const device = devices.get(page.url);
             if (!device || !row.isConnected) return;
-            row.append(h("span", { class: "history-device", title: `Opened on ${device.name}` }, icon(device.model === "Still Desktop" ? "computer" : "phone")));
-            row.setAttribute("aria-label", `${page.title || shortAddress(page.url)}, opened on ${device.name}`);
+            row.append(h("span", { class: "history-device", title: localize("Opened on {device}", { device: device.name }) }, icon(device.model === "Still Desktop" ? "computer" : "phone")));
+            row.setAttribute("aria-label", localize("{title}, opened on {device}", { title: page.title || shortAddress(page.url), device: device.name }));
           });
         }).catch(console.error);
       };
       more();
       if (!pages.length) list.append(emptyNote(query.trim()
-        ? `Nothing in your ${mode} matches \u201c${query.trim()}\u201d.`
+        ? localize(history ? "Nothing in your history matches “{query}”." : "Nothing in your bookmarks matches “{query}”.", { query: query.trim() })
         : history ? "No history yet." : "No bookmarks yet."));
     }
     list.addEventListener("scroll", () => {
@@ -4646,7 +4661,7 @@
   }
 
   function downloadRow(download) {
-    const name = PathUtils.filename(download.target.path || "") || "Download";
+    const name = PathUtils.filename(download.target.path || "") || localize("Download");
     const row = h("div", { class: "download-item" });
     const meta = h("div", { class: "download-meta" });
     const bar = h("div", { class: "download-progress" }, h("div"));
@@ -4654,11 +4669,11 @@
     row.append(h("div", { class: "download-title", title: name, text: name }), meta, bar, actions);
     const update = () => {
       let text;
-      if (download.succeeded) text = `Done · ${lazy.DownloadUtils.getTransferTotal(download.target.size || download.currentBytes)}`;
-      else if (download.canceled) text = "Canceled";
-      else if (download.error) text = "Failed. Retry or open the page again.";
-      else if (download.hasProgress) text = `${download.progress}% · ${lazy.DownloadUtils.getTransferTotal(download.currentBytes, download.totalBytes)}`;
-      else text = `${lazy.DownloadUtils.getTransferTotal(download.currentBytes)} downloaded`;
+      if (download.succeeded) text = `${localize("Done")} · ${transferred(download.target.size || download.currentBytes)}`;
+      else if (download.canceled) text = localize("Canceled");
+      else if (download.error) text = localize("Failed. Retry or open the page again.");
+      else if (download.hasProgress) text = `${download.progress}% · ${transferred(download.currentBytes, download.totalBytes)}`;
+      else text = localize("{size} downloaded", { size: transferred(download.currentBytes) });
       meta.textContent = text;
       const running = !download.stopped;
       bar.hidden = !running;
@@ -4687,7 +4702,7 @@
     const rows = new Map();
     const container = h("div", { class: "download-list" });
     const empty = emptyNote("No downloads yet.");
-    const folder = listItem("Open downloads folder", "", {
+    const folder = listItem(localize("Open downloads folder"), "", {
       action: true,
       onClick: async () => {
         try {
@@ -4714,17 +4729,17 @@
   }
 
   function permissionLabel(id) {
-    const labels = { camera: "Camera", microphone: "Microphone", geo: "Location", "desktop-notification": "Notifications",
-      screen: "Screen sharing", "persistent-storage": "Storage", popup: "Pop-ups", "autoplay-media": "Autoplay",
-      xr: "Virtual reality", midi: "MIDI", "midi-sysex": "MIDI", "open-protocol-handler": "App links", install: "Add-ons" };
-    return labels[id] || SitePermissions.getPermissionLabel?.(id) || id;
+    const labels = (id) => ({ camera: localize("Camera"), microphone: localize("Microphone"), geo: localize("Location"), "desktop-notification": localize("Notifications"),
+      screen: localize("Screen sharing"), "persistent-storage": localize("Storage"), popup: localize("Pop-ups"), "autoplay-media": localize("Autoplay"),
+      xr: localize("Virtual reality"), midi: "MIDI", "midi-sysex": "MIDI", "open-protocol-handler": localize("App links"), install: localize("Add-ons") })[id];
+    return labels(id) || SitePermissions.getPermissionLabel?.(id) || id;
   }
 
   function permissionState(value) {
-    if (value === SitePermissions.ALLOW) return "Allowed";
-    if (value === SitePermissions.BLOCK || value === SitePermissions.AUTOPLAY_BLOCKED_ALL) return "Blocked";
-    if (value === SitePermissions.PROMPT) return "Ask every time";
-    return "Custom";
+    if (value === SitePermissions.ALLOW) return localize("Allowed");
+    if (value === SitePermissions.BLOCK || value === SitePermissions.AUTOPLAY_BLOCKED_ALL) return localize("Blocked");
+    if (value === SitePermissions.PROMPT) return localize("Ask every time");
+    return localize("Custom");
   }
 
   // Blocking on this site. Firefox's tracking protection switches right
@@ -4740,14 +4755,14 @@
       const allowList = lazy.ContentBlockingAllowList;
       if (allowList.canHandle(browser)) {
         const off = allowList.includes(browser);
-        const button = h("button", { type: "button", text: off ? "Turn on" : "Turn off",
-          title: off ? "Block trackers on this site again" : "Let this site load its trackers (fixes a site that breaks)" });
+        const button = h("button", { type: "button", text: off ? localize("Turn on") : localize("Turn off"),
+          title: off ? localize("Block trackers on this site again") : localize("Let this site load its trackers (fixes a site that breaks)") });
         button.addEventListener("click", () => {
           if (off) allowList.remove(browser); else allowList.add(browser);
           browser.reload();
           renderPermissions();
         });
-        rows.push(row("Tracking protection", off ? "Off for this site" : "Trackers, fingerprinters and cryptominers blocked", button));
+        rows.push(row(localize("Tracking protection"), off ? localize("Off for this site") : localize("Trackers, fingerprinters and cryptominers blocked"), button));
       }
     } catch (error) { console.error(error); }
     // The JavaScript JIT compiler (StillJit.sys.mjs): on for sites you
@@ -4757,25 +4772,25 @@
       const jit = lazy.StillJit.stateFor(browser);
       if (jit) {
         const notes = {
-          known: "On: a site you know",
-          new: "Off: a new site, so scripts run without the JIT compiler. Safer, a little slower",
-          on: "On for every site",
-          off: "Off until you turn it on for this site"
+          known: localize("On: a site you know"),
+          new: localize("Off: a new site, so scripts run without the JIT compiler. Safer, a little slower"),
+          on: localize("On for every site"),
+          off: localize("Off until you turn it on for this site")
         };
-        const note = jit.reason === "yours" ? (jit.on ? "On: you turned it on for this site" : "Off: you turned it off for this site")
+        const note = jit.reason === "yours" ? (jit.on ? localize("On: you turned it on for this site") : localize("Off: you turned it off for this site"))
           : notes[jit.reason];
-        const button = h("button", { type: "button", text: jit.on ? "Turn off" : "Turn on",
-          title: jit.on ? "Run this site's scripts without the JIT compiler (safer, slower)" : "Give this site the full JavaScript engine (for games, editors and other heavy pages)" });
+        const button = h("button", { type: "button", text: jit.on ? localize("Turn off") : localize("Turn on"),
+          title: jit.on ? localize("Run this site's scripts without the JIT compiler (safer, slower)") : localize("Give this site the full JavaScript engine (for games, editors and other heavy pages)") });
         button.addEventListener("click", () => {
           lazy.StillJit.toggle(browser);
           renderPermissions();
         });
-        rows.push(row("Fast JavaScript", jit.on === jit.running ? note : `${note} (after the page reloads)`, button));
+        rows.push(row(localize("Fast JavaScript"), jit.on === jit.running ? note : localize("{note} (after the page reloads)", { note }), button));
       }
     } catch (error) { console.error(error); }
     const blocker = WebExtensionPolicy.getByID(UBLOCK_ID);
     if (blocker?.active) {
-      const button = h("button", { type: "button", text: "Controls", title: "uBlock Origin for this site: pause it or hide an element" });
+      const button = h("button", { type: "button", text: localize("Controls"), title: localize("uBlock Origin for this site: pause it or hide an element") });
       button.addEventListener("click", () => {
         let tabId = "";
         try { tabId = lazy.ExtensionParent.apiManager.global.tabTracker.getId(gBrowser.getTabForBrowser(browser)); } catch {}
@@ -4786,7 +4801,7 @@
           compact: true, label: site, iconUrl: browser.currentURI.spec
         });
       });
-      rows.push(row("Ad blocker", "Ads, trackers and harmful sites blocked by uBlock Origin", button));
+      rows.push(row(localize("Ad blocker"), localize("Ads, trackers and harmful sites blocked by uBlock Origin"), button));
     }
     return rows;
   }
@@ -4809,7 +4824,7 @@
       return;
     }
     for (const entry of entries) {
-      const reset = h("button", { type: "button", text: localize("Reset"), title: `Reset ${permissionLabel(entry.id)}` });
+      const reset = h("button", { type: "button", text: localize("Reset"), title: localize("Reset {name}", { name: permissionLabel(entry.id) }) });
       reset.addEventListener("click", () => {
         SitePermissions.removeFromPrincipal(principal, entry.id, browser);
         renderPermissions();
@@ -4833,12 +4848,12 @@
     try {
       const report = await lazy.StillImport.importCookies(window, source);
       if (report.imported) {
-        showToast(`Brought over ${report.imported} sign-in cookies from ${label}.`,
-          { label: "Reload pages", run: reloadSignedInPages });
+        showToast(localize("Brought over {number} sign-in cookies from {browser}.", { number: report.imported.toLocaleString(locale), browser: label }),
+          { label: localize("Reload pages"), run: reloadSignedInPages });
       } else if (!quiet) {
         showToast(report.failed
-          ? `${label}'s sign-ins could not be read (${report.failed} are locked to ${label} itself).`
-          : `Nothing new to bring over from ${label}.`);
+          ? localize("The sign-ins of {browser} could not be read ({number} are locked to {browser} itself).", { browser: label, number: report.failed.toLocaleString(locale) })
+          : localize("Nothing new to bring over from {browser}.", { browser: label }));
       }
       return report;
     } catch (error) {
@@ -4851,8 +4866,8 @@
   async function runHistoryImport({ quiet = false } = {}) {
     try {
       const report = await lazy.StillImport.importHistory(window, "opera");
-      if (report.pages) showToast(`Brought over ${report.pages.toLocaleString("en")} pages of history and ${report.icons.toLocaleString("en")} site icons from Opera GX.`);
-      else if (!quiet) showToast("Nothing new to bring over from Opera GX.");
+      if (report.pages) showToast(localize("Brought over {pages} pages of history and {icons} site icons from {browser}.", { pages: report.pages.toLocaleString(locale), icons: report.icons.toLocaleString(locale), browser: "Opera GX" }));
+      else if (!quiet) showToast(localize("Nothing new to bring over from {browser}.", { browser: "Opera GX" }));
     } catch (error) {
       console.error("Still history import failed", error);
       if (!quiet) showToast(error.message);
@@ -4930,16 +4945,16 @@
   function runUtility(event, mode = state.utilityMode) {
     if (!utilityPanel.hidden && utilityPanel.dataset.mode === mode) { hideUtilityPanel(); return; }
     hideUtilityPanel();
-    const failed = (what) => (error) => {
+    const failed = (error) => {
       console.error(error);
-      if (!utilityPanel.hidden) utilityPanel.append(emptyNote(`Could not load ${what}. Close this panel and try again.`));
+      if (!utilityPanel.hidden) utilityPanel.append(emptyNote("Could not load this. Close the panel and try again."));
     };
     if (mode === "chat") { window.StillChat?.toggle(); scheduleChromeHide(400); }
     else if (mode === "settings") { if (settingsPage.hidden) showSettings({ keyboard: event?.detail === 0 }); else hideSettings(); }
     else if (mode === "agents") { if (agentPanel.hidden) showAgentPanel({ keyboard: event?.detail === 0 }); else hideAgentPanel(); }
-    else if (mode === "bookmarks") renderBookmarks().catch(failed("bookmarks"));
+    else if (mode === "bookmarks") renderBookmarks().catch(failed);
     else if (mode === "history") renderHistory();
-    else if (mode === "downloads") renderDownloads().catch(failed("downloads"));
+    else if (mode === "downloads") renderDownloads().catch(failed);
     else if (mode === "permissions") renderPermissions();
     else if (mode === "browser") renderBrowserSetup();
     else if (mode === "theme") {
@@ -4952,7 +4967,7 @@
       const next = !dockSlideEnabled();
       Services.prefs.setBoolPref(PREF_DOCK_SLIDE, next);
       renderUtilityButton();
-      showToast(`Dock slide ${next ? "on" : "off"}`);
+      showToast(next ? "Dock slide on" : "Dock slide off");
     } else if (mode === "original") toggleOriginal(gBrowser.selectedTab);
   }
 
@@ -5151,7 +5166,7 @@
 
   function agentNames() {
     const names = [...new Set(agentState.clients)];
-    return names.length ? new Intl.ListFormat("en", { type: "conjunction" }).format(names) : "An agent";
+    return names.length ? listed(names) : localize("An agent");
   }
 
   function agentTabs() {
@@ -5223,34 +5238,34 @@
 
   // "Clicking", "Sign in" -> Clicking “Sign in”
   function stepText(step) {
-    return step.target ? `${step.label} “${step.target}”` : step.label;
+    const label = localize(step.label);
+    return step.target ? localize("{step} “{target}”", { step: label, target: step.target }) : label;
   }
 
   // Where a step happened, for the panel.
   function stepPlace(step) {
     const tab = tabByBrowserId(step.tab);
-    if (!tab) return step.title ? `Closed tab · ${step.title}` : "Closed tab";
+    if (!tab) return step.title ? `${localize("Closed tab")} · ${step.title}` : localize("Closed tab");
     const title = slotTitle(tab);
-    if (tab.hidden && tab.stillAgent) return `Agent tab · ${title}`;
+    if (tab.hidden && tab.stillAgent) return `${localize("Agent tab")} · ${title}`;
     const index = slotIndex(tab);
-    return index >= 0 ? `Slot ${index + 1} · ${title}` : title;
+    return index >= 0 ? `${localize("Slot {slot}", { slot: index + 1 })} · ${title}` : title;
   }
 
   function agentStatusText() {
     const activity = agentState.activity;
     if (activity && Date.now() - activity.at < AGENT_WORKING_MS) {
       const tab = tabByBrowserId(activity.tab);
-      return tab ? `${stepText(activity)} in ${slotTitle(tab)}` : stepText(activity);
+      return tab ? localize("{step} in {title}", { step: stepText(activity), title: slotTitle(tab) }) : stepText(activity);
     }
-    return "Waiting for its next step";
+    return localize("Waiting for its next step");
   }
 
   function ago(at) {
     const seconds = Math.round((Date.now() - at) / 1000);
-    if (seconds < 5) return "now";
-    if (seconds < 60) return `${seconds} s`;
+    if (seconds < 5) return localize("now");
     const minutes = Math.round(seconds / 60);
-    return minutes < 60 ? `${minutes} min` : `${Math.round(minutes / 60)} h`;
+    return localize("{time} ago", { time: seconds < 60 ? `${seconds} s` : minutes < 60 ? `${minutes} min` : `${Math.round(minutes / 60)} h` });
   }
 
   // Repeats of the same step on the same page (reading it again, typing
@@ -5291,11 +5306,11 @@
   const galleryStatus = h("p", { class: "agent-gallery-status" },
     h("span", { class: "agent-gallery-status-text" }));
   const galleryGrid = h("div", { class: "agent-gallery-grid", role: "list", "aria-label": localize("Agent tabs") });
-  const galleryEmpty = h("p", { class: "agent-gallery-empty", text: "No agent tabs right now. Pages an agent opens show up here, outside your five slots." });
-  const galleryCloseAll = h("button", { type: "button", class: "agent-gallery-action", text: "Close all tabs" });
+  const galleryEmpty = h("p", { class: "agent-gallery-empty", text: localize("No agent tabs right now. Pages an agent opens show up here, outside your five slots.") });
+  const galleryCloseAll = h("button", { type: "button", class: "agent-gallery-action", text: localize("Close all tabs") });
   const galleryStop = h("button", { type: "button", class: "agent-gallery-action danger", text: localize("Stop agent access") });
-  const galleryClose = h("button", { type: "button", class: "agent-gallery-close", title: "Close (Esc)", "aria-label": "Close agent tabs" }, pageCloseGlyph());
-  const galleryLiveSwitch = h("button", { type: "button", class: "agent-gallery-switch", role: "switch", title: "Show a small live picture when the agent works in a tab you are not looking at" },
+  const galleryClose = h("button", { type: "button", class: "agent-gallery-close", title: localize("Close (Esc)"), "aria-label": localize("Close agent tabs") }, pageCloseGlyph());
+  const galleryLiveSwitch = h("button", { type: "button", class: "agent-gallery-switch", role: "switch", title: localize("Show a small live picture when the agent works in a tab you are not looking at") },
     h("span", { class: "st-switch", "aria-hidden": "true" }, h("span", { class: "st-switch-knob" })),
     h("span", { text: localize("Live view") }));
   agentPanel.append(h("div", { class: "agent-gallery-scroll" },
@@ -5413,7 +5428,7 @@
     const who = h("span", { class: "agent-tile-who" });
     const pointer = h("div", { class: "agent-tile-pointer" },
       icon("pointer", "agent-view-arrow", ["agent-pointer-arrow"]), who);
-    const close = h("button", { type: "button", class: "agent-tile-close", title: "Close tab" }, closeGlyph());
+    const close = h("button", { type: "button", class: "agent-tile-close", title: localize("Close tab") }, closeGlyph());
     const frame = h("div", { class: "agent-tile-frame" }, canvas, ring, pointer);
     const icon_ = h("span", { class: "agent-tile-icon" });
     const title = h("span", { class: "agent-tile-title" });
@@ -5463,12 +5478,12 @@
     }
     const title = slotTitle(tab);
     if (tile.stillTitle.textContent !== title) tile.stillTitle.textContent = title;
-    const where = displayUrl(tabUrl(tab)) || "New tab";
+    const where = displayUrl(tabUrl(tab)) || localize("New tab");
     const meta = fresh ? `${step.client ? `${step.client} · ` : ""}${stepText(step)}`
-      : step ? `${where} · ${ago(step.at)} ago` : where;
+      : step ? `${where} · ${ago(step.at)}` : where;
     if (tile.stillMeta.textContent !== meta) tile.stillMeta.textContent = meta;
-    tile.stillOpen.setAttribute("aria-label", `${title}, ${meta}. Show in a slot`);
-    tile.stillClose.setAttribute("aria-label", `Close ${title}`);
+    tile.stillOpen.setAttribute("aria-label", `${title}, ${meta}. ${localize("Show in a slot")}`);
+    tile.stillClose.setAttribute("aria-label", localize("Close {name}", { name: title }));
     tile.classList.toggle("working", working);
     tile.classList.toggle("fresh", Boolean(fresh));
     placeTilePointer(tile);
@@ -5535,7 +5550,7 @@
   function renderAgentPanel() {
     const names = agentNames();
     const many = new Set(agentState.clients).size > 1;
-    galleryTitle.textContent = agentState.clients.length ? `${names} ${many ? "are" : "is"} using Still` : localize("Agent tabs");
+    galleryTitle.textContent = agentState.clients.length ? localize(many ? "{names} are using Still" : "{names} is using Still", { names }) : localize("Agent tabs");
     galleryLiveSwitch.setAttribute("aria-checked", String(agentViewEnabled()));
     galleryStop.hidden = !agentState.clients.length;
     const tabs = agentTabs();
@@ -5564,7 +5579,7 @@
     if (agentPanel.hidden) return;
     const working = Boolean(agentWorkingTab());
     galleryStatus.classList.toggle("working", working);
-    galleryStatus.querySelector(".agent-gallery-status-text").textContent = agentState.clients.length ? agentStatusText() : "No agent connected";
+    galleryStatus.querySelector(".agent-gallery-status-text").textContent = agentState.clients.length ? agentStatusText() : localize("No agent connected");
     for (const tile of tiles.values()) updateTile(tile);
   }
 
@@ -5616,7 +5631,7 @@
   galleryCloseAll.addEventListener("click", () => {
     const tabs = agentTabs();
     closeAgentTabs(tabs);
-    showToast(`${tabs.length} agent tabs closed`, { label: localize("Undo"), run: () => {
+    showToast(localize("{number} agent tabs closed", { number: tabs.length }), { label: localize("Undo"), run: () => {
       state.bypassLimit = true;
       try { for (let i = 0; i < tabs.length; i++) { const tab = SessionStore.undoCloseTab(window, 0); if (tab) adoptAgentTab(tab); } } finally { state.bypassLimit = false; }
     } });
@@ -5653,6 +5668,10 @@
       if (settingsPage.hidden) settingsState.opener = document.activeElement;
       settingsPage.getAnimations().forEach((animation) => animation.cancel());
       settingsPage.hidden = false;
+      if (!Services.prefs.getBoolPref(PREF_SETTINGS_OPENED, false)) {
+        Services.prefs.setBoolPref(PREF_SETTINGS_OPENED, true);
+        settingsState.first = true;
+      }
       utilityButton.classList.add("panel-open");
       packs.frame.focus();
       packs.pages.openSettings({ keyboard, section, importing }).catch(console.error);
@@ -5667,6 +5686,13 @@
       const opener = settingsState.opener?.isConnected ? settingsState.opener : utilityButton;
       // The page in front may be another one by now.
       (opener.localName === "browser" ? gBrowser.selectedBrowser : opener).focus({ preventScroll: true });
+    }
+    if (settingsState.first) {
+      settingsState.first = false;
+      if (!Services.prefs.getStringPref(PREF_UTILITY, "") && state.utilityMode === "settings" && activeUtilityModes().includes("bookmarks")) {
+        state.utilityMode = "bookmarks";
+        renderUtilityButton({ animate: true });
+      }
     }
     const done = () => { settingsPage.hidden = true; packs.pages.closeSettings(); };
     if (animationsAllowed()) {
@@ -6007,7 +6033,7 @@
     agentStop.hidden = false;
     agentNarration.inert = false;
     agentNarration.classList.add("connecting");
-    if (!agentNarration.classList.contains("visible")) setAgentNotice(null, "Connected");
+    if (!agentNarration.classList.contains("visible")) setAgentNotice(null, localize("Connected"));
     clearTimeout(agentState.connectionTimer);
     agentState.connectionTimer = setTimeout(finishConnectionNotice, 4200);
   }
@@ -6035,7 +6061,7 @@
   function hideNarration() {
     clearTimeout(agentState.narrateTimer);
     agentNarration.classList.remove("visible");
-    if (agentNarration.matches(".connecting, .expanded")) setAgentNotice(null, "Connected");
+    if (agentNarration.matches(".connecting, .expanded")) setAgentNotice(null, localize("Connected"));
     syncAgentStop();
   }
 
@@ -6079,9 +6105,9 @@
   const agentViewClock = h("span", { class: "agent-view-clock", "aria-hidden": "true" });
   // Opened, the picture is the way in: a click brings the tab into a slot.
   // The only other control is a round close on its corner.
-  const agentViewStage = h("button", { type: "button", class: "agent-view-stage", title: "Show this tab" },
+  const agentViewStage = h("button", { type: "button", class: "agent-view-stage", title: localize("Show this tab") },
     ...agentViewCanvases, agentViewRing, agentViewPointer);
-  const agentViewClose = h("button", { type: "button", class: "agent-view-close", title: "Hide until the agent's next task", "aria-label": "Hide the live view" }, closeGlyph());
+  const agentViewClose = h("button", { type: "button", class: "agent-view-close", title: localize("Hide until the agent's next task"), "aria-label": localize("Hide the live view") }, closeGlyph());
   const agentViewReveal = h("div", { class: "agent-view-reveal" },
     h("div", { class: "agent-view-picture" }, agentViewStage, agentViewClose));
   agentViewReveal.inert = true;
@@ -6091,7 +6117,7 @@
   // so it carries the notice's Stop, shown once it is open.
   const agentViewStop = h("button", { type: "button", class: "agent-view-stop", text: localize("Stop"), "aria-label": localize("Stop agent access") });
   agentViewStop.addEventListener("click", () => lazy.StillAgent.disconnectAll().catch(console.error));
-  const agentView = h("section", { id: "still-agent-view", "aria-label": "What the agent is doing" },
+  const agentView = h("section", { id: "still-agent-view", "aria-label": localize("What the agent is doing") },
     agentViewReveal, h("div", { class: "agent-view-row" }, agentViewCaption, agentViewStop));
   agentView.inert = true;
   layer.append(agentView);
@@ -6180,8 +6206,8 @@
       const browser = tab.linkedBrowser.clientWidth ? tab.linkedBrowser : gBrowser.selectedBrowser;
       if (browser.clientWidth && browser.clientHeight) agentView.style.setProperty("--agent-view-ratio", `${browser.clientWidth} / ${browser.clientHeight}`);
     }
-    agentViewPlace.textContent = tab.hidden ? "Agent tab" : `Slot ${slotIndex(tab) + 1}`;
-    agentViewStage.setAttribute("aria-label", `Show ${slotTitle(tab) || "this tab"} (${agentViewPlace.textContent})`);
+    agentViewPlace.textContent = tab.hidden ? localize("Agent tab") : localize("Slot {slot}", { slot: slotIndex(tab) + 1 });
+    agentViewStage.setAttribute("aria-label", `${localize("Show {name}", { name: slotTitle(tab) })} (${agentViewPlace.textContent})`);
     agentViewStep.textContent = stepText(activity);
     if (changed && agentView.classList.contains("visible") && animationsAllowed()) {
       agentView.querySelector(".agent-view-caption").animate([{ opacity: 0, translate: "0 3px" }, { opacity: 1, translate: "0 0" }],
@@ -6222,7 +6248,7 @@
     view.clock = 0;
     agentView.classList.remove("working", "thinking", "aiming");
     agentView.classList.add("done");
-    agentViewStep.textContent = `Done · ${run.steps} ${run.steps === 1 ? "step" : "steps"}`;
+    agentViewStep.textContent = localize(run.steps === 1 ? "Done · 1 step" : "Done · {number} steps", { number: run.steps });
     view.run = null;
     view.dismissed = false;
     clearTimeout(view.done);
@@ -6334,10 +6360,10 @@
   const askName = h("strong");
   const askNo = h("button", { type: "button", text: localize("Not now") });
   const askYes = h("button", { type: "button", class: "primary", text: localize("Allow") });
-  const agentAsk = h("div", { id: "still-agent-ask", role: "group", "aria-label": "An agent asks to use Still" },
+  const agentAsk = h("div", { id: "still-agent-ask", role: "group", "aria-label": localize("An agent asks to use Still") },
     h("span", { class: "ask-glyph", "aria-hidden": "true" }, icon("agent", "agents-mode-icon", ["agent-star", "agent-orbit"])),
-    h("span", { class: "ask-text" }, askName, " wants to use Still as you"), askNo, askYes);
-  agentAsk.title = "It could use the sites you are signed in to, click, type and read pages";
+    h("span", { class: "ask-text" }, ...around(localize("{name} wants to use Still as you"), askName)), askNo, askYes);
+  agentAsk.title = localize("It could use the sites you are signed in to, click, type and read pages");
   layer.append(agentAsk);
   const asking = new Map();
   let askingNow = null;
@@ -6357,14 +6383,14 @@
     if (!askingNow) { agentAsk.classList.remove("show"); return; }
     askName.textContent = askingNow;
     agentAsk.classList.add("show");
-    agentLive.textContent = `${askingNow} wants to use Still as you. Allow or Not now, at the bottom of the window.`;
+    agentLive.textContent = localize("{name} wants to use Still as you. Allow or Not now, at the bottom of the window.", { name: askingNow });
   }
   function answerAsk(client, yes, { quiet = false } = {}) {
     const entry = asking.get(client);
     if (!entry) return;
     asking.delete(client);
     entry.resolve(yes);
-    if (!quiet) showToast(yes ? `${client} can use Still now. Settings takes it back` : `${client} was turned away this time`);
+    if (!quiet) showToast(localize(yes ? "{name} can use Still now. Settings takes it back" : "{name} was turned away this time", { name: client }));
     if (askingNow === client) nextAsk();
   }
   askYes.addEventListener("click", () => answerAsk(askingNow, true));
@@ -6376,7 +6402,7 @@
 
   // An agent asked while agents are off: say so, with the way to Settings.
   function agentRefused(client) {
-    showToast(`${client} asked to use Still. Agents are off`, { label: localize("Settings"), run: () => showSettings({ section: "agents" }) });
+    showToast(localize("{name} asked to use Still. Agents are off", { name: client }), { label: localize("Settings"), run: () => showSettings({ section: "agents" }) });
   }
 
   function updateAgent({ clients = [], engine = false, activity } = {}) {
@@ -6387,14 +6413,14 @@
     const arrived = clients.filter((name) => !before.has(name));
     // The agent gallery lives on the utility button ("Agent tabs").
     agentButton.hidden = true;
-    const label = connected ? `${agentNames()} ${new Set(clients).size > 1 ? "are" : "is"} using Still` : "No agent connected";
+    const label = connected ? localize(new Set(clients).size > 1 ? "{names} are using Still" : "{names} is using Still", { names: agentNames() }) : localize("No agent connected");
     agentButton.title = label;
     agentButton.setAttribute("aria-label", label);
     if (arrived.length) {
-      agentLive.textContent = `${new Intl.ListFormat("en").format(arrived)} connected. Focus Stop to end agent access.`;
+      agentLive.textContent = localize("{names} connected. Focus Stop to end agent access.", { names: listed(arrived) });
       showConnectionNotice();
     } else if (connected && agentNarration.matches(".connecting, .expanded") && !agentNarration.classList.contains("visible")) {
-      setAgentNotice(null, "Connected");
+      setAgentNotice(null, localize("Connected"));
     }
     if (!connected) {
       finishConnectionNotice();
@@ -6403,7 +6429,7 @@
       settleAgentTurn();
       hideAgentOverlays();
       endAgentView(true);
-      if (before.size) agentLive.textContent = "Agent disconnected";
+      if (before.size) agentLive.textContent = localize("Agent disconnected");
     }
     if (activity?.label) {
       agentState.activity = { ...activity, at: Date.now() };
@@ -6474,7 +6500,7 @@
   const downloadPages = new Map();     // tab -> page
 
   function downloadName(download) {
-    try { return PathUtils.filename(download.target.path); } catch { return "Download"; }
+    try { return PathUtils.filename(download.target.path); } catch { return localize("Download"); }
   }
 
   function downloadHost(download) {
@@ -6482,8 +6508,24 @@
   }
 
   function bytes(value) {
-    const [amount, unit] = lazy.DownloadUtils.convertByteUnits(Math.max(0, value || 0));
-    return `${amount} ${unit}`;
+    return amount(value).join(" ");
+  }
+  /** Firefox counts in English: its number, written as the person writes it. */
+  function amount(value) {
+    const [number, unit] = lazy.DownloadUtils.convertByteUnits(Math.max(0, value || 0));
+    const parsed = Number(String(number).replaceAll(",", ""));
+    return [Number.isFinite(parsed) ? parsed.toLocaleString(locale, { minimumFractionDigits: /\.\d/.test(number) ? 1 : 0 }) : number, localize(unit)];
+  }
+  /** "1.2 of 3.4 MB", or the one size when the whole is not known. */
+  function transferred(current, total) {
+    if (!(total > 0)) return bytes(current);
+    const [part, partUnit] = amount(current), [all, allUnit] = amount(total);
+    return localize("{part} of {all}", { part: partUnit === allUnit ? part : `${part} ${partUnit}`, all: `${all} ${allUnit}` });
+  }
+  function timeLeft(seconds) {
+    if (seconds < 4) return localize("A few seconds left");
+    const [number, unit] = seconds < 60 ? [seconds, "second"] : seconds < 3600 ? [seconds / 60, "minute"] : seconds < 86400 ? [seconds / 3600, "hour"] : [seconds / 86400, "day"];
+    return localize("{time} left", { time: new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "long", maximumFractionDigits: 0 }).format(number) });
   }
 
   // A blank slot opened just for this file (not a page that started one).
@@ -6510,11 +6552,11 @@
     const name = h("h1", { class: "dl-name" });
     const meta = h("p", { class: "dl-meta" });
     const fill = h("span", { class: "dl-fill" });
-    const bar = h("div", { class: "dl-bar", role: "progressbar", "aria-label": "Download progress" }, fill);
+    const bar = h("div", { class: "dl-bar", role: "progressbar", "aria-label": localize("Download progress") }, fill);
     const status = h("p", { class: "dl-status" });
     const actions = h("div", { class: "dl-actions" });
     const live = h("p", { class: "dl-live", role: "status", "aria-live": "polite" });
-    const root = h("section", { class: "still-download-page", "aria-label": "Download" },
+    const root = h("section", { class: "still-download-page", "aria-label": localize("Download") },
       h("div", { class: "dl-body" },
         h("div", { class: "dl-icon" }, fileIcon, badge),
         name, meta, bar, status, actions, live));
@@ -6523,7 +6565,7 @@
   }
 
   function downloadButton(label, run, primary = false) {
-    return h("button", { type: "button", class: primary ? "dl-button primary" : "dl-button", text: label,
+    return h("button", { type: "button", class: primary ? "dl-button primary" : "dl-button", text: localize(label),
       onclick: () => Promise.resolve().then(run).catch(() => showToast("That did not work. Try again from Downloads.")) });
   }
 
@@ -6531,8 +6573,8 @@
     const download = page.download;
     if (!download) {
       page.root.dataset.state = "missing";
-      page.name.textContent = page.missingName || "Download";
-      page.meta.textContent = "This download is no longer in your list.";
+      page.name.textContent = page.missingName || localize("Download");
+      page.meta.textContent = localize("This download is no longer in your list.");
       page.status.textContent = "";
       page.actions.replaceChildren();
       return;
@@ -6554,29 +6596,29 @@
 
     let text = "";
     if (kind === "running") {
-      if (!download.currentBytes) text = "Starting download";
+      if (!download.currentBytes) text = localize("Starting download");
       else {
-        const parts = [known ? `${Math.floor(progress * 100)}%` : "", known ? lazy.DownloadUtils.getTransferTotal(download.currentBytes, download.totalBytes) : `${bytes(download.currentBytes)} so far`];
+        const parts = [known ? `${Math.floor(progress * 100)}%` : "", known ? transferred(download.currentBytes, download.totalBytes) : localize("{size} so far", { size: bytes(download.currentBytes) })];
         if (download.speed > 0) parts.push(`${bytes(download.speed)}/s`);
         if (known && download.speed > 0) {
-          const [left, last] = lazy.DownloadUtils.getTimeLeft((download.totalBytes - download.currentBytes) / download.speed, page.timeLeft);
+          const [, last] = lazy.DownloadUtils.getTimeLeft((download.totalBytes - download.currentBytes) / download.speed, page.timeLeft);
           page.timeLeft = last;
-          parts.push(left);
+          parts.push(timeLeft(last));
         }
         text = parts.filter(Boolean).join(" · ");
       }
     } else if (kind === "done") {
       let folder = "";
       try { folder = PathUtils.filename(PathUtils.parent(download.target.path)); } catch {}
-      text = folder ? `Saved in ${folder}` : "Saved";
+      text = folder ? localize("Saved in {folder}", { folder }) : localize("Saved");
     } else if (kind === "paused") {
-      text = known ? `Paused at ${lazy.DownloadUtils.getTransferTotal(download.currentBytes, download.totalBytes)}` : `Paused at ${bytes(download.currentBytes)}`;
+      text = localize("Paused at {size}", { size: known ? transferred(download.currentBytes, download.totalBytes) : bytes(download.currentBytes) });
     } else if (kind === "canceled") {
-      text = "Canceled";
+      text = localize("Canceled");
     } else if (kind === "blocked") {
-      text = "Firefox blocked this file because it may be harmful.";
+      text = localize("Firefox blocked this file because it may be harmful.");
     } else {
-      text = "Couldn't finish the download. Check your connection, then try again.";
+      text = localize("Couldn't finish the download. Check your connection, then try again.");
     }
     if (page.status.textContent !== text) page.status.textContent = text;
 
@@ -6601,7 +6643,7 @@
       page.actions.replaceChildren(...buttons);
     }
     if (page.kind !== kind) {
-      if (page.kind) page.live.textContent = { done: `${fileName} downloaded`, failed: `${fileName} failed`, blocked: `${fileName} blocked`, paused: "Paused", canceled: "Canceled", running: "Downloading" }[kind];
+      if (page.kind) page.live.textContent = { done: localize("{file} downloaded", { file: fileName }), failed: localize("{file} failed", { file: fileName }), blocked: localize("{file} blocked", { file: fileName }), paused: localize("Paused"), canceled: localize("Canceled"), running: localize("Downloading") }[kind];
       page.kind = kind;
       page.badge.replaceChildren(kind === "running" ? icon("download") : kind === "done" ? icon("check") : kind === "paused" ? icon("pause") : icon("alert"));
     }
@@ -6610,7 +6652,7 @@
 
   // The slot's title follows the file name.
   function syncDownloadTitle(page) {
-    const title = page.download ? downloadName(page.download) : page.missingName || "Download";
+    const title = page.download ? downloadName(page.download) : page.missingName || localize("Download");
     if (page.tab.stillDownloadTitle === title) return false;
     page.tab.stillDownloadTitle = title;
     return true;
@@ -6702,13 +6744,13 @@
   const peekIcon = h("span", { class: "peek-icon", "aria-hidden": "true" });
   const peekTitle = h("strong", { class: "peek-title" });
   const peekHost = h("span", { class: "peek-host" });
-  const peekOpen = h("button", { type: "button", class: "peek-open", title: "Open in a slot" },
+  const peekOpen = h("button", { type: "button", class: "peek-open", title: localize("Open in a slot") },
     icon("open-external", "control-icon"),
-    h("span", { text: "Open in slot" }));
-  const peekClose = h("button", { type: "button", class: "peek-close", title: "Close (Esc)", "aria-label": "Close peek" },
+    h("span", { text: localize("Open in slot") }));
+  const peekClose = h("button", { type: "button", class: "peek-close", title: localize("Close (Esc)"), "aria-label": localize("Close peek") },
     icon("close", "control-icon"));
   const peekFrame = h("div", { class: "peek-frame" });
-  const peekCard = h("section", { id: "still-peek-card", role: "dialog", "aria-label": "Peek at a link" },
+  const peekCard = h("section", { id: "still-peek-card", role: "dialog", "aria-label": localize("Peek at a link") },
     h("header", { class: "peek-bar" }, peekIcon, h("span", { class: "peek-copy" }, peekTitle, peekHost), peekOpen, peekClose),
     peekFrame);
   const peekBackdrop = h("div", { id: "still-peek", hidden: true }, peekCard);
@@ -6731,7 +6773,7 @@
     const title = peek.browser.contentTitle || host || url;
     if (peekTitle.textContent !== title) peekTitle.textContent = title;
     peekHost.textContent = host;
-    peekCard.setAttribute("aria-label", `Peek: ${title}`);
+    peekCard.setAttribute("aria-label", localize("Peek: {title}", { title }));
     const key = host;
     if (peekIcon.dataset.key === key) return;
     peekIcon.dataset.key = key;
@@ -6890,8 +6932,8 @@
       faviconFor(tab, "slot-favicon replacement-favicon"),
       h("span", { class: "replacement-copy" },
         h("strong", { text: slotTitle(tab) }),
-        h("span", { text: displayUrl(tabUrl(tab)) || "Start page" })),
-      h("span", { class: "replacement-action", text: "Replace" }));
+        h("span", { text: displayUrl(tabUrl(tab)) || localize("Start page") })),
+      h("span", { class: "replacement-action", text: localize("Replace") }));
     row.addEventListener("click", () => resolveOverflow(tab));
     return row;
   }
@@ -6903,7 +6945,7 @@
     }
     state.overflow = { tab: newTab };
     const update = () => {
-      const url = newTab.stillDownloadTitle ? `Download: ${newTab.stillDownloadTitle}` : displayUrl(tabUrl(newTab)) || newTab.label || "New page";
+      const url = newTab.stillDownloadTitle ? localize("Download: {file}", { file: newTab.stillDownloadTitle }) : displayUrl(tabUrl(newTab)) || newTab.label || localize("New page");
       replacementUrl.textContent = url;
       replacementUrl.title = url;
     };
@@ -6947,7 +6989,7 @@
     hideOverflowDialog();
     const download = overflow.tab.stillDownload?.download;
     closeOverflowTab(overflow.tab);
-    if (download && !download.stopped) showToast(`${downloadName(download)} keeps downloading. It is in Downloads.`);
+    if (download && !download.stopped) showToast(localize("{file} keeps downloading. It is in Downloads.", { file: downloadName(download) }));
   }
 
   replacementCancel.addEventListener("click", cancelOverflow);
@@ -7199,9 +7241,9 @@
   const contentMenu = document.getElementById("contentAreaContextMenu");
   if (contentMenu) {
     const imageActions = [
-      ["Open image in new tab", "open-external", "context-viewimage"],
-      ["Copy image", "copy", "context-copyimage-contents"],
-      ["Save image…", "download", "context-saveimage"]
+      [localize("Open image in new tab"), "open-external", "context-viewimage"],
+      [localize("Copy image"), "copy", "context-copyimage-contents"],
+      [localize("Save image…"), "download", "context-saveimage"]
     ].map(([label, glyph, id]) => {
       const row = document.createXULElement("menuitem");
       row.className = "still-image-action";
@@ -7284,8 +7326,8 @@
     // Still's own fields: in the window, and in the frame with Settings.
     if ((field.ownerDocument === document && !field.closest?.("#still-layer, #still-chat")) || !field.matches?.("input, textarea") ||
         field.disabled || field.type === "password") return;
-    const commands = [["Undo", "cmd_undo"], ["Cut", "cmd_cut"], ["Copy", "cmd_copy"],
-      ["Paste", "cmd_paste"], ["Select all", "cmd_selectAll"]];
+    const commands = [[localize("Undo"), "cmd_undo"], [localize("Cut"), "cmd_cut"], [localize("Copy"), "cmd_copy"],
+      [localize("Paste"), "cmd_paste"], [localize("Select all"), "cmd_selectAll"]];
     const items = commands.filter(([, id]) => field.controllers?.getControllerForCommand(id)?.isCommandEnabled(id))
       .map(([label, id]) => [label, () => {
         if (!field.isConnected) return;
@@ -7306,9 +7348,9 @@
       items.push([keptBright().includes(host) ? localize("Follow your theme again") : localize("Show original page"), () => toggleOriginal(tab)]);
     }
     items.push(
-      ["Site protection and permissions", () => { gBrowser.selectedTab = tab; renderPermissions(); }],
-      ["Reopen slot (Ctrl+Shift+R)", () => reopenSlot(tab)],
-      ["Close slot", () => closeSlot(tab)]);
+      [localize("Site protection and permissions"), () => { gBrowser.selectedTab = tab; renderPermissions(); }],
+      [localize("Reopen slot (Ctrl+Shift+R)"), () => reopenSlot(tab)],
+      [localize("Close slot"), () => closeSlot(tab)]);
     const menu = openMenu(x, y, items.map(([label, run]) => [label, () => { if (!tab.closing) run(); }]));
     menu.dataset.slot = String(slotTabs().indexOf(tab));
   }
@@ -7322,7 +7364,7 @@
     const kept = keptBright();
     const original = !kept.includes(host);
     setOriginalSites(original ? [...kept, host] : kept.filter((item) => item !== host));
-    showToast(original ? `${host} looks as it normally would` : `${host} follows your theme again`);
+    showToast(localize(original ? "{site} looks as it normally would" : "{site} follows your theme again", { site: host }));
   }
 
   // An original site sees no dark preference either, so it looks as in any
@@ -8138,10 +8180,7 @@
       const brand = Services.strings.createBundle("chrome://branding/locale/brand.properties").GetStringFromName("brandShortName");
       if (args.getProperty("button0Label") !== strings.GetStringFromName("resendButton.label")
           || body.textContent !== strings.formatStringFromName("confirmRepostPrompt", [brand])) return;
-      const language = Services.locale.appLocaleAsBCP47.split("-")[0];
-      const warning = { en: "Resending this form can repeat your last action.", de: "Erneutes Senden kann die letzte Aktion wiederholen." }[language];
-      if (!warning) return;
-      body.textContent = warning;
+      body.textContent = localize("Resending this form can repeat your last action.");
       doc.documentElement.setAttribute("still-repost", "");
     } else if (type !== "confirm" || body.textContent.length > 100 || /[\r\n]/.test(body.textContent)) {
       return;

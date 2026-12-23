@@ -3,7 +3,7 @@
 // by the GridAPI Still found, from the results on the page. The asked-for
 // fact is bold, each sentence carries its sources' icons, and Follow up
 // asks more about the same results.
-(() => {
+(async () => {
   if (!/searxng/i.test(document.querySelector('meta[name="generator"]')?.content || '')) return;
   const main = document.querySelector('#main_results');
   const urls = document.querySelector('#urls');
@@ -276,18 +276,21 @@
     return text;
   }
 
+  const config = await browser.runtime.sendMessage({ type: 'local-config' });
+  const localize = globalThis.stillTranslator(config?.language || navigator.language);
+
   const turns = el('div', { class: 'still-turns' });
-  const follow = el('button', { type: 'button', class: 'still-follow', hidden: true, text: 'Follow up' });
-  const ask = el('input', { class: 'still-ask', type: 'text', placeholder: 'Ask about these results', 'aria-label': 'Follow-up question about these results' });
+  const follow = el('button', { type: 'button', class: 'still-follow', hidden: true, text: localize('Follow up') });
+  const ask = el('input', { class: 'still-ask', type: 'text', placeholder: localize('Ask about these results'), 'aria-label': localize('Follow-up question about these results') });
   const form = el('form', { class: 'still-form', hidden: true }, ask);
-  const block = el('section', { class: 'still-summary', 'aria-label': 'Summary', 'aria-busy': 'true' }, turns, follow, form);
+  const block = el('section', { class: 'still-summary', 'aria-label': localize('Summary'), 'aria-busy': 'true' }, turns, follow, form);
 
   const waitDots = () => el('span', { class: 'still-wait' }, el('i'), el('i'), el('i'));
   function renderBody(text, streaming) {
     const card = parseCard(text, streaming);
     if (card?.pending) return waitDots();
     if (card?.kind === 'math') {
-      const copy = card.result ? el('button', { type: 'button', class: 'still-copy', 'aria-label': 'Copy result', title: 'Copy result' }, svgIcon(COPY_GLYPH)) : null;
+      const copy = card.result ? el('button', { type: 'button', class: 'still-copy', 'aria-label': localize('Copy result'), title: localize('Copy result') }, svgIcon(COPY_GLYPH)) : null;
       copy?.addEventListener('click', () => copyText(card.result, copy, true));
       const head = (card.expr || copy) ? el('div', { class: 'still-card-head' }, card.expr ? el('div', { class: 'still-math-expr', text: `${card.expr} =` }) : el('span'), copy) : null;
       return el('div', { class: 'still-card still-math' },
@@ -296,13 +299,13 @@
         card.steps ? el('div', { class: 'still-math-steps', text: card.steps }) : null);
     }
     if (card?.kind === 'translate') {
-      const copy = card.result ? el('button', { type: 'button', class: 'still-copy', 'aria-label': 'Copy translation', title: 'Copy translation' }, svgIcon(COPY_GLYPH)) : null;
+      const copy = card.result ? el('button', { type: 'button', class: 'still-copy', 'aria-label': localize('Copy translation'), title: localize('Copy translation') }, svgIcon(COPY_GLYPH)) : null;
       copy?.addEventListener('click', () => copyText(card.result, copy, true));
       const lang = (card.from || card.to)
         ? el('div', { class: 'still-lang' }, card.from ? el('span', { text: card.from }) : null, (card.from && card.to) ? svgIcon(ARROW_GLYPH) : null, card.to ? el('span', { text: card.to }) : null)
         : el('span');
       const alts = card.alt.length ? el('div', { class: 'still-tr-alts' }, ...card.alt.map((item) => {
-        const b = el('button', { type: 'button', class: 'still-alt', text: item, title: `Copy ${item}` });
+        const b = el('button', { type: 'button', class: 'still-alt', text: item, title: localize('Copy {text}', { text: item }) });
         b.addEventListener('click', () => copyText(item, b, false));
         return b;
       })) : null;
@@ -337,26 +340,24 @@
       }
     }
     if (question) messages.pop();
-    body.replaceChildren(el('span', { class: 'still-error', text: 'No summary: your GridAPI did not answer.' }));
+    body.replaceChildren(el('span', { class: 'still-error', text: localize('No summary: your GridAPI did not answer.') }));
     block.setAttribute('aria-busy', 'false');
     return false;
   }
 
-  browser.runtime.sendMessage({ type: 'local-config' }).then(async (config) => {
-    const endpoint = /^https?:\/\//.test(config?.aiEndpoint || '') ? config.aiEndpoint : '';
-    if (!endpoint) return;
-    urls.parentNode.insertBefore(block, urls);
-    if (await turn('', endpoint)) follow.hidden = false;
-    follow.addEventListener('click', () => { follow.hidden = true; form.hidden = false; ask.focus(); });
-    ask.addEventListener('blur', () => { if (!ask.value.trim() && block.getAttribute('aria-busy') !== 'true') { form.hidden = true; follow.hidden = false; } });
-    form.addEventListener('submit', async (event) => {
-      event.preventDefault();
-      const question = ask.value.trim();
-      if (!question || block.getAttribute('aria-busy') === 'true') return;
-      ask.value = '';
-      messages.push({ role: 'user', content: question });
-      await turn(question, endpoint);
-      ask.focus();
-    });
-  }).catch(console.error);
-})();
+  const endpoint = /^https?:\/\//.test(config?.aiEndpoint || '') ? config.aiEndpoint : '';
+  if (!endpoint) return;
+  urls.parentNode.insertBefore(block, urls);
+  if (await turn('', endpoint)) follow.hidden = false;
+  follow.addEventListener('click', () => { follow.hidden = true; form.hidden = false; ask.focus(); });
+  ask.addEventListener('blur', () => { if (!ask.value.trim() && block.getAttribute('aria-busy') !== 'true') { form.hidden = true; follow.hidden = false; } });
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const question = ask.value.trim();
+    if (!question || block.getAttribute('aria-busy') === 'true') return;
+    ask.value = '';
+    messages.push({ role: 'user', content: question });
+    await turn(question, endpoint);
+    ask.focus();
+  });
+})().catch(console.error);

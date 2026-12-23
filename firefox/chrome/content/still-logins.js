@@ -14,6 +14,7 @@
   if (window.StillLogins || !window.StillChrome) return;
 
   const { StillShared } = ChromeUtils.importESModule("resource://still/StillShared.sys.mjs");
+  const { localize } = ChromeUtils.importESModule("resource://still/StillWords.sys.mjs");
   const HTML = "http://www.w3.org/1999/xhtml";
   const ROW_HEIGHT = 43;
   const VISIBLE_ROWS = 7;
@@ -106,13 +107,13 @@
 
   const layer = document.getElementById("still-layer");
   const search = h("input", {
-    class: "login-search", type: "search", placeholder: "Search saved logins", "aria-label": "Search saved logins",
+    class: "login-search", type: "search", placeholder: localize("Search saved logins"), "aria-label": localize("Search saved logins"),
     autocomplete: "off", spellcheck: "false", "aria-controls": "still-login-list"
   });
   const count = h("small", { class: "login-count" });
   const head = h("label", { class: "login-head" }, h("span", { class: "login-head-icon" }, icon(ICON_SEARCH)), search, count);
-  const list = h("div", { class: "login-list", id: "still-login-list", role: "listbox", "aria-label": "Saved logins" });
-  const sheet = h("div", { class: "login-sheet", hidden: true, role: "dialog", "aria-label": "Saved logins" },
+  const list = h("div", { class: "login-list", id: "still-login-list", role: "listbox", "aria-label": localize("Saved logins") });
+  const sheet = h("div", { class: "login-sheet", hidden: true, role: "dialog", "aria-label": localize("Saved logins") },
     head, list);
   layer?.append(sheet);
 
@@ -155,20 +156,20 @@
     const site = scored.filter((item) => item.near > 0 && matches(item.entry));
     const others = scored.filter((item) => item.near === 0 && matches(item.entry));
     if (site.length) {
-      rows.push({ type: "label", text: `For ${page.host}`, site: true });
+      rows.push({ type: "label", text: localize("For {site}", { site: page.host }), site: true });
       for (const item of site) rows.push({ type: "login", entry: item.entry, near: item.near });
     } else if (!text && !state.showAll) {
-      rows.push({ type: "empty", text: `No login saved for ${page.name}` });
+      rows.push({ type: "empty", text: localize("No login saved for {site}", { site: page.name }) });
     }
     if (text || state.showAll) {
       if (others.length) {
-        rows.push({ type: "label", text: site.length ? "Other saved logins" : "Saved logins" });
+        rows.push({ type: "label", text: localize(site.length ? "Other saved logins" : "Saved logins") });
         for (const item of others) rows.push({ type: "login", entry: item.entry, near: 0 });
       } else if (!site.length) {
-        rows.push({ type: "empty", text: `No saved login matches "${text}"` });
+        rows.push({ type: "empty", text: localize("No saved login matches “{text}”", { text }) });
       }
     } else if (others.length) {
-      rows.push({ type: "more", text: state.entries.length === 1 ? "Show saved login" : `Show all ${state.entries.length} saved logins` });
+      rows.push({ type: "more", text: state.entries.length === 1 ? localize("Show saved login") : localize("Show all {count} saved logins", { count: state.entries.length }) });
     }
     return rows;
   }
@@ -208,14 +209,14 @@
       }
       if (row.type === "unlock") {
         return h("div", props, h("span", { class: "address-icon glyph" }, icon(ICON_KEY)),
-          h("span", { class: "login-text" }, h("span", { class: "address-title", text: "Unlock saved logins" }),
-            h("small", { text: "Asks for your primary password" })));
+          h("span", { class: "login-text" }, h("span", { class: "address-title", text: localize("Unlock saved logins") }),
+            h("small", { text: localize("Asks for your primary password") })));
       }
       const { entry } = row;
-      const where = row.near === 1 ? `${entry.host} · related site` : entry.host;
+      const where = row.near === 1 ? `${entry.host} · ${localize("related site")}` : entry.host;
       // Only exact matches can share the origin shown in the heading.
       const exact = entry.origin === state.page.origin;
-      const name = entry.username || "Saved password";
+      const name = entry.username || localize("Saved password");
       if (exact) {
         props.class += " exact";
         props["aria-label"] = `${name}, ${entry.host}`;

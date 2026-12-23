@@ -9,6 +9,7 @@
   if (window.StillPasskeyUI || !window.StillChrome) return;
 
   const { StillPasskeys } = ChromeUtils.importESModule("resource://still/StillPasskeys.sys.mjs");
+  const { localize } = ChromeUtils.importESModule("resource://still/StillWords.sys.mjs");
   const HTML = "http://www.w3.org/1999/xhtml";
 
   function h(tag, props = {}, ...children) {
@@ -70,19 +71,23 @@
     if (!layer || !browser.isConnected) { resolve({ action: "cancel" }); return; }
 
     const site = String(req.rpId || "").replace(/^www\./, "");
-    const accountName = (p) => p.userName || p.displayName || "Account";
+    const accountName = (p) => p.userName || p.displayName || localize("Account");
     const choosing = req.kind === "create" || req.kind === "get";
 
-    // One sentence: "Sign in to github.com as you@example.com".
+    // One sentence: "Sign in to github.com as you@example.com". The site stands out in it.
     const lead = {
-      create: "Save a passkey for ",
-      get: "Sign in to ",
-      none: "No passkey for ",
-      exists: "Passkey already saved for "
+      create: localize("Save a passkey for {site}"),
+      get: localize("Sign in to {site}"),
+      none: localize("No passkey for {site}"),
+      exists: localize("Passkey already saved for {site}")
     }[req.kind];
-    const done = { create: "Saved for ", get: "Signed in to " }[req.kind] || lead;
-    const leadText = document.createTextNode(lead);
-    const title = h("span", { class: "passkey-title", id: "still-passkey-title" }, leadText, h("b", { text: site }));
+    const done = { create: localize("Saved for {site}"), get: localize("Signed in to {site}") }[req.kind] || lead;
+    const title = h("span", { class: "passkey-title", id: "still-passkey-title" });
+    const say = (sentence) => {
+      const [before, after] = sentence.split("{site}");
+      title.replaceChildren(before, h("b", { text: site }), after);
+    };
+    say(lead);
 
     // The account, part of the sentence. A small menu holds the other
     // accounts and the security key.
@@ -93,8 +98,8 @@
     let account = null, menu = null;
     if (choosing) {
       account = h("button", { type: "button", class: "passkey-account", "aria-haspopup": "menu", "aria-expanded": "false",
-        title: accounts.length > 1 ? "Choose account" : "More options" },
-        named ? h("span", { class: "passkey-as", text: "as" }) : null, named ? accountLabel : null, chevron());
+        title: localize(accounts.length > 1 ? "Choose account" : "More options") },
+        named ? h("span", { class: "passkey-as", text: localize("as") }) : null, named ? accountLabel : null, chevron());
       const rows = accounts.length > 1 ? accounts.map((passkey, index) => {
         const row = h("button", { type: "button", role: "menuitemradio", "aria-checked": index === 0 ? "true" : "false" },
           h("span", { class: "passkey-menu-check" }, checkIcon()), h("span", { text: accountName(passkey) }));
@@ -108,13 +113,13 @@
         return row;
       }) : [];
       const keyRow = h("button", { type: "button", role: "menuitem", class: "passkey-menu-key" },
-        h("span", { class: "passkey-menu-check" }, usbIcon()), h("span", { text: "Use a security key" }));
+        h("span", { class: "passkey-menu-check" }, usbIcon()), h("span", { text: localize("Use a security key") }));
       keyRow.addEventListener("click", () => { if (current?.sheet === sheet) finish({ action: "fallback" }); });
-      menu = h("div", { class: "passkey-menu", role: "menu", "aria-label": "Options", hidden: true },
+      menu = h("div", { class: "passkey-menu", role: "menu", "aria-label": localize("Options"), hidden: true },
         ...rows, rows.length ? h("hr") : null, keyRow);
       account.addEventListener("click", () => toggleMenu(menu.hidden));
     } else if (named) {
-      account = h("span", { class: "passkey-account static" }, h("span", { class: "passkey-as", text: "as" }), accountLabel);
+      account = h("span", { class: "passkey-account static" }, h("span", { class: "passkey-as", text: localize("as") }), accountLabel);
     }
     function toggleMenu(open) {
       if (!menu) return;
@@ -128,17 +133,17 @@
     const wantsVerify = req.verify && choosing;
     const trusted = wantsVerify && Date.now() < trustedUntil;
     const password = wantsVerify && !trusted ? h("input", { type: "password", class: "passkey-password", autocomplete: "off", spellcheck: "false",
-      placeholder: "Password", "aria-label": "Your computer password" }) : null;
+      placeholder: localize("Password"), "aria-label": localize("Your computer password") }) : null;
     // Read out by screen readers; the field itself shows the error.
     const error = h("span", { class: "passkey-error visually-hidden", role: "alert" });
 
-    const primaryLabel = { create: "Save", get: "Sign in", none: "Use a security key", exists: "OK" }[req.kind];
+    const primaryLabel = { create: localize("Save"), get: localize("Sign in"), none: localize("Use a security key"), exists: localize("OK") }[req.kind];
     const primary = password
       ? h("button", { type: "button", class: "passkey-button primary passkey-go", title: primaryLabel, "aria-label": primaryLabel }, arrowIcon())
       : h("button", { type: "button", class: "passkey-button primary", text: primaryLabel });
     const field = password ? h("span", { class: "passkey-field" }, password, primary) : null;
     const cancel = req.kind === "exists" ? null
-      : h("button", { type: "button", class: "passkey-button passkey-cancel", title: "Not now (Esc)", "aria-label": "Not now" }, closeIcon());
+      : h("button", { type: "button", class: "passkey-button passkey-cancel", title: localize("Not now (Esc)"), "aria-label": localize("Not now") }, closeIcon());
 
     const badge = h("span", { class: "passkey-icon" }, keyIcon(), checkIcon());
     const sheet = h("div", { id: "still-passkey-sheet", role: "dialog", "aria-modal": "true", "aria-labelledby": "still-passkey-title" },
@@ -155,7 +160,7 @@
       password.focus();
     }
     function succeed(verified) {
-      leadText.textContent = done;
+      say(done);
       finish({ action: "confirm", id: choice, verified }, true);
     }
     async function confirm() {
@@ -163,7 +168,7 @@
       if (req.kind === "none") { finish({ action: "fallback" }); return; }
       if (req.kind === "exists") { finish({ action: "cancel" }); return; }
       if (!password) { succeed(trusted); return; }
-      if (!password.value) { wrong("Password"); return; }
+      if (!password.value) { wrong(localize("Password")); return; }
       busy = true;
       sheet.classList.add("busy");
       primary.disabled = true;
@@ -172,7 +177,7 @@
       sheet.classList.remove("busy");
       primary.disabled = false;
       if (current?.sheet !== sheet) return;
-      if (!verified) { wrong("Wrong password"); return; }
+      if (!verified) { wrong(localize("Wrong password")); return; }
       trustedUntil = Date.now() + TRUST_MS;
       succeed(true);
     }

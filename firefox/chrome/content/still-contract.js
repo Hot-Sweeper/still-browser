@@ -340,6 +340,10 @@ window.StillContract = {
     "en": "A row of tabs and the address bar under it, always there",
     "de": "Eine Reihe Tabs und darunter die Adressleiste, immer da"
    },
+   "like": {
+    "en": "browsers",
+    "de": "Browsern"
+   },
    "options": [
     {
      "key": "tabs.position",
@@ -675,6 +679,10 @@ window.StillContract = {
    "line": {
     "en": "The address bar at the top with your tabs and a menu, as you know it",
     "de": "Die Adressleiste oben mit deinen Tabs und einem Menü, wie du es kennst"
+   },
+   "like": {
+    "en": "browsers",
+    "de": "Browsern"
    },
    "options": [
     {

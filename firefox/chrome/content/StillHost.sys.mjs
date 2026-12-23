@@ -76,6 +76,21 @@ export const StillHost = {
   devices() { return helper("devices"); },
   quiet() { return helper("quiet"); },
 
+  // Closes Still and starts it again. Its launcher does the starting (it owns the sandbox, which
+  // ends with this process), so it finds a mark in the profile; without a launcher Firefox does it.
+  async restart() {
+    if (!this.hasHelper) { Services.startup.quit(Ci.nsIAppStartup.eAttemptQuit | Ci.nsIAppStartup.eRestart); return; }
+    const mark = PathUtils.join(PathUtils.profileDir, "still-restart");
+    await IOUtils.writeUTF8(mark, "");
+    // A page that wants to keep its words can say no; the next time Still closes, it stays closed.
+    let granted = false;
+    const heard = () => { granted = true; };
+    Services.obs.addObserver(heard, "quit-application-granted");
+    try { Services.startup.quit(Ci.nsIAppStartup.eAttemptQuit); }
+    finally { Services.obs.removeObserver(heard, "quit-application-granted"); }
+    if (!granted) await IOUtils.remove(mark, { ignoreAbsent: true });
+  },
+
   async readJSON(path) {
     if (!this.sandboxed) return IOUtils.readJSON(path);
     const { exitCode, out } = await collect(await viaBroker({ op: "read", path }));

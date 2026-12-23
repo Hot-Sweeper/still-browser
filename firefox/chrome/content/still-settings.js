@@ -12,6 +12,7 @@ window.installStillSettings = function (W, parts) {
     tabUrl, reloadSignedInPages,
     renderPermissions, readWhatsNew, showWhatsNew, hide } = parts;
   const { h, icon } = parts.makers(document);
+  const listed = (names) => new Intl.ListFormat(locale, { type: "conjunction" }).format(names);
   const SVG = "http://www.w3.org/2000/svg";
   const devices = ChromeUtils.importESModule("resource://still/StillDevices.sys.mjs").devicesHost();
 
@@ -99,7 +100,7 @@ window.installStillSettings = function (W, parts) {
     });
     if (!response.ok) throw new Error(`error ${response.status}`);
     const data = await response.json();
-    return { model: data.model || "unknown model", seconds: (performance.now() - started) / 1000 };
+    return { model: data.model || localize("unknown model"), seconds: (performance.now() - started) / 1000 };
   }
 
   // ------------------------------------------------ the tool button's wheel
@@ -158,8 +159,8 @@ window.installStillSettings = function (W, parts) {
         tile.classList.toggle("current", current);
         if (current) tile.setAttribute("aria-current", "true"); else tile.removeAttribute("aria-current");
         tile.setAttribute("aria-label", on
-          ? `${nameOf(mode)}, ${order.indexOf(mode) + 1} of ${order.length} on the button${current ? ", showing now" : ""}`
-          : `Add ${nameOf(mode)} to the button`);
+          ? localize(current ? "{tool}, {place} of {count} on the button, showing now" : "{tool}, {place} of {count} on the button", { tool: nameOf(mode), place: order.indexOf(mode) + 1, count: order.length })
+          : localize("Add {tool} to the button", { tool: nameOf(mode) }));
       }
     }
 
@@ -497,7 +498,7 @@ window.installStillSettings = function (W, parts) {
       paint(chosen);
     };
     if (onAdd) {
-      add = h("button", { type: "button", class: "logo-add", title: localize("Add your own"), "aria-pressed": "false", "aria-label": `Add your own ${label.toLowerCase()}` },
+      add = h("button", { type: "button", class: "logo-add", title: localize("Add your own"), "aria-pressed": "false", "aria-label": `${localize("Add your own")}: ${label}` },
         icon("plus"));
       add.addEventListener("click", () => {
         if (adding) { restore(); onPick?.(chosen); return; }
@@ -555,18 +556,18 @@ window.installStillSettings = function (W, parts) {
     if (!off) return null;
     const on = off === a ? b : a;
     const plain = /^(on|true)$/i.test(on.value);
-    const label = plain ? choice.name : /fast|priority/i.test(`${on.value} ${on.name}`) ? "Fast mode" : on.name;
+    const label = plain ? choice.name : /fast|priority/i.test(`${on.value} ${on.name}`) ? localize("Fast mode") : on.name;
     return { on: on.value, off: off.value, label, note: on.description || choice.description || "" };
   }
 
   // What a level does, for harnesses that do not say (T3's don't).
   const EFFORT_NOTES = {
-    minimal: "Answers at once, barely thinks.",
-    low: "Quick answers for simple asks.",
-    medium: "Thinks when it helps. A good default.",
-    high: "Thinks things through before acting.",
-    xhigh: "Thinks longer on hard problems.",
-    max: "Thinks as long as it needs. The slowest."
+    minimal: localize("Answers at once, barely thinks."),
+    low: localize("Quick answers for simple asks."),
+    medium: localize("Thinks when it helps. A good default."),
+    high: localize("Thinks things through before acting."),
+    xhigh: localize("Thinks longer on hard problems."),
+    max: localize("Thinks as long as it needs. The slowest.")
   };
   const effortNote = (item) => item.description
     || EFFORT_NOTES[String(item.value).toLowerCase().replace(/[\s_-]+/g, "").replace(/^extrahigh$/, "xhigh").replace(/^maximum$/, "max")] || "";
@@ -679,7 +680,7 @@ window.installStillSettings = function (W, parts) {
       const nodes = [highlight, ...main.map(optionFor)];
       if (older.length) {
         const more = h("button", { type: "button", class: "icon-select-more", "aria-expanded": String(showOlder) },
-          h("span", { text: `Older models (${older.length})` }), icon("chevron-down", "icon-select-more-chevron"));
+          h("span", { text: localize("Older models ({count})", { count: older.length }) }), icon("chevron-down", "icon-select-more-chevron"));
         more.addEventListener("click", () => {
           showOlder = !showOlder;
           const top = list.scrollTop;
@@ -766,11 +767,7 @@ window.installStillSettings = function (W, parts) {
         : date.toLocaleDateString(locale, { day: "numeric", month: "long" });
     }
     function view(problem = "") {
-      const seen = desktopUpdate(status, { checking, restarting, problem, check, restart, when });
-      seen.title = seen.title.replace(/^(Going back to Still|Update ready)|(?:from source|up to date)$/g, localize);
-      if (seen.label) seen.label = localize(seen.label);
-      if (seen.note) seen.note = seen.note.split("\n").map((line) => localize(line).replace(/^(Checked|Downloading)\b/, localize)).join("\n");
-      return seen;
+      return desktopUpdate(status, { checking, restarting, problem, check, restart, when, localize });
     }
     function render(next = status, problem = "") {
       status = next;
@@ -824,7 +821,7 @@ window.installStillSettings = function (W, parts) {
         auto: { on: status?.auto !== false, onChange: (on) => StillUpdates.setAuto(on).then(render, failed) },
         back: { version: "", run: () => StillUpdates.rollback().then((next) => {
           render(next);
-          showToast(next.ready ? `Still ${next.ready.version} comes back when you close Still` : "The previous version comes back when you close Still");
+          showToast(next.ready ? localize("Still {version} comes back when you close Still", { version: next.ready.version }) : localize("The previous version comes back when you close Still"));
         }, failed) }
       },
       /** The page is on screen: keep its rows current while it is. */
@@ -904,17 +901,16 @@ window.installStillSettings = function (W, parts) {
     let busy = false;
 
     const describe = (browser, { counts, done, problems }) => {
-      const n = (value, one, many) => `${StillUI.num(value, { lang: "en" })} ${value === 1 ? one : many}`;
+      const n = (value, one, many) => localize(value === 1 ? one : many, { count: StillUI.num(value, { lang }) });
       const parts = [];
-      if (counts.signins) parts.push(n(counts.signins, "sign-in cookie", "sign-in cookies"));
-      if (counts.bookmarks) parts.push(n(counts.bookmarks, "bookmark", "bookmarks"));
-      if (counts.pages) parts.push(n(counts.pages, "page of history", "pages of history"));
-      if (counts.passwords) parts.push(n(counts.passwords, "password", "passwords"));
-      if (counts.cards) parts.push(n(counts.cards, "payment card", "payment cards"));
-      if (done.includes("forms")) parts.push("form entries");
-      const list = new Intl.ListFormat("en", { type: "conjunction" }).format(parts);
-      const said = parts.length ? `Brought over ${list} from ${browser.label}.`
-        : problems.length ? "" : `Nothing new to bring over from ${browser.label}.`;
+      if (counts.signins) parts.push(n(counts.signins, "{count} sign-in cookie", "{count} sign-in cookies"));
+      if (counts.bookmarks) parts.push(n(counts.bookmarks, "{count} bookmark", "{count} bookmarks"));
+      if (counts.pages) parts.push(n(counts.pages, "{count} page of history", "{count} pages of history"));
+      if (counts.passwords) parts.push(n(counts.passwords, "{count} password", "{count} passwords"));
+      if (counts.cards) parts.push(n(counts.cards, "{count} payment card", "{count} payment cards"));
+      if (done.includes("forms")) parts.push(localize("form entries"));
+      const said = parts.length ? localize("Brought over {things} from {browser}.", { things: listed(parts), browser: browser.label })
+        : problems.length ? "" : localize("Nothing new to bring over from {browser}.", { browser: browser.label });
       return [said, ...new Set(problems)].filter(Boolean).join(" ");
     };
 
@@ -942,11 +938,11 @@ window.installStillSettings = function (W, parts) {
         return pill;
       });
       const lockedNote = lockedKinds.length ? h("small", { id: noteId, class: "import-where import-locked",
-        text: `${new Intl.ListFormat("en", { type: "conjunction" }).format(lockedKinds.map((kind) => lazy.StillImport.KINDS[kind]))} cannot come over: ${[...new Set(Object.values(locked))].join(" ")}` }) : null;
+        text: `${localize("{things} cannot come over:", { things: listed(lockedKinds.map((kind) => lazy.StillImport.KINDS[kind])) })} ${[...new Set(Object.values(locked))].join(" ")}` }) : null;
       const run = h("button", { type: "button", class: "settings-mini strong import-run" }, h("span", { text: localize("Import") }));
       const result = h("p", { class: "import-result", role: "status" });
-      const where = h("small", { class: "import-where", text: [browser.profileName ? `Profile ${browser.profileName}` : "",
-        browser.kinds.includes("signins") && browser.via === "still" ? `Close ${browser.name} first` : ""].filter(Boolean).join(" · ") });
+      const where = h("small", { class: "import-where", text: [browser.profileName ? localize("Profile {name}", { name: browser.profileName }) : "",
+        browser.kinds.includes("signins") && browser.via === "still" ? localize("Close {name} first", { name: browser.name }) : ""].filter(Boolean).join(" · ") });
       run.addEventListener("click", async () => {
         if (busy) return;
         const kinds = pills.filter((pill) => !pill.classList.contains("locked") && pill.getAttribute("aria-checked") === "true").map((pill) => pill.dataset.kind);
@@ -955,7 +951,7 @@ window.installStillSettings = function (W, parts) {
         panel.setAttribute("aria-busy", "true");
         run.disabled = true;
         run.classList.add("pending");
-        run.firstChild.textContent = "Importing…";
+        run.firstChild.textContent = localize("Importing…");
         result.textContent = "";
         result.classList.remove("shown");
         let report;
@@ -963,7 +959,7 @@ window.installStillSettings = function (W, parts) {
           report = await lazy.StillImport.importFrom(W, browser, kinds);
         } catch (error) {
           console.error("Still import failed", error);
-          report = { counts: {}, done: [], problems: [error.message || `Could not import from ${browser.label}.`] };
+          report = { counts: {}, done: [], problems: [error.message || localize("Could not import from {browser}.", { browser: browser.label })] };
         }
         busy = false;
         panel.removeAttribute("aria-busy");
@@ -974,7 +970,7 @@ window.installStillSettings = function (W, parts) {
         result.replaceChildren(h("span", { text: describe(browser, report) }));
         // New sign-ins only reach pages that load again.
         if (report.counts.signins) {
-          const reload = h("button", { type: "button", class: "settings-mini", text: "Reload pages" });
+          const reload = h("button", { type: "button", class: "settings-mini", text: localize("Reload pages") });
           reload.addEventListener("click", () => { reloadSignedInPages(); reload.disabled = true; });
           result.append(reload);
         }
@@ -982,7 +978,7 @@ window.installStillSettings = function (W, parts) {
       });
       details.replaceChildren(...[
         h("div", { class: "import-actions" },
-          h("div", { class: "import-kinds", role: "group", "aria-label": `What to bring over from ${browser.label}` }, ...pills), run),
+          h("div", { class: "import-kinds", role: "group", "aria-label": localize("What to bring over from {browser}", { browser: browser.label }) }, ...pills), run),
         where.textContent ? where : null,
         lockedNote,
         result].filter(Boolean));
@@ -990,15 +986,15 @@ window.installStillSettings = function (W, parts) {
     };
 
     const fill = async () => {
-      panel.replaceChildren(h("p", { class: "import-empty", text: "Looking for browsers…" }));
+      panel.replaceChildren(h("p", { class: "import-empty", text: localize("Looking for browsers…") }));
       try { browsers = await lazy.StillImport.findBrowsers(); } catch (error) { console.error(error); browsers = []; }
       if (!panel.isConnected && panel.hidden) return;
       if (!browsers.length) {
-        panel.replaceChildren(h("p", { class: "import-empty", text: "No other browser with bookmarks, history or sign-ins was found on this computer." }), other);
+        panel.replaceChildren(h("p", { class: "import-empty", text: localize("No other browser with bookmarks, history or sign-ins was found on this computer.") }), other);
         return;
       }
       const first = browsers.length === 1 ? browsers[0].id : null;
-      const picker = logoRow("Browser", browsers.map((browser) => ({ id: browser.id, name: browser.label, node: browserLogo(browser) })), first, {
+      const picker = logoRow(localize("Browser"), browsers.map((browser) => ({ id: browser.id, name: browser.label, node: browserLogo(browser) })), first, {
         onPick: (id) => { if (!busy) showDetails(browsers.find((browser) => browser.id === id)); }, small: true
       });
       panel.replaceChildren(picker, details, other);
@@ -1068,8 +1064,8 @@ window.installStillSettings = function (W, parts) {
 
   function phoneSection() {
     const rows = h("div", { class: "st-settings-rows phone-rows" });
-    const pairRow = settingAction(localize("Connect a device"),
-      localize("Share bookmarks, passwords and history over Tailscale. Phones also share site sign-ins."),
+    const pairRow = settingAction(localize("Share bookmarks and passwords"),
+      localize("With your phone or another computer, over Tailscale. History comes too, and phones also share site sign-ins."),
       () => (phoneState.code || !card.hidden ? closePairing() : openPairing()));
     pairRow.classList.add("pair-toggle", "mode");
     pairRow.prepend(h("span", { class: "settings-mode-icon" }, icon("plus")));
@@ -1105,7 +1101,7 @@ window.installStillSettings = function (W, parts) {
       try { status = await lazy.StillSync.status(); } catch (error) { console.error(error); }
       if (status.home) {
         const home = status.home;
-        const note = home.syncing ? localize("Syncing") : home.problem || (home.lastSeen ? syncedWhen(home) : localize("Waiting for first sync"));
+        const note = home.syncing ? localize("Syncing") : home.problem && localize(home.problem) || (home.lastSeen ? syncedWhen(home) : localize("Waiting for first sync"));
         const sync = h("button", { type: "button", class: "settings-mini strong", text: localize("Sync now") });
         const leave = h("button", { type: "button", class: "settings-mini", text: localize("Disconnect") });
         sync.disabled = leave.disabled = home.syncing;
@@ -1123,7 +1119,7 @@ window.installStillSettings = function (W, parts) {
         const remove = h("button", { type: "button", class: "settings-mini", text: localize("Disconnect"), "aria-label": localize("Disconnect") + " " + device.name });
         remove.addEventListener("click", () => {
           remove.disabled = true;
-          lazy.StillSync.revoke(device.id).then(() => showToast(`${device.name} no longer syncs with Still here.`),
+          lazy.StillSync.revoke(device.id).then(() => showToast(localize("{device} no longer syncs with Still here.", { device: device.name })),
             () => { remove.disabled = false; showToast(localize("Could not disconnect the device.")); });
         });
         return h("div", { class: "st-settings-row st-info with-value device-row" },
@@ -1131,7 +1127,7 @@ window.installStillSettings = function (W, parts) {
           h("span", { class: "st-settings-copy" }, h("strong", { text: device.name }), h("small", { text: [device.model !== device.name ? device.model : "", syncedText(device)].filter(Boolean).join(" · ") })),
           h("span", { class: "settings-value-wrap" }, remove));
       });
-      pairRow.querySelector("strong").textContent = status.devices.length ? localize("Connect another device") : localize("Connect a device");
+      pairRow.querySelector("strong").textContent = localize(status.devices.length ? "Share with another device" : "Share bookmarks and passwords");
       rows.replaceChildren(...deviceRows, pairRow, card, ...(status.devices.length ? [] : [join]));
     }
 
@@ -1153,7 +1149,7 @@ window.installStillSettings = function (W, parts) {
         pairing = await lazy.StillSync.beginPairing();
       } catch (error) {
         card.replaceChildren(h("div", { class: "pair-copy" }, h("strong", { text: localize("Connecting needs Tailscale") }),
-          h("small", { text: error?.message?.includes("Tailscale") ? error.message : localize("Check that Tailscale is running and try again.") })));
+          h("small", { text: error?.message?.includes("Tailscale") ? localize(error.message) : localize("Check that Tailscale is running and try again.") })));
         return;
       }
       if (card.hidden) { lazy.StillSync.endPairing(pairing.code).catch(() => {}); return; }
@@ -1165,14 +1161,14 @@ window.installStillSettings = function (W, parts) {
         card.replaceChildren(h("div", { class: "pair-copy" }, h("strong", { text: localize("Could not draw the code") }), h("small", { text: localize("Close this and try again.") })));
         return;
       }
-      const qr = h("div", { class: "pair-qr", role: "img", "aria-label": "Connection code for Still on your phone" }, graphic);
+      const qr = h("div", { class: "pair-qr", role: "img", "aria-label": localize("Connection code for Still on your phone") }, graphic);
       const time = h("small", { class: "pair-time", text: countdown(pairing.expires - Date.now()) });
       const again = h("button", { type: "button", class: "settings-mini", text: localize("New code"), hidden: true });
       again.addEventListener("click", () => { lazy.StillSync.endPairing(phoneState.code).catch(() => {}); openPairing(); });
       card.replaceChildren(qr, h("div", { class: "pair-copy" },
         h("strong", { text: localize("Scan or enter the code") }),
         h("small", { text: localize("Choose Connect to Home and enter this address and code.") + " " + pairing.host + ":" + pairing.port }),
-        h("span", { class: "pair-typed" }, h("small", { text: "Code" }), h("strong", { class: "pair-short", text: pairing.short, "aria-label": `Code ${pairing.short.split("").join(" ")}` })),
+        h("span", { class: "pair-typed" }, h("small", { text: localize("Code") }), h("strong", { class: "pair-short", text: pairing.short, "aria-label": `${localize("Code")} ${pairing.short.split("").join(" ")}` })),
         h("span", { class: "pair-foot" }, time, again)));
       if (animationsAllowed()) qr.animate([{ opacity: 0, scale: 0.96 }, { opacity: 1, scale: 1 }], { duration: 320, easing: "cubic-bezier(.23, 1, .32, 1)" });
       clearInterval(phoneState.timer);
@@ -1262,9 +1258,9 @@ window.installStillSettings = function (W, parts) {
         if (!url) { model.textContent = localize("No endpoint"); return; }
         model.textContent = localize("Checking…");
         checkSummaryModel(url).then(({ model: name, seconds }) => { model.textContent = `${name} · ${seconds.toFixed(1)} s`; model.title = name; },
-          (error) => { model.textContent = `Not answering (${error.message || error})`; });
+          (error) => { model.textContent = `${localize("Not answering")} (${error.message || error})`; });
       };
-      const field = h("input", { class: "settings-field", type: "url", spellcheck: "false", value: custom, placeholder: detected || "https://your-server/", "aria-label": "Summary endpoint" });
+      const field = h("input", { class: "settings-field", type: "url", spellcheck: "false", value: custom, placeholder: detected || "https://your-server/", "aria-label": localize("Summary endpoint") });
       field.addEventListener("change", () => {
         const value = field.value.trim();
         if (value && !/^https?:\/\//.test(value)) { field.setAttribute("aria-invalid", "true"); return; }
@@ -1312,7 +1308,7 @@ window.installStillSettings = function (W, parts) {
         onAdd: (button, restore) => {
           searchExtra.replaceChildren(addForm([
             { label: localize("Search address"), type: "url", placeholder: "https://example.com/search?q={q}" },
-            { label: "Name", placeholder: localize("Name (optional)") }
+            { label: localize("Name"), placeholder: localize("Name (optional)") }
           ], ([url, name]) => {
             if (!/^https?:\/\/.+/.test(url)) return { index: 0 };
             const template = url.includes("{q}") ? url : url.includes("%s") ? url.replace("%s", "{q}") : `${url}${/[?&=]$/.test(url) ? "" : (url.includes("?") ? "&q=" : "?q=")}{q}`;
@@ -1347,7 +1343,7 @@ window.installStillSettings = function (W, parts) {
         const fill = (options) => {
           const sorted = [...options].filter((choice) => choice.values.length > 1).sort((a, b) => (ORDER[a.category] ?? 4) - (ORDER[b.category] ?? 4));
           const harness = sorted.find((choice) => choice.category === "harness");
-          const harnessRow = harness ? iconSelect("Harness", harness.values.map((item) => ({ id: item.value, name: item.name, description: item.description || "", logo: harnessLogo(item.value) })),
+          const harnessRow = harness ? iconSelect(localize("Harness"), harness.values.map((item) => ({ id: item.value, name: item.name, description: item.description || "", logo: harnessLogo(item.value) })),
             harness.values.some((item) => item.value === chat.savedChoice(agent.id, harness.id)) ? chat.savedChoice(agent.id, harness.id) : harness.value,
             (id) => { chat.applyChoice(agent.id, harness.id, id); reload(); }) : null;
           rows.replaceChildren(...(harnessRow ? [harnessRow] : []), ...sorted.filter((choice) => choice !== harness).map((choice) => {
@@ -1364,8 +1360,8 @@ window.installStillSettings = function (W, parts) {
               // Ultracode is not a reasoning level: it lets the agent hand a
               // big task to many agents at once.
               const ultracode = /ultracode/i.test(`${choice.id} ${choice.name}`);
-              const note = pair.note || (ultracode ? "Hands big tasks to many agents at once. Uses more of your limits." : "");
-              const row = settingSwitch(localize(pair.label), localize(note), current === pair.on, (on) => apply(on ? pair.on : pair.off));
+              const note = pair.note && localize(pair.note) || (ultracode ? localize("Hands big tasks to many agents at once. Uses more of your limits.") : "");
+              const row = settingSwitch(localize(pair.label), note, current === pair.on, (on) => apply(on ? pair.on : pair.off));
               if (ultracode) row.classList.add("ultracode");
               return row;
             }
@@ -1376,11 +1372,11 @@ window.installStillSettings = function (W, parts) {
         };
         const known = chat.knownChoices(agent.id);
         if (known.length) fill(known);
-        else rows.replaceChildren(h("div", { class: "st-settings-row st-info with-value" }, h("span", { class: "st-settings-copy" }, h("small", { text: `Asking ${agent.name} what it offers…` }))));
+        else rows.replaceChildren(h("div", { class: "st-settings-row st-info with-value" }, h("span", { class: "st-settings-copy" }, h("small", { text: localize("Asking {agent} what it offers…", { agent: agent.name }) }))));
         // Ask again when what we know is old, so new models show up.
         if (!known.length || chat.choicesAge(agent.id) > 10 * 60 * 1000) {
           chat.loadChoices(agent.id).then((options) => { if (rows.isConnected) fill(options); },
-            (error) => { if (rows.isConnected && !known.length) rows.replaceChildren(h("div", { class: "st-settings-row st-info with-value" }, h("span", { class: "st-settings-copy" }, h("small", { text: error.message || `${agent.name} did not answer.` })))); });
+            (error) => { if (rows.isConnected && !known.length) rows.replaceChildren(h("div", { class: "st-settings-row st-info with-value" }, h("span", { class: "st-settings-copy" }, h("small", { text: error.message || localize("{agent} did not answer.", { agent: agent.name }) })))); });
         }
         chatExtra.replaceChildren(rows);
       };
@@ -1401,7 +1397,7 @@ window.installStillSettings = function (W, parts) {
         onAdd: (button, restore) => {
           chatExtra.replaceChildren(addForm([
             { label: localize("Endpoint"), type: "url", placeholder: localize("OpenAI-style server"), value: detected },
-            { label: "Name", placeholder: "Name", value: detected ? "GridAPI" : "" },
+            { label: localize("Name"), placeholder: localize("Name"), value: detected ? "GridAPI" : "" },
             { label: localize("API key"), type: "password", placeholder: localize("API key (if it needs one)") }
           ], ([endpoint, name, key]) => {
             if (!/^https?:\/\/.+/.test(endpoint)) return { index: 0 };
@@ -1448,7 +1444,7 @@ window.installStillSettings = function (W, parts) {
     paintAllowed();
     const connectRows = [
       settingInfo(localize("Connect with"), "still mcp", { mono: true, copy: true }),
-      settingInfo(localize("Connected"), connected.length ? new Intl.ListFormat(locale).format(connected) : localize("Nobody right now"))
+      settingInfo(localize("Connected"), connected.length ? listed(connected) : localize("Nobody right now"))
     ];
     const liveRow = settingSwitch(localize("Live view"), "", agentViewEnabled(), (on) => { Services.prefs.setBoolPref(PREFS.AGENT_VIEW, on); if (!on) hideAgentView(); });
     const agentRows = () => [...connectRows, ...allowedNodes, liveRow];
@@ -1459,8 +1455,8 @@ window.installStillSettings = function (W, parts) {
       if (!on) lazy.StillAgent.disconnectAll().catch(console.error);
     };
     const agentsWhat = () => [localize("An agent you allow acts as you in Still. It can:"),
-      ...["Use the sites you are signed in to, like your mail and accounts", "Click, type and send forms, also purchases and messages",
-        "Read every page it opens, and see the slots you have open", "Sign in with your saved passwords, without seeing them"].map((line) => `\u2022 ${localize(line)}`),
+      ...[localize("Use the sites you are signed in to, like your mail and accounts"), localize("Click, type and send forms, also purchases and messages"),
+        localize("Read every page it opens, and see the slots you have open"), localize("Sign in with your saved passwords, without seeing them")].map((line) => `\u2022 ${line}`),
       localize("Each agent asks you once before it starts. Turn this off to stop them all at once.")].join("\n");
 
     // ---- browsing
@@ -1476,7 +1472,8 @@ window.installStillSettings = function (W, parts) {
 
     // ---- more
     const tab = W.gBrowser.selectedTab;
-    const siteHost = (() => { try { return new URL(tabUrl(tab)).host; } catch { return ""; } })();
+    // Only a web page has permissions of its own: Still's start page is an address inside Still.
+    const siteHost = (() => { try { const { protocol, host } = new URL(tabUrl(tab)); return /^https?:$/.test(protocol) ? host : ""; } catch { return ""; } })();
     const more = [
       (() => {
         const power = (() => { try { return lazy.StillShared.power(); } catch { return { present: false }; } })();
@@ -1494,7 +1491,7 @@ window.installStillSettings = function (W, parts) {
       settingSwitch(localize("Ask sites not to sell or share your data"), "",
         boolPref("privacy.globalprivacycontrol.enabled", true), (on) => Services.prefs.setBoolPref("privacy.globalprivacycontrol.enabled", on)),
       kept("dock_slide", "Dock slide"),
-      siteHost ? settingAction(localize("Permissions for") + " " + siteHost, "", () => { hide(); renderPermissions(); }) : null,
+      siteHost ? settingAction(localize("Permissions for {site}", { site: siteHost }), "", () => { hide(); renderPermissions(); }) : null,
       ...importRows()].filter(Boolean);
 
     const notes = await readWhatsNew();
@@ -1518,7 +1515,9 @@ window.installStillSettings = function (W, parts) {
         const language = value === "system" ? "" : value;
         Services.prefs.setStringPref("still.language", language);
         lazy.StillShared.refreshSearchConfig().catch(console.error);
-        showToast(W.stillTranslator(language || Services.locale.systemLocale)("Restart Still to change the language"));
+        // The window is built in one language: it is another one from the next start.
+        const translate = W.stillTranslator(language || Services.locale.systemLocale);
+        showToast(translate("Restart Still to change the language"), { label: translate("Restart now"), run: () => ChromeUtils.importESModule("resource://still/StillHost.sys.mjs").StillHost.restart().catch(console.error) });
       } },
       more,
       updates: { ...update.spec, onWhatsNew: notes ? () => showWhatsNew(notes) : null }

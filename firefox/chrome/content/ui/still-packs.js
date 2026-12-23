@@ -16,7 +16,7 @@
    one plain line. No DOM is needed to validate or resolve (node tests and
    `node ui/packs/check.mjs` use the same code). */
 import { TOKENS } from './still-tokens.js';
-import { STILL_PACK, BASE_PACK, STILL_ICONS } from './packs/builtin.js';
+import { STILL_PACK, BASE_PACK, STILL_ICONS, MARKET_OPEN } from './packs/builtin.js';
 import * as StillModules from './still-modules.js';
 import * as StillArrange from './still-arrange.js';
 
@@ -181,6 +181,10 @@ function optionFits(opt, spec, W = EN) {
 }
 /** The spec an option's own values are checked against. */
 const specOfOption = (o) => ({ type: o.type, min: o.min, max: o.max, choices: o.choices?.map((c) => c.value), ...(o.type === 'list' ? { members: o.members.map((c) => c.value), required: o.keep, default: o.default, max: undefined } : {}) });
+/** The value a person gave a pack's option, as it shows: a list also has the parts a newer version of the pack brought. */
+const givenOption = (o, v) => (o.type === 'list' ? StillArrange.arrange(specOfOption(o), v, StillArrange.newToPerson(specOfOption(o), v)).list : v);
+/** Their value as it is kept: a list with what they hid (still-arrange.js), 24 names at most, as every kit takes one. */
+const keptOption = (o, v, was) => (o.type === 'list' ? StillArrange.keepList(specOfOption(o), v, was).slice(0, 24) : v);
 
 /* --------------------------------------------------------------- words */
 const ID = /^[a-z0-9]+(?:[.-][a-z0-9]+)*$/;
@@ -214,6 +218,7 @@ export const PACK_TEXT = Object.freeze({
     context: { oled: 'OLED', dark: 'dark', light: 'light' }, // de: whole phrases ("im dunklen Design")
     options: (n) => plural(n, 'option', 'options'),
     leftOut: (n) => `${plural(n, 'value', 'values')} left out`,
+    baseLike: (apps) => `The layout you know from other ${apps}, in Still's look`,
     // A value left out, for whoever uses the pack: what it is and one short why (leftOutWords).
     plain: {
       value: 'The pack\'s value does not fit here', none: 'This app does not have it', never: 'Packs may not change this', unknown: 'Still does not know this',
@@ -364,6 +369,7 @@ export const PACK_TEXT = Object.freeze({
     context: { oled: 'im OLED-Design', dark: 'im dunklen Design', light: 'im hellen Design' },
     options: (n) => plural(n, 'Option', 'Optionen'),
     leftOut: (n) => `${plural(n, 'Wert', 'Werte')} ausgelassen`,
+    baseLike: (apps) => `Die Anordnung, die du von anderen ${apps} kennst, in Stills Aussehen`,
     plain: {
       value: 'Der Wert aus dem Pack passt hier nicht', none: 'Das gibt es in dieser App nicht', never: 'Das dürfen Packs nicht ändern', unknown: 'Das kennt Still nicht',
       file: 'Die Datei fehlt oder ist nicht lesbar', long: 'Länger als 2 Sekunden', big: 'Das Bild ist zu groß', letters: 'Es fehlen Buchstaben', read: 'Dieses Gerät kann diese Schriftdatei nicht lesen', fonts: 'Diese App behält ihre eigenen Schriften',
@@ -760,14 +766,18 @@ export function fontCovers(b) {
 
 /* ------------------------------------------------------------ contracts
    What an app lets packs change besides the Look (its contracts/*.json):
-   { version, layouts: [{ name, forms, options: [spec] }],
+   { version, layouts: [{ name, forms, options: [spec], like }],
      settings: [{ key, type, choices?, min?, max?, default, packable }],
      actions: [{ name, title }], gestures: [{ trigger, forms, actions: [name], default }],
      images: ['logo', 'cover', 'background/home', 'icons/*'] }
    An option or a setting may be a list: { type: 'list', members: [{ value,
-   title }], required: [value], max, default: [value] }. title and line are
+   title, since }], required: [value], max, default: [value], since }. since:
+   the day a member (or the whole list) came to the app, so a list from before
+   does not hide it. title and line are
    { en, de } (kit/build-ui.mjs turns strings keys into them); an option of a
-   layout with a title is a row the person can change (arrangement()). */
+   layout with a title is a row the person can change (arrangement()). like, on
+   the layout base: the apps people know it from, { en, de }, such as "music
+   apps" (German as after "von anderen"), for Base's line on the Packs page. */
 const IMAGE_FORMATS = {
   logo: { types: ['svg'], mono: true },
   cover: { types: ['png', 'webp', 'svg'] },
@@ -788,7 +798,8 @@ export function normaliseContract(contract = {}) {
     if (o.type === 'number') return { type: 'number', min: o.min, max: o.max, default: o.default };
     if (o.type === 'list') {
       const members = (o.members || []).map((c) => (isObj(c) ? c.value : c));
-      const spec = { type: 'list', members, required: (o.required || []).filter((m) => members.includes(m)), max: o.max };
+      const since = Object.fromEntries((o.members || []).map((c) => [isObj(c) ? c.value : c, (isObj(c) && c.since) || o.since]).filter(([, d]) => StillArrange.isDay(d)));
+      const spec = { type: 'list', members, required: (o.required || []).filter((m) => members.includes(m)), max: o.max, ...(Object.keys(since).length ? { since } : {}) };
       return { ...spec, default: StillArrange.arrange({ ...spec, default: o.default || members }, o.default || members).list };
     }
     if (o.type === 'switch' || o.type === 'color' || o.type === 'text') return { type: o.type, default: o.default };
@@ -800,7 +811,7 @@ export function normaliseContract(contract = {}) {
     names: Object.fromEntries((o.choices || o.members || []).map((c) => { const v = isObj(c) ? c.value : c; return [v, (isObj(c) && c.title) || StillArrange.PLACES[v] || String(v)]; })),
   });
   const layouts = (contract.layouts || [{ name: 'still', forms: ['desktop', 'phone'] }]).map((l) => ({
-    name: l.name, forms: l.forms || ['desktop', 'phone'],
+    name: l.name, forms: l.forms || ['desktop', 'phone'], like: l.like ?? null,
     options: Object.fromEntries((l.options || []).map((o) => [o.key, { ...specOf(o), ...wordsOf(o), key: o.key }])),
   }));
   const settings = Object.fromEntries((contract.settings || []).map((s) => [s.key, { ...specOf(s), key: s.key, title: s.title ?? null, packable: s.packable !== false && !isNever(s.key) }]));
@@ -868,13 +879,15 @@ export function ownOf(contract) {
     for (const l of offered) for (const [k, spec] of Object.entries(l.options)) if (spec.type !== 'none') add(`arrange/${form}/${k}`, spec);
   }
   for (const g of C.gestures) add(`gesture/${g.trigger}`, { type: 'choice', choices: g.choices });
+  // A list goes as the person's app keeps it: what a newer app knows and this one does not is no reason to drop it.
+  const as = (spec, v) => { const r = fits(spec, v); return r.why || spec.type !== 'list' ? r : { ok: v }; };
   const one = (spec, v) => {
-    if (!spec.layouts) return fits(spec, v);
+    if (!spec.layouts) return as(spec, v);
     const l = isObj(v) ? spec.layouts.find((x) => x.name === v.layout) : null;
     if (!l) return { why: EN.notSettable };
     const options = {};
     for (const [k, raw] of Object.entries(isObj(v.options) ? v.options : {})) {
-      const r = own(l.options, k) ? fits(l.options[k], raw) : { why: EN.notSettable };
+      const r = own(l.options, k) ? as(l.options[k], raw) : { why: EN.notSettable };
       if (!r.why) options[k] = r.ok;
     }
     return { ok: { layout: l.name, ...(isObj(v.options) ? { options } : {}) } };
@@ -1394,6 +1407,7 @@ export function validatePack(manifest, files = new Map(), ctx = {}) {
     homepage: typeof m.homepage === 'string' && /^https:\/\//.test(m.homepage) ? m.homepage : null,
     license: typeof m.license === 'string' ? m.license : null, updates: typeof m.updates === 'string' && /^https:\/\//.test(m.updates) ? m.updates : null,
     needs, preview, options: keepOptions,
+    made: StillArrange.isDay(m.made) ? m.made : null, // until when its maker knew the apps (newToPack)
     look, layouts, settings, gestures, images, sounds, modules, builtin,
   };
   // Unusable option uses disappear with the option. A refused option stays at
@@ -1473,7 +1487,7 @@ const optionValue = (layer, key) => {
   const v = layer.options?.[key];
   if (v === undefined) return o.default;
   const ok = fits(specOfOption(o), v);
-  return ok.why ? o.default : ok.ok;
+  return ok.why ? o.default : givenOption(o, o.type === 'list' ? v : ok.ok);
 };
 const deref = (layer, v) => (isObj(v) && own(v, 'option') ? optionValue(layer, v.option) : v);
 const entryHolds = (layer, e, app, form) => {
@@ -1497,6 +1511,15 @@ export function resolveStack(stack, { app, form = 'desktop', input = null, contr
   const notes = new Map();
   const note = (layer, n) => { const id = layer.pack.id; if (!notes.has(id)) notes.set(id, []); notes.get(id).push(n); };
   const partOn = (l, p) => l.user || l.pack.builtin && l.pack.id === STILL_ID || (l.parts?.[p] ?? PART_ON[p]);
+  // A list as it shows here: what must stay, whoever wrote it, and the parts its writer could not know.
+  // Where a pack's option stands for it, the option's own parts are known.
+  const shown = (l, spec, raw) => {
+    const v = deref(l, raw);
+    if (spec?.type !== 'list' || !Array.isArray(v)) return v;
+    if (l.user) return StillArrange.arrange(spec, v, StillArrange.newToPerson(spec, v)).list;
+    const isNew = StillArrange.newToPack(spec, l.pack.made), offered = isObj(raw) ? l.pack.options.find((o) => o.key === raw.option).members.map((m) => m.value) : [];
+    return StillArrange.arrange(spec, v, (m) => isNew(m) && !offered.includes(m)).list;
+  };
   // The first one here that says something counts: packs from the top down, and inside a pack its entries from
   // the last up, so a later entry changes what an earlier one said.
   const entries = (part, forms = [form]) => {
@@ -1554,8 +1577,8 @@ export function resolveStack(stack, { app, form = 'desktop', input = null, contr
     if (layout.name !== name) continue;
     // One entry may be for both forms: what this form lacks, or takes otherwise, stays out here.
     for (const [k, raw] of Object.entries(e.options || {})) {
-      const value = deref(l, raw);
-      if (!own(layoutOptions, k) && offered.options[k] && !fits(offered.options[k], value).why) layoutOptions[k] = { value, from: l.pack.id };
+      const spec = offered.options[k];
+      if (!own(layoutOptions, k) && spec && !fits(spec, deref(l, raw)).why) layoutOptions[k] = { value: shown(l, spec, raw), from: l.pack.id };
     }
     // Base is the app's own arrangement whole: nothing from a pack below it shines through.
     if (l.pack.id === BASE_ID && l.pack.builtin) for (const [k, spec] of Object.entries(offered.options)) if (!own(layoutOptions, k) && spec.default !== undefined) layoutOptions[k] = { value: spec.default, from: BASE_ID };
@@ -1565,18 +1588,14 @@ export function resolveStack(stack, { app, form = 'desktop', input = null, contr
   // The person's own arrangement beats every pack, whichever pack picked the layout.
   for (const l of live) for (const [k, v] of Object.entries((l.user && l.arrange) || {})) {
     const spec = L?.options[k];
-    if (spec && !fits(spec, v).why) layoutOptions[k] = { value: v, from: 'user' };
+    if (spec && !fits(spec, v).why) layoutOptions[k] = { value: shown(l, spec, v), from: 'user' };
   }
-  // A list always holds what must stay, whoever wrote it.
-  for (const [k, o] of Object.entries(layoutOptions)) if (L?.options[k]?.type === 'list') o.value = StillArrange.arrange(L.options[k], o.value).list;
   for (const [k, spec] of Object.entries(L?.options || {})) if (!own(layoutOptions, k) && spec.default !== undefined) layoutOptions[k] = { value: spec.default, from: STILL_ID };
 
   // Settings defaults; a setting the person changed keeps their value.
   const settings = {};
-  for (const [l, e] of entries('settings')) for (const [k, raw] of Object.entries(e.values || {})) if (!own(settings, k)) settings[k] = { value: deref(l, raw), from: l.user ? 'user' : l.pack.id };
+  for (const [l, e] of entries('settings')) for (const [k, raw] of Object.entries(e.values || {})) if (!own(settings, k)) settings[k] = { value: shown(l, C.settings[k], raw), from: l.user ? 'user' : l.pack.id };
   for (const [k, spec] of Object.entries(C.settings)) if (!own(settings, k) && spec.default !== undefined) settings[k] = { value: spec.default, from: STILL_ID };
-
-  for (const [k, o] of Object.entries(settings)) if (C.settings[k]?.type === 'list') o.value = StillArrange.arrange(C.settings[k], o.value).list;
 
   // Gestures and keys: the person's, then the packs', then the app's own.
   const gestures = {};
@@ -2733,7 +2752,8 @@ export function createPacks({
       if (!o) return { ok: false, reason: W.noOption };
       const r = fits(specOfOption(o), value, W);
       if (r.why) return { ok: false, reason: r.why };
-      entryW(id).options[key] = r.ok;
+      const opts = entryW(id).options;
+      opts[key] = keptOption(o, o.type === 'list' ? value : r.ok, opts[key]);
       commit('option', id);
       return { ok: true };
     },
@@ -2751,8 +2771,13 @@ export function createPacks({
     },
 
     /** Your own changes win over every pack. */
-    setUserSetting(key, value) { if (value === undefined) delete state.user.settings[key]; else state.user.settings[key] = value; commit('user'); },
-    setUserLayout(layout, options) { if (!layout) delete state.user.layout[form_]; else state.user.layout[form_] = { layout, options }; commit('user'); },
+    setUserSetting(key, value) { if (value === undefined) delete state.user.settings[key]; else state.user.settings[key] = keepOwn(C.settings[key], value, state.user.settings[key]); commit('user'); },
+    setUserLayout(layout, options) {
+      const was = state.user.layout[form_], specs = C.layouts.find((l) => l.name === layout && l.forms.includes(form_))?.options || {};
+      if (!layout) delete state.user.layout[form_];
+      else state.user.layout[form_] = { layout, options: options && Object.fromEntries(Object.entries(options).map(([k, v]) => [k, keepOwn(specs[k], v, was?.layout === layout ? was.options?.[k] : null)])) };
+      commit('user');
+    },
 
     /** Your own arrangement: one option of the layout this app is in now (undefined
         takes it back). It stays yours whichever pack picks the layout. */
@@ -2764,11 +2789,13 @@ export function createPacks({
         if (!spec) return { ok: false, reason: W.noLayoutOption(appName, key) };
         const r = fits(spec, value, W);
         if (r.why) return { ok: false, reason: r.why };
-        mineNow[key] = r.ok;
+        mineNow[key] = spec.type === 'list' ? keepOwn(spec, value, mineNow[key]) : r.ok;
       }
       commit('user');
       return { ok: true };
     },
+    /** Your own arrangement of one option as it is kept, for an Undo that brings back all of it (setLayoutOption takes it), or undefined. */
+    ownLayoutOption: (key) => clone(state.user.arrange?.[form_]?.[key]),
     /** The layout's options as rows: [{ key, type, title, line, choices | members: [{ value,
         title, required }], min, max, value, usual, from, changed }]. usual: what packs and
         Still give without your own. Only options the app gave a title. */
@@ -2887,12 +2914,19 @@ export function createPacks({
     unread: () => [...unread],
   };
 
+  /** A person's own value as it is kept: of a list also what they hid, so a part that comes later is told from it. */
+  function keepOwn(spec, value, was) { return spec?.type === 'list' && Array.isArray(value) ? StillArrange.keepList(spec, value, was) : value; }
+  /** Base in the words of this app: "The layout you know from other music apps, in Still's look". */
+  function likeHere() {
+    const like = text(C.layouts.find((x) => x.name === 'base' && x.forms.includes(form_))?.like, lang);
+    return like && W.baseLike(like);
+  }
   function layoutNow() { return C.layouts.find((x) => x.name === resolved.layout.name && x.forms.includes(form_)); }
   function rowOf(id) {
     const p = packOf(id), e = entry(id), body = bodies.get(id);
     const has = partsHere(p, app, null);
     return {
-      id, name: p.name, version: p.version, author: p.author, description: text(p.description, lang),
+      id, name: p.name, version: p.version, author: p.author, description: (id === BASE_ID && likeHere()) || text(p.description, lang),
       builtin: p.builtin, on: e.on, asked: !!e.asked || !p.options.some((o) => o.required), canRemove: !p.builtin, canMove: true,
       parts: has.map((part) => ({ part, title: W.part[part], on: part === 'modules' ? modulesOn(id) : e.parts[part] ?? PART_ON[part] })),
       usedHere: has.length > 0,
@@ -2913,7 +2947,7 @@ export function createPacks({
     const notes = noteMap(id);
     return p.options
       .filter((o) => optionHere(o, app, form_))
-      .map((o) => ({ ...o, title: text(o.title, lang), line: text(o.line, lang), choices: o.choices?.map((c) => ({ value: c.value, title: text(c.title, lang) })), ...(o.type === 'list' ? { members: o.members.map((c) => ({ value: c.value, title: text(c.title, lang), required: o.keep.includes(c.value) })), keep: undefined } : {}), value: e.options[o.key] ?? o.default, changed: own(e.options, o.key), note: notes.get(o.key) || null }))
+      .map((o) => ({ ...o, title: text(o.title, lang), line: text(o.line, lang), choices: o.choices?.map((c) => ({ value: c.value, title: text(c.title, lang) })), ...(o.type === 'list' ? { members: o.members.map((c) => ({ value: c.value, title: text(c.title, lang), required: o.keep.includes(c.value) })), keep: undefined } : {}), value: own(e.options, o.key) ? givenOption(o, e.options[o.key]) : o.default, changed: own(e.options, o.key), note: notes.get(o.key) || null }))
       .sort((a, b) => (b.required - a.required));
   }
   // A colour an option sets that fell through: "Too faint on dark, using Still's colour".
@@ -2993,13 +3027,16 @@ export function createPacks({
 /* ---------------------------------------------------------- marketplace
    Packs others made (PACK-FORMAT.md, Marketplace): index.json in the public
    still-packs repo, read only when Browse packs is pressed (an app that
-   updates packs by itself may ask once a day, updates()). Nothing about the person goes out:
+   updates packs by itself may ask once a day, updates()). Browse packs is
+   there only while the marketplace is open. Nothing about the person goes out:
    no cookies, no referrer, no query string, no ids; the list is kept with its
    ETag and asked for again only "if changed". A download must have the
    index's size and sha256, or it is refused; then it is added like a dropped
    file. The Android kit's Market.kt does the same with the same words and
    the shared fixture ui/packs/fixtures/market.json. */
 export const MARKET = Object.freeze({
+  /** Whether the list is published (ui/packs/market.json, one value for web and Android). */
+  open: MARKET_OPEN,
   index: 'https://raw.githubusercontent.com/Hot-Sweeper/still-packs/main/index.json',
   format: 1,
   day: 24 * 60 * 60 * 1000,
@@ -3016,10 +3053,10 @@ export const MARKET_TEXT = Object.freeze({
   en: {
     offline: 'You are offline. Packs show here when you are back online.',
     stale: 'You are offline. This is the list from your last visit.',
-    unavailable: 'The packs list cannot be reached right now.',
+    unavailable: 'The packs list cannot be reached right now',
     staleAway: 'The packs list cannot be reached right now. This is the one from your last visit.',
-    unpublished: 'No packs are published yet.',
-    unread: 'The packs list could not be read.',
+    unpublished: 'No packs are published yet',
+    unread: 'The packs list could not be read',
     address: 'The marketplace address must be https, without a query',
     downloadFailed: 'It cannot be reached right now. Try again later',
     downloadOffline: 'You are offline. Try again when you are back online',
@@ -3043,10 +3080,10 @@ export const MARKET_TEXT = Object.freeze({
   de: {
     offline: 'Du bist offline. Die Packs erscheinen hier, sobald du wieder online bist.',
     stale: 'Du bist offline. Das ist die Liste von deinem letzten Besuch.',
-    unavailable: 'Die Liste der Packs ist gerade nicht erreichbar.',
+    unavailable: 'Die Liste der Packs ist gerade nicht erreichbar',
     staleAway: 'Die Liste der Packs ist gerade nicht erreichbar. Das ist die von deinem letzten Besuch.',
-    unpublished: 'Es sind noch keine Packs veröffentlicht.',
-    unread: 'Die Liste der Packs ließ sich nicht lesen.',
+    unpublished: 'Es sind noch keine Packs veröffentlicht',
+    unread: 'Die Liste der Packs ließ sich nicht lesen',
     address: 'Die Adresse des Marktplatzes muss https sein, ohne Abfrage',
     downloadFailed: 'Es ist gerade nicht erreichbar. Versuch es später noch mal',
     downloadOffline: 'Du bist offline. Versuch es noch mal, wenn du wieder online bist',
@@ -3159,9 +3196,10 @@ const pictureKind = (b) => (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b
  * page's fetch or a stand-in (tests, the gallery, a host's bridge: marketFetch,
  * for a page that may not reach the internet itself); online: false when the
  * computer has no connection (only then does anything say Offline); store: { load, save } for
- * the cached list ({ v, index, etag, body, at, checked }); now: the clock.
+ * the cached list ({ v, index, etag, body, at, checked }); now: the clock;
+ * open: whether there is a marketplace yet (tests and the gallery say so themselves).
  */
-export function createMarket({ index = MARKET.index, fetch: get = globalThis.fetch?.bind(globalThis), store = memoryStore(), now = Date.now, lang = 'en', labels = {}, online = () => globalThis.navigator?.onLine !== false } = {}) {
+export function createMarket({ index = MARKET.index, open = MARKET.open, fetch: get = globalThis.fetch?.bind(globalThis), store = memoryStore(), now = Date.now, lang = 'en', labels = {}, online = () => globalThis.navigator?.onLine !== false } = {}) {
   const M = marketWords(lang, labels);
   const indexOk = marketAddress(index);
   const loaded = store.load();
@@ -3206,16 +3244,16 @@ export function createMarket({ index = MARKET.index, fetch: get = globalThis.fet
     return inflight;
   }
   return {
-    index, words: M,
+    index, open, words: M,
     /** Browse packs opened: the list, asked for again (if changed). */
     browse: () => refresh(),
     /** The list as last read, without asking (null before the first). */
     cached: () => (cache?.body ? fromCache(null) : null),
     /** Newer versions of installed packs. Asks the network at most once a day
         (force: now); otherwise, and with ask: false (the Packs page before
-        Browse is pressed), answers from the list as last read. */
+        Browse is pressed), answers from the list as last read. Closed: nothing. */
     async updates(installed, { force = false, ask = true } = {}) {
-      if (!ask && !cache?.body) return [];
+      if (!open || (!ask && !cache?.body)) return [];
       const due = !ask ? false : force || !cache || now() - (cache.checked || 0) >= MARKET.day;
       const r = due ? await refresh() : fromCache(null);
       return marketUpdates(r.packs || [], installed);
@@ -3305,6 +3343,6 @@ async function savedAgain(bytes, type) {
 }
 
 export { STILL_PACK, BASE_PACK };
-export const { arrange, PLACES, GESTURES, GESTURE_PLACES, triggerKind, triggerTitle, keyTrigger } = StillArrange;
+export const { arrange, keepList, newToPack, newToPerson, isDay, LISTS_FROM, PLACES, GESTURES, GESTURE_PLACES, triggerKind, triggerTitle, keyTrigger } = StillArrange;
 /** Readable source for every module (still-modules.js), for check.mjs and the marketplace. */
 export const moduleSourceProblems = StillModules.moduleSourceProblems;

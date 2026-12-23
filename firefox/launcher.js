@@ -68,6 +68,9 @@ async function main() {
   const boxed = sandbox.sandboxAvailable() ? await sandbox.prepare({ runtime, profile, dataRoot }) : null;
   if (boxed) console.log('Sandbox: on');
   process.on('exit', () => boxed?.cleanup());
+  // Still asks to be started again by leaving this mark before it closes (StillHost.restart).
+  const again = path.join(profile, 'still-restart');
+  if (!running) fs.rmSync(again, { force: true });
   const child = spawn(boxed ? boxed.command : firefox[0], boxed ? [...boxed.args, '--', ...firefox] : firefox.slice(1), {
     cwd: runtime,
     // Where Still's own helpers are, `still devices` and `still quiet` (StillHost.sys.mjs).
@@ -93,10 +96,12 @@ async function main() {
     boxed?.cleanup();
     process.exitCode = code || 0;
     // Still has closed: a ready update takes over now (update.js), and
-    // Restart to update starts it again.
+    // Restart to update and Restart now start it again.
     try {
       const { root, restart } = update.afterQuit();
-      if (restart) {
+      const asked = !running && fs.existsSync(again);
+      if (asked) fs.rmSync(again, { force: true });
+      if (restart || asked) {
         const launcher = path.join(root || path.resolve(__dirname, '..'), 'firefox', 'launcher.js');
         spawn(process.execPath, [launcher], { detached: true, stdio: 'ignore' }).unref();
       }

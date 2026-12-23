@@ -134,12 +134,13 @@ window.installStillPacks = function (still) {
   const narrow = window.matchMedia("(max-width: 720px)");
   const NAV = ["back", "forward", "reload"];
   const PANELS = { bookmarks: "star", history: "history", downloads: "download", chat: "chat", settings: "settings" };
-  const TITLES = { back: "Back", forward: "Forward", reload: "Reload", bookmarks: "Bookmarks", history: "History", downloads: "Downloads", chat: "Side chat", settings: "Settings" };
+  const TITLES = { back: localize("Back"), forward: localize("Forward"), reload: localize("Reload"), bookmarks: localize("Bookmarks"), history: localize("History"),
+    downloads: localize("Downloads"), chat: localize("Side chat"), settings: localize("Settings") };
   const made = {};
   function button(name) {
     if (buttons[name]) return buttons[name];
     if (made[name]) return made[name];
-    const title = localize(TITLES[name]);
+    const title = TITLES[name];
     const node = h("button", { class: `top-control ${PANELS[name] ? "mode-control" : "nav-control"}`, type: "button", title, "aria-label": title, "data-button": name },
       icon(PANELS[name] || name, "control-icon"));
     node.addEventListener("click", (event) => { if (PANELS[name]) still.openMode(event, name); else still.actions[name](gBrowser.selectedTab); });
@@ -155,7 +156,7 @@ window.installStillPacks = function (still) {
     const at = options["address.position"];
     // A column has no room beside a page this narrow: the row takes over.
     if (narrow.matches && (tabs === "left" || tabs === "right")) tabs = "top";
-    const was = root.getAttribute("still-tabs");
+    const was = `${root.getAttribute("still-tabs")} ${root.hasAttribute("still-base")}`;
     const set = (key, value) => { if (value === "slides") root.removeAttribute(key); else root.setAttribute(key, value); };
     set("still-tabs", tabs);
     set("still-address", at);
@@ -172,7 +173,7 @@ window.installStillPacks = function (still) {
     fill(address.nav, at === "slides" ? [] : nav);
     fill(slideNav, at === "slides" ? nav : []);
     if (slideNav.childElementCount) { if (slideNav.parentNode !== chrome) chrome.prepend(slideNav); } else slideNav.remove();
-    if (was !== root.getAttribute("still-tabs")) still.placed();
+    if (was !== `${root.getAttribute("still-tabs")} ${root.hasAttribute("still-base")}`) still.placed();
     sync();
   }
   function sync() {

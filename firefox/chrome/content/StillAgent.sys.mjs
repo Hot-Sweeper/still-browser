@@ -17,7 +17,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LoginHelper: "resource://gre/modules/LoginHelper.sys.mjs",
   WebDriverBiDiConnection: "chrome://remote/content/webdriver-bidi/WebDriverBiDiConnection.sys.mjs",
   UserContextManager: "chrome://remote/content/shared/UserContextManager.sys.mjs",
-  StillSync: "resource://still/StillSync.sys.mjs"
+  StillSync: "resource://still/StillSync.sys.mjs",
+  localize: "resource://still/StillWords.sys.mjs"
 });
 
 const { setTimeout, clearTimeout, setInterval, clearInterval } = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
@@ -2120,8 +2121,8 @@ const METHODS = {
       }
     }
     const first = lines[0][0];
-    const label = { click: "Clicking", double: "Double-clicking", right: "Right-clicking", move: "Pointing", drag: "Drawing" }[action] || "Clicking";
-    const shown = await this.aim(tab, { context, x: first.x, y: first.y, width: 1, height: 1, name: located?.name || "" }, label);
+    const shown = await this.aim(tab, { context, x: first.x, y: first.y, width: 1, height: 1, name: located?.name || "" },
+      { click: "Clicking", double: "Double-clicking", right: "Right-clicking", move: "Pointing", drag: "Drawing" }[action] || "Clicking");
     const buttonId = action === "right" ? 2 : ({ left: 0, middle: 1, right: 2 }[button] ?? 0);
     const at = (p, duration = 0) => ({ type: "pointerMove", x: Math.round(p.x), y: Math.round(p.y), duration });
     const steps = [];
@@ -2164,7 +2165,7 @@ const METHODS = {
     const tab = tabById(id);
     for (const file of paths) if (!(await IOUtils.exists(file))) throw fail(`File not found: ${file}`, "no_file");
     const target = await this.locate(tab, ref, { scroll: false });
-    this.touch(tab, "Uploading", { target: paths.length === 1 ? PathUtils.filename(paths[0]) : `${paths.length} files` });
+    this.touch(tab, "Uploading", { target: paths.length === 1 ? PathUtils.filename(paths[0]) : lazy.localize("{count} files", { count: paths.length }) });
     const bidi = await this.engine();
     // Firefox only lets a page's process build File objects from paths while
     // dom.file.createInChild is on (automation normally leaves it on). Turn

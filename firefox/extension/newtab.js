@@ -9,6 +9,10 @@ const SEARCH_BASE = 'http://127.0.0.1:48230/';
 const DEFAULT_CATEGORIES = ['general', 'images'];
 const CATEGORIES = ['general', 'images', 'videos', 'news'];
 const root = document.documentElement;
+// The page's words. On the desktop build.js adds a dictionary (still-strings.js) and swaps this for it.
+let localize = (text, values = {}) => text.replace(/\{(\w+)\}/g, (hole, name) => values[name] ?? hole);
+/** A sentence with an element where its one {name} stands. */
+const around = (sentence, node) => { const [before, after] = sentence.split(/\{\w+\}/); return [document.createTextNode(before), node, document.createTextNode(after)]; };
 // On Android the native shell supplies the chosen mode, including OLED.
 if (!globalThis.stillPhone) {
   const scheme = matchMedia('(prefers-color-scheme: dark)');
@@ -274,9 +278,9 @@ async function renderSuggestions() {
   // Only real matches open the list; Enter already searches or opens an
   // address, so a lone "search for what you typed" row adds nothing.
   if (!matches.length && !direct) { hideSuggestions(); return; }
-  suggestions = direct ? [{ kind: 'page', url: address, title: 'Go to ' + query, label: '' }] : [
+  suggestions = direct ? [{ kind: 'page', url: address, title: localize('Go to {address}', { address: query }), label: '' }] : [
     ...matches.map((match) => ({ kind: 'page', ...match })),
-    { kind: 'search', title: query, label: 'Search' }
+    { kind: 'search', title: query, label: localize('Search') }
   ];
   // Prefer a strong history hit (typed the start of a site) over searching.
   selected = matches[0]?.score >= 900 ? 0 : suggestions.length - 1;
@@ -286,7 +290,7 @@ async function renderSuggestions() {
       glyph,
       el('span', { class: 'title', text: item.title }),
       direct ? null : el('span', { class: 'detail', text: item.kind === 'page' ? shortUrl(item.url) : item.label }));
-    row.title = item.kind === 'page' ? `${item.title}\n${item.url}` : `Search for ${item.title}`;
+    row.title = item.kind === 'page' ? `${item.title}\n${item.url}` : localize('Search for {query}', { query: item.title });
     row.addEventListener('mousedown', (event) => event.preventDefault());
     row.addEventListener('mouseenter', () => { selected = index; paintSelection(); });
     row.addEventListener('click', () => choose(item));
@@ -387,7 +391,7 @@ function skeleton(category) {
 function notice(title, detail, retry) {
   const box = el('div', { class: 'notice', role: 'status' }, el('strong', { text: title }), document.createTextNode(detail));
   if (retry) {
-    const button = el('button', { type: 'button', text: 'Try again' });
+    const button = el('button', { type: 'button', text: localize('Try again') });
     button.addEventListener('click', retry);
     box.append(el('br'), button);
   }
@@ -519,7 +523,7 @@ function imageResult(item, index) {
   const aspect = width && height ? Math.min(3, Math.max(0.33, width / height)) : 4 / 3;
   const ratio = `${aspect} / 1`;
   const img = el('img', { src, alt: item.title || '', loading: 'lazy', referrerpolicy: 'no-referrer', style: `aspect-ratio:${ratio}` });
-  const tile = el('button', { type: 'button', class: 'image-tile', title: item.title || '', 'aria-label': `Preview: ${item.title || hostOf(item.url)}` },
+  const tile = el('button', { type: 'button', class: 'image-tile', title: item.title || '', 'aria-label': `${localize('Preview')}: ${item.title || hostOf(item.url)}` },
     img, el('span', { class: 'caption', text: item.source || hostOf(item.url) }));
   tile.dataset.aspect = String(aspect);
   img.addEventListener('error', () => tile.remove(), { once: true });
@@ -664,7 +668,7 @@ function renderPage(data, query, category, page) {
     for (const correction of data.corrections || []) {
       const link = el('a', { href: `?q=${encodeURIComponent(correction)}`, text: correction });
       link.addEventListener('click', (event) => { event.preventDefault(); search(correction, { category }); });
-      nodes.push(el('div', { class: 'correction' }, document.createTextNode('Did you mean '), link, document.createTextNode('?')));
+      nodes.push(el('div', { class: 'correction' }, ...around(localize('Did you mean {word}?'), link)));
     }
     if (category === 'general') {
       // Skip answers that only repeat the topic panel's summary.
@@ -691,21 +695,21 @@ function renderPage(data, query, category, page) {
     if (refusing.length) {
       // Engines that rate-limit or demand a CAPTCHA return nothing; say so
       // instead of claiming the web has no results.
-      nodes.push(notice('Search engines are not answering right now',
-        `${refusing.join(', ')} refused this search, usually because of too many requests from this connection. Try again in a few minutes.`,
+      nodes.push(notice(localize('Search engines are not answering right now'),
+        localize('{engines} refused this search, usually because of too many requests from this connection. Try again in a few minutes.', { engines: refusing.join(', ') }),
         () => search(query, { category, push: false, animate: false })));
     } else {
-      nodes.push(notice('No results', `Still Search found nothing for “${query}”. Try fewer or different words.`));
+      nodes.push(notice(localize('No results'), localize('Still Search found nothing for “{query}”. Try fewer or different words.', { query })));
     }
   }
   return { nodes, count: built.length };
 }
 
 function moreButton(query, category, page) {
-  const button = el('button', { type: 'button', class: 'more', text: 'More results' });
+  const button = el('button', { type: 'button', class: 'more', text: localize('More results') });
   button.addEventListener('click', async () => {
     button.disabled = true;
-    button.textContent = 'Loading…';
+    button.textContent = localize('Loading…');
     const controller = new AbortController();
     searchController = controller;
     try {
@@ -720,7 +724,7 @@ function moreButton(query, category, page) {
     } catch {
       if (current.query !== query) return;
       button.disabled = false;
-      button.textContent = 'More results';
+      button.textContent = localize('More results');
     }
   });
   return button;
@@ -805,12 +809,13 @@ async function search(query, { category = 'general', push = true, animate = true
   window.scrollTo({ top: 0 });
   try {
     const data = known || await cachedResults(query, category, controller.signal);
+    await localConfig; // the page's words
     if (controller.signal.aborted || current.query !== query || current.category !== category) return;
     const { nodes, count } = renderPage(data, query, category, 1);
     const extra = [];
     const related = category === 'general' ? (data.suggestions || []).slice(0, 6) : [];
     if (related.length) {
-      const row = el('div', { class: 'related' }, document.createTextNode('Related: '));
+      const row = el('div', { class: 'related' }, document.createTextNode(`${localize('Related')}: `));
       for (const text of related) {
         const link = el('a', { href: `?q=${encodeURIComponent(text)}`, text });
         link.addEventListener('click', (event) => { event.preventDefault(); search(text); });
@@ -831,8 +836,8 @@ async function search(query, { category = 'general', push = true, animate = true
     if (category === 'general') setTimeout(() => { if (current.query === query) cachedResults(query, 'images').catch(() => {}); }, 350);
   } catch {
     if (controller.signal.aborted || current.query !== query) return;
-    results.replaceChildren(notice('Still Search is not responding',
-      'The local search service did not answer. It starts with Still; if this keeps happening, restart Still.',
+    results.replaceChildren(notice(localize('Still Search is not responding'),
+      localize('The local search service did not answer. It starts with Still; if this keeps happening, restart Still.'),
       () => search(query, { category, push: false, animate: false })));
   }
 }
@@ -1154,7 +1159,7 @@ function renderSummaryBody(text, sources, { streaming = false } = {}) {
   if (card?.pending) return [summaryWaitDots()];
   if (card?.kind === 'math') {
     const copy = card.result
-      ? el('button', { type: 'button', class: 'summary-copy', 'aria-label': 'Copy result', title: 'Copy result' }, svgIcon(COPY_GLYPH))
+      ? el('button', { type: 'button', class: 'summary-copy', 'aria-label': localize('Copy result'), title: localize('Copy result') }, svgIcon(COPY_GLYPH))
       : null;
     copy?.addEventListener('click', () => copyCardText(card.result, copy, true));
     const head = (card.expr || copy)
@@ -1170,7 +1175,7 @@ function renderSummaryBody(text, sources, { streaming = false } = {}) {
   }
   if (card?.kind === 'translate') {
     const copy = card.result
-      ? el('button', { type: 'button', class: 'summary-copy', 'aria-label': 'Copy translation', title: 'Copy translation' }, svgIcon(COPY_GLYPH))
+      ? el('button', { type: 'button', class: 'summary-copy', 'aria-label': localize('Copy translation'), title: localize('Copy translation') }, svgIcon(COPY_GLYPH))
       : null;
     copy?.addEventListener('click', () => copyCardText(card.result, copy, true));
     const lang = (card.from || card.to)
@@ -1181,7 +1186,7 @@ function renderSummaryBody(text, sources, { streaming = false } = {}) {
       : el('span');
     const alts = card.alt.length
       ? el('div', { class: 'summary-tr-alts' }, ...card.alt.map((item) => {
-        const chip = el('button', { type: 'button', class: 'summary-alt', text: item, title: `Copy ${item}` });
+        const chip = el('button', { type: 'button', class: 'summary-alt', text: item, title: localize('Copy {text}', { text: item }) });
         chip.addEventListener('click', () => copyCardText(item, chip, false));
         return chip;
       }))
@@ -1210,9 +1215,9 @@ function summaryTurn(question) {
 const SUMMARY_RETRIES = [0, 1500, 4000];
 
 function failureReason(error) {
-  if (error?.status) return `answered with error ${error.status}`;
-  if (error?.message === 'empty') return 'sent back an empty answer';
-  return 'could not be reached';
+  if (error?.status) return localize('No summary: your GridAPI answered with error {code}.', { code: error.status });
+  if (error?.message === 'empty') return localize('No summary: your GridAPI sent back an empty answer.');
+  return localize('No summary: your GridAPI could not be reached.');
 }
 
 async function runTurn(state, turn, endpoint) {
@@ -1240,8 +1245,8 @@ async function runTurn(state, turn, endpoint) {
       if (streamed) break;
     }
   }
-  const retry = el('button', { type: 'button', class: 'summary-retry', text: 'Try again' });
-  turn.body.replaceChildren(el('span', { class: 'summary-error', text: `No summary: your GridAPI ${failureReason(failure)}. ` }), retry);
+  const retry = el('button', { type: 'button', class: 'summary-retry', text: localize('Try again') });
+  turn.body.replaceChildren(el('span', { class: 'summary-error', text: `${failureReason(failure)} ` }), retry);
   retry.addEventListener('click', async () => {
     turn.body.replaceChildren(el('span', { class: 'summary-wait', 'aria-hidden': 'true' }, el('i'), el('i'), el('i')));
     const block = turn.node.closest('.summary');
@@ -1273,10 +1278,10 @@ async function renderSummary(data, query) {
   summaryCache.set(query, state);
 
   const turns = el('div', { class: 'summary-turns' });
-  const ask = el('input', { class: 'summary-ask', type: 'text', placeholder: 'Ask about these results', 'aria-label': 'Follow-up question about these results', autocomplete: 'off', spellcheck: 'false' });
+  const ask = el('input', { class: 'summary-ask', type: 'text', placeholder: localize('Ask about these results'), 'aria-label': localize('Follow-up question about these results'), autocomplete: 'off', spellcheck: 'false' });
   const form_ = el('form', { class: 'summary-form', hidden: true }, ask);
-  const follow = el('button', { type: 'button', class: 'summary-follow', hidden: true }, svgIcon(FOLLOW_GLYPH), document.createTextNode('Follow up'));
-  const block = el('section', { class: 'summary', 'aria-label': 'Summary', 'aria-busy': 'true' }, turns, follow, form_);
+  const follow = el('button', { type: 'button', class: 'summary-follow', hidden: true }, svgIcon(FOLLOW_GLYPH), document.createTextNode(localize('Follow up')));
+  const block = el('section', { class: 'summary', 'aria-label': localize('Summary'), 'aria-busy': 'true' }, turns, follow, form_);
   // Follow up opens a small field in its place; leaving it empty folds it back.
   const fold = () => { form_.hidden = true; follow.hidden = false; };
   follow.addEventListener('click', () => {
@@ -1396,7 +1401,7 @@ function setViewpoint(x, y, scale, animate = false) {
   const label = `${Math.round(scale * 100)}%`;
   if (fitButton.textContent !== label) {
     fitButton.textContent = label;
-    fitButton.setAttribute('aria-label', `Fit to window, currently ${label}`);
+    fitButton.setAttribute('aria-label', localize('Fit to window, currently {size}', { size: label }));
   }
   smaller.disabled = scale <= 1;
   larger.disabled = scale >= MAX_ZOOM;
@@ -1488,7 +1493,7 @@ async function loadOriginal(v, item, source) {
     }
     return;
   }
-  if (full !== thumb) meta.textContent = [source, 'Preview only'].filter(Boolean).join(' · ');
+  if (full !== thumb) meta.textContent = [source, localize('Preview only')].filter(Boolean).join(' · ');
 }
 
 function showInLightbox(index, step = 0, offset = 0) {

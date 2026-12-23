@@ -4227,7 +4227,8 @@
 :root[still-address] #still-chrome .utility-panel[data-at="site"] { position: fixed; right: auto; left: calc(var(--still-inset-left) + 12px); top: calc(var(--still-inset-top) + 8px); transform-origin: 20px top; }
 :root[still-address="bottom"] #still-chrome .utility-panel[data-at="site"] { top: auto; bottom: calc(var(--still-inset-bottom) + 8px); transform-origin: 20px bottom; }
 
-/* Base's own look: squarer tabs, and Still's name before the address. */
+/* Base's own look: tabs of the usual width from the left and a plus after the
+   last one, squarer, and Still's name before the address. */
 .base-brand { display: none; }
 :root[still-base] {
   & #still-chrome :is(.slot-surface, .slot.empty) { border-radius: calc(12px * var(--still-radius, 1)); }
@@ -4248,6 +4249,13 @@
   }
 }
 @media (max-width: 720px) { :root[still-base] .base-brand strong { display: none; } }
+:root[still-base][still-tabs="top"] #still-chrome {
+  & .slot-row { grid-template-columns: repeat(var(--slot-pages, 1), minmax(0, 240px)); }
+  & .slot-row:has(> .slot.empty) { grid-template-columns: repeat(var(--slot-pages, 1), minmax(0, 240px)) var(--still-tab-height); }
+  & .slot.empty { padding: 0; background: transparent; border-color: transparent; }
+  & .slot.empty:is(:hover, :focus-visible, .drop-load, .drop-new) { background: var(--empty-fill-hover); }
+  & .slot.empty :is(.slot-empty-label, .slot-drop-hint) { display: none; }
+}
 :root[inDOMFullscreen] #still-address { display: none; }
 
 /* ------------------------------------- where a pack's module may draw */

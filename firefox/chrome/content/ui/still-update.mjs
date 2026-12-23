@@ -14,8 +14,8 @@ export function createUpdateRow(doc, makeIcon, initial) {
   const action = element('button', 'st-update-action');
   action.type = 'button';
   copy.append(heading, detail);
-  row.append(makeIcon('check'), copy, action);
-  let glyph = 'check';
+  row.append(makeIcon('reload'), copy, action);
+  let glyph = 'reload';
   let check;
   let run;
   const checkNow = () => { if (check) check(); };
@@ -32,7 +32,9 @@ export function createUpdateRow(doc, makeIcon, initial) {
   });
 
   // Keep the focused control and the ring in place between progress events.
-  row.setUpdate = ({ title, note = '', icon = 'check', onCheck, label, onAction, progress, checking = false }) => {
+  // checked: a check worked and there is nothing newer. Only then the tick; without it the sign for checking.
+  row.setUpdate = ({ title, note = '', icon = 'check', checked = false, onCheck, label, onAction, progress, checking = false }) => {
+    if (icon === 'check' && (!checked || checking)) icon = 'reload';
     if (icon !== glyph) {
       row.firstElementChild.replaceWith(makeIcon(icon));
       glyph = icon;
