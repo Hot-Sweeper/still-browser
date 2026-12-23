@@ -618,7 +618,7 @@ export function checkFromModule(raw, slot) {
       if (!keys('key') || typeof msg.key !== 'string' || !KEY.test(msg.key)) return bad('key');
       return { ok: true, msg };
     // A real pointer or key press inside the frame: focus may follow it.
-    case 'touch': return keys() ? { ok: true, msg } : bad('touch takes nothing');
+    case 'touch': return keys('finger') && typeof msg.finger === 'boolean' ? { ok: true, msg } : bad('touch needs finger');
     // Focus came in and nothing in the frame asked for it (a screen reader). soon: right after a key or something that opened.
     case 'outside': return keys('soon') && typeof msg.soon === 'boolean' ? { ok: true, msg } : bad('outside needs soon');
     // That press is over: did it end in a field people write in? turn: which stay of the focus this is (keys answers it).
