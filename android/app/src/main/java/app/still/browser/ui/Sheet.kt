@@ -541,6 +541,8 @@ fun AddressSheet(
                     }
             ) {
                 val incoming = barSlideTarget
+                // The buttons beside the address (still layout, bar.buttons); Base keeps Still's here.
+                val barButtons = phoneLayout().let { if (it.base) PhoneLayout.Still.buttons else it.buttons }
                 if (incoming != null && barSlideDir != 0 && barWidth > 0 && barSlideActive) {
                     val incomingUrl = urlFor(incoming)
                     val incomingStarred = !incoming.empty && store.bookmarkFor(incoming.url) != null
@@ -549,7 +551,7 @@ fun AddressSheet(
                             .fillMaxSize()
                             .graphicsLayer { translationX = barSlideX.value + barSlideDir * (barWidth + barGapPx) }
                     ) {
-                        PageBarPreview(incoming, incomingUrl, incomingStarred)
+                        PageBarPreview(incoming, incomingUrl, incomingStarred, barButtons)
                     }
                 }
                 Box(
@@ -616,6 +618,10 @@ fun AddressSheet(
                             if (now >= 0) pick(now) else hot = -1
                         },
                         onIconTap = { if (holdOpen) hideHold() else { holdOpen = true; learnt() } },
+                        buttons = barButtons,
+                        onShare = {
+                            context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, slot.url), null))
+                        },
                     )
                 }
             }
@@ -944,46 +950,58 @@ private fun SettingsList(app: StillApp, onPair: () -> Unit, onPacks: () -> Unit,
             scroll.scrollTo(scroll.maxValue)
         }
     }
-    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 12.dp)) {
-        SectionTitle(stringResource(R.string.theme))
-        ThemeSwatches(store.theme) { store.theme = it; store.changed() }
-        val group = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(t.c.text.copy(alpha = 0.05f))
-        // Packs, in the Theme group: what a pack changes, and which are on.
-        // and Pages follow your theme (ecosystem DESIGN.md, Shared settings).
-        Spacer(Modifier.height(12.dp))
-        Column(group) {
-            LocalPacks.current?.let { packs -> PacksRow(packs, onPacks); Hairline() }
-            SwitchRow(StillGlyph.Theme, stringResource(R.string.dark_pages), stringResource(R.string.dark_pages_detail), store.darkPages) {
-                store.darkPages = it; store.chosen += "pages_follow_theme"; store.changed()
-            }
+    val packs = LocalPacks.current
+    packs?.version
+    val view = androidx.compose.ui.platform.LocalView.current
+    val devices = LocalDevices.current
+    // A packable switch (contracts/settings.json): yours wins, else a pack's, else Still's.
+    // When a pack decides, the row says which; changing it makes it yours.
+    @Composable
+    fun packed(key: String, glyph: StillGlyph, title: Int, detail: Int, on: Boolean) {
+        val from = packs?.let { Packed.from(it, key) }
+        SwitchRow(glyph, stringResource(title), if (from != null) stringResource(R.string.packed_from, from) else stringResource(detail), on) {
+            if (packs != null) Packed.set(packs, store, key, it) else store.changed()
         }
-        Spacer(Modifier.height(20.dp))
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 12.dp)) {
+        val group = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(t.c.text.copy(alpha = 0.05f))
+        // 1. Still's own groups, the ones used most first (ecosystem DESIGN.md, The Settings page).
         SearchSettings(app, group)
         Spacer(Modifier.height(20.dp))
         SectionTitle(stringResource(R.string.browsing))
         Column(group) {
             DefaultBrowserRow()
-            SwitchRow(StillGlyph.Eye, stringResource(R.string.reading_progress), stringResource(R.string.reading_progress_detail), store.readingProgress) {
-                store.readingProgress = it; store.chosen += "reading_progress"; store.changed()
-            }
+            packed("reading_progress", StillGlyph.Eye, R.string.reading_progress, R.string.reading_progress_detail, store.readingProgress)
+            Hairline()
+            packed("peek_links", StillGlyph.Link, R.string.peek_links, R.string.peek_links_detail, store.peekLinks)
             Hairline()
             SwitchRow(StillGlyph.Bell, stringResource(R.string.site_notifications_setting), stringResource(R.string.site_notifications_detail), store.siteNotifications) {
                 store.siteNotifications = it; store.changed()
             }
-        }
-        Spacer(Modifier.height(20.dp))
-        SectionTitle(stringResource(R.string.haptics))
-        Column(group) {
-            SwitchRow(StillGlyph.Haptics, stringResource(R.string.haptics), stringResource(R.string.haptics_detail), store.haptics) {
-                store.haptics = it; Tactile.enabled = it; store.changed()
+            // Your own packable switches go back to what the packs and Still give.
+            val mine = packs?.let { p -> Packed.keys.filter { Packed.yours(p, it) } }.orEmpty()
+            if (packs != null && mine.isNotEmpty()) {
+                val was = mine.associateWith { packs.engine.setting(it) as? Boolean }
+                val toasts = devices?.toasts
+                val back = stringResource(KitR.string.still_is_back)
+                val undo = stringResource(KitR.string.still_undo)
+                Hairline()
+                SettingsRow(StillGlyph.History, stringResource(KitR.string.still_put_back), stringResource(KitR.string.still_put_back_line), chevron = false, tap = Tap.None, onClick = {
+                    mine.forEach { Packed.set(packs, store, it, null) }
+                    Tactile.play(view, Tap.Confirm)
+                    toasts?.show(back, undo) { was.forEach { (k, v) -> Packed.set(packs, store, k, v) } }
+                })
             }
         }
+        // Layout: where the address sits, what is beside it, the new tab page; then the gestures.
+        if (packs != null) KitGroups { LayoutGroup(packs, devices?.toasts ?: rememberStillToasts()); GesturesGroup(packs, devices?.toasts ?: rememberStillToasts()) }
         Spacer(Modifier.height(20.dp))
         SectionTitle(stringResource(R.string.computer))
         // Home is Still on your computer: tabs, passwords and cookies. The kit's Devices
         // group below is the other link: packs and settings with all your computers.
         BasicText(stringResource(R.string.home_what), Modifier.padding(start = 6.dp, end = 6.dp, bottom = 10.dp).offset(y = (-4).dp),
             style = t.type.small.copy(color = t.c.muted))
+        store.version // connected or not shows at once
         val pairing = store.pairing
         Column(group) {
             if (pairing == null) {
@@ -1005,20 +1023,63 @@ private fun SettingsList(app: StillApp, onPair: () -> Unit, onPacks: () -> Unit,
                 SettingsRow(StillGlyph.Close, stringResource(R.string.unpair), null, onClick = { scope.launch { app.sync.unpair() } })
             }
         }
-        // The kit's Devices, under Home and without its own Home switch, so one Home shows.
-        // Connect turns it on; its Connect row says what it shares.
-        LocalDevices.current?.let { d ->
-            Box(Modifier.layout { m, c ->
-                // The kit's group pads 16 dp at the sides; this list already has its gutters.
-                val pad = 16.dp.roundToPx()
-                val p = m.measure(c.copy(minWidth = c.minWidth + 2 * pad, maxWidth = c.maxWidth + 2 * pad))
-                layout(c.maxWidth, p.height) { p.place(-pad, 0) }
-            }) { DevicesGroup(d.sync, d.toasts, LocalPacks.current, home = false) }
+        // 2. Theme: the swatches, Packs, then Still's own theme row.
+        Spacer(Modifier.height(20.dp))
+        SectionTitle(stringResource(R.string.theme))
+        ThemeSwatches(store.theme) { store.theme = it; store.changed() }
+        Spacer(Modifier.height(12.dp))
+        Column(group) {
+            packs?.let { PacksRow(it, onPacks); Hairline() }
+            packed("pages_follow_theme", StillGlyph.Theme, R.string.dark_pages, R.string.dark_pages_detail, store.darkPages)
         }
-        // Updates, the last group in every Still app's settings (ecosystem DESIGN.md).
+        // 3. Haptics.
+        Spacer(Modifier.height(20.dp))
+        SectionTitle(stringResource(R.string.haptics))
+        Column(group) {
+            SettingsRow(StillGlyph.Haptics, stringResource(R.string.haptics), stringResource(R.string.haptics_detail), tap = Tap.None, chevron = false, switch = store.haptics,
+                onClick = { val on = !store.haptics; store.haptics = on; Tactile.enabled = on; store.changed(); if (on) Tactile.play(view, Tap.On) }) { StillSwitch(store.haptics) }
+        }
+        // 5. Devices: the kit's, without its own Home switch (Still's Home is above).
+        devices?.let { d -> KitGroups { DevicesGroup(d.sync, d.toasts, packs, home = false) } }
+        // 6. More, folded: Language.
+        LanguageRow(group)
+        // 7. Updates, the last group in every Still app's settings.
         Spacer(Modifier.height(20.dp))
         SectionTitle(stringResource(R.string.app_version))
         UpdateSettings(app, group)
+    }
+}
+
+/** The kit's own groups pad 16 dp at the sides; this list already has its gutters. */
+@Composable
+private fun KitGroups(content: @Composable () -> Unit) {
+    Column(Modifier.layout { m, c ->
+        val pad = 16.dp.roundToPx()
+        val p = m.measure(c.copy(minWidth = c.minWidth + 2 * pad, maxWidth = c.maxWidth + 2 * pad))
+        layout(c.maxWidth, p.height) { p.place(-pad, 0) }
+    }) { content() }
+}
+
+/**
+ * More, folded: Language, which follows the system unless you choose one (Android's own per
+ * app language, from Android 13; before it the system's is the only one, and More is not shown).
+ */
+@Composable
+private fun LanguageRow(group: Modifier) {
+    if (android.os.Build.VERSION.SDK_INT < 33) return
+    val context = LocalContext.current
+    val lm = remember { context.getSystemService(android.app.LocaleManager::class.java) } ?: return
+    val tags = listOf("", "en", "de")
+    var chosen by remember { mutableStateOf(lm.applicationLocales.get(0)?.language.orEmpty().takeIf { it in tags } ?: "") }
+    Spacer(Modifier.height(20.dp))
+    Column(group) {
+        MoreSettings(stringResource(R.string.language)) {
+            ChoiceRow(StillGlyph.Globe, stringResource(R.string.language), stringResource(R.string.language_line),
+                listOf(stringResource(R.string.language_system), stringResource(R.string.language_en), stringResource(R.string.language_de)), tags.indexOf(chosen)) { i ->
+                chosen = tags[i]
+                lm.applicationLocales = if (tags[i].isEmpty()) android.os.LocaleList.getEmptyLocaleList() else android.os.LocaleList.forLanguageTags(tags[i])
+            }
+        }
     }
 }
 
@@ -1033,7 +1094,8 @@ private fun UpdateSettings(app: StillApp, group: Modifier) {
     val scope = rememberCoroutineScope()
     val updater = app.updater
     val release = updater.available
-    Column(group) {
+    // No pack changes what an update says (Trusted parts), as in the kit's own group.
+    Trusted { Column(group) {
         // A download for going back shows in the fold, not here.
         val updating = updater.chosen == null || updater.chosen == release
         // The kit's version row or Update ready row, fed from Still's own updater.
@@ -1063,11 +1125,11 @@ private fun UpdateSettings(app: StillApp, group: Modifier) {
         LaunchedEffect(Unit) { updater.notes() }
         if (updater.hasNotes) {
             Hairline()
-            SettingsRow(StillGlyph.Star, stringResource(R.string.whats_new), null,
+            SettingsRow(StillGlyph.Star, stringResource(KitR.string.still_update_whatsnew, BuildConfig.VERSION_NAME), stringResource(KitR.string.still_update_whatsnew_note),
                 onClick = { scope.launch { updater.notes()?.let { updater.showing = it } } })
         }
         Hairline()
-        SwitchRow(StillGlyph.Sync, stringResource(KitR.string.still_update_auto), stringResource(KitR.string.still_update_auto_note), store.autoUpdate) {
+        SwitchRow(StillGlyph.Reload, stringResource(KitR.string.still_update_auto), stringResource(KitR.string.still_update_auto_note), store.autoUpdate) {
             store.autoUpdate = it; store.changed()
         }
         // Going back: from the computer as an ordinary update when it has
@@ -1086,7 +1148,7 @@ private fun UpdateSettings(app: StillApp, group: Modifier) {
             androidx.compose.animation.AnimatedVisibility(open,
                 enter = androidx.compose.animation.fadeIn(tween(StillTokens.peekEnterMs, easing = StillTokens.easeOutStrong)) + androidx.compose.animation.expandVertically(tween(StillTokens.peekEnterMs, easing = StillTokens.easeOutStrong), expandFrom = Alignment.Top),
                 exit = androidx.compose.animation.fadeOut(tween(StillTokens.pressOutMs)) + androidx.compose.animation.shrinkVertically(tween(StillTokens.pressOutMs), shrinkTowards = Alignment.Top)) {
-                Column(Modifier.fillMaxWidth().padding(start = 52.dp, end = 14.dp, bottom = 14.dp)) {
+                Column(Modifier.fillMaxWidth().underWords().padding(end = 14.dp, bottom = 14.dp)) {
                     if (back != null) {
                         val going = updater.chosen == back
                         val progress = updater.progress.takeIf { going }
@@ -1113,7 +1175,7 @@ private fun UpdateSettings(app: StillApp, group: Modifier) {
                 }
             }
         }
-    }
+    } }
 }
 
 /**
@@ -1238,7 +1300,7 @@ private fun PhoneModel(app: StillApp) {
     }
     if (now is OnDeviceModel.Status.Downloading) {
         val k = (now.done.toFloat() / now.total.coerceAtLeast(1)).coerceIn(0.02f, 1f)
-        Box(Modifier.padding(start = 52.dp, end = 14.dp, bottom = 10.dp).fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(t.c.text.copy(alpha = 0.08f))) {
+        Box(Modifier.underWords().padding(end = 14.dp, bottom = 10.dp).fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(t.c.text.copy(alpha = 0.08f))) {
             Box(Modifier.fillMaxWidth(k).height(3.dp).clip(RoundedCornerShape(2.dp)).background(t.c.text.copy(alpha = 0.55f)))
         }
     }
@@ -1248,7 +1310,7 @@ private fun PhoneModel(app: StillApp) {
         listOf(stringResource(R.string.gemma_e2b), stringResource(R.string.gemma_e4b)),
         sizes.indexOf(variant),
         { i -> if (!busy && sizes[i] != variant) { store.gemmaModel = sizes[i].id; store.changed(); refresh() } },
-        Modifier.padding(start = 52.dp, end = 14.dp, bottom = 12.dp),
+        Modifier.underWords().padding(end = 14.dp, bottom = 12.dp),
     )
     if (now is OnDeviceModel.Status.Ready) {
         Hairline()

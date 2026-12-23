@@ -346,6 +346,8 @@ html.still-yt-own ytm-browse { display: none !important; }
 .still-yt-text h3 {
   display: -webkit-box;
   overflow: hidden;
+  /* YouTube caps its headings just short of two of these lines. */
+  max-height: none !important;
   margin: 0;
   color: var(--ink);
   font: 500 15px/21px Roboto, Arial, sans-serif;

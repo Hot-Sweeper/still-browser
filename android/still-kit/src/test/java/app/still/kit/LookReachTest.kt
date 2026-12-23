@@ -84,10 +84,13 @@ class LookReachTest {
         // Endless turning is not a gesture's answer; everything else moves in the look's time.
         val times = sources.flatMap { (f, s) -> s.lines().filter { Regex("tween\\(\\s*\\d").containsMatchIn(it) && "infiniteRepeatable" !in it }.map { "$f: ${it.trim()}" } }
         assertEquals("a duration a pack cannot change (glide, fold or a token)", emptyList<String>(), times)
-        // True pills and the sheet's handle: half their own height, whatever the look says.
-        val pills = setOf("2", "13", "17", "20")
+        // Round by what they are, whatever the look says: the switch (13) and the sheet's handle (2).
+        val pills = setOf("2", "13")
         val corners = sources.flatMap { (f, s) -> Regex("RoundedCornerShape\\((\\d+)\\.dp").findAll(s).filter { it.groupValues[1] !in pills }.map { "$f: ${it.value}" } }
-        assertEquals("a corner a pack cannot change (rounded)", emptyList<String>(), corners)
+        assertEquals("a corner a pack cannot change (rounded, pill)", emptyList<String>(), corners)
+        // A knob, a swatch, a line, a dot. A pill or a round button is pill(its height): square at corners 0.
+        val circles = sources.filterKeys { it != "Look.kt" }.mapValues { (_, s) -> Regex("(?<!import androidx.compose.foundation.shape.)CircleShape|percent = 50").findAll(s).count() }.filterValues { it > 0 }
+        assertEquals("round by what it is, or pill()?", mapOf("Settings.kt" to 6, "ColorSheet.kt" to 1, "Switch.kt" to 2, "Arrangement.kt" to 1, "Packs.kt" to 1), circles)
         val sizes = sources.filterKeys { it != "Look.kt" }.flatMap { (f, s) -> s.lines().filter { Regex("fontSize = [^,)]*\\.sp(?! \\*)").containsMatchIn(it) && "scale" !in it }.map { "$f: ${it.trim()}" } }
         assertEquals("a font size without the look's scale", emptyList<String>(), sizes)
     }

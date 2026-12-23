@@ -31,7 +31,11 @@ android {
         targetCompatibility = JavaVersion.VERSION_21
     }
     testOptions {
+        // Pages are drawn on the computer (Robolectric): no phone, no emulator.
+        unitTests.isIncludeAndroidResources = true
         unitTests.all { test ->
+            // Where those tests leave their pictures, to look at.
+            test.systemProperty("still.shots", System.getenv("STILL_KIT_SHOTS") ?: layout.buildDirectory.dir("shots").get().asFile.path)
             // The shared pack fixtures (ui/packs/fixtures) and tokens.json: beside the kit in the
             // ecosystem, synced into src/test/ in an app's copy.
             val eco = file("../ui/packs/fixtures")
@@ -56,6 +60,10 @@ dependencies {
     implementation("org.bouncycastle:bcprov-jdk18on:1.86")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    testImplementation("androidx.test.ext:junit:1.3.0")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("androidx.compose.ui:ui-test-manifest")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
 }

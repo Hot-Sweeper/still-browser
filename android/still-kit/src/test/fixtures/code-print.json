@@ -1,0 +1,240 @@
+{
+ "$comment": "What a yes to a pack's code stands for (PACK-FORMAT.md, Safety): codePrint in still-packs.js and PackZip.codePrint. `print` is the pack's own; every change in `same` keeps it, every one in `other` gives another. A change is laid over the manifest and the files; null takes a file away.",
+ "manifest": {
+  "format": 1,
+  "id": "org.test.code",
+  "name": "Code",
+  "version": "1.0.0",
+  "author": "Kim",
+  "description": "One",
+  "look": [
+   {
+    "colors": {
+     "dark": {
+      "still-accent": "#ff9e64"
+     }
+    }
+   }
+  ],
+  "images": [
+   {
+    "files": {
+     "logo": "images/home.svg"
+    }
+   }
+  ],
+  "modules": [
+   {
+    "slot": "still-music.tabs",
+    "contract": 1,
+    "web": "modules/bar.mjs",
+    "permissions": {
+     "network": [
+      "a.example.org"
+     ]
+    }
+   }
+  ]
+ },
+ "files": {
+  "modules/bar.mjs": "still.mount((root) => { root.textContent = 'a'; });\n",
+  "modules/heart.svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M0 0h24\"/></svg>",
+  "images/home.svg": "<svg viewBox=\"0 0 10 10\"/>"
+ },
+ "print": "93a79a0a4eff70e83e3b5971f32912e9c796354ed585125b6a8629b23b57c9a8",
+ "same": [
+  {
+   "what": "another version",
+   "manifest": {
+    "version": "1.1.0"
+   },
+   "files": {}
+  },
+  {
+   "what": "another description",
+   "manifest": {
+    "description": "Two"
+   },
+   "files": {}
+  },
+  {
+   "what": "another colour",
+   "manifest": {
+    "look": [
+     {
+      "colors": {
+       "dark": {
+        "still-accent": "#00aaff"
+       }
+      }
+     }
+    ]
+   },
+   "files": {}
+  },
+  {
+   "what": "another layout and setting",
+   "manifest": {
+    "layouts": [
+     {
+      "layout": "base"
+     }
+    ],
+    "settings": [
+     {
+      "values": {
+       "a.b": true
+      }
+     }
+    ]
+   },
+   "files": {}
+  },
+  {
+   "what": "another picture",
+   "manifest": {},
+   "files": {
+    "images/home.svg": "<svg viewBox=\"0 0 20 20\"/>"
+   }
+  },
+  {
+   "what": "an option",
+   "manifest": {
+    "options": [
+     {
+      "key": "x",
+      "type": "switch",
+      "title": "X",
+      "default": true
+     }
+    ]
+   },
+   "files": {}
+  },
+  {
+   "what": "the same in another order",
+   "manifest": {
+    "modules": [
+     {
+      "permissions": {
+       "network": [
+        "a.example.org"
+       ]
+      },
+      "web": "modules/bar.mjs",
+      "contract": 1,
+      "slot": "still-music.tabs"
+     }
+    ]
+   },
+   "files": {}
+  }
+ ],
+ "other": [
+  {
+   "what": "another id",
+   "manifest": {
+    "id": "org.test.other"
+   },
+   "files": {}
+  },
+  {
+   "what": "another name",
+   "manifest": {
+    "name": "Kode"
+   },
+   "files": {}
+  },
+  {
+   "what": "another author",
+   "manifest": {
+    "author": "Sam"
+   },
+   "files": {}
+  },
+  {
+   "what": "another host",
+   "manifest": {
+    "modules": [
+     {
+      "slot": "still-music.tabs",
+      "contract": 1,
+      "web": "modules/bar.mjs",
+      "permissions": {
+       "network": [
+        "b.example.org"
+       ]
+      }
+     }
+    ]
+   },
+   "files": {}
+  },
+  {
+   "what": "another place",
+   "manifest": {
+    "modules": [
+     {
+      "slot": "still-music.player",
+      "contract": 1,
+      "web": "modules/bar.mjs",
+      "permissions": {
+       "network": [
+        "a.example.org"
+       ]
+      }
+     }
+    ]
+   },
+   "files": {}
+  },
+  {
+   "what": "another version of the place",
+   "manifest": {
+    "modules": [
+     {
+      "slot": "still-music.tabs",
+      "contract": 2,
+      "web": "modules/bar.mjs"
+     }
+    ]
+   },
+   "files": {}
+  },
+  {
+   "what": "other code",
+   "manifest": {},
+   "files": {
+    "modules/bar.mjs": "still.mount(() => {});\n"
+   }
+  },
+  {
+   "what": "another picture of the module",
+   "manifest": {},
+   "files": {
+    "modules/heart.svg": "<svg viewBox=\"0 0 24 24\"/>"
+   }
+  },
+  {
+   "what": "one more file beside the code",
+   "manifest": {},
+   "files": {
+    "modules/more.svg": "<svg viewBox=\"0 0 24 24\"/>"
+   }
+  },
+  {
+   "what": "a font",
+   "manifest": {},
+   "files": {
+    "fonts/a.woff2": "x"
+   }
+  },
+  {
+   "what": "a file less",
+   "manifest": {},
+   "files": {
+    "modules/heart.svg": null
+   }
+  }
+ ]
+}

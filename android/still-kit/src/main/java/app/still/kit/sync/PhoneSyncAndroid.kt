@@ -105,7 +105,7 @@ object StillPhoneSync {
     private var one: PhoneSyncHolder? = null
 
     @Synchronized
-    private fun holder(ctx: Context) = one ?: PhoneSyncHolder({ Log.w("StillSync", "Sync is not available: " + failureWords(it)) }) { config, approvals, settings -> open(ctx, config, approvals, settings) }.also { one = it }
+    private fun holder(ctx: Context) = one ?: PhoneSyncHolder({ Log.w("StillSync", "Sync is not available: " + failureWords(it)) }) { config -> open(ctx, config) }.also { one = it }
 
     /** The device's keys could not be opened when last asked, and may be later (a busy Keystore): ask [get] again. */
     fun later(context: Context) = supported && holder(context.applicationContext).later
@@ -113,16 +113,16 @@ object StillPhoneSync {
     /**
      * The app's PhoneSync. null below Android 13, and while the Keystore cannot seal or open its
      * keys ([later]: ask again; the sealed keys stay as they are). [app]: its id ("still-music");
-     * [appName]: how other devices list it. [contract]: the app's contract: only the settings it
-     * names and does not mark local sync, none without it. [localSettings]: more keys that stay
-     * on this phone. [approvals]: this phone's module approvals, pack id to fingerprint. Asked
+     * [appName]: how other devices list it. [contract]: the app's contract: of what the person
+     * set only what it offers and does not mark local syncs, nothing without it. [localSettings]: more keys that stay
+     * on this phone. Asked
      * again, or after the periodic job made the instance, what is said here counts from now on.
      */
-    fun get(context: Context, app: String, appName: String, localSettings: List<String> = emptyList(), approvals: () -> Map<String, String> = { emptyMap() }, settings: SyncedSettings? = null, contract: Map<String, Any?>? = null): PhoneSync? {
+    fun get(context: Context, app: String, appName: String, localSettings: List<String> = emptyList(), contract: Map<String, Any?>? = null): PhoneSync? {
         if (!supported) return null
         val ctx = context.applicationContext
         // A Keystore that cannot be opened (a broken phone, Robolectric) leaves sync off, never the app down.
-        return holder(ctx).app(PhoneSyncConfig(dir(ctx), File(ctx.filesDir, "packs"), app, deviceName(ctx, appName), "phone", localSettings, contract), appName, approvals, settings)
+        return holder(ctx).app(PhoneSyncConfig(dir(ctx), File(ctx.filesDir, "packs"), app, deviceName(ctx, appName), "phone", localSettings, contract), appName)
     }
 
     /** From what the app said last: the job in a process the app did not start. */
@@ -132,8 +132,8 @@ object StillPhoneSync {
         return holder(ctx).job(dir(ctx), File(ctx.filesDir, "packs")) { deviceName(ctx, it) }
     }
 
-    private fun open(ctx: Context, config: PhoneSyncConfig, approvals: (() -> Map<String, String>)?, settings: SyncedSettings?): PhoneSync {
-        val s = PhoneSync(config, KeystoreBox(), approvals = approvals, tailnet = { Tailnet.suffix(ctx) }, settings = settings, folderContext = Dispatchers.Main, testHosts = debugHosts)
+    private fun open(ctx: Context, config: PhoneSyncConfig): PhoneSync {
+        val s = PhoneSync(config, KeystoreBox(), tailnet = { Tailnet.suffix(ctx) }, folderContext = Dispatchers.Main, testHosts = debugHosts)
         s.onPacks = { synchronized(packsListeners) { packsListeners.toList() }.forEach { runCatching { it() } } }
         // The job runs only while there is something for it.
         scope.launch { s.status.map { it.job }.distinctUntilChanged().collect { schedule(ctx, it) } }

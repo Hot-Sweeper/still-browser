@@ -86,6 +86,12 @@ object StillSearch {
         return template.replace("{q}", Uri.encode(query))
     }
 
+    /** A page of Still's own extension, told by its address (made anew on every phone). */
+    fun isOwn(app: StillApp, url: String?): Boolean {
+        val base = pageBase(app)?.trimEnd('/')?.takeIf { it.startsWith("moz-extension://") } ?: return false
+        return url != null && (url == base || url.startsWith("$base/"))
+    }
+
     fun isPage(url: String) = url.startsWith("moz-extension://") && "/search/newtab.html" in url
 
     /** What was searched on a Still Search page, for the address field. */

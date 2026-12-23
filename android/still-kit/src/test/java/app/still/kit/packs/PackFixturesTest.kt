@@ -104,4 +104,45 @@ class PackFixturesTest {
             assertEquals((fx["expect"] as List<*>).map { e -> listOf((e as Map<*, *>)["where"]) + (e[lang] as List<*>) }, v.dropped.map { listOf(it.where, it.thing, it.why) })
         }
     }
+
+    /** An entry for every app: what only another app may have is told to nobody using the pack, as the web kit does it. */
+    @Test fun whatOnlyAnotherAppMayHave() {
+        val fx = Json.parse(File(Fx.dir, "elsewhere.json").readText()).obj()
+        @Suppress("UNCHECKED_CAST") val contract = fx["contract"] as Map<String, Any?>
+        val files = fx["files"].obj().entries.associate { (k, v) -> k.toString() to v.toString().toByteArray() }
+        fun want(list: String, lang: String) = (fx[list] as List<*>).map { listOf(it.obj()["where"], it.obj()[lang]) }
+        for (lang in listOf("en", "de")) {
+            val v = PackValidator.validate(fx["manifest"], files, PackContext("still-music", "Still Music", contract, words = PackWords.of(lang)))
+            assertEquals(want("elsewhere", lang), v.elsewhere.map { listOf(it.where, it.reason) })
+            assertEquals(want("left", lang), v.dropped.map { listOf(it.where, it.reason) })
+        }
+    }
+
+    /** An entry for both forms counts in the form that has it, and the wrong form is named: as the web kit does it. */
+    @Test fun whatOnlyOneFormHas() {
+        val fx = Json.parse(File(Fx.dir, "forms.json").readText()).obj()
+        val deep = Json.parse(File(Fx.dir, "contract-deep.json").readText()).obj()
+        for (lang in listOf("en", "de")) for (form in listOf("desktop", "phone")) {
+            val packs = StillPacks(app = "still-music", appName = "Still Music", form = form, contract = deep, store = MemoryPackStore(), lang = lang, words = PackWords.of(lang))
+            val r = packs.addFolder(mapOf("still-pack.json" to Json.stringify(fx["manifest"]).toByteArray()))
+            assertEquals((fx["left"] as List<*>).map { e -> listOf(e.obj()["where"]) + (e.obj()[lang] as List<*>) }, r.left.map { listOf(it.where, it.thing, it.why) })
+            assertEquals("base", packs.layout().name)
+            assertJson(fx["layout"].obj()[form], packs.layout().options, "$form $lang")
+        }
+    }
+
+    @Test fun `inside a pack the last entry that holds here counts, and Base above a pack is the app's own arrangement whole`() {
+        val fx = Json.parse(File(Fx.dir, "order.json").readText()).obj()
+        val deep = Json.parse(File(Fx.dir, "contract-deep.json").readText()).obj()
+        val id = fx["manifest"].obj()["id"] as String
+        for (one in fx["cases"] as List<*>) {
+            val c = one.obj()
+            val packs = StillPacks(app = "still-music", appName = "Still Music", form = c["form"] as String, contract = deep, store = MemoryPackStore())
+            assertTrue(packs.addFolder(mapOf("still-pack.json" to Json.stringify(fx["manifest"]).toByteArray())).left.isEmpty())
+            for ((k, v) in c["options"].obj()) packs.setOption(id, k, v)
+            if (c["below"] == true) { packs.setOn(Look.BASE_ID, true); packs.move(Look.BASE_ID, 0) }
+            for ((key, want) in c["want"].obj()) assertJson(want, Fx.at(packs.resolved, key), "${c["form"]} ${c["options"]} ${c["below"]} $key")
+            for ((k, v) in c["gestures"].obj()) assertEquals(k, v, packs.gesture(k))
+        }
+    }
 }

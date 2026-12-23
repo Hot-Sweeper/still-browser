@@ -1,0 +1,83 @@
+{
+  "version": "0.14.17",
+  "date": "2026-12-22",
+  "summary": "Pages run on behind the clock now, and packs reach the whole browser.",
+  "de": {
+    "summary": "Seiten laufen jetzt hinter der Uhr weiter, und Packs reichen in den ganzen Browser."
+  },
+  "new": [
+    {
+      "title": "Base, the bar you know",
+      "line": "Turn Base on in Packs: the address, back, a new tab, your tabs and a menu sit in one bar at the bottom. Swipe the bar up for all your tabs.",
+      "media": { "src": "base.jpg", "alt": "A page with the Base bar at the bottom: address, back, new tab, tabs and menu" },
+      "de": {
+        "title": "Base, die Leiste, die du kennst",
+        "line": "Schalte Base unter Packs ein: Adresse, Zurück, ein neuer Tab, deine Tabs und ein Menü stehen in einer Leiste unten. Wisch die Leiste hoch für alle Tabs."
+      }
+    },
+    {
+      "title": "Packs from a file",
+      "line": "Add a .stillpack from your phone. It can bring colours, corners, room, icons, a logo, a background, sounds, where the address bar sits, the new tab page's order and what each swipe does. Order, switch off, remove and Undo work at once.",
+      "media": { "src": "packs.jpg", "alt": "The Packs page with the pack Kiln on, its options and its parts" },
+      "de": {
+        "title": "Packs aus einer Datei",
+        "line": "Füge ein .stillpack von deinem Handy hinzu. Es kann Farben, Ecken, Abstände, Symbole, ein Logo, einen Hintergrund, Töne mitbringen, wo die Adressleiste steht, die Reihenfolge der neuen Seite und was jede Wischgeste tut. Reihenfolge, Ausschalten, Entfernen und Rückgängig wirken sofort."
+      }
+    },
+    {
+      "title": "Language",
+      "line": "Settings, More, Language: English or German, whatever your phone uses.",
+      "de": {
+        "title": "Sprache",
+        "line": "Einstellungen, Mehr, Sprache: Englisch oder Deutsch, egal was dein Handy nutzt."
+      }
+    }
+  ],
+  "changed": [
+    {
+      "title": "Settings",
+      "was": "Theme first",
+      "now": "Search first",
+      "line": "Settings has the order of every Still app: Search, Browsing, Layout, Gestures and keys, Home, Theme, Haptics, Devices, More, Updates. Every row is still there.",
+      "de": {
+        "title": "Einstellungen",
+        "was": "Design zuerst",
+        "now": "Suche zuerst",
+        "line": "Die Einstellungen haben die Reihenfolge aller Still Apps: Suche, Surfen, Anordnung, Gesten und Tasten, Zuhause, Design, Haptik, Geräte, Mehr, Updates. Jede Zeile ist noch da."
+      }
+    },
+    {
+      "title": "Back",
+      "line": "Back closes the tab strip and the menu before it leaves a page.",
+      "de": {
+        "title": "Zurück",
+        "line": "Zurück schließt die Tableiste und das Menü, bevor es eine Seite verlässt."
+      }
+    },
+    {
+      "title": "Status bar",
+      "line": "The page itself goes on behind the clock as you scroll, with nothing over it. A site's fixed header stays below the clock.",
+      "de": {
+        "title": "Statusleiste",
+        "line": "Beim Scrollen geht die Seite selbst hinter der Uhr weiter, ohne etwas darüber. Eine feste Kopfzeile bleibt unter der Uhr."
+      }
+    },
+    {
+      "title": "Still Search",
+      "line": "It uses the search on your phone from the start. It no longer asks to reach devices on your network first.",
+      "de": {
+        "title": "Still Search",
+        "line": "Nutzt von Anfang an die Suche auf deinem Handy. Fragt nicht mehr vorher, ob es Geräte in deinem Netzwerk erreichen darf."
+      }
+    },
+    {
+      "title": "Pictures",
+      "line": "Swiping through pictures goes on when the picture under your finger changes.",
+      "de": {
+        "title": "Bilder",
+        "line": "Das Wischen durch Bilder geht weiter, wenn das Bild unter deinem Finger wechselt."
+      }
+    }
+  ],
+  "removed": []
+}

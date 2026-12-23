@@ -37,6 +37,45 @@ class Slot(index: Int) {
      * up behind the status bar so a header, a glow or a gradient reaches the top.
      */
     var tint by mutableStateOf<List<Int>?>(null)
+    /**
+     * The page may go up behind the clock: it scrolls, and nothing of it stays at the
+     * top, where the clock would cover it (assets/still-ext/ends.js).
+     */
+    var under by mutableStateOf(false)
+    /** Something of the page stays at its top right now: it rests below the clock. */
+    var head = false
+    /** How far the page has gone up behind the clock, in pixels (ui/PageView.kt). */
+    var raise by mutableFloatStateOf(0f)
+    /** Whether what lies behind the clock is light; null until it was looked at. */
+    var bright by mutableStateOf<Boolean?>(null)
+    /** Where the page stands, in the screen's pixels, by the compositor. */
+    var scrollY = 0f
+        private set
+    private var scrolledAt = 0L
+    private var scrollPace = 0f
+    var view: app.still.browser.ui.PageView? = null
+
+    fun scrolled(y: Float) {
+        val was = scrollY
+        val now = android.os.SystemClock.uptimeMillis()
+        val seen = if (now - scrolledAt in 1..60) (y - was) * 1000f / (now - scrolledAt) else 0f
+        // The step that reaches the top is cut short: the one before it knows the speed.
+        val v = if (y <= 0.5f && seen < 0f) minOf(seen, scrollPace) else seen
+        scrollPace = seen
+        scrolledAt = now
+        scrollY = y
+        view?.scrolled(was, y, v)
+    }
+
+    /** What the page says about its top; [fresh] when it has only just come. */
+    fun top(under: Boolean, head: Boolean, y: Double, settled: Boolean, fresh: Boolean) {
+        this.head = head
+        if (fresh || settled) this.under = under
+        if (fresh && y <= 1.0) view?.fresh()
+        view?.settle()
+    }
+
+    fun emptied() { under = false; head = false; raise = 0f; bright = null; scrollY = 0f }
     /** How far down a long page you have read (0 to 1), from the page itself. */
     var reading by mutableFloatStateOf(0f)
     /**
@@ -210,6 +249,7 @@ class Slots(private val app: StillApp) {
         slot.progress = 0f
         slot.shot = null
         slot.tint = null
+        slot.emptied()
         java.io.File(app.cacheDir, "shots").listFiles { f -> f.name.startsWith("slot-$index.") }?.forEach { it.delete() }
         app.store.saveSlot(index, null)
     }
@@ -383,34 +423,6 @@ class Slots(private val app: StillApp) {
         }
         session.permissionDelegate = permissions
 
-        // The page reports how far down it has been read (assets/still-ext/page.js).
-        app.cookies.withExtension { extension ->
-            if (!session.isOpen) return@withExtension
-            session.webExtensionController.setMessageDelegate(extension, object : org.mozilla.geckoview.WebExtension.MessageDelegate {
-                override fun onMessage(nativeApp: String, message: Any, sender: org.mozilla.geckoview.WebExtension.MessageSender): GeckoResult<Any>? {
-                    val json = message as? org.json.JSONObject ?: return null
-                    if (json.optString("type") == "read") {
-                        slot.reading = json.optDouble("p", 0.0).toFloat().coerceIn(0f, 1f)
-                        return null
-                    }
-                    if (json.optString("type") == "ends") {
-                        slot.ends = (if (json.optBoolean("top")) 1 else 0) or (if (json.optBoolean("bottom")) 2 else 0)
-                        return null
-                    }
-                    if (json.optString("type") == "footer") {
-                        slot.ownFooter = json.optBoolean("on")
-                        return null
-                    }
-                    if (json.optString("type") == "haptic") {
-                        listener?.onHaptic(json.optString("kind"))
-                        return null
-                    }
-                    // Still Search's page in this slot.
-                    return StillSearch.answer(app, json)
-                }
-            }, "still")
-        }
-
         session.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onPageStart(session: GeckoSession, url: String) {
                 slot.reading = 0f
@@ -447,6 +459,13 @@ class Slots(private val app: StillApp) {
             }
         }
 
+        // The compositor's own word on where the page is, with every frame it draws.
+        session.setCompositorScrollDelegate(object : GeckoSession.CompositorScrollDelegate {
+            override fun onScrollChanged(session: GeckoSession, update: GeckoSession.ScrollPositionUpdate) {
+                slot.scrolled(update.scrollY * update.zoom)
+            }
+        })
+
         session.scrollDelegate = object : GeckoSession.ScrollDelegate {
             private var lastY = 0
             override fun onScrollChanged(session: GeckoSession, scrollX: Int, scrollY: Int) {
@@ -463,6 +482,39 @@ class Slots(private val app: StillApp) {
         session.promptDelegate = prompts
 
         session.open(app.runtime)
+
+        // What the page reports: how far down it has been read (assets/still-ext/page.js), its
+        // ends and its top (ends.js). Only once the session is open: before that it is not heard.
+        app.cookies.withExtension { extension ->
+            if (!session.isOpen) return@withExtension
+            session.webExtensionController.setMessageDelegate(extension, object : org.mozilla.geckoview.WebExtension.MessageDelegate {
+                override fun onMessage(nativeApp: String, message: Any, sender: org.mozilla.geckoview.WebExtension.MessageSender): GeckoResult<Any>? {
+                    val json = message as? org.json.JSONObject ?: return null
+                    if (json.optString("type") == "read") {
+                        slot.reading = json.optDouble("p", 0.0).toFloat().coerceIn(0f, 1f)
+                        return null
+                    }
+                    if (json.optString("type") == "ends") {
+                        slot.ends = (if (json.optBoolean("top")) 1 else 0) or (if (json.optBoolean("bottom")) 2 else 0)
+                        return null
+                    }
+                    if (json.optString("type") == "top") {
+                        slot.top(json.optBoolean("under"), json.optBoolean("head"), json.optDouble("y", 0.0), json.optBoolean("settled"), json.optBoolean("fresh"))
+                        return null
+                    }
+                    if (json.optString("type") == "footer") {
+                        slot.ownFooter = json.optBoolean("on")
+                        return null
+                    }
+                    if (json.optString("type") == "haptic") {
+                        listener?.onHaptic(json.optString("kind"))
+                        return null
+                    }
+                    // Still Search's page in this slot.
+                    return StillSearch.answer(app, json)
+                }
+            }, "still")
+        }
         session.setActive(slot.index == current)
         return session
     }

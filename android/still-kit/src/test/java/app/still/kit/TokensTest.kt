@@ -66,4 +66,18 @@ class TokensTest {
         assertEquals("light", look.haptics)
         assertEquals(StillTokens.oled.canvas, look.oled.canvas)
     }
+
+    /** Quiet lines take the muted colour, a pack's as it is and never its accent; Still's own light one stays the darker grey. */
+    @Test fun quietLinesTakeTheMutedColour() {
+        fun quiet(name: String, light: Map<String, String>): Color {
+            val packs = StillPacks("still-test")
+            if (light.isNotEmpty()) assertTrue(packs.addManifest(mapOf("format" to 1.0, "id" to "org.test.clay", "name" to "Clay", "version" to "1.0.0", "author" to "Test", "look" to listOf(mapOf("colors" to mapOf("light" to light, "dark" to light.mapValues { "#c9b8ad" }))))).ok)
+            return theme(name, name != "light", StillLook.of(packs.look())).quiet
+        }
+        assertEquals(StillTokens.light.accent, quiet("light", emptyMap()))
+        assertEquals(StillTokens.dark.muted, quiet("dark", emptyMap()))
+        assertEquals("a pack's accent never", StillTokens.light.accent, quiet("light", mapOf("still-accent" to "#a03a17")))
+        assertEquals(Color(0xFF765343), quiet("light", mapOf("still-accent" to "#a03a17", "still-muted" to "#765343")))
+        assertEquals(Color(0xFFC9B8AD), quiet("dark", mapOf("still-accent" to "#a03a17", "still-muted" to "#765343")))
+    }
 }

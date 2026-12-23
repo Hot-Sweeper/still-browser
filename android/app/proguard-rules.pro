@@ -7,7 +7,7 @@
 -keep class com.google.ai.edge.litert.** { *; }
 -dontwarn com.google.ai.edge.**
 
-# The live status bar reads GeckoView's display (no public getter) to take a
-# small picture of the page's top edge each frame (ui/Browser.kt liveEdgeOf).
--keepclassmembers class org.mozilla.geckoview.GeckoView { *** mDisplay; }
--keepclassmembers class org.mozilla.geckoview.GeckoView$Display { *** mDisplay; }
+# Page pictures and the clock's colour are copied from the surface Gecko draws on,
+# reached as its own text magnifier does it (ui/Browser.kt copyPage).
+-keepclassmembers class org.mozilla.geckoview.GeckoSession { *** mCompositor; }
+-keepclassmembers class org.mozilla.geckoview.GeckoSession$Compositor { *** getMagnifiableSurface(); boolean isReady(); }

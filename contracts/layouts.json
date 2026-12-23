@@ -436,8 +436,8 @@
         "phone"
       ],
       "line": {
-        "en": "The bar floats at the bottom",
-        "de": "Die Leiste schwebt unten"
+        "en": "Your slots float at the bottom, the page fills the screen",
+        "de": "Deine Slots schweben unten, die Seite füllt den Bildschirm"
       },
       "options": [
         {
@@ -448,10 +448,106 @@
             "de": "Adressleiste"
           },
           "choices": [
-            "top",
-            "bottom"
+            "bottom",
+            "top"
           ],
           "default": "bottom"
+        },
+        {
+          "key": "bar.buttons",
+          "type": "list",
+          "title": {
+            "en": "Buttons by the address",
+            "de": "Tasten neben der Adresse"
+          },
+          "line": {
+            "en": "In the sheet's bar, in this order",
+            "de": "In der Leiste des Blatts, in dieser Reihenfolge"
+          },
+          "members": [
+            {
+              "value": "bookmark",
+              "title": {
+                "en": "Bookmark",
+                "de": "Lesezeichen setzen"
+              }
+            },
+            {
+              "value": "reload",
+              "title": {
+                "en": "Reload",
+                "de": "Neu laden"
+              }
+            },
+            {
+              "value": "share",
+              "title": {
+                "en": "Share",
+                "de": "Teilen"
+              }
+            },
+            {
+              "value": "back",
+              "title": {
+                "en": "Back",
+                "de": "Zurück"
+              }
+            },
+            {
+              "value": "forward",
+              "title": {
+                "en": "Forward",
+                "de": "Vor"
+              }
+            }
+          ],
+          "max": 3,
+          "default": [
+            "bookmark",
+            "reload"
+          ]
+        },
+        {
+          "key": "newtab.sections",
+          "type": "list",
+          "title": {
+            "en": "New tab page",
+            "de": "Neuer Tab"
+          },
+          "line": {
+            "en": "What it shows, in this order",
+            "de": "Was er zeigt, in dieser Reihenfolge"
+          },
+          "members": [
+            {
+              "value": "brand",
+              "title": {
+                "en": "Name",
+                "de": "Name"
+              }
+            },
+            {
+              "value": "search",
+              "title": {
+                "en": "Search",
+                "de": "Suche"
+              }
+            },
+            {
+              "value": "sites",
+              "title": {
+                "en": "Often visited",
+                "de": "Oft besucht"
+              }
+            }
+          ],
+          "required": [
+            "search"
+          ],
+          "default": [
+            "brand",
+            "search"
+          ]
         }
       ]
     },
@@ -461,8 +557,8 @@
         "phone"
       ],
       "line": {
-        "en": "The address bar stays at the top",
-        "de": "Die Adressleiste bleibt oben"
+        "en": "The address bar at the top with your tabs and a menu, as you know it",
+        "de": "Die Adressleiste oben mit deinen Tabs und einem Menü, wie du es kennst"
       },
       "options": [
         {
@@ -477,6 +573,119 @@
             "bottom"
           ],
           "default": "top"
+        },
+        {
+          "key": "bar.buttons",
+          "type": "list",
+          "title": {
+            "en": "Buttons in the bar",
+            "de": "Tasten in der Leiste"
+          },
+          "line": {
+            "en": "Settings is always in the menu",
+            "de": "Einstellungen sind immer im Menü"
+          },
+          "members": [
+            {
+              "value": "newTab",
+              "title": {
+                "en": "New tab",
+                "de": "Neuer Tab"
+              }
+            },
+            {
+              "value": "tabs",
+              "title": {
+                "en": "Tabs",
+                "de": "Tabs"
+              }
+            },
+            {
+              "value": "back",
+              "title": {
+                "en": "Back",
+                "de": "Zurück"
+              }
+            },
+            {
+              "value": "forward",
+              "title": {
+                "en": "Forward",
+                "de": "Vor"
+              }
+            },
+            {
+              "value": "reload",
+              "title": {
+                "en": "Reload",
+                "de": "Neu laden"
+              }
+            },
+            {
+              "value": "bookmarks",
+              "title": {
+                "en": "Bookmarks",
+                "de": "Lesezeichen"
+              }
+            },
+            {
+              "value": "menu",
+              "title": {
+                "en": "Menu",
+                "de": "Menü"
+              }
+            }
+          ],
+          "required": [
+            "menu"
+          ],
+          "max": 4,
+          "default": [
+            "tabs",
+            "menu"
+          ]
+        },
+        {
+          "key": "newtab.sections",
+          "type": "list",
+          "title": {
+            "en": "New tab page",
+            "de": "Neuer Tab"
+          },
+          "line": {
+            "en": "What it shows, in this order",
+            "de": "Was er zeigt, in dieser Reihenfolge"
+          },
+          "members": [
+            {
+              "value": "brand",
+              "title": {
+                "en": "Name",
+                "de": "Name"
+              }
+            },
+            {
+              "value": "search",
+              "title": {
+                "en": "Search",
+                "de": "Suche"
+              }
+            },
+            {
+              "value": "sites",
+              "title": {
+                "en": "Often visited",
+                "de": "Oft besucht"
+              }
+            }
+          ],
+          "required": [
+            "search"
+          ],
+          "default": [
+            "brand",
+            "search"
+          ]
         }
       ]
     }

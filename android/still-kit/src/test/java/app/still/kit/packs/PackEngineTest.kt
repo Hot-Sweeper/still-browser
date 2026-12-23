@@ -76,7 +76,7 @@ class PackEngineTest {
 
     @Test fun speaksGermanWhenTheAppDoes() {
         val de = Fx.engine(lang = "de")
-        assertEquals("Das ist keine .stillpack-Datei (kein Zip-Verzeichnis gefunden)", de.add(byteArrayOf(1, 2, 3)).reason)
+        assertEquals("Das ist keine .stillpack-Datei", de.add(byteArrayOf(1, 2, 3)).reason)
         assertEquals("Braucht eine neuere Version von Still Music", de.add(deflatedZip(listOf(e("still-pack.json", packJson("format" to 2.0))))).reason)
         assertTrue(Regex("^logo\\.svg: Bilder gehören nach images/$").matches(de.add(deflatedZip(listOf(e("still-pack.json", packJson()), e("logo.svg", "<svg/>")))).reason!!))
         val r = de.addManifest(Fx.pack(
@@ -102,6 +102,17 @@ class PackEngineTest {
         val ok = de.addManifest(Fx.pack("id" to "org.test.two", "look" to listOf(mapOf("colors" to mapOf("dark" to mapOf("still-accent" to "#9fd3c7")))),
             "options" to listOf(mapOf("key" to "a", "type" to "switch", "title" to "A", "default" to true), mapOf("key" to "b", "type" to "switch", "title" to "B", "default" to true))))
         assertEquals("Aussehen und 2 Optionen", ok.summary)
+    }
+
+    @Test fun whatAnAddedPackSaysItBringsCountsOnlyTheOptionsThisAppShowsAsItIsLaidOutNow() {
+        fun sw(key: String, forWhom: Map<String, Any?>? = null) = mapOf("key" to key, "type" to "switch", "title" to key, "default" to true) + (forWhom?.let { mapOf("for" to it) } ?: emptyMap())
+        val desk = sw("desk", mapOf("forms" to listOf("desktop")))
+        val look = "look" to listOf(mapOf("colors" to mapOf("dark" to mapOf("still-accent" to "#9fd3c7"))))
+        val p = Fx.pack(look, "options" to listOf(sw("all"), desk, sw("other", mapOf("apps" to listOf("still-player")))))
+        fun line(form: String): List<Any?> { val e = Fx.engine(form); val r = e.addManifest(p); return listOf(r.summary, e.row(r.id!!)!!.summary, e.options(r.id!!).size) }
+        assertEquals(listOf("Look and 2 options", "Look and 2 options", 2), line("desktop"))
+        assertEquals(listOf("Look and 1 option", "Look and 1 option", 1), line("phone"))
+        assertEquals("Look", Fx.engine("phone").addManifest(Fx.pack(look, "options" to listOf(desk))).summary)
     }
 
     @Test fun refusesWithOnePlainLine() {
@@ -356,13 +367,15 @@ class PackEngineTest {
             "still-pack.json" to enc(packJson("look" to listOf(mapOf("type" to mapOf("font" to "fonts/a.woff2")))) ),
             "fonts/a.woff2" to enc("wOF2...."),
         )
-        val checks = object : PackChecks {
-            override fun fontCovers(bytes: ByteArray, letters: String) = false
+        for ((covers, why) in listOf(false to "It lacks some letters", null to "This phone cannot read this font file")) {
+            val checks = object : PackChecks {
+                override fun fontCovers(bytes: ByteArray, letters: String) = covers
+            }
+            val packs = StillPacks(app = "still-music", contract = Fx.contract, checks = checks)
+            val r = packs.addFolder(files)
+            assertEquals(listOf("look.type.font" to why), r.left.map { it.where to it.why })
+            assertNull(packs.font())
         }
-        val packs = StillPacks(app = "still-music", contract = Fx.contract, checks = checks)
-        val r = packs.addFolder(files)
-        assertEquals(listOf("look.type.font"), r.left.map { it.where })
-        assertNull(packs.font())
     }
 
     @Test fun aSoundIsReadForItsLengthAndLeftOutWhenItIsNone() {

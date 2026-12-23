@@ -78,8 +78,13 @@ import kotlinx.coroutines.launch
 /** Where an item lifted from [from] and moved [offset] px stands among items [heights] tall, [gap] apart. */
 internal fun reorderTarget(heights: List<Float>, gap: Float, from: Int, offset: Float): Int {
     val tops = heights.runningFold(0f) { y, h -> y + h + gap }
-    val mid = tops[from] + heights[from] / 2f + offset
-    return heights.indices.count { it != from && tops[it] + heights[it] / 2f < mid }
+    fun mid(i: Int) = tops[i] + heights[i] / 2f
+    // The edge that goes first passes the middle of the others: so a tall one gets above a short one too.
+    val top = tops[from] + offset
+    var t = from
+    if (offset < 0) while (t > 0 && top < mid(t - 1)) t--
+    else while (t < heights.lastIndex && top + heights[from] > mid(t + 1)) t++
+    return t
 }
 /** How far that item travels to stand at [to], the others having made room. */
 internal fun reorderTravel(heights: List<Float>, gap: Float, from: Int, to: Int): Float =
@@ -214,9 +219,11 @@ fun ListRow(title: String, detail: String?, members: List<MemberRow>, value: Lis
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 6.dp).then(if (lifted) Modifier.shadows(th.c.slotLiftedShadow, rounded(10.dp)) else Modifier).clip(rounded(10.dp))
                     .then(if (lifted) Modifier.background(th.c.slotLifted).border(1.dp, th.c.slotLiftedEdge, rounded(10.dp)) else Modifier)
-                    .heightIn(min = 48.dp * th.shape.densityScale).padding(horizontal = 8.dp),
+                    .heightIn(min = 48.dp * th.shape.densityScale).padding(end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                // In the icons' column, or with its lines where the plain rows' words start.
+                Spacer(Modifier.startIn(8.dp, 2.dp))
                 val move = stringResource(R.string.still_order_grip, m.title, at + 1, list.size)
                 Box(Modifier.size(24.dp, 44.dp).then(if (on && list.size > 1) grip.semantics { contentDescription = move } else Modifier), contentAlignment = Alignment.Center) {
                     if (on && list.size > 1) GlyphIcon(StillGlyph.Grip, th.c.muted, 18.dp)
@@ -224,7 +231,7 @@ fun ListRow(title: String, detail: String?, members: List<MemberRow>, value: Lis
                 Spacer(Modifier.width(14.dp))
                 BasicText(m.title, Modifier.weight(1f), style = th.type.body.copy(color = if (on) th.c.text else th.c.muted, fontWeight = FontWeight(if (on) 560 else 450)))
                 Spacer(Modifier.width(SettingsGap))
-                if (m.required) BasicText(stringResource(R.string.still_order_stays), style = th.type.small.copy(color = if (th.dark) th.c.muted else th.c.accent))
+                if (m.required) BasicText(stringResource(R.string.still_order_stays), style = th.type.small.copy(color = th.quiet))
                 else {
                     val full = !on && max != null && list.size >= max
                     val show = stringResource(R.string.still_order_show, m.title)
@@ -268,7 +275,7 @@ fun PickRow(glyph: StillGlyph?, title: String, detail: String?, options: List<St
 
 /** What the person made different, under its own words, and one row that takes all of it back. */
 @Composable
-private fun OwnRows(packs: PacksState, toasts: StillToasts, rows: List<ArrangeRow>, set: (String, Any?) -> String?) {
+private fun OwnRows(packs: PacksState, toasts: StillToasts, rows: List<ArrangeRow>, waiting: (String) -> String? = { null }, backLine: String = stringResource(R.string.still_put_back_line), set: (String, Any?) -> String?) {
     val view = LocalView.current
     val undo = stringResource(R.string.still_undo)
     val back = stringResource(R.string.still_is_back)
@@ -277,11 +284,13 @@ private fun OwnRows(packs: PacksState, toasts: StillToasts, rows: List<ArrangeRo
         if (i > 0) Hairline()
         key(o.key) {
             val note = o.line.ifBlank { null }
-            val usual = o.choices?.firstOrNull { it.value == o.usual }?.title
+            val usual = o.choices?.firstOrNull { it.value == o.usual && it.value != o.value }?.title
             val own = if (!o.changed) null else if (usual != null) stringResource(R.string.still_yours_usually, usual) else stringResource(R.string.still_yours)
             fun put(v: Any?) { set(o.key, v)?.let { toasts.error(it) } }
+            val why = waiting(o.key)?.ifBlank { null }
             CompositionLocalProvider(LocalOwnNote provides own) {
-                when (o.type) {
+                if (why != null) WaitingRow(o.title, why)
+                else when (o.type) {
                     "list" -> ListRow(o.title, note, o.members.orEmpty(), (o.value as? List<*>).orEmpty().filterIsInstance<String>(), o.max?.toInt()) { put(it) }
                     "number" -> SliderRow(null, o.title, note, (o.value as? Number)?.toFloat() ?: 0f, o.min?.toFloat() ?: 0f, o.max?.toFloat() ?: 1f, default = (o.usual as? Number)?.toFloat()) { put(it.toDouble()) }
                     "choice" -> {
@@ -298,7 +307,8 @@ private fun OwnRows(packs: PacksState, toasts: StillToasts, rows: List<ArrangeRo
     val had = rows.filter { it.changed }
     if (had.isNotEmpty()) {
         Hairline()
-        SettingsRow(StillGlyph.History, stringResource(R.string.still_put_back), stringResource(R.string.still_put_back_line), chevron = false, tap = Tap.None, onClick = {
+        // Its icon at the end, as on the web: the group keeps no column for one row that comes and goes.
+        SettingsRow(null, stringResource(R.string.still_put_back), backLine, tap = Tap.None, trailing = { GlyphIcon(StillGlyph.History, LocalStill.current.c.muted, 16.dp) }, onClick = {
             for (o in had) set(o.key, null)
             Tactile.play(view, Tap.Confirm)
             toasts.show(back, undo) { for (o in had) set(o.key, o.value) }
@@ -309,12 +319,14 @@ private fun OwnRows(packs: PacksState, toasts: StillToasts, rows: List<ArrangeRo
 /**
  * The layout in use as the person's own rows: a list to order, a position to pick, a switch, a
  * slider; whatever the app's contract gives a title. Draws nothing when the app offers nothing.
+ * [waiting]: why an option (its key in the contract) does nothing right now, in one short line
+ * ("Swipe hides the tabs"), or null. Its row is then quiet and cannot be pressed.
  */
 @Composable
-fun LayoutGroup(packs: PacksState, toasts: StillToasts, title: String = stringResource(R.string.still_layout)) {
+fun LayoutGroup(packs: PacksState, toasts: StillToasts, title: String = stringResource(R.string.still_layout), waiting: (key: String) -> String? = { null }) {
     packs.version
     val rows = packs.engine.arrangement()
-    if (rows.isNotEmpty()) SettingsGroup(title) { OwnRows(packs, toasts, rows) { k, v -> packs.engine.setLayoutOption(k, v) } }
+    if (rows.isNotEmpty()) SettingsGroup(title) { OwnRows(packs, toasts, rows, waiting, stringResource(R.string.still_put_back_layout)) { k, v -> packs.engine.setLayoutOption(k, v) } }
 }
 
 /** The gestures and keys the app offers, each with what it does. Draws nothing when the app offers none. */

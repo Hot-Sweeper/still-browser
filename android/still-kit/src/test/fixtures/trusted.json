@@ -1,0 +1,83 @@
+{
+  "$comment": "The colours that carry meaning (danger, on, changed) in a trusted row on a pack's canvas (PACK-FORMAT.md, Trusted parts): Still's own, moved towards black or white only as far as the canvas needs. Read by the web and the Kotlin tests.",
+  "cases": [
+    {
+      "name": "Still itself, OLED",
+      "theme": "oled",
+      "want": {
+        "still-switch-on": "#1fa35c",
+        "still-danger": "#c84646",
+        "still-danger-press": "#a93838",
+        "still-changed": "#e8a33a"
+      }
+    },
+    {
+      "name": "Still itself, dark",
+      "theme": "dark",
+      "want": {
+        "still-switch-on": "#84d6aa",
+        "still-danger": "#c84646",
+        "still-danger-press": "#a93838",
+        "still-changed": "#e3a54a"
+      }
+    },
+    {
+      "name": "Still itself, light",
+      "theme": "light",
+      "want": {
+        "still-switch-on": "#34805c",
+        "still-danger": "#c84646",
+        "still-danger-press": "#a93838",
+        "still-changed": "#9a5f0c"
+      }
+    },
+    {
+      "name": "a violet dark canvas",
+      "theme": "dark",
+      "canvas": "#2a0a3a",
+      "text": "#ffffff",
+      "want": {
+        "still-switch-on": "#84d6aa",
+        "still-danger": "#ce5959",
+        "still-danger-press": "#b24c4c",
+        "still-changed": "#e3a54a"
+      }
+    },
+    {
+      "name": "a red dark canvas",
+      "theme": "dark",
+      "canvas": "#5a1010",
+      "text": "#ffffff",
+      "want": {
+        "still-switch-on": "#84d6aa",
+        "still-danger": "#d67474",
+        "still-danger-press": "#ba6060",
+        "still-changed": "#e3a54a"
+      }
+    },
+    {
+      "name": "a pink light canvas",
+      "theme": "light",
+      "canvas": "#ffd9f2",
+      "text": "#000000",
+      "want": {
+        "still-switch-on": "#2f7353",
+        "still-danger": "#b43f3f",
+        "still-danger-press": "#a93838",
+        "still-changed": "#8b560b"
+      }
+    },
+    {
+      "name": "a middle grey",
+      "theme": "light",
+      "canvas": "#8a8a8a",
+      "text": "#000000",
+      "want": {
+        "still-switch-on": "#122d20",
+        "still-danger": "#461919",
+        "still-danger-press": "#3b1414",
+        "still-changed": "#2e1d04"
+      }
+    }
+  ]
+}

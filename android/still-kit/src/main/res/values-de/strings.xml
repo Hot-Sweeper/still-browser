@@ -41,7 +41,8 @@
     <string name="still_packs">Packs</string>
     <string name="still_packs_note">Oben gewinnt. Was ein Pack auslässt, kommt vom nächsten darunter.</string>
     <string name="still_packs_follow">Gemeinsamen Packs folgen</string>
-    <string name="still_packs_follow_line">Nutzt die Packs von deinen anderen Geräten</string>
+    <string name="still_packs_follow_line">Nutzt die Packs, die alle deine Still Apps teilen</string>
+    <string name="still_packs_follow_alone">Packs, die du in einer anderen Still App auf diesem Handy hinzufügst, kommen über einen verbundenen Computer hierher.</string>
     <string name="still_packs_own_line">Diese App hat jetzt eigene Packs. Schalte es ein, um wieder die gemeinsamen zu nutzen.</string>
     <string name="still_packs_list">Oben gewinnt</string>
     <string name="still_packs_unused">Hier nicht genutzt (%d)</string>
@@ -56,6 +57,7 @@
     <string name="still_packs_why">Warum</string>
     <string name="still_packs_authors">Für Pack-Autoren</string>
     <string name="still_packs_required">Leg das fest, bevor es gilt.</string>
+    <string name="still_packs_quote">„%1$s“</string>
     <string name="still_packs_by">von %1$s · Version %2$s</string>
     <string name="still_packs_added">%1$s hinzugefügt: %2$s</string>
     <string name="still_packs_added_off">%s hinzugefügt, noch aus</string>
@@ -83,6 +85,8 @@
     <string name="still_packs_mb">%s MB</string>
     <string name="still_packs_every_app">Läuft in jeder Still App</string>
     <string name="still_packs_works_in">Läuft in %s</string>
+    <string name="still_packs_changed_meanwhile">Das Pack hat sich geändert, während das hier offen war. Das bringt es jetzt mit.</string>
+    <string name="still_packs_check_number">Prüfnummer</string>
     <string name="still_packs_has_code">Enthält Code</string>
     <string name="still_packs_replaces">Ersetzt %1$s in %2$s</string>
     <string name="still_packs_slot_tabs">die Tabs</string>
@@ -94,6 +98,8 @@
     <string name="still_packs_reaches_nothing">Erreicht nichts im Internet</string>
     <string name="still_packs_reaches">Erreicht %s</string>
     <string name="still_packs_code_stays_off">Sein Code bleibt aus: Er läuft erst in einem späteren Still, nachdem du Module einschaltest. Seine Werte gelten jetzt.</string>
+    <string name="still_packs_turn_on">Einschalten</string>
+    <string name="still_packs_arrived">Es kam von einem deiner anderen Geräte. Hier eingeschaltet gilt es nur hier.</string>
     <string name="still_packs_from_market">Vom Still Packs Marktplatz. Die Datei passt zur sha256, die der Marktplatz nennt.</string>
     <string name="still_cancel">Abbrechen</string>
     <plurals name="still_packs_options">
@@ -115,9 +121,13 @@
     <string name="still_sync_device_name">%1$s auf %2$s</string>
     <string name="still_sync_title">Geräte</string>
     <string name="still_sync_home">Zuhause</string>
-    <string name="still_sync_home_line">Abgleich und eine Mediathek über dein eigenes Zuhause</string>
+    <string name="still_sync_home_line">Deine Packs und Einstellungen gleich, über dein eigenes Zuhause</string>
+    <string name="still_sync_home_library">Abgleich und eine Mediathek über dein eigenes Zuhause</string>
     <string name="still_sync_connect">Gerät verbinden</string>
     <string name="still_sync_connect_line">Deine Packs und Einstellungen gleich auf deinen eigenen Geräten, über Tailscale</string>
+    <string name="still_sync_start_what">Deine Packs und Einstellungen bleiben dann hier und auf deinem Computer gleich: wenn du diese App öffnest, und ab und zu im Hintergrund.</string>
+    <string name="still_sync_start_net">Dieses Handy fragt nur deinen eigenen Computer, über dein eigenes Tailscale-Netz. Von außen erreicht es niemand.</string>
+    <string name="still_sync_start_off">Zum Ausschalten drück hier Trennen.</string>
     <string name="still_sync_connect_what">Öffne auf deinem Computer die Einstellungen und drück Gerät verbinden. Dann gib hier seinen Namen in Tailscale ein.</string>
     <string name="still_sync_name">Name des Computers</string>
     <string name="still_sync_name_hint">etwa ares</string>
@@ -130,7 +140,7 @@
     <string name="still_sync_try_again">Nochmal versuchen</string>
     <string name="still_sync_close">Schließen</string>
     <string name="still_sync_disconnect">Trennen</string>
-    <string name="still_sync_disconnected">%1$s getrennt</string>
+    <string name="still_sync_disconnected">%1$s von allen deinen Geräten getrennt</string>
     <string name="still_sync_disconnecting">%1$s wird getrennt, noch nicht fertig</string>
     <string name="still_sync_last">Zuletzt abgeglichen %1$s</string>
     <string name="still_sync_not_yet">Noch nicht abgeglichen</string>
@@ -157,7 +167,6 @@
     <string name="still_sync_another_device">einem anderen Gerät</string>
     <string name="still_sync_remove">Entfernen</string>
     <string name="still_sync_keep">Behalten</string>
-    <string name="still_sync_locked">%1$s hat Teile, die Code ausführen. Schalte es unter Packs ein, um sie hier zu prüfen.</string>
     <string name="still_sync_this_disconnected">Dieses Handy wurde auf einem anderen Gerät getrennt. Verbinde es neu, um abzugleichen.</string>
     <string name="still_sync_why_busy">Das andere Gerät verbindet gerade. Versuch es gleich nochmal.</string>
     <string name="still_sync_why_refused">Das andere Gerät hat abgelehnt.</string>
@@ -176,6 +185,7 @@
     <string name="still_yours_usually">Deine Wahl, sonst %s</string>
     <string name="still_put_back">Zurücksetzen</string>
     <string name="still_put_back_line">So wie deine Packs und Still es vorgeben</string>
+    <string name="still_put_back_layout">So wie deine Packs und Still es vorgeben, in jeder Anordnung</string>
     <string name="still_is_back">Wieder wie gewohnt</string>
     <string name="still_order_stays">Bleibt immer</string>
     <string name="still_order_show">%s zeigen</string>

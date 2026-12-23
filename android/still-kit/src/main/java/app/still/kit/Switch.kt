@@ -90,6 +90,7 @@ fun StillSwitch(on: Boolean, onChange: ((Boolean) -> Unit)? = null) {
     val t = LocalStill.current
     val m = t.motion
     val view = LocalView.current
+    val sound = !LocalTrusted.current
     val host = LocalSwitchHost.current
     val change: ((Boolean) -> Unit)? = onChange ?: host?.let { h -> { next: Boolean -> if (next != on) h.flip() } }
     val reduced = reducedMotion()
@@ -139,7 +140,7 @@ fun StillSwitch(on: Boolean, onChange: ((Boolean) -> Unit)? = null) {
                                 slid = Float.NaN
                                 if (reduced) k.snapTo(to) else k.animateTo(to, tween(m.segmentSlideMs, easing = m.easeOvershoot))
                             }
-                            if (next != latest) { Tactile.play(view, Tactile.flip(next)); latestChange?.invoke(next) }
+                            if (next != latest) { Tactile.play(view, Tactile.flip(next), sound); latestChange?.invoke(next) }
                         }
                         break
                     }
@@ -157,7 +158,7 @@ fun StillSwitch(on: Boolean, onChange: ((Boolean) -> Unit)? = null) {
                     val was = place
                     place = SwitchMath.follow(from, dx, travel)
                     slid = place
-                    if ((place > 0.5f) != (was > 0.5f)) Tactile.play(view, Tap.Tick)
+                    if ((place > 0.5f) != (was > 0.5f)) Tactile.play(view, Tap.Tick, sound)
                 }
             } finally {
                 touched = false

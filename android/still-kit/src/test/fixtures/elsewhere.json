@@ -1,0 +1,75 @@
+{
+  "$comment": "An entry for every app (no for.apps) names what one app has and another lacks (PACK-FORMAT.md, Values only). A name this app lacks goes to elsewhere: nobody using the pack is told, whoever makes it is (kit/pack.mjs check). What can be right in no app is left out as ever, and so is every name in an entry that says it is for this app. Both kits read this pack and must say exactly this.",
+  "contract": {
+    "app": "still-music", "version": 1,
+    "layouts": [{ "name": "still", "forms": ["desktop", "phone"], "options": [
+      { "key": "tabs.position", "type": "choice", "choices": ["bottom", "top"], "default": "bottom" },
+      { "key": "tabs.shown", "type": "list", "members": ["home", "search", "settings"], "required": ["settings"], "default": ["home", "settings"] },
+      { "key": "panel.width", "type": "number", "min": 200, "max": 400, "default": 300 }] },
+      { "name": "base", "forms": ["desktop"], "options": [{ "key": "library.side", "type": "choice", "choices": ["left", "right"], "default": "left" }] }],
+    "settings": [{ "key": "rows.album", "type": "switch", "default": false }],
+    "images": ["logo", "icons/*", "background/home"], "iconNames": ["play", "pause", "own-one"],
+    "actions": [{ "name": "like", "title": "Like" }],
+    "gestures": [{ "trigger": "row.swipeLeft", "actions": ["like"], "default": "none" }, { "trigger": "key.l", "actions": ["like"], "default": "none", "forms": ["desktop"] }]
+  },
+  "manifest": {
+    "format": 1, "id": "org.test.elsewhere", "name": "Elsewhere", "version": "1.0.0", "author": "Test",
+    "look": [{ "shape": { "density": "tiny" } }],
+    "layouts": [
+      { "layout": "spiral" },
+      { "layout": "still", "options": { "address.position": "bottom", "tabs.position": "left", "tabs.shown": ["radio", "home", "settings"], "panel.width": 900 } },
+      { "layout": "still", "options": { "tabs.shown": ["home"], "tabs.position": 3 } },
+      { "for": { "forms": ["phone"] }, "layout": "still", "options": { "address.position": "bottom" } },
+      { "for": { "forms": ["phone"] }, "layout": "base" },
+      { "for": { "apps": ["still-music"] }, "layout": "still", "options": { "address.position": "bottom", "tabs.position": "left" } },
+      { "for": { "apps": ["still"] }, "layout": "still", "options": { "address.position": "bottom" } }
+    ],
+    "settings": [
+      { "values": { "tab.sleep": true, "rows.album": "yes", "updates.auto": false } },
+      { "for": { "apps": ["still-music"] }, "values": { "tab.sleep": true } }
+    ],
+    "gestures": [
+      { "values": { "tab.middleClick": "closeTab", "row.swipeLeft": "archive", "back": "none", "row.wobble": "like" } },
+      { "for": { "forms": ["phone"] }, "values": { "key.l": "like" } },
+      { "for": { "apps": ["still-music"] }, "values": { "row.swipeLeft": "archive" } }
+    ],
+    "images": [
+      { "files": { "cover": "images/x.svg", "icons/heart": "images/x.svg", "icons/plya": "images/x.svg", "icons/own-one": "images/x.svg", "icons/play": "images/none.svg", "mascot": "images/x.svg" } },
+      { "for": { "apps": ["still-music"] }, "files": { "icons/heart": "images/x.svg" } },
+      { "for": { "apps": ["still"] }, "files": { "icons/plya": "images/x.svg" } }
+    ]
+  },
+  "files": { "images/x.svg": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\"><path d=\"M4 12h16\"/></svg>" },
+  "elsewhere": [
+    {"where":"layouts[0].layout","en":"\"spiral\" is not one of still, base","de":"\"spiral\" ist keine dieser Möglichkeiten: still, base"},
+    {"where":"layouts[1].options.address.position","en":"Still Music has no layout option \"address.position\"","de":"Still Music hat keine Anordnungsoption \"address.position\""},
+    {"where":"layouts[1].options.tabs.position","en":"\"left\" is not one of bottom, top","de":"\"left\" ist keine dieser Möglichkeiten: bottom, top"},
+    {"where":"layouts[1].options.tabs.shown","en":"\"radio\" is not a part this app has there","de":"\"radio\" ist kein Teil, den diese App dort hat"},
+    {"where":"layouts[3].options.address.position","en":"Still Music has no layout option \"address.position\"","de":"Still Music hat keine Anordnungsoption \"address.position\""},
+    {"where":"settings[0].values.tab.sleep","en":"Still Music has no packable setting \"tab.sleep\"","de":"Still Music hat keine Einstellung \"tab.sleep\", die Packs ändern dürfen"},
+    {"where":"gestures[0].values.tab.middleClick","en":"Still Music has nothing to choose for \"tab.middleClick\"","de":"Bei Still Music gibt es für \"tab.middleClick\" nichts zu wählen"},
+    {"where":"gestures[0].values.row.swipeLeft","en":"\"archive\" is not one of like, none","de":"\"archive\" ist keine dieser Möglichkeiten: like, none"},
+    {"where":"images[0].files.cover","en":"Still Music does not show \"cover\"","de":"Still Music zeigt \"cover\" nicht"},
+    {"where":"images[0].files.icons/heart","en":"Still Music does not show \"icons/heart\"","de":"Still Music zeigt \"icons/heart\" nicht"}
+  ],
+  "left": [
+    {"where":"look[0].shape.density","en":"\"tiny\" is not one of compact, regular, roomy","de":"\"tiny\" ist keine dieser Möglichkeiten: compact, regular, roomy"},
+    {"where":"layouts[1].options.panel.width","en":"900 is outside 200 to 400","de":"900 liegt nicht zwischen 200 und 400"},
+    {"where":"layouts[2].options.tabs.shown","en":"\"settings\" always stays, so it was put back","de":"\"settings\" bleibt immer, also ist es wieder da"},
+    {"where":"layouts[2].options.tabs.position","en":"3 is not one of bottom, top","de":"3 ist keine dieser Möglichkeiten: bottom, top"},
+    {"where":"layouts[4].layout","en":"\"base\" is not one of still","de":"\"base\" ist keine dieser Möglichkeiten: still"},
+    {"where":"layouts[5].options.address.position","en":"Still Music has no layout option \"address.position\"","de":"Still Music hat keine Anordnungsoption \"address.position\""},
+    {"where":"layouts[5].options.tabs.position","en":"\"left\" is not one of bottom, top","de":"\"left\" ist keine dieser Möglichkeiten: bottom, top"},
+    {"where":"settings[0].values.rows.album","en":"\"yes\" is not on or off","de":"\"yes\" ist weder an noch aus"},
+    {"where":"settings[0].values.updates.auto","en":"a pack can change how an app looks and feels, never how safe it is","de":"ein Pack kann ändern, wie eine App aussieht und sich anfühlt, nie wie sicher sie ist"},
+    {"where":"settings[1].values.tab.sleep","en":"Still Music has no packable setting \"tab.sleep\"","de":"Still Music hat keine Einstellung \"tab.sleep\", die Packs ändern dürfen"},
+    {"where":"gestures[0].values.back","en":"Back, Escape and the system's own gestures and keys always do what they do","de":"Zurück, Escape und die Gesten und Tasten des Systems tun immer, was sie tun"},
+    {"where":"gestures[0].values.row.wobble","en":"\"row.wobble\" is not a gesture or key Still knows","de":"\"row.wobble\" ist keine Geste oder Taste, die Still kennt"},
+    {"where":"gestures[1].values.key.l","en":"Still Music has nothing to choose for \"key.l\"","de":"Bei Still Music gibt es für \"key.l\" nichts zu wählen"},
+    {"where":"gestures[2].values.row.swipeLeft","en":"\"archive\" is not one of like, none","de":"\"archive\" ist keine dieser Möglichkeiten: like, none"},
+    {"where":"images[0].files.icons/plya","en":"there is no icon \"plya\" in Still's set","de":"in Stills Symbolen gibt es kein \"plya\""},
+    {"where":"images[0].files.icons/play","en":"images/none.svg is not in the pack","de":"images/none.svg ist nicht im Pack"},
+    {"where":"images[0].files.mascot","en":"\"mascot\" is not an image name packs may set","de":"\"mascot\" ist kein Bildname, den Packs setzen dürfen"},
+    {"where":"images[1].files.icons/heart","en":"Still Music does not show \"icons/heart\"","de":"Still Music zeigt \"icons/heart\" nicht"}
+  ]
+}

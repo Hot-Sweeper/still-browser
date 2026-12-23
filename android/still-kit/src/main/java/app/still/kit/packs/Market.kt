@@ -68,8 +68,8 @@ class MarketWords private constructor(private val m: Map<String, String>) {
             "shaMismatch" to "The download does not match the marketplace's sha256, so Still refused it",
             "entry" to "is not an entry",
             "entryId" to "id must be 3 to 64 lower case letters and digits, joined by dots or dashes, and not app.still.",
-            "entryName" to "name must be 1 to 40 letters",
-            "entryAuthor" to "author says who made it",
+            "entryName" to "name must be 1 to 40 letters people can see, and may not say Still, official, verified or checked, nor sound like a message of the app",
+            "entryAuthor" to "author must be the maker's name in 1 to 40 letters, no sentence, and may not say Still, official, verified or checked, nor sound like a message of the app",
             "entryDescription" to "description must be one line of up to 140 letters",
             "entryVersion" to "version must look like 1.2.0",
             "entryUrl" to "url must be an https address of a .stillpack, without a query",
@@ -95,8 +95,8 @@ class MarketWords private constructor(private val m: Map<String, String>) {
             "shaMismatch" to "Der Download passt nicht zur sha256 des Marktplatzes, darum hat Still ihn abgelehnt",
             "entry" to "ist kein Eintrag",
             "entryId" to "id muss 3 bis 64 Kleinbuchstaben und Ziffern haben, verbunden durch Punkte oder Bindestriche, und nicht app.still.",
-            "entryName" to "name muss 1 bis 40 Zeichen haben",
-            "entryAuthor" to "author sagt, wer es gemacht hat",
+            "entryName" to "name muss 1 bis 40 sichtbare Zeichen haben und darf nicht Still, offiziell, verifiziert oder geprüft sagen, und nicht wie eine Meldung der App klingen",
+            "entryAuthor" to "author muss der Name des Autors in 1 bis 40 Zeichen sein, kein Satz, und darf nicht Still, offiziell, verifiziert oder geprüft sagen, und nicht wie eine Meldung der App klingen",
             "entryDescription" to "description muss eine Zeile mit bis zu 140 Zeichen sein",
             "entryVersion" to "version muss wie 1.2.0 aussehen",
             "entryUrl" to "url muss eine https Adresse einer .stillpack sein, ohne Abfrage",
@@ -179,9 +179,9 @@ object Market {
         val id = e["id"]
         if (id !is String || !ID.matches(id) || id.length < 3 || id.length > 64 || id.startsWith("app.still.")) return "entryId"
         val name = e["name"]
-        if (name !is String || name.isBlank() || name.length > 40) return "entryName"
+        if (PackNames.problem(name, PackNames.What.Name) != null) return "entryName"
         val author = e["author"]
-        if (author !is String || author.isBlank() || author.length > 64) return "entryAuthor"
+        if (PackNames.problem(author, PackNames.What.Author) != null) return "entryAuthor"
         if (e["description"] != null && !PackText.ok(e["description"], 140)) return "entryDescription"
         val version = e["version"]
         if (version !is String || !SEMVER.matches(version)) return "entryVersion"

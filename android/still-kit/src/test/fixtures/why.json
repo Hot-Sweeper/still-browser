@@ -49,9 +49,19 @@
   ],
   "layouts": [
    {
+    "for": {
+     "apps": [
+      "still-music"
+     ]
+    },
     "layout": "spiral"
    },
    {
+    "for": {
+     "apps": [
+      "still-music"
+     ]
+    },
     "layout": "base",
     "options": {
      "cover.tilt": 1
@@ -74,6 +84,11 @@
   ],
   "gestures": [
    {
+    "for": {
+     "apps": [
+      "still-music"
+     ]
+    },
     "values": {
      "back": "none",
      "row.wobble": "none",
@@ -84,6 +99,11 @@
   ],
   "images": [
    {
+    "for": {
+     "apps": [
+      "still-music"
+     ]
+    },
     "files": {
      "logo": "images/none.svg",
      "cover": "images/none.png",

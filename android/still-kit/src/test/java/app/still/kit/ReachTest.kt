@@ -35,12 +35,18 @@ class ReachTest {
         assertTrue("behind another app", Moments.quiet(false, on, all, false, false))
     }
 
-    @Test fun aLiftedRowStandsWhereItsMiddleIs() {
+    @Test fun aLiftedRowGoesWhereItsLeadingEdgeIs() {
         val h = listOf(40f, 60f, 40f)
         assertEquals(0, reorderTarget(h, 0f, 0, 0f))
         assertEquals(1, reorderTarget(h, 0f, 0, 60f))
         assertEquals(2, reorderTarget(h, 0f, 0, 400f))
         assertEquals(0, reorderTarget(h, 0f, 2, -400f))
+        // An open, tall card gets above a short one, and a short one past a tall one.
+        val cards = listOf(80f, 400f)
+        assertEquals(1, reorderTarget(cards, 12f, 1, -40f))
+        assertEquals(0, reorderTarget(cards, 12f, 1, -60f))
+        assertEquals(0, reorderTarget(cards, 12f, 0, 190f))
+        assertEquals(1, reorderTarget(cards, 12f, 0, 220f))
         assertEquals(100f, reorderTravel(h, 0f, 0, 2), 0f)
         assertEquals(-100f, reorderTravel(h, 0f, 2, 0), 0f)
         assertEquals(0f, reorderTravel(h, 8f, 1, 1), 0f)

@@ -206,4 +206,14 @@
     <string name="haptics">Haptics</string>
     <string name="haptics_detail">Controls answer in your hand</string>
     <string name="home_what">Tabs, passwords and cookies with Still on your computer</string>
+    <string name="peek_links">Peek at links</string>
+    <string name="peek_links_detail">Hold a link to see it in a card first</string>
+    <string name="packed_from">Set by %1$s</string>
+    <string name="language">Language</string>
+    <string name="language_line">Follows your system unless you choose one</string>
+    <string name="language_system">System</string>
+    <string name="language_en">English</string>
+    <string name="language_de">Deutsch</string>
+    <string name="menu_new_slot_plain">New slot</string>
+    <string name="base_menu">Menu</string>
 </resources>

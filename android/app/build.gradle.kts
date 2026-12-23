@@ -18,8 +18,8 @@ android {
         applicationId = "app.still.browser"
         minSdk = 31
         targetSdk = 35 // what Firefox for Android targets; GeckoView is tested against it
-        versionCode = 85
-        versionName = "0.14.16"
+        versionCode = 86
+        versionName = "0.14.17"
         // The computer this phone usually pairs with; the code screen fills it in.
         buildConfigField("String", "DEFAULT_HOST", "\"${project.findProperty("still.defaultHost") ?: ""}\"")
         // Phones are arm64; `-Pstill.abis=x86_64` builds one for the emulator.
@@ -66,6 +66,8 @@ android {
 
 dependencies {
     implementation(project(":still-kit"))
+    // The packs on the phone against contracts/ and the loud pack, on the JVM (src/test).
+    testImplementation("junit:junit:4.13.2")
     implementation("org.mozilla.geckoview:geckoview:162.0.20261214154921")
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.ui:ui")
@@ -165,8 +167,38 @@ val stillDarkPages = tasks.register<StillDarkPages>("stillDarkPages") {
     desktopMain.set(rootProject.layout.projectDirectory.file("../src/main.js"))
 }
 
+// What packs may change in Still, for both forms (contracts/): merged as firefox/tools/build-contract.js
+// merges them for the desktop, into assets/still-contract.json. The kit keeps only what says "phone".
+abstract class StillContract : DefaultTask() {
+    @get:InputDirectory abstract val contracts: DirectoryProperty
+    @get:OutputDirectory abstract val output: DirectoryProperty
+
+    @TaskAction
+    @Suppress("UNCHECKED_CAST")
+    fun merge() {
+        val merged = LinkedHashMap<String, Any?>()
+        // No slots for modules on the phone yet (under security review): contracts/slots.json stays out.
+        for (name in listOf("settings", "images", "layouts", "gestures")) {
+            val part = groovy.json.JsonSlurper().parse(contracts.get().asFile.resolve("$name.json")) as Map<String, Any?>
+            check(part["app"] == "still") { "contracts/$name.json is not Still's" }
+            merged.putAll(part.filterKeys { it != "\$comment" && it != "app" })
+        }
+        merged["app"] = "still"
+        merged["version"] = 1
+        val dir = output.get().asFile
+        dir.deleteRecursively()
+        dir.mkdirs()
+        dir.resolve("still-contract.json").writeText(groovy.json.JsonOutput.toJson(merged))
+    }
+}
+
+val stillContract = tasks.register<StillContract>("stillContract") {
+    contracts.set(rootProject.layout.projectDirectory.dir("../contracts"))
+}
+
 androidComponents {
     onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(stillContract, StillContract::output)
         variant.sources.assets?.addGeneratedSourceDirectory(stillSearchPage, StillSearchPage::output)
         variant.sources.assets?.addGeneratedSourceDirectory(stillDarkPages, StillDarkPages::output)
     }

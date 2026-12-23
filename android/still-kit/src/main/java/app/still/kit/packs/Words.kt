@@ -13,6 +13,7 @@ open class PackWords {
     open val and = "and"
     open val thisApp = "this app"
     open val nothing = "Nothing for this app"
+    open fun off(part: String) = "$part (off)"
     open val part: Map<String, String> = mapOf("look" to "Look", "layouts" to "Layouts", "settings" to "Settings", "gestures" to "Gestures", "images" to "Images", "sounds" to "Sounds", "modules" to "Modules")
     /** de: whole phrases ("im dunklen Design"). */
     open val context: Map<String, String> = mapOf("oled" to "OLED", "dark" to "dark", "light" to "light")
@@ -20,7 +21,7 @@ open class PackWords {
     open fun leftOut(n: Int) = "${PackText.plural(n, "value", "values")} left out"
 
     // Refused, one plain line.
-    open val notZip = "This is not a .stillpack file (no zip directory found)"
+    open val notZip = "This is not a .stillpack file"
     open val zip64 = "Large zip files (zip64) are not used for packs"
     open fun tooManyFiles(max: Int) = "The pack has more than $max files"
     open val zipDamaged = "The zip directory is damaged"
@@ -48,7 +49,12 @@ open class PackWords {
     open val reservedId = "still-pack.json: ids starting with app.still. belong to Still's own packs"
     open val name = "still-pack.json: \"name\" must be 1 to 40 letters"
     open val version = "still-pack.json: \"version\" must look like 1.2.0"
-    open val author = "still-pack.json: \"author\" says who made it"
+    open val author = "still-pack.json: \"author\" must be the maker's name: 1 to 40 letters on one line, no sentence and no symbols"
+    open fun hiddenLetters(field: String) = "still-pack.json: \"$field\" has letters nobody can see or tell apart"
+    open fun claims(field: String) = "still-pack.json: \"$field\" may not say Still, official, verified or checked, nor sound like a message of the app. Only Still's own packs do"
+    /** What a pack from before is called when its own name, or its maker's, is no longer taken. */
+    open val noName = "Unnamed pack"
+    open val noAuthor = "unknown"
 
     // Notes on the pack.
     open fun someNewer(app: String) = "Some parts need a newer $app"
@@ -100,7 +106,10 @@ open class PackWords {
     open val spring = "needs { omega, zeta }"
     open val curve = "a curve is four numbers: x from 0 to 1, y from -0.5 to 1.6"
     open val fontFile = "names a file in fonts/ that is not in the pack, or \"inter\""
+    open val fontBoldAlone = "stands beside a \"font\" from fonts/, in the same entry"
+    open val fontUnread = "the font file cannot be read on this phone, which reads .ttf and .otf, so Inter stays"
     open fun fontLetters(file: String?) = "${file ?: "the font"} lacks some Latin or German letters (äöüß), so Inter stays"
+    open fun keepsFonts(app: String) = "$app keeps its own fonts"
     open fun layoutOf(app: String) = "the layout of $app"
     open fun layoutOption(key: String) = "layout option $key"
     open fun noLayoutOption(app: String, key: String) = "$app has no layout option \"$key\""
@@ -121,6 +130,7 @@ open class PackWords {
     open fun takes(name: String, types: List<String>) = "\"$name\" takes ${types.joinToString(" or ")}"
     open fun notPicture(path: String, ext: String) = "$path is not a ${ext.uppercase()} picture"
     open fun pixels(path: String, px: Int, max: Int) = "$path is $px px on its long side, $max at most"
+    open fun noIcon(name: String) = "there is no icon \"$name\" in Still's set"
     open fun soundMoment(m: String) = "\"$m\" is not a moment Still plays a sound for"
     open fun soundFile(path: String) = "$path is not an .ogg or .opus file in the pack"
     open fun soundLong(path: String, s: Double) = "$path is longer than ${Json.num(s)} s"
@@ -146,6 +156,33 @@ open class PackWords {
         "${n.why[0].uppercase()}${n.why.substring(1).replace(Regex(" \\(.*\\)$"), "")}, using ${if (still) "Still's" else "${name?.ifEmpty { null } ?: "the next pack"}'s"} colour"
     open fun readable(n: Int) = "${PackText.plural(n, "colour", "colours")} from Still or the next pack, to stay readable"
 
+    // Modules: a pack refused for a file under modules/, a module left out, and why a file is not
+    // source a person can read (MODULE_TEXT in ui/still-modules.js, word for word).
+    open fun moduleType(name: String, ext: String) = "$name: .$ext files are not allowed in modules/ (only .mjs, .js, .css, .svg, .png, declared .wasm, and .kt under modules/android/)"
+    open fun moduleKt(name: String) = "$name: .kt files belong in modules/android/"
+    open fun moduleBig(name: String, kb: Int) = "$name: a module file may be $kb KB at most"
+    open fun modulesBig(mb: Int) = "modules/ is larger than $mb MB"
+    open fun wasmUndeclared(name: String) = "$name: WebAssembly runs only when a module declares it (\"wasm\")"
+    open fun assetScript(name: String) = "$name: a picture in modules/ may not carry script, event handlers or embedded pages"
+    open fun assetKind(name: String, ext: String) = "$name is not a real .$ext file"
+    open val moduleSlot = "needs a slot like still-music.player"
+    open val moduleContract = "needs \"contract\", the slot version it was made for"
+    open fun moduleWeb(p: Any?) = "${js(p)} is not an .mjs or .js file under modules/ in the pack"
+    open fun moduleCss(p: Any?) = "${js(p)} is not a .css file under modules/ in the pack"
+    open fun moduleWasm(p: Any?) = "${js(p)} is not a .wasm file under modules/ in the pack"
+    open fun moduleHost(h: Any?) = "${js(h)} is not a host name like music.example.org (https only, no ports or wildcards)"
+    open fun moduleHosts(n: Int) = "declares more than $n hosts"
+    open fun moduleTwice(slot: String) = "a second module for $slot; the last one counts"
+    open val moduleFor = "\"for\" names apps (still-*) and forms (phone, desktop)"
+    open val srcUtf8 = "is not UTF-8 text"
+    open fun srcMinified(n: Int) = "has a line of $n characters (minified code is not readable source)"
+    open val srcBlob = "carries an encoded blob"
+    open val srcMap = "points at a source map; ship the source itself"
+    open val srcPacked = "is packed code"
+    open val srcEscapes = "hides text in escapes"
+    open val srcScriptEnd = "contains </script or <!--, which ends inline code; write '<' + '/script'"
+    open val codeChanged = "Its code, name or font changed, so its modules stay off until you turn them on again"
+
     companion object {
         val EN = PackWords()
         val DE: PackWords = GermanPackWords()
@@ -164,11 +201,12 @@ open class GermanPackWords : PackWords() {
     override val and = "und"
     override val thisApp = "diese App"
     override val nothing = "Nichts für diese App"
+    override fun off(part: String) = "$part (aus)"
     override val part = mapOf("look" to "Aussehen", "layouts" to "Anordnung", "settings" to "Einstellungen", "gestures" to "Gesten", "images" to "Bilder", "sounds" to "Klänge", "modules" to "Module")
     override val context = mapOf("oled" to "im OLED-Design", "dark" to "im dunklen Design", "light" to "im hellen Design")
     override fun options(n: Int) = PackText.plural(n, "Option", "Optionen")
     override fun leftOut(n: Int) = "${PackText.plural(n, "Wert", "Werte")} ausgelassen"
-    override val notZip = "Das ist keine .stillpack-Datei (kein Zip-Verzeichnis gefunden)"
+    override val notZip = "Das ist keine .stillpack-Datei"
     override val zip64 = "Große Zip-Dateien (zip64) werden für Packs nicht genutzt"
     override fun tooManyFiles(max: Int) = "Das Pack hat mehr als $max Dateien"
     override val zipDamaged = "Das Zip-Verzeichnis ist beschädigt"
@@ -196,7 +234,11 @@ open class GermanPackWords : PackWords() {
     override val reservedId = "still-pack.json: IDs, die mit app.still. beginnen, gehören zu Stills eigenen Packs"
     override val name = "still-pack.json: \"name\" muss 1 bis 40 Zeichen lang sein"
     override val version = "still-pack.json: \"version\" muss wie 1.2.0 aussehen"
-    override val author = "still-pack.json: \"author\" muss sagen, wer es gemacht hat"
+    override val author = "still-pack.json: \"author\" muss der Name des Autors sein: 1 bis 40 Zeichen in einer Zeile, kein Satz und keine Symbole"
+    override fun hiddenLetters(field: String) = "still-pack.json: \"$field\" hat Zeichen, die man nicht sieht oder verwechselt"
+    override fun claims(field: String) = "still-pack.json: \"$field\" darf nicht Still, offiziell, verifiziert oder geprüft sagen, und nicht wie eine Meldung der App klingen. Das tun nur Stills eigene Packs"
+    override val noName = "Pack ohne Namen"
+    override val noAuthor = "unbekannt"
     override fun someNewer(app: String) = "Manche Teile brauchen eine neuere Version von $app"
     override fun older(app: String) = "Für eine ältere Version von $app gemacht"
     override fun notColor(v: Any?) = "${js(v)} ist keine Farbe, die Still liest (#rgb, #rrggbb, rgb(), rgba())"
@@ -244,7 +286,10 @@ open class GermanPackWords : PackWords() {
     override val spring = "braucht { omega, zeta }"
     override val curve = "eine Kurve sind vier Zahlen: x von 0 bis 1, y von -0,5 bis 1,6"
     override val fontFile = "nennt weder eine Datei in fonts/ dieses Packs noch \"inter\""
+    override val fontBoldAlone = "steht neben einer \"font\" aus fonts/, im selben Eintrag"
+    override val fontUnread = "dieses Handy kann die Schriftdatei nicht lesen (nur .ttf und .otf), also bleibt Inter"
     override fun fontLetters(file: String?) = "${if (file != null) "$file fehlen" else "der Schrift fehlen"} einige lateinische oder deutsche Buchstaben (äöüß), also bleibt Inter"
+    override fun keepsFonts(app: String) = "$app behält die eigenen Schriften"
     override fun layoutOf(app: String) = "die Anordnung von $app"
     override fun layoutOption(key: String) = "die Anordnungsoption $key"
     override fun noLayoutOption(app: String, key: String) = "$app hat keine Anordnungsoption \"$key\""
@@ -265,6 +310,7 @@ open class GermanPackWords : PackWords() {
     override fun takes(name: String, types: List<String>) = "\"$name\" nimmt ${types.joinToString(" oder ")}"
     override fun notPicture(path: String, ext: String) = "$path ist kein ${ext.uppercase()}-Bild"
     override fun pixels(path: String, px: Int, max: Int) = "$path hat $px px an der langen Seite, höchstens $max gehen"
+    override fun noIcon(name: String) = "in Stills Symbolen gibt es kein \"$name\""
     override fun soundMoment(m: String) = "\"$m\" ist kein Moment, für den Still einen Klang spielt"
     override fun soundFile(path: String) = "$path ist keine .ogg- oder .opus-Datei im Pack"
     override fun soundLong(path: String, s: Double) = "$path ist länger als ${deNum(Json.num(s))} s"
@@ -291,4 +337,29 @@ open class GermanPackWords : PackWords() {
         }
     }
     override fun readable(n: Int) = "${PackText.plural(n, "Farbe", "Farben")} von Still oder dem nächsten Pack, damit alles lesbar bleibt"
+
+    override fun moduleType(name: String, ext: String) = "$name: .$ext Dateien sind in modules/ nicht erlaubt (nur .mjs, .js, .css, .svg, .png, angemeldetes .wasm und .kt in modules/android/)"
+    override fun moduleKt(name: String) = "$name: .kt Dateien gehören nach modules/android/"
+    override fun moduleBig(name: String, kb: Int) = "$name: eine Moduldatei darf höchstens $kb KB haben"
+    override fun modulesBig(mb: Int) = "modules/ ist größer als $mb MB"
+    override fun wasmUndeclared(name: String) = "$name: WebAssembly läuft nur, wenn ein Modul es anmeldet (\"wasm\")"
+    override fun assetScript(name: String) = "$name: ein Bild in modules/ darf kein Skript, keine Ereignis-Handler und keine eingebetteten Seiten tragen"
+    override fun assetKind(name: String, ext: String) = "$name ist keine echte .$ext Datei"
+    override val moduleSlot = "braucht einen Platz wie still-music.player"
+    override val moduleContract = "braucht \"contract\", die Version des Platzes, für die es gebaut ist"
+    override fun moduleWeb(p: Any?) = "${js(p)} ist keine .mjs oder .js Datei in modules/ im Pack"
+    override fun moduleCss(p: Any?) = "${js(p)} ist keine .css Datei in modules/ im Pack"
+    override fun moduleWasm(p: Any?) = "${js(p)} ist keine .wasm Datei in modules/ im Pack"
+    override fun moduleHost(h: Any?) = "${js(h)} ist kein Hostname wie music.example.org (nur https, ohne Port und Platzhalter)"
+    override fun moduleHosts(n: Int) = "nennt mehr als $n Hosts"
+    override fun moduleTwice(slot: String) = "ein zweites Modul für $slot; das letzte zählt"
+    override val moduleFor = "\"for\" nennt Apps (still-*) und Formen (phone, desktop)"
+    override val srcUtf8 = "ist kein UTF-8 Text"
+    override fun srcMinified(n: Int) = "hat eine Zeile mit $n Zeichen (verkleinerter Code ist kein lesbarer Quelltext)"
+    override val srcBlob = "trägt einen kodierten Block"
+    override val srcMap = "verweist auf eine Source Map; liefere den Quelltext selbst"
+    override val srcPacked = "ist gepackter Code"
+    override val srcEscapes = "versteckt Text in Escapes"
+    override val srcScriptEnd = "enthält </script oder <!--, das beendet eingebetteten Code; schreib '<' + '/script'"
+    override val codeChanged = "Code, Name oder Schrift haben sich geändert, darum bleiben seine Module aus, bis du sie wieder einschaltest"
 }

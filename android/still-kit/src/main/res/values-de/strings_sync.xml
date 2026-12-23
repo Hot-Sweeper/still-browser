@@ -5,4 +5,21 @@
     <string name="still_sync_moved">Auf diesem Handy nicht verbunden. Deine Geräte sind vom alten nicht mitgekommen. Verbinde sie neu, um abzugleichen.</string>
     <string name="still_sync_again">Zum Abgleichen neu verbinden: %1$s</string>
     <string name="still_sync_others">Diese musst du danach auch neu verbinden: %1$s</string>
+    <string name="still_sync_cannot_save">Es kann gerade nichts speichern. Warum, steht dort in den Einstellungen unter Geräte.</string>
+    <string name="still_sync_clock_off">Auf einem der beiden Geräte stimmt die Uhrzeit nicht. Stell sie richtig, dann gleichen sie wieder ab.</string>
+    <string name="still_sync_not_known">Kennt dieses Handy nicht mehr. Verbinde es neu.</string>
+    <string name="still_sync_lost">Verbinde deine Geräte nochmal</string>
+    <string name="still_sync_lost_why">Die Liste der Geräte war auf diesem Handy beschädigt.</string>
+    <string name="still_sync_full">Packs füllen hier ihr 1 GB</string>
+    <string name="still_sync_full_what">Entfern Packs, die du nicht brauchst, dann kommen die übrigen.</string>
+    <string name="still_sync_why_they_disconnected">Das andere Gerät wurde von deinen getrennt. Drück dort zuerst Nochmal versuchen, dann hier.</string>
+    <string name="still_sync_trouble_list">Der Abgleich steht: Die Liste der Packs auf diesem Handy ist beschädigt</string>
+    <string name="still_sync_trouble_list_what">Ändere eine Einstellung in dieser App, dann wird sie neu geschrieben. Was deine anderen Geräte haben, kommt wieder.</string>
+    <string name="still_sync_trouble_disk">Der Abgleich steht: Dieses Handy ist voll</string>
+    <string name="still_sync_trouble_disk_what">Mach Platz, dann geht es von selbst weiter.</string>
+    <string name="still_sync_trouble_files">Der Abgleich steht: Er kann seine Dateien auf diesem Handy nicht schreiben</string>
+    <string name="still_sync_trouble_files_what">Er versucht es von selbst wieder. Bleibt das so, starte das Handy neu.</string>
+    <string name="still_sync_comes_over">Einstellungen und Packs deiner anderen Geräte kommen dann hierher, und inzwischen Entferntes kann wieder da sein.</string>
+    <string name="still_packs_missing_newer">Die Datei von diesem Pack kam von keinem deiner Geräte. Entfern es, dann füg es neu hinzu.</string>
+    <string name="still_packs_missing">Die Datei von diesem Pack kam von keinem deiner Geräte. Füg es auf einem davon neu hinzu, oder entfern es.</string>
 </resources>

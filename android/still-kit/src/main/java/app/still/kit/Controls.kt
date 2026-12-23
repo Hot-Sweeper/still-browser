@@ -19,18 +19,18 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,18 +53,23 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.round
+import kotlin.math.roundToInt
 
 /** One of Still's shared icons, faded as a whole when it would overlap itself. */
 @Composable
@@ -83,7 +88,7 @@ fun RoundButton(glyph: StillGlyph, description: String, onClick: () -> Unit, siz
         Modifier
             .size(size)
             .pressable(source)
-            .clip(CircleShape)
+            .clip(pill(size))
             .background(fill ?: t.c.text.copy(alpha = 0.07f))
             .clickable(source, StillRipple, enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
@@ -103,7 +108,7 @@ fun PillButton(text: String, onClick: () -> Unit, filled: Boolean = false, heigh
         modifier
             .height(height)
             .pressable(source)
-            .clip(RoundedCornerShape(height / 2))
+            .clip(pill(height))
             .background(if (filled) t.c.text else t.c.text.copy(alpha = 0.08f))
             .clickable(source, StillRipple, enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 18.dp),
@@ -123,7 +128,7 @@ fun ActionPill(text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
     val source = remember { MutableInteractionSource() }
     val fg = if (filled) th.canvas else th.c.text
     Row(
-        modifier.height(height).pressable(source).clip(CircleShape)
+        modifier.height(height).pressable(source).clip(pill(height))
             .background(if (filled) th.c.text else th.c.text.copy(alpha = 0.09f))
             .clickable(source, StillRipple, enabled = !busy, role = Role.Button, onClick = onClick)
             .padding(horizontal = if (compact) 12.dp else 20.dp),
@@ -194,11 +199,54 @@ suspend fun PointerInputScope.detectSliderDrag(
 }
 
 /**
+ * How a few words share one track of [room] px (still-ui.js segments, fit): equal parts while
+ * every word fits its own, else each part as wide as its word needs, with what is left shared
+ * out. A place in between (a pill that glides or is dragged) lies between two parts.
+ */
+internal class SegmentParts(private val widths: List<Float>) {
+    private val lefts = widths.runningFold(0f, Float::plus)
+    private val last = widths.size - 1
+    fun width(i: Int) = widths[i]
+    private fun between(p: Float, of: (Int) -> Float): Float {
+        val i = p.toInt().coerceIn(0, last)
+        val n = (i + 1).coerceAtMost(last)
+        return of(i) + (of(n) - of(i)) * (p - i).coerceIn(0f, 1f)
+    }
+    fun widthAt(p: Float) = between(p) { widths[it] }
+    /** Past either end it goes on at that end's own width. */
+    fun leftAt(p: Float) = when {
+        p < 0f -> p * widths[0]
+        p > last -> lefts[last] + (p - last) * widths[last]
+        else -> between(p) { lefts[it] }
+    }
+    /** The place whose left edge is at [x]: what [leftAt] turns around. */
+    fun at(x: Float): Float {
+        if (x < 0f) return x / widths[0]
+        for (i in 0 until last) if (x < lefts[i + 1]) return i + (x - lefts[i]) / widths[i]
+        return last + (x - lefts[last]) / widths[last]
+    }
+    /** The part a finger at [x] is on. */
+    fun under(x: Float) = (1..last).lastOrNull { x >= lefts[it] } ?: 0
+}
+/** The parts for words that [need] so much each, or null when they do not fit side by side: then they stand as chips. */
+internal fun segmentParts(need: List<Float>, room: Float): SegmentParts? {
+    val spare = room - need.sum()
+    return when {
+        need.max() <= room / need.size -> SegmentParts(need.map { room / need.size })
+        spare >= 0f -> SegmentParts(need.map { it + spare / need.size })
+        else -> null
+    }
+}
+
+/**
  * Words in one pill track; a filled pill slides behind the chosen word (segment slide,
  * ease-in-out). Radii concentric: track 20, segments 17, 3 dp in. The pill can be
  * dragged: it follows the finger, ticks at each word and settles on the nearest one.
+ * Equal parts while every word fits; a long word makes the parts as wide as their words, and
+ * when that is too wide too they stand as chips on more lines. A word is never cut or shrunk.
  * [chosen] < 0: nothing chosen yet (the words are buttons).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Segmented(
     options: List<String>, chosen: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier,
@@ -208,9 +256,29 @@ fun Segmented(
     follow: Float? = null,
 ) {
     val t = LocalStill.current
+    val word = t.type.title.copy(fontSize = t.type.small.fontSize)
+    val measure = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val need = remember(options, glyphs != null, word, density) {
+        with(density) { if (glyphs != null) options.map { 20.dp.toPx() } else options.map { measure.measure(it, word, maxLines = 1).size.width + 16.dp.toPx() } }
+    }
+    BoxWithConstraints(modifier) {
+        val room = constraints.maxWidth - with(density) { 6.dp.toPx() }
+        val parts = remember(need, room) { segmentParts(need, room) }
+        if (parts != null) SegmentTrack(options, chosen, onSelect, glyphs, follow, parts, word)
+        else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            options.forEachIndexed { i, label -> Chip(label, i == chosen, role = Role.RadioButton) { onSelect(i) } }
+        }
+    }
+}
+
+@Composable
+private fun SegmentTrack(options: List<String>, chosen: Int, onSelect: (Int) -> Unit, glyphs: List<StillGlyph>?, follow: Float?, parts: SegmentParts, word: TextStyle) {
+    val t = LocalStill.current
     val m = t.motion
     val scope = rememberCoroutineScope()
     val view = LocalView.current
+    val sound = !LocalTrusted.current
     val chosenNow by rememberUpdatedState(chosen)
     val selectNow by rememberUpdatedState(onSelect)
     val none = chosen < 0
@@ -225,32 +293,32 @@ fun Segmented(
     LaunchedEffect(follow) { if (follow != null && !dragging && !none) position.snapTo(follow) }
     val last = (options.size - 1).toFloat()
     val near = round(position.value).toInt().coerceIn(0, options.size - 1)
-    BoxWithConstraints(
-        modifier
+    val density = LocalDensity.current
+    Box(
+        Modifier
+            .fillMaxWidth()
             .height(40.dp)
-            .clip(RoundedCornerShape(20.dp))
+            .clip(pill(40.dp))
             .background(t.c.text.copy(alpha = 0.08f))
-            .pointerInput(options.size) {
+            .pointerInput(parts) {
                 val inset = 3.dp.toPx()
-                var at = 0f
+                var x = 0f // the pill's left edge, 1:1 with the finger
                 var ticked = 0
                 val velocity = VelocityTracker()
                 detectSliderDrag(
                     onDragStart = { offset ->
                         dragging = true
                         velocity.resetTracking()
-                        at = position.value
-                        ticked = round(at).toInt()
+                        x = parts.leftAt(position.value)
+                        ticked = round(position.value).toInt()
                         // Grabbed off the pill: it comes to the finger first.
-                        val segmentPx = (size.width - 2 * inset) / options.size
-                        val under = ((offset.x - inset) / segmentPx).toInt().coerceIn(0, options.size - 1)
-                        if (under != ticked) { at = under.toFloat(); ticked = under; scope.launch { position.animateTo(at, tween(m.glide(160), easing = m.easeOut)) } }
+                        val under = parts.under(offset.x - inset)
+                        if (under != ticked) { x = parts.leftAt(under.toFloat()); ticked = under; scope.launch { position.animateTo(under.toFloat(), tween(m.glide(160), easing = m.easeOut)) } }
                     },
                     onDragEnd = {
                         // A throw carries on: where the pill would coast to in 0.12 s, rounded to a word.
-                        val segmentPx = (size.width - 2 * inset) / options.size
-                        val coast = velocity.calculateVelocity().x / segmentPx * 0.12f
-                        val target = round(position.value + coast).toInt().coerceIn(0, options.size - 1)
+                        val coast = velocity.calculateVelocity().x * 0.12f
+                        val target = round(parts.at(parts.leftAt(position.value) + coast)).toInt().coerceIn(0, options.size - 1)
                         dragging = false
                         scope.launch { position.animateTo(target.toFloat(), m.dropSpring.spec()) }
                         if (target != chosenNow) selectNow(target)
@@ -262,8 +330,8 @@ fun Segmented(
                 ) { change, dx ->
                     change.consume()
                     velocity.addPosition(change.uptimeMillis, change.position)
-                    val segmentPx = (size.width - 2 * inset) / options.size
-                    at += dx / segmentPx
+                    x += dx
+                    val at = parts.at(x)
                     // Past either end it resists, like a rubber band.
                     val shown = when {
                         at < 0f -> at * 0.25f
@@ -272,41 +340,35 @@ fun Segmented(
                     }
                     scope.launch { position.snapTo(shown) }
                     val over = round(shown).toInt().coerceIn(0, options.size - 1)
-                    if (over != ticked) { ticked = over; Tactile.play(view, Tap.Segment) }
+                    if (over != ticked) { ticked = over; Tactile.play(view, Tap.Segment, sound) }
                 }
             }
             .padding(3.dp),
     ) {
-        val segment = maxWidth / options.size
         Box(
             Modifier
-                .offset(x = segment * position.value)
+                .offset { IntOffset(parts.leftAt(position.value).roundToInt(), 0) }
                 .graphicsLayer { alpha = if (hidden) 0f else 1f }
-                .width(segment)
+                .width(with(density) { parts.widthAt(position.value).toDp() })
                 .fillMaxHeight()
-                .clip(RoundedCornerShape(17.dp))
+                .clip(pill(34.dp))
                 .background(t.own(if (t.dark) t.c.text.copy(alpha = 0.22f) else t.c.pillStrong) { it.soulFill })
-                .border(1.dp, t.own(if (t.dark) Color.Transparent else t.c.text.copy(alpha = 0.1f)) { it.soulEdge }, RoundedCornerShape(17.dp)),
+                .border(1.dp, t.own(if (t.dark) Color.Transparent else t.c.text.copy(alpha = 0.1f)) { it.soulEdge }, pill(34.dp)),
         )
         Row(Modifier.fillMaxHeight(), horizontalArrangement = Arrangement.Start, verticalAlignment = Alignment.CenterVertically) {
             options.forEachIndexed { i, label ->
                 Box(
                     Modifier
-                        .width(segment)
+                        .width(with(density) { parts.width(i).toDp() })
                         .fillMaxHeight()
-                        .clip(RoundedCornerShape(17.dp))
+                        .clip(pill(34.dp))
                         .clickable(role = Role.RadioButton, tap = if (i == chosen) Tap.None else null) { onSelect(i) }
                         .semantics { selected = i == chosen; role = Role.RadioButton; contentDescription = label },
                     contentAlignment = Alignment.Center,
                 ) {
                     val color = if (hidden || i == near) t.c.text else t.c.muted
                     if (glyphs != null) GlyphIcon(glyphs[i], color, 20.dp)
-                    // At the largest font a long word shrinks to fit its part instead of being cut.
-                    else BasicText(
-                        label, style = t.type.title.copy(color = color, fontSize = t.type.small.fontSize), maxLines = 1,
-                        autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = t.type.small.fontSize, stepSize = 0.5.sp),
-                        modifier = Modifier.padding(horizontal = 6.dp),
-                    )
+                    else BasicText(label, style = word.copy(color = color), maxLines = 1, softWrap = false)
                 }
             }
         }
