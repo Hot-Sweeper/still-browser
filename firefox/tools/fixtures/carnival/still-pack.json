@@ -360,7 +360,9 @@
       "values": {
         "bar.swipeLeft": "back",
         "bar.swipeRight": "forward",
-        "bar.swipeUp": "newTab"
+        "bar.swipeUp": "newTab",
+        "page.swipeUp": "showTabs",
+        "page.swipeDown": "bookmarks"
       }
     }
   ],

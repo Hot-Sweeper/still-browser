@@ -65,7 +65,7 @@ const SAFETY = /secur|protect|safe|privac|permission|cookie|track|block|filter|a
     else assert.ok(code['still-packs.js'].includes(`"${trigger}"`), `${trigger} is listened for`);
     for (const name of may) if (name !== 'switchTabs') assert.match(actions, new RegExp(`\\b${name}\\b`), `${name} does something`);
   }
-  assert.deepEqual([...phone], ['bar.swipeLeft', 'bar.swipeRight', 'bar.swipeUp'], 'the phone reads these (android/)');
+  assert.deepEqual([...phone], ['bar.swipeLeft', 'bar.swipeRight', 'bar.swipeUp', 'page.swipeUp', 'page.swipeDown'], 'the phone reads these (android/)');
 
   // Pictures: the window draws every icon listed, and none that says how safe a site is.
   for (const name of C.iconNames) {
