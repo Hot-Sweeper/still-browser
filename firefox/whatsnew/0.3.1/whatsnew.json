@@ -1,0 +1,32 @@
+{
+  "version": "0.3.1",
+  "date": "2026-12-23",
+  "summary": "German everywhere in Still, and tabs in Base like in the browsers you know.",
+  "new": [
+    {
+      "title": "Still speaks German everywhere",
+      "line": "The bar, the side chat, saved sign-ins, passkeys and short messages do now too. Choose Deutsch in Settings, under More."
+    }
+  ],
+  "changed": [
+    {
+      "title": "Tabs in Base",
+      "line": "They start on the left, with a plus after the last one."
+    }
+  ],
+  "de": {
+    "summary": "Deutsch überall in Still, und Tabs in Base wie in den Browsern, die du kennst.",
+    "new": [
+      {
+        "title": "Still spricht überall Deutsch",
+        "line": "Auch die Leiste, der Seitenchat, gespeicherte Anmeldungen, Passkeys und kurze Meldungen. Wähle Deutsch in den Einstellungen unter Mehr."
+      }
+    ],
+    "changed": [
+      {
+        "title": "Tabs in Base",
+        "line": "Sie beginnen links, mit einem Plus nach dem letzten."
+      }
+    ]
+  }
+}

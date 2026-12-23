@@ -53,6 +53,10 @@ async function main() {
     return { title: row.querySelector("strong").textContent, note: row.querySelector("small").textContent,
       action: row.querySelector(".st-update-action").hidden ? "" : row.querySelector(".st-update-action").textContent,
       auto: auto && !auto.hidden ? auto.getAttribute("aria-checked") : "hidden", back: !back || back.hidden ? "" : back.textContent };`);
+  // The tick stands only after a check that worked.
+  const tick = () => m.run(`const { iconNode } = ChromeUtils.importESModule("resource://still/StillIcons.sys.mjs");
+    const drawn = (svg) => [...svg.querySelectorAll("[d], [points]")].map((part) => part.getAttribute("d") || part.getAttribute("points")).join();
+    return drawn(document.getElementById("still-pages").contentDocument.querySelector("[data-row=update] svg")) === drawn(iconNode(document, "check"));`);
   const until = async (test, what) => {
     for (let i = 0; i < 80; i++) { const seen = await row(); if (test(seen)) return seen; await wait(150); }
     throw new Error(`Timed out waiting for ${what}: ${JSON.stringify(await row())}`);
@@ -67,7 +71,9 @@ async function main() {
     await wait(1500);
     await open();
     let seen = await until((s) => /^Still 0\.9\.0/.test(s.title), 'the version');
-    assert.deepEqual(seen, { title: 'Still 0.9.0, up to date', note: 'Not checked yet', action: '', auto: 'true', back: '' });
+    assert.deepEqual(seen, { title: 'Still 0.9.0', note: 'Not checked yet', action: '', auto: 'true', back: '' });
+    assert.equal(await tick(), false, 'no tick before a check');
+    fs.writeFileSync(path.join(shots, 'updates-before-oled.png'), Buffer.from(await m.screenshot(), 'base64'));
 
     // A tap checks: Checking first, then the new build with what is new.
     await m.run('document.getElementById("still-pages").contentDocument.querySelector("[data-row=update]").click();');
@@ -93,6 +99,8 @@ async function main() {
     await m.run('document.getElementById("still-pages").contentDocument.querySelector(".st-settings-close")?.click();');
     await open();
     seen = await until((s) => /^Still 0\.9\.1/.test(s.title), 'the new version');
+    assert.equal(seen.title, 'Still 0.9.1, up to date');
+    assert.equal(await tick(), true, 'the tick after a check that worked');
     assert.match(seen.back, /Go back to the previous versionStill 0\.9\.0/);
     await wait(300);
     fs.writeFileSync(path.join(shots, 'updates-previous-oled.png'), Buffer.from(await m.screenshot(), 'base64'));

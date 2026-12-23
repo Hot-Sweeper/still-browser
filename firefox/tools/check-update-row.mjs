@@ -9,8 +9,12 @@ const release = { version: '0.9.10', build: 10, notes: ['One', 'Two', 'Three', '
 const newer = { ...base, available: release };
 const view = (status, options) => desktopUpdate(status, { check, restart, ...options });
 assert.equal(view(null).note, 'Checking');
-assert.equal(view(base).title, 'Still 0.9.9, up to date');
+// Up to date, and the tick, only after a check that worked.
+assert.deepEqual([view(base).title, view(base).note, view(base).checked], ['Still 0.9.9', 'Not checked yet', undefined]);
 assert.equal(view(base).onCheck, check);
+const looked = { ...base, checkedAt: 1 };
+assert.deepEqual([view(looked, { when: () => '9:41' }).title, view(looked, { when: () => '9:41' }).note, view(looked, { when: () => '9:41' }).checked], ['Still 0.9.9, up to date', 'Checked 9:41', true]);
+for (const other of [view(looked, { checking: true }), view({ ...looked, problem: 'offline' }), view({ ...looked, available: release })]) assert.equal(other.checked, undefined, 'no tick beside anything else');
 assert.equal(view(newer, { checking: true }).note, 'Checking');
 assert.equal(view({ current: { ...base.current, source: true } }).onCheck, undefined);
 for (const progress of [0, .38, 1]) {

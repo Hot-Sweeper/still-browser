@@ -217,6 +217,10 @@
     },
     {
       "name": "base",
+      "like": {
+        "en": "browsers",
+        "de": "Browsern"
+      },
       "forms": [
         "desktop"
       ],
@@ -553,6 +557,10 @@
     },
     {
       "name": "base",
+      "like": {
+        "en": "browsers",
+        "de": "Browsern"
+      },
       "forms": [
         "phone"
       ],

@@ -333,6 +333,10 @@ window.StillContract = {
   },
   {
    "name": "base",
+   "like": {
+    "en": "browsers",
+    "de": "Browsern"
+   },
    "forms": [
     "desktop"
    ],
@@ -669,6 +673,10 @@ window.StillContract = {
   },
   {
    "name": "base",
+   "like": {
+    "en": "browsers",
+    "de": "Browsern"
+   },
    "forms": [
     "phone"
    ],

@@ -31,7 +31,9 @@ export function desktopUpdate(status, { checking, restarting, problem, check, re
     return { title, icon, label, note, onAction: restart };
   }
   if (problem || s.problem) return { title: name, note: localize('Couldn’t check for updates'), label: localize('Try again'), onAction: check };
-  return { title: `${name}, ${localize('up to date')}`, note: s.checkedAt ? localize('Checked {when}', { when: when(s.checkedAt) }) : localize('Not checked yet'), onCheck: check };
+  // "Up to date" and its tick stand only after a check that worked.
+  if (!s.checkedAt) return { title: name, note: localize('Not checked yet'), onCheck: check };
+  return { title: `${name}, ${localize('up to date')}`, checked: true, note: localize('Checked {when}', { when: when(s.checkedAt) }), onCheck: check };
 }
 
 export function versionRow(doc) {
