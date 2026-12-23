@@ -441,6 +441,10 @@ What the phone adds:
 - **Engine updates.** `npm run android:check-engine` compares the pinned
   GeckoView with Mozilla's newest release (and its security builds); every
   `npm run android:publish` runs it and warns when the phone is behind.
+- **Every update is tried first.** `npm run android:check-update` puts the
+  new build over the published one on an emulator, starts it cold five times
+  with pages open and compares what Still kept. `android:publish` refuses a
+  build that has not passed.
 
 Compared with Vanadium, honestly:
 - **Per-site JIT: not possible.** Desktop Still turns the JavaScript JIT

@@ -1,5 +1,5 @@
 {
- "note": "A person's own settings, layouts, gestures and keys in one app: what the contract lets out and in (declaredContract, ownOf), what changed here (diffOwn, stamped at), the record back (applyOwn), and an app that wrote meanwhile (mergeOwn). In check, null: not taken. In base, fresh: seen, but no other device heard yet.",
+ "note": "A person's own settings, layouts, gestures and keys in one app: what the contract lets out and in (declaredContract, ownOf), what changed here (diffOwn, stamped at), the record back (applyOwn), and an app that wrote meanwhile (mergeOwn). In check, null: not taken. In base, fresh: seen, but no other device heard yet. A list travels whole, with what the person hid (\"-name\") and names only another version of the app has: what shows of it is each app's own business (ui/packs/fixtures/new-parts.json).",
  "contract": {
   "app": "still-music",
   "version": 1,
@@ -426,7 +426,8 @@
    ],
    "expect": [
     "time",
-    "more"
+    "lyrics",
+    "time"
    ]
   },
   {
@@ -477,12 +478,23 @@
   {
    "path": "arrange/phone/tabs.shown",
    "value": [
-    "songs"
+    "songs",
+    "radio",
+    "-home"
    ],
    "expect": [
     "songs",
-    "settings"
+    "radio",
+    "-home"
    ]
+  },
+  {
+   "path": "arrange/phone/tabs.shown",
+   "value": [
+    "songs",
+    3
+   ],
+   "expect": null
   },
   {
    "path": "arrange/desktop/tabs.shown",
@@ -1499,12 +1511,13 @@
    }
   },
   {
-   "name": "a list comes in as this app has it",
+   "name": "a list comes in as the person said it, with names only a newer app has",
    "fields": {
     "arrange/phone/tabs.shown": {
      "v": [
       "songs",
-      "radio"
+      "radio",
+      "-home"
      ],
      "at": "019b3faf22e8-0000-bbbbbbbbbbbbbbbb"
     }
@@ -1519,7 +1532,8 @@
       "phone": {
        "tabs.shown": [
         "songs",
-        "settings"
+        "radio",
+        "-home"
        ]
       }
      }
@@ -1532,7 +1546,8 @@
       "arrange/phone/tabs.shown": {
        "v": [
         "songs",
-        "settings"
+        "radio",
+        "-home"
        ]
       },
       "gesture/key.l": {},

@@ -28,7 +28,7 @@
     <string name="still_update_install">Installieren</string>
     <string name="still_update_getting">Wird geladen, %d %%</string>
     <string name="still_update_installing">Wird installiert</string>
-    <string name="still_update_allow">Erlaube %s, Apps zu installieren, und tippe dann noch einmal auf Installieren.</string>
+    <string name="still_update_allow">Erlaube %s, Apps zu installieren, und tippe dann noch einmal auf Installieren</string>
     <string name="still_update_waits">Geprüft. Es wird installiert, wenn du die App verlässt.</string>
     <string name="still_update_whatsnew">Neu in %s</string>
     <string name="still_update_whatsnew_note">Was diese Version mitgebracht hat</string>
@@ -39,10 +39,13 @@
     <string name="still_update_back_android">Android installiert nur neuere Versionen, daher kann %1$s %2$s nicht einfach zurückholen. Um zurückzugehen, wird die vorherige Version mit einer höheren Nummer neu veröffentlicht und kommt hier als normales Update an. Auf diesem Handy wird nichts gelöscht.</string>
 
     <string name="still_packs">Packs</string>
+    <string name="still_packs_row">Aussehen und Anordnung</string>
+    <string name="still_packs_row_in_use">Aussehen und Anordnung: %s</string>
     <string name="still_packs_note">Oben gewinnt. Was ein Pack auslässt, kommt vom nächsten darunter.</string>
+    <string name="still_packs_note_first">Ein Pack ändert, wie diese App aussieht und wo was ist</string>
     <string name="still_packs_follow">Gemeinsamen Packs folgen</string>
-    <string name="still_packs_follow_line">Nutzt die Packs, die alle deine Still Apps teilen</string>
-    <string name="still_packs_follow_alone">Packs, die du in einer anderen Still App auf diesem Handy hinzufügst, kommen über einen verbundenen Computer hierher.</string>
+    <string name="still_packs_follow_line">Was du hier änderst, ändert jede Still App, die ihnen folgt</string>
+    <string name="still_packs_follow_alone">Ist ein Computer verbunden, gilt alles hier in jeder Still App, die ihnen folgt</string>
     <string name="still_packs_own_line">Diese App hat jetzt eigene Packs. Schalte es ein, um wieder die gemeinsamen zu nutzen.</string>
     <string name="still_packs_list">Oben gewinnt</string>
     <string name="still_packs_unused">Hier nicht genutzt (%d)</string>
@@ -74,7 +77,7 @@
     <string name="still_packs_browse">Packs entdecken</string>
     <string name="still_packs_browse_line">Packs von anderen, jedes geprüft, bevor es hinzukommt</string>
     <string name="still_packs_looking">Suche nach Packs</string>
-    <string name="still_packs_empty">Hier gibt es noch keine Packs.</string>
+    <string name="still_packs_empty">Hier gibt es noch keine Packs</string>
     <string name="still_packs_get">Hinzufügen</string>
     <string name="still_packs_getting">Wird hinzugefügt</string>
     <string name="still_packs_got">Hinzugefügt</string>
@@ -138,6 +141,7 @@
     <string name="still_sync_connected">%1$s verbunden</string>
     <string name="still_sync_connect_button">Verbinden</string>
     <string name="still_sync_try_again">Nochmal versuchen</string>
+    <string name="still_sync_connect_again">Nochmal verbinden</string>
     <string name="still_sync_close">Schließen</string>
     <string name="still_sync_disconnect">Trennen</string>
     <string name="still_sync_disconnected">%1$s von allen deinen Geräten getrennt</string>
@@ -170,7 +174,7 @@
     <string name="still_sync_this_disconnected">Dieses Handy wurde auf einem anderen Gerät getrennt. Verbinde es neu, um abzugleichen.</string>
     <string name="still_sync_why_busy">Das andere Gerät verbindet gerade. Versuch es gleich nochmal.</string>
     <string name="still_sync_why_refused">Das andere Gerät hat abgelehnt.</string>
-    <string name="still_sync_why_disconnected">Dieses Handy wurde dort getrennt. Versuch es nochmal, um es als neues Gerät zu verbinden.</string>
+    <string name="still_sync_why_disconnected">Dieses Handy wurde dort getrennt. Nochmal verbinden fügt es als neues Gerät hinzu.</string>
     <string name="still_sync_why_not_open">Der Computer zeigt Verbinden nicht. Drück dort zuerst Gerät verbinden.</string>
     <string name="still_sync_why_time">Die Zeit ist um. Versuch es nochmal.</string>
     <string name="still_sync_why_cancelled">Auf dem anderen Gerät abgebrochen.</string>

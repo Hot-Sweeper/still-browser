@@ -1,5 +1,5 @@
 // Devices (DESIGN.md, Devices; plans/HOME-SYNC.md): the phone's side of the group every Still
-// app shows in Settings. Home (off until a device is connected), held removals, the connected
+// app shows in Settings. Home (only with a home among them, or while it is off), held removals, the connected
 // devices with when they last synced and Disconnect (with Undo, kept by the phone itself on
 // disk, so leaving the app cannot lose it), and Connect a device: type the computer's name in
 // Tailscale, both screens show the same six digits, both press Connect. The words match the
@@ -64,6 +64,7 @@ import kotlinx.coroutines.launch
 
 /** A device's kind as its icon (the desktop group's KIND_ICON). */
 fun kindGlyph(kind: String?): StillGlyph = when (kind) {
+    "home" -> StillGlyph.Home
     "phone" -> StillGlyph.Phone
     "watch" -> StillGlyph.Watch
     "tablet" -> StillGlyph.Tablet
@@ -156,7 +157,7 @@ private fun activityOf(context: android.content.Context): ComponentActivity? =
 /**
  * The Devices group. [sync]: from [rememberPhoneSync] (null: Android 12 or a Keystore that does
  * not answer; the group says which and stays off). [home]: false where the app shows its own Home row (Still Music).
- * The Home row is there once a device is connected; [homeLine] says only what this app syncs: the packs and settings, or
+ * The Home row is there only with a home among the devices (or while it is off); [homeLine] says only what this app syncs: the packs and settings, or
  * R.string.still_sync_home_library where there is one library. [packs]: the
  * app's, for what a later kit says about their code here; nothing on a phone runs it yet.
  */
@@ -185,7 +186,11 @@ private fun DeviceRows(sync: PhoneSync, toasts: StillToasts, home: Boolean, home
     var first = true
     @Composable fun line() { if (!first) Hairline(); first = false }
 
-    if (home && st.devices.isNotEmpty()) {
+    // Only with a home among the devices. Turned off it stays, or nothing here could turn sync on again; once there, a press never takes it away.
+    var homeShown by remember { mutableStateOf(false) }
+    val showHome = st.devices.isNotEmpty() && (homeShown || !st.home || st.devices.any { it.kind == "home" })
+    LaunchedEffect(showHome) { homeShown = showHome }
+    if (home && showHome) {
         line()
         SwitchRow(StillGlyph.Home, stringResource(R.string.still_sync_home), homeLine, st.home) { on -> scope.launch { sync.setHome(on) } }
     }
@@ -319,7 +324,7 @@ private fun ConnectSheet(sync: PhoneSync, open: Boolean, onClose: () -> Unit) {
                 "failed" -> {
                     PillButton(stringResource(R.string.still_sync_close), close, height = 44.dp)
                     Spacer(Modifier.width(8.dp))
-                    PillButton(stringResource(R.string.still_sync_try_again), { go() }, filled = true, height = 44.dp)
+                    PillButton(stringResource(if (c.reason == "disconnected") R.string.still_sync_connect_again else R.string.still_sync_try_again), { go() }, filled = true, height = 44.dp)
                 }
                 else -> if (intro) {
                     PillButton(stringResource(R.string.still_cancel), close, height = 44.dp)

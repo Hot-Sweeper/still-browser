@@ -105,6 +105,9 @@ class Updater(private val context: Context, private val store: Store) {
     /** The last check reached nobody. */
     var checkFailed by mutableStateOf(false)
         private set
+    /** A check has worked since Still started: only then the row may say up to date. */
+    var checked by mutableStateOf(false)
+        private set
     /** The previous version, prepared by the computer to install over this one. */
     var back by mutableStateOf<Release?>(null)
         private set
@@ -139,6 +142,7 @@ class Updater(private val context: Context, private val store: Store) {
         }
         checkFailed = found.isFailure
         if (found.isFailure) return available != null
+        checked = true
         val (newest, previous) = found.getOrThrow()
         available = newest?.takeIf { it.versionCode > BuildConfig.VERSION_CODE }
         back = previous?.takeIf { it.versionCode > BuildConfig.VERSION_CODE && it.versionName != BuildConfig.VERSION_NAME }

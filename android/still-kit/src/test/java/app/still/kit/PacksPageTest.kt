@@ -9,8 +9,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.hasText
@@ -25,6 +28,9 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.still.kit.packs.Json
+import app.still.kit.packs.MarketClient
+import app.still.kit.packs.MarketHttp
+import app.still.kit.packs.MarketResponse
 import app.still.kit.packs.StillPacks
 import app.still.kit.packs.obj
 import app.still.kit.sync.PhoneSync
@@ -53,12 +59,12 @@ class PacksPageTest {
     private fun many(text: String) = rule.onAllNodes(hasText(text), useUnmergedTree = true).fetchSemanticsNodes().size
     private fun pack(id: String, name: String) = """{"format":1,"id":"$id","name":"$name","version":"1.0.0","author":"Example","look":[{"colors":{"dark":{"still-accent":"#e05a47"}}}]}"""
 
-    private fun page(packs: PacksState, sync: PhoneSync? = null) {
+    private fun page(packs: PacksState, sync: PhoneSync? = null, market: MarketClient? = null) {
         rule.setContent {
             StillThemed("oled", packs = null) {
                 val toasts = rememberStillToasts()
                 Box(Modifier.fillMaxSize()) {
-                    Column(Modifier.verticalScroll(rememberScrollState())) { PacksPage(packs, toasts, market = null, sync = sync) }
+                    Column(Modifier.verticalScroll(rememberScrollState())) { PacksPage(packs, toasts, market = market, sync = sync) }
                     ToastHost(toasts)
                 }
             }
@@ -73,7 +79,7 @@ class PacksPageTest {
             val packs = PacksState(StillPacks("still-test", form = "phone"), rule.activity)
             page(packs, sync)
             fun now() = many(words(R.string.still_packs_follow_line)) to many(words(R.string.still_packs_follow_alone))
-            assertEquals(1 to 1, now())
+            assertEquals("what it does needs a computer here", 0 to 1, now())
             rule.runOnUiThread { packs.engine.follow = false }
             rule.waitForIdle()
             assertEquals("its own packs: nothing comes from another app", 0 to 0, now())
@@ -84,6 +90,41 @@ class PacksPageTest {
             rule.waitForIdle()
             assertEquals("connected: nothing to say", 1 to 0, now())
         } finally { sync.close(); tmp.deleteRecursively() }
+    }
+
+    @Test fun whichOneWinsIsSaidOnlyWithTwoPacksAndTheRowSaysWhatPacksAreFor() {
+        val packs = PacksState(StillPacks("still-test", form = "phone"), rule.activity)
+        var open by mutableStateOf(false)
+        rule.setContent { StillThemed("oled", packs = null) { Column(Modifier.verticalScroll(rememberScrollState())) { if (open) PacksPage(packs, rememberStillToasts(), market = null) else PacksRow(packs) {} } } }
+        fun act(f: () -> Unit) { rule.runOnUiThread(f); rule.waitForIdle() }
+        fun now() = listOf(R.string.still_packs_note, R.string.still_packs_list, R.string.still_packs_note_first).map { many(words(it)) }
+        rule.waitForIdle()
+        assertEquals("only Still", 1, many(words(R.string.still_packs_row)))
+        act { open = true }
+        assertEquals("nothing to choose from", listOf(0, 0, 1), now())
+        act { packs.engine.addManifest(Json.parse(pack("org.test.b", "Moss")).obj()) }
+        assertEquals(listOf(0, 0, 1), now())
+        act { packs.engine.addManifest(Json.parse(pack("org.test.a", "Ember")).obj()) }
+        assertEquals("two of them", listOf(1, 1, 0), now())
+        act { open = false }
+        assertEquals("the ones in use", 1, many(words(R.string.still_packs_row_in_use, packs.engine.describe())))
+    }
+
+    @Test fun browseIsThereOnlyWhileTheMarketplaceIsOpenAndOnlyAPressAsksTheNetwork() {
+        var asked = 0
+        val http = MarketHttp { _, _, _ -> asked++; MarketResponse(404) }
+        var open by mutableStateOf(false)
+        val packs = PacksState(StillPacks("still-test", form = "phone"), rule.activity)
+        rule.setContent { StillThemed("oled", packs = null) { Column(Modifier.verticalScroll(rememberScrollState())) { key(open) { PacksPage(packs, rememberStillToasts(), market = remember { MarketClient("https://packs.example.org/index.json", http, open = open) }) } } } }
+        fun quiet() { Thread.sleep(300); rule.waitForIdle() }
+        val browse = words(R.string.still_packs_browse)
+        quiet()
+        assertEquals("closed", 0 to 0, many(browse) to asked)
+        rule.runOnUiThread { open = true }
+        quiet()
+        assertEquals("open: the row, nothing asked", 1 to 0, many(browse) to asked)
+        rule.onNodeWithText(browse).performScrollTo().performClick()
+        rule.waitUntil(5000) { asked == 1 }
     }
 
     @Test fun removeShowsOneUndoInItsToastAndAPackAnotherDeviceRemovedKeepsItsRow() {

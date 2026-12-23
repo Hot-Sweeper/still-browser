@@ -18,19 +18,22 @@ class Own private constructor(private val at: Map<String, List<Place>>) {
     /** The value as this app takes it, or [Undefined] when it does not. */
     fun check(path: String, v: Any?): Any? {
         for (p in at[path].orEmpty()) {
-            if (p.spec != null) { (fits(p.spec, v) as? Fit.Ok)?.let { return it.value }; continue }
+            if (p.spec != null) { taken(p.spec, v).let { if (it !== Undefined) return it }; continue }
             val m = v as? Map<*, *> ?: continue
             val l = p.layouts.firstOrNull { it.name == m["layout"] } ?: continue
             val out = linkedMapOf<String, Any?>("layout" to l.name)
             (m["options"] as? Map<*, *>)?.let { given ->
                 val options = LinkedHashMap<String, Any?>()
-                for ((k, raw) in given) l.options[k.toString()]?.let { spec -> (fits(spec, raw) as? Fit.Ok)?.let { options[k.toString()] = it.value } }
+                for ((k, raw) in given) l.options[k.toString()]?.let { spec -> taken(spec, raw).let { if (it !== Undefined) options[k.toString()] = it } }
                 out["options"] = options
             }
             return out
         }
         return Undefined
     }
+
+    // A list goes as the person's app keeps it: what a newer app knows and this one does not is no reason to drop it.
+    private fun taken(spec: Spec, v: Any?): Any? = (fits(spec, v) as? Fit.Ok)?.let { if (spec.type == "list") v else it.value } ?: Undefined
 
     companion object {
         private val FORMS = listOf("desktop", "phone")

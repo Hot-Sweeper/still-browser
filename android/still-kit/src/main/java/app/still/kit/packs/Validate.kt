@@ -30,6 +30,8 @@ class PackOption(
     val keep: List<String> = emptyList(),
 ) {
     internal val spec get() = if (type == "list") Spec("list", members = members?.map { it.value }, required = keep, default = default ?: Undefined) else Spec(type, min, max, choices?.map { it.value })
+    /** The value a person gave it, as it shows: a list also has the parts a newer version of the pack brought. */
+    internal fun given(v: Any?): Any? = if (type == "list") Arrange.arrange(spec, v, Arrange.newToPerson(spec, v)).list else v
 }
 
 /** One value left out: [thing] and [why] in plain words for whoever uses the pack, [where] and [reason] exactly, for whoever makes it. */
@@ -57,6 +59,8 @@ class Pack(
     val sounds: List<MutableMap<String, Any?>>,
     val modules: List<PackModule>,
     val builtin: Boolean,
+    /** Until which day its maker knew the apps ([Arrange.newToPack]). */
+    val made: String? = null,
 ) {
     fun part(name: String): List<Map<String, Any?>> = when (name) {
         "look" -> look; "layouts" -> layouts; "settings" -> settings; "gestures" -> gestures; "images" -> images; "sounds" -> sounds
@@ -610,6 +614,7 @@ object PackValidator {
             updates = (m["updates"] as? String)?.takeIf { it.startsWith("https://") },
             needs = needs, preview = preview, options = keep,
             look = lookOut, layouts = layoutsOut, settings = settingsOut, gestures = gesturesOut, images = imagesOut, sounds = soundsOut, modules = modules, builtin = builtin,
+            made = (m["made"] as? String)?.takeIf(Arrange::isDay),
         )
         return Validated(pack, dropped, notes.distinct(), app, W, elsewhere)
     }

@@ -1,0 +1,44 @@
+{
+  "version": "0.14.18",
+  "date": "2026-12-23",
+  "summary": "Packs in plain words, an honest update row, and Mozilla's newest browser engine.",
+  "de": {
+    "summary": "Packs in einfachen Worten, eine ehrliche Update-Zeile und Mozillas neueste Browser-Engine."
+  },
+  "new": [],
+  "changed": [
+    {
+      "title": "Packs",
+      "line": "The page now says what a pack does and what each switch changes. Browse packs is gone until there are packs to browse, adding one from a file works as before.",
+      "de": {
+        "title": "Packs",
+        "line": "Die Seite sagt jetzt, was ein Pack macht und was jeder Schalter ändert. Packs entdecken ist weg, bis es welche zu entdecken gibt, Hinzufügen aus einer Datei geht wie bisher."
+      }
+    },
+    {
+      "title": "Updates",
+      "line": "Still only says it is up to date, with a tick, after it has really checked.",
+      "de": {
+        "title": "Updates",
+        "line": "Still sagt erst dann mit einem Haken, dass es aktuell ist, wenn es wirklich nachgesehen hat."
+      }
+    },
+    {
+      "title": "YouTube",
+      "line": "With the Light theme, YouTube's words were dark on black. They are light again.",
+      "de": {
+        "title": "YouTube",
+        "line": "Mit dem hellen Design waren YouTubes Wörter dunkel auf Schwarz. Sie sind wieder hell."
+      }
+    },
+    {
+      "title": "Browser engine",
+      "line": "Now Firefox 162.0.2 inside. Sites with animated page changes no longer flash in between, and a crash at the start on some Android 12 phones is gone.",
+      "de": {
+        "title": "Browser-Engine",
+        "line": "Innen jetzt Firefox 162.0.2. Seiten mit animierten Übergängen blitzen dazwischen nicht mehr auf, und ein Absturz beim Start auf manchen Handys mit Android 12 ist behoben."
+      }
+    }
+  ],
+  "removed": []
+}

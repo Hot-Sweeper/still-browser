@@ -116,7 +116,7 @@ object PackResolver {
         val o = layer.pack.options.firstOrNull { it.key == key } ?: return Undefined
         if (!layer.options.containsKey(key)) return o.default
         val v = layer.options[key]
-        return (fits(o.spec, v) as? Fit.Ok)?.value ?: o.default
+        return (fits(o.spec, v) as? Fit.Ok)?.let { o.given(if (o.type == "list") v else it.value) } ?: o.default
     }
 
     internal fun deref(layer: Layer, v: Any?): Any? = if (v is OptionRef) optionValue(layer, v.option) else v
@@ -141,6 +141,16 @@ object PackResolver {
         val notes = LinkedHashMap<String, MutableList<ColorNote>>()
         val report = { layer: Layer, n: ColorNote -> notes.getOrPut(layer.pack.id) { ArrayList() }.add(n); Unit }
         fun partOn(l: Layer, p: String) = l.user || (l.pack.builtin && l.pack.id == Look.STILL_ID) || (l.parts[p] ?: Look.PART_ON.getValue(p))
+        // A list as it shows here: what must stay, whoever wrote it, and the parts its writer could not know.
+        // Where a pack's option stands for it, the option's own parts are known.
+        fun shown(l: Layer, spec: Spec?, raw: Any?): Any? {
+            val v = deref(l, raw)
+            if (spec?.type != "list" || v !is List<*>) return v
+            if (l.user) return Arrange.arrange(spec, v, Arrange.newToPerson(spec, v)).list
+            val isNew = Arrange.newToPack(spec, l.pack.made)
+            val offered = (raw as? OptionRef)?.let { r -> l.pack.options.firstOrNull { it.key == r.option }?.members?.map { it.value } }.orEmpty()
+            return Arrange.arrange(spec, v) { isNew(it) && it !in offered }.list
+        }
         // The first one here that says something counts: packs from the top down, and inside a pack its entries from
         // the last up, so a later entry changes what an earlier one said.
         fun entries(part: String): List<Pair<Layer, Map<String, Any?>>> {
@@ -206,8 +216,7 @@ object PackResolver {
                 val key = k.toString()
                 // One entry may be for both forms: what this form lacks, or takes otherwise, stays out here.
                 val spec = offered.options[key] ?: continue
-                val value = deref(l, raw)
-                if (!layoutOptions.containsKey(key) && fits(spec, value) is Fit.Ok) layoutOptions[key] = From(value, l.pack.id)
+                if (!layoutOptions.containsKey(key) && fits(spec, deref(l, raw)) is Fit.Ok) layoutOptions[key] = From(shown(l, spec, raw), l.pack.id)
             }
             // Base is the app's own arrangement whole: nothing from a pack below it shines through.
             if (l.pack.id == Look.BASE_ID && l.pack.builtin) for ((k, spec) in offered.options) if (!layoutOptions.containsKey(k) && spec.default !== Undefined) layoutOptions[k] = From(spec.default, Look.BASE_ID)
@@ -219,23 +228,16 @@ object PackResolver {
         // The person's own arrangement beats every pack, whichever pack picked the layout.
         for (l in live) for ((k, v) in l.arrange) {
             val spec = chosen?.options?.get(k) ?: continue
-            if (l.user && fits(spec, v) is Fit.Ok) layoutOptions[k] = From(v, "user")
+            if (l.user && fits(spec, v) is Fit.Ok) layoutOptions[k] = From(shown(l, spec, v), "user")
         }
-        // A list always holds what must stay, whoever wrote it.
-        fun keepRequired(into: MutableMap<String, From>, specs: Map<String, Spec>) {
-            for ((k, o) in into.entries.toList()) { val spec = specs[k]; if (spec?.type == "list") into[k] = From(Arrange.arrange(spec, o.value).list, o.from) }
-        }
-        keepRequired(layoutOptions, chosen?.options ?: emptyMap())
 
         // Settings defaults; a setting the person changed keeps their value.
         val settings = LinkedHashMap<String, From>()
         for ((l, e) in entries("settings")) for ((k, raw) in (e["values"] as? Map<*, *>) ?: emptyMap<Any?, Any?>()) {
             val key = k.toString()
-            if (!settings.containsKey(key)) settings[key] = From(deref(l, raw), if (l.user) "user" else l.pack.id)
+            if (!settings.containsKey(key)) settings[key] = From(shown(l, c.settings[key], raw), if (l.user) "user" else l.pack.id)
         }
         for ((k, spec) in c.settings) if (!settings.containsKey(k) && spec.default !== Undefined) settings[k] = From(spec.default, Look.STILL_ID)
-
-        keepRequired(settings, c.settings)
 
         // Gestures and keys: the person's, then the packs', then the app's own.
         val gestures = LinkedHashMap<String, From>()

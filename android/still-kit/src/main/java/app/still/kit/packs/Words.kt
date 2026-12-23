@@ -19,6 +19,8 @@ open class PackWords {
     open val context: Map<String, String> = mapOf("oled" to "OLED", "dark" to "dark", "light" to "light")
     open fun options(n: Int) = PackText.plural(n, "option", "options")
     open fun leftOut(n: Int) = "${PackText.plural(n, "value", "values")} left out"
+    /** Base's line where the app says which apps people know it from. */
+    open fun baseLike(apps: String) = "The layout you know from other $apps, in Still's look"
 
     // Refused, one plain line.
     open val notZip = "This is not a .stillpack file"
@@ -206,6 +208,7 @@ open class GermanPackWords : PackWords() {
     override val context = mapOf("oled" to "im OLED-Design", "dark" to "im dunklen Design", "light" to "im hellen Design")
     override fun options(n: Int) = PackText.plural(n, "Option", "Optionen")
     override fun leftOut(n: Int) = "${PackText.plural(n, "Wert", "Werte")} ausgelassen"
+    override fun baseLike(apps: String) = "Die Anordnung, die du von anderen $apps kennst, in Stills Aussehen"
     override val notZip = "Das ist keine .stillpack-Datei"
     override val zip64 = "Große Zip-Dateien (zip64) werden für Packs nicht genutzt"
     override fun tooManyFiles(max: Int) = "Das Pack hat mehr als $max Dateien"
