@@ -18,7 +18,8 @@ const out = path.join(__dirname, '..', '.local', 'checks');
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 /** Keys that are other words in German: seen as they are, they were not translated. */
 const keys = new Set(Object.keys(words).filter((key) => words[key] !== key && !Object.values(words).includes(key)));
-const ENGLISH = /\b(the|your|with|this|these|and|from|has|have|when|open|close|show|hide|search|could|not|without|again|page|next|turn|every|on|off)\b/i;
+/** "Add-on" is German too. */
+const ENGLISH = /\b(?<!\bAdd-)(the|your|with|this|these|and|from|has|have|when|open|close|show|hide|search|could|not|without|again|page|next|turn|every|on|off)\b/i;
 /** Names, an address Firefox puts into the bookmarks, and what the test agent says. */
 const THEIRS = /^(https?:|data:)|^still mcp$|^Still Search$|^support\.mozilla\.org|^Looking at the page first\.$/;
 
