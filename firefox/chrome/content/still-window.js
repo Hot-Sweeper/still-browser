@@ -1151,8 +1151,11 @@
         const pill = emptyPill();
         // Counted in pages: a double slot holds two of the five.
         const number = tabs.length + 1;
-        pill.querySelector(".slot-empty-label").textContent = localize("Slot {slot}", { slot: number });
-        pill.setAttribute("aria-label", localize("Open slot {slot}", { slot: number }));
+        // Base speaks like the browsers people know: a plus after the last tab.
+        const base = document.documentElement.hasAttribute("still-base");
+        pill.querySelector(".slot-empty-label").textContent = base ? localize("New tab") : localize("Slot {slot}", { slot: number });
+        pill.setAttribute("aria-label", base ? localize("New tab") : localize("Open slot {slot}", { slot: number }));
+        if (base) pill.title = localize("New tab"); else pill.removeAttribute("title");
         nodes.push(pill);
       }
     }
@@ -1165,6 +1168,7 @@
     const was = elastic ? elasticBefore(shown) : null;
     const tops = changed && slotsStacked() ? new Map(shown.map((node) => [node, node.offsetTop])) : null;
     slotRow.style.setProperty("--slot-cells", String(cells));
+    slotRow.style.setProperty("--slot-pages", String(Math.max(1, units.length)));
     nodes.forEach((node, index) => {
       if (slotRow.children[index] !== node) slotRow.insertBefore(node, slotRow.children[index] || null);
     });

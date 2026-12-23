@@ -367,6 +367,10 @@ and live view as above).
   read, hover or hear goes through `localize` and has German in
   `still-strings.js`. `npm run firefox:check-german` opens Still in German and
   reads the window, its panels, Settings and the side chat out as they stand.
+- `npm run firefox:check-first-minutes` checks what someone new meets: no
+  bookmarks of Firefox's own, the gear until Settings was opened once, Base
+  with tabs from the left and a plus, and the restart a new language needs
+  (that Still really comes back is in `firefox:check-linux-launch`).
 - `npm run firefox:check-ui` drives Still's window on a disposable profile (bar,
   slides, wheel, edges, dock, tool panel, the sixth page) and judges every step;
   one wrong thing ends it with 1. `node firefox/tools/check-ui.js slide,dock`

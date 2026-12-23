@@ -156,7 +156,7 @@ window.installStillPacks = function (still) {
     const at = options["address.position"];
     // A column has no room beside a page this narrow: the row takes over.
     if (narrow.matches && (tabs === "left" || tabs === "right")) tabs = "top";
-    const was = root.getAttribute("still-tabs");
+    const was = `${root.getAttribute("still-tabs")} ${root.hasAttribute("still-base")}`;
     const set = (key, value) => { if (value === "slides") root.removeAttribute(key); else root.setAttribute(key, value); };
     set("still-tabs", tabs);
     set("still-address", at);
@@ -173,7 +173,7 @@ window.installStillPacks = function (still) {
     fill(address.nav, at === "slides" ? [] : nav);
     fill(slideNav, at === "slides" ? nav : []);
     if (slideNav.childElementCount) { if (slideNav.parentNode !== chrome) chrome.prepend(slideNav); } else slideNav.remove();
-    if (was !== root.getAttribute("still-tabs")) still.placed();
+    if (was !== `${root.getAttribute("still-tabs")} ${root.hasAttribute("still-base")}`) still.placed();
     sync();
   }
   function sync() {

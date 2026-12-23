@@ -146,7 +146,9 @@ read by the code. What they never touch is in `SECURITY.md`, Packs.
   in any order (`extension/newtab-sections.js`). Search cannot be left out.
   A picture behind it lies under a veil, so the words stay readable.
 - **Base** is a row of tabs with the address bar under it, as most browsers
-  have it. Still is the bar that slides in.
+  have it: tabs of 240 px at most, from the left, and a plus right after the
+  last one instead of an open place ("New tab"). With five tabs there is no
+  plus. Still is the bar that slides in, with slots that share its width.
 - **Icons and the logo** are drawn once and tinted like Still's own. Icons
   that say something about safety cannot be replaced.
 - **Sounds** are off until the person turns a pack's sounds on. One at a
