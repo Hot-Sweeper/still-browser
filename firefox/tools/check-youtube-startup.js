@@ -3,6 +3,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');const path=require('node:path');const http=require('node:http');
 const {launch}=require('./session');
+const {desktop}=require('./desktop');
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const server=http.createServer((req,res)=>{
   const url=new URL(req.url,'http://localhost');
@@ -19,8 +20,10 @@ const server=http.createServer((req,res)=>{
   </script></head><body><ytd-app><ytd-masthead>Native toolbar</ytd-masthead><ytd-page-manager><div id="native-feed" style="background:red;height:1000px;visibility:visible!important">ORIGINAL FEED</div></ytd-page-manager></ytd-app><script src="/slow.js"></script><img src="/slow.gif"></body></html>`);
 });
 async function main(){
-  await new Promise(r=>server.listen(0,'127.0.0.1',r));let s;
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));let s,own;
   try{
+    // On Linux on a desktop of its own, never on the one you work on.
+    own=process.platform==='linux'?await desktop():null;if(own)Object.assign(process.env,own.env);
     s=await launch();const m=s.marionette;
     const addon=path.join(s.profileDir,'first-paint-addon');fs.cpSync(path.join(__dirname,'../build'),addon,{recursive:true});
     const file=path.join(addon,'manifest.json');const manifest=JSON.parse(fs.readFileSync(file,'utf8'));
@@ -60,6 +63,6 @@ async function main(){
     assert.equal(await m.run('return getComputedStyle(document.querySelector("#native-feed")).visibility;'),'hidden');
     assert.equal(await m.run('return !!document.querySelector("#still-youtube-stalled button");'),true,'Failed shell left a blank page');
     console.log('PASS: pre-page-script startup, no native-feed flash, early Still shell, SPA routes, search in every feed mode, channel search and reload notice instead of native UI');
-  }finally{if(s)await s.stop();await new Promise(r=>server.close(r))}
+  }finally{if(s)await s.stop();if(own)await own.stop();await new Promise(r=>server.close(r))}
 }
 main().catch(e=>{console.error(e);process.exitCode=1});

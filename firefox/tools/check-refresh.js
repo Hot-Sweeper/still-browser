@@ -1,10 +1,14 @@
 // Frame pacing on Still's actual YouTube home UI with a full 200-card feed.
 // Local thumbnails avoid network variance. No personal browser profile is used.
+// On Linux it runs on a desktop of its own with a 144 Hz screen: on the one you
+// work on, a window over the check's holds its frames back.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 const { launch } = require('./session');
+const { desktop } = require('./desktop');
+const HZ = 144;
 const home = fs.readFileSync(path.join(__dirname, '../../src/youtube-home.js'));
 const server = http.createServer((req, res) => {
   if (req.url === '/home.js') {res.setHeader('Content-Type','text/javascript');res.end(home);return;}
@@ -22,12 +26,15 @@ const server = http.createServer((req, res) => {
 });
 async function main() {
   await new Promise(r=>server.listen(0,'127.0.0.1',r));
-  let s;
+  let s, own;
   try {
+    own = process.platform === 'linux' ? await desktop({ hz: HZ }) : null;
+    if (own) Object.assign(process.env, own.env);
     s=await launch();const m=s.marionette;
     await m.chrome();
     const display=await m.run(`return Cc['@mozilla.org/gfx/info;1'].getService(Ci.nsIGfxInfo).getInfo().Display0;`);
     const hz=Number(display.match(/@(\d+(?:\.\d+)?)Hz/)[1]);
+    if(own)assert.equal(hz,HZ,'The screen of its own has another rate');
     assert.equal(await m.run(`return Services.prefs.getBoolPref('general.smoothScroll.msdPhysics.enabled');`),true);
     await m.content();
     await m.send('WebDriver:Navigate',{url:`http://127.0.0.1:${server.address().port}/`});
@@ -36,7 +43,12 @@ async function main() {
     await m.chrome();await m.run('window.focus();gBrowser.selectedBrowser.focus();');
     const recording=await m.run('return window.windowUtils.startFrameTimeRecording();');
     await m.content();await m.run('window.beginFrames();');
-    await m.send('WebDriver:PerformActions',{actions:[{type:'wheel',id:'wheel',actions:[{type:'scroll',x:650,y:700,deltaX:0,deltaY:2600,duration:2200}]}]});
+    // Notches of a wheel through the window, as from a mouse. (WebDriver's own wheel moves the page
+    // 60 times a second at most, so any page seemed to miss every other frame of a faster screen.)
+    await m.chrome();
+    await m.runAsync(`const done=arguments[arguments.length-1];let left=15;const box=gBrowser.selectedBrowser.getBoundingClientRect();
+      const turn=()=>{if(!left--)return done(true);window.windowUtils.sendWheelEvent(box.x+box.width/2,box.y+box.height*.7,0,3,0,WheelEvent.DOM_DELTA_LINE,0,0,3,0);setTimeout(turn,150)};turn();`);
+    await m.content();
     const content=await m.run('window.active=false;return {intervals:window.intervals,scrollTop:document.querySelector("#still-youtube-home").scrollTop};');
     assert.ok(content.scrollTop>1000,'Feed did not scroll');
     await m.chrome();
@@ -49,6 +61,6 @@ async function main() {
     assert.ok(result.compositor.median<=1000/hz*1.25,'Compositor cadence is below the display rate');
     assert.ok(result.compositor.p95<=1000/hz*2,'Too many missed compositor frame deadlines');
     console.log('PASS: 200-card YouTube feed scrolls at the display refresh cadence');
-  } finally {if(s)await s.stop();await new Promise(r=>server.close(r));}
+  } finally {if(s)await s.stop();if(own)await own.stop();await new Promise(r=>server.close(r));}
 }
 main().catch(e=>{console.error(e);process.exitCode=1});

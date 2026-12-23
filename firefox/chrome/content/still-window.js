@@ -451,16 +451,47 @@
     mark.append(h("div", { class: "still-mark-glow", "aria-hidden": "true" }));
     // Images, not inline SVG: their transform/opacity animations run on the
     // compositor, so the entrance stays smooth while Firefox is busy starting.
+    const bars = resolvedTheme() === "light" ? "#252625" : "#f1f1ee";
     for (const [d] of MARK_BARS) {
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="200 200 624 624"><path fill="#f1f1ee" d="${d}"/></svg>`;
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="200 200 624 624"><path fill="${bars}" d="${d}"/></svg>`;
       mark.append(h("img", { class: "still-mark-bar", alt: "", src: `data:image/svg+xml,${encodeURIComponent(svg)}` }));
     }
     return h("div", { id: "still-splash", "aria-hidden": "true" }, mark);
   }
 
+  // Still's own pages come from its extension, which is there a moment after the
+  // window. Until then a slot with one of them holds Firefox's empty page, white
+  // in every theme: such a slot stays unseen, with the theme's ground in its
+  // place, until the real page is drawn (Still:StartDrawn). Nor does the empty
+  // page's colour count (applyPageColor).
+  const early = { on: false, over: null, gone: null };
+  early.gone = new Promise((resolve) => { early.over = resolve; });
+  const waitsForStart = (tab) => tab && /^(about:(blank|home|newtab)\b|moz-extension:)/.test(tabUrl(tab) || "about:blank")
+    && !tab.linkedBrowser.hasAttribute("still-drawn");
+  function endEarly() {
+    if (!early.on) return;
+    early.on = false;
+    document.documentElement.removeAttribute("still-early");
+    early.over();
+  }
+  function beginEarly() {
+    early.on = true;
+    document.documentElement.setAttribute("still-early", "");
+    // A page of a website shows as it comes, as soon as it is known to be one.
+    const look = () => { if (early.on && !waitsForStart(gBrowser.selectedTab)) endEarly(); };
+    gBrowser.tabContainer.addEventListener("TabSelect", look);
+    lazy.StillShared.extensionReady.then(() => window.setTimeout(look, 350));
+    window.setTimeout(endEarly, 8000); // whatever became of the page
+    early.gone.then(() => gBrowser.tabContainer.removeEventListener("TabSelect", look));
+  }
+
   function runSplash({ force = false } = {}) {
     let wanted = force;
-    try { wanted = lazy.StillShared.claimSplash() || force; } catch {}
+    try {
+      const first = lazy.StillShared.claimSplash(); // the first window of this start, not one opened later
+      if (first) beginEarly();
+      wanted = first || force;
+    } catch (error) { console.error(error); }
     if (!wanted) return;
     const splash = buildSplash();
     layer.append(splash);
@@ -495,12 +526,14 @@
 
     const minimum = new Promise((resolve) => setTimeout(resolve, motion ? 320 : 120));
     const pageReady = new Promise((resolve) => { state.splashPageReady = resolve; });
+    // With a pack the mark also waits for its look, so the window is never shown without it first.
+    const dressed = new Promise((resolve) => packs.ready(() => packs.firstLook().then(resolve, resolve)));
     const ready = lazy.StillShared.extensionReady.then(() => Promise.race([
       pageReady,
-      new Promise((resolve) => setTimeout(resolve, 350))
+      new Promise((resolve) => setTimeout(resolve, 350)).then(() => { if (early.on && waitsForStart(gBrowser.selectedTab)) return early.gone; })
     ]));
     const latest = new Promise((resolve) => setTimeout(resolve, 2200));
-    Promise.race([Promise.all([minimum, ready]), latest]).then(() => finishSplash(splash, motion, started));
+    Promise.race([Promise.all([minimum, ready, dressed]), latest]).then(() => finishSplash(splash, motion, started));
   }
 
   function finishSplash(splash, motion) {
@@ -3740,7 +3773,10 @@
     if (previous) {
       clearTimeout(previous.timer);
       for (const panel of previous.panels) {
-        if (!visible.some((item) => item.panel === panel)) panel.classList.remove("still-slide-out", "still-slide-in");
+        // One the strip no longer passes keeps nothing of it: its animation would hold it out there.
+        if (visible.some((item) => item.panel === panel)) continue;
+        panel.getAnimations().forEach((animation) => animation.cancel());
+        panel.classList.remove("still-slide-out", "still-slide-in");
       }
     }
 
@@ -7367,12 +7403,29 @@
     window.setTimeout(() => { queueRender(); notifyPeers(); }, 0);
   });
 
+  // Firefox's own start page, by its address, from a slot that slept or was
+  // brought back: Still's opens in its place. Before the extension is there
+  // reopenStartPages (StillShared.sys.mjs) does it, once it is.
+  const firefoxStart = (url) => /^about:(newtab|home)$/.test(url || "");
+  function openStart(tab) {
+    if (!BROWSER_NEW_TAB_URL.startsWith("moz-extension:") || !WebExtensionPolicy.getByID(EXTENSION_ID)?.active) return;
+    if (SessionStore.isTabRestoring(tab)) {
+      tab.addEventListener("SSTabRestored", () => { if (firefoxStart(tab.linkedBrowser?.currentURI.spec)) openStart(tab); }, { once: true });
+      return;
+    }
+    tab.linkedBrowser.fixupAndLoadURIString(BROWSER_NEW_TAB_URL, {
+      triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+      loadFlags: Ci.nsIWebNavigation.LOAD_FLAGS_REPLACE_HISTORY // Back goes past it
+    });
+  }
+
   gBrowser.addTabsProgressListener({
     onLocationChange(browser, webProgress, request, location, flags) {
       if (!webProgress.isTopLevel) return;
       if (browser === gBrowser.selectedBrowser && isYouTubePage(location)) hideAgentView();
       if (state.overflow && browser === state.overflow.tab.linkedBrowser) state.overflow.update();
       const tab = gBrowser.getTabForBrowser(browser);
+      if (tab && firefoxStart(location?.spec)) openStart(tab);
       if (tab) applyOriginal(tab);
       if (tab?.stillDownload && location?.spec !== "about:blank") removeDownloadPage(tab);
       if (!(flags & Ci.nsIWebProgressListener.LOCATION_CHANGE_SAME_DOCUMENT)) pills.get(tab)?.style.removeProperty("--read");
@@ -7386,6 +7439,8 @@
   // when it moves), so resizing or edge bumps never show Firefox's grey.
   function applyPageColor(browser, color) {
     if (!browser || !/^(rgb|#)/.test(color || "")) return;
+    // The empty page before Still's own (beginEarly) is white and says so.
+    if (early.on && waitsForStart(gBrowser.getTabForBrowser(browser)) || firefoxStart(browser.currentURI?.spec)) return;
     browser.stillColor = color;
     browser.closest(".browserContainer")?.style.setProperty("--tabpanel-background-color", color);
     browser.style.backgroundColor = color;
@@ -7398,6 +7453,16 @@
   });
 
   function onPageMessage(browser, name, data) {
+    if (name === "Still:StartDrawn") {
+      if (!early.on) return;
+      browser?.setAttribute("still-drawn", "");
+      if (browser === gBrowser.selectedBrowser) { state.splashPageReady?.(); endEarly(); }
+      return;
+    }
+    if (early.on && name === "Still:PageReady" && browser === gBrowser.selectedBrowser) {
+      if (waitsForStart(gBrowser.selectedTab)) return; // the empty page, or the real one before it is drawn
+      endEarly();
+    }
     if (name === "Still:PageColor") { applyPageColor(browser, data?.color); return; }
     if (name === "Still:PageReady" && browser === gBrowser.selectedBrowser && tabUrl(gBrowser.selectedTab) !== "about:blank") {
       state.splashPageReady?.();
@@ -7513,7 +7578,8 @@
   // of its own (whatsnew.html, with the shared library in ui/, synced by
   // tools/sync-ui.js) over the window. The notes are the release's
   // (firefox/whatsnew/<version>/, installed as resource://still/whatsnew/).
-  // Settings, Updates opens it again.
+  // Settings, Updates opens it again. They are in English, with the same in
+  // German under "de": { summary, new, changed, removed }.
   const WHATS_NEW_NOTES = "resource://still/whatsnew/whatsnew.json";
   const PREF_WHATS_NEW_SEEN = "still.whatsnew.seen";
   let whatsNewNotes;
@@ -7524,7 +7590,10 @@
     try {
       const response = await fetch(WHATS_NEW_NOTES);
       const notes = response.ok ? await response.json() : null;
-      whatsNewNotes = notes?.version ? { app: "Still", ...notes, version: String(notes.version) } : null;
+      if (notes?.version) {
+        const { de, ...all } = notes;
+        whatsNewNotes = { app: "Still", ...all, ...(/^de/i.test(locale) ? de : null), version: String(notes.version) };
+      } else whatsNewNotes = null;
     } catch {
       whatsNewNotes = null;
     }

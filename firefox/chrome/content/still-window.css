@@ -33,6 +33,7 @@
   /* Shared defaults: the canvas behind everything, the on colour of every
      switch, and the one red for closing, deleting and invalid input. */
   --still-canvas: #f2f2ee;
+  --still-ground: var(--still-canvas);
   --still-switch-on: #34805c;
   --still-changed: #9a5f0c;
   --still-danger: #c84646;
@@ -101,9 +102,10 @@
 }
 
 :root[still] {
-  /* Behind pages that have not reported their colour yet: black, not grey. */
-  --tabpanel-background-color: #000 !important;
-  background-color: #000 !important;
+  /* Behind pages that have not drawn yet and the start: the theme's canvas, or a pack's
+     (still-packs.js, ground), so nothing brighter or darker shows before the page does. */
+  --tabpanel-background-color: var(--still-ground) !important;
+  background-color: var(--still-ground) !important;
 }
 
 /* ------------------------------------------------------ Firefox prompts
@@ -702,14 +704,22 @@
 #still-passkey-sheet[data-fresh] .passkey-button:focus-visible { outline: none; }
 
 :root[still] browser[type="content"] {
-  background-color: var(--tabpanel-background-color, #000);
+  background-color: var(--tabpanel-background-color, var(--still-ground));
+}
+/* Right after the start: a slot whose page is not drawn yet (still-window.js, beginEarly). */
+:root[still-early] browser[type="content"]:not([still-drawn]) {
+  opacity: 0;
 }
 
 :root[still] body,
 :root[still] #browser,
 :root[still] #tabbrowser-tabbox,
 :root[still] #tabbrowser-tabpanels {
-  background-color: #000;
+  background-color: var(--still-ground);
+}
+
+:root[still] #tabbrowser-tabpanels {
+  --tabpanel-background-color: var(--still-ground) !important;
 }
 
 :root[still] #tabbrowser-tabbox {
@@ -1828,7 +1838,7 @@
   inset: 0;
   display: grid;
   place-items: center;
-  background: #000;
+  background: var(--still-ground);
   pointer-events: auto;
   -moz-window-dragging: drag;
 }

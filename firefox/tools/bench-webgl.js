@@ -3,8 +3,8 @@
 //   node firefox/tools/bench-webgl.js launch --port 29500 [--prefs file.json] [--env file.json]
 //     Starts Still's runtime (a separate copy, runtime/perf) with a disposable
 //     profile and Marionette. Stays in the foreground until the browser exits,
-//     then deletes the profile. Run it inside a hidden desktop, never on the
-//     user's screen.
+//     then deletes the profile. On Linux it brings a desktop of its own
+//     (desktop.js); it cannot open on the one you work on.
 //   node firefox/tools/bench-webgl.js measure --port 29500 [--url URL] [--seconds 15] [--warmup 6]
 //     Fullscreens the window, opens the page, waits for it, then records every
 //     requestAnimationFrame interval and the page's own perf panel. Prints JSON.
@@ -16,6 +16,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const { desktop } = require('./desktop');
 const { Marionette } = require('./marionette');
 
 const DEFAULT_URL = 'https://lemon.redemann.info:30000/?anon&pr=1.5';
@@ -193,6 +194,12 @@ async function quit(args) {
   m.close();
 }
 
+// The commands that start a browser do it on a desktop of their own.
+const apart = (run) => async (args) => {
+  const own = process.platform === 'linux' ? await desktop({ width: 2560, height: 1440 }) : null;
+  if (own) Object.assign(process.env, own.env);
+  try { await run(args); } finally { await own?.stop(); }
+};
 const [command, ...rest] = process.argv.slice(2);
-({ launch, measure, quit, suite })[command]?.(rest).catch((e) => { console.error(e.stack || e); process.exitCode = 1; })
+({ launch: apart(launch), measure, quit, suite: apart(suite) })[command]?.(rest).catch((e) => { console.error(e.stack || e); process.exitCode = 1; })
   ?? (console.error('usage: bench-webgl.js launch|measure|quit --port N'), process.exitCode = 2);

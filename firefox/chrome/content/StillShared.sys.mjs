@@ -182,6 +182,10 @@ async function startExtension() {
     await writeLocalConfig(dir).catch((error) => console.error("Still could not write its local config", error));
     await lazy.AddonManager.installTemporaryAddon(dir);
     allowOwnLocalServices();
+    // Alt+Home leads to Still's start page at once (its address is known only
+    // now; still.cfg names Firefox's until then).
+    const start = WebExtensionPolicy.getByID("still-prototype@tim.local")?.getURL("newtab.html");
+    if (start) Services.prefs.getDefaultBranch("").setStringPref("browser.startup.homepage", start);
     await lazy.SessionStore.promiseAllWindowsRestored;
     reopenStartPages();
   } catch (error) {

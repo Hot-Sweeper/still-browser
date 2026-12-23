@@ -61,7 +61,10 @@ async function main() {
       const frame = await until(() => m.run('return document.querySelector("#chatframe")'), 30000, 'chat frame');
       await m.send('WebDriver:SwitchToFrame', { element: frame[Object.keys(frame)[0]] });
     };
-    const state = async () => (last = await m.run(STATE));
+    // YouTube puts a new chat frame in the old one's place while the page starts: then into that one.
+    const state = async () => {
+      try { return (last = await m.run(STATE)); } catch { await enterChat(); return (last = await m.run(STATE)); }
+    };
     const shot = async (name) => {
       if (!shots) return;
       fs.mkdirSync(shots, { recursive: true });

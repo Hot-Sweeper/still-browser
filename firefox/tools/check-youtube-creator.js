@@ -1,11 +1,10 @@
-// Run through the hidden workspace with its dedicated agent Firefox profile.
-// Local fixture navigation only, no Still profile or account writes.
+// Its own browser on a throwaway profile, with a window: the corner buttons only hide where there
+// is a mouse. Local fixture navigation only.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
-const { spawn } = require('node:child_process');
-const { Marionette } = require('./marionette');
+const { launch } = require('./session');
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const first = 'UC' + 'a'.repeat(22), second = 'UC' + 'b'.repeat(22);
 const source = fs.readFileSync(path.join(__dirname, '../../src/youtube-home.js'), 'utf8');
@@ -113,12 +112,12 @@ const server = http.createServer((req, res) => {
   </script></body></html>`);
 });
 async function main() {
-  let child, m;
+  let browser;
   try {
-    const port = 2828;
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-    child = spawn('/home/spacestation/.local/bin/agent-firefox', ['--marionette', '--remote-allow-system-access'], { stdio: ['ignore', 'inherit', 'inherit'] });
-    m = await new Marionette(port).connect(); await m.session(); await m.content();
+    browser = await launch();
+    const m = browser.marionette;
+    await m.content();
     const base = `http://127.0.0.1:${server.address().port}`;
     const navigate = async route => { await m.send('WebDriver:Navigate', { url: base + route }); await wait(250); };
     await navigate('/watch?v=abcdefghijk');
@@ -161,14 +160,19 @@ async function main() {
       assert.equal(await m.run('return document.querySelector("#still-youtube-my-channel").hasAttribute("aria-busy")'), false);
     };
     const photoWidth = () => m.run('return document.querySelector("#still-youtube-my-channel img")?.naturalWidth || 0');
+    // A photo takes the time it takes to load; which one it ends on is what counts.
+    const photoIs = async (width) => {
+      for (let i = 0; i < 60 && await photoWidth() !== width; i++) await wait(50);
+      assert.equal(await photoWidth(), width);
+    };
     // Watch hides the masthead. A transparent lazy pixel must never replace a real photo.
-    assert.equal(await photoWidth(), 96);
+    await photoIs(96);
     await click('#still-youtube-my-channel');
     await move(width / 2, height / 2);
     await m.run(`const img = document.querySelector('#avatar-btn img');
       img.src = '/broken-photo'; img.setAttribute('data-src','/photo-b');`);
     await wait(180);
-    assert.equal(await photoWidth(), 120);
+    await photoIs(120);
     assert.equal(await opacity('#still-youtube-my-channel'), 1);
     assert.equal(await m.run('return document.querySelector("#still-youtube-account-menu a")?.pathname'), '/channel/' + first);
     // The channel can change even when both accounts use the same picture.
@@ -199,7 +203,7 @@ async function main() {
     assert.equal(await m.run('return document.querySelector(".still-channel-edit").href'), `https://studio.youtube.com/channel/${first}/editing/profile`);
     assert.equal(await m.run('return [...document.querySelectorAll(".still-channel-tabs a")].find(a=>a.textContent==="Beiträge").pathname'), `/channel/${first}/posts`);
     await m.run('document.querySelector("#still-youtube-my-channel").focus()'); await wait(250);
-    assert.equal(await photoWidth(), 96);
+    await photoIs(96);
     const size = await m.run('const r=document.querySelector("#still-youtube-my-channel").getBoundingClientRect();return [r.width,r.height]');
     assert.deepEqual(size, [40,40]);
 
@@ -232,7 +236,7 @@ async function main() {
       window.activeChannel = ${JSON.stringify(second)};
       document.dispatchEvent(new Event('yt-navigate-finish'));`);
     await wait(250);
-    assert.equal(await photoWidth(), 120);
+    await photoIs(120);
     await openAccount('Account B');
     await click('ytd-multi-page-menu-renderer a'); await wait(500);
     assert.equal(await m.run('return location.pathname'), `/channel/${second}`);
@@ -385,8 +389,7 @@ async function main() {
     }
     console.log('PASS: account menu on watch and channel, reopen, switcher, SPA navigation with cached menu, owner Studio, visitor subscribe, localized Posts link, Create post focus and typed draft, native Posts/Community, channel search, keyboard reveal, target size, account loading error');
   } finally {
-    if (m) { try { await m.send('Marionette:Quit', { flags: ['eForceQuit'] }); } catch {} m.close(); }
-    if (child && child.exitCode === null) child.kill();
+    await browser?.stop();
     await new Promise(resolve => server.close(resolve));
   }
 }

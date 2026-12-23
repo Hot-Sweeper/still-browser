@@ -2,7 +2,6 @@
 // colours and logo there, and the new tab page's picture and sections. Values are checked in the
 // parent (StillPacks.sys.mjs, setStartLook); the page gets a stylesheet and
 // the names of its sections, nothing of the pack itself.
-let known = null; // the look as last heard, so a new tab never flashes
 
 const quoted = (url) => `url("${url}")`;
 function css({ vars, logo, picture, veil }) {
@@ -32,10 +31,24 @@ export class StillStartChild extends JSWindowActorChild {
     if (type === "pagehide") { if (this.kept) this.sendAsyncMessage("Still:StartPlace", null); return; }
     if (type === "pageshow") { if (this.kept) { this.kept.again(); this.kept.say(); } return; }
     if (type === "DOMDocElementInserted") {
-      if (known) this.draw(known);
-      this.sendQuery("Still:StartLook").then((look) => this.take(look)).catch(() => {});
+      // The first picture of the page is already the right one: its theme is there before its
+      // stylesheets (newtab.js sets it too, but only at the end of the page: until then the kit's
+      // colours are the light ones), and the page is read on only once the pack's look is here.
+      const { document } = this;
+      if (document.documentURIObject.filePath === "/newtab.html") {
+        document.documentElement.dataset.stillTheme = this.contentWindow.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      }
+      // Tells the window once the page stands on the screen (still-window.js, beginEarly).
+      const outside = this.docShell.chromeEventHandler, win = this.contentWindow;
+      const drawn = ({ target }) => {
+        if (target !== win && target !== document) return;
+        outside.removeEventListener("MozAfterPaint", drawn, true);
+        if (this.contentWindow === win) this.sendAsyncMessage("Still:StartDrawn");
+      };
+      if (!this.browsingContext.parent) outside.addEventListener("MozAfterPaint", drawn, true);
+      document.blockParsing(this.sendQuery("Still:StartLook").then((look) => this.take(look)).catch(() => {}));
     } else if (type === "DOMContentLoaded") {
-      if (known) this.sections(known);
+      if (this.look) this.sections(this.look);
       if (this.document.documentURIObject.filePath === "/newtab.html" && !this.browsingContext.parent) this.sendQuery("Still:StartRoom").then((room) => this.room(room)).catch(() => {});
     }
   }
@@ -45,7 +58,7 @@ export class StillStartChild extends JSWindowActorChild {
   }
   take(look) {
     if (!look || !this.contentWindow) return;
-    known = look;
+    this.look = look;
     this.draw(look);
     if (this.document.readyState !== "loading") this.sections(look);
   }

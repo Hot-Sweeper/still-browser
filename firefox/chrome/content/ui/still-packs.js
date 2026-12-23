@@ -217,7 +217,7 @@ export const PACK_TEXT = Object.freeze({
     // A value left out, for whoever uses the pack: what it is and one short why (leftOutWords).
     plain: {
       value: 'The pack\'s value does not fit here', none: 'This app does not have it', never: 'Packs may not change this', unknown: 'Still does not know this',
-      file: 'Its file is missing or cannot be read', long: 'It is longer than 2 seconds', big: 'The picture is too large', letters: 'It lacks some letters', fonts: 'This app keeps its own fonts',
+      file: 'Its file is missing or cannot be read', long: 'It is longer than 2 seconds', big: 'The picture is too large', letters: 'It lacks some letters', read: 'This device cannot read this font file', fonts: 'This app keeps its own fonts',
       oled: 'OLED always stays black', code: 'Its code does not follow the rules',
       desktop: 'Only on the desktop', phone: 'Only on the phone',
     },
@@ -231,7 +231,7 @@ export const PACK_TEXT = Object.freeze({
       layout: 'Layout', setting: 'Setting', gesture: 'Gesture', option: 'Option', module: 'Part with code', quote: (s) => `"${s}"`,
     },
     // Refused, one plain line.
-    notZip: 'This is not a .stillpack file (no zip directory found)',
+    notZip: 'This is not a .stillpack file',
     zip64: 'Large zip files (zip64) are not used for packs',
     tooManyFiles: (max) => `The pack has more than ${max} files`,
     zipDamaged: 'The zip directory is damaged',
@@ -312,6 +312,7 @@ export const PACK_TEXT = Object.freeze({
     curve: 'a curve is four numbers: x from 0 to 1, y from -0.5 to 1.6',
     fontFile: 'names a file in fonts/ that is not in the pack, or "inter"',
     fontBoldAlone: 'stands beside a "font" from fonts/, in the same entry',
+    fontUnread: 'the font file cannot be read here, so Inter stays',
     fontLetters: (file) => `${file || 'the font'} lacks some Latin or German letters (äöüß), so Inter stays`,
     keepsFonts: (app) => `${app} keeps its own fonts`,
     layoutOf: (app) => `the layout of ${app}`,
@@ -365,7 +366,7 @@ export const PACK_TEXT = Object.freeze({
     leftOut: (n) => `${plural(n, 'Wert', 'Werte')} ausgelassen`,
     plain: {
       value: 'Der Wert aus dem Pack passt hier nicht', none: 'Das gibt es in dieser App nicht', never: 'Das dürfen Packs nicht ändern', unknown: 'Das kennt Still nicht',
-      file: 'Die Datei fehlt oder ist nicht lesbar', long: 'Länger als 2 Sekunden', big: 'Das Bild ist zu groß', letters: 'Es fehlen Buchstaben', fonts: 'Diese App behält ihre eigenen Schriften',
+      file: 'Die Datei fehlt oder ist nicht lesbar', long: 'Länger als 2 Sekunden', big: 'Das Bild ist zu groß', letters: 'Es fehlen Buchstaben', read: 'Dieses Gerät kann diese Schriftdatei nicht lesen', fonts: 'Diese App behält ihre eigenen Schriften',
       oled: 'OLED bleibt immer schwarz', code: 'Der Code hält sich nicht an die Regeln',
       desktop: 'Nur am Desktop', phone: 'Nur am Handy',
     },
@@ -378,7 +379,7 @@ export const PACK_TEXT = Object.freeze({
       about: { description: 'Beschreibung', homepage: 'Website', updates: 'Update-Adresse', license: 'Lizenz' },
       layout: 'Anordnung', setting: 'Einstellung', gesture: 'Geste', option: 'Option', module: 'Teil mit Code', quote: (s) => `„${s}“`,
     },
-    notZip: 'Das ist keine .stillpack-Datei (kein Zip-Verzeichnis gefunden)',
+    notZip: 'Das ist keine .stillpack-Datei',
     zip64: 'Große Zip-Dateien (zip64) werden für Packs nicht genutzt',
     tooManyFiles: (max) => `Das Pack hat mehr als ${max} Dateien`,
     zipDamaged: 'Das Zip-Verzeichnis ist beschädigt',
@@ -457,6 +458,7 @@ export const PACK_TEXT = Object.freeze({
     curve: 'eine Kurve sind vier Zahlen: x von 0 bis 1, y von -0,5 bis 1,6',
     fontFile: 'nennt weder eine Datei in fonts/ dieses Packs noch "inter"',
     fontBoldAlone: 'steht neben einer "font" aus fonts/, im selben Eintrag',
+    fontUnread: 'die Schriftdatei lässt sich hier nicht lesen, also bleibt Inter',
     fontLetters: (file) => `${file ? `${file} fehlen` : 'der Schrift fehlen'} einige lateinische oder deutsche Buchstaben (äöüß), also bleibt Inter`,
     keepsFonts: (app) => `${app} behält die eigenen Schriften`,
     layoutOf: (app) => `die Anordnung von ${app}`,
@@ -1849,30 +1851,43 @@ export function localStore(key = 'still-packs') {
 /* ---------------------------------------------------------- approvals
    packs/approvals.json: this device's module approvals (PACK-FORMAT.md,
    Safety), one file every Still app on the computer shares, never synced:
-   { v: 1, packs: { <id>: { fingerprint, at, slots, hosts, off, revoked } } }.
+   { v: 1, packs: { <id>: { fingerprint, code, at, slots, hosts, off, revoked } } }
+   (what each says: approvalsOf in still-modules.js).
 
    hostApprovals(host, first) keeps it through the app's shell, like the
    lists: host.read() -> the file as an object (or null), host.write(changes)
    -> the file after the write. changes is { <id>: record | null } with only
    what this app changed, so two apps never undo each other: the host applies
-   them to the file as it is now under packs/.lock (temp file, fsync, rename).
+   them to the file as it is now under packs/.lock (temp file, fsync, rename),
+   each with approvalAfter. A record has one more field on its way, was: the
+   record this app had read when it made this one.
    Approvals an older kit kept in this page's localStorage move into the file
    once, then leave the page. The engine takes it as createPacks({ approvals }),
    and the app calls refresh() when the folder changed. */
 export const APPROVALS_FILE = 'approvals.json';
 const LEGACY_APPROVALS = 'still-packs-approvals';
 const APPROVAL_ID = /^[a-z0-9]+(?:[.-][a-z0-9]+)*$/;
-/** One record as a host keeps it, or null: a pack id and an exact fingerprint. */
+/** One record as a host keeps it, or null: a pack id, an exact fingerprint and the code print. */
 export function approvalRecord(id, rec) {
   if (typeof id !== 'string' || id.length < 3 || id.length > 64 || !APPROVAL_ID.test(id)) return null;
   if (!isObj(rec) || typeof rec.fingerprint !== 'string' || !/^[0-9a-f]{64}$/.test(rec.fingerprint)) return null;
   const out = { fingerprint: rec.fingerprint, at: Number.isFinite(rec.at) ? rec.at : 0 };
+  if (typeof rec.code === 'string' && /^[0-9a-f]{64}$/.test(rec.code)) out.code = rec.code;
   const strs = (a, max) => (Array.isArray(a) ? a.filter((x) => typeof x === 'string' && x.length <= max).slice(0, 64) : []);
   out.slots = strs(rec.slots, 80);
   out.hosts = strs(rec.hosts, 253);
   if (rec.off === true) out.off = true;
   if (Number.isFinite(rec.revoked)) out.revoked = rec.revoked;
   return out;
+}
+/** What the file says of a pack after a change ({ ...record, was } or null), now being the record there or null.
+    A host calls it under packs/.lock. A record made from another one than is there now does not count: somebody
+    said something else meanwhile. A person's no does: taken back is gone, switched off is off whatever came between. */
+export function approvalAfter(now, change) {
+  if (!change) return null;
+  const { was, ...record } = change;
+  if (was === undefined || sameValue(now, was)) return record; // no was: an older page
+  return now && record.off && !was?.off ? { ...now, off: true } : now;
 }
 export function hostApprovals(host, first = null, { legacyKey = LEGACY_APPROVALS, tell = (e) => console.warn('packs: approvals not saved', e) } = {}) {
   const tidy = (raw) => {
@@ -1889,7 +1904,7 @@ export function hostApprovals(host, first = null, { legacyKey = LEGACY_APPROVALS
   // What the engine sees: the file, then what is still on its way.
   const view = () => {
     const v = clone(disk);
-    for (const c of queue) for (const [id, r] of Object.entries(c)) { if (r) v.packs[id] = clone(r); else delete v.packs[id]; }
+    for (const c of queue) for (const [id, r] of Object.entries(c)) { if (r) { v.packs[id] = clone(r); delete v.packs[id].was; } else delete v.packs[id]; }
     return v;
   };
   let seen = null;
@@ -1919,7 +1934,7 @@ export function hostApprovals(host, first = null, { legacyKey = LEGACY_APPROVALS
   const moved = {};
   for (const [id, r] of Object.entries(StillModules.approvalsOf(legacy).packs)) {
     const ok = approvalRecord(id, r);
-    if (ok && !disk.packs[id]) moved[id] = ok;
+    if (ok && !disk.packs[id]) moved[id] = { ...ok, was: null };
   }
   const ready = (async () => {
     if (legacy == null) return;
@@ -1938,7 +1953,7 @@ export function hostApprovals(host, first = null, { legacyKey = LEGACY_APPROVALS
       const n = tidy(next), was = seen || view();
       const changes = {};
       for (const id of new Set([...Object.keys(was.packs), ...Object.keys(n.packs)])) {
-        if (!sameValue(was.packs[id] ?? null, n.packs[id] ?? null)) changes[id] = n.packs[id] ?? null;
+        if (!sameValue(was.packs[id] ?? null, n.packs[id] ?? null)) changes[id] = n.packs[id] ? { ...n.packs[id], was: was.packs[id] ?? null } : null;
       }
       seen = n;
       if (!Object.keys(changes).length) return running || Promise.resolve();
@@ -2293,42 +2308,46 @@ export function createPacks({
       body.checked = true;
       body.code = code;
       if (fp !== body.fingerprint) body.fingerprint = fp;
-      revokeOther(id, fp, code);
+      codes.set(fp, code);
       if (body.pack.modules?.length) emit('modules', id);
+      keepYes(id);
     }, () => { if (bodies.get(id) === body) body.checked = false; });
   }
-  // An approval holds for one code print: other code (changed on disk, or a new
-  // version from another device) revokes it, kept for the next sheet. A record of
-  // an older kit names the whole pack's fingerprint: for exactly those files it
-  // still counts, and is written anew.
-  function revokeOther(id, fp, code) {
-    const r = approvals.packs[id];
-    if (!r || r.revoked || r.fingerprint === code) return;
-    if (r.fingerprint === fp) approvals.packs[id] = { ...r, fingerprint: code };
-    else { approvals.packs[id] = { ...r, revoked: Date.now() }; changedCode.add(id); }
+  // A yes holds for one code print. Where it holds, its record is kept up to date (the whole pack's
+  // fingerprint, and no mark of an older kit), so older apps on this computer find their yes in it too.
+  // Where it does not, the record stays as it is: the next sheet shows what is new against it, and no
+  // app takes a yes back because it does not know the files another one said it for.
+  const codes = new Map(); // whole fingerprint -> code print, of every pack seen in this session
+  const kept = new Map(); // id -> how often its record was written anew: a shell that drops a field is not asked for ever
+  const recordOld = (id) => { const r = approvals.packs[id], b = bodies.get(id); return approvedHere(id) && (r.fingerprint !== b.fingerprint || r.code !== b.code || !!r.revoked) && (kept.get(id) || 0) < 8; };
+  function recordAnew(id) {
+    if (!recordOld(id)) return;
+    const r = approvals.packs[id], b = bodies.get(id);
+    kept.set(id, (kept.get(id) || 0) + 1);
+    const { revoked, ...rest } = r;
+    approvals.packs[id] = { ...rest, fingerprint: b.fingerprint, code: b.code };
     saveApprovals();
+  }
+  // By itself the engine looks at the file first: a yes somebody just took back in another app must not come back.
+  function keepYes(id) {
+    if (!recordOld(id)) return;
+    if (approvalStore.refresh) Promise.resolve(approvalStore.refresh()).catch(() => {}).then(() => recordAnew(id));
+    else recordAnew(id);
   }
   take(store.load());
   // Modules (phase 2): this device's approvals (packs/approvals.json, never
-  // synced), modules that stopped in this session, packs whose code changed.
+  // synced), modules that stopped in this session.
   let approvals = StillModules.approvalsOf(approvalStore.load());
   const stopped = new Map(); // id -> Map(slot -> why)
-  const changedCode = new Set();
   const saveApprovals = () => { approvalStore.save(approvals); };
-  const modulesOn = (id) => bodies.get(id)?.checked === true && StillModules.approvedFor(approvals, id, bodies.get(id).code);
+  const modulesOn = (id) => bodies.get(id)?.checked === true && StillModules.approvedFor(approvals, id, bodies.get(id), (fp) => codes.get(fp));
   // Approved here for this very code, whether or not the modules part is on.
-  const approvedHere = (id) => { const r = approvals.packs[id]; return !!r && !r.revoked && bodies.get(id)?.checked === true && r.fingerprint === bodies.get(id).code; };
-  // A pack with modules that arrived from another device (sync marks it
-  // arrived) stays off on this device until the person approves it here: the
-  // lock lives with the approvals, which sync never reads (HOME-SYNC.md).
-  // While its files are being checked (right after a start) an approval that
-  // stands is believed: only the colours wait for this, never the code.
-  const lockedHere = (id) => {
-    const b = bodies.get(id), r = approvals.packs[id];
-    return state.installed[id]?.arrived === true && b?.pack.modules?.length > 0 && !(b.checked ? approvedHere(id) : r && !r.revoked);
-  };
+  const approvedHere = (id) => bodies.get(id)?.checked === true && StillModules.yesFor(approvals.packs[id], bodies.get(id), (fp) => codes.get(fp));
+  // There is a yes here, but for other code than the pack has now.
+  const otherCode = (id) => !!approvals.packs[id] && bodies.get(id)?.checked === true && !approvedHere(id);
   // Another app on this computer changed approvals.json.
-  approvalStore.changed?.((raw) => { approvals = StillModules.approvalsOf(raw); emit('modules'); });
+  const heard = (raw) => { approvals = StillModules.approvalsOf(raw); emit('modules'); for (const id of Object.keys(approvals.packs)) recordAnew(id); };
+  approvalStore.changed?.(heard);
   let resolved = null, form_ = form, fontFamily = null, fontFaces = [], fontText = { now: [], list: [] }, styleEl = null;
   const save = () => store.save(state);
   const mine = () => state.apps[app] ||= { follow: true };
@@ -2351,7 +2370,7 @@ export function createPacks({
   // one when the two merge.
   const entry = (id) => {
     const e = list().packs?.[id] || {};
-    return { ...e, on: e.on === true && !lockedHere(id), parts: e.parts || {}, options: e.options || {} };
+    return { ...e, on: e.on === true, parts: e.parts || {}, options: e.options || {} };
   };
   const entryW = (id) => {
     const L = list();
@@ -2429,8 +2448,8 @@ export function createPacks({
     if (typeof document === 'undefined') return;
     for (const e of v.pack.look) for (const k of e.type?.unchecked || []) {
       if (!e.type[k]) continue;
-      const ok = await pageFontCovers(files.get(e.type[k])).catch(() => false);
-      if (!ok) { delete e.type[k]; if (k === 'font') delete e.type.fontBold; v.dropped.push({ where: `look.type.${k}`, reason: W.fontLetters(null), ...leftOutWords(`look.type.${k}`, 'letters', { C, W, lang }) }); }
+      const covers = await pageFontCovers(files.get(e.type[k])).catch(() => null);
+      if (!covers) { delete e.type[k]; if (k === 'font') delete e.type.fontBold; v.dropped.push({ where: `look.type.${k}`, reason: covers === null ? W.fontUnread : W.fontLetters(null), ...leftOutWords(`look.type.${k}`, covers === null ? 'read' : 'letters', { C, W, lang }) }); }
     }
     for (const e of v.pack.look) if (e.type) delete e.type.unchecked;
   }
@@ -2472,10 +2491,10 @@ export function createPacks({
         await deepChecks(v, files);
         const fp = await fingerprint(files), code = await codePrint(manifest, files);
         const id = v.pack.id, was = bodies.has(id), same = was && bodies.get(id).fingerprint === fp;
-        // The old approval stays, marked revoked, so the next sheet can show what is new.
-        revokeOther(id, fp, code);
+        codes.set(fp, code);
         stopped.delete(id);
         bodies.set(id, { ...v, files, fingerprint: fp, code, checked: true });
+        keepYes(id);
         unread.delete(id);
         const keep = state.installed[id]?.added;
         state.installed[id] = { manifest, files: Object.fromEntries([...files].filter(([p]) => p !== 'still-pack.json').map(([p, d]) => [p, b64.from(d)])), fingerprint: fp, source, added: keep || Date.now() };
@@ -2504,7 +2523,7 @@ export function createPacks({
           list().packs[id] = before;
           commit('on', id);
         };
-        return { ok: true, id, name: v.pack.name, undo, same, updated: was && !fresh, on: e.on, summary: summaryOf(v), summaryNoCode: summaryOf(v, false), left: v.dropped, elsewhere: v.elsewhere, notes: v.notes, required: e.on ? [] : required, fingerprint: fp, code: v.pack.modules.length ? code : null, modules: v.pack.modules.length > 0, revoked: changedCode.has(id) };
+        return { ok: true, id, name: v.pack.name, undo, same, updated: was && !fresh, on: e.on, summary: summaryOf(v), summaryNoCode: summaryOf(v, false), left: v.dropped, elsewhere: v.elsewhere, notes: v.notes, required: e.on ? [] : required, fingerprint: fp, code: v.pack.modules.length ? code : null, modules: v.pack.modules.length > 0, revoked: otherCode(id) };
       } catch (err) {
         if (err instanceof PackError) return { ok: false, reason: err.say(W) };
         throw err;
@@ -2519,7 +2538,7 @@ export function createPacks({
         let manifest;
         try { manifest = JSON.parse(new TextDecoder().decode(files.get('still-pack.json'))); } catch { refuse('badJson'); }
         const v = validatePack(manifest, files, ctx);
-        const modules = v.pack.modules.map((m) => ({ slot: m.slot, hosts: m.hosts, ...(m.wasm.length ? { wasm: true } : {}) }));
+        const modules = placesOf(v.pack).map((m) => ({ slot: m.slot, hosts: m.hosts, ...(m.wasm ? { wasm: true } : {}) }));
         return { ok: true, id: v.pack.id, name: v.pack.name, version: v.pack.version, author: v.pack.author, description: text(v.pack.description, lang),
           modules, fingerprint: await fingerprint(files), code: await codePrint(manifest, files), summary: summaryOf(v), left: v.dropped, installed: bodies.get(v.pack.id)?.pack.version || null };
       } catch (err) {
@@ -2593,8 +2612,6 @@ export function createPacks({
     },
     setOn(id, on) {
       if (!known(id)) return undefined;
-      // Arrived from another device with modules: this device's review sheet first.
-      if (on && lockedHere(id)) return { review: true };
       const fresh = !told(id);
       if (fresh && !on) return { ok: true };
       const e = entryW(id); e.on = !!on; if (on) e.asked = true;
@@ -2602,8 +2619,9 @@ export function createPacks({
       commit('on', id);
       return { ok: true };
     },
-    /** Packs with modules that arrived from another device, off here until approved here. */
-    locked: () => order().filter((id) => lockedHere(id)),
+    /** Packs another device sent (sync marks them arrived) that are on and whose code has a place
+        in this app but no yes on this device yet. Only the code waits: the rest of the pack counts at once. */
+    codeWaits: () => order().filter((id) => state.installed[id]?.arrived === true && entry(id).on && bodies.get(id)?.checked === true && codeHere(id) && !approvedHere(id)),
     setPart(id, part, on) {
       if (!known(id) || !PARTS.includes(part)) return undefined;
       if (part === 'modules') {
@@ -2627,7 +2645,7 @@ export function createPacks({
     slots: C.slots,
     /** What the review sheet shows before a pack's modules may run: { id, name,
         author, version, description, fingerprint (codePrint: what a yes stands for), modules: [{ slot, hosts, wasm, sees }],
-        hosts, new: { slots, hosts, first }, approved, locked } or null. */
+        hosts, new: { slots, hosts, first }, approved } or null. */
     review(id) {
       const b = bodies.get(id);
       if (!b || !b.pack.modules.length) return null;
@@ -2636,9 +2654,10 @@ export function createPacks({
         id, name: p.name, author: p.author, version: p.version, description: text(p.description, lang), fingerprint: b.code,
         // sees: what the slot shows the module, in the app's own plain words (contracts/slots.json).
         // title: what the app calls it; adds: the app has nothing of its own there; shows: where, when it is not in this form.
-        modules: p.modules.map((m) => ({ slot: m.slot, title: StillModules.slotTitle(C.slots, m.slot, W, lang), adds: C.slots.get(m.slot)?.adds === true, hosts: m.hosts, wasm: m.wasm.length > 0, sees: C.slots.has(m.slot) ? text(C.slots.get(m.slot).sees, lang) || null : null, shows: StillModules.slotElsewhere(C.slots.get(m.slot), m, form_, W, lang) })),
+        // One line for a place, also when the desktop and the phone have a module each.
+        modules: placesOf(p).map((m) => ({ slot: m.slot, title: StillModules.slotTitle(C.slots, m.slot, W, lang), adds: C.slots.get(m.slot)?.adds === true, hosts: m.hosts, wasm: m.wasm, sees: C.slots.has(m.slot) ? text(C.slots.get(m.slot).sees, lang) || null : null, shows: placeElsewhere(p, m.slot) })),
         hosts: [...new Set(p.modules.flatMap((m) => m.hosts))],
-        new: StillModules.newSince(approvals.packs[id], p.modules), approved: modulesOn(id), locked: lockedHere(id),
+        new: StillModules.newSince(approvals.packs[id], p.modules), approved: modulesOn(id),
       };
     },
     /** Its code has a place in this app and was not allowed on this device yet: the page asks, right after adding. */
@@ -2649,9 +2668,9 @@ export function createPacks({
     approve(id, shown) {
       const b = bodies.get(id);
       if (!b || !b.pack.modules.length || !b.checked || shown !== b.code) return false;
-      approvals.packs[id] = { fingerprint: b.code, at: Date.now(), slots: [...new Set(b.pack.modules.map((m) => m.slot))], hosts: [...new Set(b.pack.modules.flatMap((m) => m.hosts))] };
+      approvals.packs[id] = { fingerprint: b.fingerprint, code: b.code, at: Date.now(), slots: [...new Set(b.pack.modules.map((m) => m.slot))], hosts: [...new Set(b.pack.modules.flatMap((m) => m.hosts))] };
       saveApprovals();
-      changedCode.delete(id);
+      kept.delete(id);
       stopped.delete(id);
       commit('modules', id);
       return true;
@@ -2667,7 +2686,7 @@ export function createPacks({
     /** approvals.json as it should be written ({ v: 1, packs }). */
     approvals: () => clone(approvals),
     /** Another app on this device changed approvals.json. */
-    reloadApprovals(raw) { approvals = StillModules.approvalsOf(clone(raw)); emit('modules'); },
+    reloadApprovals(raw) { heard(clone(raw)); },
     /** Which module fills a slot now: { id, name, slot, module, fingerprint } or
         null for the app's own part. Top pack wins. */
     slotModule(slotId) {
@@ -2874,7 +2893,7 @@ export function createPacks({
     const has = partsHere(p, app, null);
     return {
       id, name: p.name, version: p.version, author: p.author, description: text(p.description, lang),
-      builtin: p.builtin, on: e.on, locked: lockedHere(id), asked: !!e.asked || !p.options.some((o) => o.required), canRemove: !p.builtin, canMove: true,
+      builtin: p.builtin, on: e.on, asked: !!e.asked || !p.options.some((o) => o.required), canRemove: !p.builtin, canMove: true,
       parts: has.map((part) => ({ part, title: W.part[part], on: part === 'modules' ? modulesOn(id) : e.parts[part] ?? PART_ON[part] })),
       usedHere: has.length > 0,
       options: optionsOf(id),
@@ -2913,22 +2932,25 @@ export function createPacks({
     }
     return out;
   }
+  /** The places a pack's code is for, each once: { slot, hosts, wasm }. */
+  const placesOf = (p) => [...new Set(p.modules.map((m) => m.slot))].map((slot) => { const its = p.modules.filter((m) => m.slot === slot); return { slot, hosts: [...new Set(its.flatMap((m) => m.hosts))], wasm: its.some((m) => m.wasm.length > 0) }; });
   const slotNamed = (slot) => W.slotQuote(StillModules.slotTitle(C.slots, slot, W, lang));
   /** This app has a place for some of its code, in the version it was made for. */
   const codeHere = (id) => !!bodies.get(id)?.pack.modules.some((m) => m.web && C.slots.get(m.slot)?.version === m.contract);
+  /** Where a pack's code for a place shows when none of it shows here, or null. */
+  const placeElsewhere = (p, slot) => { const all = p.modules.filter((m) => m.slot === slot).map((m) => StillModules.slotElsewhere(C.slots.get(slot), m, form_, W, lang)); return all.every(Boolean) ? all[0] ?? null : null; };
   function moduleNotes(id) {
     const p = bodies.get(id)?.pack;
     if (!p?.modules.length) return [];
     const out = [];
-    if (lockedHere(id)) out.push(W.arrivedLocked);
-    else if (changedCode.has(id)) out.push(W.codeChanged);
+    if (otherCode(id)) out.push(W.codeChanged);
     else if (codeHere(id) && !modulesOn(id)) out.push(W.codeOff);
     // What waits for another version of the app is worth knowing before it is turned on, too.
     for (const n of StillModules.slotNotes(p.modules, C.slots, app)) out.push(say(W, n.key, [slotNamed(n.slot), appName]));
     if (!modulesOn(id)) return out;
     for (const m of p.modules) {
-      const where = m.web && !stopped.get(id)?.has(m.slot) && StillModules.slotElsewhere(C.slots.get(m.slot), m, form_, W, lang);
-      if (where) out.push(W.slotShows(slotNamed(m.slot), where));
+      const where = m.web && !stopped.get(id)?.has(m.slot) && placeElsewhere(p, m.slot);
+      if (where && !out.includes(W.slotShows(slotNamed(m.slot), where))) out.push(W.slotShows(slotNamed(m.slot), where));
     }
     for (const [slot, why] of stopped.get(id) || []) out.push(W.moduleStopped(slotNamed(slot), StillModules.whyWords(W, why)));
     return out;

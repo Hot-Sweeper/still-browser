@@ -103,6 +103,14 @@ async function main() {
     await until(() => m.run('return !!window.StillChrome?.state.restored;'), 'Still does not open after starts that were cut off');
     assert.equal(await m.run('return Services.appinfo.inSafeMode;'), false);
     console.log('PASS: Still opens after many starts that were cut off');
+    // Every way home leads to Still's own start page, never to Firefox's.
+    for (const go of ['BrowserCommands.home();', 'gBrowser.selectedTab = gBrowser.addTrustedTab("about:newtab");', 'gBrowser.selectedTab = gBrowser.addTrustedTab("about:home");']) {
+      await m.run('gBrowser.selectedTab = gBrowser.addTrustedTab(arguments[0]);', [base + '/work']);
+      await until(() => m.run('return gBrowser.selectedBrowser.currentURI.spec === arguments[0] && !gBrowser.selectedTab.hasAttribute("busy");', [base + '/work']), 'The page before it did not open');
+      await m.run(go);
+      await until(() => m.run('return /^moz-extension:.*newtab\\.html$/.test(gBrowser.selectedBrowser.documentURI?.spec) && !gBrowser.selectedTab.hasAttribute("busy");'), `${go} did not lead to the start page`);
+    }
+    console.log("PASS: Alt+Home and Firefox's own addresses open Still's start page");
   } finally {
     releaseSlow();
     if (session) await session.stop();

@@ -56,8 +56,10 @@ it was built.
 
 ### Performance budget
 
-`npm run firefox:check-ui` ends with a benchmark on three animated WebGL shader
-pages. Last measured on this machine (Firefox 156, Windows 11):
+Last measured by hand on Windows 11 (Firefox 156, a 144 Hz screen, three
+animated WebGL shader pages). `npm run firefox:check-ui` judges what does not
+depend on the machine: both pages slide on the compositor, turning round does
+not jump, a fast spin has no jump and leaves nothing behind.
 
 | Measure | Result |
 | --- | --- |
@@ -337,6 +339,11 @@ and live view as above).
   Started from a checkout any other way, Still builds the extension itself when
   a source changed since the last build (`check-build` tests it).
 - `npm run firefox:check` checks syntax and lints the extension.
+- `npm run firefox:check-first-paint` records a screen of its own (Xvfb and
+  ffmpeg) with the browser slowed down and looks at every picture of a first
+  start, a later start and three new tabs, in OLED, dark, light and with a pack:
+  the right ground from the first one on, no flash. `STILL_CHECK_OUT=<folder>`
+  keeps the pictures.
 - `npm run firefox:check-packs`, `check-pack-parts`, `check-pack-safety` and
   `check-own-settings` put a loud pack (`tools/fixtures/carnival`) and a hostile
   one in a disposable window: every part on, changed and off, every type of
@@ -351,15 +358,21 @@ and live view as above).
 - `node firefox/tools/bench-webgl.js suite --configs FILE --out FILE` runs a
   WebGL frame-rate benchmark: each config (`[{ "name", "prefs", "env" }]`)
   gets its own browser on a disposable profile and a separate runtime copy.
-  Run it inside a hidden desktop (agent workspace), never on your screen.
+  On Linux it runs on a desktop of its own.
 - `npm run firefox:check-session` checks idle unload and wake, draft and scroll
   preservation, selection during unload, slow first loads, rapid slot switching,
   and reopening the same disposable profile. Idle sleep flushes Firefox's session
   state before unloading and leaves loading, restoring, and visible pages awake.
-- `npm run firefox:check-ui` drives a disposable profile through Marionette and
-  writes window captures to `firefox/.local/checks/`. Pages there see a
-  remote-controlled browser (robot icon in the window), so never use that
-  harness for sign-in testing.
+- `npm run firefox:check-ui` drives Still's window on a disposable profile (bar,
+  slides, wheel, edges, dock, tool panel, the sixth page) and judges every step;
+  one wrong thing ends it with 1. `node firefox/tools/check-ui.js slide,dock`
+  runs only these steps. Pictures go to `firefox/.local/checks/`. Pages there
+  see a remote-controlled browser, so never use it for sign-in testing.
+- On Linux no check can open a window on the desktop you work on: the shared
+  helpers (`tools/desktop.js`, `session.js`) forget its address and give every
+  browser that needs a window a KWin of its own without a screen. A check whose
+  browser was never stopped ends with 1. `npm run firefox:check-own-screen`
+  proves both.
 
 Rollback: `git switch main` returns to the pre-migration branch, and the
 installed Electron Still is unchanged.
@@ -465,8 +478,9 @@ solid tints instead of backdrop blur to avoid extra render passes while scrollin
 
 `npm run firefox:check-refresh` scrolls Still's actual YouTube home UI with
 200 cards and local thumbnails. It records content animation intervals and
-compositor frame intervals, checking both against the detected monitor refresh
-rate. This is a local rendering workload, not a guarantee for arbitrary live
+compositor frame intervals. On Linux it runs on a desktop of its own at 144 Hz
+and scrolls with real wheel notches; elsewhere it measures against the detected
+monitor refresh rate. This is a local rendering workload, not a guarantee for arbitrary live
 website scripts or network activity.
 
 ### Native watch-page playback
@@ -481,11 +495,11 @@ Live mirrored edges are now off by default. The one-time
 edge default while retaining other Player Lab settings. After that migration,
 an explicit opt-in is preserved. Player Lab labels this effect as extra GPU work.
 
-If enabled, optional decoration stays below the native video, is capped at
-1920 pixels/1x CSS resolution, and stops uploading only when offscreen, hidden or paused.
-Live edges keep updating during scrolling, gated by video frame changes. It never replaces the picture. Perfect synchronization between separate
-video/canvas
-surfaces is not guaranteed; playback performance takes precedence.
+If enabled, the edges are copies of the video element that play its own captured
+stream, below the native video. They share its decoded frames, upload nothing
+themselves, and keep moving during scrolling. They never replace the picture.
+A looping video that has already been round once can stand still when Firefox
+captures it; the edges notice that and seek it to where it is.
 
 Player time/control and comment mutations do not trigger broad page scans.
 The home helper skips watch-page mutations. Native smooth scrolling, spring

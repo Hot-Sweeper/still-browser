@@ -2,15 +2,27 @@
 // This is a local watch-shell fixture, not the user's signed-in YouTube session.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 const { execFileSync } = require('node:child_process');
 const { launch } = require('./session');
+const { desktop } = require('./desktop');
 const wait = ms => new Promise(r => setTimeout(r, ms));
-const clip = execFileSync('ffmpeg', ['-v','error','-f','lavfi','-i','testsrc2=size=1920x1080:rate=60','-t','2','-c:v','libvpx','-deadline','realtime','-cpu-used','8','-threads','4','-f','webm','pipe:1'],{maxBuffer:16*1024*1024});
+// A whole file, not a pipe: only that has the index and the length a seek needs, like YouTube's own.
+const clip = (() => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'still-clip-')), file = path.join(dir, 'clip.webm');
+  try {
+    execFileSync('ffmpeg', ['-v','error','-f','lavfi','-i','testsrc2=size=1920x1080:rate=60','-t','2','-c:v','libvpx','-deadline','realtime','-cpu-used','8','-threads','4',file]);
+    return fs.readFileSync(file);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+})();
+// In parts, as YouTube's own video can be reached at any place.
+const part=(req,res)=>{const [,from,to]=/bytes=(\d+)-(\d*)/.exec(req.headers.range||'')||[];res.setHeader('Content-Type','video/webm');res.setHeader('Accept-Ranges','bytes');if(!from){res.end(clip);return;}
+  const end=to?Number(to):clip.length-1;res.statusCode=206;res.setHeader('Content-Range',`bytes ${from}-${end}/${clip.length}`);res.end(clip.subarray(Number(from),end+1));};
 const files = Object.fromEntries(['youtube-ui','youtube-home','youtube-filter'].map(n=>['/'+n+'.js',fs.readFileSync(path.join(__dirname,'../../src',n+'.js'))]));
 const server=http.createServer((req,res)=>{
-  if(req.url==='/video.webm'){res.setHeader('Content-Type','video/webm');res.end(clip);return;}
+  if(req.url==='/video.webm'){part(req,res);return;}
   if(files[req.url]){res.setHeader('Content-Type','text/javascript');res.end(files[req.url]);return;}
   res.setHeader('Content-Type','text/html');
   res.end(`<!doctype html><style>body{margin:0;background:#000;color:white}#movie_player{position:relative;width:90vw;height:90vh}video{position:absolute;z-index:10;object-fit:contain}#top-level-buttons-computed{display:flex}button{color:white;background:#222;border:0;border-radius:16px;height:32px}ytd-comments{display:block;height:18000px;background:repeating-linear-gradient(#111 0 80px,#222 80px 81px)}</style>
@@ -22,14 +34,21 @@ const server=http.createServer((req,res)=>{
   window.uploads=0;window.scans=0;window.scrollUploads=[];window.scrollVisibility=[];
   const upload=WebGL2RenderingContext.prototype.texImage2D;WebGL2RenderingContext.prototype.texImage2D=function(...args){window.uploads++;return upload.apply(this,args)};
   const query=Document.prototype.querySelectorAll;Document.prototype.querySelectorAll=function(s){if(s.includes('ytd-rich-item-renderer')||s.includes('#actions'))window.scans++;return query.call(this,s)};
-  window.addEventListener('scroll',()=>{window.scrollUploads.push(window.uploads);const c=document.querySelector('#still-youtube-edge-mirror');if(c)window.scrollVisibility.push(getComputedStyle(c).visibility)},{capture:true,passive:true});
+  // The edges are copies of the video that play its own stream (no uploads since they stopped drawing
+  // with WebGL): count the frames the copies put on the screen.
+  window.edgeFrames=0;const stream=Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype,'srcObject');
+  const count=(v)=>v.requestVideoFrameCallback(()=>{window.edgeFrames++;count(v)});
+  Object.defineProperty(HTMLMediaElement.prototype,'srcObject',{...stream,set(value){stream.set.call(this,value);if(value&&!this.counted){this.counted=true;count(this)}}});
+  window.addEventListener('scroll',()=>{window.scrollUploads.push(window.edgeFrames);const c=document.querySelector('#still-youtube-edge-mirror');if(c)window.scrollVisibility.push(getComputedStyle(c).visibility)},{capture:true,passive:true});
   window.beginFrames=()=>{window.intervals=[];window.recording=true;let last;function frame(t){if(last)window.intervals.push(t-last);last=t;if(window.recording)requestAnimationFrame(frame)}requestAnimationFrame(frame)};
   const v=document.querySelector('video');v.play();setInterval(()=>{document.querySelector('#time').textContent=v.currentTime.toFixed(2);document.querySelector('#comment').textContent='Playback comment '+Date.now()},16);
   </script><script src="/youtube-filter.js"></script><script src="/youtube-home.js"></script><script src="/youtube-ui.js"></script>`);
 });
 async function main(){
-  await new Promise(r=>server.listen(0,'127.0.0.1',r));let s;
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));let s,own;
   try{
+    // On Linux on a desktop of its own, never on the one you work on.
+    own=process.platform==='linux'?await desktop():null;if(own)Object.assign(process.env,own.env);
     s=await launch();const m=s.marionette;await m.chrome();await m.run('window.maximize();');
     const display=await m.run(`return Cc['@mozilla.org/gfx/info;1'].getService(Ci.nsIGfxInfo).getInfo().Display0;`);
     const hz=Number(display.match(/@(\d+(?:\.\d+)?)Hz/)[1]);
@@ -68,12 +87,13 @@ async function main(){
     assert.ok(held.visibility.every(v=>v==='visible'),'Scrolling hides the active edge fill');
     assert.ok(Math.max(...held.uploads)-Math.min(...held.uploads)>5,'Live edge updates freeze while scrolling');
     assert.equal(held.paused,false);
-    await wait(250);const resume=await m.run('return uploads;');await wait(200);assert.ok(await m.run('return uploads;')>resume,'Live edges did not resume');
+    await wait(250);assert.equal(await m.run('return uploads;'),0,'The edges upload frames of their own');
+    const resume=await m.run('return edgeFrames;');await wait(200);assert.ok(await m.run('return edgeFrames;')>resume,'Live edges did not resume');
     await m.send('WebDriver:Refresh');await wait(350);
     assert.equal(await m.run('return JSON.parse(localStorage.getItem("still-youtube-player-lab-v1")).mirror;'),true,'Migration overwrote explicit opt-in');
     await m.run('const input=document.querySelector("#still-youtube-player-lab-panel").shadowRoot.querySelector("input[data-control=mirror]");input.checked=false;input.dispatchEvent(new Event("change"));');
     assert.equal(await m.run('return !!document.querySelector("#still-youtube-edge-mirror");'),false);
     console.log('PASS: native 60 fps playback, no default GL/video copies, saved-setting migration, native scroll and optional edge opt-in');
-  }finally{if(s)await s.stop();await new Promise(r=>server.close(r))}
+  }finally{if(s)await s.stop();if(own)await own.stop();await new Promise(r=>server.close(r))}
 }
 main().catch(e=>{console.error(e);process.exitCode=1});

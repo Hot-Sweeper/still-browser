@@ -48,45 +48,86 @@
   const send = (m) => {
     if (!port) return;
     let text;
-    try { text = apply(stringify, JSON, [{ v: API, ...m }]); } catch (e) { text = null; }
-    if (typeof text !== 'string') text = apply(stringify, JSON, [{ v: API, type: 'error', message: 'a message that is not plain data' }]);
-    else if (text.length > LIMIT) text = apply(stringify, JSON, [{ v: API, type: 'big' }]);
+    // No prototype: a toJSON the module puts on every object would let it write the runtime's own messages.
+    try { text = apply(stringify, JSON, [{ __proto__: null, v: API, ...m }]); } catch (e) { text = null; }
+    if (typeof text !== 'string') text = apply(stringify, JSON, [{ __proto__: null, v: API, type: 'error', message: 'a message that is not plain data' }]);
+    else if (text.length > LIMIT) text = apply(stringify, JSON, [{ __proto__: null, v: API, type: 'big' }]);
     try { apply(postTo, port, [text]); } catch (e) { /* the app went away */ }
   };
-  const fail = (message) => send({ type: 'error', message: String(message || 'error').slice(0, 200) });
-  const blocked = (what) => send({ type: 'blocked', message: String(what).slice(0, 200) });
+  // Whatever the module hands over or put on the prototypes, the word goes out.
+  const cut = String.prototype.slice, textOf = (x, or) => { try { return apply(cut, `${x || or}`, [0, 200]); } catch (e) { return or; } };
+  const fail = (message) => send({ type: 'error', message: textOf(message, 'error') });
+  const blocked = (what) => send({ type: 'blocked', message: textOf(what, 'request') });
+  // What an event says, read the browser's own way: a module may put other answers on the prototypes.
+  const said = (of, name) => { const get = Object.getOwnPropertyDescriptor(of, name).get; return (e) => apply(get, e, []); };
+  // No code of the module runs inside an event of the app's port, nor before the runtime is done with it: what is for
+  // the module waits here for a task of its own. The port that wakes it carries nothing and leads nowhere, and unlike a
+  // timer nobody can switch it off. The list is linked by hand, so no method of the module's sees what is in it.
+  const relay = new MessageChannel(), soon = queueMicrotask, bind = Function.prototype.bind;
+  let waits = null, last = null;
+  const task = (run) => { const one = { run, next: null }; if (last) last.next = one; else waits = one; last = one; apply(postTo, relay.port2, [0]); };
+  relay.port1.onmessage = () => { const one = waits; if (!one) return; waits = one.next; if (!waits) last = null; one.run(); };
+  // Called by the browser itself, with nothing of the runtime's on the stack.
+  const call = (fn, value) => { try { soon(apply(bind, fn, [undefined, value])); } catch (e) { fail(); } };
 
   // Errors and blocked requests go to the app, which stops the module. These
   // listeners are the first ones on window, in the capture phase, so no
   // listener of the module runs before them or can stop them.
   addEventListener('securitypolicyviolation', (e) => {
-    if (e.blockedURI === 'inline' && probes > 0) { probes--; return; }
-    let what = e.blockedURI || e.effectiveDirective;
-    try { what = new URL(e.blockedURI).host || e.blockedURI; } catch (err) { /* inline, eval */ }
+    const at = uriOf(e);
+    if (at === 'inline' && probes > 0) { probes--; return; }
+    let what = at || ruleOf(e);
+    try { what = hostOf(new Address(at)) || at; } catch (err) { /* inline, eval */ }
     blocked(what);
   }, true);
-  addEventListener('error', (e) => fail(e.message || (e.target && e.target.tagName ? `${e.target.tagName.toLowerCase()} failed` : 'error')), true);
-  addEventListener('unhandledrejection', (e) => fail(e.reason && e.reason.message || e.reason), true);
-  // Two real keys are told, never as keys for the app: Escape, when the module
-  // left it alone (decided once the event is done), gives the keyboard back;
-  // Tab, because focus may then walk into the next module's frame.
+  const uriOf = said(SecurityPolicyViolationEvent.prototype, 'blockedURI'), ruleOf = said(SecurityPolicyViolationEvent.prototype, 'effectiveDirective');
+  const Address = URL, hostOf = said(URL.prototype, 'host'), wordsOf = said(ErrorEvent.prototype, 'message'), reasonOf = said(PromiseRejectionEvent.prototype, 'reason'), tagOf = said(Element.prototype, 'localName');
+  addEventListener('error', (e) => { let what = ''; try { what = wordsOf(e); } catch (err) { try { what = `${tagOf(targetOf(e))} failed`; } catch (none) { /* nothing to name */ } } fail(what); }, true);
+  addEventListener('unhandledrejection', (e) => { let what = null; try { what = reasonOf(e); what = what && what.message || what; } catch (err) { /* it will not say */ } fail(what); }, true);
+  const targetOf = said(Event.prototype, 'target'), dataOf = said(MessageEvent.prototype, 'data'), cameFrom = said(FocusEvent.prototype, 'relatedTarget');
+  const keyOf = said(KeyboardEvent.prototype, 'key'), composing = said(KeyboardEvent.prototype, 'isComposing');
+  const ctrl = said(KeyboardEvent.prototype, 'ctrlKey'), alt = said(KeyboardEvent.prototype, 'altKey'), meta = said(KeyboardEvent.prototype, 'metaKey');
+  const halt = Event.prototype.stopImmediatePropagation, prevent = Event.prototype.preventDefault, letGo = HTMLElement.prototype.blur;
+  // Deaf by default: whatever put the focus in here, the module hears of no key and gets no text until there is a
+  // reason. A real press in the frame is one, here at once; every other (a Tab from the app, handle.focus(), a field
+  // that press ended in) the app says ('keys'), for this very stay: turn counts them, an answer that comes late is for none.
+  let hears = false, turn = 0, down = false;
+  const shut = () => { hears = false; turn++; };
+  addEventListener('blur', (e) => { if (e.isTrusted && targetOf(e) === window) { down = false; if (hears && now() - leftAt < 100) kept = left; shut(); } }, true);
+  addEventListener('focus', (e) => { if (!e.isTrusted || targetOf(e) !== window) return; if (!down) shut(); send({ type: 'here', turn }); }, true);
+  // Two real keys are told, never as keys for the app: Escape gives the keyboard
+  // back, whatever the module does with it; Tab, because focus may then walk into
+  // the next module's frame. Told at once, before any listener of the module runs.
+  // Tab the module never sees: it always walks on, and nobody can swallow it.
+  let led = -1e9; // the last thing that moves the focus with no press and no script: a key, something that opened or closed
   addEventListener('keydown', (e) => {
     if (!e.isTrusted) return;
     byPress = false;
-    if ((e.key !== 'Escape' && e.key !== 'Tab') || e.ctrlKey || e.altKey || e.metaKey) return;
-    later(() => { if (!e.defaultPrevented) send({ type: 'key', key: e.key }); }, 0);
+    const key = keyOf(e), heard = hears;
+    const out = (key === 'Escape' || key === 'Tab') && !ctrl(e) && !alt(e) && !meta(e) && !composing(e);
+    if (out) { led = now(); if (key === 'Escape') shut(); send({ type: 'key', key }); }
+    if (heard && !(out && key === 'Tab')) return;
+    apply(halt, e, []);
+    if (key !== 'Tab') apply(prevent, e, []);
+    // An input method writes without asking: it gets nothing to write in.
+    if (key === 'Process' || composing(e)) release();
   }, true);
+  const release = () => { for (let at = roots; at; at = at.next) { const a = apply(inFocus[at.type], at.root, []); if (a) try { apply(letGo, a, []); } catch (e) { /* no element that can */ } } };
+  for (const type of ['keypress', 'keyup', 'beforeinput', 'textInput', 'paste', 'compositionstart', 'compositionupdate', 'compositionend']) {
+    addEventListener(type, (e) => { if (!e.isTrusted || hears) return; apply(halt, e, []); apply(prevent, e, []); if (type === 'compositionstart') release(); }, true);
+  }
   // A real press inside the frame: the app lets keyboard focus follow it.
   // Focus that arrives without one is taken back (StillUI.slot). When the press
   // is over the app hears whether it ended in a field people write in: only
   // then does the module keep the keyboard, else the app has its keys again.
   let touched = 0, released = -1e9, byPress = false;
+  const kindOf = said(PointerEvent.prototype, 'pointerType');
   addEventListener('pointerdown', (e) => {
     if (!e.isTrusted) return;
-    byPress = true;
+    byPress = down = hears = true;
     if (now() - touched < 150) return;
     touched = now();
-    send({ type: 'touch' });
+    send({ type: 'touch', finger: kindOf(e) !== 'mouse' });
   }, true);
   const TEXT = 'input:not([type="button" i], [type="checkbox" i], [type="radio" i], [type="range" i], [type="color" i], [type="file" i], [type="submit" i], [type="reset" i], [type="image" i]), textarea, select, [contenteditable]:not([contenteditable="false" i])';
   const matches = Element.prototype.matches, getter = (from) => Object.getOwnPropertyDescriptor(from, 'activeElement').get;
@@ -96,11 +137,27 @@
     for (let at = roots; at; at = at.next) { const a = apply(inFocus[at.type], at.root, []); if (a && apply(matches, a, [TEXT])) return true; }
     return false;
   };
-  const rest = (text) => { released = now(); send({ type: 'rest', text }); };
-  for (const type of ['pointerup', 'pointercancel', 'contextmenu', 'dragend']) addEventListener(type, (e) => { if (e.isTrusted) later(() => rest(writes()), 0); }, true);
+  // What had the caret when the keyboard went to a question of the app's: the browser forgets it, just before the window's blur.
+  let kept = null, left = null, leftAt = -1e9;
+  addEventListener('focusout', (e) => { if (e.isTrusted) { left = targetOf(e); leftAt = now(); } }, true);
+  const caret = HTMLElement.prototype.focus, page = document, bodyOf = said(Document.prototype, 'body');
+  const again = () => { const a = kept; kept = null; if (a && hears && apply(inFocus[9], page, []) === bodyOf(page)) try { apply(caret, a, [{ __proto__: null, preventScroll: true }]); } catch (e) { /* no element that can */ } };
+  const rest = (text) => { released = now(); send({ type: 'rest', text, turn }); };
+  // Deaf again at once when no field has the keyboard then: keys that waited behind a busy module are not for it.
+  for (const type of ['pointerup', 'pointercancel', 'contextmenu', 'dragend']) addEventListener(type, (e) => { if (!e.isTrusted) return; if (down && !writes()) shut(); down = false; task(() => rest(writes())); }, true);
   // A press that opens a field a moment later, and a choice made from a list with the mouse.
-  addEventListener('focusin', () => { if (now() - released < 1000 && writes()) send({ type: 'rest', text: true }); }, true);
-  addEventListener('change', (e) => { if (e.isTrusted && byPress && e.target && e.target.localName === 'select') rest(false); }, true);
+  addEventListener('focusin', () => { if (now() - released < 1000 && writes()) send({ type: 'rest', text: true, turn }); }, true);
+  // Focus that comes in with no press and with no script behind it was put here by the computer itself: a screen
+  // reader, say. Between two listeners of one event waiting microtasks run only when no script is on the stack,
+  // so the second one here can tell a module's own focus(), whatever it was called through, from that. Not told right
+  // after a key, or after something opened or closed: the browser itself moves the focus then (a dialog with Escape,
+  // a popover the mouse only rests over). The app follows it only while it knows of a screen reader (StillUI.slotReader).
+  let alone = false;
+  const was = () => { alone = true; };
+  addEventListener('focusin', () => { alone = false; soon(was); }, true);
+  addEventListener('focusin', (e) => { if (alone && e.isTrusted && !cameFrom(e) && now() - touched > 1000 && now() - released > 1000) send({ type: 'outside', soon: now() - led < 1000 }); }, true);
+  for (const type of ['interest', 'loseinterest', 'beforetoggle', 'toggle', 'cancel', 'close', 'command', 'hashchange', 'popstate']) addEventListener(type, (e) => { if (e.isTrusted) led = now(); }, true);
+  addEventListener('change', (e) => { if (e.isTrusted && byPress && tagOf(targetOf(e)) === 'select') { shut(); rest(false); } }, true);
 
   // Ways around the policy's reports, closed before the module exists: a
   // frame of its own (its blocked requests would be reported there, not here,
@@ -117,7 +174,10 @@
   const ban = (selector, message, next) => ({ selector, told: JSON.stringify({ v: API, type: 'blocked', message }), said: false, next });
   const bans = ban('iframe, frame, object, embed, portal, fencedframe', 'frame', ban('input[type="password" i]', 'password', ban('meta[http-equiv="refresh" i]', 'refresh', null)));
   const tellBan = (one) => { if (one.said || !port) return; one.said = true; try { apply(postTo, port, [one.told]); } catch (e) { /* the app went away */ } };
-  const observeWith = MutationObserver.prototype.observe, WATCH = { childList: true, subtree: true, attributes: true, attributeFilter: ['type', 'http-equiv'] };
+  const observeWith = MutationObserver.prototype.observe, NAMES = ['type', 'http-equiv'];
+  // Read again for every tree, so it is read past the module's own Array and Object.
+  Object.defineProperty(NAMES, Symbol.iterator, { value: () => { let i = 0; return { __proto__: null, next: () => ({ __proto__: null, done: i > 1, value: NAMES[i++] }) }; } });
+  const WATCH = Object.freeze({ __proto__: null, childList: true, subtree: true, attributes: true, attributeFilter: Object.freeze(NAMES) });
   let roots = null; // every tree in the frame: { root, type, find, next }
   const sweep = () => {
     for (let at = roots; at; at = at.next) for (let one = bans; one; one = one.next) {
@@ -141,6 +201,10 @@
     observe(r);
     return r;
   });
+  // The browser keeps the event under way in window.event: with a message from the app its target would be the port itself.
+  lock(window, 'event', undefined);
+  // Its text comes to the EditContext itself, past every listener above.
+  lock(window, 'EditContext', undefined);
   const refuse = (what) => function () { blocked(what); throw new DOMException('not in a Still module', 'NotAllowedError'); };
   // Every other way a page reads HTML can bring shadow roots nobody saw being made (setHTML,
   // setHTMLUnsafe, parseHTML, streamHTMLUnsafe, ... by any name a browser gives them).
@@ -166,7 +230,7 @@
     for (const old of faces[family] || []) document.fonts.delete(old);
     return (faces[family] = all.map(({ weight, src }) => { const f = new FontFace(family, bytesOf(src), { weight }); document.fonts.add(f); return f; })).map((f) => f.load().catch(() => {}));
   }));
-  const tell = (kind, value) => { for (const fn of listeners[kind]) try { fn(value); } catch (e) { fail(e && e.message); } };
+  const tell = (kind, value) => { const l = listeners[kind]; for (let i = 0; i < l.length; i++) call(l[i], value); };
 
   let lastHeight = -1, pending = false;
   const measure = () => {
@@ -176,6 +240,7 @@
   };
   const watchHeight = () => new ResizeObserver(() => { if (!pending) { pending = true; requestAnimationFrame(measure); } }).observe(root);
 
+  const then = Promise.prototype.then, resolve = Promise.resolve;
   // What a module sees: window.still.
   const still = Object.freeze({
     api: API,
@@ -196,7 +261,8 @@
     mount: (fn) => {
       if (mounted || typeof fn !== 'function') return;
       mounted = fn;
-      Promise.resolve().then(() => fn(root)).then(() => { ready = true; send({ type: 'ready' }); watchHeight(); measure(); }, (e) => fail(e && e.message || e));
+      const drawn = apply(then, apply(resolve, Promise, [root]), [fn]);
+      apply(then, drawn, [() => { ready = true; send({ type: 'ready' }); watchHeight(); measure(); }, (e) => { let what = null; try { what = e && e.message || e; } catch (err) { /* it will not say */ } fail(what); }]);
     },
   });
 
@@ -222,7 +288,8 @@
     }
     // Sound and video start only after a real press inside the frame
     // (permissions policy says the same; some hosts let audio start anyway).
-    const pressed = () => { const u = navigator.userActivation; return !!u && u.hasBeenActive; };
+    const hands = navigator, active = window.UserActivation && said(Navigator.prototype, 'userActivation'), been = active && said(UserActivation.prototype, 'hasBeenActive');
+    const pressed = () => !!active && been(active(hands));
     const notYet = () => Promise.reject(new DOMException('sound starts after a press in the module', 'NotAllowedError'));
     for (const name of ['AudioContext', 'webkitAudioContext']) {
       const AC = window[name];
@@ -263,10 +330,16 @@
   }
 
   function fromApp(e) {
-    const m = e.data;
+    const m = dataOf(e);
     if (!m || typeof m !== 'object' || m.v !== API || typeof m.type !== 'string') return;
     if (m.type === 'init') { if (!started) start(m); return; }
     if (!started) return;
+    if (m.type === 'keys') { if (m.turn === turn) { hears = true; if (kept) task(again); } return; }
+    if (m.type === 'ping') { send({ type: 'pong' }); return; }
+    // The rest reaches the module's own code, at once or by what it changes: not in here.
+    task(() => forModule(m));
+  }
+  function forModule(m) {
     if (m.type === 'state' && m.state && typeof m.state === 'object') { state = m.state; tell('state', state); }
     else if (m.type === 'look' && m.look && typeof m.look === 'object') { addFonts(m.fonts); setLook(m.look); tell('look', look); }
     else if (m.type === 'motion') { reduced = !!m.reduced; tell('motion', reduced); }

@@ -209,7 +209,26 @@
           return false;
         }
         for (const copy of copies) { copy.srcObject = stream; copy.play().catch(() => {}); }
+        if (next.loop) renderer.keepMoving(next, stream);
         return true;
+      },
+      // A looping video that has been round once can stand still for the rest
+      // of its loop when it is captured (Firefox). If it shows no new picture
+      // while it plays, a seek to where it is gets it moving again.
+      async keepMoving(next, captured) {
+        const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+        await pause(100);
+        for (let tries = 0; tries < 4 && stream === captured; tries++) {
+          let moved = false;
+          const wait = next.requestVideoFrameCallback(() => { moved = true; });
+          await pause(200);
+          next.cancelVideoFrameCallback(wait);
+          if (moved || stream !== captured) return;
+          if (next.paused || next.seeking || next.readyState < 3) continue;
+          next.currentTime = next.currentTime;
+          // Its first picture comes from the seek itself: look again after it.
+          await pause(400);
+        }
       },
       release() {
         for (const track of stream?.getTracks() || []) track.stop();

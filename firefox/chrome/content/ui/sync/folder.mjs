@@ -19,8 +19,8 @@
 //           merge read, under packs/.lock (compare and swap)
 //
 // A file that arrived by sync reaches the apps' folder only after the peer
-// checked it like a dropped file (validatePack), marked arrived: an app keeps
-// a pack with modules that arrived off until the person approves it on this
+// checked it like a dropped file (validatePack), marked arrived: it
+// counts at once, only its code waits until the person approves it on this
 // device. packs/approvals.json (those approvals) is never read, written or
 // sent by sync.
 import crypto from 'node:crypto';

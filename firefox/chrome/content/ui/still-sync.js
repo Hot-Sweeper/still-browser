@@ -741,11 +741,8 @@ export function filesOf(fields = {}) {
  * what this device found when it checked each file as if dropped
  * (validatePack); a file refused, or holding another pack, is never
  * installed. Given, its fingerprint and modules are kept here, locally.
- * approved: { id: fingerprint }, this device's own module approvals. A
- * pack with modules not approved for its fingerprint is locked: off here,
- * whatever the record says. lock: false leaves that to the apps (the
- * desktop service: it never reads packs/approvals.json; the apps keep a
- * pack that arrived with modules off until it is approved there).
+ * Modules turn no pack off: what waits for a device's own yes is only their
+ * code, and that is the apps' business (still-packs.js, packs/approvals.json).
  *
  * A pack this device had that the record removes goes into the Undo list
  * (removed, as the engine's own Remove), at `now`. More than HOLD_REMOVALS
@@ -753,9 +750,9 @@ export function filesOf(fields = {}) {
  * held, until the person answers (confirm: the ids they agreed to remove).
  * What was held before (heldBefore) stays held, however few are left of it.
  *
- * Returns { state, base, pending, need, removed, held, locked }.
+ * Returns { state, base, pending, need, removed, held }.
  */
-export function applyPacksState(fields = {}, state = {}, { lists: known = ['shared', ...listsHere(state)], files = [], now = Date.now(), confirm = [], held: heldBefore = [], checked = null, approved = {}, lock = true } = {}) {
+export function applyPacksState(fields = {}, state = {}, { lists: known = ['shared', ...listsHere(state)], files = [], now = Date.now(), confirm = [], held: heldBefore = [], checked = null } = {}) {
   const have = new Set(files);
   const next = clone(state) || {};
   const paths = sortKeys(fields).filter((p) => fieldOk(PACKS_STATE, '', p, fields[p]) && known.includes(listOfPath(p))).map((p) => [p, splitKey(p), fields[p]]);
@@ -794,10 +791,6 @@ export function applyPacksState(fields = {}, state = {}, { lists: known = ['shar
     installed[id] = { ...rec, ...extra };
   }
   if (isObj(next.installed) || Object.keys(installed).length) next.installed = installed;
-
-  // Modules not approved here: the pack stays off on this device.
-  const locked = !lock ? [] : sortKeys(installed).filter((id) => isObj(installed[id]) && installed[id].modules === true
-    && !(own(approved, id) && typeof installed[id].fingerprint === 'string' && approved[id] === installed[id].fingerprint));
 
   // Lists: told: list -> pack -> what the record says about it there: [what, part or option, field].
   const told = new Map();
@@ -850,12 +843,6 @@ export function applyPacksState(fields = {}, state = {}, { lists: known = ['shar
     delete out.packs;
     if (L.order.length || Object.keys(L.packs).length) Object.assign(out, L);
   }
-  // Locked packs are off here, in every list.
-  for (const L of [next.shared, ...Object.values(isObj(next.apps) ? next.apps : {})]) {
-    if (!isObj(L) || !isObj(L.packs)) continue;
-    for (const id of locked) if (own(L.packs, id) && isObj(L.packs[id])) L.packs[id].on = false;
-  }
-
   // The Undo list, as the engine's own Remove writes it.
   if (removed.length) {
     let undo = Array.isArray(next.removed) ? next.removed : [];
@@ -876,7 +863,7 @@ export function applyPacksState(fields = {}, state = {}, { lists: known = ['shar
     next.removed = undo;
   }
   const values = packsValues(next, (path) => (own(fields, path) && live(fields[path]) ? fields[path].v : undefined));
-  return { state: next, base: { lists: listsHere(next).filter((name) => known.includes(name)), v: inLists(values, known) }, pending, need, removed, held, locked };
+  return { state: next, base: { lists: listsHere(next).filter((name) => known.includes(name)), v: inLists(values, known) }, pending, need, removed, held };
 }
 
 /* ------------------------------------------------------------ settings and own

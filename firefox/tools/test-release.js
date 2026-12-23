@@ -30,8 +30,11 @@ function signedReleases(work) {
   const real = JSON.parse(fs.readFileSync(file, 'utf8'));
   fs.writeFileSync(file, JSON.stringify([{ ...real[0], id: 'check', publicKey: pair.publicKey.export({ type: 'spki', format: 'der' }).toString('base64') }], null, 2));
   const git = run('git', ['rev-parse', '--absolute-git-dir']).stdout.trim();
+  // The copy has no android/, and whether the kits are the newest is asked by a real release, not here:
+  // with no still-ecosystem in sight the release checks the kit's fingerprints only.
+  const alone = { HOME: work, STILL_ECOSYSTEM: '' };
   const release = (build, version, notes) => run(process.execPath, [path.join(source, 'scripts', 'release-desktop.js'), '--build', String(build),
-    '--version', version, '--notes', notes, '--out', releases, '--no-search'], { STILL_RELEASE_KEY: signingKey, GIT_DIR: git, GIT_WORK_TREE: source });
+    '--version', version, '--notes', notes, '--out', releases, '--no-search'], { ...alone, STILL_RELEASE_KEY: signingKey, GIT_DIR: git, GIT_WORK_TREE: source });
   return { release, releases, real };
 }
 module.exports = { run, signedReleases };

@@ -4,13 +4,26 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { desktop, isOwn } = require('./desktop');
 const { Marionette } = require('./marionette');
 const { install, testRuntime, executableName } = require('../install-runtime');
 const { browserArgs, browserEnv } = require('../identity');
 
 const extensionDir = path.join(__dirname, '..', 'build');
 
-async function launch({ profile, port = 2828 + Math.floor(Math.random() * 500), headless = false, extension = false, imports = false, cleanup = false, args = [], marionette: useMarionette = true, prefs = {}, sandbox = false } = {}) {
+// A check that waits for something that never comes ends without a word, and Node calls that a
+// success. One whose browser was never stopped did not come to its end; nothing of it stays behind.
+const open = new Set();
+process.on('exit', (code) => {
+  for (const drop of open) try { drop(); } catch {}
+  if (code || !open.size) return;
+  console.error('The check ended before it was done: its browser was never stopped');
+  process.exitCode = 1;
+});
+
+/** Starts the browser. Without headless it gets a desktop of its own on Linux (desktop.js), never yours;
+    a check that needs a special one makes it first and puts its env into process.env. */
+async function launch({ profile, port = 2828 + Math.floor(Math.random() * 500), headless = false, extension = false, imports = false, cleanup = false, args = [], marionette: useMarionette = true, prefs = {}, sandbox = false, wrap = [] } = {}) {
   const runtime = install(testRuntime);
   const disposable = !profile;
   const profileDir = profile || fs.mkdtempSync(path.join(os.tmpdir(), 'still-ff-'));
@@ -43,34 +56,26 @@ async function launch({ profile, port = 2828 + Math.floor(Math.random() * 500), 
     // checks want them.
     ...(imports ? [] : ['user_pref("still.import.electron.done", true);', 'user_pref("still.import.history.done", true);'])
   ].join('\n'));
-  const firefox = [path.join(runtime, executableName),
+  // wrap: what the browser is started through (a slower computer, another screen); it must hand over with exec.
+  const firefox = [...wrap, path.join(runtime, executableName),
     ...browserArgs(), '-no-remote', '-profile', profileDir, ...(useMarionette ? ['--marionette', '--remote-allow-system-access'] : []),
     ...(headless ? ['--headless'] : []), ...args
   ];
   // sandbox: run inside Still's outer sandbox, as the launcher does.
   const boxed = sandbox ? await require('../sandbox').prepare({ runtime, profile: profileDir, dataRoot: require('../install-runtime').dataRoot, extraBinds: extension ? [[extensionDir, extensionDir, 'ro']] : [] }) : null;
-  const child = spawn(boxed ? boxed.command : firefox[0], boxed ? [...boxed.args, '--', ...firefox] : firefox.slice(1), { stdio: ((base) => boxed ? boxed.stdio(base) : base)(process.env.STILL_TEST_LOG ? ['ignore', fs.openSync(process.env.STILL_TEST_LOG, 'a'), fs.openSync(process.env.STILL_TEST_LOG, 'a')] : 'ignore'), windowsHide: false, env: { ...browserEnv(), MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1' } });
-  const marionette = useMarionette ? await new Marionette(port).connect(45000) : null;
-  if (marionette) await marionette.session();
-  if (marionette && extension && fs.existsSync(path.join(extensionDir, 'manifest.json'))) {
-    // Still loads the extension itself on every start (StillShared.sys.mjs),
-    // from the runtime that install() just filled. Installing it here a second
-    // time left it broken: enabled, but without its pages or background.
-    await marionette.chrome();
-    const ready = await marionette.runAsync(`const done = arguments[arguments.length - 1];
-      (async () => {
-        const { StillShared } = ChromeUtils.importESModule("resource://still/StillShared.sys.mjs");
-        await StillShared.extensionReady;
-        for (let i = 0; i < 100 && !WebExtensionPolicy.getByID("still-prototype@tim.local")?.active; i++) await new Promise((resolve) => ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs").setTimeout(resolve, 100));
-        return Boolean(WebExtensionPolicy.getByID("still-prototype@tim.local")?.active);
-      })().then(done, (error) => done(String(error)));`);
-    if (ready !== true) throw new Error(`Still's extension did not start: ${ready}`);
-    await marionette.content();
-  }
-  return {
+  // wrap with a screen of its own (frames.js) brings that one.
+  const own = process.platform === 'linux' && !headless && !wrap.some((part) => part.startsWith('DISPLAY=')) && !isOwn(process.env) ? await desktop() : null;
+  const child = spawn(boxed ? boxed.command : firefox[0], boxed ? [...boxed.args, '--', ...firefox] : firefox.slice(1), { stdio: ((base) => boxed ? boxed.stdio(base) : base)(process.env.STILL_TEST_LOG ? ['ignore', fs.openSync(process.env.STILL_TEST_LOG, 'a'), fs.openSync(process.env.STILL_TEST_LOG, 'a')] : 'ignore'), windowsHide: false, env: { ...browserEnv(), ...own?.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1' } });
+  const drop = () => { child.kill('SIGKILL'); boxed?.cleanup(); if (disposable) fs.rmSync(profileDir, { recursive: true, force: true, maxRetries: 5 }); };
+  open.add(drop);
+  let marionette = null, stopped = false;
+  const session = {
     child, marionette, profileDir, runtime, agentDir: path.join(profileDir, 'agent'),
     sandbox: boxed,
     async stop() {
+      if (stopped) return;
+      stopped = true;
+      open.delete(drop);
       if (marionette) {
         try { await marionette.send('Marionette:Quit', { flags: ['eForceQuit'] }); } catch {}
         marionette.close();
@@ -83,6 +88,7 @@ async function launch({ profile, port = 2828 + Math.floor(Math.random() * 500), 
         child.once('exit', () => { clearTimeout(timer); resolve(); });
       });
       boxed?.cleanup();
+      await own?.stop();
       // Disposable profiles hold a full cache; never leave them behind.
       if (disposable || cleanup) {
         for (let attempt = 0; attempt < 20; attempt++) {
@@ -91,6 +97,26 @@ async function launch({ profile, port = 2828 + Math.floor(Math.random() * 500), 
       }
     }
   };
+  try {
+    marionette = session.marionette = useMarionette ? await new Marionette(port).connect(45000) : null;
+    if (marionette) await marionette.session();
+    if (marionette && extension && fs.existsSync(path.join(extensionDir, 'manifest.json'))) {
+      // Still loads the extension itself on every start (StillShared.sys.mjs),
+      // from the runtime that install() just filled. Installing it here a second
+      // time left it broken: enabled, but without its pages or background.
+      await marionette.chrome();
+      const ready = await marionette.runAsync(`const done = arguments[arguments.length - 1];
+        (async () => {
+          const { StillShared } = ChromeUtils.importESModule("resource://still/StillShared.sys.mjs");
+          await StillShared.extensionReady;
+          for (let i = 0; i < 100 && !WebExtensionPolicy.getByID("still-prototype@tim.local")?.active; i++) await new Promise((resolve) => ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs").setTimeout(resolve, 100));
+          return Boolean(WebExtensionPolicy.getByID("still-prototype@tim.local")?.active);
+        })().then(done, (error) => done(String(error)));`);
+      if (ready !== true) throw new Error(`Still's extension did not start: ${ready}`);
+      await marionette.content();
+    }
+  } catch (error) { await session.stop(); throw error; }
+  return session;
 }
 
 module.exports = { launch };

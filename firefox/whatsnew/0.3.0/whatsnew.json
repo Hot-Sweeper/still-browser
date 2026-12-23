@@ -1,0 +1,136 @@
+{
+  "version": "0.3.0",
+  "date": "2026-12-22",
+  "summary": "Packs, your own layout, gestures and keys, and the same settings on all your devices.",
+  "new": [
+    {
+      "title": "Packs change how Still looks",
+      "line": "Open Settings, then Packs. Add one from a file, or drop it on the page. It can change colours, corners, icons, backgrounds, sounds and where things are.",
+      "media": {
+        "src": "packs.png",
+        "kind": "image",
+        "alt": "The new tab page with the Kiln pack on: dunes, tabs on the left and the address bar at the bottom"
+      }
+    },
+    {
+      "title": "Your own layout",
+      "line": "In Packs, under Layout, put the tabs on the left, right or top, the address bar at the top or bottom, and choose the buttons and what a new tab shows. Base sets it up like the browsers you know.",
+      "media": {
+        "src": "layout.png",
+        "kind": "image",
+        "alt": "The Layout group with the place of the tabs, the address bar and the buttons in the bar"
+      }
+    },
+    {
+      "title": "Your own gestures and keys",
+      "line": "Choose what a double click, a middle click, the wheel and single keys do on the bar. The wheel can switch tabs, for example.",
+      "media": {
+        "src": "gestures.png",
+        "kind": "image",
+        "alt": "The list of gestures and keys, each with what it does"
+      }
+    },
+    {
+      "title": "The same on all your devices",
+      "line": "Packs and settings follow you to your other devices. Open Settings, then Devices, and press Connect a device on both. It needs Tailscale."
+    },
+    {
+      "title": "Packs with code ask first",
+      "line": "A pack can add a part to the new tab page and to the bar. It shows what it would see before you turn it on, and it runs sealed off from your pages."
+    },
+    {
+      "title": "Side chat with Ctrl+E",
+      "line": "It opens on Linux too now, even before an agent is installed."
+    }
+  ],
+  "changed": [
+    {
+      "title": "Settings",
+      "line": "One page in the same order as in every Still app. Escape leaves it from anywhere, and so does typing an address."
+    },
+    {
+      "title": "Your devices in Settings",
+      "was": "Home",
+      "now": "Devices"
+    },
+    {
+      "title": "New tab",
+      "line": "After Ctrl+T you can type right away. The page is there again after a restart."
+    },
+    {
+      "title": "Pictures",
+      "line": "A picture opens out of its place on the page and goes back to it."
+    },
+    {
+      "title": "Starting Still",
+      "line": "Still opens again after a start that was cut off."
+    }
+  ],
+  "de": {
+    "summary": "Packs, deine eigene Anordnung, Gesten und Tasten, und dieselben Einstellungen auf allen deinen Geräten.",
+    "new": [
+      {
+        "title": "Packs ändern, wie Still aussieht",
+        "line": "Öffne Einstellungen, dann Packs. Füg eins aus einer Datei hinzu oder zieh es auf die Seite. Es kann Farben, Ecken, Symbole, Hintergründe und Töne ändern, und wo alles ist.",
+        "media": {
+          "src": "packs-de.png",
+          "kind": "image",
+          "alt": "Der neue Tab mit dem Pack Kiln: Dünen, Tabs links und die Adressleiste unten"
+        }
+      },
+      {
+        "title": "Deine eigene Anordnung",
+        "line": "Leg in Packs unter Anordnung die Tabs nach links, rechts oder oben, die Adressleiste nach oben oder unten, und wähle die Tasten und was ein neuer Tab zeigt. Base richtet es ein wie in den Browsern, die du kennst.",
+        "media": {
+          "src": "layout-de.png",
+          "kind": "image",
+          "alt": "Die Gruppe Anordnung mit dem Platz der Tabs, der Adressleiste und den Tasten in der Leiste"
+        }
+      },
+      {
+        "title": "Deine eigenen Gesten und Tasten",
+        "line": "Wähle, was Doppelklick, mittlere Maustaste, Mausrad und einzelne Tasten auf der Leiste tun. Das Mausrad kann zum Beispiel die Tabs wechseln.",
+        "media": {
+          "src": "gestures-de.png",
+          "kind": "image",
+          "alt": "Die Liste der Gesten und Tasten mit dem, was sie tun"
+        }
+      },
+      {
+        "title": "Gleich auf allen deinen Geräten",
+        "line": "Packs und Einstellungen kommen mit auf deine anderen Geräte. Öffne Einstellungen, dann Geräte, und drück auf beiden Gerät verbinden. Dafür brauchst du Tailscale."
+      },
+      {
+        "title": "Packs mit Code fragen zuerst",
+        "line": "Ein Pack kann dem neuen Tab und der Leiste einen eigenen Teil geben. Es zeigt dir vorher, was es sehen würde, und läuft abgeschottet von deinen Seiten."
+      },
+      {
+        "title": "Seitenchat mit Strg+E",
+        "line": "Er öffnet jetzt auch unter Linux, auch bevor ein Agent installiert ist."
+      }
+    ],
+    "changed": [
+      {
+        "title": "Einstellungen",
+        "line": "Eine Seite in derselben Reihenfolge wie in jeder Still-App. Escape schließt sie von überall, und eine Adresse zu tippen auch."
+      },
+      {
+        "title": "Deine Geräte in den Einstellungen",
+        "was": "Zuhause",
+        "now": "Geräte"
+      },
+      {
+        "title": "Neuer Tab",
+        "line": "Nach Strg+T kannst du sofort tippen. Die Seite ist nach einem Neustart wieder da."
+      },
+      {
+        "title": "Bilder",
+        "line": "Ein Bild öffnet sich aus seinem Platz auf der Seite und geht dorthin zurück."
+      },
+      {
+        "title": "Still starten",
+        "line": "Still öffnet sich wieder, auch wenn der letzte Start abgebrochen wurde."
+      }
+    ]
+  }
+}

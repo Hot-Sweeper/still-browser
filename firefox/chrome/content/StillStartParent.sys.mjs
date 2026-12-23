@@ -2,11 +2,12 @@
 // The actor exists only in the extension process (still.cfg), and this side
 // answers only Still's own pages: no website and no other extension gets
 // anything.
-import { startLook, startPages } from "resource://still/StillPacks.sys.mjs";
+import { firstLook, startLook, startPages } from "resource://still/StillPacks.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
-  PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs"
+  PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
+  StillShared: "resource://still/StillShared.sys.mjs"
 });
 const PAGES = 8;
 
@@ -41,7 +42,8 @@ export class StillStartParent extends JSWindowActorParent {
   }
   async receiveMessage({ name, data }) {
     if (!this.own) return null;
-    if (name === "Still:StartLook") { startPages.add(this); return startLook(); }
+    if (name === "Still:StartLook") { startPages.add(this); return firstLook(); }
+    if (name === "Still:StartDrawn") { if (!this.browsingContext.parent) lazy.StillShared.pageMessage(this.browsingContext.embedderElement, name, null); return null; }
     // Room for a pack's module (still-slots.js), which lies over the page and is no part of it.
     if (name === "Still:StartRoom") return this.start ? this.slots?.room() ?? null : null;
     if (name === "Still:StartPlace") {

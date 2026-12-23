@@ -596,7 +596,7 @@ const MODULE_TEXT = Object.freeze({
     moduleWasm: (p) => `${q(p)} is not a .wasm file under modules/ in the pack`,
     moduleHost: (h) => `${q(h)} is not a host name like music.example.org (https only, no ports or wildcards)`,
     moduleHosts: (n) => `declares more than ${n} hosts`,
-    moduleTwice: (slot) => `a second module for ${slot}; the first one counts`,
+    moduleTwice: (slot) => `a second module for ${slot}; the last one counts`,
     moduleFor: '"for" names apps (still-*) and forms (phone, desktop)',
     // Not readable source, after the file's name.
     srcUtf8: 'is not UTF-8 text',
@@ -619,7 +619,6 @@ const MODULE_TEXT = Object.freeze({
     slotTitles: { tabs: 'Tabs', player: 'Player', controls: 'Player controls', overview: 'Overview', today: 'Today', library: 'Library', toast: 'Toasts', sheet: 'Sheets', 'settings.rows': 'Settings rows' },
     codeOff: 'Its code is off on this device. Turn on Modules to use it',
     codeChanged: 'Its code, name or font changed, so its modules stay off until you turn them on again',
-    arrivedLocked: 'Added on another device. It has parts that run code, so it stays off here until you turn it on and check them',
     // Why a module stopped, inside moduleStopped.
     whyTimeout: 'not ready in 2 s',
     whyThrew: (m) => `it failed: ${m}`,
@@ -655,7 +654,7 @@ const MODULE_TEXT = Object.freeze({
     moduleWasm: (p) => `${q(p)} ist keine .wasm Datei in modules/ im Pack`,
     moduleHost: (h) => `${q(h)} ist kein Hostname wie music.example.org (nur https, ohne Port und Platzhalter)`,
     moduleHosts: (n) => `nennt mehr als ${n} Hosts`,
-    moduleTwice: (slot) => `ein zweites Modul für ${slot}; das erste zählt`,
+    moduleTwice: (slot) => `ein zweites Modul für ${slot}; das letzte zählt`,
     moduleFor: '"for" nennt Apps (still-*) und Formen (phone, desktop)',
     srcUtf8: 'ist kein UTF-8 Text',
     srcMinified: (n) => `hat eine Zeile mit ${n} Zeichen (verkleinerter Code ist kein lesbarer Quelltext)`,
@@ -675,7 +674,6 @@ const MODULE_TEXT = Object.freeze({
     slotTitles: { tabs: 'Tabs', player: 'Player', controls: 'Player-Steuerung', overview: 'Übersicht', today: 'Heute', library: 'Mediathek', toast: 'Hinweise', sheet: 'Blätter', 'settings.rows': 'Zeilen der Einstellungen' },
     codeOff: 'Sein Code ist auf diesem Gerät aus. Schalte Module ein, um ihn zu nutzen',
     codeChanged: 'Code, Name oder Schrift haben sich geändert, darum bleiben seine Module aus, bis du sie wieder einschaltest',
-    arrivedLocked: 'Auf einem anderen Gerät hinzugefügt. Es hat Teile, die Code ausführen, darum bleibt es hier aus, bis du es einschaltest und sie prüfst',
     whyTimeout: 'nicht in 2 s bereit',
     whyThrew: (m) => `Fehler: ${m}`,
     whyBlocked: (what) => `wollte ${what} erreichen`,
@@ -890,8 +888,7 @@ const forOk = (f) => isObj(f) && (f.apps == null || (Array.isArray(f.apps) && f.
  * still install. W: the engine's words.
  */
 function checkModules(entries, files = new Map(), W = null) {
-  const modules = [], dropped = [];
-  const seen = new Set();
+  const modules = [], dropped = [], places = new Map();
   const isFile = (p, re) => typeof p === 'string' && p.startsWith('modules/') && !p.startsWith('modules/android/') && re.test(p) && files.has(p);
   for (const [i, x] of (Array.isArray(entries) ? entries : []).entries()) {
     const where = `modules[${i}]${isObj(x) && typeof x.slot === 'string' ? ` (${x.slot})` : ''}`;
@@ -917,10 +914,16 @@ function checkModules(entries, files = new Map(), W = null) {
       for (const p of [...files.keys()].filter((f) => f.startsWith(android.build) && f.endsWith('.kt'))) { const why = sourceProblem(p, files.get(p)); if (why) { unreadable = `${p} ${sayIn(W, why[0], why.slice(1))}`; break; } }
     }
     if (unreadable) { dropped.push({ where, reason: unreadable }); continue; }
-    if (seen.has(x.slot)) { drop('moduleTwice', x.slot); continue; }
-    seen.add(x.slot);
     const m = { slot: x.slot, contract: x.contract, web, css, wasm: [...wasm], hosts: [...new Set(net)], android };
     if (x.for != null) m.for = x.for;
+    // The last entry for a place counts, as everywhere: one for the desktop and one for the phone stand side by
+    // side, and one that is for all an earlier one is for takes its place.
+    const all = (one) => ['apps', 'forms'].every((k) => !m.for?.[k] || (Array.isArray(one.for?.[k]) && one.for[k].every((v) => m.for[k].includes(v))));
+    for (const one of modules.filter((o) => o.slot === m.slot && o.contract === m.contract && all(o))) {
+      modules.splice(modules.indexOf(one), 1);
+      dropped.push({ where: places.get(one), reason: sayIn(W, 'moduleTwice', [m.slot]) });
+    }
+    places.set(m, where);
     modules.push(m);
   }
   return { modules, dropped };
@@ -991,8 +994,9 @@ function resolveSlot(layers, slot, { form = null, notes = [] } = {}) {
 function slotNotes(modules, slots, app) {
   const out = [];
   for (const m of modules) {
-    if (!m.web || m.slot.split('.')[0] !== app) continue;
+    if (!m.web || m.slot.split('.')[0] !== app || out.some((n) => n.slot === m.slot)) continue;
     const s = slots.get(m.slot);
+    if (s && modules.some((x) => x.web && x.slot === m.slot && x.contract === s.version)) continue;
     if (!s) out.push({ key: 'slotMissing', slot: m.slot });
     else if (m.contract > s.version) out.push({ key: 'slotNewer', slot: m.slot });
     else if (m.contract < s.version) out.push({ key: 'slotOlder', slot: m.slot });
@@ -1000,11 +1004,28 @@ function slotNotes(modules, slots, app) {
   return out;
 }
 const inLang = (v, lang) => v?.[lang] || v?.en || null;
-/** What a person calls a slot: its title in the app's contract, a usual name, or its id made readable. Never the id itself. */
+/** What each Still app calls its slots, for a pack looked at in another app, whose own contract does not know them.
+    kit/test/reference.test.mjs holds this to reference/contracts.json. */
+const SLOT_NAMES = Object.freeze({
+  'still.newtab': { en: 'New tab section', de: 'Bereich im neuen Tab' },
+  'still.strip': { en: 'Strip in the bar', de: 'Streifen in der Leiste' },
+  'still-music.tabs': { en: 'Section tabs', de: 'Tabs der Bereiche' },
+  'still-music.player': { en: 'Player bar', de: 'Player-Leiste' },
+  'still-music.full': { en: 'Full player', de: 'Großer Player' },
+  'still-music.panel': { en: 'Now playing panel', de: 'Läuft gerade' },
+  'still-music.library': { en: 'Library head', de: 'Kopf der Mediathek' },
+  'still-player.controls': { en: 'Player controls', de: 'Steuerung' },
+  'still-player.song': { en: 'Song card', de: 'Liedkarte' },
+  'still-storage.overview': { en: 'Drive summary', de: 'Laufwerksübersicht' },
+  'still-storage.details': { en: 'Details', de: 'Details' },
+  'still-health.today': { en: 'Progress of the day', de: 'Fortschritt des Tages' },
+  'still-health.water': { en: 'Water amount', de: 'Trinkmenge' },
+});
+/** What a person calls a slot: its title in the app's contract, the one its own app gives it, a usual name, or its id made readable. Never the id itself. */
 function slotTitle(slots, id, W = MODULE_TEXT.en, lang = 'en') {
   const part = slotPart(id) || id;
   const plain = part.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[._-]+/g, ' ').toLowerCase();
-  return inLang(slots?.get(id)?.title, lang) || W.slotTitles?.[part] || plain.charAt(0).toUpperCase() + plain.slice(1);
+  return inLang(slots?.get(id)?.title, lang) || inLang(SLOT_NAMES[id], lang) || W.slotTitles?.[part] || plain.charAt(0).toUpperCase() + plain.slice(1);
 }
 /** Where a module shows when it is not in this form: "on the phone's tab bar", or null when it shows here. */
 function slotElsewhere(slot, module, form, W = MODULE_TEXT.en, lang = 'en') {
@@ -1016,17 +1037,27 @@ function slotElsewhere(slot, module, form, W = MODULE_TEXT.en, lang = 'en') {
 
 /* ------------------------------------------------------------ approvals
    packs/approvals.json, per device, never synced:
-   { v: 1, packs: { <id>: { fingerprint, at, slots, hosts, off, revoked } } }.
-   An approval holds for exactly one fingerprint; when the pack's files
-   change it is kept marked revoked, so the next sheet shows what is new. */
+   { v: 1, packs: { <id>: { fingerprint, code, at, slots, hosts, off, revoked } } }.
+   A yes holds for the pack's code (code: codePrint). fingerprint is the whole
+   pack as it was then: kits before 2026-12-22 hold a yes against that alone,
+   and one of them wrote the code print there. So one record serves them all.
+   A person takes a yes back by removing the record or with off. revoked is a
+   mark an older kit sets by itself when the files are others than it knows:
+   it says nothing about this code, and this kit neither sets nor follows it. */
 function approvalsOf(raw) {
   const a = isObj(raw) ? raw : {};
   return { ...a, v: 1, packs: isObj(a.packs) ? { ...a.packs } : {} };
 }
-/** True when id's modules may run with this fingerprint (approved and not turned off). */
-function approvedFor(approvals, id, fingerprint) {
+/** Does this record hold for a pack with this fingerprint and code print? codeOf: the code print of another whole
+    fingerprint seen here, for a record from before a change of colours that an older app stripped of its code. */
+function yesFor(record, { fingerprint, code } = {}, codeOf = null) {
+  if (!record || !fingerprint || !code) return false;
+  return record.fingerprint === fingerprint || record.code === code || record.fingerprint === code || codeOf?.(record.fingerprint) === code;
+}
+/** True when id's modules may run with these prints (a yes, and not turned off). */
+function approvedFor(approvals, id, prints, codeOf = null) {
   const r = approvals?.packs?.[id];
-  return !!r && !!fingerprint && r.fingerprint === fingerprint && r.off !== true && !r.revoked;
+  return yesFor(r, prints, codeOf) && r.off !== true;
 }
 /** What a review sheet shows as new against the last approval: { slots, hosts }. */
 function newSince(approval, modules) {
@@ -1074,8 +1105,10 @@ function modulePolicy({ hash, hosts = [], wasm = false }) {
 
 /* ------------------------------------------------------------- messages
    Over a MessageChannel, every message { v: 1, type, ... }.
-   App to module: init, state, look, motion, focus (objects).
-   Module to app: ready, height, act, key, touch, big, error, blocked, as
+   App to module: init, state, look, motion, focus, and for the frame's own
+   runtime keys (the keyboard is the module's now) and ping (objects).
+   Module to app: ready, height, act, key, touch, rest, here, outside, pong,
+   big, error, blocked, as
    JSON text: the frame's runtime turns each one into text and checks its
    length before it posts, and the app takes nothing but a string of 64 KB
    at most, so a module cannot make the app copy a large object.
@@ -1118,9 +1151,15 @@ function checkFromModule(raw, slot) {
       if (!keys('key') || typeof msg.key !== 'string' || !KEY.test(msg.key)) return bad('key');
       return { ok: true, msg };
     // A real pointer or key press inside the frame: focus may follow it.
-    case 'touch': return keys() ? { ok: true, msg } : bad('touch takes nothing');
-    // That press is over: did it end in a field people write in?
-    case 'rest': return keys('text') && typeof msg.text === 'boolean' ? { ok: true, msg } : bad('rest needs text');
+    case 'touch': return keys('finger') && typeof msg.finger === 'boolean' ? { ok: true, msg } : bad('touch needs finger');
+    // Focus came in and nothing in the frame asked for it (a screen reader). soon: right after a key or something that opened.
+    case 'outside': return keys('soon') && typeof msg.soon === 'boolean' ? { ok: true, msg } : bad('outside needs soon');
+    // That press is over: did it end in a field people write in? turn: which stay of the focus this is (keys answers it).
+    case 'rest': return keys('text', 'turn') && typeof msg.text === 'boolean' && Number.isInteger(msg.turn) ? { ok: true, msg } : bad('rest needs text and turn');
+    // The focus is in the frame, and it hears nothing before the app says why.
+    case 'here': return keys('turn') && Number.isInteger(msg.turn) ? { ok: true, msg } : bad('here needs turn');
+    // It still answers (ping).
+    case 'pong': return keys() ? { ok: true, msg } : bad('pong takes nothing');
     // The runtime refused to send something over 64 KB.
     case 'big': return bad('too large');
     case 'error': case 'blocked':
@@ -1150,7 +1189,7 @@ async function policyHash(text) {
 function whyWords(W, why) { return sayIn(W, why[0], why.slice(1)); }
 const moduleSay = sayIn;
 
-return Object.freeze({ MODULE_API, MODULE_LIMITS, MODULE_FILES, MODULE_TEXT, schemaOf, checkValue, AREAS, normaliseSlots, sourceProblem, moduleFileProblem, checkModules, undeclaredWasm, moduleSourceProblems, moduleFor, resolveSlot, slotNotes, slotTitle, slotElsewhere, approvalsOf, approvedFor, newSince, FRAME_SANDBOX, FRAME_DENY, FRAME_ALLOW, modulePolicy, checkFromModule, checkState, rateGate, policyHash, whyWords, moduleSay });
+return Object.freeze({ MODULE_API, MODULE_LIMITS, MODULE_FILES, MODULE_TEXT, schemaOf, checkValue, AREAS, normaliseSlots, sourceProblem, moduleFileProblem, checkModules, undeclaredWasm, moduleSourceProblems, moduleFor, resolveSlot, slotNotes, SLOT_NAMES, slotTitle, slotElsewhere, approvalsOf, yesFor, approvedFor, newSince, FRAME_SANDBOX, FRAME_DENY, FRAME_ALLOW, modulePolicy, checkFromModule, checkState, rateGate, policyHash, whyWords, moduleSay });
 })();
 const StillArrange = (() => {
 /* Still packs: arrangement, gestures and keys (plans/PACK-FORMAT.md, Layouts
@@ -1817,7 +1856,7 @@ const PACK_TEXT = Object.freeze({
     // A value left out, for whoever uses the pack: what it is and one short why (leftOutWords).
     plain: {
       value: 'The pack\'s value does not fit here', none: 'This app does not have it', never: 'Packs may not change this', unknown: 'Still does not know this',
-      file: 'Its file is missing or cannot be read', long: 'It is longer than 2 seconds', big: 'The picture is too large', letters: 'It lacks some letters', fonts: 'This app keeps its own fonts',
+      file: 'Its file is missing or cannot be read', long: 'It is longer than 2 seconds', big: 'The picture is too large', letters: 'It lacks some letters', read: 'This device cannot read this font file', fonts: 'This app keeps its own fonts',
       oled: 'OLED always stays black', code: 'Its code does not follow the rules',
       desktop: 'Only on the desktop', phone: 'Only on the phone',
     },
@@ -1831,7 +1870,7 @@ const PACK_TEXT = Object.freeze({
       layout: 'Layout', setting: 'Setting', gesture: 'Gesture', option: 'Option', module: 'Part with code', quote: (s) => `"${s}"`,
     },
     // Refused, one plain line.
-    notZip: 'This is not a .stillpack file (no zip directory found)',
+    notZip: 'This is not a .stillpack file',
     zip64: 'Large zip files (zip64) are not used for packs',
     tooManyFiles: (max) => `The pack has more than ${max} files`,
     zipDamaged: 'The zip directory is damaged',
@@ -1912,6 +1951,7 @@ const PACK_TEXT = Object.freeze({
     curve: 'a curve is four numbers: x from 0 to 1, y from -0.5 to 1.6',
     fontFile: 'names a file in fonts/ that is not in the pack, or "inter"',
     fontBoldAlone: 'stands beside a "font" from fonts/, in the same entry',
+    fontUnread: 'the font file cannot be read here, so Inter stays',
     fontLetters: (file) => `${file || 'the font'} lacks some Latin or German letters (äöüß), so Inter stays`,
     keepsFonts: (app) => `${app} keeps its own fonts`,
     layoutOf: (app) => `the layout of ${app}`,
@@ -1965,7 +2005,7 @@ const PACK_TEXT = Object.freeze({
     leftOut: (n) => `${plural(n, 'Wert', 'Werte')} ausgelassen`,
     plain: {
       value: 'Der Wert aus dem Pack passt hier nicht', none: 'Das gibt es in dieser App nicht', never: 'Das dürfen Packs nicht ändern', unknown: 'Das kennt Still nicht',
-      file: 'Die Datei fehlt oder ist nicht lesbar', long: 'Länger als 2 Sekunden', big: 'Das Bild ist zu groß', letters: 'Es fehlen Buchstaben', fonts: 'Diese App behält ihre eigenen Schriften',
+      file: 'Die Datei fehlt oder ist nicht lesbar', long: 'Länger als 2 Sekunden', big: 'Das Bild ist zu groß', letters: 'Es fehlen Buchstaben', read: 'Dieses Gerät kann diese Schriftdatei nicht lesen', fonts: 'Diese App behält ihre eigenen Schriften',
       oled: 'OLED bleibt immer schwarz', code: 'Der Code hält sich nicht an die Regeln',
       desktop: 'Nur am Desktop', phone: 'Nur am Handy',
     },
@@ -1978,7 +2018,7 @@ const PACK_TEXT = Object.freeze({
       about: { description: 'Beschreibung', homepage: 'Website', updates: 'Update-Adresse', license: 'Lizenz' },
       layout: 'Anordnung', setting: 'Einstellung', gesture: 'Geste', option: 'Option', module: 'Teil mit Code', quote: (s) => `„${s}“`,
     },
-    notZip: 'Das ist keine .stillpack-Datei (kein Zip-Verzeichnis gefunden)',
+    notZip: 'Das ist keine .stillpack-Datei',
     zip64: 'Große Zip-Dateien (zip64) werden für Packs nicht genutzt',
     tooManyFiles: (max) => `Das Pack hat mehr als ${max} Dateien`,
     zipDamaged: 'Das Zip-Verzeichnis ist beschädigt',
@@ -2057,6 +2097,7 @@ const PACK_TEXT = Object.freeze({
     curve: 'eine Kurve sind vier Zahlen: x von 0 bis 1, y von -0,5 bis 1,6',
     fontFile: 'nennt weder eine Datei in fonts/ dieses Packs noch "inter"',
     fontBoldAlone: 'steht neben einer "font" aus fonts/, im selben Eintrag',
+    fontUnread: 'die Schriftdatei lässt sich hier nicht lesen, also bleibt Inter',
     fontLetters: (file) => `${file ? `${file} fehlen` : 'der Schrift fehlen'} einige lateinische oder deutsche Buchstaben (äöüß), also bleibt Inter`,
     keepsFonts: (app) => `${app} behält die eigenen Schriften`,
     layoutOf: (app) => `die Anordnung von ${app}`,
@@ -3449,30 +3490,43 @@ function localStore(key = 'still-packs') {
 /* ---------------------------------------------------------- approvals
    packs/approvals.json: this device's module approvals (PACK-FORMAT.md,
    Safety), one file every Still app on the computer shares, never synced:
-   { v: 1, packs: { <id>: { fingerprint, at, slots, hosts, off, revoked } } }.
+   { v: 1, packs: { <id>: { fingerprint, code, at, slots, hosts, off, revoked } } }
+   (what each says: approvalsOf in still-modules.js).
 
    hostApprovals(host, first) keeps it through the app's shell, like the
    lists: host.read() -> the file as an object (or null), host.write(changes)
    -> the file after the write. changes is { <id>: record | null } with only
    what this app changed, so two apps never undo each other: the host applies
-   them to the file as it is now under packs/.lock (temp file, fsync, rename).
+   them to the file as it is now under packs/.lock (temp file, fsync, rename),
+   each with approvalAfter. A record has one more field on its way, was: the
+   record this app had read when it made this one.
    Approvals an older kit kept in this page's localStorage move into the file
    once, then leave the page. The engine takes it as createPacks({ approvals }),
    and the app calls refresh() when the folder changed. */
 const APPROVALS_FILE = 'approvals.json';
 const LEGACY_APPROVALS = 'still-packs-approvals';
 const APPROVAL_ID = /^[a-z0-9]+(?:[.-][a-z0-9]+)*$/;
-/** One record as a host keeps it, or null: a pack id and an exact fingerprint. */
+/** One record as a host keeps it, or null: a pack id, an exact fingerprint and the code print. */
 function approvalRecord(id, rec) {
   if (typeof id !== 'string' || id.length < 3 || id.length > 64 || !APPROVAL_ID.test(id)) return null;
   if (!isObj(rec) || typeof rec.fingerprint !== 'string' || !/^[0-9a-f]{64}$/.test(rec.fingerprint)) return null;
   const out = { fingerprint: rec.fingerprint, at: Number.isFinite(rec.at) ? rec.at : 0 };
+  if (typeof rec.code === 'string' && /^[0-9a-f]{64}$/.test(rec.code)) out.code = rec.code;
   const strs = (a, max) => (Array.isArray(a) ? a.filter((x) => typeof x === 'string' && x.length <= max).slice(0, 64) : []);
   out.slots = strs(rec.slots, 80);
   out.hosts = strs(rec.hosts, 253);
   if (rec.off === true) out.off = true;
   if (Number.isFinite(rec.revoked)) out.revoked = rec.revoked;
   return out;
+}
+/** What the file says of a pack after a change ({ ...record, was } or null), now being the record there or null.
+    A host calls it under packs/.lock. A record made from another one than is there now does not count: somebody
+    said something else meanwhile. A person's no does: taken back is gone, switched off is off whatever came between. */
+function approvalAfter(now, change) {
+  if (!change) return null;
+  const { was, ...record } = change;
+  if (was === undefined || sameValue(now, was)) return record; // no was: an older page
+  return now && record.off && !was?.off ? { ...now, off: true } : now;
 }
 function hostApprovals(host, first = null, { legacyKey = LEGACY_APPROVALS, tell = (e) => console.warn('packs: approvals not saved', e) } = {}) {
   const tidy = (raw) => {
@@ -3489,7 +3543,7 @@ function hostApprovals(host, first = null, { legacyKey = LEGACY_APPROVALS, tell 
   // What the engine sees: the file, then what is still on its way.
   const view = () => {
     const v = clone(disk);
-    for (const c of queue) for (const [id, r] of Object.entries(c)) { if (r) v.packs[id] = clone(r); else delete v.packs[id]; }
+    for (const c of queue) for (const [id, r] of Object.entries(c)) { if (r) { v.packs[id] = clone(r); delete v.packs[id].was; } else delete v.packs[id]; }
     return v;
   };
   let seen = null;
@@ -3519,7 +3573,7 @@ function hostApprovals(host, first = null, { legacyKey = LEGACY_APPROVALS, tell 
   const moved = {};
   for (const [id, r] of Object.entries(StillModules.approvalsOf(legacy).packs)) {
     const ok = approvalRecord(id, r);
-    if (ok && !disk.packs[id]) moved[id] = ok;
+    if (ok && !disk.packs[id]) moved[id] = { ...ok, was: null };
   }
   const ready = (async () => {
     if (legacy == null) return;
@@ -3538,7 +3592,7 @@ function hostApprovals(host, first = null, { legacyKey = LEGACY_APPROVALS, tell 
       const n = tidy(next), was = seen || view();
       const changes = {};
       for (const id of new Set([...Object.keys(was.packs), ...Object.keys(n.packs)])) {
-        if (!sameValue(was.packs[id] ?? null, n.packs[id] ?? null)) changes[id] = n.packs[id] ?? null;
+        if (!sameValue(was.packs[id] ?? null, n.packs[id] ?? null)) changes[id] = n.packs[id] ? { ...n.packs[id], was: was.packs[id] ?? null } : null;
       }
       seen = n;
       if (!Object.keys(changes).length) return running || Promise.resolve();
@@ -3893,42 +3947,46 @@ function createPacks({
       body.checked = true;
       body.code = code;
       if (fp !== body.fingerprint) body.fingerprint = fp;
-      revokeOther(id, fp, code);
+      codes.set(fp, code);
       if (body.pack.modules?.length) emit('modules', id);
+      keepYes(id);
     }, () => { if (bodies.get(id) === body) body.checked = false; });
   }
-  // An approval holds for one code print: other code (changed on disk, or a new
-  // version from another device) revokes it, kept for the next sheet. A record of
-  // an older kit names the whole pack's fingerprint: for exactly those files it
-  // still counts, and is written anew.
-  function revokeOther(id, fp, code) {
-    const r = approvals.packs[id];
-    if (!r || r.revoked || r.fingerprint === code) return;
-    if (r.fingerprint === fp) approvals.packs[id] = { ...r, fingerprint: code };
-    else { approvals.packs[id] = { ...r, revoked: Date.now() }; changedCode.add(id); }
+  // A yes holds for one code print. Where it holds, its record is kept up to date (the whole pack's
+  // fingerprint, and no mark of an older kit), so older apps on this computer find their yes in it too.
+  // Where it does not, the record stays as it is: the next sheet shows what is new against it, and no
+  // app takes a yes back because it does not know the files another one said it for.
+  const codes = new Map(); // whole fingerprint -> code print, of every pack seen in this session
+  const kept = new Map(); // id -> how often its record was written anew: a shell that drops a field is not asked for ever
+  const recordOld = (id) => { const r = approvals.packs[id], b = bodies.get(id); return approvedHere(id) && (r.fingerprint !== b.fingerprint || r.code !== b.code || !!r.revoked) && (kept.get(id) || 0) < 8; };
+  function recordAnew(id) {
+    if (!recordOld(id)) return;
+    const r = approvals.packs[id], b = bodies.get(id);
+    kept.set(id, (kept.get(id) || 0) + 1);
+    const { revoked, ...rest } = r;
+    approvals.packs[id] = { ...rest, fingerprint: b.fingerprint, code: b.code };
     saveApprovals();
+  }
+  // By itself the engine looks at the file first: a yes somebody just took back in another app must not come back.
+  function keepYes(id) {
+    if (!recordOld(id)) return;
+    if (approvalStore.refresh) Promise.resolve(approvalStore.refresh()).catch(() => {}).then(() => recordAnew(id));
+    else recordAnew(id);
   }
   take(store.load());
   // Modules (phase 2): this device's approvals (packs/approvals.json, never
-  // synced), modules that stopped in this session, packs whose code changed.
+  // synced), modules that stopped in this session.
   let approvals = StillModules.approvalsOf(approvalStore.load());
   const stopped = new Map(); // id -> Map(slot -> why)
-  const changedCode = new Set();
   const saveApprovals = () => { approvalStore.save(approvals); };
-  const modulesOn = (id) => bodies.get(id)?.checked === true && StillModules.approvedFor(approvals, id, bodies.get(id).code);
+  const modulesOn = (id) => bodies.get(id)?.checked === true && StillModules.approvedFor(approvals, id, bodies.get(id), (fp) => codes.get(fp));
   // Approved here for this very code, whether or not the modules part is on.
-  const approvedHere = (id) => { const r = approvals.packs[id]; return !!r && !r.revoked && bodies.get(id)?.checked === true && r.fingerprint === bodies.get(id).code; };
-  // A pack with modules that arrived from another device (sync marks it
-  // arrived) stays off on this device until the person approves it here: the
-  // lock lives with the approvals, which sync never reads (HOME-SYNC.md).
-  // While its files are being checked (right after a start) an approval that
-  // stands is believed: only the colours wait for this, never the code.
-  const lockedHere = (id) => {
-    const b = bodies.get(id), r = approvals.packs[id];
-    return state.installed[id]?.arrived === true && b?.pack.modules?.length > 0 && !(b.checked ? approvedHere(id) : r && !r.revoked);
-  };
+  const approvedHere = (id) => bodies.get(id)?.checked === true && StillModules.yesFor(approvals.packs[id], bodies.get(id), (fp) => codes.get(fp));
+  // There is a yes here, but for other code than the pack has now.
+  const otherCode = (id) => !!approvals.packs[id] && bodies.get(id)?.checked === true && !approvedHere(id);
   // Another app on this computer changed approvals.json.
-  approvalStore.changed?.((raw) => { approvals = StillModules.approvalsOf(raw); emit('modules'); });
+  const heard = (raw) => { approvals = StillModules.approvalsOf(raw); emit('modules'); for (const id of Object.keys(approvals.packs)) recordAnew(id); };
+  approvalStore.changed?.(heard);
   let resolved = null, form_ = form, fontFamily = null, fontFaces = [], fontText = { now: [], list: [] }, styleEl = null;
   const save = () => store.save(state);
   const mine = () => state.apps[app] ||= { follow: true };
@@ -3951,7 +4009,7 @@ function createPacks({
   // one when the two merge.
   const entry = (id) => {
     const e = list().packs?.[id] || {};
-    return { ...e, on: e.on === true && !lockedHere(id), parts: e.parts || {}, options: e.options || {} };
+    return { ...e, on: e.on === true, parts: e.parts || {}, options: e.options || {} };
   };
   const entryW = (id) => {
     const L = list();
@@ -4029,8 +4087,8 @@ function createPacks({
     if (typeof document === 'undefined') return;
     for (const e of v.pack.look) for (const k of e.type?.unchecked || []) {
       if (!e.type[k]) continue;
-      const ok = await pageFontCovers(files.get(e.type[k])).catch(() => false);
-      if (!ok) { delete e.type[k]; if (k === 'font') delete e.type.fontBold; v.dropped.push({ where: `look.type.${k}`, reason: W.fontLetters(null), ...leftOutWords(`look.type.${k}`, 'letters', { C, W, lang }) }); }
+      const covers = await pageFontCovers(files.get(e.type[k])).catch(() => null);
+      if (!covers) { delete e.type[k]; if (k === 'font') delete e.type.fontBold; v.dropped.push({ where: `look.type.${k}`, reason: covers === null ? W.fontUnread : W.fontLetters(null), ...leftOutWords(`look.type.${k}`, covers === null ? 'read' : 'letters', { C, W, lang }) }); }
     }
     for (const e of v.pack.look) if (e.type) delete e.type.unchecked;
   }
@@ -4072,10 +4130,10 @@ function createPacks({
         await deepChecks(v, files);
         const fp = await fingerprint(files), code = await codePrint(manifest, files);
         const id = v.pack.id, was = bodies.has(id), same = was && bodies.get(id).fingerprint === fp;
-        // The old approval stays, marked revoked, so the next sheet can show what is new.
-        revokeOther(id, fp, code);
+        codes.set(fp, code);
         stopped.delete(id);
         bodies.set(id, { ...v, files, fingerprint: fp, code, checked: true });
+        keepYes(id);
         unread.delete(id);
         const keep = state.installed[id]?.added;
         state.installed[id] = { manifest, files: Object.fromEntries([...files].filter(([p]) => p !== 'still-pack.json').map(([p, d]) => [p, b64.from(d)])), fingerprint: fp, source, added: keep || Date.now() };
@@ -4104,7 +4162,7 @@ function createPacks({
           list().packs[id] = before;
           commit('on', id);
         };
-        return { ok: true, id, name: v.pack.name, undo, same, updated: was && !fresh, on: e.on, summary: summaryOf(v), summaryNoCode: summaryOf(v, false), left: v.dropped, elsewhere: v.elsewhere, notes: v.notes, required: e.on ? [] : required, fingerprint: fp, code: v.pack.modules.length ? code : null, modules: v.pack.modules.length > 0, revoked: changedCode.has(id) };
+        return { ok: true, id, name: v.pack.name, undo, same, updated: was && !fresh, on: e.on, summary: summaryOf(v), summaryNoCode: summaryOf(v, false), left: v.dropped, elsewhere: v.elsewhere, notes: v.notes, required: e.on ? [] : required, fingerprint: fp, code: v.pack.modules.length ? code : null, modules: v.pack.modules.length > 0, revoked: otherCode(id) };
       } catch (err) {
         if (err instanceof PackError) return { ok: false, reason: err.say(W) };
         throw err;
@@ -4119,7 +4177,7 @@ function createPacks({
         let manifest;
         try { manifest = JSON.parse(new TextDecoder().decode(files.get('still-pack.json'))); } catch { refuse('badJson'); }
         const v = validatePack(manifest, files, ctx);
-        const modules = v.pack.modules.map((m) => ({ slot: m.slot, hosts: m.hosts, ...(m.wasm.length ? { wasm: true } : {}) }));
+        const modules = placesOf(v.pack).map((m) => ({ slot: m.slot, hosts: m.hosts, ...(m.wasm ? { wasm: true } : {}) }));
         return { ok: true, id: v.pack.id, name: v.pack.name, version: v.pack.version, author: v.pack.author, description: text(v.pack.description, lang),
           modules, fingerprint: await fingerprint(files), code: await codePrint(manifest, files), summary: summaryOf(v), left: v.dropped, installed: bodies.get(v.pack.id)?.pack.version || null };
       } catch (err) {
@@ -4193,8 +4251,6 @@ function createPacks({
     },
     setOn(id, on) {
       if (!known(id)) return undefined;
-      // Arrived from another device with modules: this device's review sheet first.
-      if (on && lockedHere(id)) return { review: true };
       const fresh = !told(id);
       if (fresh && !on) return { ok: true };
       const e = entryW(id); e.on = !!on; if (on) e.asked = true;
@@ -4202,8 +4258,9 @@ function createPacks({
       commit('on', id);
       return { ok: true };
     },
-    /** Packs with modules that arrived from another device, off here until approved here. */
-    locked: () => order().filter((id) => lockedHere(id)),
+    /** Packs another device sent (sync marks them arrived) that are on and whose code has a place
+        in this app but no yes on this device yet. Only the code waits: the rest of the pack counts at once. */
+    codeWaits: () => order().filter((id) => state.installed[id]?.arrived === true && entry(id).on && bodies.get(id)?.checked === true && codeHere(id) && !approvedHere(id)),
     setPart(id, part, on) {
       if (!known(id) || !PARTS.includes(part)) return undefined;
       if (part === 'modules') {
@@ -4227,7 +4284,7 @@ function createPacks({
     slots: C.slots,
     /** What the review sheet shows before a pack's modules may run: { id, name,
         author, version, description, fingerprint (codePrint: what a yes stands for), modules: [{ slot, hosts, wasm, sees }],
-        hosts, new: { slots, hosts, first }, approved, locked } or null. */
+        hosts, new: { slots, hosts, first }, approved } or null. */
     review(id) {
       const b = bodies.get(id);
       if (!b || !b.pack.modules.length) return null;
@@ -4236,9 +4293,10 @@ function createPacks({
         id, name: p.name, author: p.author, version: p.version, description: text(p.description, lang), fingerprint: b.code,
         // sees: what the slot shows the module, in the app's own plain words (contracts/slots.json).
         // title: what the app calls it; adds: the app has nothing of its own there; shows: where, when it is not in this form.
-        modules: p.modules.map((m) => ({ slot: m.slot, title: StillModules.slotTitle(C.slots, m.slot, W, lang), adds: C.slots.get(m.slot)?.adds === true, hosts: m.hosts, wasm: m.wasm.length > 0, sees: C.slots.has(m.slot) ? text(C.slots.get(m.slot).sees, lang) || null : null, shows: StillModules.slotElsewhere(C.slots.get(m.slot), m, form_, W, lang) })),
+        // One line for a place, also when the desktop and the phone have a module each.
+        modules: placesOf(p).map((m) => ({ slot: m.slot, title: StillModules.slotTitle(C.slots, m.slot, W, lang), adds: C.slots.get(m.slot)?.adds === true, hosts: m.hosts, wasm: m.wasm, sees: C.slots.has(m.slot) ? text(C.slots.get(m.slot).sees, lang) || null : null, shows: placeElsewhere(p, m.slot) })),
         hosts: [...new Set(p.modules.flatMap((m) => m.hosts))],
-        new: StillModules.newSince(approvals.packs[id], p.modules), approved: modulesOn(id), locked: lockedHere(id),
+        new: StillModules.newSince(approvals.packs[id], p.modules), approved: modulesOn(id),
       };
     },
     /** Its code has a place in this app and was not allowed on this device yet: the page asks, right after adding. */
@@ -4249,9 +4307,9 @@ function createPacks({
     approve(id, shown) {
       const b = bodies.get(id);
       if (!b || !b.pack.modules.length || !b.checked || shown !== b.code) return false;
-      approvals.packs[id] = { fingerprint: b.code, at: Date.now(), slots: [...new Set(b.pack.modules.map((m) => m.slot))], hosts: [...new Set(b.pack.modules.flatMap((m) => m.hosts))] };
+      approvals.packs[id] = { fingerprint: b.fingerprint, code: b.code, at: Date.now(), slots: [...new Set(b.pack.modules.map((m) => m.slot))], hosts: [...new Set(b.pack.modules.flatMap((m) => m.hosts))] };
       saveApprovals();
-      changedCode.delete(id);
+      kept.delete(id);
       stopped.delete(id);
       commit('modules', id);
       return true;
@@ -4267,7 +4325,7 @@ function createPacks({
     /** approvals.json as it should be written ({ v: 1, packs }). */
     approvals: () => clone(approvals),
     /** Another app on this device changed approvals.json. */
-    reloadApprovals(raw) { approvals = StillModules.approvalsOf(clone(raw)); emit('modules'); },
+    reloadApprovals(raw) { heard(clone(raw)); },
     /** Which module fills a slot now: { id, name, slot, module, fingerprint } or
         null for the app's own part. Top pack wins. */
     slotModule(slotId) {
@@ -4474,7 +4532,7 @@ function createPacks({
     const has = partsHere(p, app, null);
     return {
       id, name: p.name, version: p.version, author: p.author, description: text(p.description, lang),
-      builtin: p.builtin, on: e.on, locked: lockedHere(id), asked: !!e.asked || !p.options.some((o) => o.required), canRemove: !p.builtin, canMove: true,
+      builtin: p.builtin, on: e.on, asked: !!e.asked || !p.options.some((o) => o.required), canRemove: !p.builtin, canMove: true,
       parts: has.map((part) => ({ part, title: W.part[part], on: part === 'modules' ? modulesOn(id) : e.parts[part] ?? PART_ON[part] })),
       usedHere: has.length > 0,
       options: optionsOf(id),
@@ -4513,22 +4571,25 @@ function createPacks({
     }
     return out;
   }
+  /** The places a pack's code is for, each once: { slot, hosts, wasm }. */
+  const placesOf = (p) => [...new Set(p.modules.map((m) => m.slot))].map((slot) => { const its = p.modules.filter((m) => m.slot === slot); return { slot, hosts: [...new Set(its.flatMap((m) => m.hosts))], wasm: its.some((m) => m.wasm.length > 0) }; });
   const slotNamed = (slot) => W.slotQuote(StillModules.slotTitle(C.slots, slot, W, lang));
   /** This app has a place for some of its code, in the version it was made for. */
   const codeHere = (id) => !!bodies.get(id)?.pack.modules.some((m) => m.web && C.slots.get(m.slot)?.version === m.contract);
+  /** Where a pack's code for a place shows when none of it shows here, or null. */
+  const placeElsewhere = (p, slot) => { const all = p.modules.filter((m) => m.slot === slot).map((m) => StillModules.slotElsewhere(C.slots.get(slot), m, form_, W, lang)); return all.every(Boolean) ? all[0] ?? null : null; };
   function moduleNotes(id) {
     const p = bodies.get(id)?.pack;
     if (!p?.modules.length) return [];
     const out = [];
-    if (lockedHere(id)) out.push(W.arrivedLocked);
-    else if (changedCode.has(id)) out.push(W.codeChanged);
+    if (otherCode(id)) out.push(W.codeChanged);
     else if (codeHere(id) && !modulesOn(id)) out.push(W.codeOff);
     // What waits for another version of the app is worth knowing before it is turned on, too.
     for (const n of StillModules.slotNotes(p.modules, C.slots, app)) out.push(say(W, n.key, [slotNamed(n.slot), appName]));
     if (!modulesOn(id)) return out;
     for (const m of p.modules) {
-      const where = m.web && !stopped.get(id)?.has(m.slot) && StillModules.slotElsewhere(C.slots.get(m.slot), m, form_, W, lang);
-      if (where) out.push(W.slotShows(slotNamed(m.slot), where));
+      const where = m.web && !stopped.get(id)?.has(m.slot) && placeElsewhere(p, m.slot);
+      if (where && !out.includes(W.slotShows(slotNamed(m.slot), where))) out.push(W.slotShows(slotNamed(m.slot), where));
     }
     for (const [slot, why] of stopped.get(id) || []) out.push(W.moduleStopped(slotNamed(slot), StillModules.whyWords(W, why)));
     return out;
@@ -4886,7 +4947,7 @@ const { arrange, PLACES, GESTURES, GESTURE_PLACES, triggerKind, triggerTitle, ke
 /** Readable source for every module (still-modules.js), for check.mjs and the marketplace. */
 const moduleSourceProblems = StillModules.moduleSourceProblems;
 
-return Object.freeze({ PACK_FORMAT, LOOK_CONTRACT, STILL_ID, BASE_ID, CONTEXTS, PARTS, LIMITS, SOUND_MOMENTS, parseColor, over, contrast, huesApart, parseShadow, LOOK, text, PACK_TEXT, packWords, PackError, readZip, writeZip, fingerprint, codePrint, shortPrint, readPack, cleanSvg, pictureSize, fontCovers, isNever, normaliseContract, declaredContract, ownOf, leftOutWords, nameProblem, validatePack, soundSeconds, partsHere, resolveStack, mutedOnPicture, scrimFor, lookVars, lookCss, trustedColors, lookForScript, memoryStore, localStore, APPROVALS_FILE, approvalRecord, hostApprovals, sameValue, mergeState, sharedStore, appFileParts, packsFolder, createPacks, MARKET, MARKET_TEXT, marketWords, appTitle, marketAddress, compareVersions, parseIndex, marketUpdates, checkDownload, createMarket, marketFetch, moduleSourceProblems, arrange, PLACES, GESTURES, GESTURE_PLACES, triggerKind, triggerTitle, keyTrigger, STILL_PACK, BASE_PACK });
+return Object.freeze({ PACK_FORMAT, LOOK_CONTRACT, STILL_ID, BASE_ID, CONTEXTS, PARTS, LIMITS, SOUND_MOMENTS, parseColor, over, contrast, huesApart, parseShadow, LOOK, text, PACK_TEXT, packWords, PackError, readZip, writeZip, fingerprint, codePrint, shortPrint, readPack, cleanSvg, pictureSize, fontCovers, isNever, normaliseContract, declaredContract, ownOf, leftOutWords, nameProblem, validatePack, soundSeconds, partsHere, resolveStack, mutedOnPicture, scrimFor, lookVars, lookCss, trustedColors, lookForScript, memoryStore, localStore, APPROVALS_FILE, approvalRecord, approvalAfter, hostApprovals, sameValue, mergeState, sharedStore, appFileParts, packsFolder, createPacks, MARKET, MARKET_TEXT, marketWords, appTitle, marketAddress, compareVersions, parseIndex, marketUpdates, checkDownload, createMarket, marketFetch, moduleSourceProblems, arrange, PLACES, GESTURES, GESTURE_PLACES, triggerKind, triggerTitle, keyTrigger, STILL_PACK, BASE_PACK });
 })();
 
 const doc = typeof document !== 'undefined' ? document : null;
@@ -6385,9 +6446,11 @@ function reorder(listEl, { items, handle, ignore, move: moved }) {
     };
     if (touch) timer = setTimeout(() => { held = true; lift(); }, 380);
     const place = () => {
-      const mid = tops[i0] + hs[i0] / 2 + dy;
-      let t = 0;
-      movable.forEach((x, j) => { if (j !== i0 && tops[j] + hs[j] / 2 < mid) t++; });
+      // The edge that goes first passes the middle of the others: so a tall one gets above a short one too.
+      const top = tops[i0] + dy, end = top + hs[i0], mid = (j) => tops[j] + hs[j] / 2;
+      let t = i0;
+      if (dy < 0) while (t > 0 && top < mid(t - 1)) t--;
+      else while (t < movable.length - 1 && end > mid(t + 1)) t++;
       if (t !== target) { target = t; haptic('tick'); }
       movable.forEach((x, j) => {
         if (j === i0) return;
@@ -6444,8 +6507,8 @@ function reorder(listEl, { items, handle, ignore, move: moved }) {
    pickRow({ title, note, choices: [{ value, title }], value, onChange })
    one of many: the value at the row's end, Still's menu under it. */
 const ORDER_WORDS = {
-  en: { stays: 'Always there', show: (n) => `Show ${n}`, grip: (n, i, c) => `Move ${n}, place ${i} of ${c}`, moved: (n, i, c) => `${n} is now ${i} of ${c}` },
-  de: { stays: 'Bleibt immer', show: (n) => `${n} zeigen`, grip: (n, i, c) => `${n} verschieben, Stelle ${i} von ${c}`, moved: (n, i, c) => `${n} ist jetzt an Stelle ${i} von ${c}` },
+  en: { stays: 'Always there', show: (n) => `Show ${n}`, grip: (n, i, c) => `Move ${n}, place ${i} of ${c}`, hidden: (n) => `${n}, hidden`, moved: (n, i, c) => `${n} is now ${i} of ${c}` },
+  de: { stays: 'Bleibt immer', show: (n) => `${n} zeigen`, grip: (n, i, c) => `${n} verschieben, Stelle ${i} von ${c}`, hidden: (n) => `${n}, ausgeblendet`, moved: (n, i, c) => `${n} ist jetzt an Stelle ${i} von ${c}` },
 };
 function listRow({ title, note, members = [], value = [], max, onChange, lang = 'en', labels = {} } = {}) {
   const L = { ...(ORDER_WORDS[lang] || ORDER_WORDS.en), ...labels };
@@ -6494,7 +6557,7 @@ function listRow({ title, note, members = [], value = [], max, onChange, lang = 
       el.toggleAttribute('data-movable', on && list.length > 1);
       const grip = el.querySelector('.st-order-grip');
       grip.disabled = !on || list.length < 2;
-      grip.setAttribute('aria-label', L.grip(m.title, i + 1, list.length));
+      grip.setAttribute('aria-label', on ? L.grip(m.title, i + 1, list.length) : L.hidden(m.title));
       const sw = el.querySelector('.st-order-switch');
       sw?.setAttribute('aria-checked', String(on));
       sw?.setAttribute('aria-disabled', String(!on && !!max && list.length >= max));
@@ -6543,6 +6606,7 @@ function reviewSheet({ host = doc.body, build, label, onClose, trusted: own = fa
     if (!open) return;
     open = false;
     sheets.splice(sheets.indexOf(close), 1);
+    fit?.disconnect();
     el.classList.remove('st-open');
     scrim.classList.remove('st-show');
     doc.removeEventListener('keydown', key, true);
@@ -6557,6 +6621,20 @@ function reviewSheet({ host = doc.body, build, label, onClose, trusted: own = fa
   doc.addEventListener('keydown', key, true);
   scrim.addEventListener('click', close);
   build(el.querySelector('.st-review-body'), el.querySelector('.st-review-foot'), close);
+  // It stands centred by half its height, so that is an even number: else Firefox can lose the line at its
+  // lower edge between two rows of the screen. Again whenever what is in it grows or shrinks.
+  let fit = null;
+  if (!el.classList.contains('st-as-sheet')) {
+    const even = () => {
+      const had = el.style.minHeight;
+      el.style.minHeight = '';
+      const h = parseFloat(getComputedStyle(el).height), next = h > 0 ? `${2 * Math.ceil(h / 2 - .001)}px` : had;
+      el.style.minHeight = next;
+    };
+    even();
+    fit = new ResizeObserver(even);
+    for (const x of [el, el.firstElementChild, el.lastElementChild]) fit.observe(x);
+  }
   requestAnimationFrame(() => {
     el.classList.add('st-open');
     scrim.classList.add('st-show');
@@ -6635,7 +6713,7 @@ const PACK_WORDS = {
   note: 'Top wins. What a pack leaves out comes from the next one down.',
   row: 'Packs',
   follow: 'Follow shared packs',
-  followLine: 'Uses the packs you chose for every Still app',
+  followLine: 'Uses the packs all your Still apps share',
   ownLine: 'This app has its own packs now. Turn it on to use the shared ones again.',
   list: 'Top wins',
   unused: 'Not used here',
@@ -6718,7 +6796,7 @@ const PACK_WORDS_DE = {
   note: 'Oben gewinnt. Was ein Pack auslässt, kommt vom nächsten darunter.',
   row: 'Packs',
   follow: 'Gemeinsamen Packs folgen',
-  followLine: 'Nutzt die Packs, die du für alle Still Apps gewählt hast',
+  followLine: 'Nutzt die Packs, die alle deine Still Apps teilen',
   ownLine: 'Diese App hat jetzt eigene Packs. Schalte es ein, um wieder die gemeinsamen zu nutzen.',
   list: 'Oben gewinnt',
   unused: 'Hier nicht genutzt',
@@ -7396,17 +7474,11 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
     addFiles([...e.dataTransfer.files]);
   });
 
-  // On, or first this device's review sheet when the pack arrived from
-  // another device with modules (locked here until approved here).
-  function turnOn(id, refused) {
+  // On at once; taken into this list just now, its code asks, as after adding it.
+  function turnOn(id) {
     const fresh = packs.row(id)?.available;
-    if (!packs.setOn(id, true)?.review) {
-      // Taken into this list just now: its code asks, as after adding it.
-      if (fresh) askCode(id, true, {}, () => {});
-      return;
-    }
-    refused?.();
-    moduleReview(packs, id, { labels, host: host(), onDone: (ok) => { if (ok) packs.setOn(id, true); } });
+    packs.setOn(id, true);
+    if (fresh) askCode(id, true, {}, () => {});
   }
 
   // Before a pack with required options first applies: those options, set to
@@ -7452,7 +7524,7 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
   function headRow(p) {
     const back = () => row.setAttribute('aria-checked', 'false');
     const row = switchRow({ title: p.name, note: p.description, checked: p.on, onChange: (on) => {
-      if (on && !packs.row(p.id).asked) { back(); requiredSheet(p.id); } else if (!on) packs.setOn(p.id, false); else turnOn(p.id, back);
+      if (on && !packs.row(p.id).asked) { back(); requiredSheet(p.id); } else if (!on) packs.setOn(p.id, false); else turnOn(p.id);
     } });
     row.querySelector('strong').insertAdjacentHTML('beforeend', ` <small>${esc(p.version)}</small>`);
     return row;
@@ -7769,8 +7841,8 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
    devicesGroup(host, opts) is the settings group { title, rows };
    devices(host, opts) the element alone (refresh(), flush(), stop()). opts: lang,
    labels (any line), sheetHost, home: false where the app already shows
-   its own Home row (Still Music), packs: the engine, so packs with modules
-   that arrived from another device show as off here until approved here. */
+   its own Home row (Still Music), packs: the engine, so packs that
+   arrived from another device say that their code waits for a yes here. */
 const SYNC_WORDS = {
   en: {
     title: 'Devices',
@@ -7833,7 +7905,7 @@ const SYNC_WORDS = {
     held: (n, by) => `${n === 1 ? '1 pack was' : `${n} packs were`} removed on ${by || 'another device'}. Remove ${n === 1 ? 'it' : 'them'} here too?`,
     remove: 'Remove',
     keep: 'Keep',
-    locked: (name) => `${name} has parts that run code. Turn it on under Packs to check them here.`,
+    codeWaits: (name) => `${name} has parts that run code. Turn on Modules under Packs to use them here.`,
     needs: {
       runtime: 'Connecting devices needs Node.js on this computer. Install it, then try again.',
       'tailscale-missing': 'Tailscale is not on this computer. Install it and sign in, then try again.',
@@ -7913,7 +7985,7 @@ const SYNC_WORDS = {
     held: (n, by) => `${n === 1 ? '1 Pack wurde' : `${n} Packs wurden`} auf ${by || 'einem anderen Gerät'} entfernt. Hier auch entfernen?`,
     remove: 'Entfernen',
     keep: 'Behalten',
-    locked: (name) => `${name} hat Teile, die Code ausführen. Schalte es unter Packs ein, um sie hier zu prüfen.`,
+    codeWaits: (name) => `${name} hat Teile, die Code ausführen. Schalte unter Packs seine Module ein, um sie hier zu nutzen.`,
     needs: {
       runtime: 'Zum Verbinden braucht dieser Computer Node.js. Installier es, dann versuch es nochmal.',
       'tailscale-missing': 'Tailscale ist nicht auf diesem Computer. Installier es und melde dich an, dann versuch es nochmal.',
@@ -8029,7 +8101,7 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
     for (const [id, name] of late) { const r = infoRow({ title: L.disconnecting(name) }); r.dataset.disconnecting = id; r.classList.add('st-muted'); rows.push(r); }
     // Packs with modules from another device: the app knows (approvals.json is this device's, sync never reads it).
     const names = new Map((packs?.list?.() || []).map((x) => [x.id, x.name]));
-    for (const id of running() ? packs?.locked?.() || [] : []) rows.push(infoRow({ title: names.get(id) || id, note: L.locked(names.get(id) || id) }));
+    for (const id of running() ? packs?.codeWaits?.() || [] : []) rows.push(infoRow({ title: names.get(id) || id, note: L.codeWaits(names.get(id) || id) }));
     const needs = status && status.running === false && status.runtime === false;
     const connect = actionRow({ title: L.connect, note: needs ? L.needs.runtime : L.connectLine, run: openConnect });
     connect.dataset.row = 'connect';
@@ -8279,6 +8351,11 @@ function devicesGroup(host, opts = {}) {
    frame, the frame goes, the part shows again and the Packs page says why.
    Never a broken screen.
 
+   The keyboard is the app's. A module hears a key only after a press inside its frame, a Tab into it or
+   handle.focus(): until then its frame is deaf, whatever put the focus there (slot-frame.html), and the focus goes
+   back. Tab, Escape and a press on the app always get it back, also from a module that hangs. The one exception is
+   focus a screen reader sets, and only while the host says that there is one (StillUI.slotReader).
+
    A content policy cannot stop a frame from navigating itself, so a module
    runs only where the host has declared its guard: StillUI.slotGuard({
    navigation: true, permissions: true, inner: true }) after it stopped slot
@@ -8304,6 +8381,16 @@ function slotGuard(info) {
   for (const s of liveSlots) s.hostChanged();
   return ok;
 }
+// Focus nobody pressed or tabbed for goes back to the app. A screen reader sets it just so, and cannot be told
+// from what a module gets the browser to do. So it may stay only while the computer says that one is there.
+let readerThere = false;
+/** The host: does the computer say that an assistive technology is running? Only true counts, and it may change
+    at any time. Never told: no. The kit's guards tell it by themselves; a host with frames of its own has it as
+    frames.reader. slotReader() alone answers. */
+function slotReader(on) {
+  if (on !== undefined) readerThere = on === true;
+  return readerThere || slotHost?.frames?.reader === true;
+}
 /** The host guard stopped something a module's frame tried: { token, what }.
     The frame with that token stops; an unknown token stops every module. */
 function slotBlocked(report = {}) {
@@ -8321,6 +8408,41 @@ function slotLost({ tokens = [] } = {}) {
   for (const s of lost) s.again();
   return lost.length;
 }
+/** A module that never rests was taken out. Others may stand still with it: their frames are in its process, which
+    ends once none is left in it, and until then a new module would land there too. Who does not answer now starts
+    again, all together, in a new one. */
+function freeOthers() {
+  const silent = new Set([...liveSlots].filter((s) => s.token()));
+  for (const s of silent) s.ask(() => silent.delete(s));
+  setTimeout(() => {
+    for (const s of silent) s.pause();
+    setTimeout(() => { for (const s of silent) if (liveSlots.has(s)) s.again(); }, 500);
+  }, 1000);
+}
+/** Several were not ready in time together: one of them may hold up the process they share, and nobody can say which.
+    All are taken out, then started one after the other: who is late alone as well is the one that stops. */
+async function oneByOne(late, trial = 0) {
+  const rest = (ms) => new Promise((r) => setTimeout(r, ms));
+  for (const s of late) s.pause(true);
+  freeOthers(); // who was ready before stands still with them
+  await rest(1600);
+  for (const s of late) {
+    if (!liveSlots.has(s)) continue;
+    s.again(true);
+    for (let i = 0; i < 40 && !s.token(); i++) await rest(50); // it takes a moment to be there
+    for (let i = 0; i < 100 && s.starts(); i++) await rest(50);
+    // On trial: as long as it takes to stand still again. Who does not waits for the others.
+    for (const end = performance.now() + trial; s.token() && performance.now() < end;) { s.watch(); await rest(LOOK_MS); }
+    if (!s.token()) { await rest(1600); if (trial) break; } // its process ends first, and freeOthers is done
+    else if (trial) { s.pause(true); s.doubt = true; await rest(1600); }
+  }
+  if (trial) for (const s of late) if (liveSlots.has(s) && s.held()) s.again();
+}
+// Now and then every module is asked, also one that never has the keyboard: one that stands still would hold up a Tab
+// on its way through the page and a whole core of the computer. Only while the page is in front.
+const QUIET_MS = 5000;
+let quietTimer = 0;
+const askNowAndThen = () => { quietTimer ||= setInterval(() => { if (!liveSlots.size) { clearInterval(quietTimer); quietTimer = 0; } for (const s of liveSlots) s.watch(true); }, QUIET_MS); };
 // What a guard or the frame reported, as the reason the module stopped.
 const blockedWhy = (what) => (what === 'leave' || what === 'refresh' ? ['whyLeft']
   : what === 'frame' ? ['whyFrame']
@@ -8335,8 +8457,18 @@ const frameWindows = new WeakMap(); // contentWindow -> slot controller, kept af
 // Where the app's keyboard focus was, outside any module's frame, latest last,
 // null where it was nowhere: a frame gives the keyboard back to there. Per document.
 const focusTrails = new WeakMap();
-// When a real Tab was pressed last, in the app or in a module: focus may then walk into a frame.
-let tabAt = -1e9;
+// The last real Tab, in the app (from: null) or in a module's frame: focus may then walk into a frame, once.
+// One Tab is one move, so it is spent as soon as focus has arrived somewhere.
+const NEVER = -1e9;
+let tab = { at: NEVER, from: null };
+// How a module that has the keyboard is looked after: see look() in mount.
+const LOOK_MS = 250, PRESS_LOOKS = 4, STUCK_LOOKS = 16;
+const tabSpent = () => { tab = { at: NEVER, from: null }; };
+// What showed a focus ring while it had the focus, or is written in: after a press in a module the keyboard goes back to such
+// a part only. A button pressed with the mouse would be pressed again by the next Space.
+const ringed = new WeakSet();
+const noteRing = (t) => { if (t?.nodeType !== 1) return; if (t.matches(':focus-visible, input:not([type="button" i], [type="checkbox" i], [type="radio" i], [type="submit" i], [type="reset" i], [type="image" i], [type="file" i], [type="color" i], [type="range" i]), textarea, [contenteditable]:not([contenteditable="false" i])')) ringed.add(t); else ringed.delete(t); };
+let giving = false; // the kit itself is giving focus back
 const isSlotFrame = (t) => !!t?.classList?.contains('st-slot-frame');
 // A slot may sit in another document than the kit (Still's window around its pages): each is watched once.
 const focusSeen = new WeakSet();
@@ -8347,7 +8479,11 @@ function watchFocus(d) {
   focusTrails.set(d, trail);
   const seen = (t) => {
     if (t?.nodeType !== 1 || t === d.body || t === d.documentElement || isSlotFrame(t)) return;
-    for (const s of liveSlots) s.appFocused(d, trail);
+    // Firefox's own marks between its toolbars hand a Tab on at once, maybe into the frame.
+    if (t.localName === 'toolbartabstop') return;
+    tabSpent();
+    if (!giving) noteRing(t);
+    for (const s of liveSlots) s.appFocused(d, trail, giving);
     if (trail.at(-1) === t) return;
     trail.push(t);
     while (trail.length > 8) trail.shift();
@@ -8357,8 +8493,18 @@ function watchFocus(d) {
   // field; the caret itself still says so. Without it nobody knew where to give focus back.
   d.addEventListener('selectionchange', () => { if (d.activeElement !== trail.at(-1)) seen(d.activeElement); }, true);
   // Let go of, not gone: from here on the app has the keyboard with nothing in focus.
-  d.addEventListener('focusout', () => setTimeout(() => { if (inNothing(d) && trail.length && holdsFocus(trail.at(-1))) trail.push(null); }, 0), true);
-  d.addEventListener('keydown', (e) => { if (e.key === 'Tab' && e.isTrusted) tabAt = performance.now(); }, true);
+  // With a Tab into a frame of another process it is with nothing for a moment only: looked at again then.
+  const letGo = (byTab) => { if (!inNothing(d) || !trail.length || !holdsFocus(trail.at(-1))) return; if (byTab && performance.now() - tab.at < 300) setTimeout(letGo, 150); else trail.push(null); };
+  d.addEventListener('focusout', () => setTimeout(letGo, 0, true), true);
+  d.addEventListener('keydown', (e) => {
+    if (!e.isTrusted) return;
+    if (d.activeElement === trail.at(-1)) setTimeout(() => { if (d.activeElement === trail.at(-1)) noteRing(d.activeElement); }, 0);
+    if (e.key !== 'Tab') return;
+    // el: where it started, in case it ends at a frame that stands still.
+    const now = tab = { at: performance.now(), from: null, el: inNothing(d) ? tab.el : d.activeElement };
+    for (const s of liveSlots) s.watch();
+    setTimeout(() => { if (e.defaultPrevented && tab === now) tabSpent(); }, 0); // the app used it for something else
+  }, true);
   seen(d.activeElement);
 }
 const inNothing = (d) => { const a = d.activeElement; return !a || a === d.body || a === d.documentElement; };
@@ -8428,6 +8574,7 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
   const frameUrl = frame || new URL('slot-frame.html', KIT_BASE || doc.baseURI).href;
   let current = null; // { key, iframe, port, timer, packId, slot, ready, token, touchAt, steals }
   let lastState = state, gone = false, settle;
+  let held = false, alone = false, starts = false; // see oneByOne
   const settled = new Promise((r) => { settle = r; });
   const motion = () => (reducedMotion != null ? !!reducedMotion : calm.matches);
   const show = (mode) => {
@@ -8441,14 +8588,17 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
     const c = current;
     if (!c) return;
     current = null;
+    starts = alone = false;
     clearTimeout(c.timer);
     try { c.port?.close(); } catch {}
-    const hadFocus = doc.activeElement === c.iframe || (why?.[0] === 'whyFocus' && (doc.activeElement === doc.body || !doc.activeElement));
+    // A frame its host took away already leaves the focus with nothing.
+    const hadFocus = doc.activeElement === c.iframe || (inNothing(doc) && (why?.[0] === 'whyFocus' || !!c.holds || !!c.check));
     c.shut?.();
     c.iframe.remove();
     if (hadFocus) appFocus(doc)?.focus({ preventScroll: true });
     show('default');
     if (!quiet) packs?.moduleStopped?.(c.packId, id, why);
+    if (/^why(Stuck|Timeout)$/.test(why?.[0])) freeOthers();
   }
   async function mount(pick) {
     const key = `${pick.id}:${pick.fingerprint}`;
@@ -8486,9 +8636,50 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
     // holds: why the keyboard is in the frame ('press' while one lasts, 'text' after it in a field, 'tab',
     // 'app' for handle.focus()), '' when no reason counts. had: the same from before the app took it, with
     // where the app had it then (before).
+    let reason = '';
     const c = { key, iframe: f, port: null, timer: 0, packId: pick.id, slot: pick.slot, ready: false, loads: 0, token, win: null,
-      holds: '', had: '', before: null, down: false, touchAt: -1e9, textAt: -1e9, focusOk: 0, askedAt: -1e9, takenAt: -1e9, steals: 0, check: 0 };
+      // pressed: the last press here is still the last thing the person did; outsideAt: focus set by the computer itself.
+      // turn: which stay of the focus the frame spoke of last; unheard: looks in a row without an answer to a ping.
+      get holds() { return reason; }, set holds(v) { if (v !== reason) c.heldAt = performance.now(); reason = v; grant(); },
+      heldAt: NEVER, had: '', before: null, asks: null, leftAt: NEVER, down: false, pressed: false, touchAt: NEVER, textAt: NEVER, outsideAt: NEVER, soonAt: NEVER, focusOk: 0, askedAt: NEVER, notOutside: 0, takenAt: NEVER, broughtAt: NEVER, steals: 0, check: 0, turn: -1, unheard: 0, beat: 0, skipped: false, last: false, readyAt: 0, heardAt: 0 };
     current = c;
+    starts = true;
+    // The frame is deaf until it is told that the keyboard is its own, for this stay (a press inside it, it knows itself).
+    const grant = () => { if (current === c && c.port && c.turn >= 0 && doc.activeElement === f && /^(text|tab|app)$/.test(c.holds)) c.port.postMessage({ v: M.MODULE_API, type: 'keys', turn: c.turn }); };
+    // While it has the keyboard it has to answer: a module that never rests would leave Tab and Escape dead. Looks
+    // are counted, not the clock, so a computer or an app that stood still itself is not held against it. After a
+    // second without an answer a press on something that is no field is over; after four the module is.
+    const look = () => {
+      const has = doc.activeElement === f;
+      if (current !== c || (!has && (!c.unheard || !inFront()))) { clearInterval(c.beat); c.beat = c.unheard = 0; return; }
+      if (!c.unheard++) { ping(); return; }
+      if (has) c.last = true;
+      if (c.unheard > PRESS_LOOKS) {
+        // Tab leads past it from here on, and one that ended at it goes back to where it started.
+        if (!made && !c.skipped) { c.skipped = true; f.tabIndex = -1; }
+        if (!has && inNothing(doc) && tab.el && holdsFocus(tab.el)) { const { el: from } = tab; tabSpent(); from.focus({ preventScroll: true, focusVisible: true }); }
+        if (c.unheard === PRESS_LOOKS + 1) for (const s of liveSlots) s.watch();
+      }
+      if (c.unheard > STUCK_LOOKS) {
+        // It may be another one that holds up the process they share: the one the person was in, else each is tried alone.
+        const still = c.last || made ? [] : [...liveSlots].filter((s) => s.silent());
+        if (still.some((s) => s.last())) return;
+        if (still.length > 1 && !still.every((s) => s.doubt)) oneByOne(still, Math.min(12000, Math.max(...still.map((s) => s.ran())) + QUIET_MS + 1500));
+        else stop(['whyStuck']);
+        return;
+      }
+      if (c.unheard > PRESS_LOOKS && c.holds === 'press' && doc.activeElement === f) giveBack({ press: true });
+    };
+    // A window in the background is not asked. A Tab that ended at a frame that stands still may look like that.
+    const inFront = () => !doc.hidden && (doc.hasFocus() || !!tab.el);
+    const ping = () => c.port?.postMessage({ v: M.MODULE_API, type: 'ping' });
+    c.watch = (quiet) => { if (c.ready && !(quiet && (made || !inFront()))) watch(); };
+    const watch = () => { if (c.beat) return; c.beat = setInterval(look, LOOK_MS); c.unheard = 1; ping(); };
+    // The frame may say so before the page itself knows: looked at again for a second, else nobody would ask what let it in.
+    const arrives = (turn, more) => {
+      if (current !== c || c.turn !== turn) return;
+      if (doc.activeElement === f) { c.focusArrived(); grant(); } else if (more) setTimeout(arrives, 15, turn, more - 1);
+    };
     const allowed = M.rateGate();
     // What a module says, whatever carried it here.
     const receive = (data) => {
@@ -8498,22 +8689,39 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
       const r = M.checkFromModule(data, c.slot);
       if (!r.ok) { stop(r.why); return; }
       const m = r.msg;
-      if (m.type === 'ready') { if (!c.ready) { c.ready = true; clearTimeout(c.timer); show('module'); } }
+      if (m.type === 'ready') { if (!c.ready) { c.ready = true; c.readyAt = c.heardAt = performance.now(); starts = alone = false; clearTimeout(c.timer); show('module'); } }
       else if (m.type === 'height') f.style.height = `${Math.max(m.px, c.slot.area.minHeight)}px`;
       else if (m.type === 'act') { try { actions[m.name]?.(m.args); } catch (err) { console.error(err); } }
-      else if (m.type === 'touch') pressed();
-      else if (m.type === 'rest') rested(m.text);
+      // The host's own word is there already, where it has one.
+      else if (m.type === 'touch') { if (!made) touched(m.finger); }
+      // From one module into the next no event reaches the app's page: this is how it hears of it.
+      else if (m.type === 'here') {
+        // The window was away and is back: a field from a press before that keeps the keyboard no longer.
+        const back = m.turn !== c.turn && c.holds === 'text' && performance.now() - c.heldAt > 1000;
+        c.turn = m.turn;
+        // The keyboard went from one module's frame into another's: what let the other one have it counts no more.
+        for (const s of liveSlots) s.elsewhere(c);
+        if (back) { over(); giveBack({ press: true }); return; }
+        grant(); watch(); setTimeout(arrives, 0, m.turn, 60);
+      }
+      else if (m.type === 'pong') { c.unheard = 0; c.last = false; c.heardAt = performance.now(); if (c.skipped) { c.skipped = false; f.removeAttribute('tabindex'); } c.answered?.(); }
+      else if (m.type === 'rest') { c.turn = m.turn; rested(m.text); grant(); }
+      else if (m.type === 'outside') fromOutside(m.soon);
       // Real keys, and none of them goes on to the app: Escape gives the keyboard back, the next one is the app's own.
-      else if (m.type === 'key') { if (m.key === 'Tab') tabAt = performance.now(); else if (doc.activeElement === f) giveBack({ ring: true }); }
+      else if (m.type === 'key') { for (const s of liveSlots) s.notOutside(1000); if (m.key === 'Tab') tabbed(); else if (doc.activeElement === f) { over(); giveBack({ ring: true }); } }
       else if (m.type === 'error') stop(['whyThrew', m.message]);
       else if (m.type === 'blocked') stop(blockedWhy(m.message));
     };
     // A module has the keyboard only while a press lasts, when that ended in a field people write in, after a
-    // Tab into it, and after handle.focus(). Else it goes back where the app had it.
-    const giveBack = ({ taken = false, ring = false } = {}) => {
+    // Tab into it, after handle.focus(), and when a screen reader put it there. Else it goes back where the app had
+    // it; after a press only to what is written in or showed a focus ring there, else to nothing.
+    const giveBack = ({ taken = false, ring = false, press = false } = {}) => {
       c.holds = c.had = '';
-      const back = appFocus(doc);
-      back?.focus({ preventScroll: true, focusVisible: ring });
+      tabSpent();
+      let back = appFocus(doc);
+      if (back && press && !ringed.has(back)) { focusTrails.get(doc).push(null); back = null; }
+      giving = true;
+      try { back?.focus({ preventScroll: true, focusVisible: ring }); } finally { giving = false; }
       if (made) made.blur(); else if (doc.activeElement === f) f.blur();
       if (!taken) return;
       // Counted, unless a press turns out to be behind it: on a busy computer that is heard of later.
@@ -8521,22 +8729,67 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
       c.takenAt = performance.now();
       if (c.steals >= 3) setTimeout(() => { if (current === c && c.steals >= 3) stop(['whyFocus']); }, 300);
     };
-    const excuse = () => { if (performance.now() - c.takenAt < 1500) { c.steals--; c.takenAt = -1e9; } };
+    const excuse = () => { if (performance.now() - c.takenAt < 1500) { c.steals--; c.takenAt = NEVER; } };
+    c.excuse = excuse;
+    // The person went on to something else: a press from before is no reason any more.
+    const over = () => { c.pressed = false; c.touchAt = c.textAt = c.outsideAt = NEVER; };
+    c.over = over;
+    // Past the last or first thing of the page a Tab leaves the page with nothing, and where no other part of the window
+    // takes the keyboard the keys still go to the frame it came from, which is deaf by then: the page takes it. Nobody
+    // tells of it, so it is looked at. On the way into another frame it is with nothing for a moment too, so not at once.
+    const pastTheEdge = (more, since = 0) => {
+      if (current !== c || !more) return;
+      const t = performance.now(), at = inNothing(doc) && !doc.hasFocus() ? since || t : 0;
+      if (at && t - at > 100) { c.holds = ''; view.focus(); if (!doc.hasFocus()) away = true; return; }
+      if (at || doc.activeElement === f) setTimeout(pastTheEdge, 15, more - 1, at);
+    };
+    // A Tab in here. Told after focus moved: then it is spent, and the frame it went into had a reason after all.
+    const tabbed = () => {
+      if (doc.activeElement === f) tab = { at: performance.now(), from: c };
+      pastTheEdge(60);
+      if (doc.activeElement === f) return;
+      for (const s of liveSlots) s.byTab(c);
+    };
+    // Nothing in the frame asked for the focus it got, and nobody pressed: a screen reader or the like put it there.
+    // Believed only while the computer says that there is one. soon: the browser itself moves it then, after a key or
+    // when something opens or closes. That goes back as well, but is not held against a person's screen reader.
+    const fromOutside = (soon) => {
+      const t = performance.now();
+      if (away || !slotReader()) return;
+      if (soon || t < c.notOutside) { c.soonAt = t; return; }
+      c.outsideAt = t;
+      excuse();
+    };
+    // The frame's word for a press is not enough: the mouse has to be over the frame, as the app itself sees it, or to
+    // have been a moment ago (a busy module tells of it late). A finger is never "over" anything and the app hears nothing
+    // of one in there, so a touch or a pen is believed also without, on a computer that has a touch screen at all.
+    const touched = (finger, more = 4) => {
+      if (current !== c) return;
+      if (f.matches(':hover') || performance.now() - c.leftAt < 5000 || (finger && view.navigator.maxTouchPoints > 0)) pressed();
+      else if (more) setTimeout(touched, 15, finger, more - 1);
+    };
+    f.addEventListener('pointerleave', (e) => { if (e.isTrusted) c.leftAt = performance.now(); });
     const pressed = () => {
       c.touchAt = performance.now();
-      c.down = true;
+      c.down = c.pressed = true;
       excuse();
+      watch();
       if (doc.activeElement === f) c.holds = 'press';
     };
     const rested = (text) => {
       c.down = false;
-      c.textAt = text ? performance.now() : -1e9; // may be heard before the focus itself
+      if (!c.pressed && !c.had) return; // the person is in the app again: the field it shows now came too late
+      c.textAt = text && c.pressed ? performance.now() : NEVER; // may be heard before the focus itself
       excuse();
-      if (doc.activeElement === f) { if (text) c.holds = 'text'; else giveBack(); }
+      if (doc.activeElement === f) { if (!text) giveBack({ press: true }); else if (c.pressed) c.holds = 'text'; }
       // The press opened something of the app's, which has the keyboard now.
       else if (c.had) c.had = text ? 'text' : '';
     };
-    const readyBy = () => { clearTimeout(c.timer); c.timer = setTimeout(() => { if (current === c && !c.ready) stop(['whyTimeout']); }, M.MODULE_LIMITS.ready); };
+    const readyBy = () => { clearTimeout(c.timer); c.timer = setTimeout(() => {
+      if (current !== c || c.ready) return;
+      const late = made || alone ? [] : [...liveSlots].filter((s) => s.starts());
+      if (late.length > 1) oneByOne(late); else stop(['whyTimeout']);
+    }, M.MODULE_LIMITS.ready); };
     // The font of the pack in use goes along with the look, each time it is another.
     let sent = null;
     c.newFonts = () => { const now = packs.fontData?.(); if (!now || now === sent) return {}; sent = now; return { fonts: now }; };
@@ -8591,19 +8844,25 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
     f.focus = (...a) => { c.askedAt = performance.now(); return intoFrame.apply(f, a); };
     c.focusArrived = () => {
       const t = performance.now();
-      if (current !== c || c.check) return; // one arrival, told by two events
+      if (current !== c) return;
+      watch();
+      if (c.check) return; // one arrival, told by two events
       if (t < c.focusOk) { c.holds = 'app'; return; }
       if (t - c.askedAt < 300) {
-        c.askedAt = -1e9;
+        c.askedAt = NEVER;
+        c.notOutside = Math.max(c.notOutside, t + 1000);
         if (/^(text|tab|app)$/.test(c.had)) { c.holds = c.had; return; }
         // Back to before that question, not to its button, which may still be fading.
         const trail = focusTrails.get(doc);
         if (c.before) { trail.length = 0; trail.push(...c.before); }
         c.before = null;
-        c.check = setTimeout(() => { c.check = 0; if (current === c && doc.activeElement === f && !c.down) giveBack(); }, 0);
+        c.check = setTimeout(() => { c.check = 0; if (current === c && doc.activeElement === f && !c.down) giveBack({ press: true }); }, 0);
         return;
       }
-      if (t - tabAt < 600) { c.holds = 'tab'; return; }
+      // A Tab in this very module is no reason to come back into it. It is not held against it when the app
+      // had nothing else to go to: then the next Tab comes in again.
+      const own = t - tab.at < 600 && tab.from === c;
+      if (t - tab.at < 600 && !own) { c.holds = 'tab'; tabSpent(); return; }
       if (c.holds) return;
       // The app's own field went away under the focus, and the browser itself put it back here.
       const last = focusTrails.get(doc).at(-1), lost = !!last && !holdsFocus(last);
@@ -8614,12 +8873,15 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
         if (Math.abs(c.touchAt - t) < 800) {
           if (doc.activeElement !== f) return;
           c.holds = performance.now() - c.textAt < 800 ? 'text' : 'press';
-          if (!c.down) setTimeout(() => { if (current === c && c.holds === 'press' && !c.down && doc.activeElement === f) giveBack(); }, 300);
-        } else if (doc.activeElement === f || inNothing(doc)) giveBack({ taken: !lost });
+          if (!c.down) setTimeout(() => { if (current === c && c.holds === 'press' && !c.down && doc.activeElement === f) giveBack({ press: true }); }, 300);
+        } else if (c.outsideAt > t - 150 && performance.now() > c.notOutside && !lost) { if (doc.activeElement === f) c.holds = 'tab'; }
+        else if (doc.activeElement === f || inNothing(doc)) giveBack({ taken: !lost && !own && c.soonAt <= t - 150 && Math.abs(t - c.broughtAt) > 300 });
         else if (!lost) { c.takenAt = t; if (++c.steals >= 3) stop(['whyFocus']); }
       }, 100);
     };
     f.addEventListener('focus', c.focusArrived);
+    // Gone to nothing (a Tab past the end of the page): what let it in counts no more.
+    f.addEventListener('blur', () => setTimeout(() => { if (current === c && doc.hasFocus() && inNothing(doc)) c.holds = ''; }, 0));
     if (made) { el.append(f); made.start(); return; }
     const hosts = pick.module.hosts.join(',');
     f.name = `still-slot-${token}`;
@@ -8628,16 +8890,27 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
   }
   // Focus moving into a frame in another process shows here only as the
   // window's blur, with the frame as the active element.
-  const onBlur = (e) => { if (e.target === view) setTimeout(() => { if (current && doc.activeElement === current.iframe) current.focusArrived?.(); }, 0); };
+  // away: the window is not in front. What a module took meanwhile looks, on the way back, as if the computer had set it.
+  // stolen: it was the module itself that took the focus out of the page.
+  let away = !doc.hasFocus(), stolen = false;
+  const onBlur = (e) => { if (e.target === view) setTimeout(() => {
+    if (!doc.hasFocus()) away = true;
+    stolen = !!current && doc.activeElement === current.iframe;
+    if (stolen) current.focusArrived?.();
+  }, 0); };
   // A module can take focus while the app's window is in the background,
   // where no focus event reaches the app. When the window comes back with
   // the frame focused and no press inside it, focus goes back where it was.
   const onWinFocus = (e) => {
     if (e.target !== view) return;
+    // A Tab from another part of the window can land in the frame at once: it goes back, but the module did not take it.
+    if (away && current && doc.activeElement !== current.iframe && (!stolen || current.holds)) current.broughtAt = performance.now();
     setTimeout(() => {
       const c = current;
+      if (c && away) { c.notOutside = Math.max(c.notOutside, performance.now() + 500); c.outsideAt = NEVER; }
+      away = false;
       if (c && inNothing(doc)) c.holds = ''; // it let go
-      if (!c || doc.activeElement !== c.iframe || c.holds || performance.now() - c.touchAt < 800) return;
+      if (!c || c.check || doc.activeElement !== c.iframe || c.holds || performance.now() - c.touchAt < 800) return;
       c.giveBack?.({ taken: true });
     }, 120);
   };
@@ -8645,14 +8918,23 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
   const onPress = (e) => {
     if (!e.isTrusted || e.target === current?.iframe) return;
     const at = performance.now();
-    setTimeout(() => { const c = current; if (!c) return; if (doc.activeElement !== c.iframe) c.holds = ''; else if (c.touchAt < at) c.giveBack?.(); }, 0);
+    if (current) current.over?.();
+    setTimeout(() => { const c = current; if (!c) return; if (doc.activeElement !== c.iframe) c.holds = ''; else if (c.touchAt < at) c.giveBack?.({ press: true }); }, 0);
   };
+  // The app asked something in a dialog while the module had the keyboard. The browser leaves the focus in what is gone.
+  const onClose = (e) => {
+    const c = current;
+    if (!c?.asks || c.asks !== e.target) return;
+    c.asks = null;
+    if (/^(text|tab|app)$/.test(c.had) && (inNothing(doc) || e.target.contains(doc.activeElement))) c.iframe.focus({ preventScroll: true });
+  };
+  doc.addEventListener('close', onClose, true);
   doc.addEventListener('pointerdown', onPress, true);
   view.addEventListener('blur', onBlur, true);
   view.addEventListener('focus', onWinFocus, true);
   // What should fill the slot now; a change of pack or fingerprint remounts.
   function refresh() {
-    if (gone) return;
+    if (gone || held) return;
     const pick = packs?.slotModule?.(id) || null;
     const key = pick ? `${pick.id}:${pick.fingerprint}` : null;
     if (current && current.key === key) return;
@@ -8695,12 +8977,30 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
   const controller = {
     token: () => current?.token || '',
     blocked: (what) => { if (current) stop(blockedWhy(what)); },
-    again: () => { stop(null, { quiet: true }); refresh(); },
+    again: (by = false) => { held = false; stop(null, { quiet: true }); alone = by; refresh(); },
+    pause: (on = false) => { held = on; stop(null, { quiet: true }); },
+    starts: () => starts,
+    held: () => held,
+    // Asked whether it still answers; quiet: only while the page is in front. silent: it has not for a second. last: the
+    // person was in it when it stood still. doubt: tried on its own before, and nothing was found. ran: how long it went before.
+    watch: (quiet) => current?.watch?.(quiet),
+    silent: () => !!current && current.unheard > PRESS_LOOKS,
+    doubt: false,
+    last: () => !!current?.last,
+    ran: () => (current ? current.heardAt - current.readyAt : 0),
+    ask: (then) => { const c = current; if (c?.port) { c.unheard = 0; c.answered = then; c.port.postMessage({ v: M.MODULE_API, type: 'ping' }); } },
     // The app's own element took focus: the next focus in the frame must come in a way the app allows again.
-    appFocused: (d, trail) => { const c = current; if (!c || d !== doc) return; if (c.holds || c.down) { c.had = c.holds || 'press'; c.before = [...trail]; } c.holds = ''; },
+    // back: the kit put it there itself, so a press in the module goes on counting (it may open a field a moment later).
+    appFocused: (d, trail, back) => { const c = current; if (!c || d !== doc) return; if (!back) c.over?.(); if (c.holds || c.down) { c.had = c.holds || 'press'; c.before = [...trail]; c.asks = d.activeElement?.closest?.('dialog:modal') || null; } c.holds = ''; },
+    elsewhere: (into) => { const c = current; if (c && c !== into) { c.over?.(); c.holds = c.had = ''; c.asks = null; } },
+    // For a moment focus that nobody asked for is no screen reader's: a key was pressed.
+    notOutside: (ms) => { const c = current; if (c) c.notOutside = Math.max(c.notOutside, performance.now() + ms); },
+    // A Tab in another module, told late: it is why focus came in here.
+    byTab: (from) => { const c = current; if (!c || c === from) return; if (c.check && doc.activeElement === c.iframe) { clearTimeout(c.check); c.check = 0; c.holds = 'tab'; } else c.excuse?.(); },
     hostChanged: () => { packs?.moduleHostReady?.(); if (!slotHost && current && !unguarded?.(current.packId)) stop(null, { quiet: true }); refresh(); },
   };
   liveSlots.add(controller);
+  askNowAndThen();
   refresh();
   const handle = {
     el,
@@ -8733,7 +9033,7 @@ function slot(el, id, { packs, state = {}, actions = {}, fallback, frame, reduce
       clearTimeout(nearTimer);
       calm.removeEventListener?.('change', onMotion);
       dusk.removeEventListener?.('change', lookSoon);
-      doc.removeEventListener('pointerdown', onPress, true);
+      doc.removeEventListener('pointerdown', onPress, true); doc.removeEventListener('close', onClose, true);
       view.removeEventListener('blur', onBlur, true);
       view.removeEventListener('focus', onWinFocus, true);
       liveSlots.delete(controller);
@@ -8827,6 +9127,8 @@ const StillUI = Object.freeze({
   slotBlocked,
   /** The host ended a process and these modules lost their frames with it: slotLost({ tokens }) starts them again. */
   slotLost,
+  /** The host: does the computer say that an assistive technology (a screen reader) is running? Never told: no. See slotReader above. */
+  slotReader,
   /** The review sheet before a pack's modules run on this device. */
   moduleReview,
   /** still-modules.js: the slot contract, module checks, the frame's policy and message schemas. */
