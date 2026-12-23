@@ -1,6 +1,6 @@
 // Arrangement, gestures and keys (plans/PACK-FORMAT.md, Layouts and Gestures): the shared
-// words every app declares with. An ordered list of parts whose required members stay, the
-// usual positions with their names, and the triggers a gesture or a key can have. Back,
+// words every app declares with. An ordered list of parts whose required members stay and whose
+// new ones show although an older list does not name them, the usual positions with their names, and the triggers a gesture or a key can have. Back,
 // Escape and the system's own gestures are not in it, and never can be. The twin of
 // ui/still-arrange.js, run against the same fixtures (arrange.json).
 package app.still.kit.packs
@@ -13,29 +13,74 @@ object Arrange {
      * Order is the order on screen; a member left out is hidden. Members the app does not have
      * and doubles go. A required member that is missing comes back after the last part it
      * usually follows, so nothing can remove Settings or back.
+     * [isNew]: whoever wrote the list could not know this one ([newToPack], [newToPerson]). It
+     * goes to its usual place too, when the app usually shows it and there is room: it never
+     * pushes out what the list says.
      */
-    fun arrange(members: List<String>, required: List<String>, default: List<String>, max: Int?, value: List<*>?): Arranged {
+    fun arrange(members: List<String>, required: List<String>, default: List<String>, max: Int?, value: List<*>?, isNew: ((String) -> Boolean)? = null): Arranged {
         val must = required.filter { it in members }
         val list = ArrayList<String>(); val unknown = ArrayList<String>(); val added = ArrayList<String>(); val cut = ArrayList<String>()
         for (m in value.orEmpty()) {
             val s = m.toString()
             if (m !is String || m !in members) { if (s !in unknown) unknown += s } else if (m !in list) list += m
         }
-        val usual = default.filter { it in members } + members.filter { it !in default }
-        for (m in usual) {
-            if (m !in must || m in list) continue
-            val before = usual.subList(0, usual.indexOf(m))
-            list.add(list.indexOfLast { it in before } + 1, m)
-            added += m
-        }
+        val shown = default.filter { it in members }
+        val usual = shown + members.filter { it !in shown }
+        fun put(m: String) { val before = usual.subList(0, usual.indexOf(m)); list.add(list.indexOfLast { it in before } + 1, m) }
+        for (m in usual) if (m in must && m !in list) { put(m); added += m }
         // Too many: the last ones that may go, go.
         var i = list.size - 1
         while (max != null && max > 0 && list.size > maxOf(max, must.size) && i >= 0) { if (list[i] !in must) cut.add(0, list.removeAt(i)); i-- }
+        if (isNew != null) for (m in shown) if (m !in list && m !in cut && isNew(m) && !(max != null && max > 0 && list.size >= max)) put(m)
         return Arranged(list, unknown, added, cut)
     }
 
-    internal fun arrange(spec: Spec, value: Any?): Arranged = arrange(
-        spec.members.orEmpty(), spec.required.orEmpty(), (spec.default as? List<*>).orEmpty().filterIsInstance<String>(), spec.max?.toInt(), value as? List<*>)
+    internal fun arrange(spec: Spec, value: Any?, isNew: ((String) -> Boolean)? = null): Arranged = arrange(
+        spec.members.orEmpty(), spec.required.orEmpty(), (spec.default as? List<*>).orEmpty().filterIsInstance<String>(), spec.max?.toInt(), value as? List<*>, isNew)
+
+    /* New parts (PACK-FORMAT.md, New parts of an app). A list hides what it does not name, but
+       only what its writer could know. A member says in the app's contract since which day it is
+       there (none: always), a pack says until which day its maker knew the apps (made), and a
+       person's list says what it hides. */
+
+    /** What says nothing of its day, a pack or a person's list, knew what was there on this one. */
+    const val LISTS_FROM = "2026-12-23"
+    private val DAY = Regex("^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$")
+    /** A day as contracts and packs write it: 2027-01-10. */
+    fun isDay(d: Any?): Boolean = d is String && DAY.matches(d)
+    /** isNew for a pack's list: members that came after the day it was made. */
+    internal fun newToPack(spec: Spec, made: String? = null): (String) -> Boolean = { m -> (spec.since[m] ?: "") > (made ?: LISTS_FROM) }
+
+    /* A person's list as it is kept: the shown ones in order, then what they hid as "-name", or
+       a lone "-" when they hid nothing. A list without any of these is from before, and is read
+       like a pack's from that day. An app from before drops the marks as names it does not know. */
+    private fun marked(list: List<*>) = list.any { it is String && it.startsWith("-") }
+    private fun bare(x: Any?) = x.toString().removePrefix("-")
+    /** isNew for a person's list: members it neither shows nor hides. */
+    internal fun newToPerson(spec: Spec, value: Any?): (String) -> Boolean {
+        val list = (value as? List<*>).orEmpty()
+        if (!marked(list)) return newToPack(spec)
+        val said = list.map(::bare).toSet()
+        return { it !in said }
+    }
+    /**
+     * The list to keep when a person set one: [value] (what they see now, or a kept list) for this
+     * spec. [kept]: the list kept until now, or null. Names in it this app does not have are a
+     * newer app's: they stay, shown ones after what they followed.
+     */
+    internal fun keepList(spec: Spec, value: List<*>, kept: List<*>? = null): List<String> {
+        val members = spec.members.orEmpty()
+        val out = ArrayList(arrange(spec, value, if (marked(value)) newToPerson(spec, value) else null).list)
+        val hidden = members.filterTo(ArrayList()) { it !in out }
+        var at = -1
+        for (x in (if (marked(value) || kept == null) value else kept)) {
+            val name = bare(x)
+            if (name in members) at = maxOf(at, out.indexOf(name))
+            else if (x.toString().startsWith("-")) { if (name.isNotEmpty() && name !in hidden && name !in out) hidden += name }
+            else if (name !in out) out.add(++at, name)
+        }
+        return out + if (hidden.isEmpty()) listOf("-") else hidden.map { "-$it" }
+    }
 
     private fun say(en: String, de: String): Map<String, String> = mapOf("en" to en, "de" to de)
 

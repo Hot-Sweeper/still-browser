@@ -31,7 +31,7 @@
     <string name="still_update_install">Install</string>
     <string name="still_update_getting">Downloading, %d %%</string>
     <string name="still_update_installing">Installing</string>
-    <string name="still_update_allow">Allow %s to install apps, then tap Install again.</string>
+    <string name="still_update_allow">Allow %s to install apps, then tap Install again</string>
     <string name="still_update_waits">Checked. It installs when you leave the app.</string>
     <string name="still_update_whatsnew">What\'s new in %s</string>
     <string name="still_update_whatsnew_note">What this version brought</string>
@@ -43,10 +43,13 @@
 
     <!-- Packs (DESIGN.md, Packs; the web's PACK_WORDS). -->
     <string name="still_packs">Packs</string>
+    <string name="still_packs_row">Looks and layouts</string>
+    <string name="still_packs_row_in_use">Looks and layouts: %s</string>
     <string name="still_packs_note">Top wins. What a pack leaves out comes from the next one down.</string>
+    <string name="still_packs_note_first">A pack changes how this app looks and where things are</string>
     <string name="still_packs_follow">Follow shared packs</string>
-    <string name="still_packs_follow_line">Uses the packs all your Still apps share</string>
-    <string name="still_packs_follow_alone">Packs you add in another Still app on this phone come here through a connected computer.</string>
+    <string name="still_packs_follow_line">What you change here changes every Still app that follows</string>
+    <string name="still_packs_follow_alone">With a computer connected, changes here reach every Still app that follows</string>
     <string name="still_packs_own_line">This app has its own packs now. Turn it on to use the shared ones again.</string>
     <string name="still_packs_list">Top wins</string>
     <string name="still_packs_unused">Not used here (%d)</string>
@@ -78,7 +81,7 @@
     <string name="still_packs_browse">Browse packs</string>
     <string name="still_packs_browse_line">Packs others made, each checked before it is added</string>
     <string name="still_packs_looking">Looking for packs</string>
-    <string name="still_packs_empty">No packs here yet.</string>
+    <string name="still_packs_empty">No packs here yet</string>
     <string name="still_packs_get">Add</string>
     <string name="still_packs_getting">Adding</string>
     <string name="still_packs_got">Added</string>
@@ -142,6 +145,7 @@
     <string name="still_sync_connected">%1$s connected</string>
     <string name="still_sync_connect_button">Connect</string>
     <string name="still_sync_try_again">Try again</string>
+    <string name="still_sync_connect_again">Connect again</string>
     <string name="still_sync_close">Close</string>
     <string name="still_sync_disconnect">Disconnect</string>
     <string name="still_sync_disconnected">%1$s disconnected from all your devices</string>
@@ -174,7 +178,7 @@
     <string name="still_sync_this_disconnected">This phone was disconnected on another device. Connect it again to sync.</string>
     <string name="still_sync_why_busy">The other device is busy connecting. Try again in a moment.</string>
     <string name="still_sync_why_refused">The other device said no.</string>
-    <string name="still_sync_why_disconnected">This phone was disconnected there. Try again to connect it as a new device.</string>
+    <string name="still_sync_why_disconnected">This phone was disconnected there. Connect again adds it as a new device.</string>
     <string name="still_sync_why_not_open">The computer is not showing Connect. Press Connect a device there first.</string>
     <string name="still_sync_why_time">Time ran out. Try again.</string>
     <string name="still_sync_why_cancelled">Cancelled on the other device.</string>

@@ -1,0 +1,440 @@
+{
+ "$comment": "New parts of an app under an old list (PACK-FORMAT.md, New parts of an app), for both kits. Each case is one phone or computer over time: a step opens the app as it was before or after its update on the same store, adds a pack, sets the person's own list (own), a setting or the pack's option, or finds a list kept by an older kit (kept), and says what shows (want) and what is kept (ownKept, keptOption).",
+ "before": {
+  "app": "still-music",
+  "version": 1,
+  "layouts": [
+   {
+    "name": "still",
+    "forms": ["phone"],
+    "options": [
+     {
+      "key": "tabs.shown",
+      "type": "list",
+      "title": "Tabs",
+      "members": [{"value": "home", "title": "Home"}, {"value": "library", "title": "Library"}, {"value": "search", "title": "Search"}, {"value": "settings", "title": "Settings"}],
+      "required": ["settings"],
+      "max": 4,
+      "default": ["home", "library", "settings"]
+     },
+     {
+      "key": "home.sections",
+      "type": "list",
+      "title": "Home",
+      "members": [{"value": "recent", "title": "Recent"}, {"value": "mixes", "title": "Mixes"}, {"value": "added", "title": "Added"}],
+      "required": [],
+      "default": ["recent", "mixes", "added"]
+     }
+    ]
+   }
+  ],
+  "settings": [
+   {
+    "key": "player.buttons",
+    "type": "list",
+    "title": "Buttons",
+    "members": [{"value": "play", "title": "Play"}, {"value": "next", "title": "Next"}, {"value": "like", "title": "Like"}],
+    "required": ["play"],
+    "default": ["play", "next", "like"]
+   }
+  ]
+ },
+ "after": {
+  "app": "still-music",
+  "version": 1,
+  "layouts": [
+   {
+    "name": "still",
+    "forms": ["phone"],
+    "options": [
+     {
+      "key": "tabs.shown",
+      "type": "list",
+      "title": "Tabs",
+      "members": [
+       {"value": "home", "title": "Home"},
+       {"value": "library", "title": "Library"},
+       {"value": "search", "title": "Search"},
+       {"value": "settings", "title": "Settings"},
+       {"value": "podcasts", "title": "Podcasts", "since": "2027-01-10"}
+      ],
+      "required": ["settings"],
+      "max": 4,
+      "default": ["home", "podcasts", "library", "settings"]
+     },
+     {
+      "key": "home.sections",
+      "type": "list",
+      "title": "Home",
+      "members": [
+       {"value": "recent", "title": "Recent"},
+       {"value": "mixes", "title": "Mixes"},
+       {"value": "added", "title": "Added"},
+       {"value": "sleep", "title": "Sleep", "since": "2027-01-10"},
+       {"value": "charts", "title": "Charts", "since": "2027-01-10"}
+      ],
+      "required": [],
+      "default": ["recent", "sleep", "mixes", "added"]
+     }
+    ]
+   },
+   {
+    "name": "base",
+    "forms": ["phone"],
+    "options": [
+     {
+      "key": "home.sections",
+      "type": "list",
+      "title": "Home",
+      "members": [{"value": "recent", "title": "Recent"}, {"value": "mixes", "title": "Mixes"}, {"value": "added", "title": "Added"}, {"value": "radio", "title": "Radio"}],
+      "default": ["recent", "radio", "mixes", "added"]
+     }
+    ]
+   }
+  ],
+  "settings": [
+   {
+    "key": "player.buttons",
+    "type": "list",
+    "title": "Buttons",
+    "members": [
+     {"value": "play", "title": "Play"},
+     {"value": "next", "title": "Next"},
+     {"value": "like", "title": "Like"},
+     {"value": "timer", "title": "Timer", "since": "2027-01-10"}
+    ],
+    "required": ["play"],
+    "default": ["play", "next", "like", "timer"]
+   }
+  ]
+ },
+ "cases": [
+  {
+   "name": "a pack from before the part: it shows at its usual place",
+   "steps": [
+    {
+     "app": "after",
+     "pack": {
+      "format": 1,
+      "id": "org.test.mine",
+      "name": "Mine",
+      "version": "1.0.0",
+      "author": "Test",
+      "layouts": [{"layout": "still", "options": {"home.sections": ["added", "recent"], "tabs.shown": ["home", "settings"]}}]
+     },
+     "want": {"home.sections": ["added", "recent", "sleep"], "tabs.shown": ["home", "podcasts", "settings"]}
+    }
+   ]
+  },
+  {
+   "name": "a pack that knew the part and left it out keeps it hidden",
+   "steps": [
+    {
+     "app": "after",
+     "pack": {
+      "format": 1,
+      "id": "org.test.mine",
+      "name": "Mine",
+      "version": "1.0.0",
+      "author": "Test",
+      "made": "2027-01-10",
+      "layouts": [{"layout": "still", "options": {"home.sections": ["added", "recent"], "tabs.shown": ["home", "settings"]}}]
+     },
+     "want": {"home.sections": ["added", "recent"], "tabs.shown": ["home", "settings"]}
+    }
+   ]
+  },
+  {
+   "name": "a pack made after today, before the part",
+   "steps": [
+    {
+     "app": "after",
+     "pack": {
+      "format": 1,
+      "id": "org.test.mine",
+      "name": "Mine",
+      "version": "1.0.0",
+      "author": "Test",
+      "made": "2027-01-09",
+      "layouts": [{"layout": "still", "options": {"home.sections": ["mixes"]}}]
+     },
+     "want": {"home.sections": ["sleep", "mixes"]}
+    }
+   ]
+  },
+  {
+   "name": "a day that is none counts as none",
+   "steps": [
+    {
+     "app": "after",
+     "pack": {
+      "format": 1,
+      "id": "org.test.mine",
+      "name": "Mine",
+      "version": "1.0.0",
+      "author": "Test",
+      "made": "soon",
+      "layouts": [{"layout": "still", "options": {"home.sections": ["mixes"]}}]
+     },
+     "want": {"home.sections": ["sleep", "mixes"]}
+    }
+   ]
+  },
+  {
+   "name": "an app without anything new: as ever",
+   "steps": [
+    {
+     "app": "before",
+     "pack": {"format": 1, "id": "org.test.mine", "name": "Mine", "version": "1.0.0", "author": "Test", "layouts": [{"layout": "still", "options": {"home.sections": ["mixes"]}}]},
+     "want": {"home.sections": ["mixes"]}
+    }
+   ]
+  },
+  {
+   "name": "a pack that names the part puts it where it says",
+   "steps": [
+    {
+     "app": "after",
+     "pack": {
+      "format": 1,
+      "id": "org.test.mine",
+      "name": "Mine",
+      "version": "1.0.0",
+      "author": "Test",
+      "layouts": [{"layout": "still", "options": {"home.sections": ["mixes", "sleep"]}}]
+     },
+     "want": {"home.sections": ["mixes", "sleep"]}
+    }
+   ]
+  },
+  {
+   "name": "no room: a new part pushes nothing out",
+   "steps": [
+    {
+     "app": "after",
+     "pack": {
+      "format": 1,
+      "id": "org.test.mine",
+      "name": "Mine",
+      "version": "1.0.0",
+      "author": "Test",
+      "layouts": [{"layout": "still", "options": {"tabs.shown": ["home", "search", "library", "settings"]}}]
+     },
+     "want": {"tabs.shown": ["home", "search", "library", "settings"]}
+    }
+   ]
+  },
+  {
+   "name": "a list in the settings",
+   "steps": [
+    {
+     "app": "after",
+     "pack": {"format": 1, "id": "org.test.mine", "name": "Mine", "version": "1.0.0", "author": "Test", "settings": [{"values": {"player.buttons": ["next", "play"]}}]},
+     "want": {"player.buttons": ["next", "play", "timer"]}
+    }
+   ]
+  },
+  {
+   "name": "a pack's option: what it offers is known, what it could not offer shows",
+   "steps": [
+    {
+     "app": "after",
+     "pack": {
+      "format": 1,
+      "id": "org.test.mine",
+      "name": "Mine",
+      "version": "1.0.0",
+      "author": "Test",
+      "options": [
+       {
+        "key": "parts",
+        "type": "list",
+        "title": "Parts",
+        "members": [{"value": "recent", "title": "Recent"}, {"value": "mixes", "title": "Mixes"}],
+        "default": ["mixes", "recent"]
+       }
+      ],
+      "layouts": [{"layout": "still", "options": {"home.sections": {"option": "parts"}}}]
+     },
+     "want": {"home.sections": ["mixes", "recent", "sleep"]}
+    },
+    {"app": "after", "option": ["recent"], "keptOption": ["recent", "-mixes"], "want": {"home.sections": ["recent", "sleep"]}}
+   ]
+  },
+  {
+   "name": "a pack's option that offers the part and leaves it out",
+   "steps": [
+    {
+     "app": "after",
+     "pack": {
+      "format": 1,
+      "id": "org.test.mine",
+      "name": "Mine",
+      "version": "1.0.0",
+      "author": "Test",
+      "options": [
+       {
+        "key": "parts",
+        "type": "list",
+        "title": "Parts",
+        "members": [{"value": "recent", "title": "Recent"}, {"value": "sleep", "title": "Sleep"}],
+        "default": ["recent"]
+       }
+      ],
+      "layouts": [{"layout": "still", "options": {"home.sections": {"option": "parts"}}}]
+     },
+     "want": {"home.sections": ["recent"]}
+    }
+   ]
+  },
+  {
+   "name": "the next version of a pack brings an option a new part: a person's list from before shows it",
+   "steps": [
+    {
+     "app": "after",
+     "pack": {
+      "format": 1,
+      "id": "org.test.mine",
+      "name": "Mine",
+      "version": "1.0.0",
+      "author": "Test",
+      "made": "2027-01-10",
+      "options": [
+       {
+        "key": "parts",
+        "type": "list",
+        "title": "Parts",
+        "members": [{"value": "recent", "title": "Recent"}, {"value": "mixes", "title": "Mixes"}],
+        "default": ["recent", "mixes"]
+       }
+      ],
+      "layouts": [{"layout": "still", "options": {"home.sections": {"option": "parts"}}}]
+     },
+     "option": ["mixes", "recent"],
+     "keptOption": ["mixes", "recent", "-"],
+     "want": {"home.sections": ["mixes", "recent"]}
+    },
+    {
+     "app": "after",
+     "pack": {
+      "format": 1,
+      "id": "org.test.mine",
+      "name": "Mine",
+      "version": "1.1.0",
+      "author": "Test",
+      "made": "2027-01-10",
+      "options": [
+       {
+        "key": "parts",
+        "type": "list",
+        "title": "Parts",
+        "members": [{"value": "recent", "title": "Recent"}, {"value": "added", "title": "Added"}, {"value": "mixes", "title": "Mixes"}],
+        "default": ["recent", "added", "mixes"]
+       }
+      ],
+      "layouts": [{"layout": "still", "options": {"home.sections": {"option": "parts"}}}]
+     },
+     "want": {"home.sections": ["mixes", "recent", "added"]}
+    },
+    {"app": "after", "option": ["mixes", "recent"], "keptOption": ["mixes", "recent", "-added"], "want": {"home.sections": ["mixes", "recent"]}}
+   ]
+  },
+  {
+   "name": "a person's own order from before the rule",
+   "steps": [
+    {
+     "app": "after",
+     "kept": {"home.sections": ["mixes", "recent"], "tabs.shown": ["settings", "home"]},
+     "want": {"home.sections": ["mixes", "recent", "sleep"], "tabs.shown": ["settings", "home", "podcasts"]}
+    }
+   ]
+  },
+  {
+   "name": "a person's own order, then the app gets the part, then they hide it",
+   "steps": [
+    {
+     "app": "before",
+     "own": {"home.sections": ["added", "mixes"]},
+     "ownKept": {"home.sections": ["added", "mixes", "-recent"]},
+     "want": {"home.sections": ["added", "mixes"]}
+    },
+    {"app": "after", "want": {"home.sections": ["sleep", "added", "mixes"]}},
+    {
+     "app": "after",
+     "own": {"home.sections": ["added", "mixes"]},
+     "ownKept": {"home.sections": ["added", "mixes", "-recent", "-sleep", "-charts"]},
+     "want": {"home.sections": ["added", "mixes"]}
+    },
+    {"app": "before", "want": {"home.sections": ["added", "mixes"]}},
+    {
+     "app": "before",
+     "own": {"home.sections": ["mixes", "added", "recent"]},
+     "ownKept": {"home.sections": ["mixes", "added", "recent", "-sleep", "-charts"]},
+     "want": {"home.sections": ["mixes", "added", "recent"]}
+    },
+    {"app": "after", "want": {"home.sections": ["mixes", "added", "recent"]}}
+   ]
+  },
+  {
+   "name": "an older app keeps what the newer one shows, in its place",
+   "steps": [
+    {
+     "app": "after",
+     "own": {"home.sections": ["sleep", "mixes", "charts", "added"]},
+     "ownKept": {"home.sections": ["sleep", "mixes", "charts", "added", "-recent"]},
+     "want": {"home.sections": ["sleep", "mixes", "charts", "added"]}
+    },
+    {
+     "app": "before",
+     "own": {"home.sections": ["added", "mixes"]},
+     "ownKept": {"home.sections": ["sleep", "added", "mixes", "charts", "-recent"]},
+     "want": {"home.sections": ["added", "mixes"]}
+    },
+    {"app": "after", "want": {"home.sections": ["sleep", "added", "mixes", "charts"]}}
+   ]
+  },
+  {
+   "name": "nothing hidden: said too",
+   "steps": [
+    {
+     "app": "before",
+     "own": {"home.sections": ["added", "mixes", "recent"]},
+     "ownKept": {"home.sections": ["added", "mixes", "recent", "-"]},
+     "want": {"home.sections": ["added", "mixes", "recent"]}
+    },
+    {"app": "after", "want": {"home.sections": ["added", "mixes", "recent", "sleep"]}}
+   ]
+  },
+  {
+   "name": "a list of another layout does not hide what only this one has",
+   "steps": [
+    {
+     "app": "after",
+     "own": {"home.sections": ["mixes", "recent", "added"]},
+     "pack": {
+      "format": 1,
+      "id": "org.test.mine",
+      "name": "Mine",
+      "version": "1.0.0",
+      "author": "Test",
+      "layouts": [{"layout": "still", "options": {"tabs.shown": ["home", "settings"]}}]
+     },
+     "want": {"home.sections": ["mixes", "recent", "added"]}
+    },
+    {
+     "app": "after",
+     "pack": {"format": 1, "id": "org.test.mine", "name": "Mine", "version": "1.1.0", "author": "Test", "layouts": [{"layout": "base"}]},
+     "want": {"home.sections": ["mixes", "recent", "radio", "added"]}
+    }
+   ]
+  },
+  {
+   "name": "a person's list in the settings",
+   "steps": [
+    {"app": "before", "setting": {"player.buttons": ["like", "play"]}, "want": {"player.buttons": ["like", "play"]}},
+    {"app": "after", "want": {"player.buttons": ["like", "play", "timer"]}},
+    {"app": "after", "setting": {"player.buttons": ["like", "play"]}, "want": {"player.buttons": ["like", "play"]}}
+   ]
+  }
+ ]
+}

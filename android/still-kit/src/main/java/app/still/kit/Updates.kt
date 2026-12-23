@@ -49,6 +49,8 @@ data class UpdateInfo(
     val auto: Boolean = true,
     val previous: String? = null,
     val whatsNew: Boolean = false,
+    /** A check has worked since the app started: only then the row says up to date, with the tick. */
+    val checked: Boolean = false,
 )
 
 /** How many lines of release notes the Update ready row shows. */
@@ -88,7 +90,7 @@ fun UpdatesGroup(
     }
 }
 
-/** "Still Music 0.9.10, up to date": the whole row checks now. */
+/** "Still Music 0.9.10", and "up to date" with the tick once a check has worked: the whole row checks now. */
 @Composable
 fun VersionRow(info: UpdateInfo, onCheck: () -> Unit) {
     val th = LocalStill.current
@@ -100,9 +102,9 @@ fun VersionRow(info: UpdateInfo, onCheck: () -> Unit) {
         else if (hold) { delay((600 - (System.currentTimeMillis() - since)).coerceAtLeast(0)); hold = false }
     }
     val checking = info.checking || hold
-    val known = !checking && !info.unreachable
+    val known = info.checked && !checking && !info.unreachable
     SettingsRow(
-        StillGlyph.Check,
+        if (known) StillGlyph.Check else StillGlyph.Reload,
         stringResource(if (known) R.string.still_app_up_to_date else R.string.still_app_version, info.appName, info.version),
         when { checking -> stringResource(R.string.still_update_checking); info.unreachable -> stringResource(R.string.still_update_unreachable); else -> null },
         shimmer = checking, onClick = onCheck, chevron = false,

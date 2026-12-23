@@ -35,6 +35,7 @@ import app.still.kit.sync.SyncDevice
 import app.still.kit.sync.SyncTransport
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -152,8 +153,31 @@ class DevicesPageTest {
             if (name == "cost") { rule.onAllNodesWithText(rule.activity.getString(R.string.still_sync_connect), useUnmergedTree = true).onFirst().performClick(); settle() }
             val cost = rule.onAllNodesWithText(rule.activity.getString(R.string.still_sync_comes_over), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
             assertTrue(name, cost == (name == "cost"))
+            // The button does what it says: it comes back as a new device.
+            if (name != "code") for ((id, there) in listOf(R.string.still_sync_connect_again to (name == "cost"), R.string.still_sync_try_again to (name != "cost")))
+                assertEquals("$name: ${words(id)}", there, rule.onAllNodesWithText(rule.activity.getString(id), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
             shot(name)
         }
+    }
+
+    /** Home is a word for a computer that is always on: no switch for it where there is none, and always a way to turn sync on again. */
+    @Test fun homeOnlyWithAHome() {
+        page()
+        fun home() = rule.onAllNodesWithText(rule.activity.getString(R.string.still_sync_home), useUnmergedTree = true).fetchSemanticsNodes().size
+        put(PhoneSyncStatus())
+        assertEquals("nothing connected", 0, home())
+        put(PhoneSyncStatus(home = true, devices = listOf(space)))
+        assertEquals("computers, none a home", 0, home())
+        put(PhoneSyncStatus(home = true, devices = listOf(space, device("Ares", "home"))))
+        assertEquals("a home", 1, home())
+        put(PhoneSyncStatus(home = true, devices = listOf(space)))
+        assertEquals("once shown it stays while the page is open", 1, home())
+        put(PhoneSyncStatus())
+        assertEquals(0, home())
+        put(PhoneSyncStatus(home = false, devices = listOf(space)))
+        assertEquals("off: the way to turn it on again", 1, home())
+        put(PhoneSyncStatus(home = true, devices = listOf(space)))
+        assertEquals("turned on, still under the finger", 1, home())
     }
 
     @Test @Config(qualifiers = "+en") fun everyStateInEnglish() = everyState()
