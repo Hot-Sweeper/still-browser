@@ -286,7 +286,7 @@ export class AcpChat {
       session = await this.rpc.request("session/new", { cwd: await chatDir(), mcpServers });
     } catch (error) {
       if (/auth/i.test(textOf(error)) || error.code === -32000) {
-        throw Object.assign(new Error(this.agent.login ? localize("{agent} needs you to sign in first, in a terminal: {command}", { agent: this.agent.name, command: this.agent.login })
+        throw Object.assign(new Error(this.agent.login ? localize("{agent} needs you to sign in first (in a terminal: {command}).", { agent: this.agent.name, command: this.agent.login })
           : localize("{agent} needs you to sign in first.", { agent: this.agent.name })), { code: "auth" });
       }
       throw error;

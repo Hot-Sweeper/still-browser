@@ -37,11 +37,12 @@ async function main() {
   // A desktop entry and icons of its own, too: Still changes its icon with the
   // theme, and that must never be the entry of the Still you use.
   const data = path.join(profile, 'data');
-  const env = { ...desk.env, XDG_DATA_HOME: data, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1', STILL_FIREFOX_RUNTIME: runtime, STILL_FIREFOX_PROFILE: profile };
+  // Still started again by its launcher has no arguments; this is how Marionette comes back.
+  const env = { ...desk.env, MOZ_MARIONETTE: '1', XDG_DATA_HOME: data, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1', STILL_FIREFOX_RUNTIME: runtime, STILL_FIREFOX_PROFILE: profile };
   const launcher = path.join(__dirname, '..', 'launcher.js');
   execFileSync(process.execPath, [path.join(__dirname, 'create-shortcut.js')], { env, stdio: 'ignore' });
   const child = spawn(process.execPath, [launcher, '--marionette', '--remote-allow-system-access'], { env, stdio: ['ignore', log, log] });
-  const m = new Marionette(port);
+  let m = new Marionette(port);
   try {
     await m.connect(45000);
     await m.session();
@@ -73,7 +74,29 @@ async function main() {
       await new Promise(r => setTimeout(r, 100));
     }
     assert.equal(await m.run('return Services.appinfo.processID;'), pid);
-    console.log('PASS: Still identity, interface startup, links reuse the same process, unchanged install preserves caches, a changed source is built first');
+
+    // Restart now: Still closes, its launcher clears up, and a new launcher starts it whole.
+    const mark = path.join(profile, 'still-restart');
+    // A page that says no to closing: Still stays, and nothing is left to start it again later.
+    const refused = await m.runAsync(`const done = arguments[arguments.length - 1], can = window.CanCloseWindow; window.CanCloseWindow = () => false;
+      ChromeUtils.importESModule("resource://still/StillHost.sys.mjs").StillHost.restart().then(() => { window.CanCloseWindow = can; done("stays"); }, (error) => done(String(error)));`);
+    assert.deepEqual([refused, fs.existsSync(mark)], ['stays', false]);
+    await m.run('ChromeUtils.importESModule("resource://still/StillHost.sys.mjs").StillHost.restart();');
+    if (child.exitCode === null) await Promise.race([once(child, 'exit'), new Promise((_, reject) => setTimeout(reject, 15000, new Error('Still did not close to start again')).unref())]);
+    m.close();
+    m = new Marionette(port);
+    await m.connect(45000);
+    await m.session();
+    await m.chrome();
+    const next = await m.run('return Services.appinfo.processID;');
+    assert.notEqual(next, pid);
+    assert.equal(fs.existsSync(mark), false, 'asked once, started once');
+    const parentOf = (one) => Number(/^PPid:\s*(\d+)/m.exec(fs.readFileSync(`/proc/${one}/status`, 'utf8'))[1]);
+    let above = parentOf(next);
+    while (above > 1 && !fs.readFileSync(`/proc/${above}/cmdline`, 'utf8').includes(launcher)) above = parentOf(above);
+    assert.ok(above > 1, 'the launcher started it, with its sandbox');
+    assert.equal(await m.run('return ChromeUtils.importESModule("resource://still/StillHost.sys.mjs").StillHost.sandboxed;'), true, 'in the sandbox again');
+    console.log('PASS: Still identity, interface startup, links reuse the same process, unchanged install preserves caches, a changed source is built first, Restart now goes through the launcher');
   } catch (error) {
     console.error(fs.readFileSync(path.join(profile, 'launch.log'), 'utf8').slice(-4000));
     throw error;

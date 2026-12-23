@@ -251,7 +251,7 @@ globalThis.stillTranslator.words = {
   "{agent} did not answer.": "{agent} hat nicht geantwortet.",
   "Agent disconnected": "Agent getrennt",
   "{agent} needs you to sign in first.": "Melde dich zuerst bei {agent} an.",
-  "{agent} needs you to sign in first, in a terminal: {command}": "Melde dich zuerst bei {agent} an, in einem Terminal: {command}",
+  "{agent} needs you to sign in first (in a terminal: {command}).": "Melde dich zuerst bei {agent} an (in einem Terminal: {command}).",
   "{agent} stopped. It starts again with your next message.": "{agent} wurde beendet. Mit deiner nächsten Nachricht startet es wieder.",
   "Agent tab": "Agenten-Tab",
   "{agent} wants to answer a dialog": "{agent} möchte einen Dialog beantworten",

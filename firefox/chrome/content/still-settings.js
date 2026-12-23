@@ -1517,7 +1517,7 @@ window.installStillSettings = function (W, parts) {
         lazy.StillShared.refreshSearchConfig().catch(console.error);
         // The window is built in one language: it is another one from the next start.
         const translate = W.stillTranslator(language || Services.locale.systemLocale);
-        showToast(translate("Restart Still to change the language"), { label: translate("Restart now"), run: () => Services.startup.quit(Ci.nsIAppStartup.eAttemptQuit | Ci.nsIAppStartup.eRestart) });
+        showToast(translate("Restart Still to change the language"), { label: translate("Restart now"), run: () => ChromeUtils.importESModule("resource://still/StillHost.sys.mjs").StillHost.restart().catch(console.error) });
       } },
       more,
       updates: { ...update.spec, onWhatsNew: notes ? () => showWhatsNew(notes) : null }
