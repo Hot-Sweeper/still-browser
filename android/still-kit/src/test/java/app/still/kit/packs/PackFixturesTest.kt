@@ -145,4 +145,29 @@ class PackFixturesTest {
             for ((k, v) in c["gestures"].obj()) assertEquals(k, v, packs.gesture(k))
         }
     }
+
+    /** New parts of an app under an old list, step by step on one store, as ui/packs/test/new-parts.test.mjs runs them. */
+    @Test fun newParts() {
+        val fx = Json.parse(File(Fx.dir, "new-parts.json").readText()).obj()
+        for (one in fx["cases"] as List<*>) {
+            val store = MemoryPackStore()
+            for ((i, step) in (one.obj()["steps"] as List<*>).withIndex()) {
+                val s = step.obj()
+                val at = "${one.obj()["name"]}, step ${i + 1}"
+                s["kept"]?.let { store.saveState(Json.stringify(mapOf("user" to mapOf("settings" to emptyMap<String, Any?>(), "layout" to emptyMap<String, Any?>(), "arrange" to mapOf("phone" to it))))) }
+                val packs = StillPacks(app = "still-music", appName = "Still Music", form = "phone", contract = fx[s["app"] as String].obj(), store = store)
+                s["pack"]?.let { m -> val r = packs.addFolder(mapOf("still-pack.json" to Json.stringify(m).toByteArray())); assertTrue("$at ${r.reason}", r.ok); assertTrue(at, r.left.isEmpty()) }
+                (s["own"] as? Map<*, *>)?.forEach { (k, v) -> assertNull(at, packs.setLayoutOption(k as String, v)) }
+                (s["setting"] as? Map<*, *>)?.forEach { (k, v) -> packs.setUserSetting(k as String, v) }
+                s["option"]?.let { assertNull(at, packs.setOption("org.test.mine", "parts", it)) }
+                for ((k, v) in s["want"].obj()) assertJson(v, packs.layout().options[k] ?: packs.resolved.settings[k]?.value, "$at $k")
+                val state = Json.parse(store.loadState()!!).obj()
+                (s["ownKept"] as? Map<*, *>)?.forEach { (k, v) -> assertJson(v, state["user"].obj()["arrange"].obj()["phone"].obj()[k as String], "$at $k kept"); assertJson(v, packs.ownLayoutOption(k), at) }
+                s["keptOption"]?.let {
+                    assertJson(it, state["shared"].obj()["packs"].obj()["org.test.mine"].obj()["options"].obj()["parts"], at)
+                    assertTrue(at, (packs.options("org.test.mine").first().value as List<*>).none { v -> (v as String).startsWith("-") })
+                }
+            }
+        }
+    }
 }

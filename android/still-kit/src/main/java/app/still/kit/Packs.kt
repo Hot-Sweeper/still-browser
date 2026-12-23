@@ -199,7 +199,10 @@ fun rememberStillPacks(app: String, appName: String, form: String = "phone", con
 @Composable
 fun PacksRow(packs: PacksState, onOpen: () -> Unit) {
     packs.version
-    SettingsRow(StillGlyph.Palette, stringResource(R.string.still_packs), packs.engine.describe(), onClick = onOpen)
+    // What it is for, and the packs in use once there is one besides Still.
+    val used = packs.engine.describe()
+    val line = if (used == packs.engine.list().last().name) stringResource(R.string.still_packs_row) else stringResource(R.string.still_packs_row_in_use, used)
+    SettingsRow(StillGlyph.Palette, stringResource(R.string.still_packs), line, onClick = onOpen)
 }
 
 /**
@@ -266,11 +269,11 @@ private fun partWord(part: String) = stringResource(when (part) {
     else -> R.string.still_part_modules
 })
 
-/** Android keeps each app's files apart: with no connected device, a pack from another app on this phone never comes. */
+/** What Follow shared packs does here. Android keeps each app's files apart: without a connected device nothing reaches the other apps. */
 @Composable
-private fun AloneLine(sync: PhoneSync) {
-    val st by sync.status.collectAsState()
-    if (st.devices.isEmpty()) BasicText(stringResource(R.string.still_packs_follow_alone), Modifier.padding(start = 22.dp, end = 22.dp, top = 8.dp), style = noteStyle())
+private fun followLine(follow: Boolean, sync: PhoneSync?): String {
+    val connected = sync?.status?.collectAsState()?.value?.devices?.isNotEmpty() == true
+    return stringResource(if (!follow) R.string.still_packs_own_line else if (connected) R.string.still_packs_follow_line else R.string.still_packs_follow_alone)
 }
 
 /** Packs another device added whose file never came: they would wait for good. Not there without one. */
@@ -297,7 +300,7 @@ private fun MissingPacks(sync: PhoneSync, packs: StillPacks) {
  * options, Parts, notes with a Why fold, Share and Remove), packs not used here under a
  * fold, and Add from file with Undo for packs removed on another device in the last ten minutes (what is removed here has its Undo in the toast). A long press
  * lifts a pack to move it; TalkBack has Move up and Move down. [toasts]: where the page's
- * short notes go. [market]: Browse packs (null leaves it out). Its list is asked for only when
+ * short notes go. [market]: Browse packs (null leaves it out), there only while the marketplace is open. Its list is asked for only when
  * Browse packs is pressed; an add from it checks the
  * index's size and sha256, then goes the normal way, a pack with code through its review sheet.
  * [arrange]: the person's own layout and gestures under the list ([LayoutGroup], [GesturesGroup]);
@@ -353,7 +356,7 @@ fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modif
     }
     /* ----- the marketplace */
     fun installed() = (engine.list() + engine.available()).filter { !it.builtin && it.version != null }.associate { it.id to it.version!! }
-    // Newer versions of what is installed, from the list as last read: nothing is asked before Browse packs is pressed.
+    // Newer versions of what is installed, from the list as last read: this look asks nothing of the internet.
     LaunchedEffect(market) {
         val m = market ?: return@LaunchedEffect
         val have = installed()
@@ -416,13 +419,14 @@ fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modif
         // A finger on the page moves it from here on.
         awaitEachGesture { awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial); packs.held = null }
     }) {
-        BasicText(stringResource(R.string.still_packs_note), Modifier.padding(start = 22.dp, end = 22.dp, top = 4.dp), style = noteStyle())
+        // Which one wins is a question only once there are two to choose from; Still is always under them.
+        val several = used.count { it.id != Look.STILL_ID } > 1
+        BasicText(stringResource(if (several) R.string.still_packs_note else R.string.still_packs_note_first), Modifier.padding(start = 22.dp, end = 22.dp, top = 4.dp), style = noteStyle())
         SettingsGroup(null) {
-            SwitchRow(StillGlyph.Sync, stringResource(R.string.still_packs_follow), stringResource(if (engine.follow) R.string.still_packs_follow_line else R.string.still_packs_own_line), engine.follow) { engine.follow = it }
+            SwitchRow(StillGlyph.Sync, stringResource(R.string.still_packs_follow), followLine(engine.follow, sync), engine.follow) { engine.follow = it }
         }
-        if (sync != null && engine.follow) AloneLine(sync)
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 20.dp)) {
-            SectionTitle(stringResource(R.string.still_packs_list))
+            if (several) SectionTitle(stringResource(R.string.still_packs_list))
             ReorderList(packs, used, toasts, hooks, onRequired = { required = it; requiredThen = null }, onColor = { id, o -> color = id to o }, onShare = { p -> sharing = p.id; save.launch("${p.id}-${p.version}.stillpack") })
         }
         val available = engine.available()
@@ -455,7 +459,7 @@ fun PacksPage(packs: PacksState, toasts: StillToasts, modifier: Modifier = Modif
         if (arrange) { LayoutGroup(packs, toasts, waiting = waiting); GesturesGroup(packs, toasts) }
         SettingsGroup(stringResource(R.string.still_packs_add)) {
             SettingsRow(StillGlyph.Plus, stringResource(R.string.still_packs_add_file), stringResource(R.string.still_packs_add_line), onClick = { open.launch(arrayOf("application/zip", "application/octet-stream", "application/json")) }, chevron = false)
-            if (market != null) {
+            if (market?.open == true) {
                 Hairline()
                 SettingsRow(StillGlyph.Search, stringResource(R.string.still_packs_browse), stringResource(R.string.still_packs_browse_line), onClick = { browsing = !browsing }, tap = Tap.Tick, chevron = false,
                     trailing = { GlyphIcon(StillGlyph.ChevronDown, th.c.muted, 16.dp, Modifier.graphicsLayer { rotationZ = if (browsing) 180f else 0f }) })

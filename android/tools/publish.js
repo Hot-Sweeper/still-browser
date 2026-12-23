@@ -3,6 +3,9 @@
 // offers it to paired phones over the tailnet ("Update ready" in the app).
 // Run after `./gradlew :app:assembleRelease`: npm run android:publish
 //
+// The build first has to pass as an update over the published one, on an emulator:
+// npm run android:check-update -- --serial emulator-<port>. Without that nothing goes out.
+//
 // The short note under "Update ready" comes from `--notes "..."`, else the
 // What's new summary, else the commit named "Android <version>: <what changed>". The build also goes on
 // Still's public GitHub releases (tag android-<version>), the source phones
@@ -70,6 +73,10 @@ function publish() {
     if (summary) return summary.trim();
     const own = releases().find(release => release.versionName === element.versionName);
     return own ? own.note.charAt(0).toUpperCase() + own.note.slice(1) : '';
+  }
+  const last = path.join(dir, 'still.apk');
+  if (fs.existsSync(last) && !require('./check-update').passed(sha256(last), sha256(apk))) {
+    throw new Error(`Not published: this build has not passed as an update over ${readJson(path.join(dir, 'still.json'))?.versionName ?? 'the last release'}.\nRun npm run android:check-update -- --serial emulator-<port>`);
   }
   const manifest = { versionCode: element.versionCode, versionName: element.versionName, sha256: sha256(apk), whatsNew: whatsNew(), commit: git('rev-parse', 'HEAD'), published: new Date().toISOString() };
   place(apk, 'still', manifest);

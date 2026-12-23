@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Is Still for Android on the newest GeckoView? Mozilla ships security fixes
-// as new GeckoView builds (162.0.x and the next major), and the app only gets
+// (and plain bug fixes) as new GeckoView builds (162.0.x and the next major), and the app only gets
 // them when the pinned version in app/build.gradle.kts moves. Run it with
 // npm run android:check-engine; publishing runs it too and warns.
 // Exit 0: current. Exit 1: a newer build exists. Exit 2: could not check.
@@ -40,7 +40,7 @@ async function check({ quiet = false } = {}) {
   }
   const sameMajor = ahead.filter(v => v.split('.')[0] === current.split('.')[0]);
   const latest = ahead[ahead.length - 1];
-  console.warn(`GeckoView ${current} is behind: ${latest} is out${sameMajor.length ? ` (security builds for ${current.split('.')[0]}: ${sameMajor.join(', ')})` : ''}.`);
+  console.warn(`GeckoView ${current} is behind: ${latest} is out${sameMajor.length ? ` (newer builds of ${current.split('.')[0]}: ${sameMajor.join(', ')}; Mozilla's advisories say whether they fix security)` : ''}.`);
   console.warn('Move the version in android/app/build.gradle.kts, build, test and publish.');
   return 1;
 }

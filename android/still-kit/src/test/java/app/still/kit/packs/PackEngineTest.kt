@@ -74,6 +74,15 @@ class PackEngineTest {
         }
     }
 
+    @Test fun baseSaysWhichAppsItsLayoutIsKnownFrom() {
+        fun base(like: Any?, lang: String, form: String = "phone") = StillPacks("still-music", "Still Music", form, mapOf("app" to "still-music", "version" to 1.0, "layouts" to listOf(
+            mapOf("name" to "still", "forms" to listOf("phone"), "options" to emptyList<Any>()),
+            mapOf("name" to "base", "forms" to listOf("phone"), "options" to emptyList<Any>()) + (if (like == null) emptyMap() else mapOf("like" to like)))), lang = lang).list().first { it.id == Look.BASE_ID }.description
+        val like = mapOf("en" to "music apps", "de" to "Musik-Apps")
+        assertEquals(listOf("The layout you know from other music apps, in Still's look", "Die Anordnung, die du von anderen Musik-Apps kennst, in Stills Aussehen"), listOf(base(like, "en"), base(like, "de")))
+        assertEquals(listOf("The layout you know from other apps of this kind, in Still's look", "Die Anordnung, die du von anderen Apps dieser Art kennst, in Stills Aussehen"), listOf(base(null, "en"), base(null, "de")))
+    }
+
     @Test fun speaksGermanWhenTheAppDoes() {
         val de = Fx.engine(lang = "de")
         assertEquals("Das ist keine .stillpack-Datei", de.add(byteArrayOf(1, 2, 3)).reason)

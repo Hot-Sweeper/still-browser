@@ -65,6 +65,7 @@
     "firefox:check-logins": "node firefox/build.js && node firefox/tools/check-logins.js",
     "firefox:check-address-list": "node firefox/build.js && node firefox/tools/check-address-list.js",
     "android:publish": "node android/tools/publish.js",
+    "android:check-update": "node android/tools/check-update.js",
     "android:check-engine": "node android/tools/check-engine.js",
     "firefox:check-jit": "node firefox/tools/check-jit.js",
     "firefox:check-contract": "node firefox/tools/check-contract.js",

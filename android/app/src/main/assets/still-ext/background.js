@@ -108,6 +108,22 @@ browser.webRequest.onHeadersReceived.addListener((details) => {
   return { responseHeaders };
 }, { urls: ["*://www.tiktok.com/*", "*://m.tiktok.com/*"], types: ["main_frame"] }, ["blocking", "responseHeaders"]);
 
+// YouTube is always dark in Still (youtube-phone.js), but it picks the colours of its words
+// from its own preference, else from the phone's theme: in Light they came dark on black. So
+// the page is asked for in YouTube's dark theme; the cookie it keeps stays as it is.
+// "f6" in PREF is a hex number of switches: 0x400 is dark, 0x80000 is light.
+browser.webRequest.onBeforeSendHeaders.addListener(({ requestHeaders }) => {
+  const header = requestHeaders.find(({ name }) => name.toLowerCase() === "cookie");
+  const cookies = (header?.value || "").split("; ").filter(Boolean);
+  const at = cookies.findIndex((cookie) => cookie.startsWith("PREF="));
+  const pref = new URLSearchParams(at < 0 ? "" : cookies[at].slice(5));
+  pref.set("f6", (((parseInt(pref.get("f6"), 16) || 0) & ~0x80000) | 0x400).toString(16));
+  cookies.splice(at < 0 ? cookies.length : at, 1, `PREF=${pref}`);
+  if (header) header.value = cookies.join("; ");
+  else requestHeaders.push({ name: "Cookie", value: cookies.join("; ") });
+  return { requestHeaders };
+}, { urls: ["*://m.youtube.com/*", "*://www.youtube.com/*"], types: ["main_frame"] }, ["blocking", "requestHeaders"]);
+
 // Dark pages (dark-pages.js and Dark Reader, from desktop Still): the app
 // says its theme ({ mode: "dark" | "oled" | null, off }), kept here and
 // given to every page at its very start, so nothing flashes white.

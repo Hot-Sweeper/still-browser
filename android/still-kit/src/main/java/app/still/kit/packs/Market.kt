@@ -1,6 +1,7 @@
 // Packs others made (PACK-FORMAT.md, Marketplace): index.json in the public still-packs repo,
-// read only when Browse packs opens and at most once a day to look for updates of installed
-// packs. Nothing about the person goes out: no cookies, no referrer, no query string, no ids,
+// read only when Browse packs is pressed (an app that updates packs by itself may ask once a day,
+// updates). Browse packs is there only while the marketplace is open (Market.OPEN).
+// Nothing about the person goes out: no cookies, no referrer, no query string, no ids,
 // a plain "Still" as the user agent; the list is kept with its ETag and asked for again only
 // "if changed". A download must have the index's size and sha256, or it is refused; then it is
 // added like a dropped file. The web kit's createMarket (ui/still-packs.js) does the same with
@@ -57,10 +58,10 @@ class MarketWords private constructor(private val m: Map<String, String>) {
         val EN = mapOf(
             "offline" to "You are offline. Packs show here when you are back online.",
             "stale" to "You are offline. This is the list from your last visit.",
-            "unavailable" to "The packs list cannot be reached right now.",
+            "unavailable" to "The packs list cannot be reached right now",
             "staleAway" to "The packs list cannot be reached right now. This is the one from your last visit.",
-            "unpublished" to "No packs are published yet.",
-            "unread" to "The packs list could not be read.",
+            "unpublished" to "No packs are published yet",
+            "unread" to "The packs list could not be read",
             "address" to "The marketplace address must be https, without a query",
             "downloadFailed" to "It cannot be reached right now. Try again later",
             "downloadOffline" to "You are offline. Try again when you are back online",
@@ -84,10 +85,10 @@ class MarketWords private constructor(private val m: Map<String, String>) {
         val DE = mapOf(
             "offline" to "Du bist offline. Die Packs erscheinen hier, sobald du wieder online bist.",
             "stale" to "Du bist offline. Das ist die Liste von deinem letzten Besuch.",
-            "unavailable" to "Die Liste der Packs ist gerade nicht erreichbar.",
+            "unavailable" to "Die Liste der Packs ist gerade nicht erreichbar",
             "staleAway" to "Die Liste der Packs ist gerade nicht erreichbar. Das ist die von deinem letzten Besuch.",
-            "unpublished" to "Es sind noch keine Packs veröffentlicht.",
-            "unread" to "Die Liste der Packs ließ sich nicht lesen.",
+            "unpublished" to "Es sind noch keine Packs veröffentlicht",
+            "unread" to "Die Liste der Packs ließ sich nicht lesen",
             "address" to "Die Adresse des Marktplatzes muss https sein, ohne Abfrage",
             "downloadFailed" to "Es ist gerade nicht erreichbar. Versuch es später noch mal",
             "downloadOffline" to "Du bist offline. Versuch es noch mal, wenn du wieder online bist",
@@ -114,6 +115,8 @@ class MarketWords private constructor(private val m: Map<String, String>) {
 }
 
 object Market {
+    /** Whether the list is published (ui/packs/market.json, one value for web and Android). */
+    const val OPEN = BuiltinPacks.MARKET_OPEN
     const val INDEX = "https://raw.githubusercontent.com/Hot-Sweeper/still-packs/main/index.json"
     const val FORMAT = 1
     const val DAY = 24L * 60 * 60 * 1000
@@ -327,7 +330,8 @@ class FileMarketStore(private val file: File) : MarketStore {
 
 /**
  * The marketplace for one app. Every call blocks on the network: run it off the main thread.
- * [index]: the index.json address; [http]: the network; [store]: the kept list; [now]: the clock.
+ * [index]: the index.json address; [http]: the network; [store]: the kept list; [now]: the clock;
+ * [open]: whether there is a marketplace yet (tests say so themselves).
  */
 class MarketClient(
     val index: String = Market.INDEX,
@@ -335,6 +339,7 @@ class MarketClient(
     private val store: MarketStore = MemoryMarketStore(),
     private val now: () -> Long = System::currentTimeMillis,
     val words: MarketWords = MarketWords.of(),
+    val open: Boolean = Market.OPEN,
 ) {
     private class Cache(val etag: String?, val body: String?, val at: Long, val checked: Long)
 
@@ -385,10 +390,10 @@ class MarketClient(
 
     /**
      * Newer versions of installed packs (id to version). Asks the network at most once a day ([force]: now);
-     * with [ask] false (the Packs page before Browse is pressed) it answers from the list as last read.
+     * with [ask] false (the Packs page before Browse is pressed) it answers from the list as last read. Closed: nothing.
      */
     fun updates(installed: Map<String, String>, force: Boolean = false, ask: Boolean = true): List<MarketUpdate> {
-        if (!ask && cache?.body == null) return emptyList()
+        if (!open || (!ask && cache?.body == null)) return emptyList()
         val due = ask && (force || cache == null || now() - (cache?.checked ?: 0) >= Market.DAY)
         val r = if (due) refresh() else fromCache(null)
         return Market.updates(r.packs, installed)

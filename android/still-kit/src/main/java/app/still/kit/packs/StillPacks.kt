@@ -348,6 +348,9 @@ class StillPacks(
     /** "Look, Sounds (off) and 2 options": sounds are off until the person turns them on. */
     private fun summaryOf(v: Validated) = v.summary(form, parts(entry(v.pack.id))["sounds"] ?: Look.PART_ON.getValue("sounds"))
 
+    /** Base in the words of this app: "The layout you know from other music apps, in Still's look". */
+    private fun likeHere(): String? = PackText.of(c.layouts.firstOrNull { it.name == "base" && form in it.forms }?.like, lang).ifBlank { null }?.let(words::baseLike)
+
     private fun rowOf(id: String): PackRow {
         val p = packOf(id)!!
         val e = entry(id)
@@ -356,7 +359,7 @@ class StillPacks(
         val ps = parts(e)
         val here = told(id)
         return PackRow(
-            id, p.name, p.version, p.author, PackText.of(p.description, lang), p.builtin, e["on"] == true,
+            id, p.name, p.version, p.author, (if (id == Look.BASE_ID) likeHere() else null) ?: PackText.of(p.description, lang), p.builtin, e["on"] == true,
             e["asked"] == true || p.options.none { it.required }, !p.builtin && here, here,
             has.map { PartRow(it, words.part.getValue(it), ps[it] ?: Look.PART_ON.getValue(it), it == "modules") },
             has.isNotEmpty(), optionsOf(id),
@@ -576,7 +579,9 @@ class StillPacks(
         val v = if (value is Number) value.toDouble() else value
         val r = fits(o.spec, v, words)
         if (r is Fit.Why) return r.why
-        entryW(id)["options"].obj()[key] = (r as Fit.Ok).value
+        val opts = entryW(id)["options"].obj()
+        // A list with what they hid, 24 names at most, as every kit takes one.
+        opts[key] = if (o.type == "list") ArrayList<Any?>(Arrange.keepList(o.spec, v as List<*>, opts[key] as? List<*>).take(24)) else (r as Fit.Ok).value
         commit("option", id)
         return null
     }
@@ -599,15 +604,26 @@ class StillPacks(
     /** Your own changes win over every pack. null takes yours away. */
     fun setUserSetting(key: String, value: Any?) {
         val s = userState()["settings"].obj()
-        if (value == null) s.remove(key) else s[key] = if (value is Number) value.toDouble() else value
+        if (value == null) s.remove(key) else s[key] = keepOwn(c.settings[key], if (value is Number) value.toDouble() else value, s[key])
         commit("user")
     }
 
     fun setUserLayout(layout: String?, options: Map<String, Any?> = emptyMap()) {
         val l = userState()["layout"].obj()
-        if (layout == null) l.remove(form) else l[form] = linkedMapOf("layout" to layout, "options" to LinkedHashMap(options))
+        if (layout == null) l.remove(form)
+        else {
+            val was = ((l[form] as? Map<*, *>)?.takeIf { it["layout"] == layout }?.get("options") as? Map<*, *>).orEmpty()
+            val specs = c.layouts.firstOrNull { it.name == layout && form in it.forms }?.options.orEmpty()
+            l[form] = linkedMapOf("layout" to layout, "options" to options.mapValuesTo(LinkedHashMap<String, Any?>()) { (k, v) -> keepOwn(specs[k], v, was[k]) })
+        }
         commit("user")
     }
+
+    /** A person's own value as it is kept: of a list also what they hid, so a part that comes later is told from it. */
+    private fun keepOwn(spec: Spec?, value: Any?, was: Any?): Any? = if (spec?.type == "list" && value is List<*>) ArrayList<Any?>(Arrange.keepList(spec, value, was as? List<*>)) else value
+
+    /** Your own arrangement of one option as it is kept, for an Undo that brings back all of it ([setLayoutOption] takes it), or null. */
+    fun ownLayoutOption(key: String): Any? = ownArrange()[key]
 
     private fun layoutNow() = c.layouts.firstOrNull { it.name == resolved.layout.name && form in it.forms }
 
@@ -621,7 +637,7 @@ class StillPacks(
             val spec = layoutNow()?.options?.get(key) ?: return words.noLayoutOption(appName, key)
             val r = fits(spec, if (value is Number) value.toDouble() else value, words)
             if (r is Fit.Why) return r.why
-            userState().getOrPut("arrange") { LinkedHashMap<String, Any?>() }.obj().getOrPut(form) { LinkedHashMap<String, Any?>() }.obj()[key] = (r as Fit.Ok).value
+            userState().getOrPut("arrange") { LinkedHashMap<String, Any?>() }.obj().getOrPut(form) { LinkedHashMap<String, Any?>() }.obj().let { it[key] = if (spec.type == "list") keepOwn(spec, value, it[key]) else (r as Fit.Ok).value }
         }
         commit("user")
         return null
@@ -743,7 +759,7 @@ class StillPacks(
                 OptionRow(
                     o.key, o.type, PackText.of(o.title, lang), PackText.of(o.line, lang), o.required, o.more,
                     o.min, o.max, o.step, o.unit, o.choices?.map { ChoiceRow(it.value, PackText.of(it.title, lang)) }, o.default,
-                    opts[o.key] ?: o.default, opts.containsKey(o.key), notes[o.key], o.members?.map { MemberRow(it.value, PackText.of(it.title, lang), it.value in o.keep) },
+                    opts[o.key]?.let(o::given) ?: o.default, opts.containsKey(o.key), notes[o.key], o.members?.map { MemberRow(it.value, PackText.of(it.title, lang), it.value in o.keep) },
                 )
             }
             .sortedByDescending { it.required }

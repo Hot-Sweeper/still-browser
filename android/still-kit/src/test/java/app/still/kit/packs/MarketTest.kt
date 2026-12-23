@@ -146,7 +146,7 @@ class MarketTest {
     @Test fun `updates look at most once a day, Browse always asks`() {
         var now = 1_000_000L
         val s = Server()
-        val m = MarketClient(INDEX, s, now = { now })
+        val m = MarketClient(INDEX, s, now = { now }, open = true)
         val installed = mapOf("org.test.dawn" to "0.9.0")
         assertEquals(listOf("1.0.0"), m.updates(installed).map { it.to })
         assertEquals(1, s.requests.size)
@@ -163,10 +163,17 @@ class MarketTest {
         assertEquals(4, s.requests.size)
         // Offline: tried once, then quiet until tomorrow.
         val off = Server(down = true)
-        val m3 = MarketClient(INDEX, off, now = { now })
+        val m3 = MarketClient(INDEX, off, now = { now }, open = true)
         assertEquals(emptyList<MarketUpdate>(), m3.updates(installed))
         assertEquals(emptyList<MarketUpdate>(), m3.updates(installed))
         assertEquals(1, off.requests.size)
+    }
+
+    @Test fun `closed - nothing looks for updates, whatever is asked`() {
+        val s = Server()
+        assertEquals(0, MarketClient(INDEX, s, open = false).updates(mapOf("org.test.dawn" to "0.9.0"), force = true).size)
+        assertEquals(0, s.requests.size)
+        assertEquals("one value for web and Android", Market.OPEN, MarketClient(INDEX, s).open)
     }
 
     @Test fun `offline is a quiet line, never an error`() {

@@ -72,9 +72,11 @@ class Spec(
     val title: Any? = null,
     val line: Any? = null,
     val names: Map<String, Any?> = emptyMap(),
+    /** The day a list's member came to the app, for those that came later ([Arrange.newToPack]). */
+    val since: Map<String, String> = emptyMap(),
 ) {
     fun copy(label: String = this.label, key: String? = this.key, packable: Boolean = this.packable) =
-        Spec(type, min, max, choices, default, key, packable, label, check, members, required, title, line, names)
+        Spec(type, min, max, choices, default, key, packable, label, check, members, required, title, line, names, since)
 }
 
 /** A value that fits its place, or why it does not. */
@@ -84,7 +86,8 @@ sealed class Fit {
     class Why(val why: String, val names: Int = 0) : Fit()
 }
 
-class LayoutSpec(val name: String, val forms: List<String>, val options: Map<String, Spec>)
+/** [like], on the layout base: the apps people know it from, { en, de }, for Base's line on the Packs page. */
+class LayoutSpec(val name: String, val forms: List<String>, val options: Map<String, Spec>, val like: Any? = null)
 
 /** Something a gesture or a key may do. [packable]: a pack may put it on one (never what is about safety). */
 class ActionSpec(val name: String, val title: Any?, val line: Any?, val packable: Boolean)
@@ -124,8 +127,9 @@ class Contract(
                         val members = named.map { tpl(valueOf(it)) }
                         val required = ((o["required"] as? List<*>) ?: emptyList<Any?>()).filterIsInstance<String>().filter { it in members }
                         val max = (o["max"] as? Number)?.toDouble()
+                        val since = named.mapNotNull { m -> (((m as? Map<*, *>)?.get("since") ?: o["since"]) as? String)?.takeIf(Arrange::isDay)?.let { tpl(valueOf(m)) to it } }.toMap()
                         val usual = ((o["default"] as? List<*>)?.filterIsInstance<String>()) ?: members
-                        Spec("list", max = max, default = Arrange.arrange(members, required, usual, max?.toInt(), usual).list, members = members, required = required, title = o["title"], line = o["line"], names = names)
+                        Spec("list", max = max, default = Arrange.arrange(members, required, usual, max?.toInt(), usual).list, members = members, required = required, title = o["title"], line = o["line"], names = names, since = since)
                     }
                     else -> Spec("none")
                 }
@@ -135,6 +139,7 @@ class Contract(
                     l["name"].toString(),
                     (l["forms"] as? List<*>)?.map { it.toString() } ?: listOf("desktop", "phone"),
                     ((l["options"] as? List<*>) ?: emptyList<Any?>()).filterIsInstance<Map<*, *>>().associate { o -> o["key"].toString() to specOf(o).copy(key = o["key"].toString()) },
+                    l["like"],
                 )
             }
             val settings = LinkedHashMap<String, Spec>()

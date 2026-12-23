@@ -1106,6 +1106,7 @@ private fun UpdateSettings(app: StillApp, group: Modifier) {
             version = BuildConfig.VERSION_NAME,
             checking = updater.checking,
             unreachable = !updater.checking && updater.checkFailed,
+            checked = updater.checked,
             offer = release?.let { r -> UpdateOffer(r.versionName, r.whatsNew.lines().map { it.trim() }.filter { it.isNotEmpty() }) },
             progress = progress,
             installing = progress != null && progress >= 1f && updater.quietProgress == null,
