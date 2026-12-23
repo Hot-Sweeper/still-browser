@@ -22,6 +22,9 @@
   const ICON = "resource://still/still-mark.svg";
   const PREF_DOCK_SLIDE = "still.tabdock.slide";
   const PREF_UTILITY = "still.utility.mode";
+  // Until Settings was opened once on this device the tool button is the gear: someone new finds
+  // everything else from there. Afterwards it starts with the bookmarks, or what was chosen on it.
+  const PREF_SETTINGS_OPENED = "still.settings.opened";
   let packs;
   const PREF_THEME = "still.theme";
   const PREF_AGENT_VIEW = "still.agent.liveView";
@@ -62,7 +65,7 @@
     dock: { visible: false, selected: 0, hover: -1, direction: 0, timer: 0 },
     toastTimer: 0,
     overflow: null,
-    utilityMode: Services.prefs.getStringPref(PREF_UTILITY, "bookmarks"),
+    utilityMode: Services.prefs.getStringPref(PREF_UTILITY, "") || (Services.prefs.getBoolPref(PREF_SETTINGS_OPENED, false) ? "bookmarks" : "settings"),
     utilityToken: 0,
     lastUtilityWheel: 0,
     lastSlotWheel: 0,
@@ -4276,7 +4279,7 @@
   function renderUtilityButton({ animate = false, direction = 1 } = {}) {
     const meta = utilityMeta[state.utilityMode];
     const slide = dockSlideEnabled();
-    const label = state.utilityMode === "tabdock" ? `${meta.label}: ${slide ? "on" : "off"}` : meta.label;
+    const label = state.utilityMode === "tabdock" ? `${meta.label}: ${localize(slide ? "on" : "off")}` : meta.label;
     utilityButton.title = `${label}\n${localize("Scroll to change this button")}`;
     utilityButton.setAttribute("aria-label", `${label}. ${localize("Scroll to change this button")}.`);
     utilityButton.classList.toggle("dock-slide-enabled", state.utilityMode === "tabdock" && slide);
@@ -5661,6 +5664,10 @@
       if (settingsPage.hidden) settingsState.opener = document.activeElement;
       settingsPage.getAnimations().forEach((animation) => animation.cancel());
       settingsPage.hidden = false;
+      if (!Services.prefs.getBoolPref(PREF_SETTINGS_OPENED, false)) {
+        Services.prefs.setBoolPref(PREF_SETTINGS_OPENED, true);
+        settingsState.first = true;
+      }
       utilityButton.classList.add("panel-open");
       packs.frame.focus();
       packs.pages.openSettings({ keyboard, section, importing }).catch(console.error);
@@ -5675,6 +5682,13 @@
       const opener = settingsState.opener?.isConnected ? settingsState.opener : utilityButton;
       // The page in front may be another one by now.
       (opener.localName === "browser" ? gBrowser.selectedBrowser : opener).focus({ preventScroll: true });
+    }
+    if (settingsState.first) {
+      settingsState.first = false;
+      if (!Services.prefs.getStringPref(PREF_UTILITY, "") && state.utilityMode === "settings" && activeUtilityModes().includes("bookmarks")) {
+        state.utilityMode = "bookmarks";
+        renderUtilityButton({ animate: true });
+      }
     }
     const done = () => { settingsPage.hidden = true; packs.pages.closeSettings(); };
     if (animationsAllowed()) {

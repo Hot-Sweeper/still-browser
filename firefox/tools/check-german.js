@@ -18,7 +18,7 @@ const out = path.join(__dirname, '..', '.local', 'checks');
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 /** Keys that are other words in German: seen as they are, they were not translated. */
 const keys = new Set(Object.keys(words).filter((key) => words[key] !== key && !Object.values(words).includes(key)));
-const ENGLISH = /\b(the|your|with|this|these|and|from|has|have|when|open|close|show|hide|search|could|not|without|again|page|next|turn|every)\b/i;
+const ENGLISH = /\b(the|your|with|this|these|and|from|has|have|when|open|close|show|hide|search|could|not|without|again|page|next|turn|every|on|off)\b/i;
 /** Names, an address Firefox puts into the bookmarks, and what the test agent says. */
 const THEIRS = /^(https?:|data:)|^still mcp$|^Still Search$|^support\.mozilla\.org|^Looking at the page first\.$/;
 
@@ -74,7 +74,7 @@ const OPTIONS = { 'still.language': 'de', 'still.chat.agent': 'fake',
       await m.run('StillPasskeyUI.cancel(gBrowser.selectedBrowser, "test");');
       await wait(300);
     }
-    await m.run('StillChrome.agent.ask({ id: 1, name: "Testagent" }); return null;').catch((error) => console.log(`agent: ${error.message.split('\n')[0]}`));
+    await m.run('void StillChrome.agent.ask("Testagent");');
     await wait(500);
     await look('agent asks');
     await m.run('const slot = document.querySelector("#still-chrome .slot"); const box = slot.getBoundingClientRect(); slot.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: box.left + 40, clientY: box.top + 10 }));');

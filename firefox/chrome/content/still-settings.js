@@ -1064,8 +1064,8 @@ window.installStillSettings = function (W, parts) {
 
   function phoneSection() {
     const rows = h("div", { class: "st-settings-rows phone-rows" });
-    const pairRow = settingAction(localize("Connect a device"),
-      localize("Share bookmarks, passwords and history over Tailscale. Phones also share site sign-ins."),
+    const pairRow = settingAction(localize("Share bookmarks and passwords"),
+      localize("With your phone or another computer, over Tailscale. History comes too, and phones also share site sign-ins."),
       () => (phoneState.code || !card.hidden ? closePairing() : openPairing()));
     pairRow.classList.add("pair-toggle", "mode");
     pairRow.prepend(h("span", { class: "settings-mode-icon" }, icon("plus")));
@@ -1127,7 +1127,7 @@ window.installStillSettings = function (W, parts) {
           h("span", { class: "st-settings-copy" }, h("strong", { text: device.name }), h("small", { text: [device.model !== device.name ? device.model : "", syncedText(device)].filter(Boolean).join(" · ") })),
           h("span", { class: "settings-value-wrap" }, remove));
       });
-      pairRow.querySelector("strong").textContent = status.devices.length ? localize("Connect another device") : localize("Connect a device");
+      pairRow.querySelector("strong").textContent = localize(status.devices.length ? "Share with another device" : "Share bookmarks and passwords");
       rows.replaceChildren(...deviceRows, pairRow, card, ...(status.devices.length ? [] : [join]));
     }
 
@@ -1472,7 +1472,8 @@ window.installStillSettings = function (W, parts) {
 
     // ---- more
     const tab = W.gBrowser.selectedTab;
-    const siteHost = (() => { try { return new URL(tabUrl(tab)).host; } catch { return ""; } })();
+    // Only a web page has permissions of its own: Still's start page is an address inside Still.
+    const siteHost = (() => { try { const { protocol, host } = new URL(tabUrl(tab)); return /^https?:$/.test(protocol) ? host : ""; } catch { return ""; } })();
     const more = [
       (() => {
         const power = (() => { try { return lazy.StillShared.power(); } catch { return { present: false }; } })();

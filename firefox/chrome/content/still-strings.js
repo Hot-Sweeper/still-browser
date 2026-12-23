@@ -117,9 +117,9 @@ globalThis.stillTranslator.words = {
   "Home": "Zuhause",
   "Connect": "Verbinden",
   "Connecting": "Verbindung wird hergestellt",
-  "Connect a device": "Gerät verbinden",
-  "Connect another device": "Weiteres Gerät verbinden",
-  "Share bookmarks, passwords and history over Tailscale. Phones also share site sign-ins.": "Teile Lesezeichen, Passwörter und Verlauf über Tailscale. Handys teilen auch Website-Anmeldungen.",
+  "Share bookmarks and passwords": "Lesezeichen und Passwörter teilen",
+  "Share with another device": "Mit einem weiteren Gerät teilen",
+  "With your phone or another computer, over Tailscale. History comes too, and phones also share site sign-ins.": "Mit deinem Handy oder einem anderen Computer, über Tailscale. Der Verlauf kommt mit, Handys teilen auch Website-Anmeldungen.",
   "Connect to Home": "Mit Zuhause verbinden",
   "Bookmarks, passwords and history through your own home": "Lesezeichen, Passwörter und Verlauf über dein eigenes Zuhause",
   "Home address": "Adresse von Zuhause",
@@ -728,5 +728,14 @@ globalThis.stillTranslator.words = {
   "{count} password": "{count} Passwort",
   "{count} passwords": "{count} Passwörter",
   "{count} payment card": "{count} Zahlungskarte",
-  "{count} payment cards": "{count} Zahlungskarten"
+  "{count} payment cards": "{count} Zahlungskarten",
+  "Allow once": "Einmal erlauben",
+  "Allow always": "Immer erlauben",
+  "Always allow": "Immer erlauben",
+  "Always Allow": "Immer erlauben",
+  "Reject": "Ablehnen",
+  "Reject once": "Einmal ablehnen",
+  "Reject always": "Immer ablehnen",
+  "on": "an",
+  "off": "aus"
 };

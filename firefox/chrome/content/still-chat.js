@@ -1385,8 +1385,8 @@
       row.replaceChildren(h("span", { class: "chat-note", text: name }));
     };
     options.forEach((option, index) => {
-      const button = h("button", { type: "button", class: `chat-option ${/reject/.test(option.kind) ? "reject" : index === 0 ? "primary" : ""}`, text: option.name });
-      button.addEventListener("click", () => answer(option.optionId, option.name));
+      const button = h("button", { type: "button", class: `chat-option ${/reject/.test(option.kind) ? "reject" : index === 0 ? "primary" : ""}`, text: localize(option.name) });
+      button.addEventListener("click", () => answer(option.optionId, localize(option.name)));
       row.append(button);
     });
     if (!options.length) {

@@ -363,6 +363,10 @@ and live view as above).
   preservation, selection during unload, slow first loads, rapid slot switching,
   and reopening the same disposable profile. Idle sleep flushes Firefox's session
   state before unloading and leaves loading, restoring, and visible pages awake.
+- `npm run firefox:check-words` reads Still's own code: every line a person can
+  read, hover or hear goes through `localize` and has German in
+  `still-strings.js`. `npm run firefox:check-german` opens Still in German and
+  reads the window, its panels, Settings and the side chat out as they stand.
 - `npm run firefox:check-ui` drives Still's window on a disposable profile (bar,
   slides, wheel, edges, dock, tool panel, the sixth page) and judges every step;
   one wrong thing ends it with 1. `node firefox/tools/check-ui.js slide,dock`

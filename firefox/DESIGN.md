@@ -160,7 +160,17 @@ read by the code. What they never touch is in `SECURITY.md`, Packs.
 Checked by `npm run firefox:check-packs`, `check-pack-parts` (every part on,
 changed and off again), `check-pack-safety` and `check-own-settings`.
 
+## Words
+- English is the key, German the other language (`still-strings.js`). A sentence is
+  whole and has `{name}` where something goes in, never put together from parts:
+  the order of the words is another one in German. Modules without a window use
+  `StillWords.sys.mjs`.
+- The window is built in one language. A new one says so and offers Restart now.
+- The pages Still draws inside YouTube are English so far.
+
 ## Settings
+- Someone new finds it at once: until Settings was opened once on this device the
+  tool button is the gear, then it is the bookmarks star, or what was chosen on it.
 - The page is the shared kit's (`StillUI.settingsPage`), in the kit's order:
   what is Still's own first (Search, Side chat, Reading, Browsing, Tool
   button), then Look, Agents, Devices, More with the language, and Updates.
