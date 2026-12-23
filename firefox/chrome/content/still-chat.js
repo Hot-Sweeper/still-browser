@@ -118,13 +118,13 @@
   const waveTime = h("span", { class: "chat-wave-time", text: "0:00" });
   const waveLabel = h("span", { class: "chat-wave-label" });
   const wave = h("div", { class: "chat-wave", role: "status" }, waveCanvas, waveLabel, waveTime);
-  const recCancel = h("button", { type: "button", class: "chat-round chat-rec-cancel", title: localize("Cancel (Esc)"), "aria-label": "Cancel dictation" }, icon(ICONS.close));
-  const micButton = h("button", { type: "button", class: "chat-round chat-mic", hidden: true, "aria-label": "Dictate" }, icon(ICONS.mic, "chat-mic-glyph"), icon(ICONS.check, "chat-mic-done"));
+  const recCancel = h("button", { type: "button", class: "chat-round chat-rec-cancel", title: localize("Cancel (Esc)"), "aria-label": localize("Cancel dictation") }, icon(ICONS.close));
+  const micButton = h("button", { type: "button", class: "chat-round chat-mic", hidden: true, "aria-label": localize("Dictate") }, icon(ICONS.mic, "chat-mic-glyph"), icon(ICONS.check, "chat-mic-done"));
   const sendButton = h("button", { type: "button", class: "chat-round chat-send", title: localize("Send (Enter)"), "aria-label": localize("Send") }, icon(ICONS.send));
   const island = h("div", { class: "chat-island" }, recCancel, h("div", { class: "chat-island-body" }, input, wave), micButton, sendButton);
   const hint = h("p", { class: "chat-hint", role: "status", "aria-live": "polite" });
   const composer = h("div", { class: "chat-composer" }, bar, hint, island);
-  const resizer = h("div", { class: "chat-resizer", role: "separator", "aria-orientation": "vertical", "aria-label": "Resize side chat", tabindex: "0" });
+  const resizer = h("div", { class: "chat-resizer", role: "separator", "aria-orientation": "vertical", "aria-label": localize("Resize side chat"), tabindex: "0" });
   const menu = h("div", { class: "chat-menu", role: "menu", hidden: true });
   const panel = h("aside", { id: "still-chat", hidden: true, "aria-label": localize("Side chat") }, resizer, header, scroller, composer, menu);
 
@@ -430,7 +430,7 @@
     showMenu(agentButton, (sheet) => {
       sheet.replaceChildren(h("div", { class: "chat-menu-list" }, ...agents().map((agent) => menuRow({
         name: agent.name, checked: agent.id === active?.id, logoSrc: agentLogo(agent),
-        detail: agent.kind === "t3" ? "As a T3 Code thread, with T3's harnesses" : agent.kind === "openai" ? "Plain chat, no tools" : "Runs here, directly",
+        detail: agent.kind === "t3" ? localize("As a T3 Code thread, with T3's harnesses") : agent.kind === "openai" ? localize("Plain chat, no tools") : localize("Runs here, directly"),
         onPick: () => {
           hideMenu({ focusAnchor: true });
           if (agent.id === active.id) return;
@@ -438,7 +438,7 @@
           switchAgent();
         }
       }))));
-    }, { label: "Agent" });
+    }, { label: localize("Agent") });
   });
 
   function switchAgent() {
@@ -495,7 +495,7 @@
     const choice = modelChoice();
     if (!choice) return [];
     if (choice.groups?.length) return choice.groups.map((group) => ({ ...group, current: group.id === choice.group }));
-    return [{ id: state.agent?.id || "", name: state.agent?.name || "Models", logo: agentLogo(state.agent), current: true, models: choice.values }];
+    return [{ id: state.agent?.id || "", name: state.agent?.name || localize("Models"), logo: agentLogo(state.agent), current: true, models: choice.values }];
   }
 
   function effortName(item) {
@@ -525,14 +525,14 @@
     const group = groups.find((item) => item.current) || groups[0];
     const model = choice.values.find((item) => item.value === choice.value);
     pickerLogo.replaceChildren(logo(group?.logo || "", group?.name || ""));
-    pickerName.textContent = model?.name || choice.value || "Default model";
+    pickerName.textContent = model?.name || choice.value || localize("Default model");
     const effort = effortChoice();
     const index = effort ? effort.values.findIndex((item) => item.value === effort.value) : -1;
     const level = effort ? effortName(effort.values[index]) : "";
     pickerEffort.hidden = !level;
     pickerEffort.textContent = effort ? effortShort(effort.values[index]) : "";
-    picker.title = `${group?.name ? `${group.name}, ` : ""}${pickerName.textContent}${level ? `, reasoning ${level.toLowerCase()}` : ""}`;
-    picker.setAttribute("aria-label", `Model: ${picker.title}`);
+    picker.title = `${group?.name ? `${group.name}, ` : ""}${pickerName.textContent}${level ? `, ${localize("reasoning {level}", { level: level.toLowerCase() })}` : ""}`;
+    picker.setAttribute("aria-label", `${localize("Model")}: ${picker.title}`);
   }
 
   function saveChoice(id, value) {
@@ -584,7 +584,7 @@
     const chrome = window.StillChrome;
     const name = h("span", { class: "chat-effort-name", "aria-hidden": "true" });
     const meter = chrome.effortMeter({
-      label: choice.name || "Reasoning",
+      label: choice.name || localize("Reasoning"),
       values: chrome.effortLevels(choice.values, choice.value),
       value: choice.value,
       onChange: (value) => pickEffort(value),
@@ -640,7 +640,7 @@
         return row;
       });
       const folded = rows.filter((row) => row.folded).length;
-      const more = folded ? h("button", { type: "button", class: "chat-menu-more", text: `${folded} more` }) : null;
+      const more = folded ? h("button", { type: "button", class: "chat-menu-more", text: localize("{count} more", { count: folded }) }) : null;
       more?.addEventListener("click", () => {
         for (const row of rows) { row.folded = false; row.hidden = false; }
         more.remove();
@@ -751,8 +751,8 @@
     contextIcon.replaceChildren(page.image ? h("img", { src: page.image, alt: "" }) : icon(ICONS.page));
     contextToggle.setAttribute("aria-pressed", String(state.withPage));
     contextToggle.title = state.withPage
-      ? `The agent knows you are looking at ${page.title}. Click to leave it out.`
-      : "The page is left out. Click to tell the agent about it.";
+      ? localize("The agent knows you are looking at {page}. Click to leave it out.", { page: page.title })
+      : localize("The page is left out. Click to tell the agent about it.");
   }
 
   contextToggle.addEventListener("click", () => { state.withPage = !state.withPage; renderContext(); });
@@ -797,7 +797,7 @@
     state.busy = busy;
     panel.classList.toggle("busy", busy);
     sendButton.replaceChildren(icon(busy ? ICONS.stop : ICONS.send));
-    sendButton.title = busy ? "Stop (Esc)" : localize("Send (Enter)");
+    sendButton.title = busy ? localize("Stop (Esc)") : localize("Send (Enter)");
     sendButton.setAttribute("aria-label", busy ? localize("Stop") : localize("Send"));
     fitInput();
   }
@@ -884,10 +884,10 @@
     if (phase) panel.dataset.dictation = phase;
     else delete panel.dataset.dictation;
     micButton.setAttribute("aria-pressed", String(phase === "recording"));
-    micButton.title = phase === "recording" ? "Stop and insert (Enter)" : state.dictation?.backend?.id ? `Dictate (${state.dictation.backend.note})` : "Dictate";
-    micButton.setAttribute("aria-label", phase === "recording" ? "Stop and insert" : "Dictate");
+    micButton.title = phase === "recording" ? localize("Stop and insert (Enter)") : state.dictation?.backend?.id ? `${localize("Dictate")} (${state.dictation.backend.note})` : localize("Dictate");
+    micButton.setAttribute("aria-label", localize(phase === "recording" ? "Stop and insert" : "Dictate"));
     micButton.disabled = phase === "transcribing" || phase === "starting";
-    waveLabel.textContent = phase === "transcribing" ? "Transcribing" : phase === "recording" ? "Listening" : "";
+    waveLabel.textContent = phase === "transcribing" ? localize("Transcribing") : phase === "recording" ? localize("Listening") : "";
     input.readOnly = Boolean(phase);
     fitInput();
   }
@@ -915,7 +915,7 @@
     state.dictation.backend = backend;
     state.dictation.at = Date.now();
     micButton.hidden = !backend.id;
-    micButton.title = backend.id ? `Dictate (${backend.note})` : "";
+    micButton.title = backend.id ? `${localize("Dictate")} (${backend.note})` : "";
     panel.classList.toggle("with-mic", Boolean(backend.id));
   }
 
@@ -928,8 +928,8 @@
       voice.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
     } catch (error) {
       setVoicePhase("");
-      showHint(/NotAllowed|Permission/i.test(error?.name || "") ? "Still may not use the microphone. Allow it in the system's privacy settings."
-        : /NotFound/i.test(error?.name || "") ? "No microphone was found." : `The microphone did not start: ${error?.message || error}`, { error: true });
+      showHint(/NotAllowed|Permission/i.test(error?.name || "") ? localize("Still may not use the microphone. Allow it in the system's privacy settings.")
+        : /NotFound/i.test(error?.name || "") ? localize("No microphone was found.") : localize("The microphone did not start: {reason}", { reason: error?.message || error }), { error: true });
       return;
     }
     if (voice.phase !== "starting") { stopTracks(); return; }
@@ -950,7 +950,7 @@
     } catch (error) {
       stopTracks();
       setVoicePhase("");
-      showHint(`The microphone did not start: ${error?.message || error}`, { error: true });
+      showHint(localize("The microphone did not start: {reason}", { reason: error?.message || error }), { error: true });
       return;
     }
     if (voice.phase !== "starting") { stopTracks(); return; }
@@ -1014,12 +1014,12 @@
     setVoicePhase("transcribing");
     try {
       const pcm = await toPcm16(await getAudio());
-      if (pcm.byteLength < 16000 * 2 * 0.3) throw new Error("That was too short to hear anything.");
+      if (pcm.byteLength < 16000 * 2 * 0.3) throw new Error(localize("That was too short to hear anything."));
       const backend = state.dictation?.backend;
       const text = await lazy.StillChat.transcribe(backend?.id, pcm);
       if (token !== voice.token) return "";
       setVoicePhase("");
-      if (!text) { showHint("Nothing was heard. Try again a little closer to the microphone."); return ""; }
+      if (!text) { showHint(localize("Nothing was heard. Try again a little closer to the microphone.")); return ""; }
       insertText(text);
       return text;
     } catch (error) {
@@ -1128,14 +1128,14 @@
     }
     empty.replaceChildren(
       logo(agentLogo(agent), agent.name, "chat-logo chat-empty-logo"),
-      h("p", { class: "chat-empty-title", text: `Ask ${agent.name} to do something on the web.` }),
+      h("p", { class: "chat-empty-title", text: localize("Ask {agent} to do something on the web.", { agent: agent.name }) }),
       h("p", { class: "chat-empty-note", text: agent.kind === "t3"
-        ? "This chat runs as a T3 Code thread. Replies arrive when each step is done."
-        : "It uses your tabs and sign-ins. You can watch its pointer on the page." }),
+        ? localize("This chat runs as a T3 Code thread. Replies arrive when each step is done.")
+        : localize("It uses your tabs and sign-ins. You can watch its pointer on the page.") }),
       h("div", { class: "chat-suggestions" }, ...[
-        "Summarize this page",
-        "Find the cheapest option on this page",
-        "Fill in this form with my details"
+        localize("Summarize this page"),
+        localize("Find the cheapest option on this page"),
+        localize("Fill in this form with my details")
       ].map((text) => h("button", { type: "button", class: "chat-suggestion", text, onclick: () => { input.value = text; fitInput(); input.focus(); } }))));
   }
 
@@ -1175,8 +1175,8 @@
     if (!turn) return;
     turn.status.remove();
     if (reason === "cancelled") turn.el.append(h("p", { class: "chat-note", text: localize("Stopped.") }));
-    else if (reason === "max_tokens") turn.el.append(h("p", { class: "chat-note", text: "The reply was cut off because it got too long." }));
-    else if (reason === "refusal") turn.el.append(h("p", { class: "chat-note", text: "The agent declined this request." }));
+    else if (reason === "max_tokens") turn.el.append(h("p", { class: "chat-note", text: localize("The reply was cut off because it got too long.") }));
+    else if (reason === "refusal") turn.el.append(h("p", { class: "chat-note", text: localize("The agent declined this request.") }));
     for (const [, tool] of turn.tools) if (tool.status === "in_progress" || tool.status === "pending") setToolStatus(tool, reason === "cancelled" ? "failed" : "completed");
     if (turn.thought) turn.thought.classList.remove("live");
     state.current = null;
@@ -1224,7 +1224,7 @@
         break;
       case "exit":
         if (state.busy) return;
-        log.append(h("p", { class: "chat-note", text: `${state.agent?.name || "The agent"} stopped. It starts again with your next message.` }));
+        log.append(h("p", { class: "chat-note", text: localize("{agent} stopped. It starts again with your next message.", { agent: agentName() }) }));
         state.chat = null;
         break;
     }
@@ -1244,7 +1244,7 @@
     turn.lastKind = "text";
     turn.lastText = entry;
     turn.dirty.add(entry);
-    setActivity(turn, "Writing");
+    setActivity(turn, localize("Writing"));
     if (!turn.frame) {
       turn.frame = requestAnimationFrame(() => {
         turn.frame = 0;
@@ -1266,33 +1266,37 @@
     turn.thought.raw += text;
     turn.thought.body.textContent = turn.thought.raw;
     turn.lastKind = "thought";
-    setActivity(turn, "Thinking");
+    setActivity(turn, localize("Thinking"));
   }
 
+  const agentName = () => state.agent?.name || localize("The agent");
+  // Looked up here, translated where they are shown (check-words.js reads this).
+  const shownWords = (words) => words;
+
   // Still's own tools get plain names; anything else keeps the agent's title.
-  const TOOL_NAMES = {
+  const TOOL_NAMES = shownWords({
     tabs: "Looked at the tabs", open_tab: "Opened a tab", navigate: "Opened a page", show_tab: "Showed a tab", close_tab: "Closed a tab",
     snapshot: "Read the page", read_page: "Read the page", screenshot: "Looked at the page", click: "Clicked", type: "Typed",
     fill_form: "Filled in a form", press_keys: "Pressed keys", select_option: "Chose an option", hover: "Pointed at something",
     drag: "Dragged", scroll: "Scrolled", wait_for: "Waited", evaluate: "Ran a script on the page", log_in: "Signed in",
     upload_files: "Uploaded files", handle_dialog: "Answered a dialog", bookmarks: "Searched bookmarks", history: "Searched history",
     downloads: "Checked downloads", signed_in_sites: "Checked sign-ins", cookies: "Checked cookies"
-  };
+  });
 
   // The same while it happens, for the status line.
-  const TOOL_DOING = {
+  const TOOL_DOING = shownWords({
     tabs: "Looking at the tabs", open_tab: "Opening a tab", navigate: "Opening a page", snapshot: "Reading the page", read_page: "Reading the page",
     screenshot: "Looking at the page", click: "Clicking", type: "Typing", fill_form: "Filling in a form", press_keys: "Pressing keys",
     select_option: "Choosing an option", scroll: "Scrolling", wait_for: "Waiting for the page", log_in: "Signing in", evaluate: "Running a script"
-  };
+  });
 
   // The same tools as a request, for permission questions.
-  const TOOL_ASKS = {
-    open_tab: "open a tab", navigate: "open a page", close_tab: "close a tab", click: "click on the page", type: "type on the page",
-    fill_form: "fill in a form", press_keys: "press keys", select_option: "choose an option", drag: "drag something",
-    evaluate: "run a script on the page", log_in: "sign in with your saved password", upload_files: "upload files",
-    handle_dialog: "answer a dialog", cookies: "read cookies", show_tab: "show you a tab"
-  };
+  const TOOL_ASKS = shownWords({
+    open_tab: "{agent} wants to open a tab", navigate: "{agent} wants to open a page", close_tab: "{agent} wants to close a tab", click: "{agent} wants to click on the page", type: "{agent} wants to type on the page",
+    fill_form: "{agent} wants to fill in a form", press_keys: "{agent} wants to press keys", select_option: "{agent} wants to choose an option", drag: "{agent} wants to drag something",
+    evaluate: "{agent} wants to run a script on the page", log_in: "{agent} wants to sign in with your saved password", upload_files: "{agent} wants to upload files",
+    handle_dialog: "{agent} wants to answer a dialog", cookies: "{agent} wants to read cookies", show_tab: "{agent} wants to show you a tab"
+  });
 
   function toolId(call) {
     const raw = call.rawInput || {};
@@ -1301,7 +1305,7 @@
 
   function toolAsk(call) {
     const tool = toolId(call);
-    return tool && TOOL_ASKS[tool] ? `wants to ${TOOL_ASKS[tool]}` : call.title ? `wants to run: ${call.title}` : "asks to continue";
+    return localize(tool && TOOL_ASKS[tool] || (call.title ? "{agent} wants to run: {task}" : "{agent} asks to continue"), { agent: agentName(), task: call.title });
   }
 
   function toolName(call) {
@@ -1313,10 +1317,10 @@
       const detail = args.url ? ` · ${String(args.url).replace(/^https?:\/\/(www\.)?/, "").slice(0, 40)}`
         : args.text && tool === "type" ? ` · “${String(args.text).slice(0, 30)}”`
         : args.keys ? ` · ${String(args.keys).slice(0, 20)}` : "";
-      return TOOL_NAMES[tool] + detail;
+      return localize(TOOL_NAMES[tool]) + detail;
     }
     if (/^mcp__still__startup|mcp_startup/.test(title)) return null;
-    return title || "Working";
+    return title || localize("Working");
   }
 
   function stepsBlock(turn) {
@@ -1345,8 +1349,8 @@
       if (name) tool.label.textContent = name;
     }
     if (call.status) setToolStatus(tool, call.status);
-    if (call.status === "in_progress" || call.status === "pending") setActivity(turn, TOOL_DOING[tool.id] || "Working");
-    else if (call.status) setActivity(turn, "Working");
+    if (call.status === "in_progress" || call.status === "pending") setActivity(turn, localize(TOOL_DOING[tool.id] || "Working"));
+    else if (call.status) setActivity(turn, localize("Working"));
   }
 
   function setToolStatus(tool, status) {
@@ -1358,7 +1362,7 @@
 
   function renderPlan(turn, entries) {
     if (!turn.plan) {
-      turn.plan = h("ol", { class: "chat-plan", "aria-label": "Plan" });
+      turn.plan = h("ol", { class: "chat-plan", "aria-label": localize("Plan") });
       turn.el.insertBefore(turn.plan, turn.status);
     }
     turn.plan.replaceChildren(...entries.map((entry) => h("li", { class: `chat-plan-item ${entry.status}` },
@@ -1371,8 +1375,8 @@
   function askPermission({ request, respond }) {
     open({ focus: false });
     const call = request.toolCall || {};
-    const card = h("div", { class: "chat-permission", role: "group", "aria-label": "The agent asks for permission" },
-      h("p", { class: "chat-permission-title", text: `${state.agent?.name || "The agent"} ${toolAsk(call)}` }));
+    const card = h("div", { class: "chat-permission", role: "group", "aria-label": localize("The agent asks for permission") },
+      h("p", { class: "chat-permission-title", text: toolAsk(call) }));
     const row = h("div", { class: "chat-permission-options" });
     const options = request.options || [];
     const answer = (optionId, name) => {
@@ -1387,7 +1391,7 @@
     });
     if (!options.length) {
       const deny = h("button", { type: "button", class: "chat-option reject", text: localize("Stop") });
-      deny.addEventListener("click", () => answer(null, "Stopped"));
+      deny.addEventListener("click", () => answer(null, localize("Stopped")));
       row.append(deny);
     }
     card.append(row);
@@ -1497,7 +1501,7 @@
     if (!agent) return Promise.resolve([]);
     return new Promise((resolve, reject) => {
       let chat = null;
-      const timer = setTimeout(() => { chat?.stop(); reject(new Error(`${agent.name} did not answer`)); }, 45000);
+      const timer = setTimeout(() => { chat?.stop(); reject(new Error(localize("{agent} did not answer.", { agent: agent.name }))); }, 45000);
       chat = lazy.StillChat.createChat(agent, (event) => {
         if (event.type !== "options" || !event.options?.length) return;
         clearTimeout(timer);

@@ -102,6 +102,7 @@
         "http://127.0.0.1/search*"
       ],
       "js": [
+        "still-strings.js",
         "searxng-summary.js"
       ],
       "css": [

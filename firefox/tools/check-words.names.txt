@@ -1,0 +1,21 @@
+# The same in every language: names, and keys as the browser calls them.
+Still
+Opera GX
+Still (Electron)
+MIDI
+uBlock Origin
+# Not words: a place, a language.
+bottomcenter topcenter
+# A command, and what a model is asked when Settings tries it
+still mcp
+Reply with OK.
+T3 Code
+T3 Code,
+GridAPI
+GridAPI:
+· Still Search
+Still side chat dictation
+Side chat dictation
+# What an agent is told, and the name of a run
+Not supported
+Still does not offer

@@ -54,15 +54,15 @@ function write(folder) {
   const dictionary = fs.readFileSync(path.join(__dirname, STRINGS), 'utf8');
   fs.appendFileSync(start, '\n' + dictionary + `
   localConfig.then(({ language }) => {
-    const translate = globalThis.stillTranslator(language || navigator.language);
+    localize = globalThis.stillTranslator(language || navigator.language);
     document.documentElement.lang = language || navigator.language;
-    const field = document.getElementById('search-input');
-    field.placeholder = translate('Search or enter an address');
-    field.setAttribute('aria-label', field.placeholder);
-    document.getElementById('tabs').setAttribute('aria-label', translate('Kind of results'));
-    for (const tab of document.querySelectorAll('#tabs [data-category]')) tab.textContent = translate(tab.textContent);
+    for (const node of document.querySelectorAll('[aria-label], [title], [placeholder]')) {
+      for (const name of ['aria-label', 'title', 'placeholder']) if (node.hasAttribute(name)) node.setAttribute(name, localize(node.getAttribute(name)));
+    }
+    for (const node of document.querySelectorAll('#tabs [data-category], #lightbox-open')) node.textContent = localize(node.textContent);
   });
   `);
+  fs.copyFileSync(path.join(__dirname, STRINGS), path.join(folder, path.basename(STRINGS)));
   // Which sections the start page shows is a desktop choice so far: Android
   // copies newtab.html as it is.
   const startPage = path.join(folder, 'newtab.html');

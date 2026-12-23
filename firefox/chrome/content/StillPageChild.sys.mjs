@@ -2,6 +2,8 @@
 // shown (for the back/forward slide) and when the Ctrl+Alt dock chord is held,
 // how far the page is scrolled, and which other sites hovered links lead to.
 // It reads no page text or form content.
+import { localize } from "resource://still/StillWords.sys.mjs";
+
 export class StillPageChild extends JSWindowActorChild {
   // The page's own background colour, so Still can paint it behind the page
   // (window resizing, edge bumps) instead of Firefox's grey.
@@ -238,21 +240,22 @@ export class StillPageChild extends JSWindowActorChild {
     const set = (node, text) => {
       if (node?.nodeType === 3 && node.data !== text) node.data = text;
     };
-    set(root.querySelector('#error-title[data-l10n-id="fp-certerror-body-title"]')?.firstChild, "Connection blocked");
-    set(host.previousSibling, "Still couldn’t verify ");
-    set(host.nextSibling, ". Someone could be impersonating this site. Don’t enter passwords or payment details.");
+    set(root.querySelector('#error-title[data-l10n-id="fp-certerror-body-title"]')?.firstChild, localize("Connection blocked"));
+    const around = (node, sentence) => {
+      const [before, after] = sentence.split("{site}");
+      set(node.previousSibling, before);
+      set(node.nextSibling, after);
+    };
+    around(host, localize("Still couldn’t verify {site}. Someone could be impersonating this site. Don’t enter passwords or payment details."));
     const sts = root.querySelector("#badStsCertExplanation :is(b, strong)");
-    if (sts) {
-      set(sts.previousSibling, "");
-      set(sts.nextSibling, " requires a secure connection (HSTS). You can’t add an exception.");
-    }
+    if (sts) around(sts, localize("{site} requires a secure connection (HSTS). You can’t add an exception."));
     const labels = {
-      "fp-certerror-return-to-previous-page-recommended-button-2": "Go back",
-      "fp-certerror-advanced-button": "Show details",
-      "fp-certerror-hide-advanced-button": "Hide details",
+      "fp-certerror-return-to-previous-page-recommended-button-2": localize("Go back"),
+      "fp-certerror-advanced-button": localize("Show details"),
+      "fp-certerror-hide-advanced-button": localize("Hide details"),
       // Firefox alone decides whether to render and enable this control.
-      "fp-certerror-override-exception-button-2": "Connect anyway (risky)",
-      "fp-certerror-advanced-title": "Certificate details",
+      "fp-certerror-override-exception-button-2": localize("Connect anyway (risky)"),
+      "fp-certerror-advanced-title": localize("Certificate details"),
     };
     for (const el of root.querySelectorAll("moz-button[data-l10n-id], h2[data-l10n-id]")) {
       const label = labels[el.dataset.l10nId];

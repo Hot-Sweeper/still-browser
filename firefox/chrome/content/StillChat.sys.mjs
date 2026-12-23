@@ -13,6 +13,7 @@
 //
 // The window layer (still-chat.js) renders events from both the same way.
 
+import { localize } from "resource://still/StillWords.sys.mjs";
 import { setTimeout } from "resource://gre/modules/Timer.sys.mjs";
 
 const lazy = {};
@@ -84,14 +85,14 @@ async function findCommand(name) {
   // Inside the sandbox the host broker finds (and allows) the program.
   if (lazy.StillHost.sandboxed) {
     if (lazy.StillHost.hasCommand(name)) return name;
-    throw Object.assign(new Error(`${name} was not found on this computer`), { code: "missing" });
+    throw Object.assign(new Error(localize("{name} was not found on this computer", { name })), { code: "missing" });
   }
   for (const dir of searchDirs()) {
     if (!dir) continue;
     const candidate = PathUtils.join(dir, name);
     try { if (await IOUtils.exists(candidate)) return candidate; } catch {}
   }
-  throw Object.assign(new Error(`${name} was not found on this computer`), { code: "missing" });
+  throw Object.assign(new Error(localize("{name} was not found on this computer", { name })), { code: "missing" });
 }
 
 async function chatDir() {
@@ -110,7 +111,7 @@ function agentDirEnv() {
 // AbortSignal.timeout needs a window; modules have none.
 function timeoutSignal(ms) {
   const controller = new AbortController();
-  setTimeout(() => controller.abort(new Error("Timed out")), ms);
+  setTimeout(() => controller.abort(new Error(localize("Timed out"))), ms);
   return controller.signal;
 }
 
@@ -177,7 +178,7 @@ class RpcProcess {
     } else if (this.pending.has(message.id)) {
       const { resolve, reject } = this.pending.get(message.id);
       this.pending.delete(message.id);
-      if (message.error) reject(Object.assign(new Error(message.error.message || "The agent reported an error"), { code: message.error.code, data: message.error.data }));
+      if (message.error) reject(Object.assign(new Error(message.error.message || localize("The agent reported an error")), { code: message.error.code, data: message.error.data }));
       else resolve(message.result);
     }
   }
@@ -188,7 +189,7 @@ class RpcProcess {
   }
 
   request(method, params) {
-    if (this.closed) return Promise.reject(new Error("The agent has stopped"));
+    if (this.closed) return Promise.reject(new Error(localize("The agent has stopped")));
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
@@ -204,7 +205,7 @@ class RpcProcess {
     if (this.closed) return;
     this.closed = true;
     const tail = this.stderr.trim().split("\n").slice(-3).join("\n");
-    const error = new Error(tail ? `The agent stopped (${code}): ${tail}` : `The agent stopped (${code})`);
+    const error = new Error(`${localize("The agent has stopped")} (${code})${tail ? `: ${tail}` : ""}`);
     for (const { reject } of this.pending.values()) reject(error);
     this.pending.clear();
     this.onExit(code, tail);
@@ -285,7 +286,8 @@ export class AcpChat {
       session = await this.rpc.request("session/new", { cwd: await chatDir(), mcpServers });
     } catch (error) {
       if (/auth/i.test(textOf(error)) || error.code === -32000) {
-        throw Object.assign(new Error(`${this.agent.name} needs you to sign in first${this.agent.login ? ` (in a terminal: ${this.agent.login})` : ""}.`), { code: "auth" });
+        throw Object.assign(new Error(this.agent.login ? localize("{agent} needs you to sign in first, in a terminal: {command}", { agent: this.agent.name, command: this.agent.login })
+          : localize("{agent} needs you to sign in first.", { agent: this.agent.name })), { code: "auth" });
       }
       throw error;
     }
@@ -473,14 +475,14 @@ export class T3Chat {
     if (!providers.size) {
       const { out, exitCode } = await this.t3(["thread", "list", "--project", this.projectPath(), "--json"]).catch(() => ({ out: "", exitCode: -1 }));
       const threads = exitCode === 0 ? this.json(out) : null;
-      if (!Array.isArray(threads)) throw Object.assign(new Error("T3 Code is not running. Open the T3 Code app, then try again."), { code: "missing" });
+      if (!Array.isArray(threads)) throw Object.assign(new Error(localize("T3 Code is not running. Open the T3 Code app, then try again.")), { code: "missing" });
       for (const thread of threads) {
         if (!thread.providerInstanceId || !thread.model) continue;
         const entry = providers.get(thread.providerInstanceId) || { name: PROVIDER_NAMES[thread.providerInstanceId] || thread.providerInstanceId, models: [] };
         if (!entry.models.some((model) => model.slug === thread.model)) entry.models.push({ slug: thread.model, name: thread.model });
         providers.set(thread.providerInstanceId, entry);
       }
-      if (!providers.size) throw new Error("Start one chat in T3 Code first, so Still knows which harness and model to use.");
+      if (!providers.size) throw new Error(localize("Start one chat in T3 Code first, so Still knows which harness and model to use."));
     }
     // What you picked before wins, then T3's own default.
     const saved = this.pref("harness");
@@ -551,12 +553,12 @@ export class T3Chat {
       result = await this.t3(["thread", "start", this.projectPath(), "-", "--title", `Still: ${this.firstLine(blocks)}`, ...pick, "--json"], message);
       const data = this.json(result.out);
       this.threadId = data?.threadId || data?.thread?.threadId || data?.id || (result.out.match(/[0-9a-f]{8}-[0-9a-f-]{27}/) || [])[0] || null;
-      if (!this.threadId) throw new Error(`T3 Code did not start a thread: ${result.out.trim().slice(0, 300)}`);
+      if (!this.threadId) throw new Error(`${localize("T3 Code did not start a thread")}: ${result.out.trim().slice(0, 300)}`);
       lazy.StillAgent.sideChat.addThread(this.threadId);
       this.seen = 0;
     } else {
       result = await this.t3(["thread", "send", this.threadId, "-", "--json"], message);
-      if (result.exitCode !== 0) throw new Error(`T3 Code did not take the message: ${result.out.trim().slice(0, 300)}`);
+      if (result.exitCode !== 0) throw new Error(`${localize("T3 Code did not take the message")}: ${result.out.trim().slice(0, 300)}`);
     }
     return this.follow();
   }
@@ -594,7 +596,7 @@ export class T3Chat {
 
   cancel() {
     this.cancelled = true;
-    this.emit({ type: "notice", text: "T3 Code keeps running this turn. Open the thread in T3 to stop it." });
+    this.emit({ type: "notice", text: localize("T3 Code keeps running this turn. Open the thread in T3 to stop it.") });
   }
 
   async reset() {
@@ -608,7 +610,7 @@ export class T3Chat {
     else if (id === "model") this.pickModel(value);
     else return;
     // A thread keeps its harness and model; changes start the next chat.
-    if (this.threadId) this.emit({ type: "notice", text: "This is used from your next new chat." });
+    if (this.threadId) this.emit({ type: "notice", text: localize("This is used from your next new chat.") });
     this.emitOptions();
   }
 
@@ -656,7 +658,7 @@ export class OpenAIChat {
   }
 
   emitOptions() {
-    const values = [{ value: "", name: "Server default" }, ...this.models.map((id) => ({ value: id, name: id }))];
+    const values = [{ value: "", name: localize("Server default") }, ...this.models.map((id) => ({ value: id, name: id }))];
     this.emit({ type: "options", options: [{ id: "model", name: "Model", category: "model", value: this.model, values }] });
   }
 
@@ -677,7 +679,7 @@ export class OpenAIChat {
     if (!response) return "cancelled";
     if (!response.ok || !response.body) {
       this.messages.pop();
-      throw new Error(`${this.agent.name} answered with error ${response.status}`);
+      throw new Error(localize("{agent} answered with error {code}", { agent: this.agent.name, code: response.status }));
     }
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -777,7 +779,7 @@ const t3Voice = {
 
   async origin() {
     const runtime = await lazy.StillHost.readJSON(PathUtils.join(t3Base(), "userdata", "server-runtime.json"));
-    if (!runtime?.port) throw new Error("T3 Code is not running");
+    if (!runtime?.port) throw new Error(localize("T3 Code is not running"));
     return `http://127.0.0.1:${runtime.port}`;
   },
 
@@ -793,7 +795,7 @@ const t3Voice = {
       const start = out.indexOf("{");
       let data = null;
       try { data = start >= 0 ? JSON.parse(out.slice(start, out.lastIndexOf("}") + 1)) : null; } catch {}
-      if (exitCode !== 0 || !data?.token) throw new Error("T3 Code did not give Still a sign-in for dictation");
+      if (exitCode !== 0 || !data?.token) throw new Error(localize("T3 Code did not give Still a sign-in for dictation"));
       this.token = { token: data.token, expiresAt: data.expiresAt || new Date(Date.now() + 6 * 864e5).toISOString() };
       await IOUtils.writeJSON(this.file(), this.token, { tmpPath: `${this.file()}.tmp` }).catch(() => {});
       try { await IOUtils.setPermissions(this.file(), 0o600); } catch {}
@@ -819,12 +821,12 @@ const t3Voice = {
     try {
       const response = await this.request("/api/voice/status", { signal: timeoutSignal(8000) });
       const data = response.ok ? await response.json() : null;
-      value = !data ? { ready: false, reason: `T3 Code answered ${response.status}` }
-        : !data.supported ? { ready: false, reason: "T3 Code cannot transcribe on this computer" }
-        : data.state === "missing-model" ? { ready: false, reason: "T3 Code has no speech model yet. Add one under Voice in T3's Settings." }
+      value = !data ? { ready: false, reason: localize("{agent} answered with error {code}", { agent: "T3 Code", code: response.status }) }
+        : !data.supported ? { ready: false, reason: localize("T3 Code cannot transcribe on this computer") }
+        : data.state === "missing-model" ? { ready: false, reason: localize("T3 Code has no speech model yet. Add one under Voice in T3's Settings.") }
         : { ready: true, model: data.model || "" };
     } catch (error) {
-      value = { ready: false, reason: /^T3 Code/.test(textOf(error)) ? textOf(error) : "T3 Code is not answering" };
+      value = { ready: false, reason: /^T3 Code/.test(textOf(error)) ? textOf(error) : localize("T3 Code is not answering") };
     }
     this.status = { at: Date.now(), value };
     return value;
@@ -855,10 +857,10 @@ const t3Voice = {
     const data = await response.json().catch(() => null);
     if (response.ok && typeof data?.text === "string") return data.text.trim();
     const reason = data?.reason || data?.code || "";
-    if (reason === "invalid_command") { this.status = null; throw new Error("T3 Code has no speech model ready. Add one under Voice in T3's Settings."); }
-    if (reason === "speech_busy") throw new Error("T3 Code is busy with another recording. Try again in a moment.");
-    if (reason === "invalid_audio") throw new Error("T3 Code could not read the recording.");
-    throw new Error(`T3 Code could not transcribe (${reason || response.status})`);
+    if (reason === "invalid_command") { this.status = null; throw new Error(localize("T3 Code has no speech model ready. Add one under Voice in T3's Settings.")); }
+    if (reason === "speech_busy") throw new Error(localize("T3 Code is busy with another recording. Try again in a moment."));
+    if (reason === "invalid_audio") throw new Error(localize("T3 Code could not read the recording."));
+    throw new Error(`${localize("T3 Code could not transcribe")} (${reason || response.status})`);
   }
 };
 
@@ -889,28 +891,28 @@ const gridVoice = {
 
   async transcribe(pcm16) {
     const base = (await this.endpoint()).replace(/\/*$/, "/");
-    if (!/^https?:\/\//.test(base)) throw new Error("No GridAPI server is set up");
+    if (!/^https?:\/\//.test(base)) throw new Error(localize("No GridAPI server is set up"));
     const headers = { "Content-Type": "application/json", "X-GridAPI-Project": "Still", "X-GridAPI-Title": "Side chat dictation" };
     const response = await fetch(new URL("v1/speech/transcribe", base), {
       method: "POST", headers, signal: timeoutSignal(120000),
       body: JSON.stringify({ audio: `data:audio/wav;base64,${this.base64(this.wav(pcm16))}`, language: "auto", project: "Still", title: "Side chat dictation" })
     });
     let data = await response.json().catch(() => null);
-    if (!response.ok) throw new Error(`GridAPI could not transcribe (${data?.error?.message || data?.error || response.status})`);
+    if (!response.ok) throw new Error(`${localize("GridAPI could not transcribe")} (${data?.error?.message || data?.error || response.status})`);
     // A queued job answers with a poll address; it waits up to a minute.
     for (let i = 0; data && !data.done && data.poll && i < 3; i++) {
       const next = await fetch(new URL(data.poll, base), { headers, signal: timeoutSignal(70000) });
       data = await next.json().catch(() => null);
     }
-    if (data?.status === "failed" || data?.error) throw new Error(`GridAPI could not transcribe (${data.error?.message || data.error || "failed"})`);
-    if (typeof data?.text !== "string") throw new Error("GridAPI did not finish the transcription in time");
+    if (data?.status === "failed" || data?.error) throw new Error(`${localize("GridAPI could not transcribe")}${data.error ? ` (${data.error.message || data.error})` : ""}`);
+    if (typeof data?.text !== "string") throw new Error(localize("GridAPI did not finish the transcription in time"));
     return data.text.trim();
   }
 };
 
 // Which backend dictates for this agent: { id, name, note } or { id: null, reason }.
 export async function dictationFor(agent) {
-  if (Services.prefs.getStringPref("still.chat.dictation", "auto") === "off") return { id: null, reason: "Dictation is turned off (still.chat.dictation)" };
+  if (Services.prefs.getStringPref("still.chat.dictation", "auto") === "off") return { id: null, reason: localize("Dictation is turned off (still.chat.dictation)") };
   let t3Reason = "";
   if (agent?.kind === "t3") {
     const status = await t3Voice.check();
@@ -918,16 +920,16 @@ export async function dictationFor(agent) {
     t3Reason = status.reason;
   }
   if (await gridVoice.endpoint()) {
-    return { id: "gridapi", name: "GridAPI", note: t3Reason ? `GridAPI, since ${t3Reason.split(".")[0]}` : "GridAPI" };
+    return { id: "gridapi", name: "GridAPI", note: t3Reason ? `GridAPI: ${t3Reason.split(".")[0]}` : "GridAPI" };
   }
-  return { id: null, reason: t3Reason || "No speech-to-text service is set up: neither T3 Code dictation nor a GridAPI server" };
+  return { id: null, reason: t3Reason || localize("No speech-to-text service is set up: neither T3 Code dictation nor a GridAPI server") };
 }
 
 // 16 kHz mono 16-bit little-endian PCM in, text out.
 export async function transcribe(backendId, pcm16) {
   if (backendId === "t3") return t3Voice.transcribe(pcm16);
   if (backendId === "gridapi") return gridVoice.transcribe(pcm16);
-  throw new Error("No dictation backend");
+  throw new Error(localize("No dictation service"));
 }
 
 export function createChat(agent, listener) {
