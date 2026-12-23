@@ -55,7 +55,10 @@ async function main() {
     await wait(500);
 
     // What was set before is the person's own choice; what never was stays free.
-    assert.deepEqual(await saved(), { reading_progress: false, tool_button: ['history', 'settings', 'downloads'] });
+    // The saved list also names what it leaves out, so a mode added later shows; Still itself gets the list alone.
+    const hidden = ['agents', 'bookmarks', 'chat', 'permissions', 'browser', 'theme', 'original', 'tabdock'].map((mode) => `-${mode}`);
+    assert.deepEqual(await saved(), { reading_progress: false, tool_button: ['history', 'settings', 'downloads', ...hidden] });
+    assert.equal(await run('return pref("still.utility.modes")'), 'history,settings,downloads');
     assert.equal(await run('return pref("still.packs.joined")'), true);
 
     // A pack gives defaults for all five: only the three nobody chose change.
