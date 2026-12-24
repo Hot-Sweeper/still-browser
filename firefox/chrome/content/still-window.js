@@ -7281,10 +7281,12 @@
   // Chrome uses the shared menu styles with real DOM nodes, never HTML strings.
   let dismissMenu;
   // title: a quiet line over the items, already in the person's language.
+  // As StillUI.menu: one highlight glides to the row under the pointer or the keys, and the
+  // lit row is always the one Enter runs. Opened with the pointer, nothing is lit until it moves.
   function openMenu(x, y, items, { title = "", className = "" } = {}) {
     dismissMenu?.();
     const previous = document.activeElement;
-    const menu = h("div", { class: `st-menu st-show ${className}`.trim(), role: "menu", ...(title && { "aria-label": title }) }, ...(title ? [h("div", { class: "st-menu-head", text: title })] : []));
+    const menu = h("div", { class: `st-menu st-glides st-show ${className}`.trim(), role: "menu", tabindex: "-1", ...(title && { "aria-label": title }) }, ...(title ? [h("div", { class: "st-menu-head", text: title })] : []));
     const events = new AbortController();
     const options = { capture: true, signal: events.signal };
     const close = (restore = false) => {
@@ -7295,29 +7297,49 @@
     };
     dismissMenu = close;
     for (const [label, run] of items) {
-      const button = h("button", { class: "st-menu-item", type: "button", role: "menuitem", text: localize(label) });
+      const button = h("button", { class: "st-menu-item", type: "button", role: "menuitem", tabindex: "-1", text: localize(label) });
       button.addEventListener("click", () => { close(true); run(); });
       menu.append(button);
     }
     layer.append(menu);
     menu.style.left = Math.max(8, Math.min(x, innerWidth - menu.offsetWidth - 8)) + "px";
     menu.style.top = Math.max(8, Math.min(y, innerHeight - menu.offsetHeight - 8)) + "px";
+    const buttons = [...menu.querySelectorAll("button")];
+    let at = -1;
+    const light = row => {
+      for (const button of buttons) button.classList.toggle("st-lit", button === row);
+      if (!row) { menu.classList.remove("st-lights"); return; }
+      menu.style.setProperty("--st-lit-y", `${row.offsetTop}px`);
+      menu.style.setProperty("--st-lit-h", `${row.offsetHeight}px`);
+      // It appears on its row and only then glides.
+      if (!menu.classList.contains("st-lights")) { void getComputedStyle(menu, "::before").transform; menu.classList.add("st-lights"); }
+    };
+    menu.addEventListener("focusin", event => {
+      const row = event.target.closest?.(".st-menu-item") || null;
+      if (row) at = buttons.indexOf(row);
+      light(row);
+    });
+    menu.addEventListener("pointermove", event => {
+      const row = event.target.closest(".st-menu-item");
+      if (event.pointerType !== "touch" && row !== document.activeElement) (row || menu).focus({ preventScroll: true });
+    });
+    menu.addEventListener("pointerleave", event => { if (event.pointerType !== "touch" && menu.isConnected) menu.focus({ preventScroll: true }); });
     window.addEventListener("pointerdown", event => { if (!menu.contains(event.target)) close(); }, options);
     window.addEventListener("blur", event => { if (event.target === window) close(); }, options);
     window.addEventListener("resize", () => close(), options);
     window.addEventListener("keydown", event => {
-      const buttons = [...menu.querySelectorAll("button")];
-      const index = buttons.indexOf(document.activeElement);
+      const go = to => { buttons[(to + buttons.length) % buttons.length].focus(); };
       if (event.key === "Escape" || event.key === "Tab") close(true);
-      else if (event.key === "Home") buttons[0].focus();
-      else if (event.key === "End") buttons.at(-1).focus();
-      else if (["ArrowDown", "ArrowUp"].includes(event.key)) {
-        buttons[(index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length].focus();
-      } else return;
+      else if (event.key === "Home") go(0);
+      else if (event.key === "End") go(-1);
+      else if (event.key === "ArrowDown") go(at + 1);
+      else if (event.key === "ArrowUp") go(at < 0 ? -1 : at - 1);
+      else return;
       event.preventDefault();
       event.stopImmediatePropagation();
     }, options);
-    menu.querySelector("button").focus({ preventScroll: true });
+    if (previous?.matches?.(":focus-visible")) buttons[0].focus({ preventScroll: true });
+    else menu.focus({ preventScroll: true });
     return menu;
   }
   // Use Firefox's editor commands so the target owns its selection and undo stack.

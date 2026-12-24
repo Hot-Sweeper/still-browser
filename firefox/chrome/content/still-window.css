@@ -4013,12 +4013,12 @@
   --st-track: color-mix(in srgb, var(--still-text) 20%, transparent);
   --still-dur-menu: 190ms;
   --still-dur-hover: 130ms;
+  --still-dur-peek-exit: 160ms;
 }
 #still-layer .st-menu {
   z-index: 2147483647;
   pointer-events: auto;
   -moz-window-dragging: no-drag;
-  border: 1px solid var(--still-line);
   max-width: min(320px, 100vw - 16px);
 }
 #still-layer .st-menu-item {
@@ -4029,6 +4029,7 @@
 #still-layer .st-menu-item:not(:hover, :focus-visible) { background: transparent; }
 @media (prefers-reduced-motion: reduce) {
   #still-layer .st-menu { animation: none; }
+  #still-layer .st-menu::before { transition: opacity 150ms; }
   .st-switch, .st-switch-knob { transition: none; }
 }
 
