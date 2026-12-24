@@ -978,6 +978,10 @@ private fun SettingsList(app: StillApp, onPair: () -> Unit, onPacks: () -> Unit,
             SwitchRow(StillGlyph.Bell, stringResource(R.string.site_notifications_setting), stringResource(R.string.site_notifications_detail), store.siteNotifications) {
                 store.siteNotifications = it; store.changed()
             }
+            Hairline()
+            SwitchRow(StillGlyph.Shield, stringResource(R.string.walled_pages), stringResource(R.string.walled_pages_detail), store.walledPages) {
+                store.walledPages = it; store.changed()
+            }
             // Your own packable switches go back to what the packs and Still give.
             val mine = packs?.let { p -> Packed.keys.filter { Packed.yours(p, it) } }.orEmpty()
             if (packs != null && mine.isNotEmpty()) {

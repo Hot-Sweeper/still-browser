@@ -145,12 +145,7 @@ class Favicons(context: Context, private val sync: SyncClient) {
                     bytes = fromComputer[page] ?: direct.withPermit { fetch("https://$host/favicon.ico") }
                     image = bytes?.let { decode(host, it) }
                 }
-                // Some sites keep no favicon.ico (Brave Search): the icon
-                // service desktop Still Search uses has them.
-                if (image == null) {
-                    bytes = direct.withPermit { fetch("https://icons.duckduckgo.com/ip3/$host.ico") }
-                    image = bytes?.let { decode(host, it) }
-                }
+                // No icon service is asked beyond the site itself: it would learn the names of your sites.
                 val file = File(dir, key(host))
                 if (image != null && bytes != null) { file.writeBytes(bytes); shown[host] = image }
                 else if (file.length() > 0) file.setLastModified(System.currentTimeMillis()) // keep the small one

@@ -33,7 +33,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -128,8 +127,12 @@ fun PairScreen(app: StillApp, link: PairLink?, onDone: (String?) -> Unit) {
     var code by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
+    // A link (the camera app read a code, or something else opened it) is only an offer: whoever
+    // made it would get your passwords and sign-ins, so nothing is sent before you say yes to its address.
+    var offered by remember(link) { mutableStateOf(link) }
     val needsLock = !(context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isDeviceSecure
     val unreachable = stringResource(R.string.unreachable)
+    val notTailnet = stringResource(R.string.pair_not_tailnet)
 
     fun pair(target: PairLink) {
         if (busy) return
@@ -141,7 +144,7 @@ fun PairScreen(app: StillApp, link: PairLink?, onDone: (String?) -> Unit) {
                 onDone(name)
                 app.sync.sync()
             } catch (error: SyncException) {
-                problem = if (error.message == "unreachable") unreachable else error.message
+                problem = when (error.message) { "unreachable" -> unreachable; "tailnet" -> notTailnet; else -> error.message }
             } catch (error: Exception) {
                 problem = error.message ?: error.toString()
             } finally {
@@ -149,8 +152,6 @@ fun PairScreen(app: StillApp, link: PairLink?, onDone: (String?) -> Unit) {
             }
         }
     }
-
-    LaunchedEffect(link) { if (link != null && !needsLock) pair(link) }
 
     Box(Modifier.fillMaxSize().background(t.canvas).safeDrawingPadding().imePadding()) {
         Column(
@@ -170,6 +171,11 @@ fun PairScreen(app: StillApp, link: PairLink?, onDone: (String?) -> Unit) {
             if (needsLock) {
                 BasicText(stringResource(R.string.pair_needs_lock), style = Type.body.copy(color = t.c.text))
                 Spacer(Modifier.height(20.dp))
+            } else if (offered != null) {
+                val target = offered!!
+                BasicText(stringResource(R.string.pair_confirm, target.host), style = Type.body.copy(color = t.c.text))
+                Spacer(Modifier.height(20.dp))
+                PillButton(stringResource(R.string.pair_go), { offered = null; pair(target) }, filled = true, height = 52.dp, modifier = Modifier.fillMaxWidth(), enabled = !busy)
             } else {
                 PillButton(stringResource(R.string.pair_scan), {
                     val scanner = GmsBarcodeScanning.getClient(context, GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build())

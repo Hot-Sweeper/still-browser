@@ -41,6 +41,9 @@ object Protection {
         "network.lna.block_insecure_contexts" to true,
         // Other sites learn only which site sent you, never the page.
         "network.http.referer.XOriginTrimmingPolicy" to 2,
+        // Compiled page code is writable or runnable, never both at once (about 5% on a page that
+        // compiles all the time, nothing measurable otherwise).
+        "javascript.options.content_process_write_protect_code" to true,
         // Revoked certificates are refused (CRLite).
         "security.pki.crlite_mode" to 2,
         // No background pings for the region, captive portals (Android checks
@@ -65,11 +68,34 @@ object Protection {
         "privacy.trackingprotection.allow_list.convenience.enabled" to true,
     )
 
-    /** The engine's settings, before it starts. */
-    fun settings(context: Context): GeckoRuntimeSettings.Builder {
+    /**
+     * With the pages walled off they cannot reach the phone's decoders themselves, so video and
+     * sound are decoded in the engine's own media process (RDD) by its FFmpeg, which uses
+     * the phone's decoders there. These are the values Mozilla's Nightly for Android runs with;
+     * the release engine has all of it built in. Without them no MP4 plays in a walled page.
+     */
+    private val MEDIA_PROCESS = linkedMapOf<String, Any>(
+        "media.rdd-process.enabled" to true,
+        "media.rdd-ffvpx.enabled" to true,
+        "media.rdd-vpx.enabled" to true,
+        "media.rdd-vorbis.enabled" to true,
+        "media.rdd-opus.enabled" to true,
+        "media.rdd-wav.enabled" to true,
+        "media.ffvpx-hw.enabled" to true,
+        "media.gpu-process-decoder" to true,
+        // The same for sending: without these an H.264 call has sound but no picture.
+        "media.gpu-process-encoder" to true,
+        "media.use-remote-encoder.video.platform" to true,
+        "media.ffmpeg.encoder.enabled" to true,
+        "media.android-media-codec.enabled" to false,
+        "media.android-media-codec.preferred" to false,
+    )
+
+    /** The engine's settings, before it starts. [walled]: pages in Android's isolated sandbox. */
+    fun settings(context: Context, walled: Boolean): GeckoRuntimeSettings.Builder {
         val config = File(context.filesDir, "gecko-config.yaml")
         runCatching {
-            config.writeText("prefs:\n" + PREFS.entries.joinToString("\n") { (name, value) ->
+            config.writeText("prefs:\n" + (if (walled) PREFS + MEDIA_PROCESS else PREFS).entries.joinToString("\n") { (name, value) ->
                 "  $name: " + if (value is String) "\"$value\"" else value.toString()
             } + "\n")
         }
@@ -105,12 +131,10 @@ object Protection {
             .setLnaBlockTrackers(true)
             // DNS stays with Android (its Private DNS setting), never DNS over HTTPS.
             .trustedRecursiveResolverMode(GeckoRuntimeSettings.TRR_MODE_DISABLED)
-            // Every site in its own process. Not in Android's isolated sandbox
-            // yet: GeckoView 162's isolated page processes cannot reach the
-            // phone's decoders, so MP4 video (H.264 with AAC sound, most video
-            // on the web) would not play at all.
+            // Every site in its own process, and each of those in Android's isolated sandbox:
+            // no permissions, no network of its own, none of Still's files (cookies, passwords).
             .fissionEnabled(true)
-            .isolatedProcessEnabled(false)
+            .isolatedProcessEnabled(walled)
             .appZygoteProcessEnabled(false)
     }
 

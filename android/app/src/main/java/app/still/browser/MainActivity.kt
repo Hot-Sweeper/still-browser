@@ -46,7 +46,9 @@ class MainActivity : ComponentActivity() {
         val uris = if (result.resultCode == RESULT_OK && data != null) {
             data.clipData?.let { clip -> (0 until clip.itemCount).map { clip.getItemAt(it).uri } } ?: listOfNotNull(data.data)
         } else null
-        reply?.invoke(uris?.takeIf { it.isNotEmpty() })
+        // Only documents another app hands over: a picker must not be able to name Still's own files.
+        val theirs = uris?.filter { it.scheme == "content" && it.authority?.startsWith(packageName) != true }
+        reply?.invoke(theirs?.takeIf { it.isNotEmpty() })
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -177,7 +179,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (data.scheme == "http" || data.scheme == "https") {
-            StillApp.instance.slots.openSomewhere(text)
+            StillApp.instance.slots.openFromApp(text)
         }
     }
 }

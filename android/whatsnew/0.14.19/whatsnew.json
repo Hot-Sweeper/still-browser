@@ -1,0 +1,53 @@
+{
+  "version": "0.14.19",
+  "date": "2026-12-24",
+  "summary": "Pages are walled off from your data, connecting is safer, and Still does less while you read.",
+  "de": {
+    "summary": "Seiten sind von deinen Daten abgeschottet, Verbinden ist sicherer, und Still arbeitet beim Lesen weniger."
+  },
+  "new": [
+    {
+      "title": "Pages walled off",
+      "line": "Even a page that breaks in can't open Still's files, where your cookies and passwords are. If a video ever doesn't play, turn off Wall pages off under Settings, Browsing.",
+      "de": {
+        "title": "Abgeschottete Seiten",
+        "line": "Selbst eine Seite, die einbricht, kann Stills Dateien nicht öffnen, wo deine Cookies und Passwörter liegen. Läuft ein Video einmal nicht, schalte „Seiten abschotten“ unter Einstellungen, Surfen aus."
+      }
+    },
+    {
+      "title": "Pages that open by themselves",
+      "line": "A site that opens another page without a tap from you now has to ask first. What you tap still opens right away.",
+      "de": {
+        "title": "Seiten, die von selbst aufgehen",
+        "line": "Eine Seite, die ohne dein Tippen eine weitere öffnen will, muss jetzt erst fragen. Was du antippst, öffnet sich weiter sofort."
+      }
+    }
+  ],
+  "changed": [
+    {
+      "title": "Connecting to your Home",
+      "line": "Please update for this one: a link could start connecting to a computer on its own. Now Still names the computer and waits for your yes, and it only connects inside your tailnet.",
+      "de": {
+        "title": "Mit deinem Zuhause verbinden",
+        "line": "Dafür lohnt sich das Update: Ein Link konnte von allein eine Verbindung zu einem Computer starten. Jetzt nennt Still den Computer, wartet auf dein Ja und verbindet sich nur in deinem Tailnet."
+      }
+    },
+    {
+      "title": "Battery",
+      "line": "Still no longer saves your whole history again while you scroll, and its background update check leaves the browser engine off.",
+      "de": {
+        "title": "Akku",
+        "line": "Still speichert beim Scrollen nicht mehr ständig den ganzen Verlauf neu, und die Update-Suche im Hintergrund lässt die Browser-Engine aus."
+      }
+    },
+    {
+      "title": "Site icons",
+      "line": "They come only from your Home or the site itself, no longer from DuckDuckGo.",
+      "de": {
+        "title": "Seitensymbole",
+        "line": "Sie kommen nur noch von deinem Zuhause oder der Seite selbst, nicht mehr von DuckDuckGo."
+      }
+    }
+  ],
+  "removed": []
+}

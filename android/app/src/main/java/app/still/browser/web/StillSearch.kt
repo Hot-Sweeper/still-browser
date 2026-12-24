@@ -121,6 +121,10 @@ object StillSearch {
     }
 
     /** A message from Still Search's page (search/phone.js), or null when it is not one. */
+    fun answer(app: StillApp, message: JSONObject, sender: org.mozilla.geckoview.WebExtension.MessageSender): GeckoResult<Any>? =
+        if (sender.environmentType == org.mozilla.geckoview.WebExtension.MessageSender.ENV_TYPE_EXTENSION && isOwn(app, sender.url)) answer(app, message) else null
+
+    /** The same from Still's background script, which has checked who asks. */
     fun answer(app: StillApp, message: JSONObject): GeckoResult<Any>? = when (message.optString("type")) {
         "search-config" -> GeckoResult<Any>().also { result ->
             scope.launch {

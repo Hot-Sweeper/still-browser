@@ -22,6 +22,7 @@ const path = require('node:path');
 
 const APP = 'app.still.browser';
 const STATE = `/data/data/${APP}/files/state.json`;
+const SLOTS = `/data/data/${APP}/files/slots.json`;
 const appDir = () => process.env.STILL_APP_DIR || path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'still', 'android');
 const built = path.join(__dirname, '..', 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk');
 const noteFile = path.join(__dirname, '..', 'app', 'build', 'update-check.json');
@@ -39,7 +40,7 @@ function passed(from, to) {
 /** What [after] lost or changed against [before]; empty when all is kept. */
 function lost(before, after, moved = []) {
   // These move on with every start.
-  const free = new Set(['slots', 'history', 'pendingVisits', 'currentSlot', 'lastSync', 'barHolds', ...moved]);
+  const free = new Set(['at', 'slots', 'history', 'pendingVisits', 'currentSlot', 'lastSync', 'barHolds', ...moved]);
   const out = [];
   for (const key of Object.keys(before)) {
     if (!free.has(key) && JSON.stringify(before[key]) !== JSON.stringify(after[key])) out.push(`${key}: ${JSON.stringify(before[key])} became ${JSON.stringify(after[key])}`);
@@ -69,7 +70,13 @@ async function run(args) {
   const alive = () => { try { return sh(`pidof ${APP}`).split(' ')[0]; } catch { return ''; } };
   const crash = () => adb('logcat', '-d', '-b', 'crash').split('\n').filter(line => line.includes(APP)).slice(0, 3).join('\n');
   const version = () => /versionName=(\S+)/.exec(sh(`dumpsys package ${APP}`))?.[1];
-  const state = () => JSON.parse(sh(`su 0 cat ${STATE}`));
+  // Since 0.14.19 the slots have a file of their own, which is the newer one while reading.
+  const state = () => {
+    const kept = JSON.parse(sh(`su 0 cat ${STATE}`));
+    const pages = sh(`su 0 cat ${SLOTS} 2>/dev/null || true`);
+    if (pages && kept.at) { const own = JSON.parse(pages); if (own.at >= kept.at) kept.slots = own.slots; }
+    return kept;
+  };
   const stop = async () => { sh('input keyevent HOME'); await sleep(3000); sh(`am force-stop ${APP}`); };
 
   /** A cold start from the launcher; it has to be up, and the same process, ten seconds on. */

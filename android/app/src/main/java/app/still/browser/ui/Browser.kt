@@ -497,7 +497,6 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                 scrollTick++
             }
             override fun onNewSlot(index: Int) { showBar(true) }
-            override fun onPairLink(uri: String) { parsePairLink(uri)?.let { onPairOpen(true) } }
             override fun onFullScreen(full: Boolean, wide: Boolean) { fullScreen = full; fullWide = wide }
             override fun onContextMenu(slot: Slot, element: GeckoSession.ContentDelegate.ContextElement) {
                 if (sheet != null || peek != null) return
@@ -1302,7 +1301,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                 PressMenu(
                     element,
                     onPeek = { url -> peek = url },
-                    onNewSlot = { url -> slots.openSomewhere(url) },
+                    onNewSlot = { url -> slots.openFromPage(current.session, url) },
                     onSave = { url -> app.downloads.fetch(url) },
                     onNotice = { text -> notice = Notice(text) },
                     onClose = { if (pressed === element) pressed = null },
@@ -1312,7 +1311,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         // Peek: the page in a card, taking no slot until you open it in one.
         peek?.let { url ->
             key(url) {
-                Peek(app, url, onOpen = { at -> slots.openSomewhere(at) }, onClose = { if (peek == url) peek = null })
+                Peek(app, url, onOpen = { at -> slots.openFromApp(at) }, onClose = { if (peek == url) peek = null })
             }
         }
         protecting?.let { slot ->

@@ -64,14 +64,18 @@ data class SlotState(val url: String, val title: String, val sessionState: Strin
 
 /**
  * Everything Still for Android keeps: slots, bookmarks, history, logins and
- * the pairing. Plain JSON in the app's own storage; logins and the pairing
- * secrets are sealed with a key that lives in the Android Keystore.
+ * the pairing. Plain JSON in the app's own storage; logins, the pairing
+ * secrets and what was last agreed with the computer (fingerprints of
+ * passwords and sign-ins) are sealed with a key that lives in the Android Keystore.
  * Mutations happen on the main thread; saving happens on a background one.
  */
 class Store(context: Context) {
     private val dir = context.filesDir
     private val stateFile = File(dir, "state.json")
     private val secretFile = File(dir, "secrets.bin")
+    // The pages in the slots, which change with every scroll, apart from the rest: reading
+    // must not write the whole history each second. state.json keeps them too, as of its last save.
+    private val slotsFile = File(dir, "slots.json")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** Bumped on every change, so Compose redraws what reads the store. */
@@ -114,6 +118,8 @@ class Store(context: Context) {
     // Peek in the menu a held link opens (contracts/settings.json peek_links).
     var peekLinks by mutableStateOf(true)
     var siteNotifications by mutableStateOf(true)
+    /** Each page's process in Android's own sandbox (web/Protection.kt); read when the engine starts. */
+    var walledPages by mutableStateOf(true)
     // Updates download quietly and install when Still is not in use.
     var autoUpdate by mutableStateOf(true)
     // How often the page bar has been held for its actions: the hint under
@@ -141,8 +147,10 @@ class Store(context: Context) {
     // ---------------------------------------------------------------- slots
 
     fun saveSlot(index: Int, state: SlotState?) {
+        if (slots[index] == state) return
         slots[index] = state
-        saveSoon()
+        slotsChanged = true
+        saveQueue()
     }
 
     // ------------------------------------------------------------ bookmarks
@@ -238,21 +246,37 @@ class Store(context: Context) {
     private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val writeLock = kotlinx.coroutines.sync.Mutex()
     private var saveQueued = false
+    private var slotsChanged = false
+    private var restChanged = false
+    /** What the sealed file holds now: it is written again only when that changes. */
+    private var sealed: String? = null
 
     private fun saveSoon() {
         visitedCache = null
+        restChanged = true
+        saveQueue()
+    }
+
+    private fun saveQueue() {
         if (saveQueued) return
         saveQueued = true
         mainScope.launch {
             delay(1000)
             saveQueued = false
-            val state = snapshotState().toString().toByteArray()
-            val secrets = snapshotSecrets().toString().toByteArray()
+            val at = System.currentTimeMillis()
+            val pages = if (slotsChanged) JSONObject().put("at", at).put("slots", slotsJson()) else null
+            val state = if (restChanged) snapshotState().put("at", at) else null
+            val secrets = if (restChanged) snapshotSecrets() else null
+            slotsChanged = false
+            restChanged = false
             scope.launch {
                 writeLock.lock()
                 try {
-                    writeAtomic(stateFile, state)
-                    writeAtomic(secretFile, seal(secrets))
+                    // Sealed first: what an older Still kept in state.json must be safe here before it leaves there.
+                    val text = secrets?.toString()
+                    if (text != null && text != sealed) { writeAtomic(secretFile, seal(text.toByteArray())); sealed = text }
+                    if (state != null) writeAtomic(stateFile, state.toString().toByteArray())
+                    if (pages != null) writeAtomic(slotsFile, pages.toString().toByteArray())
                 } catch (error: Exception) {
                     android.util.Log.w("Still", "Could not save", error)
                 } finally {
@@ -289,26 +313,42 @@ class Store(context: Context) {
         put("haptics", haptics)
         put("darkPages", darkPages)
         put("siteNotifications", siteNotifications)
+        put("walledPages", walledPages)
         put("autoUpdate", autoUpdate)
         put("barHolds", barHolds)
         put("chosen", org.json.JSONArray(chosen.toList()))
         put("packedMoved", packedMoved)
         put("peekLinks", peekLinks)
-        put("slots", JSONArray().apply {
-            slots.forEach { s ->
-                put(if (s == null) JSONObject.NULL else JSONObject().put("url", s.url).put("title", s.title).put("sessionState", s.sessionState ?: JSONObject.NULL))
-            }
-        })
+        put("slots", slotsJson())
         put("bookmarks", JSONArray().apply { bookmarks.values.forEach { put(bookmarkJson(it)) } })
         put("history", JSONArray().apply { history.forEach { put(visitJson(it)) } })
         put("pendingVisits", JSONArray().apply { pendingVisits.forEach { put(visitJson(it)) } })
         put("pendingRemoved", JSONArray(pendingRemoved))
-        put("agreed", JSONObject().apply {
-            agreed.forEach { (collection, map) -> put(collection, JSONObject(map as Map<*, *>)) }
-        })
+    }
+
+    private fun slotsJson() = JSONArray().apply {
+        slots.forEach { s ->
+            put(if (s == null) JSONObject.NULL else JSONObject().put("url", s.url).put("title", s.title).put("sessionState", s.sessionState ?: JSONObject.NULL))
+        }
+    }
+
+    private fun readSlots(a: JSONArray) {
+        for (i in 0 until minOf(5, a.length())) {
+            slots[i] = a.optJSONObject(i)?.let { s -> SlotState(s.optString("url"), s.optString("title"), s.optString("sessionState").takeIf { it.isNotBlank() && it != "null" }) }
+        }
+    }
+
+    private fun readAgreed(a: JSONObject) {
+        for (collection in a.keys()) {
+            val map = HashMap<String, String>()
+            val inner = a.getJSONObject(collection)
+            for (key in inner.keys()) map[key] = inner.getString(key)
+            agreed[collection] = map
+        }
     }
 
     private fun snapshotSecrets(): JSONObject = JSONObject().apply {
+        put("agreed", JSONObject().apply { agreed.forEach { (collection, map) -> put(collection, JSONObject(map as Map<*, *>)) } })
         put("logins", JSONArray().apply { logins.values.forEach { put(loginJson(it)) } })
         pairing?.let {
             put("pairing", JSONObject().put("host", it.host).put("port", it.port).put("deviceId", it.deviceId).put("secret", it.secret)
@@ -317,9 +357,11 @@ class Store(context: Context) {
     }
 
     private fun load() {
+        var savedAt = 0L
         runCatching {
             if (!stateFile.exists()) return@runCatching
             val o = JSONObject(stateFile.readText())
+            savedAt = o.optLong("at", 0)
             theme = o.optString("theme", "oled")
             currentSlot = o.optInt("currentSlot", 0)
             welcomed = o.optBoolean("welcomed", false)
@@ -335,33 +377,32 @@ class Store(context: Context) {
             haptics = o.optBoolean("haptics", true)
             darkPages = o.optBoolean("darkPages", true)
             siteNotifications = o.optBoolean("siteNotifications", true)
+            walledPages = o.optBoolean("walledPages", true)
             autoUpdate = o.optBoolean("autoUpdate", true)
             barHolds = o.optInt("barHolds", 0)
             packedMoved = o.optBoolean("packedMoved", false)
             peekLinks = o.optBoolean("peekLinks", true)
             o.optJSONArray("chosen")?.let { a -> chosen.clear(); for (i in 0 until a.length()) chosen += a.getString(i) }
-            o.optJSONArray("slots")?.let { a ->
-                for (i in 0 until minOf(5, a.length())) {
-                    val s = a.optJSONObject(i) ?: continue
-                    slots[i] = SlotState(s.optString("url"), s.optString("title"), s.optString("sessionState").takeIf { it.isNotBlank() && it != "null" })
-                }
-            }
+            o.optJSONArray("slots")?.let(::readSlots)
             o.optJSONArray("bookmarks")?.forEachObject { bookmarkFrom(it).let { b -> bookmarks[b.guid] = b } }
             o.optJSONArray("history")?.forEachObject { history.add(visitFrom(it)) }
             o.optJSONArray("pendingVisits")?.forEachObject { pendingVisits.add(visitFrom(it)) }
             o.optJSONArray("pendingRemoved")?.let { a -> for (i in 0 until a.length()) pendingRemoved.add(a.getString(i)) }
-            o.optJSONObject("agreed")?.let { a ->
-                for (collection in a.keys()) {
-                    val map = HashMap<String, String>()
-                    val inner = a.getJSONObject(collection)
-                    for (key in inner.keys()) map[key] = inner.getString(key)
-                    agreed[collection] = map
-                }
-            }
+            // Until 0.14.18 it was kept here.
+            o.optJSONObject("agreed")?.let(::readAgreed)
+        }
+        // The slots' own file, unless state.json is newer. One without a time was written by an
+        // older Still (this one was taken back to it and forward again): then it knows best.
+        runCatching {
+            val o = JSONObject(slotsFile.readText())
+            if (savedAt != 0L && o.getLong("at") >= savedAt) readSlots(o.getJSONArray("slots"))
         }
         runCatching {
             if (!secretFile.exists()) return@runCatching
-            val o = JSONObject(String(open(secretFile.readBytes())))
+            val text = String(open(secretFile.readBytes()))
+            val o = JSONObject(text)
+            sealed = text
+            o.optJSONObject("agreed")?.let { agreed.clear(); readAgreed(it) }
             o.optJSONArray("logins")?.forEachObject { loginFrom(it).let { l -> logins[l.guid] = l } }
             o.optJSONObject("pairing")?.let {
                 pairing = Pairing(it.getString("host"), it.getInt("port"), it.getString("deviceId"), it.getString("secret"),

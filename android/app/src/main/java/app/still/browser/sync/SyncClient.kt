@@ -18,6 +18,13 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
+/** An address Tailscale gives to devices: 100.64.0.0/10 or fd7a:115c:a1e0::/48. */
+internal fun onTailnet(address: java.net.InetAddress): Boolean {
+    val b = address.address.map { it.toInt() and 0xff }
+    return if (b.size == 4) b[0] == 100 && b[1] in 64..127
+    else b.take(6) == listOf(0xfd, 0x7a, 0x11, 0x5c, 0xa1, 0xe0)
+}
+
 class SyncException(message: String) : Exception(message)
 
 /**
@@ -29,12 +36,14 @@ class SyncException(message: String) : Exception(message)
  * last agreed on; anything whose hash differs changed here and goes up.
  * The hub settles conflicts and answers with what changed there.
  */
-class SyncClient(private val store: Store, private val cookies: CookieBridge) {
+class SyncClient(private val store: Store, private val bridge: () -> CookieBridge) {
     var syncing by mutableStateOf(false)
         private set
     var problem by mutableStateOf<String?>(null)
         private set
     private val lock = Mutex()
+    // Asked for only when it is needed: it starts the browser engine.
+    private val cookies get() = bridge()
 
     val paired get() = store.pairing != null
 
@@ -119,6 +128,10 @@ class SyncClient(private val store: Store, private val cookies: CookieBridge) {
 
     /** Pairs with the computer; returns its name. [expectedKey] comes from a scanned code. */
     suspend fun pair(host: String, port: Int, code: String, expectedKey: String?): String {
+        // The computer gets every password and sign-in, so it must be a device on your own
+        // tailnet, whatever a code or a link says.
+        val addresses = withContext(Dispatchers.IO) { runCatching { java.net.InetAddress.getAllByName(host) }.getOrNull() } ?: throw SyncException("unreachable")
+        if (!addresses.all(::onTailnet)) throw SyncException("tailnet")
         val keys = SyncCrypto.newKeyPair()
         val answer = post(host, port, "/v1/pair", JSONObject()
             .put("code", code.trim())

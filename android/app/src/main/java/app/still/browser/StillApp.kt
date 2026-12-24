@@ -14,8 +14,12 @@ import org.mozilla.geckoview.GeckoRuntimeSettings
 
 class StillApp : Application() {
     lateinit var store: Store
-    lateinit var runtime: GeckoRuntime
-    lateinit var cookies: CookieBridge
+    /**
+     * The browser engine. It starts with the screen; the background update check, which only
+     * reads one address, leaves it off. First use on the main thread.
+     */
+    val runtime: GeckoRuntime by lazy(LazyThreadSafetyMode.NONE) { startEngine() }
+    val cookies: CookieBridge by lazy(LazyThreadSafetyMode.NONE) { CookieBridge(runtime) }
     lateinit var sync: SyncClient
     // Pages start only when the screen needs them, not when a background
     // update check wakes the app.
@@ -35,23 +39,29 @@ class StillApp : Application() {
         if (getProcessName() != packageName) return
         CrashLog.install(this)
         store = Store(this)
-        // Strict tracking protection, HTTPS only, isolated page processes and
-        // the rest of the computer's protection (web/Protection.kt).
-        runtime = GeckoRuntime.create(this, app.still.browser.web.Protection.settings(this)
-            .consoleOutput(BuildConfig.DEBUG)
-            .loginAutofillEnabled(true)
-            .build())
-        runtime.autocompleteStorageDelegate = LoginStorage(store)
         downloads = app.still.browser.web.Downloads(this)
         siteNotifications = app.still.browser.web.SiteNotifications(this)
-        runtime.webNotificationDelegate = siteNotifications
-        app.still.browser.web.Protection.startAdBlocker(this, runtime)
-        cookies = CookieBridge(runtime)
-        sync = SyncClient(store, cookies)
+        sync = SyncClient(store) { cookies }
         favicons = app.still.browser.web.Favicons(this, sync)
         updater = app.still.browser.sync.Updater(this, store)
         reportSoon(3000)
         app.still.browser.sync.Updater.schedule(this)
+        // Started for the screen: get the engine going now, before the activity asks for it.
+        val state = android.app.ActivityManager.RunningAppProcessInfo().also(android.app.ActivityManager::getMyMemoryState)
+        if (state.importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND) cookies
+    }
+
+    private fun startEngine(): GeckoRuntime {
+        // Strict tracking protection, HTTPS only, a process per site and
+        // the rest of the computer's protection (web/Protection.kt).
+        val runtime = GeckoRuntime.create(this, app.still.browser.web.Protection.settings(this, store.walledPages)
+            .consoleOutput(BuildConfig.DEBUG)
+            .loginAutofillEnabled(true)
+            .build())
+        runtime.autocompleteStorageDelegate = LoginStorage(store)
+        runtime.webNotificationDelegate = siteNotifications
+        app.still.browser.web.Protection.startAdBlocker(this, runtime)
+        return runtime
     }
 
     /** After a sync: look for a newer app on the computer without holding the sync up. */

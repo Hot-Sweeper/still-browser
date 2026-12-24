@@ -56,19 +56,21 @@ object OnDeviceModel {
      * words of a summary come after about half a second and the whole of it
      * within three); the rest get the general build, on the GPU or CPU.
      */
-    enum class Variant(val id: String, val label: String, private val generic: ModelFile, private val chips: Map<String, ModelFile> = emptyMap()) {
-        E2B("e2b", "Gemma 4 E2B", ModelFile("gemma-4-E2B-it.litertlm", 2_588_147_712L), mapOf(
+    enum class Variant(val id: String, val label: String, private val revision: String, private val generic: ModelFile, private val chips: Map<String, ModelFile> = emptyMap()) {
+        E2B("e2b", "Gemma 4 E2B", "0cf3bf1bda4b23e529296ca85ea8ba97807e027c", ModelFile("gemma-4-E2B-it.litertlm", 2_588_147_712L), mapOf(
             "Tensor G5" to ModelFile("gemma-4-E2B-it_Google_Tensor_G5.litertlm", 3_206_299_658L),
             "Tensor G6" to ModelFile("gemma-4-E2B-it_Google_Tensor_G6.litertlm", 3_453_960_202L),
         )),
-        E4B("e4b", "Gemma 4 E4B", ModelFile("gemma-4-E4B-it.litertlm", 3_659_530_240L));
+        E4B("e4b", "Gemma 4 E4B", "f254b5ba6e36f7d89cc7892e268e9877bc20f0a0", ModelFile("gemma-4-E4B-it.litertlm", 3_659_530_240L));
 
         private val pick get() = chips[android.os.Build.SOC_MODEL] ?: generic
         val file get() = pick.file
         val bytes get() = pick.bytes
         /** Whether this phone gets the build for its NPU. */
         val npu get() = pick !== generic
-        val url get() = "https://huggingface.co/litert-community/gemma-4-${name}-it-litert-lm/resolve/main/$file"
+        // One fixed revision, the one these sizes belong to: "main" can be changed by others at
+        // any time, and it was (on 2026-12-17 the general builds changed size, and Still turned them away as incomplete).
+        val url get() = "https://huggingface.co/litert-community/gemma-4-${name}-it-litert-lm/resolve/$revision/$file"
     }
 
     sealed interface Status {

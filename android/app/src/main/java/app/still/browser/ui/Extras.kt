@@ -162,7 +162,8 @@ fun PressMenu(
     val rows = buildList<Triple<StillGlyph, Int, () -> Unit>> {
         if (link != null) {
             // Peek at links (contracts/settings.json peek_links): yours, a pack's, or Still's.
-            if (app.still.browser.StillApp.instance.store.peekLinks) add(Triple(StillGlyph.Eye, R.string.menu_peek, then { onPeek(link) }))
+            val web = link.startsWith("http://") || link.startsWith("https://")
+            if (web && app.still.browser.StillApp.instance.store.peekLinks) add(Triple(StillGlyph.Eye, R.string.menu_peek, then { onPeek(link) }))
             add(Triple(StillGlyph.NewTab, R.string.menu_new_slot, then { onNewSlot(link) }))
             add(Triple(StillGlyph.Copy, R.string.menu_copy_link, then { copy(link) }))
             add(Triple(StillGlyph.Share, R.string.menu_share_link, then { share(link) }))
@@ -243,7 +244,10 @@ fun Peek(app: StillApp, url: String, onOpen: (String) -> Unit, onClose: () -> Un
                     if (url != null && url != "about:blank") at = url
                 }
                 // A link that wants a new window stays in the card.
-                override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession>? { session.loadUri(uri); return null }
+                override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession>? {
+                    if (uri.startsWith("http://") || uri.startsWith("https://")) session.load(GeckoSession.Loader().uri(uri).referrer(session))
+                    return null
+                }
             }
             contentDelegate = object : GeckoSession.ContentDelegate {
                 override fun onTitleChange(session: GeckoSession, newTitle: String?) { title = newTitle.orEmpty() }
@@ -256,7 +260,9 @@ fun Peek(app: StillApp, url: String, onOpen: (String) -> Unit, onClose: () -> Un
             permissionDelegate = app.slots.permissions
             promptDelegate = app.slots.prompts
             open(app.runtime)
-            loadUri(url)
+            // The page's link, with that page's rights and no more.
+            val page = app.slots.currentSlot.session?.takeIf { it.isOpen }
+            load(GeckoSession.Loader().uri(url).apply { if (page != null) referrer(page) else flags(GeckoSession.LOAD_FLAGS_EXTERNAL) })
         }
     }
     DisposableEffect(Unit) { onDispose { runCatching { session.close() } } }

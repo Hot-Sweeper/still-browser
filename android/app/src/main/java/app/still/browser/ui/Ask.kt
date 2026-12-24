@@ -84,6 +84,7 @@ fun AskLine(prompts: Prompts, modifier: Modifier = Modifier, mediaClearance: and
                 Asked.ProtectedMedia -> StillGlyph.Play to R.string.ask_drm
                 Asked.LocalNetwork -> StillGlyph.Wifi to R.string.ask_local_network
                 Asked.StorageAccess -> StillGlyph.Cookie to R.string.ask_storage_access
+                Asked.Popup -> StillGlyph.NewTab to R.string.ask_popup
             }
             if (ask.asked == Asked.Camera || ask.asked == Asked.Microphone || ask.asked == Asked.CameraAndMicrophone) {
                 key(ask) {

@@ -155,11 +155,24 @@ port.onMessage.addListener((message) => {
   });
 });
 
+/** Whether an address leads to this phone, the home network or the tailnet instead of the web. */
+function atHome(url) {
+  let host;
+  try { host = new URL(url).hostname.toLowerCase().replace(/\.$/, ""); } catch { return true; }
+  if (host.startsWith("[")) return !/^\[[23]/.test(host);
+  const ip = host.match(/^(\d+)\.(\d+)\.\d+\.\d+$/)?.slice(1).map(Number);
+  if (ip) return ip[0] === 0 || ip[0] === 10 || ip[0] === 127 || (ip[0] === 100 && ip[1] >= 64 && ip[1] < 128) || (ip[0] === 169 && ip[1] === 254) ||
+    (ip[0] === 172 && ip[1] >= 16 && ip[1] < 32) || (ip[0] === 192 && ip[1] === 168);
+  return !host.includes(".") || /(?:^|\.)(?:local|localhost|lan|home|internal|intranet|home\.arpa|fritz\.box|ts\.net)$/.test(host);
+}
+
 // Stylesheets and images from other sites come through here for Dark
 // Reader, which may read them (the page could not).
 browser.runtime.onMessage.addListener((message, sender) => {
   if (message?.type === "dark-pages-load") return Promise.resolve(true);
   if (message?.type !== "dark-pages-fetch" || !sender.tab || !/^https?:/.test(String(message.url))) return undefined;
+  // This request does not pass the check that keeps sites off your home network, so it makes its own.
+  if (atHome(message.url) && !atHome(sender.url)) return Promise.resolve(null);
   return fetch(message.url, { credentials: "omit", cache: "force-cache" }).then(async (response) => {
     if (!response.ok) return null;
     const data = await response.arrayBuffer();

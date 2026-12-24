@@ -414,6 +414,35 @@ What the phone adds:
   own panel, where its power button pauses it for that site.
 - **A process per site.** Fission gives every site, and cross-site frames,
   its own content process.
+- **Page processes in Android's isolated sandbox.** Each runs as an
+  `isolated_app` with its own user id and no access to Still's files, so a
+  page that breaks into its process cannot open the cookie database or the
+  saved passwords. They cannot reach the phone's decoders either, so video,
+  sound and calls are decoded in Gecko's media processes, with the values
+  Firefox Nightly for Android runs with (`MEDIA_PROCESS` in Protection.kt).
+  Settings, Browsing, "Wall pages off" turns it off if a video will not
+  play.
+- **Compiled page code is never writable and runnable at once** (W^X), so
+  a memory bug in a page cannot simply write over code that runs. It cost
+  about 5% on a page made to compile all the time. Turning the JIT off in
+  the main process as well slowed 400 requests at once by about 15%, and
+  turning it off for pages made scripts 7 to 18 times slower, so both stay
+  as they are.
+- **Pairing needs your yes.** A `still-pair:` address from a link or
+  another app only names the computer and asks. Still then connects inside
+  the tailnet only (100.64.0.0/10 and fd7a:115c:a1e0::/48).
+- **Pages load as pages.** A link from a page keeps that page's rights and
+  one from another app counts as coming from outside, so neither can open
+  `content:`, `file:` or Still's own addresses.
+- **New pages need a tap.** A page that opens another one by itself has to
+  ask first.
+- **Only Still's own pages may ask Still.** Messages to the app are
+  answered by who sent them, so other pages cannot use Still Search or the
+  cookie bridge.
+- **Site icons** come from the paired computer or the site itself, never
+  from an icon service, which would learn the sites you visit.
+- **Downloaded models are pinned** to one fixed revision and exact size
+  (the content itself is not checked against a checksum).
 - **No backups, no device transfer.** Cloud backup and device-to-device
   transfer exclude everything, so cookies and logins never leave the phone
   that way.
@@ -461,17 +490,15 @@ Compared with Vanadium, honestly:
   PartitionAlloc with MTE support. Turning on memory tagging for Still in
   GrapheneOS's app settings covers the system parts only.
 - **Process isolation is Gecko's, not Chromium's.** Both put sites in
-  their own processes, but Chromium's site isolation and renderer sandbox
-  on Android are older and more tested than GeckoView's Fission, which
-  is newer on Android.
-- **Page processes are not in Android's isolated sandbox.** Vanadium runs
-  each renderer as an `isolated_app` with no access to the app's files.
-  GeckoView 162 can do the same (0.8.4 to 0.8.8 did), but its isolated
-  processes cannot reach the phone's media decoders: MP4 video (H.264 with
-  AAC sound, which is most video on the web, TikTok included) would not
-  play at all. Still turns it back on once a GeckoView release plays MP4
-  in isolated processes; the check is one test page with an MP4 and a
-  WebM video.
+  their own walled off processes, but Chromium's are older, tested far
+  more and add their own system call filter. Mozilla does not yet turn
+  Fission or isolated processes on in Firefox's release for Android, only
+  in Nightly, so Still runs ahead of what Mozilla ships to everyone.
+- **Another engine beside the system's.** Android's WebView stays on the
+  phone for other apps, so a second engine adds code that can be attacked.
+  GrapheneOS advises against Gecko browsers for these reasons
+  (https://grapheneos.org/usage#web-browsing). For the sites where a break
+  in would hurt most, Vanadium is the safer choice.
 - **Updates come one step later.** Vanadium ships with each Chromium
   security release; Still needs a new GeckoView build, then a rebuild and
   publish, which the engine check above keeps visible.

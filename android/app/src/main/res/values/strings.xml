@@ -45,6 +45,8 @@
     <string name="pair_host">Home address</string>
     <string name="pair_code">Code</string>
     <string name="pair_go">Connect</string>
+    <string name="pair_confirm">Connect only if %1$s is your own computer. It gets your bookmarks, passwords, sign-ins and history.</string>
+    <string name="pair_not_tailnet">That address is not on your tailnet, so Still did not connect.</string>
     <string name="pairing">Connecting</string>
     <string name="pair_not_now">Not now</string>
     <string name="pair_needs_lock">Set a screen lock first. Your sign-ins live on this phone, so it needs one.</string>
@@ -113,6 +115,7 @@
     <string name="ask_drm"><b>%1$s</b> wants to play protected content</string>
     <string name="ask_local_network"><b>%1$s</b> wants to reach devices on your network</string>
     <string name="ask_storage_access"><b>%1$s</b> wants to use its sign-in on <b>%2$s</b></string>
+    <string name="ask_popup"><b>%1$s</b> wants to open another page</string>
     <string name="allow">Allow</string>
     <string name="site_notifications">Site notifications</string>
     <string name="downloading">Downloading</string>
@@ -188,6 +191,8 @@
     <string name="default_browser_on_detail">Links from other apps open in a free slot, or Still asks which one to replace</string>
     <string name="site_notifications_setting">Sites can ask to send notifications</string>
     <string name="site_notifications_detail">Sites you already allowed keep sending them</string>
+    <string name="walled_pages">Wall pages off</string>
+    <string name="walled_pages_detail">Even a page that breaks in can\'t open Still\'s files, where your cookies and passwords are. Turn it off only if videos don\'t play. Counts from the next time Still starts</string>
     <string name="site_protection">Site protection</string>
     <string name="tracking_protection">Tracking protection</string>
     <string name="tracking_protection_on">Trackers can\'t follow you on %1$s</string>

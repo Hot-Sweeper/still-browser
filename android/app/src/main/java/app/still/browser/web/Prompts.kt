@@ -71,6 +71,9 @@ class Prompts : PromptDelegate {
         return GeckoResult.fromValue(prompt.confirm(if (shared) PromptDelegate.SharePrompt.Result.SUCCESS else PromptDelegate.SharePrompt.Result.FAILURE))
     }
 
+    /** The page went away (another slot, another address): its wish to open a page goes with it. */
+    fun leftPage() { if ((ask as? Ask.Permission)?.asked == Asked.Popup) dismiss() }
+
     fun dismiss() {
         val current = ask ?: return
         ask = null
@@ -138,8 +141,15 @@ class Prompts : PromptDelegate {
     override fun onLoginSelect(session: GeckoSession, request: PromptDelegate.AutocompleteRequest<Autocomplete.LoginSelectOption>) =
         show { Ask.PickLogin(hostOf(request.options.firstOrNull()?.value?.origin), request, it) }
 
-    override fun onPopupPrompt(session: GeckoSession, prompt: PromptDelegate.PopupPrompt): GeckoResult<PromptResponse> =
-        GeckoResult.fromValue(prompt.confirm(AllowOrDeny.ALLOW))
+    /** A page opening another one that you did not tap for (what you tap opens by itself): it asks, from the page you look at only. */
+    override fun onPopupPrompt(session: GeckoSession, prompt: PromptDelegate.PopupPrompt): GeckoResult<PromptResponse> {
+        val slots = app.still.browser.StillApp.instance.slots
+        val site = slots.currentSlot.takeIf { it.session === session }?.host
+        if (site.isNullOrEmpty() || ask != null) return GeckoResult.fromValue(prompt.confirm(AllowOrDeny.DENY))
+        val result = GeckoResult<PromptResponse>()
+        askPermission(Ask.Permission(Asked.Popup, site, null) { allow, _ -> result.complete(prompt.confirm(if (allow) AllowOrDeny.ALLOW else AllowOrDeny.DENY)) })
+        return result
+    }
 
     override fun onBeforeUnloadPrompt(session: GeckoSession, prompt: PromptDelegate.BeforeUnloadPrompt): GeckoResult<PromptResponse> =
         GeckoResult.fromValue(prompt.confirm(AllowOrDeny.ALLOW))

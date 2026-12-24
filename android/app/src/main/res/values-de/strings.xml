@@ -44,6 +44,8 @@
     <string name="pair_host">Adresse deines Zuhauses</string>
     <string name="pair_code">Code</string>
     <string name="pair_go">Verbinden</string>
+    <string name="pair_confirm">Verbinde dich nur, wenn %1$s dein eigener Computer ist. Er bekommt deine Lesezeichen, Passwörter, Anmeldungen und den Verlauf.</string>
+    <string name="pair_not_tailnet">Diese Adresse liegt nicht in deinem Tailnet, deshalb hat Still sich nicht verbunden.</string>
     <string name="pairing">Wird verbunden</string>
     <string name="pair_not_now">Nicht jetzt</string>
     <string name="pair_needs_lock">Richte zuerst eine Displaysperre ein. Deine Anmeldungen liegen auf diesem Telefon, also braucht es eine.</string>
@@ -111,6 +113,7 @@
     <string name="ask_storage"><b>%1$s</b> möchte seine Daten auf diesem Handy behalten</string>
     <string name="ask_drm"><b>%1$s</b> möchte geschützte Inhalte abspielen</string>
     <string name="ask_local_network"><b>%1$s</b> möchte Geräte in deinem Netzwerk erreichen</string>
+    <string name="ask_popup"><b>%1$s</b> möchte eine weitere Seite öffnen</string>
     <string name="ask_storage_access"><b>%1$s</b> möchte seine Anmeldung auf <b>%2$s</b> nutzen</string>
     <string name="allow">Erlauben</string>
     <string name="site_notifications">Mitteilungen von Websites</string>
@@ -187,6 +190,8 @@
     <string name="default_browser_on_detail">Links aus anderen Apps öffnen sich in einem freien Platz, oder Still fragt, welchen es ersetzen soll</string>
     <string name="site_notifications_setting">Seiten dürfen fragen, ob sie Mitteilungen senden</string>
     <string name="site_notifications_detail">Seiten, die du schon erlaubt hast, senden weiter</string>
+    <string name="walled_pages">Seiten abschotten</string>
+    <string name="walled_pages_detail">Selbst eine Seite, die einbricht, kann Stills Dateien nicht öffnen, wo deine Cookies und Passwörter liegen. Nur ausschalten, wenn Videos nicht laufen. Gilt ab dem nächsten Start von Still</string>
     <string name="site_protection">Schutz für diese Seite</string>
     <string name="tracking_protection">Schutz vor Trackern</string>
     <string name="tracking_protection_on">Tracker können dir auf %1$s nicht folgen</string>

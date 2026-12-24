@@ -118,7 +118,6 @@ class Slots(private val app: StillApp) {
     interface Listener {
         fun onScroll(slot: Slot, dy: Int) {}
         fun onNewSlot(index: Int) {}
-        fun onPairLink(uri: String) {}
         /** A page went full screen (a video) or came back; [wide] when what fills it is wider than tall. */
         fun onFullScreen(full: Boolean, wide: Boolean) {}
         /** A long press on a link, an image or a video. */
@@ -159,6 +158,7 @@ class Slots(private val app: StillApp) {
     val currentSlot get() = all[current]
 
     fun select(index: Int) {
+        if (index != current) prompts.leftPage()
         current = index.coerceIn(0, 4)
         app.store.currentSlot = current
         app.store.changed()
@@ -176,7 +176,8 @@ class Slots(private val app: StillApp) {
 
     private fun revive(slot: Slot, why: String) {
         val saved = app.store.slots[slot.index] ?: return
-        CrashLog.note("page-$why", "Slot ${slot.index + 1}: ${saved.url}")
+        // The page, without what may identify you in its address.
+        CrashLog.note("page-$why", "Slot ${slot.index + 1}: ${saved.url.substringBefore('?').substringBefore('#')}")
         app.reportSoon()
         // A page that keeps crashing waits longer each time instead of looping.
         val now = System.currentTimeMillis()
@@ -193,12 +194,58 @@ class Slots(private val app: StillApp) {
         }, wait)
     }
 
+    /** Who a link came from, until it opens: the page that asked for it, or null for another app. */
+    private class From(val url: String, val page: GeckoSession?)
+    private var from: From? = null
+
+    /**
+     * Loads [url] in [session] as what it is: something you typed or picked, a page's own link
+     * (it keeps the page's rights and referrer, so a site cannot pass its link off as yours),
+     * or a link from another app.
+     */
+    private fun load(session: GeckoSession, url: String) {
+        val source = from?.takeIf { it.url == url }
+        from = null
+        val page = source?.page
+        // "Open image" on a picture that lies inside the page: the only data: address that opens on its own.
+        val picture = if (url.startsWith("data:image/")) GeckoSession.LOAD_FLAGS_FORCE_ALLOW_DATA_URI else 0
+        when {
+            source == null -> session.loadUri(url)
+            page != null && page.isOpen -> session.load(GeckoSession.Loader().uri(url).referrer(page).flags(picture))
+            else -> session.load(GeckoSession.Loader().uri(url).flags(GeckoSession.LOAD_FLAGS_EXTERNAL or picture))
+        }
+    }
+
+    /** A link from another app. */
+    fun openFromApp(url: String) { from = From(url, null); openSomewhere(url) }
+
+    /** A page's link, opened in a slot of its own. Only web pages: never files, settings or Still's own pages. */
+    fun openFromPage(page: GeckoSession?, url: String) {
+        when (android.net.Uri.parse(url).scheme?.lowercase()) {
+            "http", "https", "blob", "data" -> Unit
+            "about" -> if (url != "about:blank") return
+            "moz-extension" -> if (page == null || !ownPage(page, url)) return
+            "still-pair", null -> return
+            in WEB_SCHEMES -> return
+            else -> { openExternal(page ?: return, url); return }
+        }
+        from = From(url, page)
+        openSomewhere(url)
+    }
+
+    /** An extension's page may open its other pages; a site may not. */
+    private fun ownPage(page: GeckoSession, url: String): Boolean {
+        val here = android.net.Uri.parse(all.firstOrNull { it.session === page }?.url.orEmpty())
+        val there = android.net.Uri.parse(url)
+        return here.scheme == "moz-extension" && here.host == there.host
+    }
+
     fun open(index: Int, url: String) {
         val slot = all[index]
         slot.closing = false
         val session = slot.session ?: createSession(slot)
         slot.url = url
-        session.loadUri(url)
+        load(session, url)
         select(index)
         persist(slot)
     }
@@ -225,7 +272,7 @@ class Slots(private val app: StillApp) {
 
     /** Opens [url] in a free slot, or asks which slot to use when all five are in use. */
     fun openSomewhere(url: String) {
-        showing(url)?.let { there -> select(there); listener?.onAlreadyOpen(there); return }
+        showing(url)?.let { there -> from = null; select(there); listener?.onAlreadyOpen(there); return }
         val free = firstEmpty()
         when {
             free != null -> { open(free, url); listener?.onNewSlot(free) }
@@ -338,11 +385,8 @@ class Slots(private val app: StillApp) {
             override fun onCanGoForward(session: GeckoSession, canGoForward: Boolean) { slot.canGoForward = canGoForward }
 
             override fun onLoadRequest(session: GeckoSession, request: GeckoSession.NavigationDelegate.LoadRequest): GeckoResult<AllowOrDeny>? {
-                // The pairing code opens Still's own pairing, never a page.
-                if (request.uri.startsWith("still-pair:")) {
-                    listener?.onPairLink(request.uri)
-                    return GeckoResult.deny()
-                }
+                // Pairing hands your passwords to a computer: no page can ask for it.
+                if (request.uri.startsWith("still-pair:", ignoreCase = true)) return GeckoResult.deny()
                 // "Continue to HTTP site" on Still's HTTPS-only notice. Only a tap
                 // on the notice shown for that very page counts, so no page can
                 // make an exception for itself.
@@ -370,7 +414,7 @@ class Slots(private val app: StillApp) {
             }
 
             override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession>? {
-                openSomewhere(uri)
+                openFromPage(session, uri)
                 return null
             }
 
@@ -425,6 +469,7 @@ class Slots(private val app: StillApp) {
 
         session.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onPageStart(session: GeckoSession, url: String) {
+                if (slot.index == current) prompts.leftPage()
                 slot.reading = 0f
                 slot.ownFooter = false
                 slot.loading = true
@@ -510,8 +555,9 @@ class Slots(private val app: StillApp) {
                         listener?.onHaptic(json.optString("kind"))
                         return null
                     }
-                    // Still Search's page in this slot.
-                    return StillSearch.answer(app, json)
+                    // Still Search's page in this slot. Only that page: Still's scripts run inside
+                    // every site, and a site that broke into its process could speak as them.
+                    return StillSearch.answer(app, json, sender)
                 }
             }, "still")
         }
@@ -528,6 +574,8 @@ class Slots(private val app: StillApp) {
             else android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(uri))
         }.getOrNull() ?: return
         // Only what a link may open: no named components, never Still itself.
+        // Nothing a page may reach inside Still or in files: not pairing, not a content address.
+        if (intent.data?.scheme?.lowercase() in PRIVATE_SCHEMES) return
         intent.addCategory(android.content.Intent.CATEGORY_BROWSABLE)
         intent.component = null
         intent.selector = null
@@ -536,7 +584,7 @@ class Slots(private val app: StillApp) {
         val opened = intent.`package` != app.packageName && runCatching { app.startActivity(intent) }.isSuccess
         when {
             opened -> Unit
-            fallback != null -> session.loadUri(fallback)
+            fallback != null -> session.load(GeckoSession.Loader().uri(fallback).referrer(session))
             intent.`package` != null && intent.`package` != app.packageName ->
                 runCatching { app.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("market://details?id=${intent.`package`}")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
                     .onFailure { android.widget.Toast.makeText(app, R.string.no_app_for_link, android.widget.Toast.LENGTH_SHORT).show() }
@@ -581,6 +629,7 @@ class Slots(private val app: StillApp) {
 
     private companion object {
         const val CONTINUE_HTTP = "still-http:"
+        val PRIVATE_SCHEMES = setOf("still-pair", "content", "file", "android.resource", "package")
         val WEB_SCHEMES = setOf("http", "https", "about", "data", "blob", "file", "resource", "javascript", "moz-extension", "view-source", "still-pair")
     }
 }

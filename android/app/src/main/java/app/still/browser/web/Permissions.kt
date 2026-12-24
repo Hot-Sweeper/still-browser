@@ -12,7 +12,7 @@ import org.mozilla.geckoview.GeckoSession.PermissionDelegate.ContentPermission
 import org.mozilla.geckoview.GeckoSession.PermissionDelegate.MediaSource
 
 /** What a site asks for, with the sentence and icon its line uses. */
-enum class Asked { Location, Notifications, Camera, Microphone, CameraAndMicrophone, Storage, ProtectedMedia, LocalNetwork, StorageAccess }
+enum class Asked { Location, Notifications, Camera, Microphone, CameraAndMicrophone, Storage, ProtectedMedia, LocalNetwork, StorageAccess, Popup }
 
 /**
  * Sites asking for your location, camera, microphone, notifications and the
@@ -78,7 +78,9 @@ class SitePermissions(private val app: StillApp, private val prompts: Prompts) :
             camera != null -> Asked.Camera
             else -> Asked.Microphone
         }
-        val site = hostOf(uri)
+        // Remembered for this very origin: another port on the same machine is another site.
+        val at = android.net.Uri.parse(uri)
+        val site = if (at.scheme == "https" && at.port == -1) hostOf(uri) else "${at.scheme}://${at.encodedAuthority}"
         val key = "media:$site:${asked.name}"
         fun grant(remember: Boolean = false) {
             val needed = listOfNotNull(camera?.let { Manifest.permission.CAMERA }, mic?.let { Manifest.permission.RECORD_AUDIO }).toTypedArray()
