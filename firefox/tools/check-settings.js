@@ -1,14 +1,17 @@
 // Settings: the browser import picker, harness logos, the reasoning bars
 // and the round close button, in OLED and light, in a disposable profile.
 //
-//   node firefox/tools/check-settings.js real   detection on this computer and
-//                                               mounted Windows drives; imports
-//                                               Edge history and Opera GX
-//                                               bookmarks from Windows (if
-//                                               there) into the throwaway profile
-//   node firefox/tools/check-settings.js fake   a made-up home with Firefox,
-//                                               Chromium and Brave profiles:
-//                                               imports from them for real
+//   node firefox/tools/check-settings.js        a made-up home with Firefox,
+//                                               Chromium and Brave profiles, a
+//                                               made-up Windows drive with Edge
+//                                               and a made-up T3 Code: imports
+//                                               from them for real
+//   node firefox/tools/check-settings.js real   READS YOUR OWN BROWSERS: those
+//                                               on this computer and on mounted
+//                                               Windows drives. Imports Edge
+//                                               history and Opera GX bookmarks
+//                                               from Windows (if there) into the
+//                                               throwaway profile
 //
 // Screenshots go to STILL_SHOTS (default firefox/.local/checks/still-settings).
 const assert = require('node:assert/strict');
@@ -16,7 +19,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const mode = process.argv[2] === 'fake' ? 'fake' : 'real';
+// Your own browsers are read only with that word, never by a run without one.
+const mode = process.argv[2] === 'real' ? 'real' : 'fake';
 const out = process.env.STILL_SHOTS || path.join(__dirname, '..', '.local', 'checks', 'still-settings');
 const realHome = os.homedir();
 let fakeHome = null;
@@ -26,8 +30,15 @@ if (mode === 'fake') {
   process.env.XDG_DATA_HOME = process.env.XDG_DATA_HOME || path.join(realHome, '.local', 'share');
   process.env.HOME = fakeHome;
   process.env.XDG_CONFIG_HOME = path.join(fakeHome, '.config');
-  // The harness list still comes from the real T3 caches (read only).
-  process.env.T3CODE_HOME = path.join(realHome, '.t3');
+  // T3 Code as Settings sees it: two harnesses, one with levels and Ultracode.
+  process.env.T3CODE_HOME = path.join(fakeHome, '.t3');
+  const caches = path.join(fakeHome, '.t3', 'caches');
+  fs.mkdirSync(caches, { recursive: true });
+  const harness = (displayName, models) => JSON.stringify({ enabled: true, installed: true, status: 'ready', displayName, models });
+  const levels = ['low', 'medium', 'high', 'max'].map((id) => ({ id, label: id[0].toUpperCase() + id.slice(1), isDefault: id === 'high' }));
+  fs.writeFileSync(path.join(caches, 'claudeAgent.json'), harness('Claude', [{ slug: 'claude-opus-5-5', name: 'Claude Opus', capabilities: { optionDescriptors: [
+    { id: 'effort', label: 'Reasoning', type: 'select', options: levels }, { id: 'ultracode', label: 'Ultracode', type: 'boolean' }] } }]));
+  fs.writeFileSync(path.join(caches, 'codex.json'), harness('Codex', [{ slug: 'one', name: 'One' }]));
 }
 const { launch } = require('./session');
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -85,12 +96,13 @@ const makeFakeBrowsers = `
     };
     await chromium(PathUtils.join(root, ".config", "chromium"), "Chromium", true);
     await chromium(PathUtils.join(root, ".config", "BraveSoftware", "Brave-Browser"), "Brave", false);
+    await chromium(PathUtils.join(root, "drives", "c", "Users", "sam", "AppData", "Local", "Microsoft", "Edge", "User Data"), "Edge", false);
   })().then(() => done("ok"), (error) => done("error: " + error));
 `;
 
 async function main() {
   fs.mkdirSync(out, { recursive: true });
-  const session = await launch({ headless: true, args: ['--width', '1280', '--height', '900'], prefs: { 'still.chat.agent': 't3', 'still.chat.choice.t3.harness': 'claudeAgent', 'still.chat.choice.t3.model': 'claude-opus-5-5' } });
+  const session = await launch({ headless: true, args: ['--width', '1280', '--height', '900'], prefs: { 'still.chat.agent': 't3', 'still.chat.choice.t3.harness': 'claudeAgent', 'still.chat.choice.t3.model': 'claude-opus-5-5', 'still.import.testHome': fakeHome || '' } });
   const m = session.marionette;
   const shots = [];
   const shot = async (name, selector, pad = 16) => {
@@ -123,7 +135,7 @@ async function main() {
     // Windows browsers carry the account when several have some: "Edge on Windows (tim)".
     const idOf = (label) => (found.find((b) => b.label === label) || found.find((b) => b.label.startsWith(`${label} (`)))?.id;
     if (mode === 'fake') {
-      assert.deepEqual(found.filter((b) => b.id.startsWith('linux-')).map((b) => b.label).sort(), ['Brave', 'Chromium', 'Firefox']);
+      assert.deepEqual(found.map((b) => b.label).sort(), ['Brave', 'Chromium', 'Edge on Windows', 'Firefox'], 'the made-up browsers, and no other');
       assert.deepEqual(found.find((b) => b.label === 'Firefox').kinds, ['signins', 'bookmarks', 'history']);
     }
 

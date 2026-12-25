@@ -27,8 +27,12 @@ const CHROME_EPOCH_MS = 11644473600000;
 /** An error a person can read as it is. Any other is Firefox's own English, and stays in the console. */
 const plain = (text) => Object.assign(new Error(text), { plain: true });
 
+// Checks look into a home they made up (tools/session.js), whose "drives" stand
+// for mounted Windows drives, and never into the person's own browsers.
+const madeUpHome = () => Services.prefs.getStringPref("still.import.testHome", "");
+
 function appData(...parts) {
-  return PathUtils.join(Services.dirsvc.get("AppData", Ci.nsIFile).path, ...parts);
+  return PathUtils.join(madeUpHome() ? home("AppData", "Roaming") : Services.dirsvc.get("AppData", Ci.nsIFile).path, ...parts);
 }
 
 export const SOURCES = {
@@ -375,11 +379,11 @@ export function showImportWindow(win) {
 }
 
 function home(...parts) {
-  return PathUtils.join(Services.dirsvc.get("Home", Ci.nsIFile).path, ...parts);
+  return PathUtils.join(madeUpHome() || Services.dirsvc.get("Home", Ci.nsIFile).path, ...parts);
 }
 
 function configHome(...parts) {
-  const xdg = Services.env.get("XDG_CONFIG_HOME");
+  const xdg = madeUpHome() ? "" : Services.env.get("XDG_CONFIG_HOME");
   return xdg ? PathUtils.join(xdg, ...parts) : home(".config", ...parts);
 }
 
@@ -450,9 +454,8 @@ async function scanFor(base, depth, hits = [], budget = { left: 20000 }) {
   return hits;
 }
 
-// Users on mounted Windows drives: { drive, user, local, roaming }.
-async function windowsUsers() {
-  if (IS_WINDOWS) return [];
+async function windowsDrives() {
+  if (madeUpHome()) return children(home("drives"));
   let mounts = "";
   try { mounts = await IOUtils.readUTF8("/proc/mounts"); } catch {}
   const points = new Set();
@@ -470,9 +473,15 @@ async function windowsUsers() {
       for (const second of await children(first)) points.add(second);
     }
   }
+  return points;
+}
+
+// Users on mounted Windows drives: { drive, user, local, roaming }.
+async function windowsUsers() {
+  if (IS_WINDOWS) return [];
   const users = [];
   const seen = new Set();
-  for (const drive of points) {
+  for (const drive of await windowsDrives()) {
     for (const user of await children(PathUtils.join(drive, "Users"))) {
       if (/^(public|default|default user|all users|defaultuser\d*)$/i.test(PathUtils.filename(user))) continue;
       const local = PathUtils.join(user, "AppData", "Local");
@@ -692,7 +701,7 @@ async function chromiumProfile(dir) {
 
 // Every place to look: { base, depth, system, user }.
 async function searchPlaces() {
-  if (IS_WINDOWS) {
+  if (IS_WINDOWS && !madeUpHome()) {
     const local = Services.env.get("LOCALAPPDATA") || PathUtils.join(Services.dirsvc.get("Home", Ci.nsIFile).path, "AppData", "Local");
     return [{ base: appData(), depth: 2, system: "windows" }, { base: local, depth: 3, system: "windows" }];
   }
@@ -715,7 +724,7 @@ const MIGRATOR_KEYS = new Set(["chrome", "chrome-beta", "chrome-dev", "canary", 
 
 async function findWithMigrators() {
   const utils = migrationUtils();
-  if (!utils) return [];
+  if (!utils || madeUpHome()) return [];
   const R = utils.resourceTypes;
   const found = [];
   for (const key of utils.availableMigratorKeys) {
