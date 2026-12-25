@@ -6,15 +6,16 @@ export function createUpdateRow(doc, makeIcon, initial) {
     node.className = cls;
     return node;
   };
-  const row = element('div', 'st-update');
+  // A trusted part (PACK-FORMAT.md): a pack changes neither its icon nor what its colours say.
+  const row = element('div', 'st-update st-trusted');
   const copy = element('span', 'st-update-copy');
   const heading = element('strong', 'st-update-title');
   const detail = element('small', 'st-update-note');
   const action = element('button', 'st-update-action');
   action.type = 'button';
   copy.append(heading, detail);
-  row.append(makeIcon('check'), copy, action);
-  let glyph = 'check';
+  row.append(makeIcon('reload'), copy, action);
+  let glyph = 'reload';
   let check;
   let run;
   const checkNow = () => { if (check) check(); };
@@ -31,7 +32,9 @@ export function createUpdateRow(doc, makeIcon, initial) {
   });
 
   // Keep the focused control and the ring in place between progress events.
-  row.setUpdate = ({ title, note = '', icon = 'check', onCheck, label, onAction, progress, checking = false }) => {
+  // checked: a check worked and there is nothing newer. Only then the tick; without it the sign for checking.
+  row.setUpdate = ({ title, note = '', icon = 'check', checked = false, onCheck, label, onAction, progress, checking = false }) => {
+    if (icon === 'check' && (!checked || checking)) icon = 'reload';
     if (icon !== glyph) {
       row.firstElementChild.replaceWith(makeIcon(icon));
       glyph = icon;

@@ -12,8 +12,22 @@
 //     MIDI, devices, ...), and media device listing,
 //   - checks the requests a slot frame makes against the hosts its module
 //     declared (request(details), for the app's own onBeforeRequest),
+//   - ends a module that makes a frame inside its own, however it was made: such
+//     a frame has a window of its own, where WebRTC and the rest are back. Its
+//     process is killed as soon as Chromium makes the frame, before anything can
+//     load in it; other modules that shared the process start again
+//     (StillUI.slotLost). A module therefore runs only in a process the app's
+//     own page is not in, which is what Chromium does with sandboxed frames,
+//   - keeps WebRTC in the whole window off UDP ('disable_non_proxied_udp'; it
+//     could still open TCP connections and look names up, so that is a second
+//     fence and not the first). No Still app uses WebRTC; one that does passes
+//     { webrtc: true },
 //   - tells the page what it stopped (StillUI.slotBlocked), so the module stops,
-//   - declares itself to every page it guards (StillUI.slotGuard).
+//   - declares itself to every page it guards (StillUI.slotGuard),
+//   - tells every page whether Electron knows of a screen reader
+//     (app.accessibilitySupportEnabled), at the start and when that changes
+//     (StillUI.slotReader): only then may focus stay in a module that nobody
+//     pressed or tabbed into.
 //
 // One call in the main process, before any window opens:
 //
@@ -29,7 +43,7 @@
 // is not a slot frame. Without them other frames keep Electron's default.
 //
 // Qt WebEngine: slot_guard_qt.py (PySide6) and slot_guard_qt.h (C++).
-// The Still browser: the extension guards its own frames.
+// Firefox (the Still browser): slot-guard-firefox.sys.mjs.
 'use strict';
 
 const FRAME = /\/slot-frame\.html$/;
@@ -48,12 +62,14 @@ function createGuard({ requests = false } = {}) {
   // frameTreeNodeId -> { token, hosts, parent }: recorded at the frame's first
   // navigation, before any module code exists, so a module cannot change it.
   const frames = new Map();
+  let opts = {};
   const id = (frame) => { try { return frame?.frameTreeNodeId; } catch { return undefined; } };
   const known = (frame) => frames.get(id(frame));
-  const say = (target, token, what) => {
-    const js = `window.StillUI && window.StillUI.slotBlocked && window.StillUI.slotBlocked(${JSON.stringify({ token, what })})`;
+  const call = (target, name, given) => {
+    const js = `window.StillUI && window.StillUI.${name} && window.StillUI.${name}(${JSON.stringify(given)})`;
     try { target?.executeJavaScript(js).catch(() => {}); } catch { /* the page went away */ }
   };
+  const say = (target, token, what) => call(target, 'slotBlocked', { token, what });
   const report = (frame, what, wc) => {
     const k = known(frame);
     let parent = k?.parent || null;
@@ -66,10 +82,64 @@ function createGuard({ requests = false } = {}) {
     return FRAME.test(bare(url)) || isOpaque(origin) || isOpaque(details.securityOrigin) || isOpaque(details.requestingOrigin) || String(url).startsWith('null');
   };
 
+  /** The slot frame a frame sits in, or null. */
+  const slotOver = (frame) => {
+    try { for (let f = frame?.parent; f; f = f.parent) if (known(f) || FRAME.test(bare(f.url))) return f; } catch { /* gone */ }
+    return null;
+  };
+  const processOf = (frame) => { try { return frame?.osProcessId || 0; } catch { return 0; } };
+  /** A frame inside a module's: its process ends now, before the frame can load anything. */
+  function endInner(slot, wc) {
+    const { webContents } = require('electron');
+    const pid = processOf(slot);
+    // Never the process of a page of the app's own (a module does not run there: did-frame-navigate, below).
+    if (pid && !webContents.getAllWebContents().some((one) => processOf(one.mainFrame) === pid)) {
+      const lost = [];
+      for (const one of webContents.getAllWebContents()) {
+        let all = [];
+        try { all = one.mainFrame.framesInSubtree; } catch { /* gone */ }
+        for (const f of all) { const k = known(f); if (k && f !== slot && id(f) !== id(slot) && processOf(f) === pid) lost.push({ ...k, frame: f }); }
+      }
+      try { process.kill(pid, 'SIGKILL'); } catch { /* ended already */ }
+      report(slot, 'frame', wc);
+      // Once Chromium has seen it go: a frame made before that would be put into the dead process.
+      const from = Date.now(), here = () => lost.some((k) => processOf(k.frame) === pid);
+      (function again() {
+        if (here() && Date.now() - from < 2000) { setTimeout(again, 20); return; }
+        for (const k of lost) call(k.parent, 'slotLost', { tokens: [k.token] });
+      })();
+    } else report(slot, 'frame', wc);
+  }
+
+  const pages = new Set();
+  let reader = null;
+  let app = null;
+  try { app = require('electron').app || null; } catch { /* a test without Electron */ }
+  const isThere = () => app?.accessibilitySupportEnabled === true;
+  /** Whether there is a screen reader, to one page or to all when it changed. */
+  function tellReader(wc) { call(wc, 'slotReader', isThere()); }
+  function followReader() {
+    if (reader !== null) return;
+    reader = isThere();
+    if (!app) return;
+    const look = () => { if (isThere() === reader) return; reader = !reader; for (const wc of pages) tellReader(wc); };
+    app.on('accessibility-support-changed', look);
+    app.on('browser-window-focus', look); // not every system tells
+  }
+
   /** Navigation: a slot frame loads slot-frame.html once, then never moves. */
   function guardContents(wc) {
     if (!wc || wc.__stillSlotGuard) return;
     wc.__stillSlotGuard = true;
+    pages.add(wc);
+    followReader();
+    if (opts.webrtc !== true) try { wc.setWebRTCIPHandlingPolicy('disable_non_proxied_udp'); } catch { /* not a page */ }
+    wc.on('frame-created', (e, { frame } = {}) => { const slot = slotOver(frame); if (slot) endInner(slot, wc); });
+    wc.on('did-frame-navigate', (e, url, code, text, isMain, processId, routingId) => {
+      if (isMain || !FRAME.test(bare(url))) return;
+      const f = require('electron').webFrameMain.fromId(processId, routingId);
+      if (f && processOf(f) === processOf(wc.mainFrame)) report(f, 'process', wc);
+    });
     wc.on('will-frame-navigate', (e) => {
       if (e.isMainFrame) return;
       const f = e.frame;
@@ -86,10 +156,11 @@ function createGuard({ requests = false } = {}) {
       try { url = f?.url || ''; origin = f?.origin; } catch { /* gone */ }
       if (FRAME.test(bare(url)) || isOpaque(origin) && url && !/^about:blank/.test(url)) { e.preventDefault(); report(f, 'leave', wc); }
     });
-    wc.on('destroyed', () => { for (const [k, v] of frames) { try { if (v.parent?.isDestroyed?.()) frames.delete(k); } catch { frames.delete(k); } } });
+    wc.on('destroyed', () => { pages.delete(wc); for (const [k, v] of frames) { try { if (v.parent?.isDestroyed?.()) frames.delete(k); } catch { frames.delete(k); } } });
     // Declare the guard to every page this contents shows, before its slots matter.
     const declare = () => {
-      try { wc.executeJavaScript(`window.StillUI && window.StillUI.slotGuard && window.StillUI.slotGuard({ navigation: true, permissions: true, requests: true, host: 'electron' })`).catch(() => {}); } catch { /* gone */ }
+      tellReader(wc);
+      try { wc.executeJavaScript(`window.StillUI && window.StillUI.slotGuard && window.StillUI.slotGuard({ navigation: true, permissions: true, requests: true, inner: true, host: 'electron' })`).catch(() => {}); } catch { /* gone */ }
     };
     wc.on('dom-ready', declare);
     wc.on('did-finish-load', declare);
@@ -98,7 +169,6 @@ function createGuard({ requests = false } = {}) {
   }
 
   const sessions = new WeakSet();
-  let opts = {};
   /** Permissions: slot frames get none; everything else goes to the app's own handlers. */
   function guardSession(ses) {
     if (!ses || sessions.has(ses)) return;

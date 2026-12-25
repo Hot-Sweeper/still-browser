@@ -10,7 +10,7 @@
 }
 /* Updates. Also used alone in browser chrome. */
 .st-update {
-  box-sizing: border-box; display: flex; align-items: center;
+  box-sizing: border-box; display: flex; flex-wrap: wrap; row-gap: 6px; align-items: center;
   width: 100%; min-width: 0; min-height: calc(56px * var(--st-density, 1)); padding: calc(8px * var(--st-density, 1)) 14px;
   color: var(--still-text); text-align: start;
   transition: background-color var(--still-dur-hover) var(--still-ease-out), scale var(--still-dur-press-out) var(--still-ease-out-strong);
@@ -20,12 +20,14 @@
   fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
   color: var(--still-muted);
 }
-.st-update-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* The words keep a readable width: a long button in a narrow panel goes under them, at the end. */
+.st-update-copy { flex: 1 1 180px; min-width: 0; margin-inline-end: 12px; overflow-wrap: anywhere; }
+.st-update-copy:last-child, .st-update-copy:has(+ [hidden]) { margin-inline-end: 0; }
 .st-update-title { display: block; font-size: calc(15px * var(--st-type)); line-height: calc(21px * var(--st-type)); font-weight: 560; }
 .st-update-note { display: block; white-space: pre-line; font-size: calc(12.5px * var(--st-type)); line-height: calc(17px * var(--st-type)); font-weight: 450; color: var(--still-muted); font-variant-numeric: tabular-nums; }
 .st-update .st-update-action {
   box-sizing: border-box; display: inline-flex; align-items: center; gap: 8px;
-  flex: none; margin: 0; margin-inline-start: 12px; min-height: 36px; padding: 0 12px;
+  flex: none; margin: 0; margin-inline-start: auto; min-height: 36px; padding: 0 12px;
   border: none; border-radius: max(calc(18px * var(--st-r)), var(--st-round)); background: var(--still-text); color: var(--still-canvas);
   font: inherit; font-size: calc(14px * var(--st-type)); font-weight: 600; white-space: nowrap; opacity: 1;
   transition: background-color var(--still-dur-hover) var(--still-ease-out), scale var(--still-dur-press-out) var(--still-ease-out-strong);
@@ -39,8 +41,8 @@
 .st-update[aria-disabled="false"], .st-update-action:enabled { cursor: pointer; }
 .st-update[aria-disabled="false"]:hover { background: color-mix(in srgb, var(--still-text) 7%, transparent); }
 .st-update-action:enabled:hover { background: color-mix(in srgb, var(--still-text) 88%, var(--still-canvas)); }
-.st-update:focus-visible, .st-update-action:focus-visible { outline: 2px solid var(--still-accent); }
-.st-update:focus-visible { outline-offset: -2px; }
+.st-update:focus-visible, .st-update-action:focus-visible { outline: 2px solid var(--st-ring, var(--still-accent)); }
+.st-update:focus-visible { outline-offset: -4px; border-radius: calc(12px * var(--st-r, 1)); box-shadow: none; }
 .st-update-action:focus-visible { outline-offset: 2px; }
 @media (prefers-reduced-motion: no-preference) {
   .st-update[aria-disabled="false"]:active { scale: var(--still-row-press-scale); transition-duration: var(--still-dur-press-in); }
@@ -50,7 +52,8 @@
 .st-update { container: update / inline-size; }
 @container update (max-width: 304px) {
   .st-update > svg { margin-inline: 0 8px; }
-  .st-update .st-update-action { margin-inline-start: 8px; padding-inline: 9px; gap: 5px; font-size: calc(13px * var(--st-type)); }
+  .st-update-copy { margin-inline-end: 8px; }
+  .st-update .st-update-action { padding-inline: 9px; gap: 5px; font-size: calc(13px * var(--st-type)); }
   .st-update-title { font-size: calc(14px * var(--st-type)); }
 }
 /* End Updates */

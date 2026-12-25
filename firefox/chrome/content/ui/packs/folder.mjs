@@ -63,8 +63,10 @@ async function writeAtomic(file, data, mode = 0o644) {
   await fsp.mkdir(path.dirname(file), { recursive: true });
   const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`);
   const fh = await fsp.open(tmp, 'w', mode);
-  try { await fh.writeFile(data); await fh.sync(); } finally { await fh.close(); }
-  await fsp.rename(tmp, file);
+  try {
+    try { await fh.writeFile(data); await fh.sync(); } finally { await fh.close(); }
+    await fsp.rename(tmp, file);
+  } catch (e) { await fsp.rm(tmp, { force: true }).catch(() => {}); throw e; } // a full disk keeps no half of it
 }
 
 /** packs/.lock, shared with every Still app: exclusive create, our pid inside. */

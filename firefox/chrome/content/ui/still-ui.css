@@ -92,7 +92,9 @@
 .st-ic { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 /* --------------------------------------------------------------- focus
-   Still's keyboard ring: the accent at 70 %, 2 px, never a hard white line.
+   Still's keyboard ring: the accent at 70 %, 2 px, never a hard white line, and always
+   round: it takes the shape of what it is on, and in a card it lies a little inside,
+   its corners concentric with the card's, never a box from edge to edge.
    A focused text field gets a 1 px accent hairline at 55 % instead. */
 :where(.st-ui) :focus-visible { outline: 2px solid var(--st-ring); outline-offset: 2px; }
 .st-field {
@@ -134,6 +136,8 @@
 .st-pill:active { scale: var(--still-press-scale); transition-duration: var(--still-dur-press-in); }
 .st-pill.st-primary { background: var(--still-text); color: var(--still-canvas); box-shadow: none; }
 .st-pill.st-primary:hover { background: color-mix(in srgb, var(--still-text) 88%, var(--still-canvas)); }
+/* Red words for what takes something away, as in a menu; red all over once the hand is on it. */
+.st-pill.st-danger { color: color-mix(in srgb, var(--still-danger) 80%, var(--still-text)); }
 .st-pill.st-danger:hover { background: var(--still-danger); color: #fff; box-shadow: none; }
 .st-pill.st-danger:active { background: var(--still-danger-press); }
 .st-pill .st-ic { width: 16px; height: 16px; margin-left: -3px; }
@@ -173,7 +177,7 @@
 .st-row:hover { background: var(--st-fill-hover); }
 .st-row:active { scale: var(--still-row-press-scale); background: var(--st-fill-press); transition-duration: var(--still-dur-press-in); }
 .st-row.st-soul:hover, .st-row[aria-current]:hover { background: var(--still-soul-fill); }
-.st-row:focus-visible { outline-offset: -2px; }
+.st-row:focus-visible { outline-offset: -4px; }
 .st-row-copy { min-width: 0; flex: 1; display: grid; gap: 1px; }
 .st-row-copy > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .st-row-copy strong { font-weight: 550; }
@@ -280,8 +284,8 @@
 .st-theme-picker { display: grid; gap: 8px; }
 /* The chosen one's ring starts at the card's edge, the name under it where group titles start. */
 .st-swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-left: -5px; }
-.st-swatch-pick { position: relative; width: 50px; height: 50px; display: grid; place-items: center; border-radius: calc(12px * var(--st-r)); cursor: pointer; }
-.st-swatch-pick:focus-visible { outline: 2px solid var(--still-accent); outline-offset: 0; }
+.st-swatch-pick { position: relative; width: 50px; height: 50px; display: grid; place-items: center; border-radius: 50%; cursor: pointer; }
+.st-swatch-pick:focus-visible { outline: 2px solid var(--st-ring); outline-offset: -1px; }
 .st-swatch {
   width: 26px; height: 26px; border-radius: 50%;
   background: linear-gradient(135deg, var(--a) 50%, var(--b) 50%);
@@ -326,6 +330,34 @@
 .st-settings-close svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; transition: rotate var(--still-dur-press-out) var(--still-ease-out-strong); }
 .st-settings-close:hover svg { rotate: 90deg; }
 .st-settings-body { display: grid; gap: 34px; padding-bottom: 40px; }
+/* ----- the looks Still brings along (Packs page): a small window of each app in its own colours */
+.st-look-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 14px; padding: 6px 4px 0; }
+.st-look { position: relative; display: block; border-radius: 14px; cursor: pointer; transition: scale var(--still-dur-press-out) var(--still-ease-out-strong); }
+.st-look:active { scale: .98; transition-duration: var(--still-dur-press-in); }
+/* The chosen one's ring, 3 px off the window, round like it. */
+.st-look::after {
+  content: ""; position: absolute; inset: -4.5px; border-radius: 18.5px; pointer-events: none;
+  border: 1.5px solid var(--still-text); opacity: 0; scale: .97;
+  transition: opacity var(--still-dur-press-out) var(--still-ease-out), scale var(--still-dur-press-out) var(--still-ease-out-strong);
+}
+.st-look[aria-checked="true"]::after { opacity: 1; scale: 1; }
+.st-look:focus-visible { outline: none; }
+.st-look:focus-visible::after { opacity: 1; scale: 1; border: 2px solid var(--st-ring); }
+.st-look-window {
+  display: grid; align-content: space-between; height: 92px; padding: 14px 8px 8px; border-radius: inherit; overflow: hidden;
+  color: var(--still-text); background: var(--still-canvas);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--still-text) 15%, transparent);
+}
+.st-look-word { height: 19px; padding-inline: 6px; text-align: start; white-space: nowrap; font: 650 19px/19px "Still Inter", Inter, system-ui, sans-serif; letter-spacing: -.01em; }
+.st-look-word svg { display: inline-block; vertical-align: baseline; overflow: visible; fill: currentColor; }
+.st-look-row {
+  display: grid; grid-template-columns: 20px 1fr; align-items: center; gap: 8px; padding: 6px;
+  border-radius: calc(9px * var(--still-radius, 1)); background: var(--still-soul-fill); box-shadow: inset 0 0 0 1px var(--still-soul-edge);
+}
+.st-look-row i { height: 20px; border-radius: calc(5px * var(--still-radius, 1)); background: var(--still-accent); }
+.st-look-row > span { display: grid; gap: 5px; }
+.st-look-row b { height: 3px; width: 62%; border-radius: calc(2px * var(--still-radius, 1)); background: var(--still-text); }
+.st-look-row b + b { width: 38%; background: var(--still-muted); }
 .st-settings-group { display: grid; gap: 8px; }
 .st-settings-group > h3 { margin: 0; padding: 0 4px; color: var(--still-muted); font-size: calc(13px * var(--st-type)); font-weight: 650; }
 .st-settings-body.st-settling > * { pointer-events: none; }
@@ -341,11 +373,12 @@
   cursor: pointer;
   transition: background-color calc(var(--still-dur-hover) * 12 / 13) var(--still-ease-out), scale var(--still-dur-press-out) var(--still-ease-out-strong);
 }
-.st-settings-row:is(:hover, :focus-visible) { background: var(--st-fill-hover); }
-.st-settings-row:focus-visible { outline-offset: -2px; }
-/* The card clips its corners: the ring of a row at an end follows them. */
-.st-settings-rows > .st-settings-row:focus-visible:first-child { border-start-start-radius: calc(12px * var(--st-r)); border-start-end-radius: calc(12px * var(--st-r)); }
-.st-settings-rows > .st-settings-row:focus-visible:last-child { border-end-start-radius: calc(12px * var(--st-r)); border-end-end-radius: calc(12px * var(--st-r)); }
+.st-settings-row:hover { background: var(--st-fill-hover); }
+.st-settings-row:focus-visible { outline-offset: -4px; border-radius: calc(12px * var(--st-r)); box-shadow: none; }
+/* A row on its own in a sheet is a card of its own. */
+.st-review-body > .st-settings-row { margin-top: 14px; border-radius: calc(12px * var(--st-r)); background: var(--st-tint); }
+.st-review-body > .st-settings-row + .st-settings-row { margin-top: 8px; }
+.st-review-body > .st-settings-row:not(.st-info, .st-choice, .st-slide):hover { background: var(--st-fill-hover); }
 .st-settings-row:not(.st-info, :disabled, [aria-disabled="true"]):active { scale: var(--still-row-press-scale); transition-duration: calc(var(--still-dur-hover) * 12 / 13), var(--still-dur-press-in); }
 .st-settings-row.st-info { cursor: default; grid-template-columns: minmax(0, 1fr); }
 .st-settings-row.st-info:hover { background: transparent; }
@@ -356,7 +389,7 @@
 .st-chevron { width: 16px; height: 16px; color: var(--still-muted); fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 /* Updates. Also used alone in browser chrome. */
 .st-update {
-  box-sizing: border-box; display: flex; align-items: center;
+  box-sizing: border-box; display: flex; flex-wrap: wrap; row-gap: 6px; align-items: center;
   width: 100%; min-width: 0; min-height: calc(56px * var(--st-density, 1)); padding: calc(8px * var(--st-density, 1)) 14px;
   color: var(--still-text); text-align: start;
   transition: background-color var(--still-dur-hover) var(--still-ease-out), scale var(--still-dur-press-out) var(--still-ease-out-strong);
@@ -366,12 +399,14 @@
   fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
   color: var(--still-muted);
 }
-.st-update-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* The words keep a readable width: a long button in a narrow panel goes under them, at the end. */
+.st-update-copy { flex: 1 1 180px; min-width: 0; margin-inline-end: 12px; overflow-wrap: anywhere; }
+.st-update-copy:last-child, .st-update-copy:has(+ [hidden]) { margin-inline-end: 0; }
 .st-update-title { display: block; font-size: calc(15px * var(--st-type)); line-height: calc(21px * var(--st-type)); font-weight: 560; }
 .st-update-note { display: block; white-space: pre-line; font-size: calc(12.5px * var(--st-type)); line-height: calc(17px * var(--st-type)); font-weight: 450; color: var(--still-muted); font-variant-numeric: tabular-nums; }
 .st-update .st-update-action {
   box-sizing: border-box; display: inline-flex; align-items: center; gap: 8px;
-  flex: none; margin: 0; margin-inline-start: 12px; min-height: 36px; padding: 0 12px;
+  flex: none; margin: 0; margin-inline-start: auto; min-height: 36px; padding: 0 12px;
   border: none; border-radius: max(calc(18px * var(--st-r)), var(--st-round)); background: var(--still-text); color: var(--still-canvas);
   font: inherit; font-size: calc(14px * var(--st-type)); font-weight: 600; white-space: nowrap; opacity: 1;
   transition: background-color var(--still-dur-hover) var(--still-ease-out), scale var(--still-dur-press-out) var(--still-ease-out-strong);
@@ -385,8 +420,8 @@
 .st-update[aria-disabled="false"], .st-update-action:enabled { cursor: pointer; }
 .st-update[aria-disabled="false"]:hover { background: color-mix(in srgb, var(--still-text) 7%, transparent); }
 .st-update-action:enabled:hover { background: color-mix(in srgb, var(--still-text) 88%, var(--still-canvas)); }
-.st-update:focus-visible, .st-update-action:focus-visible { outline: 2px solid var(--still-accent); }
-.st-update:focus-visible { outline-offset: -2px; }
+.st-update:focus-visible, .st-update-action:focus-visible { outline: 2px solid var(--st-ring, var(--still-accent)); }
+.st-update:focus-visible { outline-offset: -4px; border-radius: calc(12px * var(--st-r, 1)); box-shadow: none; }
 .st-update-action:focus-visible { outline-offset: 2px; }
 @media (prefers-reduced-motion: no-preference) {
   .st-update[aria-disabled="false"]:active { scale: var(--still-row-press-scale); transition-duration: var(--still-dur-press-in); }
@@ -396,7 +431,8 @@
 .st-update { container: update / inline-size; }
 @container update (max-width: 304px) {
   .st-update > svg { margin-inline: 0 8px; }
-  .st-update .st-update-action { margin-inline-start: 8px; padding-inline: 9px; gap: 5px; font-size: calc(13px * var(--st-type)); }
+  .st-update-copy { margin-inline-end: 8px; }
+  .st-update .st-update-action { padding-inline: 9px; gap: 5px; font-size: calc(13px * var(--st-type)); }
   .st-update-title { font-size: calc(14px * var(--st-type)); }
 }
 /* End Updates */
@@ -432,6 +468,7 @@
   translate: 0 8px;
   transition: opacity var(--still-dur-peek-exit) var(--still-ease-out), translate var(--still-dur-sheet-exit) var(--still-ease-out-strong), visibility 0s var(--still-dur-sheet-exit);
 }
+.st-toast-cry { position: fixed; bottom: 0; inset-inline-start: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .st-toast.st-show { opacity: 1; visibility: visible; translate: 0; pointer-events: auto; transition-delay: 0s; }
 .st-toast > span { overflow-wrap: anywhere; }
 .st-toast b { font-weight: 650; }
@@ -459,11 +496,31 @@
   color: var(--still-text);
   background: color-mix(in srgb, var(--still-text) 7%, var(--still-canvas));
   box-shadow: var(--still-slot-lifted-shadow);
-  scrollbar-width: none;
+  overscroll-behavior: contain; outline: none;
 }
 .st-menu.st-show { animation: st-menu-in var(--still-dur-menu) var(--still-ease-out-strong) backwards; }
 @keyframes st-menu-in { from { opacity: 0; transform: translateY(-4px) scale(.97); } }
+/* A choice of one opens over its button, out of the chosen row; a long one is a short list to scroll. */
+.st-menu.st-over.st-show { animation-name: st-menu-over; }
+@keyframes st-menu-over { from { opacity: 0; transform: scale(.96); } }
+.st-menu.st-menu-long { max-height: min(calc(340px * var(--st-density, 1)), calc(100vh - 32px)); }
+/* One highlight glides between the rows (StillUI.menu moves it); a menu without it tints the row. */
+.st-menu.st-glides::before {
+  content: ''; position: absolute; top: 0; inset-inline: 5px;
+  height: var(--st-lit-h, 36px); transform: translateY(var(--st-lit-y, 0));
+  border-radius: max(calc(18px * var(--st-r)), var(--st-round));
+  background: color-mix(in srgb, var(--still-text) 9%, transparent);
+  opacity: 0; pointer-events: none;
+  transition: opacity var(--still-dur-hover) var(--still-ease-out);
+}
+.st-menu.st-lights::before {
+  opacity: 1;
+  transition: transform var(--still-dur-peek-exit) var(--still-ease-out-strong), height var(--still-dur-peek-exit) var(--still-ease-out-strong), background-color var(--still-dur-hover) var(--still-ease-out), opacity var(--still-dur-hover) var(--still-ease-out);
+}
+.st-menu.st-lit-danger::before { background: var(--still-danger); }
+.st-menu.st-lit-danger:has(.st-danger:active)::before { background: var(--still-danger-press); }
 .st-menu-item {
+  position: relative;
   display: flex; align-items: center; gap: 10px;
   width: 100%; min-height: calc(36px * var(--st-density, 1)); padding: calc(7px * var(--st-density, 1)) 14px calc(7px * var(--st-density, 1)) 12px;
   border-radius: max(calc(18px * var(--st-r)), var(--st-round)); text-align: start;
@@ -476,9 +533,13 @@
 .st-menu-item[aria-checked="true"] .st-ic { color: var(--still-text); }
 .st-menu-item:disabled { opacity: .45; cursor: default; background: none; }
 /* Actions that cannot be taken back wear Still's danger red. */
-.st-menu-item.st-danger, .st-menu-item.st-danger .st-ic { color: var(--still-danger); }
+/* Red words, a step toward the text so they read on a light menu too (4.5:1). */
+.st-menu-item.st-danger, .st-menu-item.st-danger .st-ic { color: color-mix(in srgb, var(--still-danger) 80%, var(--still-text)); }
 .st-menu-item.st-danger:is(:hover, :focus-visible), .st-menu-item.st-danger:is(:hover, :focus-visible) .st-ic { background: var(--still-danger); color: #fff; }
 .st-menu-item.st-danger:active { background: var(--still-danger-press); }
+.st-menu.st-glides .st-menu-item.st-menu-item { background: none; }
+.st-glides .st-menu-item.st-danger:not(.st-lit), .st-glides .st-menu-item.st-danger:not(.st-lit) .st-ic { color: color-mix(in srgb, var(--still-danger) 80%, var(--still-text)); }
+.st-glides .st-menu-item.st-danger.st-lit, .st-glides .st-menu-item.st-danger.st-lit .st-ic { color: #fff; background: none; }
 .st-menu-sep { border: 0; height: 1px; background: var(--st-hairline); margin: 5px 14px; }
 .st-menu-head { font-size: calc(12px * var(--st-type)); font-weight: 600; color: var(--still-muted); padding: 7px 12px 4px; }
 
@@ -511,21 +572,42 @@
 /* ------------------------------------------------------------ scrollbars
    Slim pills without arrows, inset from rounded corners so they never read
    as a seam. A stable gutter on both sides: nothing shifts sideways when a
-   pane starts or stops scrolling. Phones show none. */
+   pane starts or stops scrolling. Phones show none.
+   .st-scroll is a pane that scrolls. .st-scroll-bar gives a scroller of the app's
+   own, and every one inside it, only this bar; on <html> the whole page has it.
+   They keep out of sight until something scrolls: StillUI sets --st-scroll-on, 0 to 1,
+   on the pane (still-ui.js, Quiet scrollbars). A page without the script shows them always. */
+@property --st-scroll-on { syntax: '<number>'; inherits: false; initial-value: 0; }
 .st-scroll { overflow: auto; scrollbar-gutter: stable both-edges; overscroll-behavior: contain; }
-.st-scroll::-webkit-scrollbar { width: 12px; height: 12px; background: transparent; }
-.st-scroll::-webkit-scrollbar-button { display: none; }
-.st-scroll::-webkit-scrollbar-track { background: transparent; margin: 10px 0; }
-.st-scroll::-webkit-scrollbar-thumb { background: var(--st-track); border: 4px solid transparent; background-clip: padding-box; border-radius: 6px; min-height: 40px; }
-.st-scroll::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--still-text) 34%, transparent); }
-.st-scroll::-webkit-scrollbar-corner { background: transparent; }
-/* Firefox has no ::-webkit-scrollbar; scrollbar-width would switch the
-   rules above off in Chromium, so it only goes where they do not exist. */
-@supports not selector(::-webkit-scrollbar) {
-  .st-scroll { scrollbar-width: thin; scrollbar-color: var(--st-track) transparent; }
+:is(.st-scroll, .st-scroll-bar, .st-scroll-bar *)::-webkit-scrollbar { width: 12px; height: 12px; background: transparent; }
+:is(.st-scroll, .st-scroll-bar, .st-scroll-bar *)::-webkit-scrollbar-button { display: none; }
+:is(.st-scroll, .st-scroll-bar, .st-scroll-bar *)::-webkit-scrollbar-track { background: transparent; margin: 10px 0; }
+:is(.st-scroll, .st-scroll-bar, .st-scroll-bar *)::-webkit-scrollbar-thumb { --st-scroll-on: inherit; background: var(--st-track); border: 4px solid transparent; background-clip: padding-box; border-radius: 6px; min-height: 40px; }
+:is(.st-scroll, .st-scroll-bar, .st-scroll-bar *)::-webkit-scrollbar-corner { background: transparent; }
+:is([data-still-bars="quiet"] :is(.st-scroll, .st-scroll-bar, .st-scroll-bar *), [data-still-bars="quiet"].st-scroll-bar)::-webkit-scrollbar-thumb { background-color: color-mix(in srgb, var(--st-track) calc(var(--st-scroll-on) * 100%), transparent); }
+/* Under the pointer or held it is there at once, so it can always be taken. */
+:is([data-still-bars] :is(.st-scroll, .st-scroll-bar, .st-scroll-bar *), .st-scroll, .st-scroll-bar)::-webkit-scrollbar-thumb:hover,
+:is([data-still-bars] :is(.st-scroll, .st-scroll-bar, .st-scroll-bar *), .st-scroll, .st-scroll-bar)::-webkit-scrollbar-thumb:active { background-color: color-mix(in srgb, var(--still-text) 34%, transparent); }
+/* A menu's bar lies in its edge, where the padding was, clear of the round corners. */
+.st-menu::-webkit-scrollbar { width: 8px; }
+.st-menu::-webkit-scrollbar-track { margin: calc(16px * var(--st-r)) 0; }
+.st-menu::-webkit-scrollbar-thumb { border-width: 2px; border-radius: 4px; }
+/* A sheet's bar lies along the edge of its window, and the words stay where they are. */
+@supports selector(::-webkit-scrollbar) {
+  .st-menu.st-menu-scrolls { scrollbar-gutter: stable; padding-inline-end: 0; }
+  .st-menu.st-menu-scrolls::before { inset-inline-end: 0; }
+  .st-review:not(.st-as-sheet, .st-phone *) > .st-review-body.st-scroll-bar { scrollbar-gutter: stable both-edges; margin-inline: -20px; }
+  .st-review.st-whatsnew:not(.st-as-sheet, .st-phone *) > .st-review-body.st-scroll-bar { margin-inline: calc(-1 * var(--wn-inset)); }
 }
-.st-phone .st-scroll { scrollbar-gutter: auto; scrollbar-width: none; }
-.st-phone .st-scroll::-webkit-scrollbar { width: 0; height: 0; }
+/* Firefox has no ::-webkit-scrollbar; scrollbar-width would switch the
+   rules above off in Chromium, so it only goes where they do not exist.
+   Its thin bar comes and goes as the computer has it. */
+@supports not selector(::-webkit-scrollbar) {
+  :is(.st-scroll, .st-scroll-bar, .st-scroll-bar *) { scrollbar-width: thin; scrollbar-color: var(--st-track) transparent; }
+}
+.st-phone .st-scroll { scrollbar-gutter: auto; }
+:is(.st-phone :is(.st-scroll, .st-scroll-bar, .st-scroll-bar *), .st-phone.st-scroll-bar, .st-as-sheet .st-scroll-bar) { scrollbar-width: none; }
+:is(.st-phone :is(.st-scroll, .st-scroll-bar, .st-scroll-bar *), .st-phone.st-scroll-bar, .st-as-sheet .st-scroll-bar)::-webkit-scrollbar { width: 0; height: 0; }
 
 /* -------------------------------------------------------- search field */
 /* Home on the phone. Keep the name and mark together above the field. */
@@ -540,14 +622,14 @@
 .st-search {
   box-sizing: border-box; width: 100%; max-width: 600px; min-width: 0; height: 52px;
   display: flex; align-items: center; gap: 12px; margin-inline: auto;
-  padding: 0 8px 0 18px; border-radius: max(calc(26px * var(--st-r)), var(--st-round));
+  padding: 0; padding-inline: 18px 8px; border-radius: max(calc(26px * var(--st-r)), var(--st-round));
   color: var(--still-muted);
   background: color-mix(in srgb, var(--still-text) 7%, var(--still-canvas));
   cursor: text;
   transition: background-color var(--still-dur-press-out) var(--still-ease-out-strong),
     scale var(--still-dur-press-out) var(--still-ease-out-strong);
 }
-.st-search:active:not(:has(:is(.st-search-action, .st-search-clear):active)) {
+.st-search:active:not(:has(:is(.st-search-action, .st-search-clear, .st-search-close):active)) {
   background: color-mix(in srgb, var(--still-text) 10%, var(--still-canvas));
   scale: var(--still-row-press-scale); transition-duration: var(--still-dur-press-in);
 }
@@ -574,7 +656,7 @@
   color: var(--still-canvas); background: var(--still-text);
   scale: var(--still-press-scale); transition-duration: var(--still-dur-press-in);
 }
-.st-search-clear {
+:is(.st-search-clear, .st-search-close) {
   flex: none; width: 36px; height: 36px;
   display: inline-grid; place-items: center;
   padding: 0; border: 0; border-radius: max(calc(18px * var(--st-r)), var(--st-round));
@@ -583,23 +665,24 @@
     color var(--still-dur-hover) var(--still-ease-out),
     background-color var(--still-dur-hover) var(--still-ease-out);
 }
-.st-search-clear[hidden] { display: none; }
-.st-search-clear .st-ic { width: 20px; height: 20px; }
-.st-search-clear:hover { color: var(--still-text); background: var(--st-fill-hover); }
-.st-search-clear:active {
+/* The x that empties is there with text, the one that closes the field (searchClear, onClose) without. */
+:is(.st-search-clear, .st-search-close)[hidden], input:placeholder-shown ~ .st-search-clear, input:not(:placeholder-shown) ~ .st-search-close { display: none; }
+:is(.st-search-clear, .st-search-close) .st-ic { width: 20px; height: 20px; }
+:is(.st-search-clear, .st-search-close):hover { color: var(--still-text); background: var(--st-fill-hover); }
+:is(.st-search-clear, .st-search-close):active {
   color: var(--still-text); background: var(--st-fill-press);
   scale: var(--still-press-scale); transition-duration: var(--still-dur-press-in);
 }
-.st-search-clear:focus-visible { outline: 2px solid var(--st-ring); outline-offset: -2px; }
+:is(.st-search-clear, .st-search-close):focus-visible { outline: 2px solid var(--st-ring); outline-offset: -2px; }
 @media (prefers-reduced-motion: reduce) {
-  .st-search, .st-search-action, .st-search-clear { transition: none; }
-  .st-search:active:not(:has(:is(.st-search-action, .st-search-clear):active)), .st-search-action:active, .st-search-clear:active { scale: none; }
+  .st-search, .st-search-action, .st-search-clear, .st-search-close { transition: none; }
+  .st-search:active:not(:has(:is(.st-search-action, .st-search-clear, .st-search-close):active)), .st-search-action:active, :is(.st-search-clear, .st-search-close):active { scale: none; }
 }
 .st-search.st-sm { height: 30px; padding: 0 12px; border-radius: calc(15px * var(--st-r)); gap: 8px; }
 .st-search.st-sm input { font-size: calc(13px * var(--st-type)); }
 .st-search.st-sm .st-ic { width: 16px; height: 16px; }
-.st-search.st-sm .st-search-clear { width: 24px; height: 24px; margin-right: -6px; }
-.st-search.st-sm .st-search-clear .st-ic { width: 14px; height: 14px; }
+.st-search.st-sm :is(.st-search-clear, .st-search-close) { width: 24px; height: 24px; margin-inline-end: -9px; }
+.st-search.st-sm :is(.st-search-clear, .st-search-close) .st-ic { width: 14px; height: 14px; }
 
 /* ---------------------------------------------- phone: bottom sheet
    Opens on the drawer curve in 380 ms, leaves in 210 ms; the finger drags
@@ -634,8 +717,8 @@
 }
 /* The grab says "a finger can pull this"; with a mouse (a desktop window) it says nothing. */
 @media (hover: hover) and (pointer: fine) { .st-sheet-grab { display: none; } }
-.st-sheet-body { min-height: 0; overflow-y: auto; scrollbar-width: none; overscroll-behavior: contain; }
-.st-sheet-body::-webkit-scrollbar { width: 0; }
+.st-sheet-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+:is(.st-review-body, .st-sheet-body):not(.st-scroll-bar) { scrollbar-width: none; }
 
 /* ---------------------------------------------------- phone: tab bar
    Up to three tabs at the bottom, safe area respected. */
@@ -741,8 +824,7 @@
   transition: opacity var(--still-dur-sheet-enter) var(--still-ease-out), translate var(--still-dur-sheet-enter) var(--still-ease-drawer), scale var(--still-dur-sheet-enter) var(--still-ease-drawer), visibility 0s;
 }
 /* Wider than its words, so the focus ring of what stands at its edge is not cut off. */
-.st-review-body { min-height: 0; margin: 0 -8px -4px; padding: 0 8px 4px; overflow-y: auto; scrollbar-width: none; overscroll-behavior: contain; }
-.st-review-body::-webkit-scrollbar { width: 0; }
+.st-review-body { min-height: 0; margin: 0 -8px -4px; padding: 0 8px 4px; overflow-y: auto; overscroll-behavior: contain; }
 .st-review h2 { margin: 0; font-size: calc(17px * var(--st-type)); font-weight: 650; letter-spacing: -.01em; }
 .st-review-by { margin: 3px 0 0; color: var(--still-muted); font-size: calc(12.5px * var(--st-type)); }
 .st-review-what { margin: 12px 0 0; font-size: calc(13px * var(--st-type)); line-height: 1.45; }
@@ -939,7 +1021,9 @@ div.st-settings-row.st-device:active { scale: 1; }
 .st-settings-copy small.st-own { color: var(--still-changed); }
 /* An option that does nothing right now: its name as quiet as a hidden part's, and why. */
 .st-waiting .st-settings-copy strong { color: var(--still-muted); font-weight: 450; }
-.st-settings-group:has(> .st-settings-rows > .st-arrange:empty) { display: none; }
+/* Nothing to change and nothing to read: no group. With only the one, no line where the other would be. */
+.st-settings-group:has(> .st-settings-rows > .st-arrange:empty):not(:has(> .st-settings-rows > :not(:empty))) { display: none; }
+.st-settings-rows > .st-arrange:empty + * { box-shadow: none; }
 
 /* A pack's picture behind a page (StillUI.background): the picture, as much
    of the canvas over it as the text needs, muted text a step stronger. */
@@ -1103,7 +1187,8 @@ div.st-settings-row.st-device:active { scale: 1; }
   .st-swatch { transition: opacity 150ms var(--still-ease-out), box-shadow 150ms var(--still-ease-out); }
   .st-swatch-caption > span { transition: none; }
   .st-toast { translate: 0; transition: opacity 150ms var(--still-ease-out), visibility 0s 150ms; }
-  .st-menu.st-show { animation: st-fade 150ms var(--still-ease-out) backwards; }
+  .st-menu.st-show, .st-menu.st-over.st-show { animation: st-fade 150ms var(--still-ease-out) backwards; }
+  .st-menu.st-lights::before { transition: opacity 150ms var(--still-ease-out); }
   .st-sheet, .st-sheet.st-open { transition: opacity 150ms var(--still-ease-out), visibility 0s; translate: 0 0; opacity: 0; }
   .st-sheet.st-open { opacity: 1; }
   .st-sheet:not(.st-open) { transition: opacity 150ms var(--still-ease-out), visibility 0s 150ms; }
@@ -1148,4 +1233,31 @@ div.st-settings-row.st-device:active { scale: 1; }
   .st-segments:not(.st-tracking) .st-segment-selection {transition:transform var(--still-dur-segment-slide) var(--still-ease)}
   .st-segments.st-fit:not(.st-tracking) .st-segment-selection {transition:transform var(--still-dur-segment-slide) var(--still-ease),width var(--still-dur-segment-slide) var(--still-ease)}
   .st-segments button {transition:color var(--still-dur-hover) var(--still-ease-out)}
+}
+
+/* High contrast (the system's own few colours): fills and shadows are gone there, so what is on,
+   chosen or lit says it with the system's highlight, and a surface over the page gets an edge. */
+@media (forced-colors: active) {
+  .st-switch { forced-color-adjust: none; background: Canvas; box-shadow: inset 0 0 0 1px CanvasText; }
+  .st-switch-knob { background: CanvasText; box-shadow: none; }
+  :is([aria-checked="true"] > .st-switch, .st-switch[aria-checked="true"]) { background: Highlight; box-shadow: none; }
+  :is([aria-checked="true"] > .st-switch, .st-switch[aria-checked="true"]) .st-switch-knob { background: HighlightText; }
+  .st-swatch { forced-color-adjust: none; box-shadow: 0 0 0 1px CanvasText; }
+  :is(:root, [data-still-theme]) .st-swatch-pick[aria-checked="true"] .st-swatch { box-shadow: 0 0 0 2px Canvas, 0 0 0 4px Highlight; }
+  .st-segment-selection { forced-color-adjust: none; background: Highlight; }
+  .st-segments button[aria-checked="true"], .st-chip[aria-checked="true"],
+  .st-row:is(.st-soul, [aria-current]), .st-pill:is(.st-soul, [aria-current]), .st-menu-item.st-lit {
+    forced-color-adjust: none; color: HighlightText;
+  }
+  .st-chip[aria-checked="true"], .st-segments.st-wrap button[aria-checked="true"],
+  .st-row:is(.st-soul, [aria-current]), .st-pill:is(.st-soul, [aria-current]), .st-menu-item.st-lit { background: Highlight; }
+  :is(.st-segments button[aria-checked="true"], .st-row:is(.st-soul, [aria-current]), .st-menu-item.st-lit) :is(.st-ic, .st-icon, small, strong) { color: inherit; }
+  .st-range { forced-color-adjust: none; --fill: Highlight; --st-track: GrayText; }
+  .st-range::-webkit-slider-thumb { background: CanvasText; }
+  .st-range::-moz-range-thumb { background: CanvasText; }
+  .st-pill, .st-chip, .st-field, .st-segments, .st-update-action { border: 1px solid ButtonBorder; }
+  .st-menu, .st-toast, .st-review { border: 1px solid CanvasText; }
+  .st-field:is(:focus, :focus-visible) { outline: 2px solid Highlight; }
+  /* Nothing hides there: a scrollbar stands as long as there is something to scroll. */
+  :is([data-still-bars] :is(.st-scroll, .st-scroll-bar, .st-scroll-bar *), .st-scroll, .st-scroll-bar)::-webkit-scrollbar-thumb { forced-color-adjust: none; background-color: CanvasText; }
 }

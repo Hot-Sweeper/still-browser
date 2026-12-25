@@ -526,10 +526,23 @@ const say = (W, key, args = []) => { const v = W[key] ?? PACK_TEXT.en[key] ?? St
    zips inside and anything that would unpack past the limits. */
 const u16 = (b, o) => b[o] | (b[o + 1] << 8);
 const u32 = (b, o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
-async function inflateRaw(bytes) {
-  const ds = new DecompressionStream('deflate-raw');
-  const out = new Response(new Blob([bytes]).stream().pipeThrough(ds));
-  return new Uint8Array(await out.arrayBuffer());
+/** One entry unpacked, or null when it is broken or holds anything but the `size` bytes the zip says.
+    Read piece by piece and ended at the first byte too many, so a small file cannot fill the memory. It
+    goes in piece by piece too: a big piece may be unpacked whole before the first byte can be counted. */
+async function inflateRaw(bytes, size) {
+  let at = 0, n = 0;
+  const pieces = new ReadableStream({ pull(c) { if (at < bytes.length) c.enqueue(bytes.slice(at, at += 16 * 1024)); else c.close(); } }, { highWaterMark: 0 });
+  const reader = pieces.pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+  const out = new Uint8Array(size);
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return n === size ? out : null;
+      if (n + value.length > size) { reader.cancel().catch(() => {}); return null; }
+      out.set(value, n);
+      n += value.length;
+    }
+  } catch { return null; }
 }
 /** A refusal: one plain line. `key` and `args` say it again in the
     person's language (PACK_TEXT); the message is the English line. */
@@ -568,8 +581,8 @@ export async function readZip(input) {
     if (u32(b, local) !== 0x04034b50) refuse('damaged', name);
     const start = local + 30 + u16(b, local + 26) + u16(b, local + 28);
     const raw = b.subarray(start, start + csize);
-    const data = method === 0 ? raw.slice() : await inflateRaw(raw);
-    if (data.length !== usize) refuse('damaged', name);
+    const data = method === 0 ? raw.slice() : await inflateRaw(raw, usize);
+    if (data?.length !== usize) refuse('damaged', name);
     files.set(name, data);
   }
   return files;
@@ -661,9 +674,12 @@ function normaliseFiles(raw) {
   if (total > LIMITS.total) refuse('packBig', LIMITS.total / MB);
   return raw;
 }
+/** Before a file is read or unpacked: one that is over the limit as it is. */
+const fitsLimit = (size) => { if (size > LIMITS.total) refuse('packBig', LIMITS.total / MB); };
 /** A pack's files and manifest as the engine reads them, from zip bytes or a
     Map of files: { files, manifest }. Refuses (PackError) as add() does. */
 export async function readPack(input) {
+  if (!(input instanceof Map)) fitsLimit(input?.byteLength);
   const files = normaliseFiles(input instanceof Map ? input : await readZip(input));
   try { return { files, manifest: JSON.parse(new TextDecoder().decode(files.get('still-pack.json'))) }; } catch { return refuse('badJson'); }
 }
@@ -1908,7 +1924,7 @@ export function approvalAfter(now, change) {
   if (was === undefined || sameValue(now, was)) return record; // no was: an older page
   return now && record.off && !was?.off ? { ...now, off: true } : now;
 }
-export function hostApprovals(host, first = null, { legacyKey = LEGACY_APPROVALS, tell = (e) => console.warn('packs: approvals not saved', e) } = {}) {
+export function hostApprovals(host, first = null, { legacyKey = LEGACY_APPROVALS, tell = (e) => saveFailed(e) } = {}) {
   const tidy = (raw) => {
     const a = StillModules.approvalsOf(raw);
     const packs = {};
@@ -2107,12 +2123,19 @@ export function mergeState(base, mine, theirs) {
   return out;
 }
 
+/** Who hears of a save that never got through, where the app gives no tell of its own (the kit's pages
+    say it in a toast, still-ui.js). One word for one trouble: not again until a save has worked. */
+let saveFailed = (e) => console.warn('packs: not saved', e);
+export const onSaveFailed = (fn) => { saveFailed = fn; };
+const AGAIN_MS = [5000, 15000, 60000];
+
 /** The store for the shared folder: createPacks({ store: sharedStore(host, first) }).
     first is the host's read() made before start. tell(error) hears a save
-    that never got through. idle() settles when every save has. */
-export function sharedStore(host, first = {}, { tries = 6, tell = (e) => console.warn('packs: not saved', e) } = {}) {
+    that never got through; it is tried again by itself, after 5 s, 15 s and then every minute.
+    idle() settles when every save has been tried. */
+export function sharedStore(host, first = {}, { tries = 6, tell = (e) => saveFailed(e), again = AGAIN_MS } = {}) {
   let base = clone(first.state ?? null), hash = first.hash ?? null;
-  let engine = null, given = null, want = false, running = null, outside = false;
+  let engine = null, given = null, want = false, running = null, outside = false, failed = 0, later = 0;
   const now = () => (engine ? engine.state() : given);
 
   async function once() {
@@ -2136,11 +2159,17 @@ export function sharedStore(host, first = {}, { tries = 6, tell = (e) => console
     while (want || outside) {
       if (want) {
         want = false;
-        try { await once(); } catch (e) { tell(e); }
+        clearTimeout(later);
+        try { await once(); failed = 0; } catch (e) {
+          // Not part of running: who waits for idle() does not wait for a full disk to get room.
+          later = setTimeout(() => { want = true; kick(); }, again[Math.min(failed, again.length - 1)]);
+          later?.unref?.();
+          if (!failed++) tell(e);
+        }
       } else {
         outside = false;
-        const theirs = await host.read();
-        if (theirs.hash !== hash) take(theirs);
+        // A folder that cannot be read just now: the next change says so again.
+        try { const theirs = await host.read(); if (theirs.hash !== hash) take(theirs); } catch (e) { console.warn('packs: not read', e); }
       }
     }
     running = null;
@@ -2447,19 +2476,21 @@ export function createPacks({
     if (input instanceof Map) return new Map([...input].map(([k, v]) => [k, typeof v === 'string' ? new TextEncoder().encode(v) : new Uint8Array(v)]));
     if (typeof FileList !== 'undefined' && input instanceof FileList) {
       const m = new Map();
+      fitsLimit([...input].reduce((n, f) => n + f.size, 0));
       for (const f of input) m.set(f.webkitRelativePath || f.name, new Uint8Array(await f.arrayBuffer()));
       return m;
     }
     if (isObj(input) && isObj(input.files)) return readInput(new Map(Object.entries(input.files)));
     if (isObj(input) && own(input, 'format')) return new Map([['still-pack.json', new TextEncoder().encode(JSON.stringify(input))]]);
-    if (typeof Blob !== 'undefined' && input instanceof Blob && /\.json$/i.test(input.name || '')) {
-      return new Map([['still-pack.json', new Uint8Array(await input.arrayBuffer())]]);
-    }
     if (typeof Blob !== 'undefined' && input instanceof Blob) {
-      if (input.size > LIMITS.total) refuse('packBig', LIMITS.total / MB);
-      return readZip(new Uint8Array(await input.arrayBuffer()));
+      fitsLimit(input.size);
+      const bytes = new Uint8Array(await input.arrayBuffer());
+      return /\.json$/i.test(input.name || '') ? new Map([['still-pack.json', bytes]]) : readZip(bytes);
     }
-    if (input instanceof ArrayBuffer || ArrayBuffer.isView(input)) return readZip(input instanceof ArrayBuffer ? new Uint8Array(input) : new Uint8Array(input.buffer, input.byteOffset, input.byteLength));
+    if (input instanceof ArrayBuffer || ArrayBuffer.isView(input)) {
+      fitsLimit(input.byteLength);
+      return readZip(input instanceof ArrayBuffer ? new Uint8Array(input) : new Uint8Array(input.buffer, input.byteOffset, input.byteLength));
+    }
     refuse('notPack');
   }
   async function deepChecks(v, files) {
@@ -2481,6 +2512,8 @@ export function createPacks({
     /** The engine's words in this app's language (packWords). */
     words: W,
     get form() { return form_; },
+    /** What the person holds: phone (fingers) or desktop (a mouse and keys), also where the window took the phone's layout. */
+    get input() { return input || form_; },
     /** phone or desktop: follows the layout the app is in. */
     setForm(f) { if (f !== form_ && (f === 'phone' || f === 'desktop')) { form_ = f; emit('form'); } },
     get resolved() { return resolved; },

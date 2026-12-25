@@ -59,7 +59,7 @@ let nativeHaptic = null;
 // the strength rides along for native handlers and scales the web buzz.
 let hapticStrength = 'normal';
 const STRENGTH = { light: .6, normal: 1, firm: 1.4 };
-const BUZZ = { tick: 6, arm: 12, confirm: [8, 50, 14], toggleOn: 10, toggleOff: 7 };
+const BUZZ = { tick: 6, arm: 12, confirm: [8, 50, 14], toggleOn: 10, toggleOff: 7, reject: [14, 40, 14, 40, 14] };
 function haptic(kind = 'tick', moment = MOMENT[kind]) {
   if (moment) playSound(moment);
   if (!hapticsOn) return;
@@ -194,6 +194,16 @@ doc?.addEventListener('click', (e) => {
   if (performance.now() < swallowUntil) { e.stopPropagation(); e.preventDefault(); }
 }, true);
 
+/** Something in the hand can be put back: Escape (which then closes nothing else), or the window
+    losing the keyboard. on(): is it in the hand; back(): it goes home. Returns what ends it. */
+function letGo(on, back, touch = false) {
+  const key = (e) => { if (e.key !== 'Escape' || !on()) return; e.preventDefault(); e.stopImmediatePropagation(); back(); };
+  const gone = () => { if (on()) back(); };
+  addEventListener('keydown', key, true);
+  if (!touch) addEventListener('blur', gone); // a finger taken by the system says pointercancel itself
+  return () => { removeEventListener('keydown', key, true); removeEventListener('blur', gone); };
+}
+
 /**
  * One finger, one element. `pick` finds the element under the pointer,
  * `down` may refuse, `start` runs once the axis is known (return false to
@@ -208,6 +218,7 @@ function drag(root, { pick = () => root, axis = 'both', down, start, move, end, 
     const g = { el, x0: e.clientX, y0: e.clientY, dx: 0, dy: 0, vx: 0, vy: 0, lock: null, on: false, pts: [[e.timeStamp, e.clientX, e.clientY]] };
     const mv = (ev) => {
       if (ev.pointerId !== e.pointerId) return;
+      if (ev.pointerType === 'mouse' && !(ev.buttons & 1)) return stop('cancel'); // let go where nobody saw it
       g.dx = ev.clientX - g.x0;
       g.dy = ev.clientY - g.y0;
       g.pts.push([ev.timeStamp, ev.clientX, ev.clientY]);
@@ -223,10 +234,12 @@ function drag(root, { pick = () => root, axis = 'both', down, start, move, end, 
       move(g);
     };
     const up = (ev) => { if (ev.pointerId === e.pointerId) stop(ev.type === 'pointercancel' ? 'cancel' : 'up', ev); };
+    const leave = letGo(() => g.on, () => stop('cancel'), e.pointerType !== 'mouse');
     const stop = (how, ev) => {
       removeEventListener('pointermove', mv);
       removeEventListener('pointerup', up);
       removeEventListener('pointercancel', up);
+      leave();
       if (g.on) {
         const [t1, x1, y1] = g.pts[g.pts.length - 1];
         const old = g.pts.find(([t]) => t1 - t <= 100) || g.pts[0];
@@ -295,14 +308,24 @@ if (doc) {
 
 /* ---------------------------------------------------------------- toast
    A true pill at the bottom centre. 3200 ms, 6000 ms with an action.
-   error: it says something went wrong: Still's own look, whatever a pack changes,
-   and its own moment (sounds).
+   error: it says that something failed (DESIGN.md, Components, Something failed): Still's
+   own look, whatever a pack changes, its own sound, a refusal in the hand ('reject'), and
+   a screen reader says it at once. The same failure again while it is still there only
+   keeps it there: no second sound, tap or voice. It waits while the pointer moves on it or the focus is in
+   it; while it offers Undo, Ctrl+Z is that Undo. onClose(acted): it is over (its time, the
+   next toast, or its action).
    toastInset(what): what the app keeps at the bottom (a playing bar, player
    controls, a tab bar), said once: an element or a list of them, a number of
    px, or a function giving px (a bar in another document or window). Every toast
    then stands clear above it, also when that part grows, moves or goes. null: nothing there. A tab bar (.st-tabbar)
    at the bottom of the window is seen by itself. */
-let toastEl = null, toastTimer = 0, toastFollow = 0, inset = null;
+let toastEl = null, toastFollow = 0, toastNow = null, inset = null;
+let toastCry = null, cryTimer = 0; // what failed, for a screen reader: there before its words, which come a moment later, so they are heard
+function cry(text) {
+  clearTimeout(cryTimer);
+  if (text) cryTimer = setTimeout(() => { toastCry.textContent = text; }, 100);
+  else toastCry.textContent = '';
+}
 function placeToast() {
   if (!toastEl) return;
   const v = typeof inset === 'function' ? inset() : inset;
@@ -318,104 +341,222 @@ function placeToast() {
 }
 function toastInset(what) { inset = what; placeToast(); }
 globalThis.addEventListener?.('resize', placeToast);
-function toast(message, { action, onAction, bold, duration, error = false } = {}) {
-  if (!toastEl) {
-    toastEl = h('<div class="st-toast st-ui" role="status" aria-live="polite"></div>');
-    doc.body.append(toastEl);
-  }
+// Ctrl+Z is the Undo a toast offers, as long as it does: nobody has to reach it with Tab in time.
+const UNDO = new Set(['Undo', 'Rückgängig']);
+const writing = (t) => !!t?.closest?.('input, textarea, select, [contenteditable="true"]');
+doc?.addEventListener('keydown', (e) => {
+  if (!toastNow?.undo || e.defaultPrevented || e.shiftKey || e.altKey || !(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'z' || writing(e.target)) return;
+  e.preventDefault();
+  toastNow.act();
+});
+function toastPlace() {
+  toastEl = h('<div class="st-toast st-ui" role="status" aria-live="polite"></div>');
+  toastCry = h('<div class="st-toast-cry" role="alert"></div>');
+  // It waits while the pointer or the keys are on it, and gives the focus back when it goes.
+  let back = null;
+  const wait = () => toastNow?.wait(), go = () => { if (!toastEl.matches(':hover') && !toastEl.contains(doc.activeElement)) toastNow?.go(); };
+  // Moved on it, not only under it: a toast that comes up beneath a resting pointer still goes.
+  toastEl.addEventListener('pointermove', wait);
+  toastEl.addEventListener('pointerleave', () => setTimeout(go));
+  toastEl.addEventListener('focusin', (e) => { if (e.relatedTarget && !toastEl.contains(e.relatedTarget)) back = e.relatedTarget; wait(); });
+  toastEl.addEventListener('focusout', () => setTimeout(go));
+  toastEl.back = () => { if (!toastEl.contains(doc.activeElement)) return; if (holdsFocus(back)) back.focus({ preventScroll: true }); else doc.activeElement.blur(); };
+}
+function toast(message, { action, onAction, onClose, bold, duration, error = false, waits = true } = {}) {
+  if (!toastEl) toastPlace();
+  const again = error && toastNow?.failed === String(message);
+  toastNow?.end(); // the one before it is over: its action is gone from the screen
+  // Over a native modal dialog only what is in it can be seen and pressed.
+  const modal = [...doc.querySelectorAll('dialog:modal')].at(-1), home = modal || doc.body;
+  if (toastEl.parentNode !== home || toastCry.parentNode !== home) { toastCry.textContent = ''; home.append(toastEl, toastCry); }
+  modal?.addEventListener('close', () => { if (toastEl.parentNode === modal) { toastCry.textContent = ''; doc.body.append(toastEl, toastCry); } }, { once: true });
   let text = esc(message);
   const name = bold && esc(bold), at = name ? text.indexOf(name) : -1;
   if (at >= 0) text = `${text.slice(0, at)}<b>${name}</b>${text.slice(at + name.length)}`;
-  toastEl.innerHTML = `<span>${text}</span>${action ? `<button class="st-toast-action" type="button">${esc(action)}</button>` : ''}`;
-  const close = () => { clearTimeout(toastTimer); clearInterval(toastFollow); toastEl.classList.remove('st-show'); };
-  if (action) toastEl.querySelector('button').onclick = () => { close(); haptic('confirm'); onAction?.(); };
+  toastEl.back();
+  // Heard once: a failure from its own place, everything else from here.
+  toastEl.setAttribute('aria-live', error ? 'off' : 'polite');
+  if (!again) cry(error ? String(message) : '');
+  toastEl.innerHTML = `<span${error ? ' aria-hidden="true"' : ''}>${text}</span>${action ? `<button class="st-toast-action" type="button">${esc(action)}</button>` : ''}`;
+  let timer = 0, over = false;
+  const end = (acted = false) => { if (over) return; over = true; clearTimeout(timer); clearInterval(toastFollow); if (toastNow === mine) toastNow = null; onClose?.(acted); };
+  const close = (acted) => { if (over) return; toastEl.back(); toastEl.classList.remove('st-show'); cry(''); end(acted === true); };
+  const full = duration ?? (action ? D.toastWithAction : D.toast);
+  const mine = toastNow = {
+    undo: UNDO.has(action),
+    failed: error ? String(message) : null,
+    act() { if (over) return; close(true); haptic('confirm'); onAction?.(); },
+    held: false,
+    wait() { if (waits) { mine.held = true; clearTimeout(timer); } },
+    go() { if (!mine.held) return; mine.held = false; clearTimeout(timer); if (!over) timer = setTimeout(close, Math.min(full, 2400)); },
+    end,
+  };
+  if (action) toastEl.querySelector('button').onclick = mine.act;
   toastEl.classList.remove('st-show');
   for (const c of ['st-trusted', 'st-trusted-sheet']) toastEl.classList.toggle(c, error);
   placeToast();
   void toastEl.offsetWidth;
   toastEl.classList.add('st-show');
-  playSound(error ? 'error' : 'toast');
-  clearTimeout(toastTimer);
+  if (!again) playSound(error ? 'error' : 'toast');
+  if (error && !again) haptic('reject', null);
   clearInterval(toastFollow);
   toastFollow = setInterval(placeToast, 250);
-  toastTimer = setTimeout(close, duration ?? (action ? D.toastWithAction : D.toast));
+  timer = setTimeout(close, full);
   return { close };
 }
 
 /* ----------------------------------------------------------------- menu
    items: { label, icon (svg markup), run, danger, checked, disabled } |
    '-' (a line) | { head }. anchor: an element (opens under it), a mouse
-   event or { x, y } (opens at the point, like a right click menu). */
+   event or { x, y } (opens at the point, like a right click menu).
+   One highlight glides to the row under the pointer or the keys, and the lit row is
+   always the one Enter runs. Opened with the pointer nothing is lit until it moves;
+   opened with the keys, the first row is. over: true, for a choice of one: up to
+   seven choices open over their button with the chosen one where the button was, a
+   longer list opens under it, scrolled to the chosen one. label: its name for a
+   screen reader (else the button's). keys: opened with the keys or not, where the focus
+   does not tell (a text field shows its ring for the mouse too). */
 let menuEl = null, menuClose = null;
-function menu(anchor, items, { align = 'start' } = {}) {
+/** The gliding highlight of a menu (any .st-menu). light(row) moves it there, light(null) takes it away. */
+function menuGlide(el) {
+  let lit = null;
+  el.classList.add('st-glides');
+  return (row) => {
+    if (row === lit) return;
+    lit?.classList.remove('st-lit');
+    lit = row || null;
+    if (!row) { el.classList.remove('st-lights'); return; }
+    row.classList.add('st-lit');
+    el.style.setProperty('--st-lit-y', `${row.offsetTop}px`);
+    el.style.setProperty('--st-lit-h', `${row.offsetHeight}px`);
+    el.classList.toggle('st-lit-danger', row.classList.contains('st-danger'));
+    // It appears where it is needed, and only then glides: the place is settled before it may move.
+    if (!el.classList.contains('st-lights')) { void getComputedStyle(el, '::before').transform; el.classList.add('st-lights'); }
+  };
+}
+function menu(anchor, items, { align = 'start', over = false, label, keys: byKeys } = {}) {
+  const button = anchor instanceof Element ? anchor : null;
   // Its own button again: a second press closes it.
-  if (menuEl && anchor instanceof Element && anchor.getAttribute('aria-expanded') === 'true') { menuClose?.(); return () => {}; }
+  if (menuEl && button?.getAttribute('aria-expanded') === 'true') { menuClose?.(); return () => {}; }
   menuClose?.();
   const ret = doc.activeElement;
-  const el = h('<div class="st-menu st-ui" role="menu"></div>');
+  const el = h('<div class="st-menu st-scroll-bar st-ui" role="menu" tabindex="-1"></div>');
+  const name = label || button?.getAttribute('aria-label') || button?.querySelector('strong')?.textContent || button?.textContent.trim();
+  if (name) el.setAttribute('aria-label', name);
   el.innerHTML = items.map((it, i) => (it === '-' ? '<hr class="st-menu-sep">'
     : it.head ? `<div class="st-menu-head">${esc(it.head)}</div>`
-    : `<button class="st-menu-item${it.danger ? ' st-danger' : ''}" type="button" role="${it.checked != null ? 'menuitemradio' : 'menuitem'}" data-i="${i}"${it.checked != null ? ` aria-checked="${!!it.checked}"` : ''}${it.disabled ? ' disabled' : ''}>${it.icon || ''}<span>${esc(it.label)}</span>${it.checked ? ICON.check : ''}</button>`)).join('');
+    : `<button class="st-menu-item${it.danger ? ' st-danger' : ''}" type="button" tabindex="-1" role="${it.checked != null ? 'menuitemradio' : 'menuitem'}" data-i="${i}"${it.checked != null ? ` aria-checked="${!!it.checked}"` : ''}${it.disabled ? ' disabled' : ''}>${it.icon || ''}<span>${esc(it.label)}</span>${it.checked ? ICON.check : ''}</button>`)).join('');
   doc.body.append(el);
   menuEl = el;
-  // Place: under the anchor, or at the point, kept 8 px inside the window.
-  let x, y, up = false;
-  if (anchor instanceof Element) {
-    const r = anchor.getBoundingClientRect();
-    x = align === 'end' ? r.right : r.left;
-    y = r.bottom + 6;
-    if (y + el.offsetHeight > innerHeight - 8) { y = r.top - 6; up = true; }
-  } else ({ x, y } = { x: anchor.clientX ?? anchor.x, y: anchor.clientY ?? anchor.y });
+  const rows = () => [...el.querySelectorAll('.st-menu-item:not(:disabled)')];
+  const chosen = over ? el.querySelector('.st-menu-item[aria-checked="true"]') : null;
+  const inPlace = !!(chosen && button && items.length <= 7);
+  if (chosen && !inPlace) el.classList.add('st-menu-long');
+  if (el.scrollHeight > el.clientHeight) el.classList.add('st-menu-scrolls');
+  // Place: over the button, under it, or at the point, kept 8 px inside the window.
   const w = el.offsetWidth, hh = el.offsetHeight;
-  if (anchor instanceof Element && align === 'end') x -= w;
+  const middle = chosen ? chosen.offsetTop + chosen.offsetHeight / 2 : 0;
+  let x, y, up = false;
+  if (button) {
+    const r = button.getBoundingClientRect();
+    x = align === 'end' ? r.right : r.left;
+    y = inPlace ? r.top + r.height / 2 - middle : r.bottom + 6;
+    if (!inPlace && y + hh > innerHeight - 8) { y = r.top - 6; up = true; }
+  } else ({ x, y } = { x: anchor.clientX ?? anchor.x, y: anchor.clientY ?? anchor.y });
+  if (button && align === 'end') x -= w;
   if (up) y -= hh;
   const left = Math.max(8, Math.min(x, innerWidth - w - 8));
   const top = Math.max(8, Math.min(y, innerHeight - hh - 8));
-  Object.assign(el.style, { left: `${left}px`, top: `${top}px`, transformOrigin: `${x - left}px ${up ? hh : y - top}px` });
+  // It grows out of the chosen row, the button's side or the point.
+  const from = inPlace ? middle : up ? hh : y - top;
+  Object.assign(el.style, { left: `${left}px`, top: `${top}px`, transformOrigin: `${button && align === 'end' ? w : x - left}px ${from}px` });
+  if (chosen && !inPlace) el.scrollTop = middle - el.clientHeight / 2;
+  if (inPlace) el.classList.add('st-over');
   el.classList.add('st-show');
-  if (anchor instanceof Element) anchor.setAttribute('aria-expanded', 'true');
-  const buttons = () => [...el.querySelectorAll('.st-menu-item:not(:disabled)')];
-  buttons()[0]?.focus({ preventScroll: true });
+  showScroll(el);
+  button?.setAttribute('aria-expanded', 'true');
+
+  const light = menuGlide(el);
+  let at = -1; // the row the arrows go on from, also after the pointer left
+  const go = (row, scroll = false) => {
+    if (!row) return;
+    row.focus({ preventScroll: true });
+    if (scroll) row.scrollIntoView({ block: 'nearest' });
+  };
+  el.addEventListener('focusin', (e) => {
+    const row = e.target.closest('.st-menu-item');
+    if (row) at = rows().indexOf(row);
+    light(row);
+  });
+  const mouse = (e) => e.pointerType !== 'touch';
+  // Moved, not only under it: a list the keys scroll must not hand the light to a resting pointer.
+  el.addEventListener('pointermove', (e) => {
+    const row = mouse(e) && e.target.closest('.st-menu-item');
+    if (row === false || row === doc.activeElement) return;
+    if (row && !row.disabled) go(row); else el.focus({ preventScroll: true });
+  });
+  el.addEventListener('pointerleave', (e) => { if (mouse(e) && menuEl === el && !chosen) el.focus({ preventScroll: true }); });
+  // The wheel turns the list under a resting pointer: the light goes to the row that is there now.
+  el.addEventListener('wheel', (e) => requestAnimationFrame(() => {
+    const row = menuEl === el && doc.elementFromPoint(e.clientX, e.clientY)?.closest('.st-menu-item:not(:disabled)');
+    if (row && el.contains(row)) go(row);
+  }), { passive: true });
+  el.addEventListener('pointerdown', (e) => { if (!mouse(e)) light(e.target.closest('.st-menu-item:not(:disabled)')); });
+
+  if (chosen) go(chosen);
+  else if (byKeys ?? ret?.matches?.(':focus-visible')) go(rows()[0]);
+  else el.focus({ preventScroll: true });
 
   const close = (refocus = true) => {
     if (menuEl !== el) return;
     menuEl = null; menuClose = null;
-    el.remove();
-    if (anchor instanceof Element) anchor.setAttribute('aria-expanded', 'false');
+    button?.setAttribute('aria-expanded', 'false');
     doc.removeEventListener('pointerdown', outside, true);
-    removeEventListener('blur', blur);
+    removeEventListener('blur', gone);
+    removeEventListener('resize', gone);
     if (refocus) ret?.focus?.({ preventScroll: true });
+    if (reduce.matches || !el.animate) { el.remove(); return; }
+    // On its way out it is not there any more, for the pointer, the keys and a screen reader.
+    el.inert = true;
+    el.style.pointerEvents = 'none';
+    const out = el.animate([{}, { opacity: 0, scale: .98 }], { duration: D.menu * .58, easing: 'ease-in', fill: 'forwards' });
+    out.onfinish = out.oncancel = () => el.remove();
   };
-  const outside = (e) => { if (!el.contains(e.target) && !(anchor instanceof Element && anchor.contains(e.target))) close(false); };
-  const blur = () => close(false);
+  const outside = (e) => { if (!el.contains(e.target) && !button?.contains(e.target)) close(false); };
+  const gone = () => close(false);
   el.addEventListener('click', (e) => {
     const b = e.target.closest('[data-i]');
-    if (!b) return;
+    if (!b || menuEl !== el) return;
     e.stopPropagation();
     const it = items[b.dataset.i];
     close();
     it.run?.();
   });
+  el.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); });
   el.addEventListener('keydown', (e) => {
-    const bs = buttons();
-    const i = bs.indexOf(doc.activeElement);
-    const go = (k) => { e.preventDefault(); bs[(k + bs.length) % bs.length]?.focus(); };
-    if (e.key === 'ArrowDown') go(i + 1);
-    else if (e.key === 'ArrowUp') go(i - 1);
-    else if (e.key === 'Home') go(0);
-    else if (e.key === 'End') go(bs.length - 1);
-    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
-    else if (e.key === 'Tab') { e.preventDefault(); close(); }
-    else if (e.key.length === 1) {
+    // A plain key in a menu is the menu's: the app behind it hears none of them (Delete, Space, an arrow).
+    // A shortcut (Ctrl+W, F11) is the app's: the menu goes and the key goes on.
+    if (e.key === 'F11' || ((e.ctrlKey || e.metaKey || e.altKey) && !['Control', 'Meta', 'Alt', 'AltGraph', 'Shift'].includes(e.key))) return close();
+    e.stopPropagation();
+    const bs = rows();
+    const step = (k) => { e.preventDefault(); if (bs.length) go(bs[(k + bs.length) % bs.length], true); };
+    if (e.key === 'ArrowDown') step(at + 1);
+    else if (e.key === 'ArrowUp') step(at < 0 ? -1 : at - 1);
+    else if (e.key === 'Home') step(0);
+    else if (e.key === 'End') step(bs.length - 1);
+    else if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); close(); }
+    else if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey) {
       // Type to jump to the next item starting with that letter.
       const k = e.key.toLowerCase();
-      const n = bs.findIndex((b, j) => j > i && b.textContent.trim().toLowerCase().startsWith(k));
-      const m = n >= 0 ? n : bs.findIndex((b) => b.textContent.trim().toLowerCase().startsWith(k));
-      if (m >= 0) go(m);
+      const starts = (b) => b.textContent.trim().toLowerCase().startsWith(k);
+      const n = bs.findIndex((b, j) => j > at && starts(b));
+      const m = n >= 0 ? n : bs.findIndex(starts);
+      if (m >= 0) step(m);
     }
   });
   doc.addEventListener('pointerdown', outside, true);
-  addEventListener('blur', blur);
+  addEventListener('blur', gone);
+  addEventListener('resize', gone);
   menuClose = close;
   return close;
 }
@@ -427,6 +568,47 @@ function contextMenu(el, itemsFor) {
     e.preventDefault();
     menu(e, items);
   });
+}
+/* fieldMenu({ run, labels }): a right click or the menu key in any text field of the page opens
+   the kit's menu with what that field can do now: Cut, Copy, Paste, Select all. Call it once.
+   run(command) hands 'cut', 'copy', 'paste' or 'selectAll' to the shell, which does it in the field
+   that has the focus (Electron: still-shell.cjs serveEdit; Qt: still_shell_qt.py edit), so the page
+   needs no right to read the clipboard and never sees what is in it. Without run (a page in a
+   browser) the browser's own menu stays. A field the app answers itself (preventDefault) stays the
+   app's. Returns what takes it away again. */
+const FIELD_WORDS = {
+  en: { cut: 'Cut', copy: 'Copy', paste: 'Paste', selectAll: 'Select all' },
+  de: { cut: 'Ausschneiden', copy: 'Kopieren', paste: 'Einfügen', selectAll: 'Alles auswählen' },
+};
+const TEXT_TYPES = new Set(['text', 'search', 'url', 'tel', 'email', 'password', 'number']);
+function fieldMenu({ run, labels = {} } = {}) {
+  if (typeof run !== 'function' || !doc) return () => {};
+  const onMenu = (e) => {
+    const field = e.target;
+    if (e.defaultPrevented || !field?.matches?.('textarea, input') || (field.matches('input') && !TEXT_TYPES.has(field.type)) || field.disabled) return;
+    let from = null, to = null, way;
+    try { ({ selectionStart: from, selectionEnd: to, selectionDirection: way } = field); } catch {}
+    // A number or an address does not say where its selection is, only that there is one.
+    const some = from != null ? to > from : doc.activeElement === field && !!String(getSelection());
+    const secret = field.type === 'password', fixed = field.readOnly;
+    const can = { cut: some && !fixed && !secret, copy: some && !secret, paste: !fixed, selectAll: !!field.value && !(from === 0 && to === field.value.length) };
+    const L = { ...FIELD_WORDS[/^de/i.test(doc.documentElement.lang) ? 'de' : 'en'], ...labels };
+    const items = Object.keys(can).filter((c) => can[c]).map((c) => ({
+      label: L[c],
+      run() {
+        if (!field.isConnected) return;
+        field.focus({ preventScroll: true });
+        try { field.setSelectionRange(from, to, way); } catch {}
+        run(c);
+      },
+    }));
+    if (!items.length) return;
+    e.preventDefault();
+    menu(e, items, { keys: e.button !== 2 && e.pointerType !== 'touch' });
+  };
+  // On the window: whatever listens in the page comes first.
+  addEventListener('contextmenu', onMenu);
+  return () => removeEventListener('contextmenu', onMenu);
 }
 
 /* --------------------------------------------------------- settings rows */
@@ -519,7 +701,7 @@ function swatchFor(choice) {
   return `<span class="st-swatch" style="--a:${a};--b:${b}"></span>`;
 }
 function markPicker(picker, choice) {
-  for (const b of picker.querySelectorAll('[data-theme-pick]')) b.setAttribute('aria-checked', String(b.dataset.themePick === choice));
+  for (const b of picker.querySelectorAll('[data-theme-pick]')) { const on = b.dataset.themePick === choice; b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; }
   placeCaption(picker);
 }
 /** The chosen name glides to sit centred under its swatch. */
@@ -560,8 +742,6 @@ function themePicker({ names = THEME_NAMES, label = 'Theme' } = {}) {
     el.querySelectorAll('[data-theme-pick]').forEach((x) => { x.tabIndex = x === b ? 0 : -1; });
     b.focus();
   });
-  doc.addEventListener('still-theme', () => el.querySelectorAll('[data-theme-pick]').forEach((x) => { x.tabIndex = x.getAttribute('aria-checked') === 'true' ? 0 : -1; }));
-  if (typeof ResizeObserver === 'function') new ResizeObserver(() => placeCaption(el)).observe(el);
   placeCaption(el);
   return el;
 }
@@ -578,6 +758,7 @@ function themePicker({ names = THEME_NAMES, label = 'Theme' } = {}) {
    app (the gear, a tab), so Settings starts at the top the next time. */
 let settingsAt = null; // { row, index, top, more, focus, inRow }: where the person was
 let settingsOn = null; // the last page built with remember
+let packsAt = null; // { packs, k, top }: on the Packs page, the row that opened a page of the app's own
 const shownNow = (el) => !!el?.isConnected && el.getClientRects().length > 0;
 const pressables = (el) => [...el.querySelectorAll('button, input, [tabindex]')];
 /** Where the person is on the page now: the row in focus, else the first one in sight. */
@@ -600,7 +781,7 @@ function comeBack(el) {
   const row = old && rowKey(old) === at.row ? old : rows.find((r) => rowKey(r) === at.row) || old;
   if (!row) return;
   const box = scrollerOf(row);
-  if (box) box.scrollTop += row.getBoundingClientRect().top - at.top;
+  if (box) { quietScroll(box); box.scrollTop += row.getBoundingClientRect().top - at.top; }
   if (at.focus != null) { if (at.focus >= 0) (at.inRow >= 0 ? [row, ...pressables(row)][at.inRow] : pressables(el)[at.focus])?.focus({ preventScroll: true }); return; }
   (row.matches('button, [tabindex]') ? row : row.querySelector('[aria-checked="true"], button'))?.focus({ preventScroll: true });
 }
@@ -617,6 +798,7 @@ function rowFrom(spec) {
 }
 function settings({ title = 'Settings', note, closeLabel = 'Close', moreLabel = 'More', onClose, groups = [], remember = false } = {}) {
   if (remember && !settingsAt && shownNow(settingsOn)) settingsAt = placeOn(settingsOn);
+  if (remember) packsAt = null; // the first page of Settings: Packs starts at the top again
   const el = h(`<div class="st-settings st-ui">
     <header class="st-settings-head"><div><h1 class="st-h1">${esc(title)}</h1>${note ? `<p>${esc(note)}</p>` : ''}</div>
       <button class="st-settings-close" type="button" aria-label="${esc(closeLabel)}" title="${esc(closeLabel)}">${ICON.close}</button></header>
@@ -671,16 +853,24 @@ function settings({ title = 'Settings', note, closeLabel = 'Close', moreLabel = 
     el.comeBack = () => comeBack(el);
     if (settingsAt) requestAnimationFrame(() => { if (el.isConnected) comeBack(el); });
   }
-  const onKey = (e) => {
-    if (!el.isConnected) return doc.removeEventListener('keydown', onKey);
-    // A page that is hidden (another view in front, Settings closed) leaves the key alone.
-    if (e.key === 'Escape' && !menuEl && !e.defaultPrevented && el.getClientRects().length) { e.preventDefault(); close(); }
-  };
-  doc.addEventListener('keydown', onKey);
+  escapeCloses(el, close);
   return el;
 }
+/** Escape closes a page while it is on screen. The document knows the page only weakly: one that was closed is let go. */
+const closers = new WeakMap();
+function escapeCloses(el, close) {
+  closers.set(el, close);
+  const ref = new WeakRef(el);
+  const onKey = (e) => {
+    const page = ref.deref();
+    if (!page) return doc.removeEventListener('keydown', onKey);
+    // A page that is hidden (another view in front, Settings closed) leaves the key alone.
+    if (e.key === 'Escape' && !menuEl && !e.defaultPrevented && page.getClientRects().length) { e.preventDefault(); closers.get(page)(); }
+  };
+  doc.addEventListener('keydown', onKey);
+}
 /** The person went on to another part of the app from a page Settings opened: it starts at the top the next time. */
-settings.forget = () => { settingsAt = null; };
+settings.forget = () => { settingsAt = packsAt = null; };
 
 /* --------------------------------------------------------- settings page
    settingsPage(spec): the one Settings page of every Still app (DESIGN.md,
@@ -696,11 +886,14 @@ settings.forget = () => { settingsAt = null; };
      agents:   { on, onChange }              asks before it turns on
      devices:  { host, home, packs, ... }    home: false | 'library' | { en, de } | true
      more:     [rows], language: { value: 'system' | 'en' | 'de', onChange }
-     updates:  { row, auto: { on, onChange }, onWhatsNew, back: { version, run } } }
-   updates.row: the update row's state (updateRow; without a title the page
-   words it from { checked, checking, unreachable, onCheck }), or none without a release
+     updates:  { row, auto: { on, onChange }, onWhatsNew, back: { version, run, undo } } }
+   updates.row: the update row's state, which the kit words (updateState, below), or a
+   whole spec with a title of the app's own (updateRow); none without a release
    source: then the version and one line say so, and neither Update by itself
-   nor Go back is shown. Returns the page, with .updateRow and .devices. */
+   nor Go back is shown. updates.back: going back is never a question (DESIGN.md, Updates):
+   run() only marks the kept version for the next start, the page says so in a toast, and
+   undo() takes the mark away. Without undo the app says it itself. Returns the page, with
+   .updateRow and .devices. */
 const SETTINGS_WORDS = {
   en: {
     title: 'Settings', close: 'Close', more: 'More', theme: 'Theme', themes: { system: 'System', light: 'Light', dark: 'Dark', oled: 'OLED' },
@@ -712,7 +905,10 @@ const SETTINGS_WORDS = {
     upToDate: (name) => `${name}, up to date`, checking: 'Checking', unreachable: "Couldn't check for updates", tryAgain: 'Try again',
     auto: 'Update by itself', autoLine: 'Installs while you are away, never mid use',
     whatsNew: "What's new", whatsNewLine: (v) => `What changed in ${v}`,
+    ready: (v) => (v ? `Update ready, ${v}` : 'Update ready'), downloading: (p) => (p == null ? 'Downloading' : `Downloading, ${p} %`), onClose: (app) => `Installs when you close ${app}`,
+    restart: 'Restart to update', restarting: 'Restarting', failed: "Couldn't finish the update", checkedAt: (when) => `Checked ${when}`,
     back: 'Go back to the previous version', backLine: (v) => `${v} is kept on this device`,
+    goingBack: (name) => `Going back to ${name}`, nextStart: 'At the next start', restartNow: 'Restart now', comesBack: (name) => `${name} comes back at the next start`, undo: 'Undo',
   },
   de: {
     title: 'Einstellungen', close: 'Schließen', more: 'Mehr', theme: 'Design', themes: { system: 'System', light: 'Hell', dark: 'Dunkel', oled: 'OLED' },
@@ -724,11 +920,52 @@ const SETTINGS_WORDS = {
     upToDate: (name) => `${name}, aktuell`, checking: 'Wird geprüft', unreachable: 'Konnte nicht nach Updates suchen', tryAgain: 'Nochmal versuchen',
     auto: 'Von selbst aktualisieren', autoLine: 'Installiert, während du weg bist, nie mittendrin',
     whatsNew: 'Was ist neu', whatsNewLine: (v) => `Was sich in ${v} geändert hat`,
+    ready: (v) => (v ? `Update bereit, ${v}` : 'Update bereit'), downloading: (p) => (p == null ? 'Wird geladen' : `Wird geladen, ${p} %`), onClose: (app) => `Installiert sich, wenn du ${app} schließt`,
+    restart: 'Neu starten', restarting: 'Startet neu', failed: 'Das Update hat nicht geklappt', checkedAt: (when) => `Geprüft ${when}`,
     back: 'Zur vorherigen Version zurück', backLine: (v) => `${v} ist auf diesem Gerät aufgehoben`,
+    goingBack: (name) => `Zurück zu ${name}`, nextStart: 'Beim nächsten Start', restartNow: 'Neu starten', comesBack: (name) => `${name} kommt beim nächsten Start zurück`, undo: 'Rückgängig',
   },
 };
 /** The page's words in a language, with the app's own lines over them. */
 const settingsWords = (lang = 'en', labels = {}) => ({ ...SETTINGS_WORDS.en, ...SETTINGS_WORDS[lang], ...labels });
+/* The update row's state in the kit's words, so every app says the same. Returns a spec for updateRow.
+   s.state, with what goes along:
+     none            the version alone, not checked yet: onCheck
+     'checking'      at least 600 ms, so it can be read
+     'current'       a check worked and there is nothing newer (only then the tick): when (ms), onCheck
+     'unreachable'   the check failed: why (one more line), onCheck
+     'downloading'   version, progress (0 to 1), notes (lines)
+     'ready'         version, notes, auto (it installs by itself when the app closes), onRestart
+     'restarting'    version
+     'failed'        an update that could not be put in place: version, why, onRestart
+     'back'          the kept version comes back at the next start: version, onRestart
+   note adds a line of the app's own, title says the heading another way. The older flags
+   { checked, checking, unreachable } mean the states of the same name. */
+function updateState(s = {}, { lang = 'en', app = {}, labels = {} } = {}) {
+  const L = settingsWords(lang, labels);
+  const mine = [app.name, app.version].filter(Boolean).join(' '), state = s.state || (s.checking ? 'checking' : s.unreachable ? 'unreachable' : s.checked ? 'current' : '');
+  const lines = (...all) => all.flat().filter(Boolean).join('\n');
+  const because = (what) => (s.why ? [what, s.why].map((x) => `${String(x).replace(/\.$/, '')}.`).join(' ') : what);
+  const coming = { icon: 'download', title: L.ready(s.version), label: L.restart }, notes = (s.notes || []).slice(0, 3);
+  const said = {
+    checking: () => ({ title: mine, note: L.checking, checking: true, onCheck: s.onCheck }),
+    current: () => ({ title: L.upToDate(mine), note: s.when ? L.checkedAt(dayOrTime(s.when, lang)) : '', checked: true, onCheck: s.onCheck }),
+    unreachable: () => ({ title: mine, note: because(L.unreachable), ...(s.onCheck ? { label: L.tryAgain, onAction: s.onCheck } : {}) }),
+    downloading: () => ({ ...coming, note: lines(notes, L.downloading(s.progress == null ? null : Math.round(s.progress * 100))), progress: s.progress ?? 0 }),
+    ready: () => ({ ...coming, note: lines(notes, s.auto && L.onClose(app.name)), onAction: s.onRestart }),
+    restarting: () => ({ ...coming, note: L.restarting }),
+    failed: () => ({ ...coming, icon: 'alert', note: because(L.failed), label: L.tryAgain, onAction: s.onRestart }),
+    back: () => ({ icon: 'history', title: L.goingBack(withName(app.name, s.version)), note: L.nextStart, label: L.restartNow, onAction: s.onRestart }),
+  }[state]?.() || { title: mine, note: '', onCheck: s.onCheck };
+  return { ...said, ...(s.title ? { title: s.title } : {}), ...(s.note != null ? { note: lines(state === 'ready' || state === 'downloading' ? said.note : '', s.note) } : {}) };
+}
+/** "Still Music 0.9.9", also when the version already comes with the name. */
+const withName = (name, version) => (!name || String(version || '').startsWith(name) ? String(version || '') : [name, version].filter(Boolean).join(' '));
+/** 14:32 today, else 24 December. */
+function dayOrTime(ms, lang) {
+  const at = new Date(ms);
+  return new Date().toDateString() === at.toDateString() ? at.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' }) : at.toLocaleDateString(lang, { day: 'numeric', month: 'long' });
+}
 function settingsPage({ lang = 'en', app = {}, onClose, labels = {}, groups = [], packs, onPacks, packLabels, theme: look = {}, haptics, agents, devices: dev, more = [], language, updates = {}, sheetHost } = {}) {
   const L = settingsWords(lang, labels);
   const named = (row, name) => { row.dataset.row = name; return row; };
@@ -752,27 +989,178 @@ function settingsPage({ lang = 'en', app = {}, onClose, labels = {}, groups = []
   if (near) shared.push({ ...near, id: 'devices' });
   const rare = [...(language ? [named(chipsRow({ title: L.language, note: L.languageLine, value: language.value || 'system', choices: ['system', 'en', 'de'].map((value) => ({ value, title: L.languages[value] })), onChange: language.onChange }), 'language')] : []), ...more];
   if (rare.length) shared.push({ id: 'more', more: true, title: L.more, rows: rare });
-  const version = [app.name, app.version].filter(Boolean).join(' ');
-  // A state without a title is worded here, so "up to date" stands only after a check that worked: { checked, checking, unreachable, onCheck }.
-  const worded = (s) => {
-    if (s.title) return s;
-    const current = !!s.checked && !s.checking && !s.unreachable;
-    return { ...s, title: current ? L.upToDate(version) : version, checked: current, note: s.note ?? (s.checking ? L.checking : s.unreachable ? L.unreachable : ''),
-      ...(s.unreachable && !s.checking && s.onCheck ? { label: L.tryAgain, onAction: s.onCheck } : {}) };
-  };
+  const worded = (st) => (st.title && !st.state ? st : updateState(st, { lang, app, labels }));
   const row = updateRow(worded(updates.row || { note: L.noSource }));
   const setRow = row.setUpdate;
   row.setUpdate = (s) => setRow(worded(s));
+  const { back } = updates;
+  const goBack = !back?.undo ? back?.run : async () => {
+    if (await back.run() !== false) toast(L.comesBack(withName(app.name, back.version)), { action: L.undo, onAction: back.undo });
+  };
   shared.push({ id: 'updates', title: L.updates, rows: [
     named(row, 'update'),
     ...(updates.row && updates.auto ? [named(switchRow({ title: L.auto, note: L.autoLine, checked: updates.auto.on, onChange: updates.auto.onChange }), 'auto')] : []),
     ...(updates.onWhatsNew ? [named(actionRow({ title: L.whatsNew, note: L.whatsNewLine(app.version), run: updates.onWhatsNew }), 'whatsnew')] : []),
-    ...(updates.row && updates.back ? [named(actionRow({ title: L.back, note: L.backLine(updates.back.version), run: updates.back.run }), 'back')] : []),
+    ...(updates.row && back ? [named(actionRow({ title: L.back, note: L.backLine(back.version), run: goBack }), 'back')] : []),
   ].map((x) => trusted(x)) });
   page = settings({ title: L.title, closeLabel: L.close, moreLabel: L.more, onClose, remember: true, groups: [...groups.filter(Boolean).map((g) => ({ id: 'own', ...g })), ...shared] });
   page.updateRow = row;
   page.devices = near?.devices || null;
   return page;
+}
+
+/* ------------------------------------------------------ quiet scrollbars
+   A scrollbar is out of sight until its pane scrolls: it fades in, stays a second
+   after the last scroll and fades out again; under the pointer or held it is there
+   at once (still-ui.css, Scrollbars). For .st-scroll, and for any scroller of the
+   app's own with .st-scroll-bar on it or on what holds it. Nothing to call.
+   A menu, a long choice list and a sheet with more in it than fits show theirs for a
+   moment as they open; so does what an app opens itself with
+     showScroll(el)    el: the pane, or what holds it (a dialog)
+   and a page that comes back to its place, or a list that sets its own scrollTop, says
+     quietScroll(el)   in the same go as it moves it: that jump shows nothing
+   One passive listener serves every pane; it reads no layout, one timer looks again
+   when the time is up, and nothing runs while nothing scrolls. Chromium does not draw
+   a scrollbar again for a transition, so the few frames of a fade are set from here.
+   Firefox keeps its own thin bar. From Still Music. */
+const SCROLLERS = '.st-scroll, .st-scroll-bar, .st-scroll-bar *';
+const LINGER = 1000, AT_OPENING = 1600, QUIETLY = 120; // ms: after a scroll, as something opens, for a jump made by code
+const canHide = !!doc && !!globalThis.CSS?.supports?.('selector(::-webkit-scrollbar)');
+const barsOn = new Map(); // pane -> { until, a, to, raf }, only while its bar is there
+const barsStill = new WeakMap(); // pane -> { until, top, left }: where code put it
+let barsTimer = 0;
+/** How far one of Still's curves [x1, y1, x2, y2] is after the share x of its time. */
+function onCurve([x1, y1, x2, y2], x) {
+  const at = (a, b, t) => 3 * a * t * (1 - t) ** 2 + 3 * b * t * t * (1 - t) + t ** 3;
+  let lo = 0, hi = 1;
+  for (let i = 0; i < 20; i++) { const m = (lo + hi) / 2; if (at(x1, x2, m) < x) lo = m; else hi = m; }
+  return at(y1, y2, hi);
+}
+function fadeBar(el, s, to) {
+  if (s.to === to) return;
+  s.to = to;
+  cancelAnimationFrame(s.raf);
+  const from = s.a, t0 = performance.now(), ms = (reduce.matches ? 0 : to ? D.hover : D.slide) * Math.abs(to - from);
+  const frame = (now) => {
+    const k = ms ? Math.min(1, Math.max(0, now - t0) / ms) : 1;
+    s.a = from + (to - from) * (k < 1 ? onCurve(EASE['still-ease-out'], k) : 1);
+    if (!s.a) { el.style.removeProperty('--st-scroll-on'); barsOn.delete(el); return; }
+    el.style.setProperty('--st-scroll-on', s.a.toFixed(3));
+    s.raf = k < 1 ? requestAnimationFrame(frame) : 0;
+  };
+  s.raf = requestAnimationFrame(frame);
+}
+function barsRest() {
+  barsTimer = 0;
+  const now = performance.now();
+  let next = Infinity;
+  for (const [el, s] of barsOn) {
+    if (!s.to) continue;
+    if (s.until <= now) fadeBar(el, s, 0); else next = Math.min(next, s.until - now);
+  }
+  if (next < Infinity) barsTimer = setTimeout(barsRest, next);
+}
+function barFor(el, ms) {
+  const s = barsOn.get(el) || { until: 0, a: 0, to: 0, raf: 0 };
+  barsOn.set(el, s);
+  s.until = Math.max(s.until, performance.now() + ms);
+  fadeBar(el, s, 1);
+  barsTimer ||= setTimeout(barsRest, ms);
+}
+if (canHide) {
+  doc.documentElement.dataset.stillBars = 'quiet';
+  doc.addEventListener('scroll', (e) => {
+    const el = e.target === doc ? doc.documentElement : e.target;
+    if (!el.matches?.(SCROLLERS)) return;
+    const put = barsStill.get(el);
+    // Still where code put it: nobody scrolled. Anywhere else the person's hand is in it too.
+    if (put && performance.now() < put.until && Math.abs(el.scrollTop - put.top) < 1 && Math.abs(el.scrollLeft - put.left) < 1) return;
+    barFor(el, LINGER);
+  }, { capture: true, passive: true });
+}
+function showScroll(el) {
+  if (!canHide || !el) return;
+  for (const x of [el, ...el.querySelectorAll(SCROLLERS)]) {
+    if (x.matches(SCROLLERS) && (x.scrollHeight > x.clientHeight + 1 || x.scrollWidth > x.clientWidth + 1) && /auto|scroll/.test(getComputedStyle(x).overflow)) barFor(x, AT_OPENING);
+  }
+}
+function quietScroll(el) {
+  if (!canHide || !el) return;
+  const mark = { until: performance.now() + QUIETLY, top: NaN, left: NaN };
+  barsStill.set(el, mark);
+  queueMicrotask(() => { mark.top = el.scrollTop; mark.left = el.scrollLeft; }); // once it has moved
+}
+
+/* ----------------------------------------------------------- search field
+   searchClear(input, { onClose }): Still's round x at the end of a .st-search field, there
+   while it has text (the css sees that by itself, so words an app puts in need no call).
+   It empties the field and the focus stays; Ctrl+Z brings the words back. Escape does the
+   same first, and only with an empty field does it what it did before. onClose is for a field
+   that stands in the place of something else (Storage's over its tabs): then the x stays with
+   an empty field too and closes it. Call it again to give another onClose.
+   searchTyping(input, { find, show, failed }): search while typing. find(words) runs 250 ms
+   after the last key, at once on Enter and at once with an empty field; show(answer, words)
+   comes only while the field still says those words, so a late answer to older ones is
+   dropped. No answer (null, or a throw, which goes to failed) leaves what is there, and Enter
+   asks again. For a list that is already here, listen to input and filter: it needs no wait.
+   Returns { now }: asks again for the same words, when what is searched has changed. */
+const SEARCH_WORDS = { en: { clear: 'Clear search', close: 'Close search' }, de: { clear: 'Suche leeren', close: 'Suche schließen' } };
+const SEARCH_WAIT = 250;
+const searchFields = new WeakMap();
+function searchClear(input, { onClose } = {}) {
+  let field = searchFields.get(input);
+  if (!field) {
+    const L = SEARCH_WORDS[/^de/i.test(pagePacks?.lang || input.ownerDocument.documentElement.lang) ? 'de' : 'en'];
+    const round = (name, press) => {
+      const b = h(`<button class="st-search-${name}" type="button" aria-label="${L[name]}" title="${L[name]}">${icon('close', { cls: 'st-ic' })}</button>`);
+      // The press never takes the focus from the field: no keyboard goes down and up on a phone.
+      b.addEventListener('mousedown', (e) => e.preventDefault());
+      b.addEventListener('click', (e) => { e.preventDefault(); press(); });
+      return b;
+    };
+    const empty = () => {
+      input.focus({ preventScroll: true });
+      input.select();
+      // As if the person had deleted it: the app hears input, and undo knows the words.
+      if (input.ownerDocument.execCommand?.('delete') && !input.value) return;
+      input.value = '';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    field = { close: round('close', () => field.onClose?.()) };
+    input.placeholder ||= ' '; // the css reads "empty" from it
+    input.after(round('clear', empty), field.close);
+    input.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || e.isComposing || !input.value) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      empty();
+    }, true);
+    searchFields.set(input, field);
+  }
+  field.onClose = onClose;
+  field.close.hidden = !onClose;
+  return input;
+}
+function searchTyping(input, { find, show, failed, wait = SEARCH_WAIT } = {}) {
+  let timer = 0, turn = 0, asked = input.value.trim();
+  const ask = async () => {
+    clearTimeout(timer);
+    const words = asked = input.value.trim(), mine = ++turn;
+    let answer = null;
+    try { answer = await find(words); } catch (err) { if (mine === turn) { asked = null; if (failed) failed(err, words); else console.error(err); } return; }
+    if (mine !== turn) return;
+    if (answer == null) asked = null;
+    else show?.(answer, words);
+  };
+  input.addEventListener('input', () => {
+    const words = input.value.trim();
+    clearTimeout(timer);
+    if (words === asked) return;
+    turn++; asked = null; // whatever is on its way answers older words
+    if (words) timer = setTimeout(ask, wait); else ask();
+  });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing && input.value.trim() !== asked) ask(); });
+  return { now: ask };
 }
 
 /* ------------------------------------------------------------------ seam
@@ -853,7 +1241,8 @@ function sheet(el, { onClose, onOpen, scrim = true } = {}) {
     scrimEl.addEventListener('click', () => api.close());
   }
   const H = () => el.offsetHeight || innerHeight;
-  let y = 0, anim = null, ret = null;
+  let y = 0, anim = null, ret = null, release = null;
+  if (scrim) el.setAttribute('aria-modal', 'true');
   const set = (v) => {
     y = v;
     el.style.translate = `0 ${v}px`;
@@ -864,13 +1253,17 @@ function sheet(el, { onClose, onOpen, scrim = true } = {}) {
     get open() { return el.classList.contains('st-open'); },
     show() {
       anim?.(); clear();
-      ret = doc.activeElement;
+      if (!api.open) ret = doc.activeElement;
       el.classList.add('st-open');
       scrimEl?.classList.add('st-show');
+      showScroll(el);
+      release ??= scrim ? holdKeys(el, () => api.close()) : null;
       onOpen?.();
     },
     close(fromDrag = false) {
-      if (!el.classList.contains('st-open')) return;
+      if (!el.classList.contains('st-open')) { release?.(); release = null; return; }
+      release?.();
+      release = null;
       anim?.();
       if (!fromDrag) clear();
       el.classList.remove('st-open');
@@ -974,10 +1367,13 @@ function rowSwipe(container, { rows = '.st-swipe-row', onRight, onLeft, arm: arm
    Returns the group; .setMaximized(bool) switches maximize to restore. A
    desktop window has them at every width, also in the phone layout. window:
    false: a page without a window of its own (a phone's browser), so the
-   utility button stands alone.
+   utility button stands alone. utilityKey: the key the utility button's tooltip
+   names, "Settings (Ctrl+,)": the action's name in contracts/gestures.json
+   ('settings'), which follows what a pack or the person chose, or a fixed
+   trigger ('key.ctrl-comma'). lang: of that key ("Strg"), else the page's.
    topBand(el, { onToggleMaximize }) makes a frameless window's top band
    drag the window (app-region) and double-click maximize. */
-function windowControls({ window: own = true, utility = false, utilityIcon = ICON.gear, onUtility, onMinimize, onMaximize, onClose, labels = {} } = {}) {
+function windowControls({ window: own = true, utility = false, utilityIcon = ICON.gear, utilityKey, packs, lang, onUtility, onMinimize, onMaximize, onClose, labels = {} } = {}) {
   const L = { utility: 'Settings', minimize: 'Minimize', maximize: 'Maximize', restore: 'Restore', close: 'Close', ...labels };
   const el = h(`<div class="st-window-controls st-ui">
     ${utility ? `<button class="st-wc st-wc-utility" type="button" aria-label="${esc(L.utility)}" title="${esc(L.utility)}" aria-expanded="false"><span class="st-wc-stage">${utilityIcon}</span></button>` : ''}${own ? `
@@ -985,8 +1381,13 @@ function windowControls({ window: own = true, utility = false, utilityIcon = ICO
     <button class="st-wc st-wc-max" type="button" aria-label="${esc(L.maximize)}" title="${esc(L.maximize)}"><svg class="st-wc-icon" viewBox="0 0 24 24" aria-hidden="true"><path class="st-wc-back" d="M9.5 6.5h6.3a1.7 1.7 0 0 1 1.7 1.7v6.3"/><g class="st-wc-front">${iconInner('window-maximize')}</g></svg></button>
     <button class="st-wc st-wc-close" type="button" aria-label="${esc(L.close)}" title="${esc(L.close)}"><svg class="st-wc-icon" viewBox="0 0 24 24" aria-hidden="true">${iconInner('window-close')}</svg></button>` : ''}
   </div>`);
-  const max = el.querySelector('.st-wc-max');
-  el.querySelector('.st-wc-utility')?.addEventListener('click', (e) => onUtility?.(e.currentTarget));
+  const max = el.querySelector('.st-wc-max'), gear = el.querySelector('.st-wc-utility');
+  gear?.addEventListener('click', (e) => onUtility?.(e.currentTarget));
+  if (gear && utilityKey) {
+    const say = (key) => { gear.title = key ? `${L.utility} (${keySign(key, lang)})` : L.utility; };
+    if (utilityKey.startsWith('key.')) say(utilityKey);
+    else keepPart(gear, packs, (_, engine) => say(engine.gestures().find((g) => g.trigger.startsWith('key.') && g.value === utilityKey)?.trigger));
+  }
   el.querySelector('.st-wc-min')?.addEventListener('click', () => onMinimize?.());
   max?.addEventListener('click', () => onMaximize?.());
   el.querySelector('.st-wc-close')?.addEventListener('click', () => onClose?.());
@@ -997,6 +1398,13 @@ function windowControls({ window: own = true, utility = false, utilityIcon = ICO
     max.title = on ? L.restore : L.maximize;
   };
   return el;
+}
+/** A key as a tooltip writes it: "Ctrl+,", "Strg+,". */
+const keySign = (trigger, lang) => StillPacks.triggerTitle(trigger, /^de/i.test(lang || pagePacks?.lang || doc?.documentElement.lang || 'en') ? 'de' : 'en').replace(/\b(Ctrl|Strg|Alt|Shift|Umschalt) /g, '$1+');
+/** The window's size after Ctrl with plus, minus or 0. The shell's zoom calls it (still-shell.cjs, still_shell_qt.py). */
+function windowSize(percent) {
+  const de = /^de/i.test(doc.documentElement.lang);
+  toast(`${de ? 'Größe' : 'Size'} ${percent} %${percent === 100 ? '' : de ? ', Strg+0 setzt zurück' : ', Ctrl+0 resets'}`);
 }
 function topBand(el, { onToggleMaximize } = {}) {
   el.classList.add('st-topband');
@@ -1118,7 +1526,7 @@ function whatsNew(notes = {}, { onClose, phone, container = doc.body, open = tru
   const root = el('div', `st-ui st-whatsnew ${isPhone ? '' : 'st-review'}`.trim());
   root.setAttribute('role', 'dialog');
   root.setAttribute('aria-modal', 'true');
-  const body = el('div', isPhone ? 'st-sheet-body' : 'st-review-body');
+  const body = el('div', isPhone ? 'st-sheet-body' : 'st-review-body st-scroll-bar');
   const head = rise(el('header', 'st-wn-head'));
   const fresh = Array.isArray(notes.new) ? notes.new : [];
   const lead = fresh[0];
@@ -1201,8 +1609,10 @@ function whatsNew(notes = {}, { onClose, phone, container = doc.body, open = tru
   } else {
     const scrim = h('<div class="st-scrim" aria-hidden="true"></div>');
     root.before(scrim);
-    let ret = null;
+    let ret = null, release = null;
     const close = () => {
+      release?.();
+      release = null;
       if (!root.classList.contains('st-open')) return;
       root.classList.remove('st-open');
       scrim.classList.remove('st-show');
@@ -1217,23 +1627,16 @@ function whatsNew(notes = {}, { onClose, phone, container = doc.body, open = tru
         root.getBoundingClientRect();
         root.classList.add('st-open');
         scrim.classList.add('st-show');
+        showScroll(root);
+        release ??= holdKeys(root, close);
         requestAnimationFrame(() => done.focus({ preventScroll: true }));
       },
       close,
     };
     scrim.addEventListener('click', close);
     done.addEventListener('click', close);
-    root.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { e.preventDefault(); close(); }
-    });
   }
   body.tabIndex = 0;
-  root.addEventListener('keydown', (e) => {
-    if (e.key !== 'Tab') return;
-    const stops = [...root.querySelectorAll('button, summary, video[controls], [tabindex="0"]')].filter(n => n.getClientRects().length);
-    if (e.shiftKey && doc.activeElement === stops[0]) { e.preventDefault(); done.focus(); }
-    else if (!e.shiftKey && doc.activeElement === done) { e.preventDefault(); stops[0].focus(); }
-  });
   if (open) requestAnimationFrame(() => api.show());
   return { el: root, show: () => api.show(), close: () => api.close() };
 }
@@ -1399,6 +1802,8 @@ function num(v, { digits = 4, lang, group = true } = {}) {
    colorRow({ title, note, value, defaultValue, palette, onChange })
    the swatch at the row's end opens the swatch sheet. Every change applies
    at once. Each row has setValue(v) and setNote(text). */
+/** A set of choices is one stop for Tab: the chosen one, or the first when none is chosen (a colour typed as a code). */
+const oneStop = (buttons) => { if (buttons.length && !buttons.some((b) => b.tabIndex === 0)) buttons[0].tabIndex = 0; };
 function chipsRow({ title, note, choices = [], value, onChange } = {}) {
   const row = h(`<div class="st-settings-row st-choice">${copy(title, note)}</div>`);
   let current = value;
@@ -1418,7 +1823,7 @@ function chipsRow({ title, note, choices = [], value, onChange } = {}) {
       const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
       if (!d) return;
       e.preventDefault();
-      const i = (choices.findIndex((c) => c.value === current) + d + choices.length) % choices.length;
+      const at = buttons.indexOf(e.target.closest('button')), i = ((at < 0 ? 0 : at) + d + choices.length) % choices.length;
       pick(choices[i].value, true);
       buttons[i].focus();
     });
@@ -1426,6 +1831,7 @@ function chipsRow({ title, note, choices = [], value, onChange } = {}) {
       const changed = v !== current;
       current = v;
       buttons.forEach((b, i) => { const on = choices[i].value === v; b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; });
+      oneStop(buttons);
       if (user && changed) { haptic('tick'); onChange?.(v, row); }
     };
     pick(value, false);
@@ -1488,7 +1894,7 @@ function reorder(listEl, { items, handle, ignore, move: moved }) {
   const all = () => [...listEl.children].filter((x) => x.matches(items));
   // Registered once, so the browser knows before a touch starts that a
   // lifted item may keep the page from scrolling.
-  let holding = false;
+  let holding = false, busy = false; // busy: from the press until it has landed, one at a time
   listEl.addEventListener('touchmove', (ev) => { if (holding && ev.cancelable) ev.preventDefault(); }, { passive: false });
   listEl.addEventListener('keydown', (e) => {
     if (!e.altKey || !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
@@ -1502,7 +1908,7 @@ function reorder(listEl, { items, handle, ignore, move: moved }) {
   });
   listEl.addEventListener('pointerdown', (e) => {
     const g = e.target.closest(handle)?.closest(items);
-    if (!g || e.button !== 0 || g.parentElement !== listEl || (ignore && e.target.closest(ignore))) return;
+    if (!g || busy || !e.isPrimary || e.button !== 0 || g.parentElement !== listEl || (ignore && e.target.closest(ignore))) return;
     const movable = all();
     if (movable.length < 2) return;
     const touch = e.pointerType !== 'mouse';
@@ -1511,6 +1917,7 @@ function reorder(listEl, { items, handle, ignore, move: moved }) {
     const gap = tops[1] - tops[0] - hs[0];
     let lifted = false, held = !touch, target = i0, dy = 0, timer = 0;
     const pts = [];
+    busy = true;
     const lift = () => {
       lifted = true;
       holding = true;
@@ -1534,6 +1941,7 @@ function reorder(listEl, { items, handle, ignore, move: moved }) {
     };
     const move = (ev) => {
       if (ev.pointerId !== e.pointerId) return;
+      if (!touch && !(ev.buttons & 1)) return stop(false); // let go where nobody saw it
       const dx = ev.clientX - x0;
       dy = ev.clientY - y0;
       pts.push([ev.timeStamp, ev.clientY]);
@@ -1547,14 +1955,16 @@ function reorder(listEl, { items, handle, ignore, move: moved }) {
       g.style.translate = `0 ${dy}px`;
       place();
     };
-    const up = (ev) => { if (ev.pointerId === e.pointerId) stop(ev.type !== 'pointercancel'); };
+    const up = (ev) => { if (ev.pointerId === e.pointerId) stop(ev.type !== 'pointercancel' && g.parentElement === listEl && listEl.isConnected); }; // drawn anew under the hand: nothing moves
+    const leave = letGo(() => lifted, () => stop(false), touch);
     const stop = (commit) => {
       clearTimeout(timer);
+      leave();
       removeEventListener('pointermove', move);
       removeEventListener('pointerup', up);
       removeEventListener('pointercancel', up);
       holding = false;
-      if (!lifted) return;
+      if (!lifted) { busy = false; return; }
       swallowUntil = performance.now() + 350;
       const t = commit ? target : i0;
       const goal = t > i0 ? tops[t] + hs[t] - tops[i0] - hs[i0] : tops[t] - tops[i0];
@@ -1565,6 +1975,7 @@ function reorder(listEl, { items, handle, ignore, move: moved }) {
       spring(dy, goal, vy, DROP, (y) => { g.style.translate = `0 ${y}px`; }, () => {
         g.classList.remove('st-lifted');
         movable.forEach((x) => { x.classList.remove('st-shift'); x.style.translate = ''; });
+        busy = false;
         if (t !== i0) moved(g, i0, t, false);
       });
     };
@@ -1651,27 +2062,55 @@ function pickRow({ title, note, choices = [], value, onChange } = {}) {
   row.addEventListener('click', () => menu(row, choices.map((c) => ({
     label: c.title, checked: c.value === current,
     run: () => { if (c.value === current) return; current = c.value; paint(); haptic('tick'); onChange?.(c.value, row); },
-  })), { align: 'end' }));
+  })), { align: 'end', over: true, label: title }));
   paint();
   row.setValue = (v) => { current = v; paint(); };
   row.setNote = (t) => { const s = row.querySelector('small'); if (s) s.textContent = t; };
   return row;
 }
 
+/* What an open sheet does with the keys, the same for every one of them. */
+// Sheets open now, the last on top: Escape closes only that one.
+const sheets = [];
+// One an app took off the page without closing it asks nothing any more.
+const openSheets = () => { for (const close of [...sheets]) if (!close.el.isConnected) close(); return sheets; };
+// Tab goes round in the sheet (and to a toast's Undo), never on to the page behind it.
+function keepTab(el, e) {
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
+  const stops = [...el.querySelectorAll('a[href], button, input, select, textarea, summary, video[controls], audio[controls], iframe, [contenteditable="true"], [tabindex]')].filter((n) => n.tabIndex >= 0 && holdsFocus(n));
+  const all = [...stops, ...(toastEl?.classList.contains('st-show') ? toastEl.querySelectorAll('button') : [])];
+  const now = doc.activeElement, at = all.indexOf(now), to = at + (e.shiftKey ? -1 : 1);
+  if (at < 0 && now !== el && el.contains(now)) return;
+  if (at >= 0 && at < stops.length && to >= 0 && to < stops.length) return;
+  e.preventDefault();
+  (at < 0 ? (e.shiftKey ? stops.at(-1) : stops[0]) : all[(to + all.length) % all.length])?.focus();
+}
+/** The sheet el is open: Escape closes the one on top, Tab stays in it, wherever the focus is; a menu
+    open over it goes first. Returns what ends it. */
+function holdKeys(el, close, { trusted: own = false } = {}) {
+  const key = (e) => {
+    if (menuEl || openSheets().at(-1) !== close) return;
+    if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); close(); }
+    else if (e.key === 'Tab') keepTab(el, e);
+  };
+  Object.assign(close, { el, trusted: own });
+  sheets.push(close);
+  doc.addEventListener('keydown', key, true);
+  return () => {
+    if (sheets.includes(close)) sheets.splice(sheets.indexOf(close), 1);
+    doc.removeEventListener('keydown', key, true);
+  };
+}
 /* A sheet in the review sheet's style: centred on the desktop, a bottom
    sheet on phones, Esc or the scrim closes it. Focus returns where it was. */
 function hostFor(el) {
   const ph = el?.closest?.('.st-phone');
   return ph && ph !== doc.documentElement ? ph : doc.body;
 }
-// Sheets open now, the last on top: Escape closes only that one.
-const sheets = [];
-// One an app took off the page without closing it asks nothing any more.
-const openSheets = () => { for (const close of [...sheets]) if (!close.el.isConnected) close(); return sheets; };
 function reviewSheet({ host = doc.body, build, label, onClose, trusted: own = false } = {}) {
   const ret = doc.activeElement;
   const scrim = h('<div class="st-scrim" aria-hidden="true"></div>');
-  const el = h(`<div class="st-review st-ui" role="dialog" aria-modal="true" aria-label="${esc(label || '')}"><div class="st-review-body"></div><div class="st-review-foot"></div></div>`);
+  const el = h(`<div class="st-review st-ui" role="dialog" aria-modal="true" aria-label="${esc(label || '')}"><div class="st-review-body st-scroll-bar"></div><div class="st-review-foot"></div></div>`);
   if (host !== doc.body || doc.documentElement.classList.contains('st-phone')) el.classList.add('st-as-sheet');
   if (own) for (const x of [scrim, el]) trusted(x, { sheet: true });
   host.append(scrim, el);
@@ -1679,20 +2118,15 @@ function reviewSheet({ host = doc.body, build, label, onClose, trusted: own = fa
   const close = () => {
     if (!open) return;
     open = false;
-    sheets.splice(sheets.indexOf(close), 1);
+    release();
     fit?.disconnect();
     el.classList.remove('st-open');
     scrim.classList.remove('st-show');
-    doc.removeEventListener('keydown', key, true);
     setTimeout(() => { el.remove(); scrim.remove(); }, reduce.matches ? 0 : (own ? TOKENS.durations : D).sheetExit);
     if (el.isConnected || doc.activeElement === doc.body) ret?.focus?.({ preventScroll: true });
     onClose?.();
   };
-  const key = (e) => { if (e.key === 'Escape' && openSheets().at(-1) === close) { e.preventDefault(); e.stopImmediatePropagation(); close(); } };
-  close.trusted = own;
-  close.el = el;
-  sheets.push(close);
-  doc.addEventListener('keydown', key, true);
+  const release = holdKeys(el, close, { trusted: own });
   scrim.addEventListener('click', close);
   build(el.querySelector('.st-review-body'), el.querySelector('.st-review-foot'), close);
   // It stands centred by half its height, so that is an even number: else Firefox can lose the line at its
@@ -1712,6 +2146,7 @@ function reviewSheet({ host = doc.body, build, label, onClose, trusted: own = fa
   requestAnimationFrame(() => {
     el.classList.add('st-open');
     scrim.classList.add('st-show');
+    showScroll(el);
     (el.querySelector('[aria-checked="true"]') || el.querySelector('button, input'))?.focus({ preventScroll: true });
   });
   return { el, close };
@@ -1752,7 +2187,9 @@ function colorSheet({ title, note, value, defaultValue, palette = PALETTE, onCha
       foot.querySelector('button').addEventListener('click', close);
       const field = body.querySelector('input');
       const mark = () => {
-        for (const b of body.querySelectorAll('[data-c]')) { const on = b.dataset.c.toLowerCase() === String(current).toLowerCase(); b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; }
+        const all = [...body.querySelectorAll('[data-c]')];
+        for (const b of all) { const on = b.dataset.c.toLowerCase() === String(current).toLowerCase(); b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; }
+        oneStop(all);
         if (doc.activeElement !== field) field.value = current;
       };
       const choose = (c) => { if (c === current) return; current = c; haptic('tick'); mark(); onChange?.(c); };
@@ -1763,7 +2200,7 @@ function colorSheet({ title, note, value, defaultValue, palette = PALETTE, onCha
         const d = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols }[e.key];
         if (!d) return;
         e.preventDefault();
-        const i = Math.max(0, Math.min(bs.length - 1, bs.findIndex((b) => b.getAttribute('aria-checked') === 'true') + d));
+        const i = Math.max(0, Math.min(bs.length - 1, Math.max(0, bs.indexOf(e.target.closest('[data-c]'))) + d));
         choose(bs[i].dataset.c);
         bs[i].focus();
       });
@@ -1793,6 +2230,10 @@ const PACK_WORDS = {
   followLine: 'What you change here changes every Still app that follows',
   ownLine: 'This app has its own packs now. Turn it on to use the shared ones again.',
   list: 'Top wins',
+  ownLooks: 'From Still',
+  ownLooksLine: 'Press one to use it. Each has its own OLED, dark and light.',
+  still: "Still's own look",
+  noLook: (name) => `${name} could not be put on`,
   unused: 'Not used here',
   available: 'Available',
   availableLine: 'Added in another app or on another device. Turn one on to use it here.',
@@ -1859,6 +2300,8 @@ const PACK_WORDS = {
   // The person's own arrangement and gestures.
   layout: 'Layout',
   gestures: 'Gestures and keys',
+  layoutLine: 'What sits where', gesturesLine: 'What your mouse, keys and fingers do',
+  window: 'Window', windowKeys: 'F11 turns full screen on and off. Ctrl+Plus and Ctrl+Minus make everything bigger or smaller, Ctrl+0 brings the usual size back. Ctrl+Q quits.',
   yours: (usual) => (usual ? `Yours, usually ${usual}` : 'Yours'),
   putBack: 'Put back',
   putBackLine: 'The way your packs and Still have it',
@@ -1879,6 +2322,10 @@ const PACK_WORDS_DE = {
   followLine: 'Was du hier änderst, ändert jede Still App, die ihnen folgt',
   ownLine: 'Diese App hat jetzt eigene Packs. Schalte es ein, um wieder die gemeinsamen zu nutzen.',
   list: 'Oben gewinnt',
+  ownLooks: 'Von Still',
+  ownLooksLine: 'Drück eins an, um es zu nutzen. Jedes hat sein eigenes OLED, Dunkel und Hell.',
+  still: 'Stills eigenes Aussehen',
+  noLook: (name) => `${name} ließ sich nicht anlegen`,
   unused: 'Hier nicht genutzt',
   available: 'Verfügbar',
   availableLine: 'In einer anderen App oder auf einem anderen Gerät hinzugefügt. Schalte eins ein, um es hier zu nutzen.',
@@ -1942,6 +2389,8 @@ const PACK_WORDS_DE = {
   cancel: 'Abbrechen',
   layout: 'Anordnung',
   gestures: 'Gesten und Tasten',
+  layoutLine: 'Was wo sitzt', gesturesLine: 'Was Maus, Tasten und Finger tun',
+  window: 'Fenster', windowKeys: 'F11 schaltet das Vollbild ein und aus. Strg+Plus und Strg+Minus machen alles größer oder kleiner, Strg+0 bringt die übliche Größe zurück. Strg+Q beendet.',
   yours: (usual) => (usual ? `Deine Wahl, sonst ${usual}` : 'Deine Wahl'),
   putBack: 'Zurücksetzen',
   putBackLine: 'So wie deine Packs und Still es vorgeben',
@@ -1971,23 +2420,45 @@ function packWordsFor(packs, labels = {}) {
      keys({ actions })           the keys, resolved
    Each follows the page's engine (the last packs.create) unless told { packs }. */
 let pagePacks = null;
-const parts = new Set(); // { ref: WeakRef(el), packs, draw(el, packs) }
+const parts = new Set(); // { ref: WeakRef(el), packs }
+const partDraws = new WeakMap(); // el -> Map(part -> draw(el, packs)): a draw knows its element, so only the element may hold it
+const drawPart = (p, el, engine) => partDraws.get(el)?.get(p)?.(el, engine);
 function keepPart(el, packs, draw) {
-  const p = { ref: new WeakRef(el), packs, draw };
+  const p = { ref: new WeakRef(el), packs };
   parts.add(p);
+  partDraws.set(el, (partDraws.get(el) || new Map()).set(p, draw));
   const engine = packs || pagePacks;
   if (engine) draw(el, engine);
-  return { refresh: () => { const e = packs || pagePacks; if (e) draw(el, e); }, stop: () => parts.delete(p) };
+  return { refresh: () => { const e = packs || pagePacks; if (e) draw(el, e); }, stop: () => { parts.delete(p); partDraws.get(el)?.delete(p); } };
 }
 /** Every part that follows this engine; without one, every part. */
 function redrawParts(engine) {
   for (const p of parts) {
     const el = p.ref.deref(), its = p.packs || pagePacks;
     if (!el) parts.delete(p);
-    else if (its && (!engine || engine === its)) p.draw(el, its);
+    else if (its && (!engine || engine === its)) drawPart(p, el, its);
   }
 }
-if (doc) doc.addEventListener('still-theme', () => { for (const p of parts) { const el = p.ref.deref(), e = p.packs || pagePacks; if (el && e) p.draw(el, e); } });
+if (doc) doc.addEventListener('still-theme', () => { for (const p of parts) { const el = p.ref.deref(), e = p.packs || pagePacks; if (el && e) drawPart(p, el, e); } });
+/* A page that hears the engine (and the theme) only as long as somebody still has it: nothing here
+   holds on to it, so a Settings or Packs page that was closed is let go. hear(change) gets what
+   changed, or { kind: 'theme' }. */
+const heard = new WeakMap(); // el -> { hear, seen }
+const hearing = new Set(); // WeakRef(el)
+function listenFor(packs, el, hear) {
+  heard.set(el, { hear, seen: false });
+  const ref = new WeakRef(el);
+  hearing.add(ref);
+  const off = packs.on((d) => tellHeard(ref, d) || (off(), hearing.delete(ref)));
+}
+function tellHeard(ref, change) {
+  const el = ref.deref(), its = el && heard.get(el);
+  if (!its || (its.seen && !el.isConnected)) return false;
+  if (el.isConnected) its.seen = true;
+  its.hear(change);
+  return true;
+}
+if (doc) doc.addEventListener('still-theme', () => { for (const ref of hearing) if (!ref.deref()) hearing.delete(ref); else if (ref.deref().isConnected) tellHeard(ref, { kind: 'theme' }); });
 const themeOf = (el) => el.closest?.('[data-still-theme]')?.dataset.stillTheme || doc.documentElement.dataset.stillTheme || 'oled';
 
 /* A page's picture: give it the page's frame, not the part that scrolls.
@@ -2109,7 +2580,12 @@ function logo(el, { packs } = {}) {
    layoutGroup(packs, { waiting: (key) => 'Swipe hides the tabs' }): why an
    option does nothing right now, in one short line, or nothing. Its row is
    then quiet and cannot be pressed. Asked again whenever the packs change;
-   the group's refresh() asks at once, for a change only the app knows of. */
+   the group's refresh() asks at once, for a change only the app knows of.
+   gesturesGroup(packs, { fixed: [{ title, note }, 'window'] }): what cannot be
+   changed, in plain rows under the ones that can: { title: 'Space', note:
+   'Shows a photo, a song or a video' }. 'window' is the kit's own row for the
+   keys of the window (still-shell.cjs, still_shell_qt.py): only for an app
+   whose window has them. Never on a phone. */
 function waitingRow({ title, why }) {
   const row = infoRow({ title, note: why });
   row.classList.add('st-waiting');
@@ -2175,7 +2651,17 @@ function layoutGroup(packs, { title, labels = {}, waiting } = {}) {
   });
   return { title: title ?? L.layout, rows: [rows], refresh: rows.refresh };
 }
-function gesturesGroup(packs, { title, labels = {} } = {}) {
+function fixedKeys(packs, L, fixed) {
+  const box = h('<div class="st-arrange"></div>');
+  const rows = fixed.filter(Boolean).map((x) => infoRow(x === 'window' ? { title: L.window, note: L.windowKeys } : x));
+  let shown = false;
+  keepPart(box, packs, () => {
+    const keys = packs.input !== 'phone';
+    if (keys !== shown) box.replaceChildren(...((shown = keys) ? rows : []));
+  });
+  return box;
+}
+function gesturesGroup(packs, { title, labels = {}, fixed = [] } = {}) {
   const L = packWordsFor(packs, labels);
   const rows = ownRows(packs, L, {
     read: () => packs.gestures().map((g) => ({ ...g, key: g.trigger, type: 'choice' })), set: (k, v) => packs.setUserGesture(k, v),
@@ -2185,7 +2671,7 @@ function gesturesGroup(packs, { title, labels = {} } = {}) {
       return () => { for (const g of had) packs.setUserGesture(g.trigger, g.value); };
     },
   });
-  return { title: title ?? L.gestures, rows: [rows], refresh: rows.refresh };
+  return { title: title ?? L.gestures, rows: [rows, ...(fixed.length ? [fixedKeys(packs, L, fixed)] : [])], refresh: rows.refresh };
 }
 
 /* gestures(el, { place, rows, actions, icons, when, packs }): the triggers of
@@ -2300,6 +2786,11 @@ function keys({ actions = {}, root = doc, when, packs } = {}) {
   return () => root.removeEventListener('keydown', onKey);
 }
 
+// A save of the packs folder that did not work (a full disk) says so in every app, once, and goes on trying.
+if (doc) StillPacks.onSaveFailed((e) => {
+  console.warn('packs: not saved', e);
+  toast(/^de/i.test(pagePacks?.lang || doc.documentElement.lang) ? 'Deine Packs konnten nicht gespeichert werden' : 'Could not save your packs', { error: true });
+});
 function createPacksUI(opts = {}) {
   const packs = StillPacks.createPacks(opts);
   const sync = () => useLook(packs.script());
@@ -2323,7 +2814,7 @@ function packsRow(packs, { onOpen, labels = {} } = {}) {
   // What it is for, and the packs in use once there is one besides Still.
   const line = () => { const used = packs.describe(); return used === StillPacks.text(StillPacks.STILL_PACK.name, packs.lang) ? L.rowLine : L.rowInUse(used); };
   const row = actionRow({ title: L.row, note: line(), run: () => onOpen?.(row) });
-  const off = packs.on(() => { if (!row.isConnected && row.dataset.seen) return off(); row.dataset.seen = '1'; row.querySelector('small').textContent = line(); });
+  listenFor(packs, row, (d) => { if (d.kind !== 'theme') row.querySelector('small').textContent = line(); });
   return row;
 }
 /** 'Replaces "Section tabs" in Still Music', or 'Adds ... to Still' where the app has nothing of its own, with the app's name for it. */
@@ -2399,7 +2890,117 @@ function moduleReview(packs, id, { labels = {}, host, onDone, added = false, mar
   });
 }
 const REMOVED_HERE = new WeakMap(); // engine -> the packs removed on this page
-function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost, index, fetch: fetchFn, market, marketStore, follow: showFollow = true, arrange: arrangeToo = true, waiting, sync = null } = {}) {
+/* ----- the looks Still brings along (ui/packs/themes)
+   They lie beside the kit as scripts, so they come without any network and under any
+   page's rules (a page's CSP rarely lets it fetch): the list when a Packs page opens,
+   a pack when somebody puts it on. from: the folder, for an app that keeps it elsewhere. */
+const THEME_ID = 'still.theme.';
+const kitScript = (name, from) => new Promise((done) => {
+  const s = doc.createElement('script');
+  s.onload = s.onerror = (e) => { s.remove(); done(e.type === 'load'); };
+  s.src = new URL(name, from || new URL('packs/themes/', KIT_BASE || doc.baseURI)).href;
+  doc.head.append(s);
+});
+let themeList = null;
+/** Promise of the list, [] where an app's copy of the kit has none. */
+const stillLooks = (from) => (themeList ||= (async () => (globalThis.StillThemes?.list || (await kitScript('index.js', from) && globalThis.StillThemes?.list) || []))());
+/** The pack's zip, or null. Kept nowhere: it is in the packs folder from now on. */
+async function lookBytes(t, from) {
+  const all = globalThis.StillThemes?.files;
+  if (!all || (!all[t.id] && !await kitScript(`${t.file}.js`, from)) || !all[t.id]) return null;
+  const zipped = Uint8Array.from(atob(all[t.id]), (c) => c.charCodeAt(0));
+  delete all[t.id];
+  return new Uint8Array(await new Response(new Blob([zipped]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+}
+/* The group on the Packs page: one tile per look, drawn from the pack's own colours for the
+   theme on screen, its name in its own font. One at a time, like the theme picker above it:
+   a press puts it on in the place of the one before, Still takes it off again. */
+function looksGroup(packs, L, { from, onWorn, onNone } = {}) {
+  const el = h(`<section class="st-settings-group st-looks" hidden><h3>${esc(L.ownLooks)}</h3><p class="st-settings-note">${esc(L.ownLooksLine)}</p><div class="st-look-tiles" role="radiogroup" aria-label="${esc(L.ownLooks)}"></div></section>`);
+  const tiles = el.querySelector('.st-look-tiles');
+  const looks = [{ id: '', name: 'Still', line: L.still, vars: null }];
+  let wanted, turn = 0;
+  const on = () => packs.list().find((p) => p.on && p.id.startsWith(THEME_ID))?.id || '';
+  const chosen = () => wanted ?? on();
+  const context = () => el.closest('[data-still-theme]')?.dataset.stillTheme || doc.documentElement.dataset.stillTheme || 'oled';
+  function read(t) {
+    const still = StillPacks.validatePack(StillPacks.STILL_PACK, new Map(), { builtin: true }).pack;
+    const stack = [{ pack: still, on: true }];
+    if (t) stack.unshift({ pack: StillPacks.validatePack(t.pack, new Map(), { app: packs.app }).pack, on: true });
+    return StillPacks.lookVars(StillPacks.resolveStack(stack, { app: packs.app, form: packs.form }).look);
+  }
+  function tile(look) {
+    const w = look.word;
+    // The part under the line hangs below it, so every name stands on the same line.
+    const word = w ? `<svg viewBox="${w.box.join(' ')}" style="height:${(w.box[3] / w.em).toFixed(4)}em;margin-bottom:${(-(w.box[1] + w.box[3]) / w.em).toFixed(4)}em"><path d="${esc(w.d)}"/></svg>` : esc(look.name);
+    const b = h(`<button class="st-look" type="button" role="radio" aria-label="${esc(look.name)}" title="${esc(look.line)}" data-look="${esc(look.id)}"><span class="st-look-window" aria-hidden="true"><span class="st-look-word">${word}</span><span class="st-look-row"><i></i><span><b></b><b></b></span></span></span></button>`);
+    b.addEventListener('click', () => { haptic('tick'); wear(look); });
+    return b;
+  }
+  function paint() {
+    const now = chosen(), cx = context();
+    for (const b of tiles.children) {
+      const look = looks.find((x) => x.id === b.dataset.look), is = b.dataset.look === now;
+      b.setAttribute('aria-checked', String(is));
+      b.tabIndex = is ? 0 : -1;
+      if (look.cx === cx || !look.vars) continue;
+      look.cx = cx;
+      const win = b.firstElementChild;
+      for (const [k, v] of Object.entries({ ...look.vars.root, ...look.vars[cx] })) win.style.setProperty(k, v);
+    }
+  }
+  async function wear(look) {
+    const mine = ++turn;
+    wanted = look.id;
+    paint();
+    const fail = (why) => { if (mine === turn) wanted = undefined; paint(); toast([L.noLook(look.name), why].filter(Boolean).join('. '), { bold: look.name, error: true }); };
+    if (look.id) {
+      const have = packs.row(look.id);
+      if (!have || StillPacks.compareVersions(look.pack.version, have.version) > 0) {
+        const bytes = await lookBytes(look, from).catch(() => null);
+        if (mine !== turn) return;
+        const r = bytes ? await packs.add(bytes, { source: 'still' }) : { ok: false };
+        if (!r.ok) { fail(r.reason); return; }
+        // Another one was pressed while this one came: that one stays.
+        if (mine !== turn) { if (wanted !== look.id) packs.setOn(look.id, false); return; }
+      }
+    }
+    const order = packs.list().filter((p) => p.id !== StillPacks.STILL_ID), before = order.filter((p) => p.on && p.id !== look.id && p.id.startsWith(THEME_ID));
+    if (look.id) {
+      packs.setOn(look.id, true);
+      // In the place of the one before; the first one goes to the top.
+      const at = before.length ? order.findIndex((p) => p.id === before[0].id) : 0;
+      packs.move(look.id, at);
+    }
+    for (const p of before) packs.setOn(p.id, false);
+    wanted = undefined;
+    paint();
+    onWorn?.();
+  }
+  tiles.addEventListener('keydown', (e) => {
+    const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    const i = (looks.findIndex((x) => x.id === chosen()) + d + looks.length) % looks.length;
+    haptic('tick');
+    wear(looks[i]);
+    tiles.children[i].focus();
+  });
+  stillLooks(from).then((list) => {
+    if (!list.length) { onNone?.(); return; }
+    looks[0].vars = read(null);
+    for (const t of list) { try { looks.push({ ...t, name: t.pack.name, line: StillPacks.text(t.pack.description, packs.lang), vars: read(t) }); } catch (e) { console.error(e); } }
+    tiles.append(...looks.map(tile));
+    el.hidden = false;
+    paint();
+    // A newer one came with the app: whoever wears it gets it, with their own choices kept.
+    const worn = looks.find((x) => x.id && x.id === on());
+    if (worn && StillPacks.compareVersions(worn.pack.version, packs.row(worn.id).version) > 0) wear(worn);
+  });
+  return Object.assign(el, { paint });
+}
+
+function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost, index, fetch: fetchFn, market, marketStore, follow: showFollow = true, arrange: arrangeToo = true, waiting, fixed, sync = null, looks: looksFrom } = {}) {
   const L = packWordsFor(packs, labels);
   const page = settings({ title: L.title, note: L.note, closeLabel: closeLabel || L.close, onClose, groups: [] });
   page.classList.add('st-packs');
@@ -2429,7 +3030,7 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
   // cannot do without, then whether its code may run), then the toast with Undo.
   // One pack at a time: the next one waits for this one's answers.
   function added(r, { market = false } = {}) {
-    if (!r.ok) { toast(L.notAdded(r.reason), { error: true }); haptic('arm', null); return Promise.resolve(); }
+    if (!r.ok) { toast(L.notAdded(r.reason), { error: true }); return Promise.resolve(); }
     haptic('confirm');
     return new Promise((done) => {
       const say = (on, code = '') => {
@@ -2452,6 +3053,11 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
   async function addFiles(list) {
     for (const f of list) await added(await packs.add(f));
   }
+
+  // The looks Still brings along; looks: false leaves them out, an address says where they are.
+  // While they are here, one that is off is a tile and nothing more: no second card for it below.
+  let looks = looksFrom === false ? null : looksGroup(packs, L, { from: looksFrom, onWorn: () => page.isConnected && render(), onNone: () => { looks = null; render(); } });
+  const isTile = (p) => !!looks && !p.on && p.id.startsWith(THEME_ID);
 
   /* ----- the marketplace */
   const installed = () => [...packs.list(), ...packs.available()].filter((x) => !x.builtin && x.version).map((x) => ({ id: x.id, version: x.version }));
@@ -2482,7 +3088,7 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
     paintMarket();
     const done = () => { busy.delete(e.id); paintMarket(); };
     const d = await shop.download(e);
-    if (!d.ok) { done(); toast(L.notAdded(d.reason), { error: true }); haptic('arm', null); return; }
+    if (!d.ok) { done(); toast(L.notAdded(d.reason), { error: true }); return; }
     const r = await packs.add(d.bytes, { source: 'market' });
     if (r.ok) updates.delete(r.id);
     busy.delete(e.id);
@@ -2636,9 +3242,15 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
     removing = p.id;
     const { undo } = packs.remove(p.id);
     removing = null;
-    byHand.set(p.id, packs.removed().find((r) => r.id === p.id)?.at);
+    const at = packs.removed().find((r) => r.id === p.id)?.at;
+    byHand.set(p.id, at);
     haptic('confirm');
-    removedToast = { id: p.id, ...toast(L.removed(p.name), { bold: p.name, action: L.undo, onAction: undo }) };
+    removedToast = { id: p.id, ...toast(L.removed(p.name), { bold: p.name, action: L.undo, onAction: undo, onClose: (acted) => {
+      // The toast is over (its time, or the next pack removed): the row with Undo takes over, for as long as the pack is kept.
+      if (byHand.get(p.id) !== at) return;
+      byHand.delete(p.id);
+      if (!acted && !removing && page.isConnected) removedRows();
+    } }) };
     if (byKey) rowsOf.get(next)?.head?.focus({ preventScroll: true });
   }
 
@@ -2737,12 +3349,14 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
 
   function render() {
     const focusId = doc.activeElement?.closest?.('.st-pack')?.dataset.id;
+    const focusLook = looks?.contains(doc.activeElement) ? doc.activeElement : null;
     // Keep focus on Browse or on a card's button across a redraw.
     const offer = doc.activeElement?.closest?.('.st-market-card')?.dataset.id;
     const focusMarket = offer ? `.st-market-card[data-id="${CSS.escape(offer)}"] button` : doc.activeElement?.closest?.('.st-market-browse') ? '.st-market-browse' : null;
+    const focusOwn = ownGroups.some((g) => g.contains(doc.activeElement)) ? doc.activeElement : null; // the same rows, put in again
     rowsOf.clear();
     body.replaceChildren();
-    const list = packs.list();
+    const list = packs.list().filter((p) => !isTile(p));
     const used = list.filter((p) => p.usedHere || p.id === StillPacks.STILL_ID);
     const unused = list.filter((p) => !p.usedHere && p.id !== StillPacks.STILL_ID);
     // follow: false leaves the switch out (Still Manager edits the shared list itself).
@@ -2759,8 +3373,9 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
       const movable = [...listEl.querySelectorAll(':scope > .st-pack[data-movable]')];
       moveTo(g.dataset.id, movable[to].dataset.id, movable.length, to, byKey);
     } });
-    body.append(...(follow ? [follow] : []), main);
-    const more = packs.available();
+    body.append(...[follow, looks, main].filter(Boolean));
+    looks?.paint();
+    const more = packs.available().filter((p) => !isTile(p));
     if (more.length) {
       const sec = h(`<section class="st-settings-group st-packs-available"><h3>${esc(L.available)}</h3><p class="st-settings-note">${esc(L.availableLine)}</p><div class="st-settings-rows"></div></section>`);
       for (const p of more) { const row = headRow(p); row.dataset.id = p.id; sec.lastElementChild.append(row); }
@@ -2797,34 +3412,68 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
       browse.addEventListener('click', () => { haptic('tick'); openBrowse(!browsing); });
       addRows.append(browse);
     }
-    for (const r of packs.removed()) {
-      if (r.id === removing || byHand.get(r.id) === r.at) continue;
-      const row = h(`<div class="st-settings-row st-info" style="grid-template-columns:minmax(0,1fr) auto">${copy(L.removed(r.name))}<button class="st-pill st-sm" type="button">${esc(L.undo)}</button></div>`);
-      row.querySelector('button').addEventListener('click', () => { packs.restore(r.id); haptic('confirm'); });
-      addRows.append(row);
-    }
+    addRows.append(...removedList());
     body.append(add);
     if (shop && browsing) body.append(drawn(marketSection) || '');
     refresh();
-    if (focusId) rowsOf.get(focusId)?.head.focus({ preventScroll: true });
+    if (focusLook) focusLook.focus({ preventScroll: true });
+    else if (focusId) rowsOf.get(focusId)?.head.focus({ preventScroll: true });
     else if (focusMarket) body.querySelector(focusMarket)?.focus({ preventScroll: true });
+    else focusOwn?.focus({ preventScroll: true });
+  }
+  /** One line per removed pack that can still come back; one whose Undo is in the toast has none yet. */
+  function removedList() {
+    return packs.removed().filter((r) => r.id !== removing && byHand.get(r.id) !== r.at).map((r) => {
+      const row = h(`<div class="st-settings-row st-info" style="grid-template-columns:minmax(0,1fr) auto">${copy(L.removed(r.name))}<button class="st-pill st-sm" type="button">${esc(L.undo)}</button></div>`);
+      row.dataset.removed = r.id;
+      row.querySelector('button').addEventListener('click', () => { packs.restore(r.id); haptic('confirm'); });
+      return row;
+    });
+  }
+  /** Only these lines again, so nothing else on the page moves or loses the focus. */
+  function removedRows() {
+    const box = body.querySelector('.st-packs-add');
+    if (!box) return;
+    const had = new Map([...box.querySelectorAll('[data-removed]')].map((x) => [x.dataset.removed, x]));
+    const now = removedList();
+    for (const [id, x] of had) if (!now.some((r) => r.dataset.removed === id)) x.remove();
+    for (const r of now) if (!had.has(r.dataset.removed)) box.append(r);
   }
 
   // The person's own layout and gestures: over every pack, under the list.
-  // arrange: false for an app that shows them elsewhere in its Settings.
-  // waiting: as in layoutGroup.
-  const ownParts = arrangeToo ? [() => layoutGroup(packs, { labels, waiting }), () => gesturesGroup(packs, { labels })].map((make) => drawn(make)).filter(Boolean) : [];
+  // arrange: false for an app that has neither, { layout: fn, gestures: fn } for one that shows
+  // them on pages of its own: a row each, in the same place, that opens them. Back from there the
+  // app shows this page again, the same or a new one, and the person is where they were.
+  // waiting: as in layoutGroup, fixed: as in gesturesGroup.
+  const own = typeof arrangeToo === 'object' && arrangeToo ? arrangeToo : { layout: !!arrangeToo, gestures: !!arrangeToo };
+  const ownParts = [own.layout === true && (() => layoutGroup(packs, { labels, waiting })), own.gestures === true && (() => gesturesGroup(packs, { labels, fixed }))].filter(Boolean).map((make) => drawn(make)).filter(Boolean);
+  const doors = ['layout', 'gestures'].filter((k) => typeof own[k] === 'function').map((k) => {
+    const row = actionRow({ title: L[k], note: L[`${k}Line`], run: () => {
+      const at = packsAt = { packs, k, top: row.getBoundingClientRect().top };
+      // Still on this page: the row opened no page.
+      setTimeout(() => { if (packsAt === at && shownNow(page)) packsAt = null; }, 600);
+      own[k](row);
+    } });
+    row.dataset.opens = k;
+    return row;
+  });
   const ownGroups = ownParts.map((g) => {
     const sec = h(`<section class="st-settings-group"><h3>${esc(g.title)}</h3><div class="st-settings-rows"></div></section>`);
     sec.lastElementChild.append(...g.rows);
     return sec;
   });
+  if (doors.length) {
+    const sec = h('<section class="st-settings-group"><div class="st-settings-rows"></div></section>');
+    sec.lastElementChild.append(...doors);
+    ownGroups.unshift(sec);
+  }
 
   // What changes without rebuilding: on and off, parts, option values and
   // notes, the pack's colours. Keeps a slider or a switch under the finger.
   const members = () => [...packs.list(), null, ...packs.available()].map((p) => p?.id).join(' ');
   let shown = '';
   function refresh() {
+    looks?.paint();
     for (const p of packs.list()) {
       const r = rowsOf.get(p.id);
       if (!r) continue;
@@ -2885,13 +3534,11 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
     if (JSON.stringify(lost) !== was) render();
   }
 
-  // The pack's colours follow the theme on screen.
-  doc.addEventListener('still-theme', () => { if (page.isConnected) refresh(); });
   const STRUCTURE = ['add', 'update', 'remove', 'restore', 'follow', 'order', 'form', 'outside', 'checked'];
-  let seen = false;
-  const off = packs.on((d) => {
-    if (!page.isConnected) { if (seen) off(); return; }
-    seen = true;
+  listenFor(packs, page, (d) => {
+    if (!page.isConnected) return;
+    // The pack's colours follow the theme on screen.
+    if (d.kind === 'theme') return refresh();
     // A pack taken into this list (or left out of it by Undo) is another card.
     if (STRUCTURE.includes(d.kind) || shown !== members()) render(); else refresh();
     if (d.kind === 'restore') {
@@ -2900,6 +3547,17 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
     }
   });
   render();
+  // Back from the page a row here opened: the same place, the row in focus.
+  if (packsAt?.packs === packs) {
+    const { k, top } = packsAt, row = doors.find((r) => r.dataset.opens === k);
+    packsAt = null;
+    if (row) requestAnimationFrame(() => {
+      if (!page.isConnected) return;
+      const box = scrollerOf(row);
+      if (box) { quietScroll(box); box.scrollTop += row.getBoundingClientRect().top - top; }
+      row.focus({ preventScroll: true });
+    });
+  }
   lookForUpdates();
   if (sync) askSync('status', {});
   /** Looks again at what the app says (waiting), in place: the row in use keeps the focus. */
@@ -3101,9 +3759,11 @@ function syncWords(lang = 'en', labels = {}) {
   const base = SYNC_WORDS[lang] || SYNC_WORDS.en;
   return { ...base, ...labels, needs: { ...base.needs, ...(labels.needs || {}) } };
 }
-/** "2 min ago", "yesterday": how long since a moment, in words. */
-function sinceWords(at, L, now = Date.now()) {
+/** How long since a moment, in words: "just now", "5 min ago", "3 h ago", "yesterday", "3 days ago" (DESIGN.md, Words).
+    lang: 'en' or 'de' (the page's own when left out), or the words of syncWords. Never (0, null): null, so the app says that itself. */
+function sinceWords(at, lang, now = Date.now()) {
   if (!at) return null;
+  const L = typeof lang === 'object' && lang ? lang : syncWords(/^de/i.test(lang || pagePacks?.lang || doc?.documentElement.lang) ? 'de' : 'en');
   const min = Math.max(0, Math.round((now - at) / 60000));
   if (min < 1) return L.justNow;
   if (min < 60) return L.minutes(min);
@@ -3136,6 +3796,7 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
   const running = () => status && status.running !== false;
   const shown = () => (status?.devices || []).filter((d) => !hidden.has(d.id)); // also while the service is down
 
+  let drawn = null; // what the rows say now: a poll with nothing new leaves them, the focus and a press alone
   function render() {
     if (stopped) return;
     const rows = [];
@@ -3145,7 +3806,7 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
       // Only what this app really syncs: 'library' where there is one, or the app's own { en, de }.
       note: withHome === 'library' ? L.homeLibrary : typeof withHome === 'object' ? StillPacks.text(withHome, lang) : L.homeLine,
       checked: running() && status.home,
-      onChange: (on) => ask('home.set', { on }),
+      onChange: (on) => { drawn = null; ask('home.set', { on }); }, // refused, the switch goes back
     });
     home.dataset.row = 'home';
     // Only with a home among the devices. Turned off it stays, or nothing here could turn sync on again.
@@ -3168,6 +3829,7 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
     for (const t of running() ? status.trouble || [] : []) if (L.trouble[t.why]) say(`trouble-${t.why}`, ...L.trouble[t.why](t.app ? StillPacks.appTitle(t.app) : ''));
     if (running() && status.held?.ids?.length) {
       const held = h(`<div class="st-settings-row st-info st-devices-held" role="group"><span class="st-settings-copy"><strong>${esc(L.held(status.held.ids.length, status.held.by))}</strong><small>${esc(status.held.names.filter(Boolean).join(', '))}</small></span><span class="st-devices-ask"><button class="st-pill st-sm" type="button" data-keep>${esc(L.keep)}</button><button class="st-pill st-sm st-danger" type="button" data-remove>${esc(L.remove)}</button></span></div>`);
+      held.dataset.row = 'held';
       held.querySelector('[data-keep]').addEventListener('click', () => { haptic('tick'); ask('held.answer', { remove: false }); });
       held.querySelector('[data-remove]').addEventListener('click', () => { haptic('confirm'); ask('held.answer', { remove: true }); });
       rows.push(held);
@@ -3198,11 +3860,18 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
     connect.dataset.row = 'connect';
     if (needs) connect.setAttribute('aria-disabled', 'true');
     rows.push(connect);
-    // Keep focus where it was across a refresh.
-    const focused = doc.activeElement && el.contains(doc.activeElement) ? (doc.activeElement.closest('[data-row], [data-device]')) : null;
-    const key = focused && (focused.dataset.row ? `[data-row="${focused.dataset.row}"]` : `[data-device="${focused.dataset.device}"]`);
+    const next = rows.map((r) => r.outerHTML).join('');
+    if (next === drawn) return;
+    drawn = next;
+    // The focus stays on the same button of the same row; where that row went (Disconnect), on the next one.
+    const active = doc.activeElement, had = active !== el && el.contains(active) ? active.closest('.st-settings-row') : null;
+    const keyOf = (r) => r.dataset.row || r.dataset.device || r.dataset.say || r.dataset.disconnecting || '';
+    const buttonsOf = (r) => (r.matches('button') ? [r] : [...r.querySelectorAll('button')]);
+    const was = had && { key: keyOf(had), row: [...el.children].indexOf(had), at: buttonsOf(had).indexOf(active) };
     el.replaceChildren(...rows);
-    if (key) (el.querySelector(`button${key}`) || el.querySelector(`${key} button`))?.focus({ preventScroll: true });
+    if (!was) return;
+    const same = rows.find((r) => keyOf(r) === was.key), to = same ? buttonsOf(same)[was.at] || buttonsOf(same)[0] : null;
+    (to || rows.slice(was.row).concat(rows).flatMap(buttonsOf)[0])?.focus({ preventScroll: true });
   }
 
   /** The service is down though devices are connected: set up again and started, what it kept stays. */
@@ -3222,7 +3891,7 @@ function devices(host, { lang = 'en', labels = {}, sheetHost, every = 5000, now 
     hidden.set(d.id, d.name);
     render();
     send(d.id, d.name, now() + D.toastWithAction);
-    toast(L.disconnected(d.name), { bold: d.name, action: L.undo, onAction: () => undo(d.id) });
+    toast(L.disconnected(d.name), { bold: d.name, action: L.undo, onAction: () => undo(d.id), waits: false }); // the service's own window ends with it
   }
   async function send(id, name, until) {
     const u = unsent.get(id);
@@ -4145,7 +4814,9 @@ export const StillUI = Object.freeze({
   toast,
   toastInset,
   menu,
+  menuGlide,
   contextMenu,
+  fieldMenu,
   switchRow,
   chipsRow,
   sliderRow,
@@ -4161,16 +4832,23 @@ export const StillUI = Object.freeze({
   actionRow,
   infoRow,
   updateRow,
+  updateState,
   themePicker,
   settings,
   settingsPage,
   settingsWords,
   num,
+  sinceWords,
   seam,
+  showScroll,
+  quietScroll,
+  searchClear,
+  searchTyping,
   sheet,
   whatsNew,
   rowSwipe,
   windowControls,
+  windowSize,
   topBand,
   icon,
   iconInner,

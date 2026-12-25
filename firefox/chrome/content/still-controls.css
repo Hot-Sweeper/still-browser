@@ -33,11 +33,31 @@
   color: var(--still-text);
   background: color-mix(in srgb, var(--still-text) 7%, var(--still-canvas));
   box-shadow: var(--still-slot-lifted-shadow);
-  scrollbar-width: none;
+  overscroll-behavior: contain; outline: none;
 }
 .st-menu.st-show { animation: st-menu-in var(--still-dur-menu) var(--still-ease-out-strong) backwards; }
 @keyframes st-menu-in { from { opacity: 0; transform: translateY(-4px) scale(.97); } }
+/* A choice of one opens over its button, out of the chosen row; a long one is a short list to scroll. */
+.st-menu.st-over.st-show { animation-name: st-menu-over; }
+@keyframes st-menu-over { from { opacity: 0; transform: scale(.96); } }
+.st-menu.st-menu-long { max-height: min(calc(340px * var(--st-density, 1)), calc(100vh - 32px)); }
+/* One highlight glides between the rows (StillUI.menu moves it); a menu without it tints the row. */
+.st-menu.st-glides::before {
+  content: ''; position: absolute; top: 0; inset-inline: 5px;
+  height: var(--st-lit-h, 36px); transform: translateY(var(--st-lit-y, 0));
+  border-radius: max(calc(18px * var(--st-r)), var(--st-round));
+  background: color-mix(in srgb, var(--still-text) 9%, transparent);
+  opacity: 0; pointer-events: none;
+  transition: opacity var(--still-dur-hover) var(--still-ease-out);
+}
+.st-menu.st-lights::before {
+  opacity: 1;
+  transition: transform var(--still-dur-peek-exit) var(--still-ease-out-strong), height var(--still-dur-peek-exit) var(--still-ease-out-strong), background-color var(--still-dur-hover) var(--still-ease-out), opacity var(--still-dur-hover) var(--still-ease-out);
+}
+.st-menu.st-lit-danger::before { background: var(--still-danger); }
+.st-menu.st-lit-danger:has(.st-danger:active)::before { background: var(--still-danger-press); }
 .st-menu-item {
+  position: relative;
   display: flex; align-items: center; gap: 10px;
   width: 100%; min-height: calc(36px * var(--st-density, 1)); padding: calc(7px * var(--st-density, 1)) 14px calc(7px * var(--st-density, 1)) 12px;
   border-radius: max(calc(18px * var(--st-r)), var(--st-round)); text-align: start;
@@ -50,8 +70,12 @@
 .st-menu-item[aria-checked="true"] .st-ic { color: var(--still-text); }
 .st-menu-item:disabled { opacity: .45; cursor: default; background: none; }
 /* Actions that cannot be taken back wear Still's danger red. */
-.st-menu-item.st-danger, .st-menu-item.st-danger .st-ic { color: var(--still-danger); }
+/* Red words, a step toward the text so they read on a light menu too (4.5:1). */
+.st-menu-item.st-danger, .st-menu-item.st-danger .st-ic { color: color-mix(in srgb, var(--still-danger) 80%, var(--still-text)); }
 .st-menu-item.st-danger:is(:hover, :focus-visible), .st-menu-item.st-danger:is(:hover, :focus-visible) .st-ic { background: var(--still-danger); color: #fff; }
 .st-menu-item.st-danger:active { background: var(--still-danger-press); }
+.st-menu.st-glides .st-menu-item.st-menu-item { background: none; }
+.st-glides .st-menu-item.st-danger:not(.st-lit), .st-glides .st-menu-item.st-danger:not(.st-lit) .st-ic { color: color-mix(in srgb, var(--still-danger) 80%, var(--still-text)); }
+.st-glides .st-menu-item.st-danger.st-lit, .st-glides .st-menu-item.st-danger.st-lit .st-ic { color: #fff; background: none; }
 .st-menu-sep { border: 0; height: 1px; background: var(--st-hairline); margin: 5px 14px; }
 .st-menu-head { font-size: calc(12px * var(--st-type)); font-weight: 600; color: var(--still-muted); padding: 7px 12px 4px; }

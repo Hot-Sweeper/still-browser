@@ -61,6 +61,7 @@ const ALONE_MS = 60 * 1000;
 const LOOK_MS = 3000; // how often Connect looks for devices while it is open
 const NOTE_MS = 1000;
 const RETRY_MS = [1000, 2000, 5000, 15000, 60000];
+const TAILNET_MS = [5000, 15000, 60000, SYNC_EVERY_MS]; // looking again for a Tailscale that was not there
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 /* ------------------------------------------------------------------ places */
@@ -163,7 +164,7 @@ async function serveOff(run, port) {
  * waits, for aloneMs. It switches the service off for good and answers true;
  * still() says whether that holds after it. The caller then closes it.
  */
-export async function startService({ places: P = places(), name = os.hostname(), kind = 'computer', port = PORT, run = runCommand, log = (...a) => console.error('still-sync:', ...a), now = Date.now, test = null, onAlone = null, aloneMs = ALONE_MS, lookMs = LOOK_MS } = {}) {
+export async function startService({ places: P = places(), name = os.hostname(), kind = 'computer', port = PORT, run = runCommand, log = (...a) => console.error('still-sync:', ...a), now = Date.now, test = null, onAlone = null, aloneMs = ALONE_MS, lookMs = LOOK_MS, tailnetMs = TAILNET_MS } = {}) {
   if (test) {
     const tmp = os.tmpdir();
     // Checked before anything is made: a refused folder is never created.
@@ -228,14 +229,15 @@ export async function startService({ places: P = places(), name = os.hostname(),
     await saveSettings();
   }
   let served = shares ? null : true; // null: not tried yet; true; or a reason
-  const putOnTailnet = async () => {
+  let putting = null; // one at a time: whoever asks meanwhile gets the same answer
+  const putOnTailnet = () => (putting ||= (async () => {
     if (served === true) return null;
     if (!net0.ok) { takeNet(await tailnet(run)); if (!net0.ok) return net0.reason; }
     const r = await serve(run, listening);
     served = r || true;
     if (!r && settings.share !== listening) { settings.share = listening; await saveSettings(); }
     return r;
-  };
+  })().finally(() => { putting = null; }));
   const connecting = () => !!connect && ['open', 'asking', 'code', 'waiting'].includes(connect.phase);
   /** No device left and nobody connecting: the share goes off the tailnet. */
   const offTailnetIfAlone = async () => {
@@ -248,7 +250,25 @@ export async function startService({ places: P = places(), name = os.hostname(),
       await saveSettings();
     }
   };
-  if (shares && peer.peers().length) putOnTailnet().catch(() => {});
+  /**
+   * A connected device reaches this computer only over that share, and Tailscale may come up after this
+   * service, or be switched on later. So it is tried again, with a growing wait and when somebody looks at
+   * the status, until the share is there. Then nothing asks any more.
+   */
+  let sharing = null, shareTries = 0, triedAt = 0;
+  async function keepShared() {
+    if (closed || served === true || !peer.peers().length) return;
+    const late = !!sharing;
+    clearTimeout(sharing);
+    triedAt = now();
+    await putOnTailnet().catch((e) => log('tailnet', e.message));
+    if (closed) return;
+    if (!peer.peers().length) { await offTailnetIfAlone().catch(() => {}); return; } // the last one was Disconnected meanwhile
+    if (served === true) { if (late) soon(); return; }
+    clearTimeout(sharing);
+    sharing = setTimeout(() => { shareTries++; keepShared(); }, tailnetMs[Math.min(shareTries, tailnetMs.length - 1)]);
+    sharing.unref?.();
+  }
 
   /* ---------------------------------------------------------- syncing */
 
@@ -426,6 +446,8 @@ export async function startService({ places: P = places(), name = os.hostname(),
       if (connect && connect.until < now() && connect.phase !== 'done') fail('time');
       if (connect?.phase === 'done' && connect.until < now()) connect = null;
       if (connect?.phase === 'waiting' && connect.role === 'answer' && peer.peers().some((p) => p.id === connect.id)) finish(connect);
+      // Tailscale may be on by now. Not waited for: it can take longer than whoever asks waits.
+      if (Math.abs(now() - triedAt) > lookMs) keepShared();
       const held = peer.held;
       const named = await bridge.names(held.ids);
       const wrong = (d) => (peer.disconnected ? null : errors.get(d.id) || (d.apart ? 'clock-off' : null)); // Disconnected: said once, not beside each device
@@ -579,6 +601,7 @@ export async function startService({ places: P = places(), name = os.hostname(),
     return fn(isObj(msg.args) ? msg.args : {});
   }, log);
 
+  keepShared();
   setTimeout(tellFormer, 2000).unref?.();
   note(); // what changed while the service was not there
   if (homeOn()) setTimeout(soon, 2000).unref?.();
@@ -593,6 +616,7 @@ export async function startService({ places: P = places(), name = os.hostname(),
       closed = true;
       clearTimeout(planned);
       clearTimeout(resting);
+      clearTimeout(sharing);
       await Promise.allSettled([...committing.values()]);
       clearInterval(timer);
       clearTimeout(settle);
@@ -606,14 +630,24 @@ export async function startService({ places: P = places(), name = os.hostname(),
   };
 }
 
-/** One service per computer: sync/service.lock holds the pid of the one running. */
+const readText = (file) => { try { return fs.readFileSync(file, 'utf8').trim(); } catch { return ''; } };
+
+/**
+ * One service per computer: sync/service.lock holds the pid of the one running and the boot id, which is
+ * another after every start of the computer. After a power cut the file stays, and its number may be any
+ * program's by then: it counts only for the start it was written in. A lock without a boot id (an older
+ * kit's) counts only while that program is this service.
+ */
 async function takeServiceLock(file) {
+  const boot = readText('/proc/sys/kernel/random/boot_id'); // '' where there is none: then the pid alone says it
   for (let i = 0; i < 2; i++) {
-    try { await fsp.writeFile(file, String(process.pid), { flag: 'wx', mode: 0o600 }); return; } catch (e) {
+    try { await fsp.writeFile(file, `${process.pid} ${boot}`.trim(), { flag: 'wx', mode: 0o600 }); return; } catch (e) {
       if (e.code !== 'EEXIST') throw e;
-      const pid = Number(await fsp.readFile(file, 'utf8').catch(() => ''));
+      const [n, theirs] = readText(file).split(' ');
+      const pid = Number(n);
       let alive = false;
       try { alive = pid > 0 && (pid === process.pid || (process.kill(pid, 0), true)); } catch (k) { alive = k.code === 'EPERM'; }
+      if (alive && boot) alive = theirs ? theirs === boot : pid !== process.pid && readText(`/proc/${pid}/cmdline`).includes('service.mjs');
       if (alive) throw Object.assign(new Error('still-sync is already running'), { code: 'running' });
       await fsp.rm(file, { force: true });
     }

@@ -217,8 +217,8 @@ export const BASE_PACK = Object.freeze({
   "name": "Base",
   "version": "1.0.0",
   "description": {
-    "en": "The layout you already know, in Still's own look",
-    "de": "Die Anordnung, die du kennst, in Stills eigenem Aussehen"
+    "en": "The layout you know from other apps of this kind, in Still's look",
+    "de": "Die Anordnung, die du von anderen Apps dieser Art kennst, in Stills Aussehen"
   },
   "author": "Still",
   "license": "MIT",
@@ -228,7 +228,8 @@ export const BASE_PACK = Object.freeze({
     "still-music": 1,
     "still-player": 1,
     "still-storage": 1,
-    "still-health": 1
+    "still-health": 1,
+    "still-manager": 1
   },
   "layouts": [
     {
@@ -307,6 +308,21 @@ export const BASE_PACK = Object.freeze({
         ]
       },
       "layout": "base"
+    },
+    {
+      "for": {
+        "apps": [
+          "still-manager"
+        ],
+        "forms": [
+          "desktop"
+        ]
+      },
+      "layout": "base"
     }
   ]
 });
+// Whether the marketplace is open (ui/packs/market.json): only then Browse packs is there.
+export const MARKET_OPEN = false;
+// The icons every Still app shares (icons/icons.json), by name.
+export const STILL_ICONS = Object.freeze(["play","pause","skip-next","skip-previous","shuffle","repeat","repeat-one","queue","play-next","add-to-queue","lyrics","heart","heart-filled","gem","gem-filled","more","radio","mix","equalizer","haptics","volume-high","volume-low","volume-mute","home","library","less-like-this","note","album","artist","playlist","wanted","clock","grip","archive","unarchive","get","import","sync","loading","folder","edit","panel","panel-open","back","forward","chevron-right","chevron-up","chevron-down","chevrons-up-down","arrow-right","close","check","plus","minus","search","settings","reload","share","download","trash","star","star-filled","history","copy","link","open-external","new-tab","close-tab","close-page","file","image","eye","fullscreen","fullscreen-exit","alert","chat","agent","pointer","globe","theme","palette","dock","shield","shield-check","blocker","lock","key","cookie","storage","mic","camera","location","bell","wifi","calendar","phone","watch","computer","devices","window-minimize","window-maximize","window-restore","window-close","send","stop","enter","security-key","songs","missing","tablet","laptop","desktop","airpods","airpods-max","earbuds","headphones","headphones-wired","speaker-bluetooth","speaker","car","hearing-aid","tv","walk","bike","train","tram","bus","airport","parking","bakery","cafe","restaurant","fast-food","groceries","shop","pharmacy","hospital","fuel","charging","cash","toilets","post","museum","castle","viewpoint","mountain","hotel","school","park","bar","city","village","street","house","turn-straight","turn-right","turn-left","turn-slight-right","turn-slight-left","turn-sharp-right","turn-sharp-left","turn-around","roundabout","arrive","keep-left","keep-right"]);

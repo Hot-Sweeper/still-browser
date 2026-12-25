@@ -6,6 +6,8 @@
 //
 //   node firefox/tools/sync-ui.js          write the copy
 //   node firefox/tools/sync-ui.js --check  fail when it is stale
+//   --only web  leaves the other copies still-app.json names (the phone's, the
+//               Windows build's) as they are
 //
 // The ecosystem is ~/Projects/still-ecosystem, or STILL_ECOSYSTEM.
 const fs = require('node:fs');
@@ -20,12 +22,14 @@ const source = path.join(target, 'ui');
 const tool = path.join(ecosystem, 'kit/sync.mjs');
 const build = process.argv.includes('--build');
 const check = process.argv.includes('--check') || build;
+const at = process.argv.indexOf('--only');
+const only = at < 0 ? [] : ['--only', process.argv[at + 1]];
 if (fs.existsSync(tool)) {
   try {
-    execFileSync(process.execPath, [tool, app, ...(check ? ['--check'] : [])], { stdio: 'inherit' });
+    execFileSync(process.execPath, [tool, app, ...only, ...(check ? ['--check'] : [])], { stdio: 'inherit' });
   } catch (error) {
     if (!build) throw error;
-    execFileSync(process.execPath, [tool, app, '--check', '--pin-only'], { stdio: 'inherit' });
+    execFileSync(process.execPath, [tool, app, ...only, '--check', '--pin-only'], { stdio: 'inherit' });
     console.warn('A newer Still kit is available. Sync before release.');
   }
 } else if (!check || process.env.STILL_ECOSYSTEM) {

@@ -4,51 +4,65 @@
 //
 // The apps keep packs by fingerprint (files/<fingerprint>.stillpack,
 // installed: { id: { fingerprint, source, added } }) and each app's own list
-// in apps/<app>.json. The peer speaks the sync records: a pack names its file
+// in apps/<app>.json, with what the person set in that app beside it (user).
+// The peer speaks the sync records: a pack names its file
 // by the sha256 of the .stillpack as it arrived, and every list sits in one
-// state. So the peer works on a view of its own (sync/view/: state.json,
+// state, each app's user under own. So the peer works on a view of its own (sync/view/: state.json,
 // files/<sha256>.stillpack), and this bridge moves it in and out under the
 // peer's lock:
 //
-//   pull()  the apps' folder into the view, before the peer reads it
+//   pull()  the apps' folder into the view, before the peer reads it; { at }: when it was
+//           last written, so a change found late still counts from when it was made
 //   push()  what the peer changed back into the apps' folder, with the kit's
 //           one save path: a three way merge with what an app wrote meanwhile
 //           (mergeState), written only while the lists still hash to what the
 //           merge read, under packs/.lock (compare and swap)
 //
 // A file that arrived by sync reaches the apps' folder only after the peer
-// checked it like a dropped file (validatePack), marked arrived: an app keeps
-// a pack with modules that arrived off until the person approves it on this
+// checked it like a dropped file (validatePack), marked arrived: it
+// counts at once, only its code waits until the person approves it on this
 // device. packs/approvals.json (those approvals) is never read, written or
 // sent by sync.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { mergeState, sameValue, readZip, fingerprint, BASE_ID } from '../still-packs.js';
+import { mergeState, sameValue, readZip, fingerprint, appFileParts, BASE_ID } from '../still-packs.js';
+import { mergeOwn, parseJson } from '../still-sync.js';
+import { whyNot } from './peer.mjs';
 
 const FP = /^[0-9a-f]{64}$/;
 const APP_FILE = /^(still(?:-[a-z0-9]+)*)\.json$/;
 const STALE_MS = 10 * 1000; // a lock older than this was left behind (PACK-FORMAT.md)
+const MAX_APP = 4 * 1024 * 1024;
 const WAIT_MS = 2000;
 const TRIES = 6;
+/** A pack file nobody names stays this long: an app writes the file first, then its list (and Undo lasts this long). */
+const UNNAMED_MS = 10 * 60 * 1000;
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
-const parse = (b) => { try { const v = b?.length ? JSON.parse(b.toString('utf8')) : null; return isObj(v) ? v : null; } catch { return null; } };
+const parse = (b) => { try { const v = b?.length ? parseJson(b.toString('utf8')) : null; return isObj(v) ? v : null; } catch { return null; } };
 const text = (v) => `${JSON.stringify(v, null, 1)}\n`;
 
 async function bytes(file) {
   try { return await fsp.readFile(file); } catch (e) { if (e.code === 'ENOENT') return Buffer.alloc(0); throw e; }
 }
+/** An app's own file, when it is one (never a folder or a pipe, or something huge). */
+async function appBytes(file) {
+  const st = await fsp.stat(file);
+  return st.isFile() && st.size <= MAX_APP ? fsp.readFile(file) : null;
+}
 /** Temp file beside it, fsync, rename: a reader sees the old bytes or the new ones. */
 async function writeAtomic(file, data, mode) {
   await fsp.mkdir(path.dirname(file), { recursive: true });
   const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`);
-  const fh = await fsp.open(tmp, 'w', mode);
-  try { await fh.writeFile(data); await fh.sync(); } finally { await fh.close(); }
-  await fsp.rename(tmp, file);
+  try {
+    const fh = await fsp.open(tmp, 'w', mode);
+    try { await fh.writeFile(data); await fh.sync(); } finally { await fh.close(); }
+    await fsp.rename(tmp, file);
+  } catch (e) { await fsp.rm(tmp, { force: true }).catch(() => {}); throw e; }
 }
 
 /** packs/.lock, shared with every Still app: exclusive create, our pid inside. */
@@ -74,25 +88,35 @@ async function takeLock(dir) {
  * The folder's lists as one object: { shared, installed, removed, apps: { app: list },
  * rest: { other state.json keys }, appRest: { app: other keys of its file } }, with
  * the bytes they came from (for compare and swap). Older shapes read too.
+ * An app whose file cannot be read or makes no sense takes no part (its name in
+ * unread); state.json like that is an error, as no list can do without it.
  */
 async function readLists(dir) {
   const raw = { state: await bytes(path.join(dir, 'state.json')), apps: {} };
   let names = [];
-  try { names = (await fsp.readdir(path.join(dir, 'apps'))).filter((f) => APP_FILE.test(f)); } catch {}
-  for (const f of names.sort()) raw.apps[APP_FILE.exec(f)[1]] = await bytes(path.join(dir, 'apps', f));
-  const disk = parse(raw.state) || {};
+  try { names = (await fsp.readdir(path.join(dir, 'apps'))).filter((f) => APP_FILE.test(f)); } catch (e) { if (e.code !== 'ENOENT') throw e; } // none yet; any other error is no word that they are gone
+  const files = {};
+  const unread = [];
+  for (const f of names.sort()) {
+    const app = APP_FILE.exec(f)[1];
+    const b = await appBytes(path.join(dir, 'apps', f)).catch(() => null);
+    files[app] = parse(b);
+    if (files[app]) raw.apps[app] = b; else unread.push(app);
+  }
+  const disk = raw.state.length ? parse(raw.state) : {};
+  if (!disk) throw Object.assign(new Error('state.json cannot be read'), { code: 'list' });
   const lists = { shared: null, installed: {}, removed: [], apps: {}, rest: {}, appRest: {} };
   for (const [k, v] of Object.entries(disk)) if (!['shared', 'installed', 'removed', 'order', 'packs', 'format', '$comment', 'v'].includes(k)) lists.rest[k] = v;
-  lists.shared = isObj(disk.shared) ? disk.shared : { order: Array.isArray(disk.order) ? disk.order : [BASE_ID], packs: isObj(disk.packs) ? disk.packs : {} };
+  lists.shared = isObj(disk.shared) ? disk.shared : !raw.state.length ? null : { order: Array.isArray(disk.order) ? disk.order : [BASE_ID], packs: isObj(disk.packs) ? disk.packs : {} };
   if (isObj(disk.installed)) for (const [id, r] of Object.entries(disk.installed)) if (isObj(r)) lists.installed[id] = r;
   if (Array.isArray(disk.removed)) lists.removed = disk.removed.filter(isObj);
-  for (const [app, b] of Object.entries(raw.apps)) {
-    const file = parse(b) || {};
-    const list = isObj(file.list) ? file.list : Object.fromEntries(Object.entries(file).filter(([k]) => !['user', 'v', 'format', '$comment'].includes(k)));
+  for (const app of Object.keys(raw.apps)) {
+    const file = files[app];
+    const { list, rest } = appFileParts(file);
     lists.apps[app] = list;
-    lists.appRest[app] = Object.fromEntries(Object.entries(file).filter(([k]) => !['list', 'v'].includes(k) && (isObj(file.list) || ['user', 'format', '$comment'].includes(k))));
+    lists.appRest[app] = Object.fromEntries(Object.entries(file).filter(([k]) => ['user', 'format', '$comment'].includes(k) || Object.hasOwn(rest, k)));
   }
-  return { lists, raw };
+  return { lists, raw, unread };
 }
 
 /** The state the merge works on: one object, every list in it. */
@@ -108,7 +132,7 @@ const sameRaw = (a, b) => a.state.equals(b.state)
 
 /**
  * bridge({ packs, view, log }): packs is the apps' folder, view the peer's own.
- * Returns { pull, push, names(ids), dirty }.
+ * Returns { pull, push, tidy(fingerprints), names(ids) }.
  */
 export function createFolderBridge({ packs, view, log = () => {} }) {
   const viewState = path.join(view, 'state.json');
@@ -116,7 +140,8 @@ export function createFolderBridge({ packs, view, log = () => {} }) {
   const realFiles = path.join(packs, 'files');
   let base = null; // { lists, raw } as the last pull read them
   let written = null; // the view's state as the last pull wrote it
-  let dirty = false; // a push that did not get through: the view is the newer one
+  let unread = []; // the apps left out at the last pull, said once
+  let why = null; // why the last pull or push did not work: 'list', 'lock', 'disk' or 'files' (peer.mjs, trouble)
   const shaOf = new Map(); // fingerprint -> { size, mtime, sha }
 
   async function fileSha(fp) {
@@ -124,18 +149,55 @@ export function createFolderBridge({ packs, view, log = () => {} }) {
     let st;
     try { st = await fsp.stat(file); } catch { return null; }
     const c = shaOf.get(fp);
-    if (c && c.size === st.size && c.mtime === st.mtimeMs) return c.sha;
-    const b = await fsp.readFile(file);
+    if (c && c.size === st.size && c.mtime === st.mtimeMs && fs.existsSync(path.join(viewFiles, `${c.sha}.stillpack`))) return c.sha;
+    const b = await fsp.readFile(file).catch(() => null);
+    if (!b) return null;
     const s = sha(b);
     shaOf.set(fp, { size: st.size, mtime: st.mtimeMs, sha: s });
     if (!fs.existsSync(path.join(viewFiles, `${s}.stillpack`))) await writeAtomic(path.join(viewFiles, `${s}.stillpack`), b);
     return s;
   }
 
-  /** The apps' folder into the view. */
+  /** When each of the lists was last written: { shared (state.json), app: ... }. */
+  async function writtenAt() {
+    const at = {};
+    const of = async (name, file) => { const t = (await fsp.stat(file).catch(() => null))?.mtimeMs; if (t) at[name] = t; };
+    await of('shared', path.join(packs, 'state.json'));
+    for (const f of (await fsp.readdir(path.join(packs, 'apps')).catch(() => [])).filter((x) => APP_FILE.test(x))) await of(APP_FILE.exec(f)[1], path.join(packs, 'apps', f));
+    return at;
+  }
+
+  /**
+   * A state.json that is no JSON any more (a broken disk) goes aside as state.json.broken, as sync's own
+   * files do, and the list as this computer last had it takes its place. False when none is known.
+   */
+  async function mend() {
+    const had = parse(await bytes(viewState));
+    if (!had) return false;
+    const release = await takeLock(packs);
+    if (!release) return false;
+    try {
+      const file = path.join(packs, 'state.json');
+      const now = await bytes(file);
+      if (!now.length || parse(now)) return true; // written again meanwhile
+      const L = await translate({ ...had, removed: [] }, { shared: null, installed: {}, removed: [], apps: {}, rest: {}, appRest: {} });
+      await fsp.rename(file, `${file}.broken`);
+      await writeAtomic(file, Buffer.from(text({ v: 1, ...(had.made ? { made: had.made } : {}), ...(L.shared ? { shared: L.shared } : {}), installed: L.installed, removed: [] })));
+      log('packs folder', 'state.json was broken: the last list this computer had is back');
+      return true;
+    } finally { await release(); }
+  }
+
+  /** The apps' folder into the view. False when it cannot be read: nothing of it takes part then. */
   async function pull() {
-    if (dirty) { await push(); if (dirty) return; } // never overwrite changes that did not reach the folder yet
-    const read = await readLists(packs);
+    base = null;
+    let read, at;
+    try {
+      at = await writtenAt(); // before it is read: what is written meanwhile is a later change
+      read = await readLists(packs).catch(async (e) => { if (e.code !== 'list' || !await mend()) throw e; return readLists(packs); });
+    } catch (e) { log('packs folder', e.message); why = e.code === 'list' ? 'list' : whyNot(e); return false; }
+    for (const app of read.unread) if (!unread.includes(app)) log('packs folder', `apps/${app}.json cannot be read: ${app} is left out`);
+    unread = read.unread;
     const L = read.lists;
     const before = parse(await bytes(viewState)) || {};
     const installed = {};
@@ -152,19 +214,23 @@ export function createFolderBridge({ packs, view, log = () => {} }) {
       for (const k of ['follow', 'order', 'packs']) if (list[k] !== undefined) a[k] = clone(list[k]);
       apps[app] = a;
     }
-    const next = { v: 1, shared: clone(L.shared), apps, installed, removed: [] };
-    // The person's own settings from another device: the folder has no place for them (each app here
-    // keeps its own in apps/<app>.json), so the view holds them. Leaving them out would read as a
-    // removal and take them off the device they came from.
-    if (isObj(before.user)) next.user = clone(before.user);
-    if (!sameValue(next, before)) await writeAtomic(viewState, text(next), 0o600);
+    // What the person set in each app here, with the contract the app wrote beside it.
+    const own = Object.fromEntries(Object.entries(L.appRest).filter(([, r]) => isObj(r.user) && isObj(r.user.contract)).map(([app, r]) => [app, clone(r.user)]));
+    const next = { v: 1, ...(typeof L.rest.made === 'string' ? { made: L.rest.made } : {}), ...(L.shared ? { shared: clone(L.shared) } : {}), apps, installed, removed: [], own, ...(read.unread.length ? { unread: read.unread } : {}) };
+    try { if (!sameValue(next, before)) await writeAtomic(viewState, text(next), 0o600); } catch (e) { log('packs folder', e.message); why = whyNot(e); return false; }
     base = read;
     written = next;
+    why = null;
+    return { at };
   }
 
   /** The view's state as the apps' folder keeps it, from what the folder had (prev). */
   async function translate(after, prev) {
-    const out = { shared: clone(after.shared ?? prev.shared), installed: {}, removed: clone(prev.removed), apps: {}, rest: clone(prev.rest), appRest: prev.appRest };
+    const out = { shared: clone(after.shared ?? prev.shared), installed: {}, removed: clone(prev.removed), apps: {}, rest: clone(prev.rest), appRest: { ...prev.appRest } };
+    for (const [app, user] of Object.entries(isObj(after.own) ? after.own : {})) {
+      const had = prev.appRest[app];
+      if (isObj(user) && isObj(had?.user) && !sameValue(user, had.user)) out.appRest[app] = { ...had, user: clone(user) };
+    }
     const asReal = async (r) => {
       if (!isObj(r) || typeof r.file !== 'string' || !FP.test(r.file)) return null;
       let fp = typeof r.fingerprint === 'string' && FP.test(r.fingerprint) ? r.fingerprint : null;
@@ -208,46 +274,72 @@ export function createFolderBridge({ packs, view, log = () => {} }) {
   }
 
   async function writeLists(L, theirs) {
-    const stateObj = { v: 1, ...L.rest, shared: L.shared, installed: L.installed, removed: L.removed };
+    const stateObj = { v: 1, made: crypto.randomBytes(8).toString('hex'), ...L.rest, ...(L.shared ? { shared: L.shared } : {}), installed: L.installed, removed: L.removed };
     const s = Buffer.from(text(stateObj));
     if (!s.equals(theirs.raw.state)) await writeAtomic(path.join(packs, 'state.json'), s);
     for (const [app, list] of Object.entries(L.apps)) {
+      if (theirs.unread.includes(app)) continue;
       const b = Buffer.from(text({ v: 1, ...(L.appRest[app] || {}), list }));
       if (!theirs.raw.apps[app] || !b.equals(theirs.raw.apps[app])) await writeAtomic(path.join(packs, 'apps', `${app}.json`), b);
     }
   }
 
-  /** What the peer changed, into the apps' folder. */
+  /** What the peer changed, into the apps' folder. False when it did not get there. */
   async function push() {
-    if (!base) return;
+    if (!base) return false;
     const after = parse(await bytes(viewState));
-    if (!after || (!dirty && sameValue(after, written))) return;
+    if (!after) return false;
+    if (sameValue(after, written)) return true;
     const mine = await translate(after, base.lists);
     for (let i = 0; i < TRIES; i++) {
-      const release = await takeLock(packs);
-      if (!release) continue;
+      let release;
       try {
+        release = await takeLock(packs);
+        if (!release) { why = 'lock'; break; } // held on and on: the next step does it, nothing else waits for it
         const theirs = await readLists(packs);
         let out = mine;
         if (!sameRaw(theirs.raw, base.raw)) {
           // An app wrote meanwhile: the kit's merge, then the same compare and swap.
           const merged = mergeState(mergeable(base.lists), mergeable(mine), mergeable(theirs.lists));
           out = listsOf(merged, theirs.lists);
-          for (const app of Object.keys(out.apps)) out.appRest[app] = theirs.lists.appRest[app] || mine.appRest[app] || {};
+          out.appRest = {};
+          for (const app of Object.keys(out.apps)) {
+            const t = theirs.lists.appRest[app], m = mine.appRest[app];
+            out.appRest[app] = !t ? m || {} : m && isObj(t.user) ? { ...t, user: mergeOwn(base.lists.appRest[app]?.user, m.user, t.user) } : t;
+          }
         }
         await writeLists(out, theirs);
-        dirty = false;
-        written = after;
-        base = await readLists(packs);
-        return;
+        why = null;
+        return true;
       } catch (e) {
-        log('packs folder', e);
+        why = e.code === 'list' ? 'list' : whyNot(e);
+        log('packs folder', e.message);
       } finally {
-        await release();
+        await release?.();
       }
     }
-    dirty = true;
-    log('packs folder busy: kept for the next sync');
+    log('packs folder', 'cannot be written: tried again at the next sync');
+    return false;
+  }
+
+  /**
+   * Pack files sync brought here (by fingerprint) that no list and no Undo names any more go, as
+   * the apps let theirs go. Returns those still there: named, or too young, or the folder busy.
+   */
+  async function tidy(fps) {
+    const there = () => fps.filter((fp) => FP.test(fp) && fs.existsSync(path.join(realFiles, `${fp}.stillpack`)));
+    if (!there().length) return [];
+    const release = await takeLock(packs).catch(() => null);
+    if (!release) return there();
+    try {
+      const { lists } = await readLists(packs);
+      const named = new Set([...Object.values(lists.installed), ...lists.removed.flatMap((r) => [r, r.installed])].map((r) => r?.fingerprint));
+      for (const fp of there()) {
+        const file = path.join(realFiles, `${fp}.stillpack`);
+        if (!named.has(fp) && Date.now() - (await fsp.stat(file)).mtimeMs > UNNAMED_MS) await fsp.rm(file, { force: true });
+      }
+    } catch (e) { log('packs folder', e.message); } finally { await release(); }
+    return there();
   }
 
   /** Pack names for people, from the files as they are here: { id: name }. */
@@ -267,5 +359,5 @@ export function createFolderBridge({ packs, view, log = () => {} }) {
     return out;
   }
 
-  return { pull, push, names, get dirty() { return dirty; } };
+  return { pull, push, tidy, names, get why() { return why; } };
 }

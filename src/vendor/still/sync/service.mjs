@@ -10,7 +10,10 @@
 // socket only this user can open, $XDG_RUNTIME_DIR/still/sync.sock (0600).
 //
 // It is a systemd user unit, installed by the first Still app where the person
-// presses Connect (`node service.mjs install`), and absent until then.
+// presses Connect (`node service.mjs install`), and absent until then. With no
+// device connected and nobody connecting it switches itself off again after a
+// minute (its unit disabled, its share off the tailnet); the next Connect
+// starts it.
 //
 //   node service.mjs run          the service (what the unit starts)
 //   node service.mjs install      copy itself beside the keys, write the unit, start it
@@ -20,9 +23,9 @@
 //
 // The socket speaks one JSON object per line: { id, call, args } in,
 // { id, ok, result } or { id, ok: false, error } out. Calls: status,
-// connect.start, connect.ask { url }, connect.confirm, connect.cancel,
+// connect.start { fresh }, connect.ask { url }, connect.confirm, connect.cancel,
 // disconnect { id, undo }, disconnect.undo { id }, disconnect.flush,
-// held.answer { remove }, home.set { on }, sync.now.
+// held.answer { remove }, home.set { on }, sync.now, pack.remove { id }.
 // Every answer is quick; Connect's slow steps go on in the background and
 // show in status.
 //
@@ -31,6 +34,11 @@
 // or an app that closes meanwhile cannot lose it. When the window ends (or an
 // app quits and calls disconnect.flush) it is done, and tried again with a
 // growing wait until it is.
+//
+// A computer that was Disconnected on another device needs new keys to come
+// back. It gets them only when the person asks for it: connect.start says so
+// (reason disconnected, others: who needs Connect again then), and Try again
+// calls connect.start { fresh: true }.
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import net from 'node:net';
@@ -39,7 +47,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { openPeer, gates, peerUrl, PAIR_MS } from './peer.mjs';
+import { openPeer, gates, peerUrl, sweep, PAIR_MS } from './peer.mjs';
 import { createFolderBridge } from './folder.mjs';
 
 export const PORT = 4750;
@@ -49,12 +57,19 @@ const SETTLE_MS = 3000;
 const DONE_MS = 15 * 1000;
 const MAX_LINE = 64 * 1024;
 const UNDO_MAX_MS = 30 * 1000;
+const ALONE_MS = 60 * 1000;
+const LOOK_MS = 3000; // how often Connect looks for devices while it is open
+const NOTE_MS = 1000;
 const RETRY_MS = [1000, 2000, 5000, 15000, 60000];
+const TAILNET_MS = [5000, 15000, 60000, SYNC_EVERY_MS]; // looking again for a Tailscale that was not there
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 /* ------------------------------------------------------------------ places */
 
-/** Where everything lives, from the environment (XDG, then the usual defaults). */
+/**
+ * Where everything lives, from the environment (XDG, then the usual defaults). STILL_PACKS_DIR as in
+ * packs/folder.mjs: an app under test and its service share one folder. The installed unit never has it.
+ */
 export function places(env = process.env) {
   const home = env.HOME || os.homedir();
   const data = env.XDG_DATA_HOME || path.join(home, '.local', 'share');
@@ -63,7 +78,7 @@ export function places(env = process.env) {
   return {
     data,
     sync: path.join(data, 'still', 'sync'),
-    packs: path.join(data, 'still', 'packs'),
+    packs: env.STILL_PACKS_DIR || path.join(data, 'still', 'packs'),
     service: path.join(data, 'still', 'sync', 'service'),
     socket: path.join(runtime, 'still', 'sync.sock'),
     unit: path.join(config, 'systemd', 'user', UNIT),
@@ -144,8 +159,12 @@ async function serveOff(run, port) {
  * computer find and reach each other on 127.0.0.1 without Tailscale. It is
  * refused unless this process runs under node's test runner and every folder
  * is a temp folder, so no installed service can ever drop the Tailscale gate.
+ *
+ * onAlone(still): no device is connected, nobody is connecting and nothing
+ * waits, for aloneMs. It switches the service off for good and answers true;
+ * still() says whether that holds after it. The caller then closes it.
  */
-export async function startService({ places: P = places(), name = os.hostname(), kind = 'computer', port = PORT, run = runCommand, log = (...a) => console.error('still-sync:', ...a), now = Date.now, test = null } = {}) {
+export async function startService({ places: P = places(), name = os.hostname(), kind = 'computer', port = PORT, run = runCommand, log = (...a) => console.error('still-sync:', ...a), now = Date.now, test = null, onAlone = null, aloneMs = ALONE_MS, lookMs = LOOK_MS, tailnetMs = TAILNET_MS } = {}) {
   if (test) {
     const tmp = os.tmpdir();
     // Checked before anything is made: a refused folder is never created.
@@ -162,6 +181,8 @@ export async function startService({ places: P = places(), name = os.hostname(),
   let settings = {};
   try { settings = JSON.parse(await fsp.readFile(settingsFile, 'utf8')) || {}; } catch {}
   const saveSettings = () => writeAtomic(settingsFile, `${JSON.stringify(settings)}\n`, 0o600);
+  // Started again after it switched itself off.
+  if (settings.off) { delete settings.off; await saveSettings(); }
 
   // The tailnet: who may knock (the owner's own login), the names it uses, the address others keep.
   let net0 = test?.loopback ? { ok: true, test: true } : await tailnet(run);
@@ -177,8 +198,12 @@ export async function startService({ places: P = places(), name = os.hostname(),
   };
   const allow = test?.loopback ? gates.loopback : (req) => gates.tailscaleServe(owner)(req);
 
+  for (const d of [P.packs, path.join(P.packs, 'files'), path.join(P.packs, 'apps')]) await sweep(d);
+  const errors = new Map(); // device id -> what went wrong last time
   const bridge = createFolderBridge({ packs: P.packs, view: path.join(P.sync, 'view'), log });
-  const peer = await openPeer({ dir: P.sync, packs: path.join(P.sync, 'view'), name, kind, allow, hosts, now, advertise: () => advertise, folder: bridge });
+  const peer = await openPeer({ dir: P.sync, packs: path.join(P.sync, 'view'), name, kind, allow, hosts, now, advertise: () => advertise, folder: bridge, log,
+    // It just synced with this computer, so it knows it: an answer from before that no longer holds.
+    heard: (id) => { if (errors.get(id) === 'not-paired') errors.delete(id); } });
   // 4750, or the next free port; tests take any.
   for (let p = port; ; p++) {
     try { await peer.listen({ host: '127.0.0.1', port: test?.loopback ? 0 : p }); break; } catch (e) {
@@ -204,14 +229,15 @@ export async function startService({ places: P = places(), name = os.hostname(),
     await saveSettings();
   }
   let served = shares ? null : true; // null: not tried yet; true; or a reason
-  const putOnTailnet = async () => {
+  let putting = null; // one at a time: whoever asks meanwhile gets the same answer
+  const putOnTailnet = () => (putting ||= (async () => {
     if (served === true) return null;
     if (!net0.ok) { takeNet(await tailnet(run)); if (!net0.ok) return net0.reason; }
     const r = await serve(run, listening);
     served = r || true;
     if (!r && settings.share !== listening) { settings.share = listening; await saveSettings(); }
     return r;
-  };
+  })().finally(() => { putting = null; }));
   const connecting = () => !!connect && ['open', 'asking', 'code', 'waiting'].includes(connect.phase);
   /** No device left and nobody connecting: the share goes off the tailnet. */
   const offTailnetIfAlone = async () => {
@@ -224,11 +250,28 @@ export async function startService({ places: P = places(), name = os.hostname(),
       await saveSettings();
     }
   };
-  if (shares && peer.peers().length) putOnTailnet().catch(() => {});
+  /**
+   * A connected device reaches this computer only over that share, and Tailscale may come up after this
+   * service, or be switched on later. So it is tried again, with a growing wait and when somebody looks at
+   * the status, until the share is there. Then nothing asks any more.
+   */
+  let sharing = null, shareTries = 0, triedAt = 0;
+  async function keepShared() {
+    if (closed || served === true || !peer.peers().length) return;
+    const late = !!sharing;
+    clearTimeout(sharing);
+    triedAt = now();
+    await putOnTailnet().catch((e) => log('tailnet', e.message));
+    if (closed) return;
+    if (!peer.peers().length) { await offTailnetIfAlone().catch(() => {}); return; } // the last one was Disconnected meanwhile
+    if (served === true) { if (late) soon(); return; }
+    clearTimeout(sharing);
+    sharing = setTimeout(() => { shareTries++; keepShared(); }, tailnetMs[Math.min(shareTries, tailnetMs.length - 1)]);
+    sharing.unref?.();
+  }
 
   /* ---------------------------------------------------------- syncing */
 
-  const errors = new Map(); // device id -> what went wrong last time
   let syncing = null, again = false, lastRun = 0;
   const homeOn = () => peer.peers().length > 0 && settings.home !== false;
   async function syncAll() {
@@ -239,7 +282,14 @@ export async function startService({ places: P = places(), name = os.hostname(),
         for (const d of peer.peers()) {
           if (Object.hasOwn(pending, d.id)) continue; // being Disconnected
           if (!d.reachable) continue; // a phone: it only asks, it syncs when it comes
-          try { await peer.sync(d.id); errors.delete(d.id); } catch (e) { errors.set(d.id, e.code || 'failed'); }
+          // busy: it still answers this computer's last word; the next round will do.
+          try { await peer.sync(d.id); errors.delete(d.id); } catch (e) {
+            // This computer's own disk (peer.trouble says it) is no word about the other device.
+            if (/^E[A-Z]+$/.test(e.code || '')) { if (e.status) errors.set(d.id, 'cannot-save'); else errors.delete(d.id); }
+            else if (e.code !== 'busy') errors.set(d.id, e.code || 'failed');
+            // Right after Connect: its side has not heard yet that both pressed it (409, peer.mjs joining).
+            else if (e.status === 409) setTimeout(() => { if (!closed) soon(); }, 1000).unref?.();
+          }
         }
         lastRun = now();
       } while (again);
@@ -247,12 +297,21 @@ export async function startService({ places: P = places(), name = os.hostname(),
     return syncing;
   }
   const soon = () => { if (homeOn()) syncAll().catch((e) => log('sync', e)); };
-  const timer = setInterval(soon, SYNC_EVERY_MS);
+  const tellFormer = () => peer.tellFormer().catch((e) => log('former', e.message));
+  const timer = setInterval(() => { tellFormer(); soon(); }, SYNC_EVERY_MS);
   timer.unref?.();
-  // An app changed the folder: sync after it settles.
-  let settle = null;
+  // An app changed the folder: told a moment after, with its time, whoever is in reach and Home on or
+  // off; synced after it settles.
+  let settle = null, noting = null;
+  const note = () => peer.note().catch((e) => log('note', e.message));
   const watchers = [];
-  const onFolder = () => { clearTimeout(settle); settle = setTimeout(soon, SETTLE_MS); settle.unref?.(); };
+  const onFolder = () => {
+    clearTimeout(settle);
+    settle = setTimeout(soon, SETTLE_MS);
+    settle.unref?.();
+    noting ||= setTimeout(() => { noting = null; note(); }, NOTE_MS);
+    noting.unref?.();
+  };
   for (const d of [P.packs, path.join(P.packs, 'apps')]) {
     try { fs.mkdirSync(d, { recursive: true }); watchers.push(fs.watch(d, (ev, f) => { if (f && !String(f).startsWith('.')) onFolder(); })); } catch {}
   }
@@ -263,25 +322,27 @@ export async function startService({ places: P = places(), name = os.hostname(),
   let connect = null;
   let asking = null;
   const finish = (c) => {
+    errors.delete(c.id); // what was wrong before this Connect
     connect = { ...c, phase: 'done', until: now() + DONE_MS };
     settings.home = true;
     saveSettings().catch(() => {});
     soon();
   };
   const fail = (reason) => { connect = { phase: 'failed', reason, until: now() + PAIR_MS }; asking = null; peer.closePairing(); };
-  const reasonOf = (e) => ({ 429: 'busy', 403: e.code === 'disconnected' ? 'disconnected' : 'refused', 404: 'not-open', 408: 'time', 410: 'cancelled' }[e.status] || 'unreachable');
+  const reasonOf = (e) => ({ 429: 'busy', 403: ['disconnected', 'they-disconnected'].includes(e.code) ? e.code : 'refused', 404: 'not-open', 408: 'time', 410: 'cancelled' }[e.status] || 'unreachable');
 
   async function nearby() {
     if (test?.loopback) return (test.nearby || []).filter((d) => peerUrl(d.url));
     if (!net0.ok) return [];
-    const known = new Set(peer.peers().map((p) => p.name));
+    // One that does not know this computer any more is not connected: it can be picked again.
+    const known = new Set(peer.peers().filter((p) => errors.get(p.id) !== 'not-paired').map((p) => p.name));
     // 4750, and the port this computer's share really has (another computer whose 4750 was taken likely moved the same way).
     const ports = [...new Set([PORT, Number.isInteger(settings.share) ? settings.share : listening])];
     const found = await Promise.all(net0.peers.map(async (p) => {
       for (const port of ports) {
         const url = `https://${p.dns}:${port}`;
         try {
-          const r = await fetch(`${url}/sync/v1/hello`, { signal: AbortSignal.timeout(2500) });
+          const r = await fetch(`${url}/sync/v1/hello`, { redirect: 'error', signal: AbortSignal.timeout(2500) });
           const b = await r.json();
           if (b?.still === 'sync') return { name: p.name, kind: p.kind, url };
         } catch {}
@@ -289,6 +350,24 @@ export async function startService({ places: P = places(), name = os.hostname(),
       return null;
     }));
     return found.filter((d) => d && !known.has(d.name));
+  }
+
+  /**
+   * Looks around again and again while Connect is open: the other device may show it only now.
+   * Those listed keep their place, so nothing moves under the finger. It ends with the sheet
+   * (connect.cancel), with the next step, and with the time Connect has.
+   */
+  async function look(mine) {
+    while (connect === mine && mine.phase === 'open' && mine.until > now()) {
+      const found = await nearby().catch(() => []);
+      const at = (d) => { const i = mine.nearby.findIndex((x) => x.url === d.url); return i < 0 ? mine.nearby.length : i; };
+      mine.nearby = found.sort((a, b) => at(a) - at(b));
+      await new Promise((r) => { setTimeout(r, lookMs).unref?.(); });
+      if (!shares || connect !== mine) continue;
+      // One that came online since.
+      const t = await tailnet(run).catch(() => null);
+      if (t?.ok) takeNet(t);
+    }
   }
 
   /* ---------------------------------------------------------- Disconnect */
@@ -315,6 +394,7 @@ export async function startService({ places: P = places(), name = os.hostname(),
         await savePending().catch((e) => log('pending', e.message));
         soon(); // the revocation goes to every other device at once
         await offTailnetIfAlone().catch(() => {});
+        restSoon();
       } catch (e) {
         p.tries = (p.tries || 0) + 1;
         p.next = now() + RETRY_MS[Math.min(p.tries, RETRY_MS.length) - 1];
@@ -340,21 +420,53 @@ export async function startService({ places: P = places(), name = os.hostname(),
   let closed = false;
   plan(); // Disconnects a quit left behind: their window may be over already
 
+  // With nothing to keep in step, and nothing to tell the person, the service is not needed: off for good, until the next Connect.
+  const alone = () => !closed && !peer.peers().length && !peer.again.length && !peer.lost && !connecting() && !Object.keys(pending).length && !committing.size;
+  let resting = null;
+  function restSoon() {
+    clearTimeout(resting);
+    if (!onAlone || closed || peer.peers().length) return;
+    resting = setTimeout(() => rest().catch((e) => { log('off', e.message); restSoon(); }), aloneMs);
+    resting.unref?.();
+  }
+  async function rest() {
+    // A Connect nobody ended (its app closed): its time is over.
+    if (connecting() && connect.until < now()) fail('time');
+    if (!alone()) return restSoon();
+    await offTailnetIfAlone();
+    // Never off while its share is still on the tailnet.
+    if (Number.isInteger(settings.share) || !alone() || !(await onAlone(alone))) return restSoon();
+    settings.off = true;
+    await saveSettings();
+  }
+  restSoon();
+
   const calls = {
     async status() {
       if (connect && connect.until < now() && connect.phase !== 'done') fail('time');
       if (connect?.phase === 'done' && connect.until < now()) connect = null;
       if (connect?.phase === 'waiting' && connect.role === 'answer' && peer.peers().some((p) => p.id === connect.id)) finish(connect);
+      // Tailscale may be on by now. Not waited for: it can take longer than whoever asks waits.
+      if (Math.abs(now() - triedAt) > lookMs) keepShared();
       const held = peer.held;
       const named = await bridge.names(held.ids);
-      const devices = peer.peers().filter((d) => !Object.hasOwn(pending, d.id)).map((d) => ({ id: d.id, name: d.name, kind: d.kind, lastSync: d.lastSync || null, ...(errors.has(d.id) ? { error: errors.get(d.id) } : {}) }));
+      const wrong = (d) => (peer.disconnected ? null : errors.get(d.id) || (d.apart ? 'clock-off' : null)); // Disconnected: said once, not beside each device
+      const devices = peer.peers().filter((d) => !Object.hasOwn(pending, d.id)).map((d) => ({ id: d.id, name: d.name, kind: d.kind, lastSync: d.lastSync || null, ...(wrong(d) ? { error: wrong(d) } : {}) }));
+      const gone = await peer.missing();
+      const called = gone.length ? await bridge.names(gone) : {};
       const byName = held.by ? (devices.find((d) => d.id === held.by)?.name || null) : null;
       return {
         v: 1,
         device: { id: peer.id, name: peer.name, kind },
+        disconnected: peer.disconnected, // on another device: Connect gives it new keys first
+        again: peer.again, // names of those that need Connect again since then
+        lost: peer.lost, // the devices were lost with a broken file
+        full: await peer.full(), // pack files wait: those here take all the room there is for them
+        trouble: peer.trouble, // why sync stands still here: [{ why: list | lock | disk | files | app, app }]
+        missing: gone.map((id) => ({ id, name: called[id] })), // packs whose file no device brought
         home: homeOn(),
         devices,
-        connect: connect && { phase: connect.phase, role: connect.role || null, code: connect.code || null, name: connect.name || null, kind: connect.kind || null, until: connect.until, nearby: connect.nearby || [], reason: connect.reason || null },
+        connect: connect && { phase: connect.phase, role: connect.role || null, code: connect.code || null, name: connect.name || null, kind: connect.kind || null, until: connect.until, nearby: connect.nearby || [], reason: connect.reason || null, ...(connect.reason === 'disconnected' ? { others: devices.map((d) => d.name) } : {}) },
         held: held.ids.length ? { ids: held.ids, names: held.ids.map((id) => named[id]), by: byName } : null,
         disconnecting: Object.entries(pending).map(([id, p]) => ({ id, name: p.name, until: p.until, ...(p.tries ? { failed: true } : {}) })),
         tailscale: !shares ? { ok: true } : { ok: net0.ok && (served === true || served === null), reason: !net0.ok ? net0.reason : typeof served === 'string' ? served : null, name: net0.ok && net0.dns ? net0.dns.split('.')[0] : null },
@@ -362,20 +474,33 @@ export async function startService({ places: P = places(), name = os.hostname(),
         lastSync: lastRun || null,
       };
     },
-    async 'connect.start'() {
+    async 'connect.start'(args) {
       asking?.cancel();
       asking = null;
+      const old = peer.disconnected || (connect?.phase === 'failed' && connect.reason === 'disconnected');
+      if (old && !args?.fresh) { fail('disconnected'); return calls.status(); }
+      if (old) {
+        // Disconnects not done yet, in their Undo window too, go with it: the new keys say them.
+        await Promise.allSettled([...committing.values()]);
+        await peer.renew({ out: Object.keys(pending) });
+        for (const id of Object.keys(pending)) delete pending[id];
+        await savePending();
+        plan();
+        errors.clear();
+        tellFormer();
+      }
       const why = await putOnTailnet();
       if (why) { fail(why); return calls.status(); }
       peer.openPairing({
+        onOld: () => { if (connect?.phase === 'open') fail('disconnected'); },
+        onEnd: (why, id) => { if (connect?.id === id) fail(why); },
         onShow: (x) => {
           if (connect?.phase !== 'open') return;
           connect = { ...connect, phase: 'code', role: 'answer', code: x.code, id: x.id, name: x.name, kind: x.kind, until: now() + PAIR_MS };
         },
       });
       connect = { phase: 'open', until: now() + PAIR_MS, nearby: [] };
-      const mine = connect;
-      nearby().then((list) => { if (connect === mine) connect.nearby = list; }).catch(() => {});
+      look(connect);
       return calls.status();
     },
     async 'connect.ask'(args) {
@@ -416,6 +541,7 @@ export async function startService({ places: P = places(), name = os.hostname(),
       peer.closePairing();
       connect = null;
       await offTailnetIfAlone();
+      restSoon();
       return calls.status();
     },
     // Kept as pending at once (on disk), done when its Undo window ends.
@@ -449,6 +575,12 @@ export async function startService({ places: P = places(), name = os.hostname(),
       soon();
       return calls.status();
     },
+    // A pack whose file no device brought: the person gives it up, everywhere.
+    async 'pack.remove'(args) {
+      await peer.removeMissing(String(args?.id || ''));
+      soon();
+      return calls.status();
+    },
     async 'home.set'(args) {
       settings.home = !!args?.on;
       await saveSettings();
@@ -469,6 +601,9 @@ export async function startService({ places: P = places(), name = os.hostname(),
     return fn(isObj(msg.args) ? msg.args : {});
   }, log);
 
+  keepShared();
+  setTimeout(tellFormer, 2000).unref?.();
+  note(); // what changed while the service was not there
   if (homeOn()) setTimeout(soon, 2000).unref?.();
 
   return {
@@ -480,9 +615,12 @@ export async function startService({ places: P = places(), name = os.hostname(),
     async close() {
       closed = true;
       clearTimeout(planned);
+      clearTimeout(resting);
+      clearTimeout(sharing);
       await Promise.allSettled([...committing.values()]);
       clearInterval(timer);
       clearTimeout(settle);
+      clearTimeout(noting);
       for (const w of watchers) w.close();
       await new Promise((r) => server.close(r));
       await fsp.rm(P.socket, { force: true });
@@ -492,14 +630,24 @@ export async function startService({ places: P = places(), name = os.hostname(),
   };
 }
 
-/** One service per computer: sync/service.lock holds the pid of the one running. */
+const readText = (file) => { try { return fs.readFileSync(file, 'utf8').trim(); } catch { return ''; } };
+
+/**
+ * One service per computer: sync/service.lock holds the pid of the one running and the boot id, which is
+ * another after every start of the computer. After a power cut the file stays, and its number may be any
+ * program's by then: it counts only for the start it was written in. A lock without a boot id (an older
+ * kit's) counts only while that program is this service.
+ */
 async function takeServiceLock(file) {
+  const boot = readText('/proc/sys/kernel/random/boot_id'); // '' where there is none: then the pid alone says it
   for (let i = 0; i < 2; i++) {
-    try { await fsp.writeFile(file, String(process.pid), { flag: 'wx', mode: 0o600 }); return; } catch (e) {
+    try { await fsp.writeFile(file, `${process.pid} ${boot}`.trim(), { flag: 'wx', mode: 0o600 }); return; } catch (e) {
       if (e.code !== 'EEXIST') throw e;
-      const pid = Number(await fsp.readFile(file, 'utf8').catch(() => ''));
+      const [n, theirs] = readText(file).split(' ');
+      const pid = Number(n);
       let alive = false;
       try { alive = pid > 0 && (pid === process.pid || (process.kill(pid, 0), true)); } catch (k) { alive = k.code === 'EPERM'; }
+      if (alive && boot) alive = theirs ? theirs === boot : pid !== process.pid && readText(`/proc/${pid}/cmdline`).includes('service.mjs');
       if (alive) throw Object.assign(new Error('still-sync is already running'), { code: 'running' });
       await fsp.rm(file, { force: true });
     }
@@ -686,13 +834,15 @@ export async function install({ places: P = places(), runtime = process.execPath
 /**
  * At an app's start: a unit whose runtime is gone (node updated or moved
  * away) is written again with this one, quietly, and restarted. Nothing
- * happens when there is no unit, or its runtime is still there.
+ * happens when there is no unit, its runtime is still there, or the service
+ * switched itself off (the next Connect writes the unit anyway).
  */
 export async function repair({ places: P = places(), runtime = process.execPath, electron = !!process.versions.electron, run = runCommand } = {}) {
   const old = await fsp.readFile(P.unit, 'utf8').catch(() => null);
   if (old === null) return { repaired: false, installed: false };
   const was = unitRuntime(old);
   if (was && fs.existsSync(was)) return { repaired: false, installed: true };
+  if ((await readJsonFile(path.join(P.sync, 'settings.json'))).off) return { repaired: false, installed: true };
   runtime = realRuntime(runtime);
   if (!runtime) return { repaired: false, installed: true, runtime: false };
   const script = path.join(P.service, 'sync', 'service.mjs');
@@ -741,9 +891,17 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       // drives a real service on 127.0.0.1 (the Android kit's PhoneSyncServiceTest). It
       // prints one line, { url, socket }, once it listens.
       const test = rest.includes('--test-loopback') ? { loopback: true } : null;
-      const svc = await startService({ test, ...(flag('name') ? { name: flag('name') } : {}) });
-      if (test) out({ url: svc.url, socket: svc.socket, id: svc.peer.id });
+      let svc = null;
       const stop = () => svc.close().finally(() => process.exit(0));
+      // Only its own unit (systemd gives it an invocation id): one started by hand stays until it is stopped.
+      const onAlone = test || !process.env.INVOCATION_ID ? null : async (still) => {
+        await runCommand('systemctl', ['--user', 'disable', UNIT]);
+        if (!still()) { await runCommand('systemctl', ['--user', 'enable', UNIT]); return false; }
+        setTimeout(stop, 500);
+        return true;
+      };
+      svc = await startService({ test, onAlone, ...(flag('name') ? { name: flag('name') } : {}) });
+      if (test) out({ url: svc.url, socket: svc.socket, id: svc.peer.id });
       process.on('SIGTERM', stop);
       process.on('SIGINT', stop);
       return;

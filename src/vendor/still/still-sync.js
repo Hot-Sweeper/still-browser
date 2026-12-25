@@ -9,9 +9,10 @@
    it changed, as a hybrid logical clock stamp:
 
      { v: <json>, at: "<wall 12 hex>-<count 4 hex>-<device 16 hex>" }
-     { gone: true, at }                     removed: a tombstone, kept 30 days
+     { gone: true, at }                     removed: a tombstone, kept for good
 
-   Stamps compare as plain strings. The newest stamp wins per field.
+   Stamps compare as plain strings. The newest stamp wins per field. A missing
+   field says nothing: only a tombstone removes.
 
    Everything a peer sends is checked against what a record may hold
    (fieldOk) before it is merged: a path names only known parts with ids
@@ -19,11 +20,12 @@
    change also carries `sig`, the origin device's signature over
    fieldMessage(); the peer checks it (ui/sync/peer.mjs). */
 
-export const SYNC_PROTOCOL = 1;
-export const DAY_MS = 24 * 60 * 60 * 1000;
-export const TOMBSTONE_DAYS = 30;
-/** A stamp further ahead of this device's own clock is refused. */
+/** What two devices say to each other (the session, the exchange). */
+export const SYNC_PROTOCOL = 2;
+/** A stamp further ahead of this device's own clock waits until its time comes. */
 export const MAX_AHEAD_MS = 10 * 60 * 1000;
+/** Two devices whose clocks agree to within MAX_AHEAD_MS sync; a stamp further ahead than this cannot come from a clock that was right (storeHeal). */
+export const HEAL_MS = 2 * MAX_AHEAD_MS;
 const COUNT_MAX = 0xffff;
 
 /* ------------------------------------------------------------------ clock */
@@ -65,14 +67,20 @@ export function receive(clock, stamp, wall) {
   return bump(l, c);
 }
 
-/** A clock for one device: { stamp(), receive(stamp), state }. now() is the wall clock. */
+/**
+ * A clock for one device: { stamp(at), receive(stamp), reset(), state }. now() is
+ * the wall clock. stamp(at): for something done at that time, now when not said
+ * (never later than now, and always after everything this clock saw).
+ * reset(): forget a state from when the wall clock was wrong.
+ */
 export function createClock(device, { now = Date.now, state = { l: 0, c: 0 } } = {}) {
   if (!isDeviceId(device)) throw new Error('A device id is 16 hex letters');
   let s = { l: state.l || 0, c: state.c || 0 };
   return {
     device,
-    stamp() { s = tick(s, now()); return formatStamp(s.l, s.c, device); },
+    stamp(at = Infinity) { s = tick(s, Math.floor(Math.min(at, now()))); return formatStamp(s.l, s.c, device); },
     receive(stamp) { s = receive(s, stamp, now()); },
+    reset() { s = { l: 0, c: 0 }; },
     get state() { return { ...s }; },
   };
 }
@@ -98,6 +106,23 @@ export function canonical(v) {
   return JSON.stringify(v ?? null);
 }
 
+/** How deep a value may nest, and a whole message or file. */
+export const VALUE_DEPTH = 8;
+export const JSON_DEPTH = 64;
+/** Whether nothing in it nests deeper than n (bounded itself, whatever comes). */
+export const shallow = (v, n) => v === null || typeof v !== 'object' || (n > 0 && Object.values(v).every((x) => shallow(x, n - 1)));
+/** JSON from another device or another program: nested deeper than any real one, it is an error like broken text. */
+export function parseJson(text) {
+  const v = JSON.parse(text);
+  if (!shallow(v, JSON_DEPTH)) throw new SyntaxError('Nested too deep');
+  return v;
+}
+/** Half of a surrogate pair: no text, and written differently by different languages, so a signature over it could not hold. */
+const broken = (s) => /\p{Surrogate}/u.test(s);
+/** A value every device reads and writes the same: whole text, finite numbers, no prototype names, not deep. */
+const sound = (v, n = VALUE_DEPTH) => (typeof v === 'string' ? !broken(v) : typeof v === 'number' ? Number.isFinite(v) : v === null || typeof v !== 'object' ? v !== undefined
+  : n > 0 && (Array.isArray(v) ? v.every((x) => sound(x, n - 1)) : Object.entries(v).every(([k, x]) => !broken(k) && !FORBIDDEN.has(k) && sound(x, n - 1))));
+
 const same = (a, b) => canonical(a) === canonical(b);
 const fieldBody = (f) => (f.gone ? '{"gone":true}' : canonical({ v: f.v }));
 const wire = (f) => {
@@ -115,96 +140,78 @@ export function wins(b, a) {
   return fieldBody(b) > fieldBody(a);
 }
 
-const validField = (f) => isObj(f) && !!parseStamp(f.at) && (f.gone === true || Object.hasOwn(f, 'v')) && (f.sig === undefined || typeof f.sig === 'string');
+const validField = (f) => isObj(f) && !!parseStamp(f.at) && (Object.hasOwn(f, 'gone') ? f.gone === true : Object.hasOwn(f, 'v')) && (f.sig === undefined || typeof f.sig === 'string');
 /** Names that would reach an object's prototype: never a path segment, never a key. */
 const FORBIDDEN = new Set(['__proto__', 'constructor', 'prototype']);
-const safePath = (p) => typeof p === 'string' && p.length > 0 && p.length <= 512 && !splitKey(p).some((s) => FORBIDDEN.has(s) || s === '');
+const safePath = (p) => typeof p === 'string' && p.length > 0 && p.length <= 512 && !broken(p) && !splitKey(p).some((s) => FORBIDDEN.has(s) || s === '');
 
 /**
- * Merge another device's fields into this one's. Per field, the newest stamp wins.
- * notAfter (wall ms): fields stamped later than this are refused (a clock far
- * ahead); by default this computer's clock plus MAX_AHEAD_MS.
+ * Merge fields into others. Per field, the newest stamp wins.
  * Returns { fields, changed: [paths], refused: [paths] }; the inputs stay as they were.
  */
-export function mergeFields(local = {}, remote = {}, { notAfter = Date.now() + MAX_AHEAD_MS } = {}) {
+export function mergeFields(local = {}, remote = {}) {
   const fields = Object.assign(Object.create(null), local);
   const changed = [];
   const refused = [];
   if (!isObj(remote)) return { fields, changed, refused };
   for (const path of sortKeys(remote)) {
     const r = remote[path];
-    if (!safePath(path) || !validField(r) || stampWall(r.at) > notAfter) { refused.push(path); continue; }
+    if (!safePath(path) || !validField(r)) { refused.push(path); continue; }
     if (wins(r, own(local, path) ? local[path] : undefined)) { fields[path] = wire(r); changed.push(path); }
   }
   return { fields, changed, refused };
 }
 
-/** Drop tombstones older than the window (30 days), so removals are forgotten only once every device had time to hear them. */
-export function prune(fields, now, days = TOMBSTONE_DAYS) {
-  const out = {};
-  const before = now - days * DAY_MS;
-  for (const path of sortKeys(fields)) {
-    const f = fields[path];
-    if (f.gone && stampWall(f.at) < before) continue;
-    out[path] = f;
-  }
-  return out;
-}
-
 /**
- * A device that has not synced for longer than the tombstone window must not
- * bring back what others removed meanwhile: before its first merge it keeps
- * only the fields it changed since it last synced.
+ * What changed here, stamped `at`: values as they are now (path to value)
+ * against base, the values as this device last knew them. New or different:
+ * a change, unless the record says the same already; no longer there: a
+ * removal. The record is never the measure of what is missing here.
+ * at: one stamp, or path -> stamp (lists from files written at different times).
  */
-export function rejoin(fields, lastSynced) {
-  const out = {};
-  for (const path of sortKeys(fields)) if (stampWall(fields[path].at) > lastSynced) out[path] = fields[path];
-  return out;
-}
-
-/**
- * What changed: the flat values (path to value) compared with the record's
- * fields. New or different values get stamp `at`; live fields no longer there
- * become tombstones, unless keep(path) says to leave them (a pack still waiting
- * for its file). One stamp for one moment of change.
- *
- * join: a device syncing for the first time takes what the others already
- * have; only values the record has never seen (not even removed) are added.
- */
-export function diffValues(fields = {}, values = {}, at, { keep = () => false, join = false } = {}) {
+const atOf = (at, path) => (typeof at === 'function' ? at(path) : at);
+export function diffValues(fields, values, base, at) {
   const changes = {};
   for (const path of sortKeys(values)) {
-    const f = fields[path];
-    if (join ? !(path in fields) : !live(f) || !same(f.v, values[path])) changes[path] = { v: clone(values[path]), at };
+    if (own(base, path) && same(base[path], values[path])) continue;
+    const f = own(fields, path) ? fields[path] : null;
+    if (!live(f) || !same(f.v, values[path])) changes[path] = { v: clone(values[path]), at: atOf(at, path) };
   }
-  if (join) return changes;
-  for (const path of sortKeys(fields)) {
-    if (live(fields[path]) && !(path in values) && !keep(path)) changes[path] = { gone: true, at };
-  }
+  for (const path of sortKeys(base)) if (!own(values, path) && own(fields, path) && live(fields[path])) changes[path] = { gone: true, at: atOf(at, path) };
   return changes;
 }
 
 /** The live values of a record's fields: path to value. */
-export function valuesOf(fields = {}) {
-  const out = {};
-  for (const path of sortKeys(fields)) if (live(fields[path])) out[path] = clone(fields[path].v);
-  return out;
-}
+export const valuesOf = (fields = {}) => Object.fromEntries(sortKeys(fields).filter((p) => live(fields[p])).map((p) => [p, clone(fields[p].v)]));
 
 /* ------------------------------------------------------------------ store
    What a device keeps: { seq, records: { "<type>|<key>": { type, key, fields } } }.
    seq counts every field this device took in, its own and others'; each field
-   remembers the seq it came with, so a peer asks for "everything after 41". */
+   remembers the seq it came with, so a peer asks for "everything after 41".
+   Such a count is a cursor, "<count's name>-<seq>": the device gives its count
+   a new random name (id) at every start, so a count from before a power cut or
+   a backup put back never passes for this one; it reads as 0, and everything
+   is said again. */
 
 export const recordId = (type, k = '') => `${type}|${k}`;
-export const emptyStore = () => ({ seq: 0, records: {} });
+export const emptyStore = (id = '0'.repeat(16)) => ({ id, seq: 0, records: {} });
+/** A cursor as it travels; '' is none yet. */
+export const isCursor = (c) => c === '' || (typeof c === 'string' && /^[0-9a-f]{16}-[0-9]{1,15}$/.test(c));
+export const cursorOf = (store, seq = store.seq) => `${store.id}-${seq}`;
+/** The seq a cursor stands for in this store: 0 when it names another count. */
+export function seqOf(store, cursor) {
+  const n = isCursor(cursor) && cursor.startsWith(`${store.id}-`) ? Number(cursor.slice(17)) : 0;
+  return n <= store.seq ? n : 0;
+}
+/** Whether all up to cursor b is known to whoever knows all up to cursor a. */
+export const reaches = (a, b) => b === '' || Number(b.slice(17)) === 0 || (a.slice(0, 16) === b.slice(0, 16) && Number(b.slice(17)) <= Number(a.slice(17)));
 
 /**
- * Take fields into the store (a local change or a peer's). A record type this
- * core does not know, and every field fieldOk refuses, stays out.
- * Returns the changed and refused paths.
+ * This device's own changes into the store, whatever its clock says (a wrong
+ * one is put right by storeHeal). A record type this core does not know, and
+ * every field fieldOk refuses, stays out. Returns the changed and refused paths.
  */
-export function storeMerge(store, type, k, fields, opts) {
+export function storeMerge(store, type, k, fields) {
   if (!isObj(fields)) return { changed: [], refused: [] };
   if (!recordOk(type, k)) return { changed: [], refused: sortKeys(fields) };
   const ok = Object.create(null);
@@ -212,7 +219,7 @@ export function storeMerge(store, type, k, fields, opts) {
   for (const path of sortKeys(fields)) if (fieldOk(type, k, path, fields[path])) ok[path] = fields[path]; else refused.push(path);
   const id = recordId(type, k);
   const rec = own(store.records, id) ? store.records[id] : (store.records[id] = { type, key: k, fields: {} });
-  const m = mergeFields(rec.fields, ok, opts);
+  const m = mergeFields(rec.fields, ok);
   for (const path of m.changed) m.fields[path] = { ...m.fields[path], seq: ++store.seq };
   rec.fields = m.fields;
   return { changed: m.changed, refused: [...refused, ...m.refused].sort() };
@@ -231,15 +238,6 @@ export function changesSince(store, since = 0, { skip = () => false } = {}) {
     if (Object.keys(fields).length) out.push({ type: rec.type, key: rec.key, fields });
   }
   return out;
-}
-
-/** Drop old tombstones in every record. */
-export function storePrune(store, now, days = TOMBSTONE_DAYS) {
-  for (const rec of Object.values(store.records)) {
-    const kept = prune(rec.fields, now, days);
-    rec.fields = kept;
-  }
-  return store;
 }
 
 /* ------------------------------------------------------------ pack places
@@ -302,7 +300,9 @@ export function orderFromPlaces(places) {
 
 export const PACKS_STATE = 'packs-state';
 export const REVOKED = 'revoked';
-export const RECORD_TYPES = Object.freeze([PACKS_STATE, 'settings', 'profile', REVOKED]);
+/** devices|<device>: whom that device is connected to, with their public keys. */
+export const DEVICES = 'devices';
+export const RECORD_TYPES = Object.freeze([PACKS_STATE, 'settings', 'profile', REVOKED, DEVICES]);
 /** Parts that sync. `modules` never does: each device approves modules itself. */
 export const SYNCED_PARTS = Object.freeze(['look', 'layouts', 'settings', 'gestures', 'images', 'sounds']);
 /** What pack/<id> carries. The fingerprint, the files and the manifest stay on each device. */
@@ -313,18 +313,31 @@ const rule = (re, min, max) => (s) => typeof s === 'string' && s.length >= min &
 /** The pack id rule of still-packs.js (ID, 3 to 64 letters). */
 export const isPackId = rule(/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/, 3, 64);
 export const isAppId = rule(/^still(?:-[a-z0-9]+)*$/, 5, 64);
+/** The packs every app brings itself: in the lists, never installed. */
+export const BUILT_IN = Object.freeze(['app.still.base', 'app.still.still']);
 const isOptionKey = rule(/^[a-z0-9]+(?:\.[a-z0-9]+)*$/, 1, 64);
 const isSettingKey = rule(/^[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*$/, 1, 64);
 const isEntry = rule(/^[A-Za-z0-9][A-Za-z0-9._:-]*$/, 1, 128);
 const isProfileName = rule(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 1, 40);
+/** The profile name kept for a person's own layout, arrangement, gestures and keys (profile|<app>/own). */
+export const OWN = 'own';
+const isOwn = (type, k) => type === 'profile' && k.split('/')[1] === OWN;
+/** A raw public key as base64url. */
+const isKey = (s) => typeof s === 'string' && /^[A-Za-z0-9_-]{43}$/.test(s);
 const isSha = (s) => typeof s === 'string' && /^[0-9a-f]{64}$/.test(s);
 const isList = (s) => s === 'shared' || isAppId(s);
+const names = (x, max) => Array.isArray(x) && x.length <= max && x.every((m) => typeof m === 'string' && m.length > 0 && m.length <= 64);
+/** A setting or a layout option: on or off, a number, a short text, or a list of names. */
+const plain = (v, max = 256) => names(v, max) || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && v.length <= 200);
+const isLayout = (v) => onlyKeys(v, ['layout', 'options']) && typeof v.layout === 'string' && v.layout.length > 0 && v.layout.length <= 64
+  && (v.options === undefined || (isObj(v.options) && Object.keys(v.options).length <= 64 && Object.entries(v.options).every(([k, x]) => isSettingKey(k) && plain(x))));
 const small = (v) => canonical(v).length <= MAX_VALUE;
 const onlyKeys = (o, keys) => isObj(o) && Object.keys(o).every((k) => keys.includes(k));
 
 /** Whether a record (type and key) is one this core knows. */
 export function recordOk(type, k) {
   if (type === PACKS_STATE || type === REVOKED) return k === '';
+  if (type === DEVICES) return isDeviceId(k);
   if (type === 'settings') return isAppId(k);
   if (type === 'profile') {
     const p = typeof k === 'string' ? k.split('/') : [];
@@ -333,53 +346,250 @@ export function recordOk(type, k) {
   return false;
 }
 
-function pathOk(type, p) {
+function pathOk(type, k, p) {
   if (type === PACKS_STATE) {
     const [a, b, c, d, e] = p;
     if (a === 'apps') return p.length === 3 && isAppId(b) && c === 'follow';
     if (a === 'pack') return p.length === 2 && isPackId(b);
-    if (a === 'user' && b === 'arrange') return p.length === 4 && FORMS.includes(c) && isSettingKey(d);
-    if (a === 'user' && b === 'gesture') return p.length === 3 && isSettingKey(c);
-    if (a === 'user') return p.length === 3 && ((b === 'setting' && isSettingKey(c)) || (b === 'layout' && FORMS.includes(c)));
     if (a !== 'list' || !isList(b) || !isPackId(c)) return false;
     if (p.length === 4) return ['place', 'on', 'asked'].includes(d);
     return p.length === 5 && ((d === 'part' && SYNCED_PARTS.includes(e)) || (d === 'option' && isOptionKey(e)));
   }
   if (type === 'settings') return p.length === 1 && isSettingKey(p[0]);
+  if (isOwn(type, k)) {
+    if (p[0] === 'layout') return p.length === 2 && FORMS.includes(p[1]);
+    if (p[0] === 'arrange') return p.length === 3 && FORMS.includes(p[1]) && isSettingKey(p[2]);
+    return p[0] === 'gesture' && p.length === 2 && isSettingKey(p[1]);
+  }
   if (type === 'profile') return p.length >= 1 && p.length <= 4 && p.every(isEntry);
   if (type === REVOKED) return p.length === 2 && p[0] === 'device' && isDeviceId(p[1]);
+  if (type === DEVICES) return p.length === 1 && isDeviceId(p[0]) && p[0] !== k;
   return false;
 }
 
-function valueOk(type, p, v) {
-  if (!small(v)) return false;
+function valueOk(type, k, p, v) {
+  if (!sound(v) || !small(v)) return false;
   if (type === PACKS_STATE) {
     const what = p[0] === 'list' ? p[3] : p[0] === 'apps' ? 'follow' : p[0];
     if (what === 'follow' || what === 'on' || what === 'asked' || what === 'part') return typeof v === 'boolean';
     if (what === 'place') return typeof v === 'number' && Number.isFinite(v);
-    const names = (x) => Array.isArray(x) && x.length <= 24 && x.every((m) => typeof m === 'string' && m.length > 0 && m.length <= 64);
-    if (what === 'option') return names(v) || v === null || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && v.length <= 200);
+    if (what === 'option') return v === null || plain(v, 24);
     if (what === 'pack') return onlyKeys(v, PACK_KEYS) && isSha(v.file) && (v.source === undefined || (typeof v.source === 'string' && v.source.length <= 20)) && (v.added === undefined || (typeof v.added === 'number' && Number.isFinite(v.added)));
-    if (what === 'user' && p[1] === 'gesture') return typeof v === 'string' && v.length > 0 && v.length <= 64;
-    if (what === 'user' && p[1] === 'arrange') return names(v) || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && v.length <= 200);
-    if (what === 'user') return p[1] === 'layout' ? isObj(v) : true;
     return false;
   }
+  if (type === 'settings') return plain(v);
+  if (isOwn(type, k)) return p[0] === 'layout' ? isLayout(v) : p[0] === 'arrange' ? plain(v) : typeof v === 'string' && v.length > 0 && v.length <= 64;
   if (type === REVOKED) return onlyKeys(v, ['name']) && (v.name === undefined || (typeof v.name === 'string' && v.name.length <= 80));
+  if (type === DEVICES) return onlyKeys(v, ['x', 's']) && isKey(v.x) && isKey(v.s);
   return true;
 }
 
-/** Whether a field may be in this record: a known path, the right kind of value, a valid stamp. Removals of a revocation never are. */
+/** Whether a field may be in this record: a known path, the right kind of value, a valid stamp. A revocation and a connection are never removed, and only a device itself says whom it is connected to. */
 export function fieldOk(type, k, path, f) {
   if (!recordOk(type, k) || !safePath(path) || !validField(f)) return false;
   const p = splitKey(path);
-  if (!pathOk(type, p)) return false;
-  if (f.gone) return type !== REVOKED;
-  return valueOk(type, p, f.v);
+  if (!pathOk(type, k, p)) return false;
+  if (type === DEVICES && parseStamp(f.at).device !== k) return false;
+  if (f.gone) return type !== REVOKED && type !== DEVICES;
+  return valueOk(type, k, p, f.v);
 }
 
 /** What a field's signature covers: the record, the path, the stamp and the value (or the removal). */
-export const fieldMessage = (type, k, path, f) => `still-field/${SYNC_PROTOCOL}\n${type}\n${k}\n${path}\n${f.at}\n${fieldBody(f)}`;
+export const fieldMessage = (type, k, path, f) => `still-field/1\n${type}\n${k}\n${path}\n${f.at}\n${fieldBody(f)}`;
+
+/* ------------------------------------------------------------ who counts
+   Every field is signed by the device its stamp names. A device counts when
+   this one is connected to it, or when a device that counts is
+   (devices|<device>, with the keys), and nobody Disconnected it. So a made-up
+   device counts only through the device that made it up, and goes with it. */
+
+const fieldsOf = (store, type, k = '') => { const id = recordId(type, k); return own(store.records, id) ? store.records[id].fields : {}; };
+
+/**
+ * { keys: id -> { x, s } of every device that counts, me first; known: every
+ * id one of them names, Disconnected or not; gone: the Disconnected ones }.
+ * me: { id, x, s }.
+ */
+export function countedDevices(store, me) {
+  const gone = new Set(Object.keys(fieldsOf(store, REVOKED)).map((p) => splitKey(p)[1]));
+  const keys = new Map([[me.id, { x: me.x, s: me.s }]]);
+  const known = new Set([me.id]);
+  for (const by of keys.keys()) {
+    for (const [id, f] of Object.entries(fieldsOf(store, DEVICES, by))) { known.add(id); if (!gone.has(id) && !keys.has(id)) keys.set(id, f.v); }
+  }
+  return { keys, known, gone };
+}
+
+/**
+ * Whether something here uses a field: (type, key, path, field) -> boolean.
+ * contracts: { app: ownOf(contract) } of the apps here; lists: apps with a pack
+ * list here; packs: { id: [option keys] }, the packs this device has or had;
+ * unread: apps here whose file cannot be read now, so all about them counts.
+ */
+export function usesOf({ contracts = {}, lists = [], packs = {}, unread = [] } = {}) {
+  const here = new Set(['shared', ...lists, ...unread]);
+  return (type, k, path, f) => {
+    if (type === 'settings' || isOwn(type, k)) {
+      const app = k.split('/')[0];
+      if (unread.includes(app)) return true;
+      const p = type === 'settings' ? `setting/${path}` : path;
+      return own(contracts, app) && contracts[app].paths.includes(p) && (f.gone === true || own(contracts[app].check(p, f.v), 'ok'));
+    }
+    if (type !== PACKS_STATE) return false;
+    const p = splitKey(path);
+    if (p[0] === 'apps') return here.has(p[1]);
+    const id = p[0] === 'pack' ? p[1] : p[2];
+    if (BUILT_IN.includes(id)) return p[0] === 'list' && here.has(p[1]) && p[3] !== 'option';
+    return own(packs, id) && (p[0] === 'pack' || here.has(p[1])) && (p[3] !== 'option' || packs[id].includes(p[4]));
+  };
+}
+
+/**
+ * Room for what nothing here uses (it is only passed on): per device that made
+ * it, and for all of them. So one device cannot fill a store, and a whole store
+ * always fits one exchange. What something here uses always has room.
+ */
+/** An exchange with more wrong signatures than this is read no further: an honest device passes on none. */
+export const MAX_FORGED = 100;
+export const LIMITS = Object.freeze({ fields: 10000, bytes: 3 * 1024 * 1024, allFields: 30000, allBytes: 6 * 1024 * 1024 });
+
+function roomIn(store, me, uses, limits) {
+  const by = new Map();
+  const all = { fields: 0, bytes: 0 };
+  const count = (type, k, path, f, n) => {
+    const dev = parseStamp(f.at).device;
+    if (dev === me.id || type === REVOKED || uses(type, k, path, f)) return null;
+    if (!by.has(dev)) by.set(dev, { fields: 0, bytes: 0 });
+    const size = path.length + (f.gone ? 0 : canonical(f.v).length);
+    for (const c of [by.get(dev), all]) { c.fields += n; c.bytes += n * size; }
+    return by.get(dev);
+  };
+  for (const r of Object.values(store.records)) for (const [path, f] of Object.entries(r.fields)) count(r.type, r.key, path, f, 1);
+  /** Counts f where had was. */
+  const take = (type, k, path, f, had) => { if (had) count(type, k, path, had, -1); return count(type, k, path, f, 1); };
+  /** Whether it has room there. */
+  const fits = (type, k, path, f, had) => {
+    const c = take(type, k, path, f, had);
+    const ok = !c || (c.fields <= limits.fields && c.bytes <= limits.bytes && all.fields <= limits.allFields && all.bytes <= limits.allBytes);
+    count(type, k, path, f, -1);
+    if (had) count(type, k, path, had, 1);
+    return ok;
+  };
+  return { take, fits };
+}
+
+const put = (store, type, k, path, f) => {
+  const id = recordId(type, k);
+  if (!own(store.records, id)) store.records[id] = { type, key: k, fields: {} };
+  store.records[id].fields[path] = { ...wire(f), seq: ++store.seq };
+};
+
+/**
+ * Take records from another device into the store. A field stays out when the
+ * device that made it does not count, its signature does not hold, it is not
+ * what a record may hold, or there is no room for it. One stamped too far
+ * ahead waits: it is not taken, and waiting says to ask for it again.
+ * First who is connected to whom, then who is Disconnected, then the rest.
+ *
+ * check: { signed(publicKey, message, sig), idOf(x, s) }.
+ * Returns { changed, refused, waiting, newest: the newest stamp taken or null }.
+ */
+export function takeRecords(store, me, records, { now, check, uses = () => false, limits = LIMITS }) {
+  const out = { changed: 0, refused: 0, waiting: false, newest: null };
+  const room = roomIn(store, me, uses, limits);
+  let who = countedDevices(store, me);
+  let forged = 0;
+  const one = (type, k, path, f) => {
+    if (forged > MAX_FORGED) { out.refused++; return false; }
+    const had = own(fieldsOf(store, type, k), path) ? fieldsOf(store, type, k)[path] : undefined;
+    const no = () => { out.refused++; return false; };
+    if (!fieldOk(type, k, path, f)) return no();
+    if (!wins(f, had)) return false;
+    const by = who.keys.get(parseStamp(f.at).device);
+    if (!by || typeof f.sig !== 'string') return no();
+    if (type === DEVICES && check.idOf(f.v.x, f.v.s) !== path) return no();
+    if (type === REVOKED && !who.known.has(splitKey(path)[1])) return no();
+    // Room before the signature: a flood costs no arithmetic.
+    if (!room.fits(type, k, path, f, had)) return no();
+    if (!check.signed(by.s, fieldMessage(type, k, path, f), f.sig)) { forged++; return no(); }
+    if (stampWall(f.at) > now + MAX_AHEAD_MS) { out.waiting = true; return false; }
+    room.take(type, k, path, f, had);
+    put(store, type, k, path, f);
+    out.changed++;
+    if (!out.newest || f.at > out.newest) out.newest = f.at;
+    return true;
+  };
+  const list = (Array.isArray(records) ? records : []).filter((r) => isObj(r) && isObj(r.fields) && recordOk(r.type, r.key));
+  const each = (r) => { for (const path of sortKeys(r.fields)) one(r.type, r.key, path, r.fields[path]); };
+  // A connection counts once the device that says so does, so follow them from here.
+  const said = new Map();
+  for (const r of list) if (r.type === DEVICES) said.set(r.key, [...(said.get(r.key) || []), r]);
+  for (const by of who.keys.keys()) {
+    for (const r of said.get(by) || []) for (const id of sortKeys(r.fields)) {
+      if (one(DEVICES, by, id, r.fields[id])) { who.known.add(id); if (!who.gone.has(id) && !who.keys.has(id)) who.keys.set(id, r.fields[id].v); }
+    }
+  }
+  for (const r of list) if (r.type === REVOKED) each(r);
+  who = countedDevices(store, me);
+  for (const r of list) if (r.type !== REVOKED && r.type !== DEVICES) each(r);
+  return out;
+}
+
+/**
+ * After a Disconnect: what a device that no longer counts made is this
+ * device's word now (signed again, with the time it was made, so a newer
+ * change elsewhere still wins) where something here uses it, and dropped where
+ * nothing does. Every device does this for what it keeps, so all end up with
+ * the same values. sign(message) -> sig. Returns how many fields were dropped.
+ */
+export function storeSettle(store, me, { uses = () => false, sign } = {}) {
+  const who = countedDevices(store, me);
+  let dropped = 0;
+  for (const rid of sortKeys(store.records)) {
+    const r = store.records[rid];
+    for (const path of sortKeys(r.fields)) {
+      const f = r.fields[path];
+      const st = parseStamp(f.at);
+      if (who.keys.has(st.device)) continue;
+      const keep = r.type === REVOKED ? who.known.has(splitKey(path)[1]) : r.type !== DEVICES && uses(r.type, r.key, path, f);
+      if (keep) again(store, me, r, path, f, formatStamp(st.l, st.c, me.id), sign);
+      else { delete r.fields[path]; dropped++; }
+    }
+    if (!Object.keys(r.fields).length) delete store.records[rid];
+  }
+  return dropped;
+}
+/** A field as this device's own word: a new stamp and signature. */
+function again(store, me, r, path, f, at, sign) {
+  const mine = { ...wire(f), at };
+  mine.sig = sign(fieldMessage(r.type, r.key, path, mine));
+  put(store, r.type, r.key, path, mine);
+}
+
+/**
+ * After this computer's clock was ahead: a clock state, and fields here, more
+ * than HEAL_MS ahead of the wall clock would win over every change to come.
+ * The clock starts again at now, and those fields are stamped again, now.
+ * Only while another device's clock says the same time: alone, a clock that is
+ * behind now looks just like one that was ahead before.
+ */
+export function storeHeal(store, me, clock, { now, sign }) {
+  const limit = now + HEAL_MS;
+  let newest = null;
+  const ahead = [];
+  for (const rid of sortKeys(store.records)) for (const path of sortKeys(store.records[rid].fields)) {
+    const r = store.records[rid];
+    const f = r.fields[path];
+    if (stampWall(f.at) > limit) ahead.push([r, path, f]);
+    else if (!newest || f.at > newest) newest = f.at;
+  }
+  if (clock.state.l > limit) { clock.reset(); if (newest) clock.receive(newest); }
+  for (const [r, path, f] of ahead) {
+    if (r.type === DEVICES && r.key !== me.id) delete r.fields[path]; // its own device's word only: it says it again
+    else again(store, me, r, path, f, clock.stamp(), sign);
+  }
+  return ahead.length;
+}
 
 /* ------------------------------------------------------------ packs-state
    The synced view of packs/state.json (ui/still-packs.js, PACK-FORMAT.md):
@@ -392,15 +602,24 @@ export const fieldMessage = (type, k, path, f) => `still-field/${SYNC_PROTOCOL}\
      list/<list>/<pack>/option/<key>   an option value
      pack/<pack>                       the installed pack: { file: sha256 of the
                                        .stillpack, source, added }
-     user/setting/<key>                your own settings over every pack
-     user/layout/<form>                your own layout for phone or desktop
-     user/arrange/<form>/<option>      your own arrangement: one layout option
-     user/gesture/<trigger>            what you put on a gesture or a key
 
    Never synced: the ten-minute Undo list (removed), module approvals
    (packs/approvals.json, and the modules part), the fingerprint, the
-   embedded files and manifest a web store keeps, settings a contract marks
-   local, anything this view does not name. */
+   embedded files and manifest a web store keeps, anything this view does
+   not name.
+
+   A list says something about the packs that are here (and BUILT_IN), no more:
+   a pack whose file is still on its way, or that only a record knows, is in no
+   list here until it is, so an app that writes its list says nothing about it.
+   Removing a pack is one word, pack/<pack> gone. What the lists said about it
+   stays in the record and counts again when it is back: by Undo, or because
+   another device updated it after that.
+
+   What changed here is told against base, this view as this device last left
+   it: { lists: [names], v: { path: value } }. A list base does not know (a new
+   device, an app that just came or came back) is fresh: nothing of it is sent
+   until another device was heard; then it joins: what the others have wins,
+   and what no device has is added. An old removal is no device having it. */
 
 /** More removals than this in one batch (or every pack, when more than one) wait for the person. */
 export const HOLD_REMOVALS = 2;
@@ -416,8 +635,18 @@ function listsOf(state) {
   return out;
 }
 
-/** packs/state.json as flat values. Places keep what the record already has where they can. local: setting keys that stay on this device. */
-export function packsValues(state = {}, fields = {}, { local = [] } = {}) {
+/** The list a path belongs to: shared (with the installed packs), or an app. */
+export const listOfPath = (path) => { const p = splitKey(path); return p[0] === 'pack' ? 'shared' : p[1]; };
+const inLists = (values, lists) => Object.fromEntries(Object.entries(values).filter(([p]) => lists.includes(listOfPath(p))));
+/** Whether a pack is here, for the lists: installed, or one every app brings itself. */
+const isHere = (installed, id) => BUILT_IN.includes(id) || (isObj(installed) && own(installed, id));
+/** The pack a path is about, or null. */
+const packOfPath = (path) => { const p = splitKey(path); return p[0] === 'pack' ? p[1] : p[0] === 'list' ? p[2] : null; };
+/** The lists this state speaks for. */
+const listsHere = (state) => [...(isObj(state.shared) ? ['shared'] : []), ...sortKeys(isObj(state.apps) ? state.apps : {}).filter((app) => isObj(state.apps[app]))];
+
+/** packs/state.json as flat values. had(path): the place a pack had, kept where it can be. */
+export function packsValues(state = {}, had = () => undefined) {
   const v = {};
   const apps = isObj(state.apps) ? state.apps : {};
   for (const app of sortKeys(apps)) {
@@ -428,9 +657,8 @@ export function packsValues(state = {}, fields = {}, { local = [] } = {}) {
     const order = Array.isArray(L.order) ? L.order.filter((id, i, all) => typeof id === 'string' && all.indexOf(id) === i) : [];
     const existing = {};
     for (const id of order) {
-      const p = key('list', name, id, 'place');
-      const f = own(fields, p) ? fields[p] : null;
-      if (live(f) && typeof f.v === 'number') existing[id] = f.v;
+      const place = had(key('list', name, id, 'place'));
+      if (typeof place === 'number') existing[id] = place;
     }
     const places = assignPlaces(order, existing);
     for (const id of order) v[key('list', name, id, 'place')] = places[id];
@@ -452,215 +680,169 @@ export function packsValues(state = {}, fields = {}, { local = [] } = {}) {
     for (const k of PACK_KEYS) if (rec[k] !== undefined) kept[k] = clone(rec[k]);
     v[key('pack', id)] = kept;
   }
-  const user = isObj(state.user) ? state.user : {};
-  const settings = isObj(user.settings) ? user.settings : {};
-  const layout = isObj(user.layout) ? user.layout : {};
-  for (const k of sortKeys(settings)) if (settings[k] !== undefined && !local.includes(k)) v[key('user', 'setting', k)] = settings[k];
-  for (const form of sortKeys(layout)) if (layout[form] !== undefined) v[key('user', 'layout', form)] = layout[form];
-  const arrange = isObj(user.arrange) ? user.arrange : {};
-  for (const form of sortKeys(arrange)) for (const k of sortKeys(isObj(arrange[form]) ? arrange[form] : {})) if (arrange[form][k] !== undefined) v[key('user', 'arrange', form, k)] = arrange[form][k];
-  const gestures = isObj(user.gestures) ? user.gestures : {};
-  for (const t of sortKeys(gestures)) if (gestures[t] !== undefined) v[key('user', 'gesture', t)] = gestures[t];
   return v;
 }
 
-/** The pack a path is about, or null: pack/<id> and list/<list>/<id>/... */
-export function packOfPath(path) {
-  const p = splitKey(path);
-  if (p[0] === 'pack' && p.length === 2) return p[1];
-  if (p[0] === 'list' && p.length >= 4) return p[2];
-  return null;
-}
-const isOnPath = (path) => { const p = splitKey(path); return p[0] === 'list' && p.length === 4 && p[3] === 'on'; };
-const settingOf = (path) => { const p = splitKey(path); return p[0] === 'user' && p[1] === 'setting' && p.length === 3 ? p[2] : null; };
-
 /**
- * This device's changes to packs/state.json since the record last saw it,
- * all stamped `at`. Left alone, neither sent nor turned into removals:
- * pending (packs whose file has not arrived, left out of the state on
- * purpose), held (removals waiting for the person), the on of locked packs
- * (modules not approved here, so off here only), local setting keys.
+ * This device's changes to packs/state.json since base, all stamped `at`:
+ * { changes, base }. join: right after another device was heard, the fresh
+ * lists join.
  */
-export function diffPacksState(fields = {}, state = {}, at, { pending = [], join = false, held = [], locked = [], local = [] } = {}) {
-  const wait = new Set([...pending, ...held]);
-  const lock = new Set(locked);
-  const leave = (path) => wait.has(packOfPath(path)) || (lock.has(packOfPath(path)) && isOnPath(path)) || local.includes(settingOf(path));
-  const values = packsValues(state, fields, { local });
-  for (const path of Object.keys(values)) if (leave(path)) delete values[path];
-  return diffValues(fields, values, at, { keep: leave, join });
+export function diffPacksState(fields = {}, state = {}, base, at, { join = false } = {}) {
+  const here = listsHere(state);
+  const known = here.filter((name) => base?.lists?.includes(name));
+  const was = inLists(isObj(base?.v) ? base.v : {}, known);
+  const told = valuesOf(fields);
+  const values = packsValues(state, (path) => (known.includes(listOfPath(path)) ? was : told)[path]);
+  const changes = diffValues(fields, inLists(values, known), was, at);
+  // A pack that is not here any more: its own removal says it all.
+  for (const path of sortKeys(changes)) if (changes[path].gone && path.startsWith('list/') && !isHere(state.installed, packOfPath(path))) delete changes[path];
+  if (!join) return { changes, base: { lists: known, v: inLists(values, known) } };
+  // A pack no device has (any more) joins with all this device says about it.
+  const has = (path) => own(fields, path) && live(fields[path]);
+  const newPack = (id) => id !== null && !BUILT_IN.includes(id) && own(values, key('pack', id)) && !has(key('pack', id));
+  for (const path of sortKeys(values)) {
+    if (known.includes(listOfPath(path)) || (has(path) && (!newPack(packOfPath(path)) || same(fields[path].v, values[path])))) continue;
+    changes[path] = { v: clone(values[path]), at: atOf(at, path) };
+  }
+  return { changes, base: { lists: [...new Set(['shared', ...here])], v: values } };
+}
+
+/** base without some packs: the person keeps what other devices removed, so it is all said anew. */
+export const forgetPacks = (base, ids) => ({ ...base, v: Object.fromEntries(Object.entries(base.v).filter(([path]) => !ids.includes(packOfPath(path)))) });
+/** The part of a base about some lists, on top of another one (the lists of an app whose file cannot be read now stay as they were). */
+export function withLists(base, from, names) {
+  const keep = (from?.lists || []).filter((n) => names.includes(n) && !base.lists.includes(n));
+  return keep.length ? { lists: [...base.lists, ...keep], v: { ...base.v, ...inLists(from.v, keep) } } : base;
+}
+/** base without some lists: they are fresh again. */
+export const withoutLists = (base, names) => (base ? { lists: base.lists.filter((n) => !names.includes(n)), v: Object.fromEntries(Object.entries(base.v).filter(([p]) => !names.includes(listOfPath(p)))) } : base);
+
+/** The pack files the record names: Map of sha256 to the ids of the packs it says are in it. */
+export function filesOf(fields = {}) {
+  const out = new Map();
+  for (const path of sortKeys(fields)) {
+    const f = fields[path];
+    if (path.startsWith('pack/') && live(f) && fieldOk(PACKS_STATE, '', path, f)) out.set(f.v.file, [...(out.get(f.v.file) || []), packOfPath(path)]);
+  }
+  return out;
 }
 
 /**
- * packs/state.json from the record. A section the record knows nothing of
- * (no field, not even a removal) stays as this device has it, unless whole:
- * then the record is all there is (a device back after the tombstone window,
- * whose old fields were dropped by rejoin).
+ * The record into packs/state.json: what it says is here changes, what it
+ * says is gone goes, and what it has no word on stays as it is.
  *
+ * lists: the lists that take part (base.lists; the others are still fresh).
+ * Only apps that are here get anything: one that comes later joins then.
  * files: sha256 values present in packs/files/. A pack whose file is not
- * there waits: left out of `installed`, listed in pending, its file in need.
+ * there waits: listed in pending, its file in need, and until it arrives an
+ * older version here stays.
  * checked: { sha256: { id, fingerprint, modules } or { refused: true } },
  * what this device found when it checked each file as if dropped
  * (validatePack); a file refused, or holding another pack, is never
  * installed. Given, its fingerprint and modules are kept here, locally.
- * approved: { id: fingerprint }, this device's own module approvals. A
- * pack with modules not approved for its fingerprint is locked: off here,
- * whatever the record says. lock: false leaves that to the apps (the
- * desktop service: it never reads packs/approvals.json; the apps keep a
- * pack that arrived with modules off until it is approved there).
+ * Modules turn no pack off: what waits for a device's own yes is only their
+ * code, and that is the apps' business (still-packs.js, packs/approvals.json).
  *
  * A pack this device had that the record removes goes into the Undo list
  * (removed, as the engine's own Remove), at `now`. More than HOLD_REMOVALS
  * at once, or every pack, is held instead: kept as it is here and listed in
  * held, until the person answers (confirm: the ids they agreed to remove).
+ * What was held before (heldBefore) stays held, however few are left of it.
  *
- * Returns { state, pending, need, removed, held, locked }.
+ * Returns { state, base, pending, need, removed, held }.
  */
-export function applyPacksState(fields = {}, state = {}, { files = [], whole = false, now = Date.now(), confirm = [], checked = null, approved = {}, local = [], lock = true } = {}) {
+export function applyPacksState(fields = {}, state = {}, { lists: known = ['shared', ...listsHere(state)], files = [], now = Date.now(), confirm = [], held: heldBefore = [], checked = null } = {}) {
   const have = new Set(files);
   const next = clone(state) || {};
-  const paths = sortKeys(fields).filter((p) => fieldOk(PACKS_STATE, '', p, fields[p])).map((p) => [p, splitKey(p), fields[p]]);
+  const paths = sortKeys(fields).filter((p) => fieldOk(PACKS_STATE, '', p, fields[p]) && known.includes(listOfPath(p))).map((p) => [p, splitKey(p), fields[p]]);
   const goneIds = new Set(paths.filter(([, p, f]) => p[0] === 'pack' && f.gone).map(([, p]) => p[1]));
   const mineAll = isObj(state.installed) ? state.installed : {};
   const before = sortKeys(mineAll).filter((id) => isPackId(id) && isObj(mineAll[id]));
 
+  // Removals: into the Undo list, or held when there are too many at once.
+  const goneHere = before.filter((id) => goneIds.has(id));
+  const unconfirmed = goneHere.filter((id) => !confirm.includes(id));
+  const held = holdRemovals(unconfirmed.length, before.length) ? unconfirmed : unconfirmed.filter((id) => heldBefore.includes(id));
+  const removed = goneHere.filter((id) => !held.includes(id));
+
   // Installed packs.
   const pending = [];
   const need = [];
-  const touched = whole || paths.some(([, p]) => p[0] === 'pack');
-  if (touched) {
-    const installed = {};
-    for (const [, p, f] of paths) {
-      if (p[0] !== 'pack' || !live(f)) continue;
-      const id = p[1];
-      const rec = {};
-      for (const k of PACK_KEYS) if (f.v[k] !== undefined) rec[k] = clone(f.v[k]);
-      const check = checked && own(checked, rec.file) && isObj(checked[rec.file]) ? checked[rec.file] : null;
-      if (!have.has(rec.file)) {
-        if (check?.refused) continue; // this device already refused that file: never asked for again
-        pending.push(id);
-        if (!need.includes(rec.file)) need.push(rec.file);
-        continue;
-      }
-      if (checked && (!check || check.refused || check.id !== id)) continue;
-      const mine = own(mineAll, id) && isObj(mineAll[id]) ? mineAll[id] : null;
-      const extra = {};
-      if (mine && mine.file === rec.file) for (const k of sortKeys(mine)) if (!PACK_KEYS.includes(k) && !FORBIDDEN.has(k)) extra[k] = clone(mine[k]);
-      if (check) { extra.fingerprint = check.fingerprint; extra.modules = !!check.modules; }
-      installed[id] = { ...rec, ...extra };
+  const installed = { ...(isObj(next.installed) ? next.installed : {}) };
+  for (const id of removed) delete installed[id];
+  for (const [, p, f] of paths) {
+    if (p[0] !== 'pack' || !live(f)) continue;
+    const id = p[1];
+    const rec = {};
+    for (const k of PACK_KEYS) if (f.v[k] !== undefined) rec[k] = clone(f.v[k]);
+    const check = checked && own(checked, rec.file) && isObj(checked[rec.file]) ? checked[rec.file] : null;
+    if (!have.has(rec.file)) {
+      if (check && (check.refused || check.id !== id)) continue; // no pack, or another one: never asked for again
+      pending.push(id);
+      if (!need.includes(rec.file)) need.push(rec.file);
+      continue;
     }
-    next.installed = installed;
+    if (checked && (!check || check.refused || check.id !== id)) continue;
+    const mine = own(mineAll, id) && isObj(mineAll[id]) ? mineAll[id] : null;
+    const extra = {};
+    if (mine && mine.file === rec.file) for (const k of sortKeys(mine)) if (!PACK_KEYS.includes(k) && !FORBIDDEN.has(k)) extra[k] = clone(mine[k]);
+    if (check) { extra.fingerprint = check.fingerprint; extra.modules = !!check.modules; }
+    installed[id] = { ...rec, ...extra };
   }
+  if (isObj(next.installed) || Object.keys(installed).length) next.installed = installed;
 
-  // Removals: into the Undo list, or held when there are too many at once.
-  const goneHere = touched ? before.filter((id) => !own(next.installed, id) && !pending.includes(id)) : [];
-  const unconfirmed = goneHere.filter((id) => !confirm.includes(id));
-  const held = holdRemovals(unconfirmed.length, before.length) ? unconfirmed : [];
-  const removed = goneHere.filter((id) => !held.includes(id));
-  for (const id of held) next.installed[id] = clone(mineAll[id]);
-
-  // Modules not approved here: the pack stays off on this device.
-  const inst = isObj(next.installed) ? next.installed : {};
-  const locked = !lock ? [] : sortKeys(inst).filter((id) => isObj(inst[id]) && inst[id].modules === true
-    && !(own(approved, id) && typeof inst[id].fingerprint === 'string' && approved[id] === inst[id].fingerprint));
-
-  // Lists.
-  const lists = new Map();
+  // Lists: told: list -> pack -> what the record says about it there: [what, part or option, field].
+  const told = new Map();
   for (const [, p, f] of paths) {
     if (p[0] !== 'list') continue;
     const [, name, id, what, sub] = p;
-    let L = lists.get(name);
-    if (!L) lists.set(name, L = { places: new Map(), packs: new Map() });
-    if (!live(f) || goneIds.has(id)) continue;
-    if (what === 'place') { L.places.set(id, f.v); continue; }
-    if (!L.packs.has(id)) L.packs.set(id, { parts: {}, options: {} });
-    const e = L.packs.get(id);
-    if (what === 'on' || what === 'asked') e[what] = f.v;
-    else if (what === 'part') e.parts[sub] = f.v;
-    else if (what === 'option') e.options[sub] = clone(f.v);
+    if (!told.has(name)) told.set(name, new Map());
+    if (!told.get(name).has(id)) told.get(name).set(id, []);
+    told.get(name).get(id).push([what, sub, f]);
   }
-  const localList = (name) => {
-    const L = name === 'shared' ? state.shared : isObj(state.apps) && own(state.apps, name) ? state.apps[name] : null;
-    return isObj(L) ? L : null;
-  };
-  const listOut = (name, L) => {
-    const here = localList(name);
-    const herePacks = here && isObj(here.packs) ? here.packs : {};
+  const listOut = (name, here) => {
     const packs = {};
-    for (const id of [...L.packs.keys()].sort()) {
-      const e = L.packs.get(id);
-      const parts = { ...e.parts };
-      const le = own(herePacks, id) && isObj(herePacks[id]) ? herePacks[id] : null;
-      if (le && isObj(le.parts) && own(le.parts, 'modules')) parts.modules = le.parts.modules;
-      // No word on it: the list was never told to turn it on (still-packs.js, told).
-      packs[id] = { ...(typeof e.on === 'boolean' ? { on: e.on } : {}), parts, options: e.options, ...(typeof e.asked === 'boolean' ? { asked: e.asked } : {}) };
+    const places = {};
+    const herePacks = isObj(here.packs) ? here.packs : {};
+    const hereOrder = Array.isArray(here.order) ? here.order : [];
+    const words = told.get(name);
+    const stays = [];
+    for (const id of new Set([...words.keys(), ...Object.keys(herePacks), ...hereOrder])) {
+      if (FORBIDDEN.has(id) || removed.includes(id)) continue;
+      const say = (isHere(installed, id) && !held.includes(id) && words.get(id)) || [];
+      const place = say.find(([what]) => what === 'place')?.[2];
+      const about = say.filter(([what]) => what !== 'place');
+      if (about.some(([, , f]) => live(f)) || (own(herePacks, id) && !about.length && !place?.gone)) {
+        // No word on it being on: the list was never told to turn it on (still-packs.js, told).
+        const e = { parts: {}, options: {}, ...(isObj(herePacks[id]) ? clone(herePacks[id]) : {}) };
+        for (const [what, sub, f] of about) {
+          const o = what === 'part' ? e.parts : what === 'option' ? e.options : e;
+          if (live(f)) o[sub ?? what] = clone(f.v); else delete o[sub ?? what];
+        }
+        packs[id] = e;
+      }
+      if (live(place)) places[id] = place.v; else if (!place && hereOrder.includes(id)) stays.push(id);
     }
-    const order = orderFromPlaces(Object.fromEntries(L.places));
-    // A held removal keeps its place and entry as they are here.
-    const hereOrder = here && Array.isArray(here.order) ? here.order : [];
-    const keep = held.filter((id) => hereOrder.includes(id) || own(herePacks, id));
-    keep.sort((a, b) => (hereOrder.indexOf(a) >>> 0) - (hereOrder.indexOf(b) >>> 0));
-    for (const id of keep) {
-      const at = hereOrder.indexOf(id);
-      if (!order.includes(id)) order.splice(at < 0 ? order.length : Math.min(at, order.length), 0, id);
-      if (own(herePacks, id)) packs[id] = clone(herePacks[id]);
-    }
-    return { order, packs };
+    const order = orderFromPlaces(places);
+    // No word on its place: where it is here.
+    for (const id of stays.sort((a, b) => hereOrder.indexOf(a) - hereOrder.indexOf(b))) order.splice(Math.min(hereOrder.indexOf(id), order.length), 0, id);
+    return { order, packs: Object.fromEntries(sortKeys(packs).map((id) => [id, packs[id]])) };
   };
-  if (whole && !lists.has('shared')) lists.set('shared', { places: new Map(), packs: new Map() });
-  if (lists.has('shared')) next.shared = listOut('shared', lists.get('shared'));
+  if (told.has('shared')) next.shared = { ...(isObj(next.shared) ? next.shared : {}), ...listOut('shared', isObj(state.shared) ? state.shared : {}) };
 
-  // Apps: Follow shared packs, and an app's own list.
-  const follows = new Map();
-  for (const [, p, f] of paths) if (p[0] === 'apps') follows.set(p[1], f);
-  const appNames = new Set([...follows.keys(), ...[...lists.keys()].filter((n) => n !== 'shared')]);
-  const localApps = isObj(state.apps) ? state.apps : {};
-  if (whole) next.apps = {};
-  if (appNames.size) {
-    next.apps = isObj(next.apps) ? next.apps : {};
-    for (const app of [...appNames].sort()) {
-      const out = {};
-      const f = follows.get(app);
-      const mine = own(localApps, app) && isObj(localApps[app]) ? localApps[app] : null;
-      if (live(f)) out.follow = f.v;
-      else if (!f && !whole && mine && 'follow' in mine) out.follow = mine.follow;
-      const L = lists.get(app);
-      const lo = L ? listOut(app, L) : null;
-      if (lo && (lo.order.length || Object.keys(lo.packs).length)) Object.assign(out, lo);
-      else if (!L && !whole && mine) for (const k of ['order', 'packs']) if (k in mine) out[k] = clone(mine[k]);
-      next.apps[app] = out;
-    }
+  // The apps here: Follow shared packs, and an app's own list.
+  for (const app of sortKeys(isObj(next.apps) ? next.apps : {})) {
+    const out = next.apps[app];
+    if (!isObj(out)) continue;
+    const f = own(fields, key('apps', app, 'follow')) && known.includes(app) ? fields[key('apps', app, 'follow')] : null;
+    if (live(f) && typeof f.v === 'boolean') out.follow = f.v; else if (f?.gone) delete out.follow;
+    if (!told.has(app)) continue;
+    const L = listOut(app, out);
+    delete out.order;
+    delete out.packs;
+    if (L.order.length || Object.keys(L.packs).length) Object.assign(out, L);
   }
-
-  // Locked packs are off here, in every list.
-  for (const L of [next.shared, ...Object.values(isObj(next.apps) ? next.apps : {})]) {
-    if (!isObj(L) || !isObj(L.packs)) continue;
-    for (const id of locked) if (own(L.packs, id) && isObj(L.packs[id])) L.packs[id].on = false;
-  }
-
-  // Your own settings and layouts.
-  const userPaths = paths.filter(([, p]) => p[0] === 'user');
-  if (userPaths.length || whole) {
-    const user = isObj(next.user) ? next.user : {};
-    const settings = {};
-    const layout = {};
-    const arrange = {};
-    const gestures = {};
-    let hasSettings = false, hasLayout = false, hasArrange = false, hasGestures = false;
-    for (const [, p, f] of userPaths) {
-      if (p[1] === 'setting') { if (local.includes(p[2])) continue; hasSettings = true; if (live(f)) settings[p[2]] = clone(f.v); }
-      if (p[1] === 'layout') { hasLayout = true; if (live(f)) layout[p[2]] = clone(f.v); }
-      if (p[1] === 'arrange') { hasArrange = true; if (live(f)) (arrange[p[2]] ||= {})[p[3]] = clone(f.v); }
-      if (p[1] === 'gesture') { hasGestures = true; if (live(f)) gestures[p[2]] = f.v; }
-    }
-    const hereSettings = isObj(state.user) && isObj(state.user.settings) ? state.user.settings : {};
-    for (const k of local) if (own(hereSettings, k)) settings[k] = clone(hereSettings[k]);
-    if (hasSettings || whole) user.settings = settings;
-    if (hasLayout || whole) user.layout = layout;
-    if (hasArrange || (whole && isObj(user.arrange))) user.arrange = arrange;
-    if (hasGestures || (whole && isObj(user.gestures))) user.gestures = gestures;
-    next.user = user;
-  }
-
   // The Undo list, as the engine's own Remove writes it.
   if (removed.length) {
     let undo = Array.isArray(next.removed) ? next.removed : [];
@@ -680,28 +862,171 @@ export function applyPacksState(fields = {}, state = {}, { files = [], whole = f
     }
     next.removed = undo;
   }
-  return { state: next, pending, need, removed, held, locked };
+  const values = packsValues(next, (path) => (own(fields, path) && live(fields[path]) ? fields[path].v : undefined));
+  return { state: next, base: { lists: listsHere(next).filter((name) => known.includes(name)), v: inLists(values, known) }, pending, need, removed, held };
 }
 
-/* ------------------------------------------------------------ settings, profile
-   settings|<app>: one field per setting key the app's contract has, except
-   those marked local: true (volume, window size): they never leave the
-   device. profile|<app>/<name>: one field per entry (a liked song:
-   likes/<id> = true; unliking is a tombstone). Both are plain values: */
+/* ------------------------------------------------------------ settings and own
+   What a person set in one app, for that app on their other devices, as the
+   apps keep it ({ settings, layout, arrange, gestures }, PACK-FORMAT.md):
+
+     settings|<app>      <key>                      a setting
+     profile|<app>/own   layout/<form>              the layout they picked: { layout, options }
+                         arrange/<form>/<option>    one layout option
+                         gesture/<trigger>          what they put on a gesture or a key
+
+   Here one path names either: setting/<key>, or the own path as it is.
+
+   Only what the app's contract on this device offers takes part (own:
+   ownOf(contract) in still-packs.js: { paths, check }), checked before it
+   goes out and again before it comes in: settings marked local, keys and
+   values the contract does not have stay where they are, on both sides.
+
+   What changed here is told against base, the values as this device last
+   left them ({ made, values: { path: { v } } }, { path: {} } for none), not
+   against the record: a value another device's newer app knows and this one
+   does not is no removal here. A path seen for the first time is fresh: the
+   first sync after it joins (what the others have wins, what no device has is
+   added; an old reset is no device having it), unless the person changes it
+   before that. A value the contract does not take any more (an app update)
+   stays here and in base, so what the person picks next is a change.
+
+   made is the app's own mark on its file (user.made, PACK-FORMAT.md), written
+   once when the file is new. Another mark than base has: the app starts with
+   a new file, so all is fresh. The same mark and values gone: the person
+   reset them, and that goes to the other devices. */
+
+/** The record and its path a value of a person's own sits in: [type, key, path]. */
+export const ownRecord = (app, path) => (path.startsWith('setting/') ? ['settings', app, path.slice(8)] : ['profile', `${app}/${OWN}`, path]);
+
+/** One app's own fields from the store, by path. */
+export function ownFields(store, app) {
+  const of = (type, k) => { const id = recordId(type, k); return own(store.records, id) ? store.records[id].fields : {}; };
+  const out = Object.create(null);
+  for (const [p, f] of Object.entries(of('settings', app))) out[`setting/${p}`] = f;
+  for (const [p, f] of Object.entries(of('profile', `${app}/${OWN}`))) out[p] = f;
+  return out;
+}
+
+const OWN_PLACE = { setting: 'settings', layout: 'layout', arrange: 'arrange', gesture: 'gestures' };
+const ownPlace = (path) => { const [what, ...rest] = splitKey(path); return own(OWN_PLACE, what) ? [OWN_PLACE[what], ...rest] : null; };
+/** The value at a path of a person's own ({ settings, layout, arrange, gestures }), or undefined. */
+export function ownGet(user, path) {
+  let v = user;
+  for (const k of ownPlace(path) || ['']) { if (!isObj(v) || !own(v, k)) return undefined; v = v[k]; }
+  return v;
+}
+/** Sets it in place (undefined takes it away). */
+export function ownSet(user, path, value) {
+  const place = ownPlace(path);
+  if (!place || place.some((k) => FORBIDDEN.has(k))) return;
+  const last = place.pop();
+  let o = user;
+  for (const k of place) {
+    if (!own(o, k) || !isObj(o[k])) { if (value === undefined) return; o[k] = {}; }
+    o = o[k];
+  }
+  if (value === undefined) delete o[last]; else o[last] = clone(value);
+}
+/** Every path a person's own has a value at, whatever the contract says. */
+export function ownPaths(user) {
+  const of = (what, o) => sortKeys(isObj(o) ? o : {}).map((k) => key(what, k));
+  const u = isObj(user) ? user : {};
+  return [...of('setting', u.settings), ...of('layout', u.layout), ...of('gesture', u.gestures),
+    ...sortKeys(isObj(u.arrange) ? u.arrange : {}).flatMap((form) => sortKeys(isObj(u.arrange[form]) ? u.arrange[form] : {}).map((k) => key('arrange', form, k)))].sort();
+}
+
+const absent = (v) => v === undefined;
+const sameRaw = (a, b) => (absent(a) || absent(b) ? absent(a) && absent(b) : same(a, b));
+const checkedOwn = (contract, path, v) => {
+  const r = absent(v) ? null : contract.check(path, v);
+  return r && own(r, 'ok') ? r.ok : undefined;
+};
+/** What another device sent, with what of a layout stays on this device (an option marked local) as it was here. */
+const withHere = (contract, path, raw, value) => {
+  if (!path.startsWith('layout/') || !isObj(raw) || raw.layout !== value.layout || !isObj(raw.options)) return value;
+  const taken = checkedOwn(contract, path, raw)?.options || {};
+  const stays = Object.entries(raw.options).filter(([k]) => !own(taken, k) && !FORBIDDEN.has(k));
+  return stays.length ? { ...value, options: { ...Object.fromEntries(stays), ...value.options } } : value;
+};
+/** Whether a value the contract takes is one a record can hold. */
+const travels = (path, v) => { const [type, k, p] = ownRecord('still', path); return valueOk(type, k, splitKey(p), v); };
+const ownScope = (contract) => contract.paths.filter((p) => { const [type, k, path] = ownRecord('still', p); return pathOk(type, k, splitKey(path)); }).sort();
+
+/**
+ * What the person changed in one app since base, stamped `at`: { changes, base }.
+ * join: right after hearing from another device, fresh values the record has
+ * no value for are added.
+ */
+export function diffOwn(fields, user, base, at, { own: contract, join = false }) {
+  const changes = {};
+  const next = {};
+  const made = isObj(user) && typeof user.made === 'string' ? user.made : null;
+  const before = isObj(base?.values) && base.made === made ? base.values : {};
+  for (const path of ownScope(contract)) {
+    const raw = ownGet(user, path);
+    const value = checkedOwn(contract, path, raw);
+    const was = own(before, path) && isObj(before[path]) ? before[path] : null;
+    if (!absent(raw) && (absent(value) || !travels(path, value))) { // not a value of this contract, or none that can travel: it stays here, and is no removal
+      next[path] = { v: clone(raw), ...(!was || was.fresh ? { fresh: true } : {}) };
+      continue;
+    }
+    const moved = !!was && !sameRaw(was.v, raw) && !(was.fresh && absent(raw));
+    const f = fields[path];
+    next[path] = absent(raw) ? {} : { v: clone(raw) };
+    if (moved) {
+      if (absent(raw)) { if (live(f)) changes[path] = { gone: true, at }; } else if (!live(f) || !same(f.v, value)) changes[path] = { v: clone(value), at };
+    } else if (!was || was.fresh) {
+      if (!join) next[path].fresh = true;
+      else if (!live(f) && !absent(value)) changes[path] = { v: clone(value), at };
+    }
+  }
+  return { changes, base: { made, values: next } };
+}
+
+/**
+ * The record into a person's own, for one app: { user, base }. A value this
+ * contract does not take leaves what is here, and so does a value here that
+ * cannot travel, or one still fresh in base (as diffOwn gave it).
+ */
+export function applyOwn(fields, user, { own: contract, base }) {
+  const next = clone(isObj(user) ? user : {});
+  const values = {};
+  for (const path of ownScope(contract)) {
+    const f = fields[path];
+    if (base?.values?.[path]?.fresh) { values[path] = clone(base.values[path]); continue; }
+    const here = checkedOwn(contract, path, ownGet(next, path));
+    if (!absent(here) && !travels(path, here)) { values[path] = { v: clone(ownGet(next, path)) }; continue; }
+    if (live(f)) {
+      const value = checkedOwn(contract, path, f.v);
+      if (!absent(value) && !sameRaw(here, value)) ownSet(next, path, withHere(contract, path, ownGet(next, path), value));
+    } else if (f) ownSet(next, path, undefined);
+    const raw = ownGet(next, path);
+    values[path] = absent(raw) ? {} : { v: clone(raw) };
+  }
+  return { user: next, base: { made: typeof next.made === 'string' ? next.made : null, values } };
+}
+
+/**
+ * Two changes to one person's own at the same time: mine (what sync brought)
+ * goes onto theirs (what the app wrote meanwhile) where the app left the
+ * value alone. Where it did not, the app's is the newer one and stays.
+ */
+export function mergeOwn(base, mine, theirs) {
+  const out = clone(isObj(theirs) ? theirs : {});
+  for (const path of new Set([...ownPaths(base), ...ownPaths(mine)])) {
+    const b = ownGet(base, path);
+    const m = ownGet(mine, path);
+    if (!sameRaw(b, m) && sameRaw(b, ownGet(theirs, path))) ownSet(out, path, m);
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------ profile
+   profile|<app>/<name>: one field per entry (a liked song: likes/<id> =
+   true; unliking is a tombstone). The name "own" is taken, above. */
 
 /** An object of synced values as flat values, one level: { key: value }. */
 export const flatValues = (obj = {}) => Object.fromEntries(sortKeys(obj).filter((k) => obj[k] !== undefined).map((k) => [seg(k), clone(obj[k])]));
 /** The object back from a record's fields. */
 export const objectOf = (fields = {}) => Object.fromEntries(Object.entries(valuesOf(fields)).map(([k, v]) => [unseg(k), v]));
-
-/** Setting keys a contract keeps on the device: { settings: [{ key, local: true }] }. */
-export const localSettings = (contract = {}) => (Array.isArray(contract?.settings) ? contract.settings : [])
-  .filter((s) => isObj(s) && s.local === true && typeof s.key === 'string').map((s) => s.key).sort();
-
-/** The settings that sync, as flat values: the contract's keys, without the local ones. */
-export function syncedSettings(contract = {}, values = {}) {
-  const keys = new Set((Array.isArray(contract?.settings) ? contract.settings : []).filter((s) => isObj(s) && typeof s.key === 'string' && s.local !== true).map((s) => s.key));
-  const out = {};
-  for (const k of sortKeys(isObj(values) ? values : {})) if (keys.has(k) && isSettingKey(k) && values[k] !== undefined) out[k] = values[k];
-  return flatValues(out);
-}
