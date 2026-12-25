@@ -77,6 +77,8 @@ const FETCH_IGNORED = new Set(["image", "img", "imageset", "media", "video", "au
 // Tabs the agent works in stay awake (see keepAwake) until it has left them
 // alone this long.
 const AWAKE_MS = 30000;
+// What an agent reads in place of a password.
+const HIDDEN = "••••••••";
 
 // Page side of settling. A probe per document counts DOM changes and notes
 // the last one; its token tells one document from the next. Style changes
@@ -685,6 +687,30 @@ class Bridge {
     // Tabs opened by a page (a link with target=_blank, window.open): opener
     // top context -> [{ at, tab }], so an action can report them.
     this.openedBy = new Map();
+    this.filled = new Map(); // tab id -> the passwords log_in typed there, and the site
+  }
+
+  // log_in's promise holds after the password is in the page too: until the
+  // tab leaves that site, no answer about it contains the password, whichever
+  // way the page or a script shows it (a "Show password" button, evaluate).
+  keepFilled(tab, password) {
+    if (!password) return;
+    const id = tab.linkedBrowser.browserId;
+    const kept = { site: siteOf(tabUrl(tab)), words: new Set(this.filledIn(id)) };
+    // Also as a snapshot quotes it, and as an address carries it: from a script, and from a form.
+    const inAddress = encodeURIComponent(password);
+    for (const word of [password, JSON.stringify(password).slice(1, -1), password.replaceAll("'", "''"),
+      inAddress, inAddress.replaceAll("'", "%27"), String(new URLSearchParams([["", password]])).slice(1)]) kept.words.add(word);
+    this.filled.set(id, kept);
+  }
+
+  filledIn(id) {
+    const kept = this.filled.get(Number(id));
+    if (!kept) return [];
+    const tab = allTabs().find((candidate) => candidate.linkedBrowser?.browserId === Number(id));
+    if (tab && siteOf(tabUrl(tab)) === kept.site) return [...kept.words].sort((a, b) => b.length - a.length);
+    this.filled.delete(Number(id));
+    return [];
   }
 
   // The dialog (alert, confirm, prompt) open on a tab, read from Firefox's
@@ -993,6 +1019,7 @@ class Bridge {
     let message;
     try { message = JSON.parse(line); } catch { connection.send({ error: { message: "Invalid JSON", code: "bad_request" } }); return; }
     const { id, method, params = {} } = message;
+    let filled = [];
     try {
       if (method === "hello") {
         if (this.token && params.token !== this.token) throw fail("Wrong token", "unauthorized");
@@ -1021,17 +1048,23 @@ class Bridge {
       clearTimeout(this.idleTimer);
       this.caller = connection;
       if (params.tab != null) { try { this.keepAwake(tabById(params.tab)); } catch {} }
+      filled = this.filledIn(params.tab);
       const started = PROFILE ? ChromeUtils.now() : 0;
       if (PROFILE) trace = [];
       const result = await handler.call(this, params, connection);
       if (PROFILE) { dump(`PROF ${method} ${Math.round(ChromeUtils.now() - started)} | ${trace.join(" | ")}\n`); trace = null; }
-      const events = connection.events.splice(0);
-      connection.send({ id, result, ...(events.length ? { events } : {}) });
+      const events = this.takeEvents(connection);
+      connection.send({ id, result: hideWords(result, [...filled, ...this.filledIn(params.tab)]), ...(events.length ? { events } : {}) });
     } catch (error) {
       if (!(error instanceof Error) || !error.code) console.error("Still agent:", error);
-      const events = connection.events.splice(0);
-      connection.send({ id, error: { message: error?.message || String(error), code: error?.code || "error" }, ...(events.length ? { events } : {}) });
+      const events = this.takeEvents(connection);
+      connection.send({ id, error: { message: hideWords(error?.message || String(error), [...filled, ...this.filledIn(params.tab)]), code: error?.code || "error" }, ...(events.length ? { events } : {}) });
     }
+  }
+
+  // A page can say what is in its fields in a dialog too.
+  takeEvents(connection) {
+    return connection.events.splice(0).map((event) => hideWords(event, this.filledIn(event.tab?.opener ?? event.tab?.id ?? event.tab)));
   }
 
   // Whether this agent may act: allowed before by name, or asked now in
@@ -1256,8 +1289,7 @@ class Bridge {
     if (playwrightSource === null) {
       const resolved = Services.io.getProtocolHandler("resource").QueryInterface(Ci.nsIResProtocolHandler)
         .resolveURI(Services.io.newURI("resource://still/still-agent-playwright.js"));
-      playwrightSource = await IOUtils.readUTF8(Services.io.newURI(resolved).QueryInterface(Ci.nsIFileURL).file.path);
-      playwrightSource = patchPlaywright(playwrightSource);
+      playwrightSource = patchPlaywright(await IOUtils.readUTF8(Services.io.newURI(resolved).QueryInterface(Ci.nsIFileURL).file.path));
     }
     const options = {
       isUnderTest: false, sdkLanguage: "javascript", frameSeq: this.frameSeq.get(context), testIdAttributeName: "data-testid",
@@ -1615,8 +1647,18 @@ function contentDialog(tab) {
 // Playwright leaves out (no role, so no ref), and it drops the text inside
 // textboxes (an input shows its value instead). Still reads the outermost
 // editable element as a textbox with its text.
+//
+// A line that a newer Playwright does not have any more stops every snapshot:
+// two of these keep passwords out of what an agent is shown.
 function patchPlaywright(source) {
-  return source
+  const file = {
+    replace(line, next) {
+      if (!source.includes(line)) throw fail(`still-agent-playwright.js has changed and Still cannot read pages with it: no "${line.trim().slice(0, 80)}"`, "engine");
+      source = source.replaceAll(line, next);
+      return this;
+    }
+  };
+  file
     .replace('if (node.role === "img" && !node.name && !node.children.length && !isClickTargetRoot(node, ctx))',
       'if (node.role === "img" && !node.name && !node.children.length && !isClickTargetRoot(node, ctx) && ariaNodeElement(node)?.nodeName !== "CANVAS")')
     .replace("function getImplicitAriaRole(element) {",
@@ -1635,7 +1677,26 @@ function patchPlaywright(source) {
     // that hides the page from screen readers (names go blank) renumbered
     // every element behind it, and again when it closed.
     .replace("if (!ariaRef || ariaRef.role !== ariaNode.role || ariaRef.name !== ariaNode.name) {",
-      "if (!ariaRef || ariaRef.role !== ariaNode.role) {");
+      "if (!ariaRef || ariaRef.role !== ariaNode.role) {")
+    // A password field says that it is filled, never with what or how long.
+    .replace("result.children = [element.value];",
+      `result.children = [element.type === "password" ? element.value && "${HIDDEN}" : element.value];`)
+    // The same where a field is part of another element's name (it stands in
+    // that one's label).
+    .replace("return compositeString(element.value, element, options.collectElements);",
+      `return compositeString(element.type === "password" ? element.value && "${HIDDEN}" : element.value, element, options.collectElements);`);
+  return source;
+}
+
+// An answer without these words. A picture's data is left alone.
+function hideWords(value, words) {
+  if (!words.length) return value;
+  if (typeof value === "string") return words.reduce((text, word) => text.replaceAll(word, HIDDEN), value);
+  if (Array.isArray(value)) return value.map((item) => hideWords(item, words));
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, key === "image" ? item : hideWords(item, words)]));
+  }
+  return value;
 }
 
 // Plain JSON to a BiDi argument.
@@ -2231,7 +2292,8 @@ const METHODS = {
       if (entry.login) item.savedLogins.push(entry.login);
       bySite.set(site, item);
     };
-    const now = Date.now() / 1000;
+    // Firefox counts a cookie's end in milliseconds.
+    const now = Date.now();
     for (const cookie of Services.cookies.cookies) {
       if (cookie.expiry && cookie.expiry < now) continue;
       if (cookie.originAttributes?.userContextId || cookie.originAttributes?.privateBrowsingId) continue;
@@ -2267,14 +2329,15 @@ const METHODS = {
     return {
       cookies: cookies.map((cookie) => ({
         name: cookie.name, domain: cookie.host, path: cookie.path, secure: cookie.isSecure, httpOnly: cookie.isHttpOnly,
-        expires: cookie.isSession ? "session" : new Date(cookie.expiry * 1000).toISOString(),
+        expires: cookie.isSession ? "session" : new Date(cookie.expiry).toISOString(),
         ...(values ? { value: cookie.value } : {})
       }))
     };
   },
 
   // Fill the page's sign-in form from Firefox's saved passwords. The
-  // password is typed into the page and never returned to the agent.
+  // password is typed into the page and kept out of every answer to the agent
+  // (keepFilled).
   async "account.fillLogin"({ tab: id, username, submit = false }) {
     const tab = tabById(id);
     const context = contextIdForTab(tab);
@@ -2304,7 +2367,10 @@ const METHODS = {
       await this.keys(context, textActions(value));
     };
     if (fields.user && login.username) await fill(fields.user, login.username);
-    if (fields.password) await fill(fields.password, login.password);
+    if (fields.password) {
+      this.keepFilled(tab, login.password);
+      await fill(fields.password, login.password);
+    }
     if (submit) { await this.keys(context, keyActions("Enter")); await this.settle(tab, context, null); }
     return {
       tab: describeTab(tab),

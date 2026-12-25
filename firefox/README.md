@@ -298,8 +298,10 @@ tabs, cookies and saved sign-ins.
   brings the tab into a slot. The preview stays off while you browse YouTube so
   it never covers player controls. Agent tabs remain available in the bar.
 - `log_in` fills a sign-in form from Firefox's saved passwords. The password
-  is typed into the page and never returned to the agent. A Primary Password,
-  if you set one, still asks you first.
+  is typed into the page and kept out of everything Still shows the agent:
+  password fields read as dots, also those you filled yourself
+  (`npm run firefox:check-agent-secrets`). A Primary Password, if you set one,
+  still asks you first.
 - Turn agent access off with the pref `still.agent.enabled` = false.
 
 ### Side chat

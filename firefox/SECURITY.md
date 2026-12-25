@@ -202,8 +202,12 @@ the list's own search field.
 
 **Agents are off until you let them in.** An agent acts as you: it uses
 your sign-ins, clicks, types, reads pages and can sign in with saved
-passwords (without seeing them). So Settings > Agents starts off, and
-turning it on first says exactly that, with Not now and Allow. Then each
+passwords. Password fields read as dots to it, also ones you filled, and a
+password `log_in` typed reads as dots in every answer about that tab while it
+stays on the site. That keeps passwords out of a chat. It does not stop an agent
+that means harm: the page has the password then, and an agent may run scripts
+in it. So Settings > Agents starts off, and turning it on first says exactly
+that, with Not now and Allow. Then each
 agent asks once by name ("Claude Code wants to use Still as you") in a
 pill at the bottom; Allow is remembered and can be taken back under
 Settings > Agents, Not now turns it away. While off, or before an agent

@@ -79,6 +79,7 @@
     "firefox:check-own-settings": "node firefox/build.js && node firefox/tools/check-own-settings.js",
     "firefox:check-wheel": "node firefox/tools/check-wheel.js",
     "firefox:check-agent-consent": "node firefox/tools/check-agent-consent.js",
+    "firefox:check-agent-secrets": "node firefox/tools/check-agent-secrets.js",
     "firefox:check-agent-settings": "node firefox/tools/check-agent-settings.js",
     "firefox:check-dark-pages": "node firefox/tools/check-dark-pages.js",
     "firefox:check-image-menu": "node firefox/build.js && node firefox/tools/check-image-menu.js",
