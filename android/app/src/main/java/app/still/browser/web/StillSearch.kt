@@ -126,6 +126,8 @@ object StillSearch {
 
     /** The same from Still's background script, which has checked who asks. */
     fun answer(app: StillApp, message: JSONObject): GeckoResult<Any>? = when (message.optString("type")) {
+        // How much of the page lies behind the clock, in its own pixels.
+        "clock" -> GeckoResult.fromValue(JSONObject().put("clock", app.clock.toDouble()))
         "search-config" -> GeckoResult<Any>().also { result ->
             scope.launch {
                 withTimeoutOrNull(2500) { refresh(app) }

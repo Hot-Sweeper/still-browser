@@ -55,14 +55,23 @@
   window.addEventListener("error", (event) => note(`page error: ${event.message} (${event.filename}:${event.lineno})`));
   window.addEventListener("unhandledrejection", (event) => note(`page rejection: ${event.reason?.stack || event.reason}`));
 
-  // The theme from last time at once, then the app's current one.
+  // The theme from last time is on already (phone-first.js); then the app's current one.
   const theme = (name) => {
     if (!name) return;
     root.dataset.theme = root.dataset.stillTheme = name;
     store.set("still-theme-name", name);
   };
-  theme(store.get("still-theme-name") || "oled");
-  root.dataset.phone = "true";
+
+  // The page lies behind the phone's clock and starts below it: how tall that is,
+  // as of last time at once (phone-first.js), then as the app says.
+  const clear = (px) => { if (px >= 0) root.style.setProperty("--clock", `${px}px`); };
+  const askClock = () => ask({ type: "clock" }).then((answer) => {
+    if (!(answer?.clock >= 0)) return;
+    clear(answer.clock);
+    store.set("still-clock", answer.clock);
+  }).catch(() => {});
+  askClock();
+  addEventListener("resize", askClock, { passive: true });
 
   // The app's settings: last time's answer at once, a fresh one for next time.
   let config = store.get("still-config") || null;
@@ -425,129 +434,6 @@
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", resultsInSteps, { once: true });
   else resultsInSteps();
 
-  // Pull down at the top of the results to focus the search bar (matching
-  // Still Music's pull-to-search): the page follows the finger on a rubber
-  // band, brightens the pill and ticks at 44 px, and focuses + selects the
-  // query on release (or on a quick downward flick).
-  const pullToSearch = () => {
-    const page = document.querySelector("#page");
-    const input = document.querySelector("#search-input");
-    const pill = document.querySelector("#search-form .st-search");
-    if (!page || !input || !pill) return;
-    const motion = !matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const EASE = "cubic-bezier(.16, 1, .3, 1)";
-    const THRESHOLD = 44;
-    const REACH = 200;
-    const GIVE = 0.75;
-    const FLICK_PX = 12;
-    const FLICK_SPEED = 0.9;
-    const SLOP = 10;
-    const band = (x) => REACH * (1 - 1 / (x * GIVE / REACH + 1));
-
-    let pull = null;
-    let frame = 0;
-    let landing = null;
-
-    const paint = () => {
-      frame = 0;
-      if (!pull || pull.mode !== "pull") return;
-      if (motion) page.style.transform = `translate3d(0, ${pull.shown}px, 0)`;
-      pill.style.setProperty("--pull-lit", String(Math.min(1, pull.shown / THRESHOLD)));
-    };
-
-    const cancelPull = () => {
-      const active = pull;
-      pull = null;
-      if (frame) { cancelAnimationFrame(frame); frame = 0; }
-      if (!active || active.mode !== "pull") return;
-      root.removeAttribute("data-pulling");
-      root.removeAttribute("data-pull-armed");
-      pill.style.removeProperty("--pull-lit");
-      page.style.transform = "";
-      page.style.willChange = "";
-    };
-
-    document.addEventListener("touchstart", (event) => {
-      cancelPull();
-      if (root.dataset.view !== "results" || event.touches.length !== 1 || scrollY > 1 || isZoomed()) return;
-      if (!document.querySelector("#lightbox")?.hidden || document.activeElement === input) return;
-      if (event.target.closest?.("#suggestions, input, textarea, select, [contenteditable]")) return;
-      const t = event.touches[0];
-      pull = { x: t.clientX, y: t.clientY, mode: null, shown: 0, armed: false, lastY: t.clientY, lastT: event.timeStamp, v: 0 };
-      keepHold(event.target, follow, release);
-    }, { passive: true });
-
-    const follow = (event) => {
-      if (!pull) return;
-      if (event.touches.length !== 1 || isZoomed()) { cancelPull(); return; }
-      const t = event.touches[0];
-      const dx = t.clientX - pull.x;
-      const dy = t.clientY - pull.y;
-      if (!pull.mode) {
-        if (scrollY > 1) { pull.mode = "other"; return; }
-        if (Math.hypot(dx, dy) < SLOP) return;
-        if (dy > 0 && dy > Math.abs(dx) * 1.3) {
-          pull.mode = "pull";
-          if (landing) { landing.cancel(); landing = null; }
-          page.getAnimations().forEach((a) => a.cancel());
-          if (motion) page.style.willChange = "transform";
-          root.setAttribute("data-pulling", "");
-        } else {
-          pull.mode = "other";
-          return;
-        }
-      }
-      if (pull.mode !== "pull") return;
-      if (event.cancelable) event.preventDefault();
-      const raw = Math.max(0, dy - SLOP);
-      pull.shown = motion ? band(raw) : Math.min(raw, THRESHOLD + 12);
-      const dt = event.timeStamp - pull.lastT;
-      if (dt > 0) pull.v = 0.7 * ((t.clientY - pull.lastY) / dt) + 0.3 * pull.v;
-      pull.lastY = t.clientY;
-      pull.lastT = event.timeStamp;
-      const armed = pull.shown >= THRESHOLD;
-      if (armed !== pull.armed) {
-        pull.armed = armed;
-        root.toggleAttribute("data-pull-armed", armed);
-        ask({ type: "haptic", kind: armed ? "arm" : "disarm" }).catch(() => {});
-      }
-      if (!frame) frame = requestAnimationFrame(paint);
-    };
-    document.addEventListener("touchmove", follow, { passive: false });
-
-    const release = (event) => {
-      const done = pull;
-      pull = null;
-      if (frame) { cancelAnimationFrame(frame); frame = 0; }
-      if (!done || done.mode !== "pull") return;
-      const cancel = event.type === "touchcancel";
-      root.removeAttribute("data-pulling");
-      root.removeAttribute("data-pull-armed");
-      pill.style.removeProperty("--pull-lit");
-      const fire = !cancel && (done.armed || (done.shown >= FLICK_PX && done.v >= FLICK_SPEED));
-      if (fire) {
-        if (!done.armed) ask({ type: "haptic", kind: "arm" }).catch(() => {});
-        root.removeAttribute("data-bar-away");
-        input.focus({ preventScroll: true });
-        if (input.value) input.select();
-      }
-      page.style.transform = "";
-      if (motion && done.shown > 0.5) {
-        const back = landing = page.animate(
-          [{ transform: `translate3d(0, ${done.shown}px, 0)` }, { transform: "translate3d(0, 0, 0)" }],
-          { duration: 320, easing: EASE }
-        );
-        back.finished.then(() => { if (landing === back) { landing = null; page.style.willChange = ""; } }, () => {});
-      } else {
-        page.style.willChange = "";
-      }
-    };
-    document.addEventListener("touchend", release, { passive: true });
-    document.addEventListener("touchcancel", release, { passive: true });
-  };
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", pullToSearch, { once: true });
-  else pullToSearch();
-
   // The bar over the results gives the page the room. The Still mark sits
   // beside the field only at the very top; reading down, the field steps
   // away, and scrolling back up brings it back as just the field. Typing
@@ -575,6 +461,7 @@
 
   // The app's theme changed while this page was open.
   document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") askClock();
     if (document.visibilityState === "visible") ask({ type: "search-config" }).then((answer) => { config = answer || config; theme(answer?.theme); }).catch(() => {});
   });
 })();

@@ -1,6 +1,9 @@
 /* Still Search on the phone: the computer's page (newtab.css) in the app's
    theme, with room for the slot bar at the bottom of the screen. */
 
+/* On its way to a search: nothing until its results stand there (phone-first.js). */
+html[data-coming][data-view="home"] body { visibility: hidden; }
+
 html[data-theme="light"] {
   color-scheme: light;
   --link: #24539c;
@@ -58,17 +61,18 @@ html[data-phone] .suggestions::before { display: none; }
 
 html[data-phone][data-view="results"] main {
   width: calc(100vw - 32px);
-  padding-top: 14px;
+  /* The page runs on behind the clock; its first line starts below it. */
+  padding-top: calc(14px + var(--clock, 0px));
   /* The slot bar floats over the last part of the page. */
   padding-bottom: 132px;
 }
 
 html[data-phone][data-view="results"] .bar {
-  top: 10px;
+  top: calc(10px + var(--clock, 0px));
   transition: transform 360ms cubic-bezier(.32, .72, 0, 1);
 }
 /* Reading down: the field steps up out of the way (phone.js). */
-html[data-phone][data-view="results"][data-bar-away] .bar { transform: translate3d(0, calc(-100% - 24px), 0); }
+html[data-phone][data-view="results"][data-bar-away] .bar { transform: translate3d(0, calc(-100% - 24px - var(--clock, 0px)), 0); }
 /* The Still mark only at the very top; below it the field has the width. */
 html[data-phone][data-view="results"] .home-mark {
   width: 34px;
@@ -107,17 +111,6 @@ html[data-phone] .result .thumb { width: 92px; height: 68px; }
 html[data-phone][data-view="results"] #layout { touch-action: pan-x pan-y pinch-zoom; }
 html[data-phone] :is(.result, .image-tile) { contain: layout style; }
 
-/* Pull down at the top of results to focus search (phone.js): brighten the
-   pill toward the threshold and light its focus ring once armed. */
-html[data-phone][data-pulling] #search-form .st-search {
-  background: color-mix(in srgb, var(--still-text) calc(7% + 5% * var(--pull-lit, 0)), var(--still-canvas));
-  color: color-mix(in srgb, var(--still-text) calc(100% * var(--pull-lit, 0)), var(--still-muted));
-}
-html[data-phone][data-pull-armed] #search-form .st-search {
-  box-shadow: inset 0 0 0 1px var(--st-field-ring);
-  color: var(--still-text);
-}
-
 /* Results enter by sliding and fading only: both run on the compositor at
    the screen's full rate. The computer's version also unrolls a clip, which
    repaints every result on each frame and made swiping between kinds lag. */
@@ -125,3 +118,6 @@ html[data-phone][data-pull-armed] #search-form .st-search {
   from { opacity: 0; transform: translate3d(-10px, 0, 0); }
   to { opacity: 1; transform: none; }
 }
+
+/* A picture over the page keeps its buttons clear of the clock. */
+html[data-phone] .lightbox { --viewer-top: calc(10px + var(--clock, 0px)); }

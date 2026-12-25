@@ -43,7 +43,10 @@
   let leaves = false;
   let went = false;
   let runs = false;
+  // Still Search keeps clear of the clock by itself (phone.css).
+  const own = location.protocol === "moz-extension:";
   const tell = () => {
+    if (own) return;
     const doc = scroller();
     if (!doc || document.fullscreenElement) return;
     const head = standing();
@@ -60,10 +63,10 @@
     // While something holds such a page down (a picture opened over it), look again now and then: closing it may say nothing.
     if (y <= 1) went = under;
     if (head && (leaves || went) && y > 1) soon(350);
-    const word = `${head} ${settled ? under : ""}`;
+    const word = `${head} ${leaves} ${settled ? under : ""}`;
     if (!fresh && word === said) return;
     said = word;
-    browser.runtime.sendNativeMessage("still", { type: "top", under, head, y, settled, fresh }).catch(() => { said = ""; fresh = true; });
+    browser.runtime.sendNativeMessage("still", { type: "top", under, head, y, settled, fresh, leaves }).catch(() => { said = ""; fresh = true; });
     fresh = false;
   };
   let waiting = 0;
@@ -85,10 +88,12 @@
       browser.runtime.sendNativeMessage("still", { type: "ends", top: false, bottom: false }).catch(() => {});
       return;
     }
-    // Still Search results own the pull down at the top (pull-to-search).
-    let top = !(document.documentElement.dataset.phone && document.documentElement.dataset.view === "results");
+    let top = true;
     let bottom = true;
+    taken = false;
     for (let node = event.target; node && node.nodeType === 1; node = node.parentElement) {
+      // A map or a drawing that keeps every finger for itself is never pulled.
+      if (/^(none|pan-x|pinch-zoom|pan-up)$/.test(getComputedStyle(node).touchAction)) { top = bottom = false; break; }
       if (node === document.body || node === document.documentElement || !scrolls(node)) continue;
       if (node.scrollTop > 0) top = false;
       if (node.scrollTop + node.clientHeight < node.scrollHeight - 1) bottom = false;
@@ -100,4 +105,12 @@
     }
     browser.runtime.sendNativeMessage("still", { type: "ends", top, bottom }).catch(() => {});
   }, { passive: true, capture: true });
+
+  // Nor is a page that takes the finger once it moves (a game, a carousel, its own pull).
+  let taken = false;
+  addEventListener("touchmove", (event) => {
+    if (taken || !event.defaultPrevented) return;
+    taken = true;
+    browser.runtime.sendNativeMessage("still", { type: "ends", top: false, bottom: false }).catch(() => {});
+  }, { passive: true });
 })();

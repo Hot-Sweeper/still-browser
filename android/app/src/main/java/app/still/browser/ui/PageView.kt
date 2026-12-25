@@ -41,6 +41,10 @@ class PageView(context: Context) : GeckoView(context) {
     private var touch = 0
     /** The page itself takes this touch: not a map, a carousel or a list inside it. */
     private var root = false
+    val takesTouch get() = root
+    /** The way the page last went under the finger or on its own: +1 back up toward its top. */
+    private var way = 0
+    private var gone = 0f
     private var axis = 0
     private var stirred = false
     private var downAt = 0L
@@ -61,7 +65,7 @@ class PageView(context: Context) : GeckoView(context) {
         slot.view = this
         this.inset = inset
         tell()
-        if (slot.raise > inset) slot.raise = inset.toFloat()
+        if (slot.raise > inset || slot.own) slot.raise = inset.toFloat()
         place()
         settle()
     }
@@ -135,9 +139,13 @@ class PageView(context: Context) : GeckoView(context) {
                     }
                     if (axis == 0 && far > slop) axis = if (abs(y - startY) > abs(dx)) 1 else 2
                 } else if (axis == 1 && root && dy != 0f) {
+                    head(dy)
                     val take = when {
+                        s.own -> 0f
                         dy < 0f && !s.head && s.raise < inset -> min(-dy, inset - s.raise)
-                        dy > 0f && s.raise > 0f && s.scrollY <= maxOf(slop, dy * 2.5f) -> -min(dy, s.raise)
+                        // Down with the finger at the top, and wherever a header is on its way back:
+                        // the page moves with the finger alone, never by itself.
+                        dy > 0f && s.raise > 0f && (s.leaves || s.head || s.scrollY <= maxOf(slop, dy * 2.5f)) -> -min(dy, s.raise)
                         else -> 0f
                     }
                     if (take != 0f) {
@@ -159,11 +167,11 @@ class PageView(context: Context) : GeckoView(context) {
                 speed?.recycle()
                 speed = null
                 if (event.actionMasked == MotionEvent.ACTION_UP && axis == 1 && root) {
-                    if (v < -flick && !s.head && s.raise > 0f && s.raise < inset) {
+                    if (v < -flick && !s.own && !s.head && s.raise > 0f && s.raise < inset) {
                         startGhost(event, v)
                         return true
                     }
-                    if (v > flick && s.raise > 0f && s.scrollY <= slop) glide(0f, -v)
+                    if (v > flick && !s.own && s.raise > 0f && (s.leaves || s.scrollY <= slop)) glide(0f, -v)
                 }
                 val done = super.onTouchEvent(event)
                 settle()
@@ -232,19 +240,37 @@ class PageView(context: Context) : GeckoView(context) {
     fun scrolled(was: Float, now: Float, v: Float) {
         if (touching || ghost != null || inset <= 0) return
         // Coasted up to its top: the view comes down with what is left of the speed.
-        if (now <= 0.5f && was > 0.5f) glide(0f, min(0f, v)) else settle()
+        head(was - now)
+        if (now <= 0.5f && was > 0.5f && slot?.own != true) glide(0f, min(0f, v)) else settle(v)
     }
 
-    /** Down for a header that stays at the top; up again once the page is well under way without one. */
-    fun settle() {
+    /** Which way it goes, once it has gone that way for a moment. */
+    private fun head(by: Float) {
+        gone = if (by > 0f == gone > 0f) gone + by else by
+        if (abs(gone) > slop) way = if (gone > 0f) 1 else -1
+    }
+
+    /**
+     * Down for a header that stays at the top; up again once the page is well under way without one.
+     * [v] is how fast it coasts (+ = on down the page), 0 when it rests.
+     */
+    fun settle(v: Float = 0f) {
         val s = slot ?: return
         if (inset <= 0 || ghost != null) return
-        if (s.head) { if (s.raise > 0f) glide(0f) }
-        else if (!touching && s.scrollY > inset && s.raise < inset) glide(inset.toFloat())
+        if (s.own) { still(); if (s.raise != inset.toFloat()) { s.raise = inset.toFloat(); place() }; return }
+        // Under a finger it moves with the finger (onTouchEvent), never against it.
+        if (touching) return
+        // Where a header steps away and comes back, going up brings it: the page is down in time for it.
+        if (s.head || s.leaves && way > 0) { if (s.raise > 0f) glide(0f) }
+        else if (s.scrollY > inset && s.raise < inset) {
+            // A header has just stepped away: at rest the page stays where the finger left it, and
+            // goes the rest of the way with the next one. Only while it coasts does nobody see it go.
+            if (!s.leaves || v > flick) glide(inset.toFloat())
+        }
     }
 
     /** A new page starts below the clock. */
-    fun fresh() { if (!touching && (slot?.raise ?: 0f) > 0f) glide(0f) }
+    fun fresh() { way = 0; gone = 0f; if (!touching && slot?.own != true && (slot?.raise ?: 0f) > 0f) glide(0f) }
 
     private var motion: Runnable? = null
     private var goal = 0f

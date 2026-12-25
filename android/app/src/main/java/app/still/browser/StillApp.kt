@@ -21,6 +21,8 @@ class StillApp : Application() {
     val runtime: GeckoRuntime by lazy(LazyThreadSafetyMode.NONE) { startEngine() }
     val cookies: CookieBridge by lazy(LazyThreadSafetyMode.NONE) { CookieBridge(runtime) }
     lateinit var sync: SyncClient
+    /** How tall the status bar is over the page, in the page's pixels: Still Search keeps clear of it itself. */
+    @Volatile var clock = 0f
     // Pages start only when the screen needs them, not when a background
     // update check wakes the app.
     val slots: Slots by lazy { Slots(this) }

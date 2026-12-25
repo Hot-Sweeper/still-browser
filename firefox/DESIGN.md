@@ -911,7 +911,8 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   or half way and back) neither calls the bar nor keeps it. A swipe up
   from the edge is the bar's own pull, in one swipe: the page lets go,
   the bar comes and the sheet rises under the thumb from the first move,
-  opening on a flick or past 30% and going again otherwise, exactly as
+  opening on a flick up or once it was pulled about a seventh of the way
+  (a thumb's length, also let go slowly), and going again otherwise, exactly as
   pulling it from the bar. Sliding along
   the edge brings the bar (the slots rise one after another outward from
   the thumb, each on its own part of the entrance, the far ones starting
@@ -1230,9 +1231,14 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   down on a spring. A site whose header (or dialog) stays at the top keeps it
   below the clock, with the header's colour behind the clock, so nothing you
   tap is ever covered (`still-ext/ends.js` says which). One whose header
-  steps away as you read (Still Search's field) goes up once it is gone and
-  comes down again with it. Part way down a page with a fixed header
-   the bar has one plain colour, never stripes of what is passing. The
+  steps away as you read goes up once it is gone and comes down again on the
+  way back up, under the finger: what the page gives, the finger gives, so
+  nothing on it ever jumps. Let go before it is all the way up, it rests
+  there and goes on with the next pull; it only finishes by itself while the
+  page still coasts. Still Search lies behind the clock from the
+  start and keeps clear of it itself (`--clock` in phone.css), so its field
+  comes and goes without moving a result. Part way down a page with a fixed header
+  the bar has one plain colour, never stripes of what is passing. The
   clock and icons go light or dark by what lies right behind them, the
   page's margins aside, with a margin of their own (dark icons above 62%
   brightness, light ones below 52%).
@@ -1243,6 +1249,20 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   Still at touch down whether it, or the scroll box under the finger,
   stands at an end; sideways drags, two fingers and the bottom edge never
   stretch.
+- **Pull to refresh**, on every page, Still Search's results included: the
+  same pull at the top brings a 44 dp round Reload down with the finger,
+  turning with it. At 84 dp it lights up with a firm tick; let go and it
+  turns on until the page is there (at most 12 s), pulled back up past 74 dp
+  it lets go with the softer one. Error pages have it too. Still Search goes
+  straight from its results to the new ones, never by way of its start page
+  (`phone-first.js`). A page that keeps
+  the finger for itself (a map, a game) never has it.
+- A pull up is never swallowed: it counts while the bar is still coming or
+  going, while a slide lands, and catches a sheet that is on its way out.
+  Letting go counts the thumb's own way, not how far the sheet was drawn: the
+  first pull after a start opens it as surely as the tenth.
+  A thumb going up bends to the side, so up wins until the finger has gone
+  1.25 times as far sideways.
 - Slot pills are desktop's solid tints, no blur: a slot is the pill colour
   (OLED black at 96%, dark #171918 at 92%, light #eaebe7 at 95%), and the
   light of the slot you are on lies on top of that fill (white at 7% in

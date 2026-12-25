@@ -1,11 +1,19 @@
 {
   "version": "0.14.19",
   "date": "2026-12-24",
-  "summary": "Pages are walled off from your data, connecting is safer, and Still does less while you read.",
+  "summary": "Pull to refresh, steadier gestures, and pages walled off from your data.",
   "de": {
-    "summary": "Seiten sind von deinen Daten abgeschottet, Verbinden ist sicherer, und Still arbeitet beim Lesen weniger."
+    "summary": "Ziehen zum Aktualisieren, verlässlichere Gesten und Seiten, die von deinen Daten abgeschottet sind."
   },
   "new": [
+    {
+      "title": "Pull to refresh",
+      "line": "Pull any page down at its top and let go to load it again. In Still Search too, where the pull used to open the field; tap the field for that.",
+      "de": {
+        "title": "Ziehen zum Aktualisieren",
+        "line": "Zieh eine Seite ganz oben nach unten und lass los, dann lädt sie neu. Auch in der Still-Suche, wo das bisher das Suchfeld geöffnet hat: Dafür tippst du jetzt das Feld an."
+      }
+    },
     {
       "title": "Pages walled off",
       "line": "Even a page that breaks in can't open Still's files, where your cookies and passwords are. If a video ever doesn't play, turn off Wall pages off under Settings, Browsing.",
@@ -24,6 +32,22 @@
     }
   ],
   "changed": [
+    {
+      "title": "Pulling a page up",
+      "line": "One pull is enough: the first one after opening Still too, a short or slow one, while the bar is coming or going, and right after closing the sheet.",
+      "de": {
+        "title": "Eine Seite hochziehen",
+        "line": "Einmal ziehen reicht: auch gleich nach dem Öffnen von Still, kurz oder langsam, während die Leiste kommt oder geht, und direkt nach dem Schließen."
+      }
+    },
+    {
+      "title": "The top of the page",
+      "line": "Searches stay behind the clock and no longer jump when the search field comes back. On other sites the page moves with your finger, never by itself.",
+      "de": {
+        "title": "Der obere Rand",
+        "line": "Suchergebnisse bleiben hinter der Uhr und springen nicht mehr, wenn das Suchfeld zurückkommt. Auf anderen Seiten bewegt sich die Seite mit deinem Finger, nie von selbst."
+      }
+    },
     {
       "title": "Connecting to your Home",
       "line": "Please update for this one: a link could start connecting to a computer on its own. Now Still names the computer and waits for your yes, and it only connects inside your tailnet.",

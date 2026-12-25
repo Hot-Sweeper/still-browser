@@ -44,6 +44,25 @@ class Slot(index: Int) {
     var under by mutableStateOf(false)
     /** Something of the page stays at its top right now: it rests below the clock. */
     var head = false
+    /** The colour above a page resting part of the way up behind the clock without its header; else its [tint]. */
+    var rest by mutableStateOf<List<Int>?>(null)
+    /** Its header steps away while you read and comes back on the way up. */
+    var leaves = false
+    /** Still Search's page: it lies behind the clock from the start and keeps clear of it itself (phone.css). */
+    var own = false
+        private set
+
+    /** The page at [url] has come. */
+    fun came(url: String) {
+        val mine = StillSearch.isPage(url)
+        if (mine == own) return
+        own = mine
+        head = false
+        leaves = false
+        rest = null
+        under = mine
+        view?.settle()
+    }
     /** How far the page has gone up behind the clock, in pixels (ui/PageView.kt). */
     var raise by mutableFloatStateOf(0f)
     /** Whether what lies behind the clock is light; null until it was looked at. */
@@ -68,19 +87,23 @@ class Slot(index: Int) {
     }
 
     /** What the page says about its top; [fresh] when it has only just come. */
-    fun top(under: Boolean, head: Boolean, y: Double, settled: Boolean, fresh: Boolean) {
+    fun top(under: Boolean, head: Boolean, y: Double, settled: Boolean, fresh: Boolean, leaves: Boolean) {
+        if (own) return
         this.head = head
+        this.leaves = leaves
+        if (head) rest = null
         if (fresh || settled) this.under = under
         if (fresh && y <= 1.0) view?.fresh()
         view?.settle()
     }
 
-    fun emptied() { under = false; head = false; raise = 0f; bright = null; scrollY = 0f }
+    fun emptied() { under = false; head = false; leaves = false; own = false; rest = null; raise = 0f; bright = null; scrollY = 0f }
     /** How far down a long page you have read (0 to 1), from the page itself. */
     var reading by mutableFloatStateOf(0f)
     /**
      * Where the page stood when the finger last came down (assets/still-ext/ends.js):
-     * bit 1 at its top, bit 2 at its bottom; -1 until the page has said.
+     * bit 1 at its top, bit 2 at its bottom; -1 until the page has said, and neither once
+     * the page takes the finger for itself (a map, a game).
      */
     var ends = -1
     /** The page keeps its own tab bar along the bottom (assets/still-ext/page.js). */
@@ -376,6 +399,7 @@ class Slots(private val app: StillApp) {
             override fun onLocationChange(session: GeckoSession, url: String?, perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>, hasUserGesture: Boolean) {
                 if (url != null && url != "about:blank") {
                     slot.url = url
+                    slot.came(url)
                     persist(slot)
                 }
                 slot.tracking = perms.firstOrNull { it.permission == GeckoSession.PermissionDelegate.PERMISSION_TRACKING }
@@ -544,7 +568,7 @@ class Slots(private val app: StillApp) {
                         return null
                     }
                     if (json.optString("type") == "top") {
-                        slot.top(json.optBoolean("under"), json.optBoolean("head"), json.optDouble("y", 0.0), json.optBoolean("settled"), json.optBoolean("fresh"))
+                        slot.top(json.optBoolean("under"), json.optBoolean("head"), json.optDouble("y", 0.0), json.optBoolean("settled"), json.optBoolean("fresh"), json.optBoolean("leaves"))
                         return null
                     }
                     if (json.optString("type") == "footer") {

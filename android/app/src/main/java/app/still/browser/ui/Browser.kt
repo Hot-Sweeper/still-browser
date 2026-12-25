@@ -36,6 +36,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -144,6 +145,10 @@ private val stretchSpring = StillSpring(17f, 1f)
 private const val PULL_MAX = 0.12f
 private val pullSpring = StillTokens.ringSpring
 private const val STRETCH_MAX = 0.075f
+/** How far a page at its top is pulled down until letting go loads it again. */
+private val REFRESH_AT = 84.dp
+/** Sideways or up? A thumb going up bends to the side, so up gets the benefit of the doubt. */
+private fun sideways(by: Offset) = abs(by.x) > abs(by.y) * if (by.y < 0f) 1.25f else 1f
 
 @Composable
 fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPairOpen: (Boolean) -> Unit, onPairHandled: () -> Unit, starting: Boolean = false) {
@@ -155,7 +160,6 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     var barHeight by remember { mutableIntStateOf(0) }
     val current = slots.currentSlot
     val density = LocalDensity.current
-    val haptics = androidx.compose.ui.platform.LocalView.current
     val hapticView = LocalView.current
 
     // The bar is shown (0) or gone (1) while you read down a page, so the
@@ -168,7 +172,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     var pageWidth by remember { mutableIntStateOf(1) }
     // The sheet: 0 open, 1 put away. Pulling the bar up carries it with the finger.
     val rise = remember { Animatable(1f) }
-    var sheetByHand by remember { mutableStateOf(false) }
+    val hand = remember { SheetHand() }
     // The sheet's height, measured once it is drawn; until then 90% of the
     // screen, so the very first pull already follows the thumb one to one.
     val screenPx = androidx.compose.ui.platform.LocalContext.current.resources.displayMetrics.heightPixels
@@ -178,33 +182,18 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     // cannot move, so while pages slide the strip shows pictures of them: the
     // one you leave (taken as your finger lands) and the one you go to (as it
     // last looked). When the strip lands, the live page takes over beneath.
-    var stripOn by remember { mutableStateOf(false) }
-    var stripFrom by remember { mutableIntStateOf(0) }
-    var stripTo by remember { mutableStateOf<Int?>(null) }
-    val stripX = remember { Animatable(0f) }        // 0 on the page you left, 1 on the next
-    val stretch = remember { Animatable(0f) }       // + the right edge is pushed, - the left
-    val veil = remember { Animatable(1f) }          // the pictures fade as the live page takes over
-    val pull = remember { Animatable(0f) }          // a page pulled past its end: + at its top, - at its bottom
+    val strip = remember { Strip() }
+    val pagePull = remember { PagePull() }
     var picture by remember { mutableStateOf<Picture?>(null) }
     var geckoView by remember { mutableStateOf<GeckoView?>(null) }
     var scrollTick by remember { mutableIntStateOf(0) }
     // When the page last moved (uptime ms), for the clock's colour.
     val movedAt = remember { longArrayOf(0L) }
-    // Desktop's extras: a video filling the screen, the long-press menu,
-    // Peek, the slot chooser, find on the page and short notices.
+    // A video fills the screen.
     var fullScreen by remember { mutableStateOf(false) }
     var fullWide by remember { mutableStateOf(false) }
-    var pressed by remember { mutableStateOf<GeckoSession.ContentDelegate.ContextElement?>(null) }
-    var peek by remember { mutableStateOf<String?>(null) }
-    var noRoom by remember { mutableStateOf<String?>(null) }
-    // The page's site protection card, and the ad blocker's own panel.
-    var protecting by remember { mutableStateOf<Slot?>(null) }
-    var finding by remember { mutableStateOf<String?>(null) }
-    var notice by remember { mutableStateOf<Notice?>(null) }
-    // An open place's start page is searching (its box risen to the top).
-    var startSearch by remember { mutableStateOf(false) }
-    // The Packs page, over everything (Settings, Theme, Packs).
-    var packsOpen by remember { mutableStateOf(false) }
+    // What lies over the page: Peek, the long-press menu, the slot chooser, find, notices.
+    val over = remember { Over() }
     // The layout (contracts/layouts.json, phone): Still's own, or Base (a pack) with the
     // address bar, tabs and a menu; where the address sits, what is beside it.
     val layout = phoneLayout()
@@ -215,33 +204,24 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     // with its bar at the top, which stands between the two.
     val statusTop = WindowInsets.statusBars.getTop(density)
     val pageInset = if (current.under && !fullScreen && !(base && layout.addressTop)) statusTop else 0
+    TellClock(app, if (base && layout.addressTop) 0 else statusTop, fullScreen)
     // What each swipe does (contracts/gestures.json, phone): yours, a pack's, or Still's.
     val gesture = gestures()
     // Still's own sideways slide and pull follow the thumb; another action acts when let go.
     val slideFollows = gesture("bar.swipeLeft") == "nextTab" && gesture("bar.swipeRight") == "previousTab"
     val pullFollows = gesture("bar.swipeUp") == "sheet" && !barTop
-    // Base's menu, by its button.
-    var baseMenu by remember { mutableStateOf(false) }
-    var tabsOpen by remember { mutableStateOf(false) }
-    // Base: the address is typed in place at the top.
-    var baseEditing by remember { mutableStateOf(false) }
-    var baseField by remember { mutableStateOf(TextFieldValue()) }
-    var baseTyped by remember { mutableStateOf(false) }
+    // Base's tab strip, menu and the address typed in place.
+    val inBase = remember { BaseState() }
 
     fun pictureOf(index: Int): ImageBitmap? = picture?.takeIf { it.slot == index }?.image ?: slots.all[index].shot
 
     // When the picture was taken, so a page that has not moved is not taken again.
-    var capturedTick by remember { mutableIntStateOf(-1) }
-    var capturedAt by remember { mutableStateOf(0L) }
-    // Taken while the page was still loading: never counts as fresh, so the
-    // finished page (and the status bar's colour) is taken again.
-    var capturedLoading by remember { mutableStateOf(false) }
-    var stripJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val taken = remember { Taken() }
 
     /** A picture of the current page taken since it last moved, if there is one. */
     fun freshPicture(): ImageBitmap? = picture?.takeIf {
-        it.slot == slots.current && capturedTick == scrollTick && !slots.currentSlot.loading && !capturedLoading &&
-            android.os.SystemClock.uptimeMillis() - capturedAt < 4000
+        it.slot == slots.current && taken.tick == scrollTick && !slots.currentSlot.loading && !taken.loading &&
+            android.os.SystemClock.uptimeMillis() - taken.at < 4000
     }?.image
 
     /** Takes a picture of the live page: kept full size for the strip, and on disk for later. */
@@ -264,9 +244,9 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         bitmap.prepareToDraw()
         val image = bitmap.asImageBitmap()
         picture = Picture(slot.index, image)
-        capturedTick = tick
-        capturedLoading = loading
-        capturedAt = android.os.SystemClock.uptimeMillis()
+        taken.tick = tick
+        taken.loading = loading
+        taken.at = android.os.SystemClock.uptimeMillis()
         // The same full-size picture is the slot's, so when the strip lands
         // on this page later it matches the live page to the pixel.
         slot.shot = image
@@ -279,6 +259,8 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                 // edge is some place in the page: its top keeps its colour.
                 val tint = if ((raised > 0 || slot.under && !atTop) && slot.tint != null) slot.tint else edge
                 slot.tint = tint
+                // At rest part of the way up, its header gone: what is left above it is the page's colour.
+                slot.rest = edge.takeIf { slot.leaves && !slot.head && !atTop && view.translationY > 0.5f }
                 if (light != null) slot.bright = brightness(light, slot.bright)
                 // Kept on disk too, so the strip has every page's picture after a restart.
                 keepShot(app, slot.index, bitmap, tint)
@@ -292,10 +274,19 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         if (compact.targetValue != target) compact.animateTo(target, tween(if (show) StillTokens.barEntranceMs + 90 else StillTokens.barEntranceMs - 110, easing = if (show) LinearEasing else StillTokens.ease))
     }
 
-    fun openSheet(slot: Int, tab: Int = 0) { sheetByHand = false; sheet = SheetFor(slot, tab) }
+    /** Puts [next] up; one still going down turns round where it is. */
+    fun raiseSheet(next: SheetFor) {
+        hand.holds = false
+        val going = hand.going && sheet != null
+        hand.going = false
+        sheet = next
+        if (going) scope.launch { rise.animateTo(0f, tween(StillTokens.sheetEnterMs, easing = StillTokens.easeDrawer)) }
+    }
+    fun openSheet(slot: Int, tab: Int = 0) = raiseSheet(SheetFor(slot, tab))
     fun openUpdates() {
-        pressed = null; peek = null; protecting = null; noRoom = null; finding = null; startSearch = false
-        sheetByHand = false
+        over.pressed = null; over.peek = null; over.protecting = null; over.noRoom = null; over.finding = null; over.search = false
+        hand.holds = false
+        hand.going = false
         val wasOpen = sheet != null
         sheet = SheetFor(slots.current, 2, type = false, updatesJump = ++updatesJumpSeq)
         if (wasOpen && rise.value > 0f) {
@@ -303,40 +294,51 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         }
     }
     /** The sheet as a pull opens it, on [tab] (0 bookmarks, 1 history, 2 settings). */
-    fun openTab(tab: Int) { pressed = null; peek = null; sheetByHand = false; sheet = SheetFor(slots.current, tab, type = false) }
+    fun openTab(tab: Int) { over.pressed = null; over.peek = null; raiseSheet(SheetFor(slots.current, tab, type = false)) }
     fun closeSheet(velocity: Float = 0f) = scope.launch {
+        hand.going = true
         rise.animateTo(1f, if (velocity > 0f) StillTokens.dropSpring.spec() else tween(220, easing = StillTokens.easeOut), initialVelocity = velocity)
         sheet = null
-        sheetByHand = false
+        hand.holds = false
+        hand.going = false
     }
 
     /**
      * The sheet pulled up by hand, from the bar or straight from the bottom
      * edge while the bar is gone: it comes up under the finger ([up] px
-     * risen so far), resisting past the top.
+     * risen so far), resisting past the top. One on its way out is caught where it is.
      */
     fun pullSheet(up: Float) {
-        if (up > 0f && sheet == null) {
-            sheetByHand = true
+        if (up > 0f && (sheet == null || hand.going)) {
+            hand.from = if (sheet == null) 1f else rise.value.coerceIn(0f, 1f)
+            hand.at = hand.from
+            hand.holds = true
+            hand.going = false
             sheet = SheetFor(slots.current, 0, type = false)
         }
-        if (sheet != null && sheetByHand) {
-            val r = 1f - up / sheetPx
+        if (sheet != null && hand.holds && !hand.going) {
+            val r = hand.from - up / sheetPx
+            hand.at = r.coerceIn(0f, 1f)
             scope.launch { rise.snapTo(if (r >= 0f) r.coerceAtMost(1f) else r * 0.12f) }
         }
     }
 
-    /** Letting go of a pulled sheet: a flick up or most of the way opens it, else it goes. */
+    /**
+     * Letting go of a pulled sheet: a flick up opens it, and so does a pull that would carry it
+     * a seventh of the way, about a thumb's length. Only pushing it back down lets it go.
+     * What counts is where the thumb took it, not where it is drawn: the first one after a
+     * start is still being built when the thumb is already gone.
+     */
     fun releaseSheet(velocityY: Float) {
-        if (sheet == null || !sheetByHand) return
+        if (sheet == null || !hand.holds || hand.going) return
         // Sheet heights per second, + toward putting it away.
         val v = velocityY / sheetPx
-        val open = v < -0.7f || (v < 0.7f && rise.value < 0.7f)
+        val open = v < -0.5f || (v < 0.7f && 1f - hand.at - v * 0.16f > 0.14f)
         if (open) {
             Tactile.play(hapticView, Tap.Arm)
             scope.launch {
                 rise.animateTo(0f, StillTokens.dropSpring.spec(), initialVelocity = v)
-                sheetByHand = false
+                hand.holds = false
             }
         } else closeSheet(v.coerceAtLeast(0.1f))
     }
@@ -350,30 +352,30 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     }
 
     fun endStrip() {
-        stripOn = false
-        stripTo = null
-        scope.launch { stripX.snapTo(0f); stretch.snapTo(0f); veil.snapTo(1f) }
+        strip.on = false
+        strip.to = null
+        scope.launch { strip.x.snapTo(0f); strip.stretch.snapTo(0f); strip.veil.snapTo(1f) }
     }
 
     /** One strip motion at a time: a new swipe or tap ends the last one where it was going. */
     fun runStrip(block: suspend kotlinx.coroutines.CoroutineScope.() -> Unit) {
-        stripJob?.cancel()
-        stripJob = scope.launch(block = block)
+        strip.job?.cancel()
+        strip.job = scope.launch(block = block)
     }
     fun settleStrip() {
-        if (stripJob?.isActive != true) return
-        stripJob?.cancel()
-        stripJob = null
+        if (strip.job?.isActive != true) return
+        strip.job?.cancel()
+        strip.job = null
         endStrip()
     }
 
     /** The strip glides on to [target] (from wherever it is), which becomes the slot you are on. */
     suspend fun land(target: Int, velocity: Float) {
         slots.select(target)
-        stripX.animateTo(1f, stripSpring.spec(), initialVelocity = velocity)
+        strip.x.animateTo(1f, stripSpring.spec(), initialVelocity = velocity)
         // The live page has had the whole glide to paint; the picture fades off it.
         if (!slots.all[target].empty) delay(60)
-        veil.animateTo(0f, tween(110, easing = StillTokens.easeOut))
+        strip.veil.animateTo(0f, tween(110, easing = StillTokens.easeOut))
         endStrip()
     }
 
@@ -385,12 +387,12 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
             val from = slots.current
             // A picture from the finger going down is already here; else a short wait.
             freshPicture() ?: withTimeoutOrNull(90) { capture() }
-            stripFrom = from
-            stripTo = target
-            stripX.snapTo(0f)
-            stretch.snapTo(0f)
-            veil.snapTo(1f)
-            stripOn = true
+            strip.from = from
+            strip.to = target
+            strip.x.snapTo(0f)
+            strip.stretch.snapTo(0f)
+            strip.veil.snapTo(1f)
+            strip.on = true
             // From rest it starts already moving, so the slide answers at once.
             land(target, minOf(7f, stripSpring.omega * 0.45f))
         }
@@ -400,48 +402,48 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     // or at the bottom edge while the bar is gone: the pages ride with the
     // thumb, and letting go lands on the next one or springs back.
     fun slideStart() {
-        stripFrom = slots.current
-        stripTo = null
-        scope.launch { stripX.snapTo(0f); stretch.snapTo(0f); veil.snapTo(1f) }
-        stripOn = true
+        strip.from = slots.current
+        strip.to = null
+        scope.launch { strip.x.snapTo(0f); strip.stretch.snapTo(0f); strip.veil.snapTo(1f) }
+        strip.on = true
     }
     /** The thumb is [dx] px from where the slide began. */
     fun slideMove(dx: Float) {
         val width = pageWidth.toFloat()
         val dir = if (dx < 0) 1 else -1
         val target = neighbour(dir)
-        if (target != stripTo) stripTo = target
+        if (target != strip.to) strip.to = target
         scope.launch {
             if (target != null) {
-                stripX.snapTo((-dx * dir / width).coerceIn(0f, 1f))
-                stretch.snapTo(0f)
+                strip.x.snapTo((-dx * dir / width).coerceIn(0f, 1f))
+                strip.stretch.snapTo(0f)
             } else {
                 // No slot that way: the page stretches, harder the further you push.
                 val d = abs(dx) / width
-                stripX.snapTo(0f)
-                stretch.snapTo(dir * STRETCH_MAX * d / (d + 0.35f))
+                strip.x.snapTo(0f)
+                strip.stretch.snapTo(dir * STRETCH_MAX * d / (d + 0.35f))
             }
         }
     }
     /** Let go [dx] px from the start, moving at [vx] px/s. */
     fun slideEnd(dx: Float, vx: Float) {
         val width = pageWidth.toFloat()
-        val target = stripTo
+        val target = strip.to
         val dir = if (dx < 0) 1 else -1
         // Toward the next page, in pages per second.
         val v = -vx * dir / width
         val newSlot = target != null && slots.all[target].empty
         val reach = if (newSlot) 0.38f else 0.28f
-        val go = target != null && (stripX.value > reach || (v > 0.75f && stripX.value > 0.04f))
+        val go = target != null && (strip.x.value > reach || (v > 0.75f && strip.x.value > 0.04f))
         runStrip {
             if (go && target != null) {
                 Tactile.play(hapticView, Tap.Segment)
                 if (newSlot) showBar(true)
                 land(target, v.coerceAtLeast(0f))
             } else {
-                launch { stretch.animateTo(0f, stretchSpring.spec()) }
-                stripX.animateTo(0f, stripSpring.spec(), initialVelocity = v.coerceAtMost(0f))
-                if (stretch.isRunning) delay(120)
+                launch { strip.stretch.animateTo(0f, stretchSpring.spec()) }
+                strip.x.animateTo(0f, stripSpring.spec(), initialVelocity = v.coerceAtMost(0f))
+                if (strip.stretch.isRunning) delay(120)
                 endStrip()
             }
         }
@@ -461,7 +463,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         // the pages after it close up and the open place stays at the end.
         slot.closing = true
         if (next != null) slideTo(next)
-        val sliding = stripJob
+        val sliding = strip.job
         scope.launch {
             if (next != null) sliding?.join()
             // Undo came first, or you slid back to it: it keeps its page.
@@ -472,7 +474,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
             delay(StillTokens.barEntranceMs.toLong())
             slots.retire(slot)
         }
-        if (url.isNotBlank()) notice = Notice(app.getString(R.string.slot_closed), app.getString(R.string.undo)) {
+        if (url.isNotBlank()) over.notice = Notice(app.getString(R.string.slot_closed), app.getString(R.string.undo)) {
             when {
                 // Still on its way out: it comes back where it was.
                 slot.closing -> if (slot.empty) slots.open(slot.index, url) else slot.closing = false
@@ -499,11 +501,11 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
             override fun onNewSlot(index: Int) { showBar(true) }
             override fun onFullScreen(full: Boolean, wide: Boolean) { fullScreen = full; fullWide = wide }
             override fun onContextMenu(slot: Slot, element: GeckoSession.ContentDelegate.ContextElement) {
-                if (sheet != null || peek != null) return
-                Tactile.play(haptics, Tap.Long)
-                pressed = element
+                if (sheet != null || over.peek != null) return
+                Tactile.play(hapticView, Tap.Long)
+                over.pressed = element
             }
-            override fun onNoRoom(url: String) { noRoom = url }
+            override fun onNoRoom(url: String) { over.noRoom = url }
             // Already open: the row shows the light gliding to that slot.
             override fun onAlreadyOpen(index: Int) { Tactile.play(hapticView, Tap.Segment); showBar(true) }
             override fun onHaptic(kind: String) {
@@ -514,7 +516,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                 }
             }
         }
-        slots.waitingForRoom?.let { noRoom = it; slots.waitingForRoom = null }
+        slots.waitingForRoom?.let { over.noRoom = it; slots.waitingForRoom = null }
         onDispose { slots.listener = null }
     }
     // On a page with its own bottom tab bar (YouTube), Still's bar shows for
@@ -545,30 +547,32 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     }
     /** The open place at [index] lifts its search, sliding there first when it is not this one. */
     fun openPlace(index: Int) {
-        if (index == slots.current) startSearch = true
+        if (index == slots.current) over.search = true
         else {
             slideTo(index)
-            val sliding = stripJob
+            val sliding = strip.job
             scope.launch {
                 withTimeoutOrNull(OVERLAP_MS) { sliding?.join() }
-                if (slots.current == index) startSearch = true
+                if (slots.current == index) over.search = true
             }
         }
     }
     /** Base: the address typed in place, the words already there chosen. */
     fun editBase() {
-        tabsOpen = false
-        baseMenu = false
+        inBase.tabs = false
+        inBase.menu = false
         val shown = if (current.empty) "" else StillSearch.utilityName(app, current.url) ?: StillSearch.queryOf(current.url) ?: current.url
-        baseField = TextFieldValue(shown, androidx.compose.ui.text.TextRange(0, shown.length))
-        baseTyped = false
-        baseEditing = true
+        inBase.field = TextFieldValue(shown, androidx.compose.ui.text.TextRange(0, shown.length))
+        inBase.typed = false
+        inBase.editing = true
     }
     /**
      * What a gesture or a button does, by its name in contracts/gestures.json and layouts.json.
      * False when it could do nothing here (no slot that way, no page to go back to).
      */
     fun act(action: String?): Boolean {
+        // The place shown now: a gesture may still hold this from the page before.
+        val current = slots.currentSlot
         val session = current.session
         when (action) {
             null -> return false
@@ -576,11 +580,11 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
             "back" -> { if (!current.canGoBack || session == null) return false; session.goBack() }
             "forward" -> { if (!current.canGoForward || session == null) return false; session.goForward() }
             "reload" -> { session?.reload() ?: return false }
-            "showTabs" -> if (base) { baseEditing = false; tabsOpen = true } else { hideJob?.cancel(); showBar(true); hideSoon(2400) }
+            "showTabs" -> if (base) { inBase.editing = false; inBase.tabs = true } else { hideJob?.cancel(); showBar(true); hideSoon(2400) }
             "newTab" -> openPlace(slots.firstEmpty() ?: return false)
             "editAddress" -> when {
                 base -> editBase()
-                current.empty -> startSearch = true
+                current.empty -> over.search = true
                 else -> openSheet(slots.current)
             }
             "sheet", "bookmarks" -> openTab(0)
@@ -594,13 +598,14 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     fun swiped(trigger: String) {
         if (act(gesture(trigger))) Tactile.play(hapticView, Tap.Segment) else Tactile.play(hapticView, Tap.Disarm)
     }
+    LoadAgain(pagePull, slots)
     LaunchedEffect(slots.current) {
         reach.origin = null
         showBar(true)
         hideSoon(2400)
         // Find and the menu belong to the page you were on.
-        finding = null
-        pressed = null
+        over.finding = null
+        over.pressed = null
     }
     // Pictures of the pages from last time, for the strip and the status bar.
     LaunchedEffect(Unit) {
@@ -615,12 +620,12 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     LaunchedEffect(slots.current, current.session, current.loading, current.title, scrollTick, geckoView, sheet == null) {
         if (current.empty) return@LaunchedEffect
         delay(if (current.loading) 1200 else 380)
-        if (!stripOn && sheet == null) capture()
+        if (!strip.on && sheet == null) capture()
         // Pages keep drawing after they load (a site's own header, a player
         // replacing the page, dark styles): look once more when it has settled.
         if (current.loading) return@LaunchedEffect
         delay(1400)
-        if (!stripOn && sheet == null) capture(again = true)
+        if (!strip.on && sheet == null) capture(again = true)
     }
 
     // The clock and icons stay readable over the page passing behind them: while it
@@ -634,7 +639,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
             // Wait for the page to move.
             androidx.compose.runtime.snapshotFlow { scrollTick to (slot.raise > statusTop / 2) }.drop(1).first()
             do {
-                if (sheet == null && !stripOn && view.session === slot.session && slot.raise >= 1f) {
+                if (sheet == null && !strip.on && view.session === slot.session && slot.raise >= 1f) {
                     liveLight(view, slot.raise.toInt(), small)?.let { slot.bright = brightness(it, slot.bright) }
                 }
                 delay(90)
@@ -669,7 +674,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(updateReady) {
         if (updateReady == null) return@LaunchedEffect
-        notice = Notice(updateText, openText, action = { openUpdates() }, onTap = { openUpdates() })
+        over.notice = Notice(updateText, openText, action = { openUpdates() }, onTap = { openUpdates() })
         val prefs = context.getSharedPreferences("still", android.content.Context.MODE_PRIVATE)
         if (android.os.Build.VERSION.SDK_INT >= 33 && !prefs.getBoolean("askedNotifications", false) &&
             context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -686,7 +691,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         if (last != 0 && last < BuildConfig.VERSION_CODE) {
             delay(1400)
             val notes = app.updater.notes()
-            if (notes != null && app.updater.showing == null) app.updater.showing = notes else notice = Notice(updatedText)
+            if (notes != null && app.updater.showing == null) app.updater.showing = notes else over.notice = Notice(updatedText)
         }
     }
     LaunchedEffect(Unit) {
@@ -701,7 +706,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     // Every stop of the edge is carried, so a glow or gradient across the top
     // continues behind the status bar instead of meeting a flat band.
     // In Base the bar sits between the status bar and the page: the status bar wears the bar.
-    val edgeWanted = current.tint?.takeIf { !base && sheet == null && !current.empty && it.size == EDGE_STOPS }
+    val edgeWanted = (current.rest ?: current.tint)?.takeIf { !base && sheet == null && !current.empty && it.size == EDGE_STOPS }
     val tintSpec: androidx.compose.animation.core.AnimationSpec<Color> = tween(280, easing = StillTokens.easeOut)
     val tints = List(EDGE_STOPS) { i ->
         val wanted = edgeWanted?.let { Color(it[i]) } ?: t.canvas
@@ -714,44 +719,26 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
     // canvas in Base and under a sheet (the kit's SystemBars, with a sheet's scrim of its own).
     val under = Color(tints.map { it.red }.average().toFloat(), tints.map { it.green }.average().toFloat(), tints.map { it.blue }.average().toFloat())
     SystemBars(top = current.bright?.takeIf { covered && sheet == null && !current.empty }?.let { if (it) Color.White else Color.Black } ?: under)
-    val view = LocalView.current
 
-    // A video filling the screen: the system bars step away (a swipe brings
-    // them back for a moment) and a wide video turns the phone sideways.
-    LaunchedEffect(fullScreen, fullWide) {
-        val activity = view.context as? android.app.Activity ?: return@LaunchedEffect
-        val bars = WindowCompat.getInsetsController(activity.window, view)
-        if (fullScreen) {
-            bars.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            bars.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-        } else {
-            bars.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-        }
-        activity.requestedOrientation =
-            if (fullScreen && fullWide) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-    }
-    DisposableEffect(Unit) {
-        onDispose { (view.context as? android.app.Activity)?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
-    }
+    VideoBars(fullScreen, fullWide)
 
     BackHandler(enabled = fullScreen) { current.session?.exitFullScreen() }
     BackHandler(enabled = sheet == null && !pairOpen && !fullScreen && current.canGoBack) { current.session?.goBack() }
     // Back puts the Base layout's tab strip or menu away before it leaves a page or Still.
-    BackHandler(enabled = base && (tabsOpen || baseMenu) && !baseEditing && !fullScreen && sheet == null) { tabsOpen = false; baseMenu = false }
-    BackHandler(enabled = baseEditing && sheet == null) { baseEditing = false }
+    BackHandler(enabled = base && (inBase.tabs || inBase.menu) && !inBase.editing && !fullScreen && sheet == null) { inBase.tabs = false; inBase.menu = false }
+    BackHandler(enabled = inBase.editing && sheet == null) { inBase.editing = false }
     // The sheet follows the back swipe down, the page showing under it, and
     // springs back up if the swipe is let go short.
     BackFollow(
         enabled = sheet != null,
-        onProgress = { rise.snapTo(it * BACK_SHEET_TRAVEL) },
+        onProgress = { hand.going = false; rise.snapTo(it * BACK_SHEET_TRAVEL) },
         onCancel = { scope.launch { rise.animateTo(0f, StillTokens.dropSpring.spec()) } },
         onBack = { closeSheet() },
     )
     // Another slot, or the place got a page: the start page rests again.
-    LaunchedEffect(slots.current, current.empty) { if (!current.empty) startSearch = false }
+    LaunchedEffect(slots.current, current.empty) { if (!current.empty) over.search = false }
     // At the top the bar steps aside while the new tab page's search is lifted to where it sits.
-    LaunchedEffect(startSearch, barTop) { if (barTop && startSearch) showBar(false) }
+    LaunchedEffect(over.search, barTop) { if (barTop && over.search) showBar(false) }
     BackHandler(enabled = slots.prompts.ask != null) { slots.prompts.dismiss() }
 
     // The slot row: Still's own at the bottom, or the Base layout's strip under its bar.
@@ -797,23 +784,23 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                 BaseBar(
                     address = current.takeIf { !it.empty }?.let { it.host.ifBlank { it.url } },
                     count = slots.all.count { !it.empty && !it.closing },
-                    tabsOpen = tabsOpen,
+                    tabsOpen = inBase.tabs,
                     onAddress = { editBase() },
-                    onCount = { baseEditing = false; baseMenu = false; tabsOpen = !tabsOpen },
-                    editing = baseEditing,
-                    field = baseField,
-                    onField = { if (it.text != baseField.text) baseTyped = true; baseField = it },
-                    onGo = { if (baseField.text.isNotBlank()) { baseEditing = false; slots.go(current.index, addressFor(app, baseField.text)) } },
-                    onStopEditing = { baseEditing = false },
+                    onCount = { inBase.editing = false; inBase.menu = false; inBase.tabs = !inBase.tabs },
+                    editing = inBase.editing,
+                    field = inBase.field,
+                    onField = { if (it.text != inBase.field.text) inBase.typed = true; inBase.field = it },
+                    onGo = { if (inBase.field.text.isNotBlank()) { inBase.editing = false; slots.go(current.index, addressFor(app, inBase.field.text)) } },
+                    onStopEditing = { inBase.editing = false },
                     buttons = layout.buttons,
                     bottom = bottom,
                     canBack = current.canGoBack,
                     canForward = current.canGoForward,
                     onButton = { name ->
                         when (name) {
-                            "tabs" -> { baseEditing = false; baseMenu = false; tabsOpen = !tabsOpen }
-                            "menu" -> { tabsOpen = false; baseMenu = !baseMenu }
-                            else -> { tabsOpen = false; act(name) }
+                            "tabs" -> { inBase.editing = false; inBase.menu = false; inBase.tabs = !inBase.tabs }
+                            "menu" -> { inBase.tabs = false; inBase.menu = !inBase.menu }
+                            else -> { inBase.tabs = false; act(name) }
                         }
                     },
                     modifier = Modifier.pointerInput(slideFollows) {
@@ -831,7 +818,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                 if (!change.pressed) break
                                 total += change.positionChange()
-                                tracker.addPosition(change.uptimeMillis, change.position)
+                                tracker.follow(change)
                                 if (axis == 0 && total.getDistance() > viewConfiguration.touchSlop) {
                                     axis = if (abs(total.x) > abs(total.y)) 1 else 2
                                     if (axis == 1 && slideFollows) slideStart()
@@ -862,40 +849,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                     // page says where it stood as the finger came down
                     // (assets/still-ext/ends.js); the touch itself stays the page's.
                     .pointerInput(navBottom, pageInset) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                            val slot = slots.currentSlot
-                            slot.ends = -1
-                            if (sheet != null || fullScreen || stripOn || slot.empty || down.position.y > size.height - 56.dp.toPx() - navBottom) return@awaitEachGesture
-                            scope.launch { pull.stop() }
-                            var dir = 0
-                            var from = 0f
-                            var total = Offset.Zero
-                            var pulling = false
-                            while (true) {
-                                val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                                if (event.changes.count { it.pressed } > 1) break
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed) break
-                                total += change.position - change.previousPosition
-                                if (dir == 0) {
-                                    if (total.getDistance() < viewConfiguration.touchSlop) continue
-                                    if (abs(total.y) < abs(total.x) * 1.2f) break
-                                    dir = if (total.y > 0) 1 else -1
-                                    from = total.y   // the stretch counts from here, even when the page's answer comes a frame later
-                                }
-                                val ends = slot.ends
-                                val atEnd = ends >= 0 && (ends and (if (dir > 0) 1 else 2)) != 0
-                                if (!atEnd || stripOn) continue
-                                // Behind the clock it still has a way to go: the stretch counts from its end.
-                                if (if (dir > 0) slot.raise > 0.5f else pageInset > 0 && !slot.head && slot.raise < pageInset - 0.5f) { from = total.y; continue }
-                                pulling = true
-                                val d = ((total.y - from) * dir).coerceAtLeast(0f)
-                                val h = size.height.toFloat()
-                                scope.launch { pull.snapTo(dir * PULL_MAX * (1f - kotlin.math.exp(-d / (h * 0.5f)))) }
-                            }
-                            if (pull.value != 0f || pulling) scope.launch { pull.animateTo(0f, pullSpring.spec()) }
-                        }
+                        pullPage(pagePull, slots, scope, feel, navBottom, pageInset, free = { sheet == null && !fullScreen && !strip.on }) { act("reload") }
                     }
                     // The top edge, while Still's bar sits at the top and is gone: a pull down from
                     // just under the status bar brings it back. A plain tap stays the page's.
@@ -903,7 +857,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                         if (!barTop) return@pointerInput
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                            if (down.position.y > 56.dp.toPx() || sheet != null || fullScreen || stripOn || compact.targetValue == 0f) return@awaitEachGesture
+                            if (down.position.y > 56.dp.toPx() || sheet != null || fullScreen || strip.on || compact.targetValue == 0f) return@awaitEachGesture
                             var total = Offset.Zero
                             while (true) {
                                 val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
@@ -922,11 +876,13 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                         }
                     }
                     // The bottom edge, while the bar is gone (when it is there it takes its own touches).
-                    .pointerInput(navBottom, homeBar, base) {
+                    .pointerInput(navBottom, homeBar, base, barTop, slideFollows, pullFollows) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
                             val zone = 56.dp.toPx() + navBottom
-                            if (base || barTop || down.position.y < size.height - zone || down.position.y > size.height - homeBar || sheet != null || fullScreen || stripOn) return@awaitEachGesture
+                            if (base || barTop || down.position.y < size.height - zone || down.position.y > size.height - homeBar || (sheet != null && !hand.going) || fullScreen) return@awaitEachGesture
+                            // A slide still landing finishes now, as on the bar.
+                            if (strip.on) settleStrip()
                             // A picture of the page now, as the bar takes one, so a slide starts from it.
                             if (freshPicture() == null) scope.launch { capture() }
                             // A plain tap is the page's (a site's own bottom bar keeps
@@ -944,11 +900,15 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                             while (true) {
                                 val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
                                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed) { if (sliding) change.consume(); break }
                                 total += change.position - change.previousPosition
-                                tracker.addPosition(change.uptimeMillis, change.position)
+                                if (!change.pressed) {
+                                    // A slow frame can hand over the last of the way only now.
+                                    if (sliding) change.consume() else if (pulling && pullFollows) pullSheet(-total.y)
+                                    break
+                                }
+                                tracker.follow(change)
                                 if (!summoned && total.getDistance() > viewConfiguration.touchSlop) {
-                                    if (abs(total.x) > abs(total.y)) {
+                                    if (sideways(total)) {
                                         // Along the edge: the page lets go and the slide begins.
                                         sliding = true
                                         settleStrip()
@@ -994,19 +954,20 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                     // it when it is there, so nothing on the page is pushed up
                     // (a site's own bottom bar) or left a gap for it (a video).
                     Box(Modifier.fillMaxSize().graphicsLayer {
-                        val p = pull.value
+                        val p = pagePull.stretch.value
                         scaleY = 1f + abs(p)
                         // The end you pull stays put; the page stretches away from it.
                         transformOrigin = TransformOrigin(0.5f, if (p >= 0f) 0f else 1f)
                     }) {
                         GeckoPage(session, current, pageInset, onView = { geckoView = it })
                     }
+                    RefreshPill(pagePull) { (if (base && layout.addressTop) 0 else statusTop) + (if (barTop && compact.targetValue == 0f) (barHeight - statusTop).coerceAtLeast(0) else 0) }
                 } else {
                     StartPage(
                         app,
-                        searching = startSearch,
-                        onSearching = { startSearch = it },
-                        onGo = { url -> startSearch = false; slots.go(current.index, url) },
+                        searching = over.search,
+                        onSearching = { over.search = it },
+                        onGo = { url -> over.search = false; slots.go(current.index, url) },
                         onPair = { onPairOpen(true) },
                         onAction = { act(it) },
                     )
@@ -1014,7 +975,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
 
                 // The sheet is up: the page steps back behind it.
                 val behind = sheet?.let { pictureOf(slots.current) }
-                if (behind != null && !stripOn && !current.empty) {
+                if (behind != null && !strip.on && !current.empty) {
                     // On the canvas, like the status bar above it: one surface around the page.
                     val raised = current.raise
                     Box(Modifier.underClock(statusTop).drawBehind {
@@ -1035,24 +996,24 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                 }
 
                 // The strip: the page you leave and the one you go to, side by side.
-                if (stripOn) {
-                    val to = stripTo
-                    Box(Modifier.underClock(statusTop).graphicsLayer { alpha = veil.value }.background(t.canvas)) {
+                if (strip.on) {
+                    val to = strip.to
+                    Box(Modifier.underClock(statusTop).graphicsLayer { alpha = strip.veil.value }.background(t.canvas)) {
                         val dir = when {
-                            to != null -> sign((to - stripFrom).toFloat())
-                            else -> sign(stretch.value).takeIf { it != 0f } ?: 1f
+                            to != null -> sign((to - strip.from).toFloat())
+                            else -> sign(strip.stretch.value).takeIf { it != 0f } ?: 1f
                         }
-                        StripPage(app, slots.all[stripFrom], pictureOf(stripFrom), statusTop, base, Modifier.graphicsLayer {
-                            translationX = -stripX.value * dir * size.width
-                            val s = abs(stretch.value)
+                        StripPage(app, slots.all[strip.from], pictureOf(strip.from), statusTop, base, Modifier.graphicsLayer {
+                            translationX = -strip.x.value * dir * size.width
+                            val s = abs(strip.stretch.value)
                             scaleX = 1f + s
-                            transformOrigin = TransformOrigin(if (stretch.value > 0f) 1f else 0f, 0.5f)
+                            transformOrigin = TransformOrigin(if (strip.stretch.value > 0f) 1f else 0f, 0.5f)
                         })
                         if (to != null) {
                             // An open place you are sliding to lifts its search on the way, in step with the real one.
                             StripPage(app, slots.all[to], pictureOf(to), statusTop, base, Modifier.graphicsLayer {
-                                translationX = dir * size.width * (1f - stripX.value)
-                            }, searching = startSearch && to == slots.current)
+                                translationX = dir * size.width * (1f - strip.x.value)
+                            }, searching = over.search && to == slots.current)
                         }
                     }
                 }
@@ -1068,8 +1029,8 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
             Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = topClear).padding(horizontal = 10.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            finding?.let { words ->
-                key(slots.current) { FindBar(current.session, words, Modifier) { finding = null } }
+            over.finding?.let { words ->
+                key(slots.current) { FindBar(current.session, words, Modifier) { over.finding = null } }
             }
             // Leave room for the visible slot bar when a permission card
             // scrolls in landscape. The card already handles system insets.
@@ -1085,7 +1046,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         // it down to put it away. Reading down a page puts it away too; a
         // short swipe up from just above the bottom edge brings it back.
         // Read by the bar itself, so a slide redraws the bar and not the whole screen.
-        val follow: () -> Float? = { if (stripOn) stripTo?.let { stripFrom + (it - stripFrom) * stripX.value } ?: stripFrom.toFloat() else null }
+        val follow: () -> Float? = { if (strip.on) strip.to?.let { strip.from + (it - strip.from) * strip.x.value } ?: strip.from.toFloat() else null }
         // Gone, it is not there at all, so the page's own bottom takes every touch.
         if (!fullScreen && !barGone && !base) Box(
             Modifier
@@ -1114,19 +1075,22 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                         while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) break
-                            val delta = change.positionChange()
-                            total += delta
-                            tracker.addPosition(change.uptimeMillis, change.position)
+                            total += change.positionChange()
+                            if (!change.pressed) {
+                                if (axis == 2 && pullFollows) pullSheet(-total.y)
+                                break
+                            }
+                            tracker.follow(change)
                             if (axis == 0 && total.getDistance() > viewConfiguration.touchSlop) {
-                                axis = if (abs(total.x) > abs(total.y)) 1 else 2
+                                axis = if (sideways(total)) 1 else 2
                                 if (axis == 1 && slideFollows) slideStart()
                             }
                             if (axis == 0) continue
                             change.consume()
                             if (axis == 1) {
                                 if (slideFollows) slideMove(total.x)
-                            } else if (compact.value < 0.5f && pullFollows) {
+                            } else if (pullFollows) {
+                                // Also while the bar is still coming or going: a pull is never too early.
                                 pullSheet(-total.y)
                             }
                         }
@@ -1136,7 +1100,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                             if (slideFollows) slideEnd(total.x, velocity.x)
                             else if (abs(total.x) > far || abs(velocity.x) > 900f) swiped(if (total.x < 0) "bar.swipeLeft" else "bar.swipeRight")
                         } else if (axis == 2) {
-                            val handSheet = sheet != null && sheetByHand
+                            val handSheet = sheet != null && hand.holds && !hand.going
                             when {
                                 handSheet -> releaseSheet(velocity.y)
                                 // Up is up wherever the bar sits (Settings names it so).
@@ -1186,8 +1150,9 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         fun settleSheet(velocity: Float) {
             // Shared sheet rule: closes past 35 % of its height or at 900 dp/s.
             val flick = with(density) { StillTokens.sheetCloseVelocity.dp.toPx() }
-            if (rise.value > StillTokens.sheetCloseFraction || velocity > flick) closeSheet(velocity / sheetPx)
-            else scope.launch { rise.animateTo(0f, StillTokens.dropSpring.spec()) }
+            // Thrown up it stays, however low it was: it may have been caught on its way out.
+            if (velocity > flick || velocity > -flick * 0.35f && rise.value > StillTokens.sheetCloseFraction) closeSheet(velocity / sheetPx)
+            else { hand.going = false; scope.launch { rise.animateTo(0f, StillTokens.dropSpring.spec(), initialVelocity = velocity / sheetPx) } }
         }
         val sheetDrag = rememberDraggableState { dy -> moveSheet(dy) }
         val sheetScroll = remember {
@@ -1209,11 +1174,12 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
             }
         }
         // Opened by a tap it rises by itself; pulled up, it is already under your finger.
-        LaunchedEffect(open != null) { if (open != null && !sheetByHand) { rise.snapTo(1f); rise.animateTo(0f, tween(StillTokens.sheetEnterMs, easing = StillTokens.easeDrawer)) } }
+        LaunchedEffect(open != null) { if (open != null && !hand.holds) { rise.snapTo(1f); rise.animateTo(0f, tween(StillTokens.sheetEnterMs, easing = StillTokens.easeDrawer)) } }
         if (open != null) {
             Box(
                 Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f * (1f - rise.value)))
-                    .clickable(remember { MutableInteractionSource() }, null) { closeSheet() }
+                    // Going, it takes no touches: the next pull on the bar or the edge counts at once.
+                    .then(if (hand.going) Modifier else Modifier.clickable(remember { MutableInteractionSource() }, null) { closeSheet() })
             )
             Box(
                 Modifier
@@ -1272,11 +1238,11 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                     onOpen = { url -> slots.go(if (slot.empty) open.slot else slots.current, url); sheet = null },
                     onClose = { closeSheet() },
                     // Closing a slot is a confirmed action: a confirm in the hand.
-                    onCloseSlot = { index -> Tactile.play(view, Tap.Confirm); sheet = null; closeSlot(index) },
+                    onCloseSlot = { index -> Tactile.play(hapticView, Tap.Confirm); sheet = null; closeSlot(index) },
                     onPair = { sheet = null; onPairOpen(true) },
-                    onPacks = { packsOpen = true },
-                    onFind = { words -> finding = words; closeSheet() },
-                    onNotice = { notice = it },
+                    onPacks = { over.packs = true },
+                    onFind = { words -> over.finding = words; closeSheet() },
+                    onNotice = { over.notice = it },
                     morph = BarMorph(
                         from = pillFrom,
                         open = { 1f - rise.value },
@@ -1290,33 +1256,33 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                     },
                     updatesJump = open.updatesJump,
                     holdHint = !base,
-                    onProtection = { protecting = slot; sheet = null; showBar(false) },
+                    onProtection = { over.protecting = slot; sheet = null; showBar(false) },
                 )
             }
         }
 
         // Long press on a link, an image or a video.
-        pressed?.let { element ->
+        over.pressed?.let { element ->
             key(element) {
                 PressMenu(
                     element,
-                    onPeek = { url -> peek = url },
+                    onPeek = { url -> over.peek = url },
                     onNewSlot = { url -> slots.openFromPage(current.session, url) },
                     onSave = { url -> app.downloads.fetch(url) },
-                    onNotice = { text -> notice = Notice(text) },
-                    onClose = { if (pressed === element) pressed = null },
+                    onNotice = { text -> over.notice = Notice(text) },
+                    onClose = { if (over.pressed === element) over.pressed = null },
                 )
             }
         }
         // Peek: the page in a card, taking no slot until you open it in one.
-        peek?.let { url ->
+        over.peek?.let { url ->
             key(url) {
-                Peek(app, url, onOpen = { at -> slots.openFromApp(at) }, onClose = { if (peek == url) peek = null })
+                Peek(app, url, onOpen = { at -> slots.openFromApp(at) }, onClose = { if (over.peek == url) over.peek = null })
             }
         }
-        protecting?.let { slot ->
+        over.protecting?.let { slot ->
             key(slot.index) {
-                Trusted(sheet = true) { SiteProtection(app, slot, onClose = { if (protecting === slot) protecting = null }) }
+                Trusted(sheet = true) { SiteProtection(app, slot, onClose = { if (over.protecting === slot) over.protecting = null }) }
             }
         }
         Protection.adBlockerPanel?.let { panel ->
@@ -1325,9 +1291,9 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
             }
         }
         // All five slots are in use: pick the one to replace.
-        noRoom?.let { url ->
+        over.noRoom?.let { url ->
             key(url) {
-                SlotChooser(slots.all, url, onPick = { index -> slots.open(index, url) }, onClose = { if (noRoom == url) noRoom = null })
+                SlotChooser(slots.all, url, onPick = { index -> slots.open(index, url) }, onClose = { if (over.noRoom == url) over.noRoom = null })
             }
         }
 
@@ -1337,7 +1303,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                 onPairHandled()
                 app.store.welcomed = true
                 app.store.changed()
-                if (name != null) notice = Notice(app.getString(R.string.paired_with, name))
+                if (name != null) over.notice = Notice(app.getString(R.string.paired_with, name))
             } }
         }
 
@@ -1345,29 +1311,29 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
         // What's new: the kit's sheet, open while the updater shows notes.
         WhatsNewSheet(app.updater.showing) { app.updater.showing = null }
         // Base, typing in place: suggestions or the page's actions under the bar.
-        if (base && baseEditing && !fullScreen) Box(
+        if (base && inBase.editing && !fullScreen) Box(
             if (layout.addressTop) Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars).padding(top = 56.dp)
             else Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 56.dp)
         ) {
             BaseEditPanel(
-                app, baseField.text, baseTyped, page = !current.empty,
-                onOpen = { url -> baseEditing = false; slots.go(current.index, url) },
-                onSearch = { words -> baseEditing = false; slots.go(current.index, addressFor(app, words)) },
-                onFind = if (current.empty) null else ({ words -> baseEditing = false; finding = words }),
+                app, inBase.field.text, inBase.typed, page = !current.empty,
+                onOpen = { url -> inBase.editing = false; slots.go(current.index, url) },
+                onSearch = { words -> inBase.editing = false; slots.go(current.index, addressFor(app, words)) },
+                onFind = if (current.empty) null else ({ words -> inBase.editing = false; over.finding = words }),
                 onShare = {
-                    baseEditing = false
+                    inBase.editing = false
                     context.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, current.url), null))
                 },
                 onCopy = {
-                    baseEditing = false
+                    inBase.editing = false
                     context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText(current.title, current.url))
-                    if (android.os.Build.VERSION.SDK_INT < 33) notice = Notice(app.getString(R.string.address_copied))
+                    if (android.os.Build.VERSION.SDK_INT < 33) over.notice = Notice(app.getString(R.string.address_copied))
                 },
-                onTab = { tab -> baseEditing = false; openSheet(slots.current, tab) },
+                onTab = { tab -> inBase.editing = false; openSheet(slots.current, tab) },
             )
         }
         // Base's menu: the page's quick buttons, a new slot, Bookmarks, History, Share, Settings.
-        if (base && baseMenu && !fullScreen) {
+        if (base && inBase.menu && !fullScreen) {
             val mark = if (current.empty) null else app.store.bookmarkFor(current.url)
             BaseMenu(
                 page = !current.empty,
@@ -1379,7 +1345,7 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                         val title = current.title
                         val url = current.url
                         app.store.removeBookmark(mark.guid)
-                        notice = Notice(app.getString(R.string.bookmark_removed), app.getString(R.string.undo)) { app.store.addBookmark(url, title) }
+                        over.notice = Notice(app.getString(R.string.bookmark_removed), app.getString(R.string.undo)) { app.store.addBookmark(url, title) }
                     } else app.store.addBookmark(current.url, current.title)
                 },
                 onReload = { current.session?.reload() },
@@ -1390,17 +1356,245 @@ fun BrowserScreen(app: StillApp, pairRequest: PairLink?, pairOpen: Boolean, onPa
                     context.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, current.url), null))
                 },
                 onSettings = { openTab(2) },
-                onClose = { baseMenu = false },
+                onClose = { inBase.menu = false },
             )
         }
-        if (packsOpen) LocalPacks.current?.let { packs -> PacksScreen(packs) { packsOpen = false } }
+        if (over.packs) LocalPacks.current?.let { packs -> PacksScreen(packs) { over.packs = false } }
 
         // Toast: Still's shared toast, a true pill above the bar with at most
         // one action, over everything (sheets too) so it is never hidden.
-        notice?.let { n ->
+        over.notice?.let { n ->
             key(n) {
-                Toast(n, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)).padding(start = 16.dp, end = 16.dp, bottom = if (WindowInsets.ime.getBottom(density) > 0) 12.dp else 72.dp)) { if (notice === n) notice = null }
+                Toast(n, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)).padding(start = 16.dp, end = 16.dp, bottom = if (WindowInsets.ime.getBottom(density) > 0) 12.dp else 72.dp)) { if (over.notice === n) over.notice = null }
             }
+        }
+    }
+}
+
+/** The page strip while pages slide (see BrowserScreen). */
+private class Strip {
+    var on by mutableStateOf(false)
+    var from by mutableIntStateOf(0)
+    var to by mutableStateOf<Int?>(null)
+    /** 0 on the page you left, 1 on the next. */
+    val x = Animatable(0f)
+    /** + the right edge is pushed, - the left. */
+    val stretch = Animatable(0f)
+    /** The pictures fade as the live page takes over. */
+    val veil = Animatable(1f)
+    var job by mutableStateOf<kotlinx.coroutines.Job?>(null)
+}
+
+/** What lies over the page. */
+private class Over {
+    /** The long-press menu. */
+    var pressed by mutableStateOf<GeckoSession.ContentDelegate.ContextElement?>(null)
+    var peek by mutableStateOf<String?>(null)
+    /** The slot chooser, for this address. */
+    var noRoom by mutableStateOf<String?>(null)
+    /** The page's site protection card. */
+    var protecting by mutableStateOf<Slot?>(null)
+    var finding by mutableStateOf<String?>(null)
+    var notice by mutableStateOf<Notice?>(null)
+    /** An open place's start page is searching (its box risen to the top). */
+    var search by mutableStateOf(false)
+    /** The Packs page, over everything (Settings, Theme, Packs). */
+    var packs by mutableStateOf(false)
+}
+
+/** The Base layout: its tab strip, its menu, and the address typed in place at the top. */
+private class BaseState {
+    var menu by mutableStateOf(false)
+    var tabs by mutableStateOf(false)
+    var editing by mutableStateOf(false)
+    var field by mutableStateOf(TextFieldValue())
+    var typed by mutableStateOf(false)
+}
+
+/** When the last picture of the page was taken. */
+private class Taken {
+    var tick by mutableIntStateOf(-1)
+    var at by mutableStateOf(0L)
+    /** The page was still loading: it never counts as fresh, so the finished page (and the status bar's colour) is taken again. */
+    var loading by mutableStateOf(false)
+}
+
+/**
+ * A video filling the screen: the system bars step away (a swipe brings
+ * them back for a moment) and a wide video turns the phone sideways.
+ */
+@Composable
+private fun VideoBars(fullScreen: Boolean, fullWide: Boolean) {
+    val view = LocalView.current
+    LaunchedEffect(fullScreen, fullWide) {
+        val activity = view.context as? android.app.Activity ?: return@LaunchedEffect
+        val bars = WindowCompat.getInsetsController(activity.window, view)
+        if (fullScreen) {
+            bars.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            bars.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        } else {
+            bars.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        }
+        activity.requestedOrientation =
+            if (fullScreen && fullWide) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
+    DisposableEffect(Unit) {
+        onDispose { (view.context as? android.app.Activity)?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+    }
+}
+
+/** How the sheet stands to the thumb. */
+private class SheetHand {
+    /** Pulled up by hand, not raised by a tap. */
+    var holds by mutableStateOf(false)
+    /** On its way out: a new pull or tap takes it back instead of being swallowed. */
+    var going by mutableStateOf(false)
+    /** Where it stood when the thumb took it (1 = below the screen). */
+    var from = 1f
+    /** Where the thumb has it now. */
+    var at = 1f
+}
+
+/** Every point of the finger, also those a slow frame gathered into one event. */
+private fun VelocityTracker.follow(change: androidx.compose.ui.input.pointer.PointerInputChange) {
+    change.historical.forEach { addPosition(it.uptimeMillis, it.position) }
+    addPosition(change.uptimeMillis, change.position)
+}
+
+/** Still Search keeps clear of the clock itself: how much of it lies over the page. */
+@Composable
+private fun TellClock(app: StillApp, top: Int, fullScreen: Boolean) {
+    val density = LocalDensity.current.density
+    androidx.compose.runtime.SideEffect { if (!fullScreen) app.clock = top / density }
+}
+
+/** A page pulled past its end by a finger. */
+private class PagePull {
+    /** How far it stretches: + at its top, - at its bottom. */
+    val stretch = Animatable(0f)
+    /** How far a pull down is on its way to loading the page again (1 = there). */
+    val refresh = Animatable(0f)
+    var busy by mutableStateOf(false)
+}
+
+/** Pulled down to load again: the round Reload stays until the page has come, then goes back up. */
+@Composable
+private fun LoadAgain(state: PagePull, slots: app.still.browser.web.Slots) {
+    LaunchedEffect(state.busy) {
+        if (!state.busy) return@LaunchedEffect
+        launch { state.refresh.animateTo(1f, StillTokens.dropSpring.spec()) }
+        val slot = slots.currentSlot
+        delay(600)
+        withTimeoutOrNull(12_000) { androidx.compose.runtime.snapshotFlow { slot.loading && slots.currentSlot === slot }.first { !it } }
+        state.refresh.animateTo(0f, tween(StillTokens.sheetExitMs, easing = StillTokens.easeOut))
+        state.busy = false
+    }
+}
+
+/**
+ * A page pulled past its top or bottom stretches with the finger and springs back; pulled far
+ * enough at its top, letting go loads it again ([onRefresh]). The page says where it stood as
+ * the finger came down (assets/still-ext/ends.js); the touch itself stays the page's.
+ */
+private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.pullPage(
+    state: PagePull,
+    slots: app.still.browser.web.Slots,
+    scope: kotlinx.coroutines.CoroutineScope,
+    feel: Feel,
+    navBottom: Int,
+    pageInset: Int,
+    free: () -> Boolean,
+    onRefresh: () -> Unit,
+) = awaitEachGesture {
+    val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+    val slot = slots.currentSlot
+    slot.ends = -1
+    if (!free() || slot.empty || down.position.y > size.height - 56.dp.toPx() - navBottom) return@awaitEachGesture
+    scope.launch { state.stretch.stop() }
+    var dir = 0
+    var from = 0f
+    var total = Offset.Zero
+    var pulling = false
+    var armed = false
+    var letGo = false
+    while (true) {
+        val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+        if (event.changes.count { it.pressed } > 1) break
+        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+        if (!change.pressed) { letGo = true; break }
+        total += change.position - change.previousPosition
+        if (dir == 0) {
+            if (total.getDistance() < viewConfiguration.touchSlop) continue
+            if (abs(total.y) < abs(total.x) * 1.2f) break
+            // Held still first: this finger selects text or carries something.
+            if (change.uptimeMillis - down.uptimeMillis > viewConfiguration.longPressTimeoutMillis) break
+            dir = if (total.y > 0) 1 else -1
+            from = total.y   // the stretch counts from here, even when the page's answer comes a frame later
+        }
+        val ends = slot.ends
+        // A page that cannot say (an error page, one still busy): the engine knows where it stands.
+        val atEnd = if (ends >= 0) (ends and (if (dir > 0) 1 else 2)) != 0 else dir > 0 && slot.scrollY <= 0.5f && slot.view?.takesTouch == true
+        if (!atEnd || !free()) {
+            // The page took the finger for itself after all (a map, a game).
+            if (pulling) { if (armed) { armed = false; feel.disarm() }; break }
+            continue
+        }
+        // Behind the clock it still has a way to go: the stretch counts from its end.
+        if (if (dir > 0) slot.raise > 0.5f && !slot.own else pageInset > 0 && !slot.head && slot.raise < pageInset - 0.5f) { from = total.y; continue }
+        pulling = true
+        val d = ((total.y - from) * dir).coerceAtLeast(0f)
+        val h = size.height.toFloat()
+        scope.launch { state.stretch.snapTo(dir * PULL_MAX * (1f - kotlin.math.exp(-d / (h * 0.5f)))) }
+        if (dir > 0 && !state.busy) {
+            val far = d / REFRESH_AT.toPx()
+            scope.launch { state.refresh.snapTo(far) }
+            val past = far >= if (armed) 0.88f else 1f
+            if (past != armed) { armed = past; if (past) feel.arm() else feel.disarm() }
+        }
+    }
+    if (armed && letGo) { state.busy = true; onRefresh() }
+    else if (!state.busy && state.refresh.value > 0f) scope.launch { state.refresh.animateTo(0f, StillTokens.roomSpring.spec()) }
+    if (state.stretch.value != 0f || pulling) scope.launch { state.stretch.animateTo(0f, pullSpring.spec()) }
+}
+
+/**
+ * Pulling a page down past its top: a round Reload comes down with the finger, turning with it,
+ * and lights up where letting go loads the page again. It turns on until the page is there.
+ */
+@Composable
+private fun RefreshPill(state: PagePull, topClear: () -> Int) {
+    val t = LocalStill.current
+    val busy = state.busy
+    val pulled = { state.refresh.value }
+    val shown by remember { androidx.compose.runtime.derivedStateOf { pulled() > 0.02f } }
+    if (!shown && !busy) return
+    val armed by remember { androidx.compose.runtime.derivedStateOf { pulled() >= 1f } }
+    val lit by androidx.compose.animation.core.animateFloatAsState(if (armed || busy) 1f else 0.45f, tween(StillTokens.pressOutMs), label = "lit")
+    val turn = remember { Animatable(0f) }
+    LaunchedEffect(busy) {
+        if (busy) { turn.snapTo(0f); while (true) { turn.animateTo(360f, tween(900, easing = LinearEasing)); turn.snapTo(0f) } }
+    }
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        Box(
+            Modifier
+                .graphicsLayer {
+                    val p = pulled()
+                    // With the finger up to the line, then heavier.
+                    val k = if (p <= 1f) p else 1f + 0.35f * (1f - 1f / (1f + (p - 1f)))
+                    val rest = topClear() + 12.dp.toPx()
+                    translationY = (rest + size.height) * k - size.height
+                    alpha = (p * 2.5f).coerceIn(0f, 1f)
+                    val s = 0.8f + 0.2f * p.coerceIn(0f, 1f)
+                    scaleX = s; scaleY = s
+                }
+                .size(44.dp)
+                .clip(androidx.compose.foundation.shape.CircleShape)
+                .background(t.c.pillStrong)
+                .border(1.dp, t.c.line, androidx.compose.foundation.shape.CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            GlyphIcon(StillGlyph.Reload, t.c.text, 21.dp, Modifier.graphicsLayer { alpha = lit; rotationZ = if (busy) 270f + turn.value else pulled().coerceAtMost(1.6f) * 270f })
         }
     }
 }
@@ -1762,7 +1956,7 @@ private fun StartPage(
                     onDragStart = { begin(); tracker.resetTracking(); lifting = searchingNow },
                     onVerticalDrag = { change, dy ->
                         change.consume()
-                        tracker.addPosition(change.uptimeMillis, change.position)
+                        tracker.follow(change)
                         drag.moved += dy
                         val moved = drag.moved
                         if (lifting) settleBy(moved)
