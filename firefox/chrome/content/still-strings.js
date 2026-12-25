@@ -621,6 +621,7 @@ globalThis.stillTranslator.words = {
   "{step} “{target}”": "{step}: „{target}“",
   "Still controls": "Bedienung von Still",
   "Still couldn’t verify {site}. Someone could be impersonating this site. Don’t enter passwords or payment details.": "Still konnte {site} nicht bestätigen. Jemand könnte sich als diese Seite ausgeben. Gib keine Passwörter oder Zahlungsdaten ein.",
+  "Still has no private windows yet. Nothing was opened": "Still hat noch keine privaten Fenster. Es wurde nichts geöffnet",
   "Still may not use the microphone. Allow it in the system's privacy settings.": "Still darf das Mikrofon nicht benutzen. Erlaube es in den Datenschutzeinstellungen des Systems.",
   "Still Search found nothing for “{query}”. Try fewer or different words.": "Still Search hat nichts zu „{query}“ gefunden. Versuche weniger oder andere Wörter.",
   "Still Search is not responding": "Still Search antwortet nicht",

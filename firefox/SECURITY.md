@@ -175,6 +175,11 @@ in `/etc/firefox/policies` may also lock this. Firefox then uses that file
 instead of any policy file of Still's, so Still never relies on its own
 policy file.
 
+**No private windows yet.** Still has none, so nothing offers one: the menus
+and the shortcut are gone (`StillPrivate.sys.mjs`). An address another program
+sends with `--private-window` is not opened, because it would land in your
+normal session and history. Still says so in one line.
+
 **Logins and passkeys.** Passkeys are encrypted with the system keyring
 (libsecret) and confirmed with the account password
 (`StillPasskeys.sys.mjs`). Phone sync seals logins and cookies end to end.

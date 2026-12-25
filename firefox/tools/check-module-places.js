@@ -160,9 +160,9 @@ const ID = 'org.still-test.dots';
     await wait(1500);
     await never('the page crashed');
 
-    // A private window: nothing at all.
-    const quiet = await run('const p = OpenBrowserWindow({ private: true }); await new Promise((r) => setTimeout(r, 5000)); const n = p.document.querySelectorAll("browser.st-slot-frame").length; p.close(); return n;');
-    assert.equal(quiet, 0, 'no module in a private window');
+    // A private window: Still has none and closes it, with nothing drawn until then.
+    const quiet = await run('const p = OpenBrowserWindow({ private: true }); let drawn = 0; for (let i = 0; i < 50 && p && !p.closed; i++) { drawn += p.document?.querySelectorAll("browser.st-slot-frame").length || 0; await new Promise((r) => setTimeout(r, 100)); } return { drawn, closed: !p || p.closed };');
+    assert.deepEqual(quiet, { drawn: 0, closed: true }, 'no module in a private window, and no such window');
     assert.ok(await run('return look.looks') > 100, 'it was looked at');
     assert.deepEqual(left, [], 'drawn over something else');
     console.log('PASS places of a module');

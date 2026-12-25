@@ -32,6 +32,7 @@
     "firefox:check-google-chooser": "node firefox/tools/check-google-chooser.mjs",
     "firefox:check-search-recovery": "node firefox/build.js && node firefox/tools/check-search-recovery.js",
     "firefox:check-security": "node firefox/build.js && node firefox/tools/check-security.js",
+    "firefox:check-private-window": "node firefox/build.js && node firefox/tools/check-private-window.js",
     "firefox:check-sandbox": "node firefox/build.js && node firefox/tools/check-sandbox.js",
     "firefox:check-sandbox-devices": "node firefox/build.js && node firefox/tools/check-sandbox-devices.js",
     "firefox:check-watch-refresh": "node firefox/build.js && node firefox/tools/check-watch-refresh.js",

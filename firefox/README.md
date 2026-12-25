@@ -353,6 +353,8 @@ and live view as above).
 - `npm run firefox:check-chat` checks the side chat with a fake ACP agent
   (`tools/fake-acp-agent.js`); `-- --real` adds one plain Codex reply and
   `-- --t3` one T3 Code thread (both without tools).
+- `npm run firefox:check-private-window` checks that nothing offers a private
+  window and that an address sent with `--private-window` is not opened.
 - `npm run firefox:check-arrange` drags slots, drops links, text and agent
   tabs on them, and checks the agent's pointer, panel and a real agent client
   on disposable headless profiles. Set `STILL_CHECK_THEME=dark` for another

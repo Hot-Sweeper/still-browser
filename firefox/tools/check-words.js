@@ -16,7 +16,7 @@ const acorn = (() => {
 })();
 
 const FILES = [...['still-window.js', 'still-settings.js', 'still-chat.js', 'still-logins.js', 'still-passkeys.js', 'still-packs.js', 'still-address.js', 'still-slots.js', 'pages.js', 'pages-kit.js',
-  'whatsnew-page.js', 'StillUpdateRow.sys.mjs', 'StillChat.sys.mjs', 'StillImport.sys.mjs', 'StillPageChild.sys.mjs', 'StillAgent.sys.mjs'].map((name) => content + name),
+  'whatsnew-page.js', 'StillUpdateRow.sys.mjs', 'StillChat.sys.mjs', 'StillImport.sys.mjs', 'StillPageChild.sys.mjs', 'StillAgent.sys.mjs', 'StillPrivate.sys.mjs'].map((name) => content + name),
   'firefox/extension/newtab.js', 'firefox/extension/searxng-summary.js'];
 /** Pages whose own text and labels are put into the person's language after they load (build.js). */
 const PAGES = ['firefox/extension/newtab.html'];
