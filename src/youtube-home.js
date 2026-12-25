@@ -1,11 +1,15 @@
 (() => {
-  const VERSION = 35;
+  const VERSION = 36;
   const existing = window.__stillYouTubeHome;
   if (existing?.version === VERSION) {
     existing.update(window.__stillLearningFilterConfig || {});
     return;
   }
   existing?.destroy?.();
+
+  // Its words (youtube-words.js); the old Windows build has none and stays English.
+  const words = window.__stillYouTubeWords;
+  const speak = words?.speak || ((text, values = {}) => text.replace(/\{(\w+)\}/g, (hole, name) => values[name] ?? hole));
 
   const CARD_SELECTOR = [
     'ytd-rich-item-renderer',
@@ -159,7 +163,7 @@
       const retry = document.createElement('button');
       retry.type = 'button';
       retry.className = 'still-home-retry';
-      retry.textContent = 'Could not load videos. Try again';
+      retry.textContent = speak('Could not load videos. Try again');
       retry.onclick = () => { renderedSignature = ''; renderHome(); };
       feed.replaceChildren(retry);
     });
@@ -220,15 +224,9 @@
   }
 
   function compactViews(count) {
-    const scales = [
-      [1e9, 'Mrd.'],
-      [1e6, 'Mio.'],
-      [1e3, 'K']
-    ];
-    const scale = scales.find(([threshold]) => count >= threshold);
-    if (!scale) return new Intl.NumberFormat().format(count);
-    const value = count / scale[0];
-    return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: value < 100 ? 1 : 0 }).format(value)}${scale[1]}`;
+    // 1.2M and 12K, but 123K: a fraction only while the number is short.
+    const maximumFractionDigits = String(count).length % 3 ? 1 : 0;
+    return new Intl.NumberFormat(words?.locale, { notation: 'compact', maximumFractionDigits }).format(count);
   }
 
   function compactViewPart(part) {
@@ -241,7 +239,7 @@
     const number = multiplier === 1
       ? Number(match[1].replace(/[^\d]/g, ''))
       : Number(match[1].replace(/\s/g, '').replace(',', '.')) * multiplier;
-    return Number.isFinite(number) ? `${compactViews(number)} ${match[3]}` : part;
+    return Number.isFinite(number) ? speak(number === 1 ? '{count} view' : '{count} views', { count: compactViews(number) }) : part;
   }
 
   function cleanVideoMeta(value, channel) {
@@ -505,15 +503,16 @@
     if (!Number.isFinite(time)) return '';
     const elapsed = Math.max(0, Date.now() - time);
     const minutes = Math.floor(elapsed / 60000);
-    if (minutes < 1) return 'Just now';
-    if (minutes < 60) return `${minutes}m ago`;
+    if (minutes < 1) return speak('Just now');
+    const ago = new Intl.RelativeTimeFormat(words?.locale || 'en', { style: words?.locale ? 'short' : 'narrow' });
+    if (minutes < 60) return ago.format(-minutes, 'minute');
     const hours = Math.floor(minutes / 60);
-    if (hours < 24) return `${hours}h ago`;
+    if (hours < 24) return ago.format(-hours, 'hour');
     const days = Math.floor(hours / 24);
-    if (days < 7) return `${days}d ago`;
+    if (days < 7) return ago.format(-days, 'day');
     const weeks = Math.floor(days / 7);
-    if (weeks < 8) return `${weeks}w ago`;
-    return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(new Date(time));
+    if (weeks < 8) return ago.format(-weeks, 'week');
+    return new Intl.DateTimeFormat(words?.locale, { month: 'short', day: 'numeric' }).format(new Date(time));
   }
 
   function subscribedChannelNames() {
@@ -967,13 +966,13 @@
     const apply = id => {
       if (!/^UC[\w-]{22}$/.test(id)) return;
       profile.href = '/channel/' + id;
-      profile.lastChild.textContent = 'My channel';
+      profile.lastChild.textContent = speak('My channel');
       const edit = document.createElement('a');
       edit.href = 'https://studio.youtube.com/channel/' + id + '/editing/profile';
-      edit.append(staticIcon('m4 16 12-12a2.83 2.83 0 0 1 4 4L8 20l-5 1ZM14 6l4 4'), 'Customize channel');
+      edit.append(staticIcon('m4 16 12-12a2.83 2.83 0 0 1 4 4L8 20l-5 1ZM14 6l4 4'), speak('Customize channel'));
       const post = document.createElement('a');
       post.href = profile.href + '/posts#still-create-post';
-      post.append(staticIcon('M12 5v14M5 12h14'), 'Create post');
+      post.append(staticIcon('M12 5v14M5 12h14'), speak('Create post'));
       studio.after(edit, post);
     };
     if (channel !== '/feed/you') return apply(channel.split('/').pop());
@@ -994,7 +993,7 @@
     clearAccountRequest();
     const menu = document.createElement('nav');
     menu.id = 'still-youtube-account-menu';
-    menu.setAttribute('aria-label', 'YouTube account');
+    menu.setAttribute('aria-label', speak('YouTube account'));
     const add = (label, href, icon) => {
       const row = document.createElement(href ? 'a' : 'button');
       if (href) row.href = href;
@@ -1006,19 +1005,19 @@
     const avatar = nativeAccountButton();
     const signIn = document.querySelector('ytd-masthead a[href*="accounts.google.com"], ytd-masthead a[href*="ServiceLogin"], ytd-masthead a[href^="/signin"]');
     if (!avatar && (signIn || window.ytcfg?.get?.('LOGGED_IN') === false)) {
-      add('Sign in', signIn?.href || '/signin', accountIcon);
+      add(speak('Sign in'), signIn?.href || '/signin', accountIcon);
     } else {
       // Let YouTube resolve the active channel, even after switching Brand Accounts.
       const channel = myChannelUrl();
-      const profile = add(channel === '/feed/you' ? 'YouTube profile' : 'My channel', channel, accountIcon);
+      const profile = add(channel === '/feed/you' ? speak('YouTube profile') : speak('My channel'), channel, accountIcon);
       const studio = add('YouTube Studio', 'https://studio.youtube.com/', 'M12 2 21 7v10l-9 5-9-5V7ZM10 8.5v7l6-3.5Z');
       resolveProfileLinks(menu, profile, studio, channel);
       menu.appendChild(document.createElement('hr'));
     }
-    add('Switch account', '/channel_switcher', 'M3 8h17l-4-4M21 16H4l4 4');
-    add('Google Account', 'https://myaccount.google.com/', 'M13 4h7v7M20 4 10 14M10 5H4v15h15v-6');
+    add(speak('Switch account'), '/channel_switcher', 'M3 8h17l-4-4M21 16H4l4 4');
+    add(speak('Google Account'), 'https://myaccount.google.com/', 'M13 4h7v7M20 4 10 14M10 5H4v15h15v-6');
     if (avatar) {
-      const native = add('YouTube account menu', '', 'M4 6h16M4 12h16M4 18h16');
+      const native = add(speak('YouTube account menu'), '', 'M4 6h16M4 12h16M4 18h16');
       native.addEventListener('click', event => {
         event.stopPropagation();
         openNativeAccount(button);
@@ -1027,7 +1026,7 @@
     if (nativeFailed) {
       const status = document.createElement('p');
       status.setAttribute('role', 'status');
-      status.textContent = 'YouTube could not open its menu.';
+      status.textContent = speak('YouTube could not open its menu.');
       menu.appendChild(status);
     }
     menu.addEventListener('keydown', event => {
@@ -1159,8 +1158,8 @@
       button.id = 'still-youtube-my-channel';
       button.type = 'button';
       button.setAttribute('aria-expanded', 'false');
-      button.setAttribute('aria-label', 'YouTube account');
-      button.title = 'YouTube account';
+      button.setAttribute('aria-label', speak('YouTube account'));
+      button.title = speak('YouTube account');
       button.appendChild(staticIcon(accountIcon));
       button.addEventListener('click', () => {
         if (document.querySelector('#still-youtube-account-menu')) clearAccountRequest();
@@ -1214,7 +1213,7 @@
     );
     const baseUrl = location.origin + location.pathname.match(/^\/(?:@[^/]+|(?:channel|c|user)\/[^/]+)/i)[0];
     const subscribeButton = useNativeDom && nativeSubscribeButton();
-    const subscribeLabel = cleanText(subscribeButton?.textContent, 80) || 'Subscribe';
+    const subscribeLabel = cleanText(subscribeButton?.textContent, 80) || speak('Subscribe');
     let tabs = [...(useNativeDom ? document.querySelectorAll('yt-tab-group-shape yt-tab-shape[tab-title]') : [])]
       .map((tab) => ({
         label: cleanText(tab.getAttribute('tab-title') || tab.textContent, 40),
@@ -1442,13 +1441,13 @@
   function feedModeControl() {
     const control = document.createElement('nav');
     control.className = 'still-feed-mode';
-    control.setAttribute('aria-label', 'YouTube feeds');
+    control.setAttribute('aria-label', speak('YouTube feeds'));
     [
-      ['normal', 'Normal'],
-      ['selective', 'Selective'],
-      ['music', 'Music'],
-      ['subscriptions', 'Subscriptions'],
-      ['history', 'History']
+      ['normal', speak('Normal')],
+      ['selective', speak('Selective')],
+      ['music', speak('Music')],
+      ['subscriptions', speak('Subscriptions')],
+      ['history', speak('History')]
     ].forEach(([value, label]) => {
       const button = document.createElement('button');
       button.type = 'button';
@@ -1474,7 +1473,7 @@
     edge.id = 'still-youtube-native-mode';
     const trigger = document.createElement('button');
     trigger.type = 'button';
-    trigger.title = 'YouTube feeds';
+    trigger.title = speak('YouTube feeds');
     trigger.setAttribute('aria-label', trigger.title);
     trigger.append(staticIcon('M9 6l6 6-6 6'));
     const modes = feedModeControl();
@@ -1505,7 +1504,7 @@
   function navigationList() {
     const nav = document.createElement('nav');
     nav.className = 'still-shelf-scroll';
-    nav.setAttribute('aria-label', 'YouTube navigation');
+    nav.setAttribute('aria-label', speak('YouTube navigation'));
     const group = (...items) => {
       const section = document.createElement('div');
       section.className = 'still-shelf-group';
@@ -1520,7 +1519,7 @@
       row.dataset.feed = value;
       return row;
     };
-    const home = shelfAction('Home', 'M3 10 12 3l9 7v11h-6v-7H9v7H3z', () => {
+    const home = shelfAction(speak('Home'), 'M3 10 12 3l9 7v11h-6v-7H9v7H3z', () => {
       if (!['normal', 'selective'].includes(feedMode)) setFeedMode('selective');
       if (!isHome()) location.assign('/');
       else document.querySelector('#still-youtube-home')?.scrollTo(0, 0);
@@ -1528,20 +1527,20 @@
     home.dataset.feed = 'home';
     group(
       home,
-      mode('Subscriptions', 'M8 3h8M5 6h14M3 10h18v11H3zM10 13l4 2.5-4 2.5z', 'subscriptions'),
-      mode('Music', 'M9 17V5l11-2v12M9 17a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0Zm11-2a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0Z', 'music')
+      mode(speak('Subscriptions'), 'M8 3h8M5 6h14M3 10h18v11H3zM10 13l4 2.5-4 2.5z', 'subscriptions'),
+      mode(speak('Music'), 'M9 17V5l11-2v12M9 17a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0Zm11-2a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0Z', 'music')
     );
     group(
-      mode('History', 'M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l4 2', 'history'),
-      shelfAction('Playlists', 'M3 5h16M3 10h11M3 15h8m5-2 6 4-6 4z', '/feed/playlists'),
-      shelfAction('Watch later', 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 7v5l4 2', '/playlist?list=WL'),
-      shelfAction('Liked videos', 'M7 10v11H3V10zm0 0 5-7q3 0 2 4l-1 3h6q3 0 2 3l-2 6q-.6 2-3 2H7', '/playlist?list=LL')
+      mode(speak('History'), 'M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l4 2', 'history'),
+      shelfAction(speak('Playlists'), 'M3 5h16M3 10h11M3 15h8m5-2 6 4-6 4z', '/feed/playlists'),
+      shelfAction(speak('Watch later'), 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 7v5l4 2', '/playlist?list=WL'),
+      shelfAction(speak('Liked videos'), 'M7 10v11H3V10zm0 0 5-7q3 0 2 4l-1 3h6q3 0 2 3l-2 6q-.6 2-3 2H7', '/playlist?list=LL')
     );
     group(
       shelfAction('YouTube Studio', 'M12 2l9 5v10l-9 5-9-5V7zM10 8l6 4-6 4z', 'https://studio.youtube.com/'),
-      shelfAction('Manage sources', 'M3 6h5m4 0h9M3 12h11m4 0h3M3 18h3m4 0h11M8 4h4v4H8zM14 10h4v4h-4zM6 16h4v4H6z', manageSources),
+      shelfAction(speak('Manage sources'), 'M3 6h5m4 0h9M3 12h11m4 0h3M3 18h3m4 0h11M8 4h4v4H8zM14 10h4v4h-4zM6 16h4v4H6z', manageSources),
       colorToggle(),
-      shelfAction('YouTube settings', 'M10 3h4l.6 2.4 2 .9 2.2-1.1 2 3.6-1.8 1.7v3l1.8 1.7-2 3.6-2.2-1.1-2 .9L14 21h-4l-.6-2.4-2-.9-2.2 1.1-2-3.6L5 13.5v-3L3.2 8.8l2-3.6 2.2 1.1 2-.9zM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z', '/account')
+      shelfAction(speak('YouTube settings'), 'M10 3h4l.6 2.4 2 .9 2.2-1.1 2 3.6-1.8 1.7v3l1.8 1.7-2 3.6-2.2-1.1-2 .9L14 21h-4l-.6-2.4-2-.9-2.2 1.1-2-3.6L5 13.5v-3L3.2 8.8l2-3.6 2.2 1.1 2-.9zM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z', '/account')
     );
     return nav;
   }
@@ -1568,7 +1567,7 @@
     const input = document.createElement('input');
     input.type = 'search';
     input.className = 'still-source-search';
-    input.placeholder = 'Find a channel';
+    input.placeholder = speak('Find a channel');
     input.setAttribute('aria-label', input.placeholder);
     const list = document.createElement('div');
     list.className = 'still-source-list still-shelf-scroll';
@@ -1583,7 +1582,7 @@
         if (!link.hidden) found++;
       }
       message.hidden = found > 0;
-      message.textContent = found ? '' : query ? 'No matching channels.' : list.dataset.empty;
+      message.textContent = found ? '' : query ? speak('No matching channels.') : list.dataset.empty;
     };
     input.addEventListener('input', filter);
     shelf.addEventListener('beforetoggle', (event) => {
@@ -1600,9 +1599,9 @@
     });
     const footer = document.createElement('div');
     footer.className = 'still-shelf-group';
-    const subscriptions = shelfAction('All subscriptions', 'M3 5h18M3 12h18M3 19h18', '/feed/channels');
-    const manage = shelfAction('Manage sources', 'M4 5h16M4 12h16M4 19h16M9 3v4m7 3v4m-9 3v4', manageSources);
-    const refresh = shelfAction('Refresh feed', 'M20 5v6h-6M4 19v-6h6M20 11a8 8 0 0 0-14-4M4 13a8 8 0 0 0 14 4', () => {
+    const subscriptions = shelfAction(speak('All subscriptions'), 'M3 5h18M3 12h18M3 19h18', '/feed/channels');
+    const manage = shelfAction(speak('Manage sources'), 'M4 5h16M4 12h16M4 19h16M9 3v4m7 3v4m-9 3v4', manageSources);
+    const refresh = shelfAction(speak('Refresh feed'), 'M20 5v6h-6M4 19v-6h6M20 11a8 8 0 0 0-14-4M4 13a8 8 0 0 0 14 4', () => {
       if (feedMode === 'subscriptions') loadSubscriptions(true);
       else if (feedMode === 'history') loadHistory(true);
       else location.reload();
@@ -1621,12 +1620,12 @@
       if (last === key) return;
       last = key;
       shelf.querySelector('h2').textContent = ({
-        normal: 'In your feed', music: 'Music channels', subscriptions: 'Subscribed channels',
-        history: 'Recently watched', selective: 'Your sources'
+        normal: speak('In your feed'), music: speak('Music channels'), subscriptions: speak('Subscribed channels'),
+        history: speak('Recently watched'), selective: speak('Your sources')
       })[feedMode];
       subscriptions.hidden = feedMode !== 'subscriptions';
       manage.hidden = feedMode === 'subscriptions';
-      list.dataset.empty = loading ? 'Loading channels…' : feedMode === 'selective' ? 'Choose sources to fill this list.' : 'No channels in this feed yet.';
+      list.dataset.empty = loading ? speak('Loading channels…') : feedMode === 'selective' ? speak('Choose sources to fill this list.') : speak('No channels in this feed yet.');
       const rows = new Map([...list.querySelectorAll('.still-source')].map(row => [row.href, row]));
       const keep = new Set();
       let previous = message;
@@ -1660,7 +1659,7 @@
     const grip = document.createElement('div');
     grip.className = 'still-shelf-grip';
     grip.setAttribute('role', 'separator');
-    grip.setAttribute('aria-label', 'Panel width');
+    grip.setAttribute('aria-label', speak('Panel width'));
     grip.setAttribute('aria-orientation', 'vertical');
     grip.tabIndex = 0;
     const direction = side === 'left' ? 1 : -1;
@@ -1733,7 +1732,7 @@
     shelf.className = 'still-shelf';
     shelf.id = 'still-shelf-' + side;
     shelf.popover = 'auto';
-    const label = left ? 'YouTube navigation' : 'Channels';
+    const label = left ? speak('YouTube navigation') : speak('Channels');
     shelf.setAttribute('aria-label', label);
     const trigger = document.createElement('button');
     trigger.type = 'button';
@@ -1754,7 +1753,7 @@
     title.textContent = 'YouTube';
     const close = document.createElement('button');
     close.type = 'button';
-    close.setAttribute('aria-label', 'Close ' + label);
+    close.setAttribute('aria-label', speak('Close {panel}', { panel: label }));
     close.append(staticIcon('M6 6l12 12M6 18 18 6'));
     close.popoverTargetElement = shelf;
     close.popoverTargetAction = 'hide';
@@ -1849,7 +1848,7 @@
     const logo = document.createElement('a');
     logo.className = 'still-home-logo';
     logo.href = 'https://www.youtube.com/';
-    logo.setAttribute('aria-label', 'YouTube home');
+    logo.setAttribute('aria-label', speak('YouTube home'));
     const image = document.createElement('img');
     image.src = YOUTUBE_LOGO;
     image.alt = 'YouTube';
@@ -1863,7 +1862,7 @@
     const link = document.createElement('a');
     link.className = 'still-channel-corner-home';
     link.href = 'https://www.youtube.com/';
-    link.setAttribute('aria-label', 'YouTube home');
+    link.setAttribute('aria-label', speak('YouTube home'));
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('viewBox', '0 0 68 48');
     svg.setAttribute('aria-hidden', 'true');
@@ -1885,15 +1884,15 @@
     viewer.className = 'still-channel-avatar-viewer';
     viewer.setAttribute('role', 'dialog');
     viewer.setAttribute('aria-modal', 'true');
-    viewer.setAttribute('aria-label', `${channel.title} profile picture`);
+    viewer.setAttribute('aria-label', speak('{channel} profile picture', { channel: channel.title }));
     const close = document.createElement('button');
     close.type = 'button';
     close.className = 'still-channel-avatar-close';
-    close.setAttribute('aria-label', 'Close profile picture');
+    close.setAttribute('aria-label', speak('Close profile picture'));
     close.textContent = '×';
     const image = document.createElement('img');
     image.src = channel.avatar;
-    image.alt = `${channel.title} profile picture`;
+    image.alt = speak('{channel} profile picture', { channel: channel.title });
     image.decoding = 'async';
     image.referrerPolicy = 'no-referrer';
     const dismiss = () => {
@@ -1924,7 +1923,7 @@
     const input = document.createElement('input');
     input.type = 'search';
     input.name = channel ? 'query' : 'search_query';
-    input.placeholder = channel ? 'Search this channel' : 'Search YouTube';
+    input.placeholder = channel ? speak('Search this channel') : speak('Search YouTube');
     input.value = cleanText(initialValue, 300);
     input.autocomplete = 'off';
     input.spellcheck = false;
@@ -1935,7 +1934,7 @@
     lens.classList.add('still-home-search-icon');
     const submit = document.createElement('button');
     submit.type = 'submit';
-    submit.setAttribute('aria-label', 'Search');
+    submit.setAttribute('aria-label', speak('Search'));
     submit.appendChild(staticIcon('M5 12h14m-6-6 6 6-6 6'));
     const syncSubmit = () => { submit.hidden = !input.value.trim(); };
     input.addEventListener('input', syncSubmit);
@@ -1974,7 +1973,7 @@
   function applyMutedColors(root, button) {
     root?.classList.toggle('still-home-muted-colors', mutedColors);
     button?.setAttribute('aria-pressed', String(mutedColors));
-    button?.setAttribute('aria-label', mutedColors ? 'Use normal video colors' : 'Mute video colors');
+    button?.setAttribute('aria-label', mutedColors ? speak('Use normal video colors') : speak('Mute video colors'));
   }
 
   function colorToggle() {
@@ -1986,7 +1985,7 @@
     moon.classList.add('still-color-moon');
     const sun = staticIcon('M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z');
     sun.classList.add('still-color-sun');
-    button.append(moon, sun, document.createTextNode('Muted colors'));
+    button.append(moon, sun, document.createTextNode(speak('Muted colors')));
     button.addEventListener('click', () => {
       mutedColors = !mutedColors;
       try { localStorage.setItem('still-youtube-muted-colors', String(mutedColors)); } catch {}
@@ -2025,7 +2024,7 @@
       progress.className = 'still-video-progress';
       progress.style.setProperty('--still-progress', `${Math.max(3, video.progress)}%`);
       progress.setAttribute('role', 'img');
-      progress.setAttribute('aria-label', `Watched ${Math.round(video.progress)}%`);
+      progress.setAttribute('aria-label', speak('Watched {percent}%', { percent: Math.round(video.progress) }));
       picture.appendChild(progress);
     }
     videoLink.appendChild(picture);
@@ -2037,7 +2036,7 @@
       avatar.className = 'still-channel-avatar';
       if (video.channelUrl) {
         avatar.href = video.channelUrl;
-        avatar.setAttribute('aria-label', `Open ${video.channel} channel`);
+        avatar.setAttribute('aria-label', speak('Open {channel} channel', { channel: video.channel }));
       }
       hydrateAvatar(avatar, video);
       details.appendChild(avatar);
@@ -2051,8 +2050,8 @@
     title.textContent = video.title;
     titleLink.appendChild(title);
     const meta = document.createElement('p');
-    const source = video.source === 'ai' ? 'AI pick'
-      : video.source === 'subscription' && feedMode !== 'subscriptions' ? 'From subscriptions' : '';
+    const source = video.source === 'ai' ? speak('AI pick')
+      : video.source === 'subscription' && feedMode !== 'subscriptions' ? speak('From subscriptions') : '';
     if (!channelView) {
       const channelLink = document.createElement(video.channelUrl ? 'a' : 'span');
       channelLink.className = 'still-video-channel-link';
@@ -2164,7 +2163,7 @@
         const status = document.createElement('div');
         status.className = 'still-post-status';
         status.setAttribute('role', 'status');
-        status.textContent = 'Post editor unavailable. Check your channel or try Create at the top of YouTube.';
+        status.textContent = speak('Post editor unavailable. Check your channel or try Create at the top of YouTube.');
         document.body.appendChild(status);
         setTimeout(() => status.remove(), 6000);
         return;
@@ -2193,12 +2192,12 @@
     const avatar = document.createElement('button');
     avatar.type = 'button';
     avatar.className = 'still-channel-hero-avatar';
-    avatar.setAttribute('aria-label', channel.avatar ? `View ${channel.title} profile picture` : channel.title);
+    avatar.setAttribute('aria-label', channel.avatar ? speak('View {channel} profile picture', { channel: channel.title }) : channel.title);
     avatar.disabled = !channel.avatar;
     if (channel.avatar) {
       const image = document.createElement('img');
       image.src = channel.avatar;
-      image.alt = `${channel.title} profile picture`;
+      image.alt = speak('{channel} profile picture', { channel: channel.title });
       image.decoding = 'async';
       image.referrerPolicy = 'no-referrer';
       image.onerror = () => {
@@ -2224,7 +2223,7 @@
     const summary = document.createElement('span');
     summary.textContent = channel.description;
     description.append(summary, staticIcon('M9 6l6 6-6 6'));
-    description.setAttribute('aria-label', 'Show channel details');
+    description.setAttribute('aria-label', speak('Show channel details'));
     description.setAttribute('aria-expanded', 'false');
     description.addEventListener('click', () => {
       const about = document.querySelector('ytd-browse:not([hidden]) yt-description-preview-view-model button.ytTruncatedTextAbsoluteButton:not(:disabled)');
@@ -2234,7 +2233,7 @@
       }
       const expanded = description.classList.toggle('expanded');
       description.setAttribute('aria-expanded', String(expanded));
-      description.setAttribute('aria-label', expanded ? 'Collapse channel description' : 'Expand channel description');
+      description.setAttribute('aria-label', expanded ? speak('Collapse channel description') : speak('Expand channel description'));
     });
     copy.append(title, metadata);
     if (channel.description) copy.appendChild(description);
@@ -2246,7 +2245,7 @@
       create.className = 'still-channel-create';
       create.href = channel.postsUrl;
       create.hash = 'still-create-post';
-      create.append(staticIcon('M12 5v14M5 12h14'), 'Create post');
+      create.append(staticIcon('M12 5v14M5 12h14'), speak('Create post'));
       const edit = document.createElement('a');
       edit.className = 'still-channel-edit';
       const studio = document.createElement('a');
@@ -2254,7 +2253,7 @@
       const id = /^UC[\w-]{22}$/.test(channel.channelId) ? channel.channelId
         : new URL(channel.studioUrl).pathname.match(/^\/channel\/(UC[\w-]{22})(?:\/|$)/)?.[1];
       if (id) edit.href = 'https://studio.youtube.com/channel/' + id + '/editing/profile';
-      edit.textContent = 'Customize channel';
+      edit.textContent = speak('Customize channel');
       studio.href = id ? 'https://studio.youtube.com/channel/' + id : 'https://studio.youtube.com/';
       studio.textContent = 'YouTube Studio';
       actions.append(create);
@@ -2268,7 +2267,7 @@
       subscribe.disabled = !channel.canSubscribe;
       subscribe.classList.toggle('subscribed', channel.subscribed);
       subscribe.textContent = channel.subscribeLabel;
-      subscribe.setAttribute('aria-label', channel.subscribed ? `${channel.title} subscription settings` : `Subscribe to ${channel.title}`);
+      subscribe.setAttribute('aria-label', speak(channel.subscribed ? '{channel} subscription settings' : 'Subscribe to {channel}', { channel: channel.title }));
       subscribe.addEventListener('click', () => {
         const native = nativeSubscribeButton();
         if (!native) return;
@@ -2285,18 +2284,18 @@
   function channelTabs(channel) {
     const nav = document.createElement('nav');
     nav.className = 'still-channel-tabs';
-    nav.setAttribute('aria-label', `${channel.title} sections`);
+    nav.setAttribute('aria-label', speak('{channel} sections', { channel: channel.title }));
     const tabs = channel.tabs.length ? channel.tabs : [
-      { label: 'Home', selected: !/\/(?:videos|shorts|streams)\/?$/i.test(location.pathname) },
-      { label: 'Videos', selected: /\/videos\/?$/i.test(location.pathname) },
-      { label: 'Shorts', selected: /\/shorts\/?$/i.test(location.pathname) },
-      { label: 'Live', selected: /\/streams\/?$/i.test(location.pathname) }
+      { own: true, label: speak('Home'), selected: !/\/(?:videos|shorts|streams)\/?$/i.test(location.pathname) },
+      { own: true, label: speak('Videos'), selected: /\/videos\/?$/i.test(location.pathname) },
+      { own: true, label: speak('Shorts'), selected: /\/shorts\/?$/i.test(location.pathname) },
+      { own: true, label: speak('Live'), selected: /\/streams\/?$/i.test(location.pathname) }
     ];
     const visibleTabs = [...tabs];
     if (channel.studioUrl && !tabs.some(tab => tab.href === channel.postsUrl || (!tab.href && /^Posts$/i.test(tab.label)))) {
-      visibleTabs.push({ label: 'Posts', href: channel.postsUrl });
+      visibleTabs.push({ label: speak('Posts'), href: channel.postsUrl });
     }
-    visibleTabs.filter((tab) => tab.href || /^(?:Home|Videos|Shorts|Live|Playlists|Posts|Community)$/i.test(tab.label)).forEach((tab) => {
+    visibleTabs.filter((tab) => tab.href || tab.own || /^(?:Home|Videos|Shorts|Live|Playlists|Posts|Community)$/i.test(tab.label)).forEach((tab) => {
       const link = document.createElement('a');
       link.href = tab.href || channelTabHref(channel, tab.label);
       link.textContent = tab.label;
@@ -2384,20 +2383,20 @@
     const heading = document.createElement('div');
     heading.className = 'still-search-heading';
     const title = document.createElement('h1');
-    title.textContent = channel?.title ? `Results for “${query}” on ${channel.title}` : `Results for “${query}”`;
+    title.textContent = speak(channel?.title ? 'Results for “{query}” on {channel}' : 'Results for “{query}”', { query, channel: channel?.title });
     const count = document.createElement('span');
-    count.textContent = data ? `${videos.length} videos` : 'Searching…';
+    count.textContent = data ? speak(videos.length === 1 ? '{count} video' : '{count} videos', { count: videos.length }) : speak('Searching…');
     heading.append(title, count);
 
     const feed = document.createElement('section');
     feed.className = 'still-search-feed';
-    feed.setAttribute('aria-label', `Search results for ${query}`);
+    feed.setAttribute('aria-label', speak('Search results for {query}', { query }));
     if (videos.length) videos.forEach((video) => feed.appendChild(videoCard(video)));
     else if (!data) for (let index = 0; index < 12; index += 1) feed.appendChild(loadingCard());
     else {
       const empty = document.createElement('div');
       empty.className = 'still-home-empty';
-      empty.textContent = 'No videos found. Try another search.';
+      empty.textContent = speak('No videos found. Try another search.');
       feed.appendChild(empty);
     }
     root.append(hero, heading, feed);
@@ -2447,13 +2446,13 @@
     const feed = document.createElement('section');
     feed.className = 'still-channel-feed';
     feed.classList.toggle('still-channel-shorts-feed', shorts);
-    feed.setAttribute('aria-label', `${channel.title} ${shorts ? 'Shorts' : 'videos'}`);
+    feed.setAttribute('aria-label', speak(shorts ? '{channel} Shorts' : '{channel} videos', { channel: channel.title }));
     if (videos.length) {
       videos.forEach((video) => feed.appendChild(videoCard(video, { channelView: true, shorts })));
     } else if (routeData()) {
       const empty = document.createElement('div');
       empty.className = 'still-home-empty';
-      empty.textContent = shorts ? 'No Shorts here yet.' : 'No uploads here yet.';
+      empty.textContent = shorts ? speak('No Shorts here yet.') : speak('No uploads here yet.');
       feed.appendChild(empty);
     } else {
       for (let index = 0; index < 12; index += 1) feed.appendChild(loadingCard({ channelView: true, shorts }));
@@ -2542,9 +2541,9 @@
       feed.className = 'still-home-feed';
     }
     feed.replaceChildren();
-    feed.setAttribute('aria-label', feedMode === 'music' ? 'Music picked for you'
-      : feedMode === 'subscriptions' ? 'Videos from your subscriptions'
-        : feedMode === 'history' ? 'Your watch history' : 'Latest videos from your channels');
+    feed.setAttribute('aria-label', feedMode === 'music' ? speak('Music picked for you')
+      : feedMode === 'subscriptions' ? speak('Videos from your subscriptions')
+        : feedMode === 'history' ? speak('Your watch history') : speak('Latest videos from your channels'));
     if (videos.length) feed.append(...homeCards(videos));
     else if ((feedMode === 'music' && (activeFeed.loading || musicDiscoveryState === 'loading'))
       || (feedMode === 'subscriptions' && subscriptionState === 'loading')
@@ -2555,45 +2554,45 @@
       const empty = document.createElement('div');
       empty.className = 'still-home-empty';
       empty.textContent = feedMode === 'music'
-        ? 'No fresh music releases found yet.'
+        ? speak('No fresh music releases found yet.')
         : feedMode === 'subscriptions'
           ? subscriptionState === 'error'
-            ? 'Could not load your subscriptions. Check that YouTube is signed in.'
-            : 'No videos found in your YouTube subscriptions.'
+            ? speak('Could not load your subscriptions. Check that YouTube is signed in.')
+            : speak('No videos found in your YouTube subscriptions.')
         : feedMode === 'history'
           ? historyState === 'error'
-            ? 'Could not load your watch history. Check that YouTube is signed in.'
-            : 'Videos you watch will show up here.'
+            ? speak('Could not load your watch history. Check that YouTube is signed in.')
+            : speak('Videos you watch will show up here.')
         : feedMode === 'normal'
-          ? 'YouTube did not provide recommendations for this page.'
-          : 'No fresh uploads yet.';
+          ? speak('YouTube did not provide recommendations for this page.')
+          : speak('No fresh uploads yet.');
       feed.appendChild(empty);
       if (feedMode === 'selective') {
         const manage = document.createElement('button');
         manage.type = 'button';
         manage.className = 'still-home-retry';
-        manage.textContent = 'Manage sources';
+        manage.textContent = speak('Manage sources');
         manage.onclick = manageSources;
         empty.appendChild(manage);
       } else if (feedMode === 'normal') {
         const retry = document.createElement('button');
         retry.type = 'button';
         retry.className = 'still-home-retry';
-        retry.textContent = 'Reload recommendations';
+        retry.textContent = speak('Reload recommendations');
         retry.addEventListener('click', () => location.reload());
         empty.appendChild(retry);
       } else if (feedMode === 'history' && historyState === 'error') {
         const retry = document.createElement('button');
         retry.type = 'button';
         retry.className = 'still-home-retry';
-        retry.textContent = 'Retry history';
+        retry.textContent = speak('Try again');
         retry.addEventListener('click', () => loadHistory(true));
         empty.appendChild(retry);
       } else if (feedMode === 'subscriptions' && subscriptionState === 'error') {
         const retry = document.createElement('button');
         retry.type = 'button';
         retry.className = 'still-home-retry';
-        retry.textContent = 'Retry subscriptions';
+        retry.textContent = speak('Try again');
         retry.addEventListener('click', () => loadSubscriptions(true));
         empty.appendChild(retry);
       }
@@ -2881,6 +2880,11 @@
   function update(nextConfig) {
     if (destroyed) return;
     ensureStyle();
+    // Drawn in another language than Still's, the first time only: again from the start.
+    if (words?.use(nextConfig?.language)) {
+      for (const drawn of document.querySelectorAll('#still-youtube-home,#still-youtube-search,#still-youtube-channel,#still-youtube-my-channel,#still-youtube-native-mode')) drawn.remove();
+      renderedSignature = '';
+    }
     config = {
       enabled: Array.isArray(nextConfig?.enabled)
         ? nextConfig.enabled.filter((channel) => /^UC[\w-]{22}$/.test(channel?.id) && cleanText(channel?.name)).slice(0, 80).map((channel) => ({ id: channel.id, name: cleanText(channel.name, 160), avatar: safeAvatar(channel.avatar) }))

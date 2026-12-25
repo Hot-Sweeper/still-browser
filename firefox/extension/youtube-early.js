@@ -24,6 +24,7 @@
 (() => {
   let nudge = 0;
   let notice = 0;
+  const { speak } = window.__stillYouTubeWords;
   const CUSTOM = '#still-youtube-home,#still-youtube-search,#still-youtube-channel';
   const CHANNEL = /^\/(?:@[^/]+|channel\/[^/]+|c\/[^/]+|user\/[^/]+)(?:\/(?:videos|shorts|streams))?\/?$/i;
   const CHANNEL_SEARCH = /^\/(?:@[^/]+|channel\/[^/]+|c\/[^/]+|user\/[^/]+)\/search\/?$/i;
@@ -32,10 +33,10 @@
     if (document.querySelector(CUSTOM) || !document.body) return;
     const box = document.createElement('div');
     box.id = 'still-youtube-stalled';
-    box.textContent = 'Still is loading YouTube… ';
+    box.textContent = `${speak('Still is loading YouTube…')} `;
     const again = document.createElement('button');
     again.type = 'button';
-    again.textContent = 'Reload';
+    again.textContent = speak('Reload');
     again.onclick = () => location.reload();
     box.appendChild(again);
     document.body.appendChild(box);

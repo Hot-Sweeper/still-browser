@@ -194,7 +194,11 @@ changed and off again), `check-pack-safety` and `check-own-settings`.
   the order of the words is another one in German. Modules without a window use
   `StillWords.sys.mjs`.
 - The window is built in one language. A new one says so and offers Restart now.
-- The pages Still draws inside YouTube are English so far.
+- The pages Still draws inside YouTube have a table of their own
+  (`src/youtube-words.js`, with the phone's words). They follow Still's language, not
+  YouTube's. `tools/check-youtube-words.js` reads them out in German.
+- YouTube's video page has no download button on Firefox until something there answers
+  it: only the old Windows build switches it on (`downloads` in `src/main.js`).
 
 ## Settings
 - Someone new finds it at once: until Settings was opened once on this device the

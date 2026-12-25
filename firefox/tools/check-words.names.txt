@@ -19,3 +19,8 @@ Side chat dictation
 # What an agent is told, and the name of a run
 Not supported
 Still does not offer
+# YouTube, and the units beside a number in its Player Lab
+YouTube
+YouTube Studio
+vh
+px

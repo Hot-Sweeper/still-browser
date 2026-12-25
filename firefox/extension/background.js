@@ -1,13 +1,15 @@
 const CATALOG_URL = browser.runtime.getURL('channel-catalog.json');
 // Live chat (its frame or popout) gets youtube-chat.js only, never the feed UI.
 const YOUTUBE_URL = /^https?:\/\/(?:www\.|m\.)?youtube\.com\/(?!live_chat)/i;
-const YOUTUBE_FILES = ['youtube-filter.js', 'youtube-home.js', 'youtube-ui.js'];
+const YOUTUBE_FILES = ['youtube-words.js', 'youtube-filter.js', 'youtube-home.js', 'youtube-ui.js'];
 // Channel feeds change slowly. They are kept across restarts, shown at once,
 // and refreshed in the background only from the YouTube home page.
 const FEED_LIFETIME_MS = 15 * 60_000;
 const FETCH_LIMIT = 6;
 const feedCache = new Map();
 const avatarCache = new Map();
+// Still writes its language into this file (StillShared.sys.mjs).
+const language = fetch('local-config.json', { cache: 'no-store' }).then((response) => response.json()).then((config) => config.language, () => '').then((name) => name || navigator.language);
 let catalogPromise;
 let cacheSave = 0;
 const cacheReady = browser.storage.local.get(['feedCache', 'avatarCache']).then(({ feedCache: feeds, avatarCache: avatars }) => {
@@ -244,12 +246,14 @@ async function refreshTab(tabId, url) {
   await cacheReady;
   const version = selectionVersion;
   const { source, learning } = await currentChannels();
+  const speaks = await language;
   if (version !== selectionVersion) return;
   // Refreshes can populate avatars that weren't cached on the first injection.
   const base = () => ({
     enabled: learning.map(channelInfo),
     musicChannels: source.musicChannels.map(channelInfo),
-    learnPageUrl: browser.runtime.getURL('manage.html')
+    learnPageUrl: browser.runtime.getURL('manage.html'),
+    language: speaks
   });
   // Show what is cached immediately.
   try {

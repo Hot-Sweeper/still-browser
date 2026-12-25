@@ -59,6 +59,7 @@
         "*://youtube.com/*"
       ],
       "js": [
+        "youtube-words.js",
         "youtube-early.js",
         "youtube-home.js"
       ],

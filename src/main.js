@@ -208,6 +208,7 @@ function learningFilterConfig(homeFeed = null, musicHomeFeed = null) {
     })),
     musicChannels: musicChannels.map((channel) => ({ id: channel.id, name: channel.name })),
     learnPageUrl,
+    downloads: true,
     homeFeed: homeFeed || (
       learningHomeFeedCache.signature === learningHomeFeedSignature()
         ? { videos: learningHomeFeedCache.videos, failed: learningHomeFeedCache.failed, loading: false }

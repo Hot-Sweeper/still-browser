@@ -1,5 +1,5 @@
 (() => {
-  const UI_VERSION = 41;
+  const UI_VERSION = 42;
   if (window.__stillDownloadUi?.version === UI_VERSION && window.__stillDownloadUi?.mount) {
     window.__stillDownloadUi.mount();
     return;
@@ -10,6 +10,10 @@
   try { window.__stillDownloadUi?.destroy?.(); } catch {}
   document.querySelector('#still-youtube-download-host')?.remove();
   document.querySelector('#still-youtube-saturation-host')?.remove();
+
+  // Its words (youtube-words.js); the old Windows build has none and stays English.
+  const words = window.__stillYouTubeWords;
+  const speak = words?.speak || ((text, values = {}) => text.replace(/\{(\w+)\}/g, (hole, name) => values[name] ?? hole));
 
   let currentUi = null;
   let busy = false;
@@ -39,6 +43,9 @@
   let playerLabSettings = loadPlayerLabSettings();
   let mutedColors = false;
   try { mutedColors = localStorage.getItem('still-youtube-muted-colors') === 'true'; } catch {}
+
+  // The download button stands only where something answers it: the old Windows build (main.js).
+  const downloads = () => window.__stillLearningFilterConfig?.downloads === true;
 
   function isWatchPage() {
     const url = new URL(location.href);
@@ -107,7 +114,7 @@
       return `${x.toFixed(1)},${(20 - fadeAmount(index / 20) * 20).toFixed(1)}`;
     }).join(' '));
     controls.softness.value = String(playerLabSettings.softness);
-    controls.softnessValue.textContent = playerLabSettings.softness ? `${playerLabSettings.softness.toFixed(1).replace(/\.0$/, '')} px` : 'Sharp';
+    controls.softnessValue.textContent = playerLabSettings.softness ? `${playerLabSettings.softness.toFixed(1).replace(/\.0$/, '')} px` : speak('Sharp');
   }
 
   function fadeAmount(distance) {
@@ -510,9 +517,9 @@
     const handle = document.createElement('button');
     handle.type = 'button';
     handle.className = 'handle';
-    handle.setAttribute('aria-label', 'Player Lab');
+    handle.setAttribute('aria-label', speak('Player Lab'));
     handle.setAttribute('aria-expanded', 'false');
-    handle.title = 'Player Lab';
+    handle.title = speak('Player Lab');
     const handleIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     handleIcon.setAttribute('viewBox', '0 0 24 24');
     handleIcon.setAttribute('aria-hidden', 'true');
@@ -525,11 +532,11 @@
     panel.hidden = true;
     const header = document.createElement('header');
     const title = document.createElement('h2');
-    title.textContent = 'Player Lab';
+    title.textContent = speak('Player Lab');
     const reset = document.createElement('button');
     reset.className = 'reset';
     reset.type = 'button';
-    reset.textContent = 'Reset';
+    reset.textContent = speak('Reset');
     header.append(title, reset);
 
     function createRangeControl(labelText, key, minimum, maximum, step) {
@@ -553,11 +560,11 @@
       return { label, input, output };
     }
 
-    const heightControl = createRangeControl('Video height', 'height', 82, 99.5, .25);
+    const heightControl = createRangeControl(speak('Video height'), 'height', 82, 99.5, .25);
     const mirrorLabel = document.createElement('label');
     mirrorLabel.className = 'switch-line line';
     const mirrorText = document.createElement('span');
-    mirrorText.textContent = 'Live edges (extra GPU work)';
+    mirrorText.textContent = speak('Live edges (extra GPU work)');
     const mirrorInput = document.createElement('input');
     mirrorInput.dataset.control = 'mirror';
     mirrorInput.type = 'checkbox';
@@ -565,7 +572,7 @@
     const fadeLabel = document.createElement('label');
     fadeLabel.className = 'switch-line line';
     const fadeText = document.createElement('span');
-    fadeText.textContent = 'Fade to black';
+    fadeText.textContent = speak('Fade to black');
     const fadeInput = document.createElement('input');
     fadeInput.dataset.control = 'fade';
     fadeInput.type = 'checkbox';
@@ -573,7 +580,7 @@
     const mutedLabel = document.createElement('label');
     mutedLabel.className = 'switch-line line';
     const mutedText = document.createElement('span');
-    mutedText.textContent = 'Muted colors';
+    mutedText.textContent = speak('Muted colors');
     const mutedInput = document.createElement('input');
     mutedInput.dataset.control = 'mutedColors';
     mutedInput.type = 'checkbox';
@@ -585,23 +592,23 @@
     const edgeStyleLabel = document.createElement('label');
     edgeStyleLabel.className = 'edge-style-line';
     const edgeStyleText = document.createElement('span');
-    edgeStyleText.textContent = 'Edge style';
+    edgeStyleText.textContent = speak('Edge style');
     const edgeStyleSelect = document.createElement('select');
     edgeStyleSelect.dataset.control = 'edgeFill';
-    for (const [value, name] of [['mirror', 'Mirrored edges'], ['zoom', 'Zoomed video']]) {
+    for (const [value, name] of [['mirror', speak('Mirrored edges')], ['zoom', speak('Zoomed video')]]) {
       const option = document.createElement('option');
       option.value = value;
       option.textContent = name;
       edgeStyleSelect.appendChild(option);
     }
     edgeStyleLabel.append(edgeStyleText, edgeStyleSelect);
-    const strengthControl = createRangeControl('Edge strength', 'strength', 0, 100, 1);
-    const brightnessControl = createRangeControl('Edge brightness', 'brightness', 0, 100, 1);
-    const softnessControl = createRangeControl('Edge blur', 'softness', 0, 24, .5);
+    const strengthControl = createRangeControl(speak('Edge strength'), 'strength', 0, 100, 1);
+    const brightnessControl = createRangeControl(speak('Edge brightness'), 'brightness', 0, 100, 1);
+    const softnessControl = createRangeControl(speak('Edge blur'), 'softness', 0, 24, .5);
     const curveLabel = document.createElement('label');
     curveLabel.className = 'curve-line';
     const curveText = document.createElement('span');
-    curveText.textContent = 'Fade curve';
+    curveText.textContent = speak('Fade curve');
     const curveGraph = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     curveGraph.setAttribute('viewBox', '0 0 44 20');
     curveGraph.setAttribute('aria-hidden', 'true');
@@ -610,8 +617,8 @@
     const curveSelect = document.createElement('select');
     curveSelect.dataset.control = 'fadeCurve';
     for (const [value, name] of [
-      ['soft', 'Soft · eased'], ['late', 'Late · gentle'],
-      ['linear', 'Linear'], ['early', 'Early · dark']
+      ['soft', speak('Soft · eased')], ['late', speak('Late · gentle')],
+      ['linear', speak('Linear')], ['early', speak('Early · dark')]
     ]) {
       const option = document.createElement('option');
       option.value = value;
@@ -621,7 +628,7 @@
     curveLabel.append(curveText, curveGraph, curveSelect);
     const hint = document.createElement('p');
     hint.className = 'hint';
-    hint.textContent = 'Live values are saved for every YouTube video.';
+    hint.textContent = speak('Live values are saved for every YouTube video.');
     panel.append(
       header,
       heightControl.label,
@@ -780,7 +787,7 @@
     const link = document.createElement('a');
     link.id = 'still-youtube-corner-home';
     link.href = 'https://www.youtube.com/';
-    link.setAttribute('aria-label', 'YouTube home');
+    link.setAttribute('aria-label', speak('YouTube home'));
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('viewBox', '0 0 68 48');
     svg.setAttribute('aria-hidden', 'true');
@@ -1228,11 +1235,13 @@
     const placement = findActionPlacement();
     if (!placement) return;
     hideThanksButtons();
-    const host = currentUi?.host || (existing?.isConnected ? existing : null) || createUi();
-    if (host.parentElement !== placement.row || host.nextSibling !== placement.before) {
-      placement.row.insertBefore(host, placement.before);
+    if (downloads()) {
+      const host = currentUi?.host || (existing?.isConnected ? existing : null) || createUi();
+      if (host.parentElement !== placement.row || host.nextSibling !== placement.before) {
+        placement.row.insertBefore(host, placement.before);
+      }
+      requestAnimationFrame(() => syncNativeActionStyle(host, currentUi?.trigger));
     }
-    requestAnimationFrame(() => syncNativeActionStyle(host, currentUi?.trigger));
     mountPlayerLab(placement);
     if (document.documentElement.classList.contains('still-youtube-muted-colors') !== mutedColors
       || playerLab?.controls.mutedColors.checked !== mutedColors) applyMutedColors();
@@ -1330,12 +1339,12 @@
     updateSidePanel();
     if (!isWatchPage()) return;
     const placement = findActionPlacement();
-    if (!currentUi?.host?.isConnected
+    if ((downloads() && !currentUi?.host?.isConnected)
       || !document.querySelector('#still-youtube-corner-home')
       || !document.querySelector('#still-youtube-player-lab')
       || !document.querySelector('#still-youtube-player-lab-panel')
       || (edgeVideo && edgeVideo !== currentVideo())
-      || (placement && currentUi.host.parentElement !== placement.row)
+      || (placement && (currentUi || playerLab)?.host.parentElement !== placement.row)
       ) {
       scheduleMount();
     } else {

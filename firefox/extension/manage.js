@@ -2,6 +2,15 @@ const root = document.querySelector('#channels');
 const search = document.querySelector('#search');
 const count = document.querySelector('#count');
 const error = document.querySelector('#error');
+let localize = (text, values = {}) => text.replace(/\{(\w+)\}/g, (hole, name) => values[name] ?? hole);
+// The page is written in English; Still's language takes its place.
+const speaking = browser.runtime.sendMessage({ type: 'local-config' }).then(({ language }) => {
+  localize = globalThis.stillTranslator(language || navigator.language);
+  document.documentElement.lang = language || navigator.language;
+  document.title = document.title.replace('Manage sources', localize('Manage sources'));
+  for (const node of document.querySelectorAll('h1, main > p, label, #count')) node.textContent = localize(node.textContent);
+  root.ariaLabel = localize(root.ariaLabel);
+}).catch(() => {});
 
 function channelRow(channel) {
   const label = document.createElement('label');
@@ -29,6 +38,7 @@ function channelRow(channel) {
 }
 
 async function render() {
+  await speaking;
   const channels = await browser.runtime.sendMessage({ type: 'get-catalog' });
   const rows = channels.map(channelRow);
   function update() {
@@ -40,8 +50,8 @@ async function render() {
       if (!row.label.hidden) matches++;
       if (row.input.checked) enabled++;
     }
-    const selected = `${enabled} of ${rows.length} selected`;
-    const results = matches ? `${matches} ${matches === 1 ? 'match' : 'matches'}` : 'No matches';
+    const selected = localize('{count} of {all} selected', { count: enabled, all: rows.length });
+    const results = localize(matches === 1 ? '{count} match' : matches ? '{count} matches' : 'No matches', { count: matches });
     count.textContent = query ? `${results} · ${selected}` : selected;
   }
 
@@ -74,12 +84,12 @@ async function render() {
         if (current !== revision) return;
         for (const { id, input } of rows) input.checked = saved.includes(id);
         update();
-        error.textContent = 'Could not save your selection. Please try again.';
+        error.textContent = localize('Could not save your selection. Try again.');
       }
     });
   });
 }
 render().catch(() => {
   count.textContent = '';
-  error.textContent = 'Could not load channels. Reload this page to try again.';
+  error.textContent = localize('Could not load the channels. Reload this page.');
 });

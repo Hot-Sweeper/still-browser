@@ -15,7 +15,7 @@ Still is a calm, open-source Chromium browser built around five fixed browsing s
 - Type `timer` to set a countdown or `stopwatch` to time something. Keep the tab open. Suspended tabs may sound late.
 - Type `learn` to manage the channels allowed in the balanced feed and on YouTube Home; optional suggestions are discovered from local watch history
 - Downloads view with pause, resume, retry, reveal, and recovery support
-- YouTube video, audio, and thumbnail downloads through a verified bundled `yt-dlp`
+- YouTube video, audio, and thumbnail downloads through a verified bundled `yt-dlp` (the Windows build; not on Firefox yet)
 - Per-site camera, microphone, location, and notification permissions
 - Light, dark, and system themes
 - External application links (`mailto:`, Zoom, Teams, Spotify, and similar) require confirmation

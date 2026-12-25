@@ -13,7 +13,7 @@ const output = path.join(__dirname, 'build');
 // Not kept by git: what the build in place was made from, and builds on their way.
 const local = path.join(__dirname, '.local');
 const stamp = path.join(local, 'build-sources.json');
-const SCRIPTS = ['youtube-filter.js', 'youtube-home.js', 'youtube-ui.js'];
+const SCRIPTS = ['youtube-words.js', 'youtube-filter.js', 'youtube-home.js', 'youtube-ui.js'];
 const TOOLS = ['editor.html', 'editor.css', 'editor.js', 'timer.html', 'timer.css', 'timer.js', 'utility.js', 'utility.css'];
 const SHARED = ['ui/still-ui.css', 'ui/still-tokens.css', 'fonts/InterVariable.woff2', 'ui/fonts/InterVariable.woff2'];
 const STRINGS = 'chrome/content/still-strings.js';

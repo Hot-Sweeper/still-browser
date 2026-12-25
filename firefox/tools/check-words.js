@@ -17,9 +17,10 @@ const acorn = (() => {
 
 const FILES = [...['still-window.js', 'still-settings.js', 'still-chat.js', 'still-logins.js', 'still-passkeys.js', 'still-packs.js', 'still-address.js', 'still-slots.js', 'pages.js', 'pages-kit.js',
   'whatsnew-page.js', 'StillUpdateRow.sys.mjs', 'StillChat.sys.mjs', 'StillImport.sys.mjs', 'StillPageChild.sys.mjs', 'StillAgent.sys.mjs', 'StillPrivate.sys.mjs'].map((name) => content + name),
-  'firefox/extension/newtab.js', 'firefox/extension/searxng-summary.js'];
+  'firefox/extension/newtab.js', 'firefox/extension/searxng-summary.js', 'firefox/extension/manage.js',
+  'firefox/extension/youtube-early.js', 'src/youtube-home.js', 'src/youtube-ui.js'];
 /** Pages whose own text and labels are put into the person's language after they load (build.js). */
-const PAGES = ['firefox/extension/newtab.html'];
+const PAGES = ['firefox/extension/newtab.html', 'firefox/extension/manage.html'];
 /** Modules whose errors the window shows as they are. */
 const SPOKEN = /still-chat|StillChat|StillImport/;
 /** What it says is for agents; only the steps the window tells of are read (stepText). */
@@ -28,7 +29,7 @@ const STEPS = /StillAgent\.sys/;
 const SPOKEN_MODULE = (file) => /(StillChat|StillImport)\.sys/.test(file);
 
 /** Calls that translate what they are given: localize itself, and helpers that call it on these arguments. */
-const TRANSLATES = Object.assign(Object.create(null), { localize: [0], translate: [0], t: [0], showToast: [0], showError: [0], toast: [0], failed: [0], openMenu: [2], menu: [2], emptyNote: [0], downloadButton: [0], kept: [1, 2], shownWords: [0], touch: [1], aim: [2], n: [1, 2] });
+const TRANSLATES = Object.assign(Object.create(null), { localize: [0], translate: [0], t: [0], speak: [0], showToast: [0], showError: [0], toast: [0], failed: [0], openMenu: [2], menu: [2], emptyNote: [0], downloadButton: [0], kept: [1, 2], shownWords: [0], touch: [1], aim: [2], n: [1, 2] });
 /** What a person sees: these fields and attributes. */
 const SHOWN = new Set(['text', 'title', 'aria-label', 'ariaLabel', 'aria-description', 'aria-roledescription', 'placeholder', 'alt', 'label', 'detail', 'note', 'hint', 'textContent', 'innerText', 'tooltipText', 'tooltiptext']);
 /** Names, and keys of the keyboard: the same in every language. */
@@ -37,7 +38,10 @@ const NAMES = new Set(fs.readFileSync(path.join(__dirname, 'check-words.names.tx
 const strings = (() => {
   const context = {};
   require('node:vm').runInNewContext(fs.readFileSync(path.join(root, content, 'still-strings.js'), 'utf8'), context);
-  return context.stillTranslator.words;
+  // Still's YouTube has a table of its own (youtube-words.js).
+  const window = {};
+  require('node:vm').runInNewContext(fs.readFileSync(path.join(root, 'src/youtube-words.js'), 'utf8'), { window, navigator: {}, localStorage: { getItem: () => null } });
+  return { ...window.__stillYouTubeWords.words, ...context.stillTranslator.words };
 })();
 
 const name = (node) => node?.type === 'Identifier' ? node.name : node?.type === 'MemberExpression' ? name(node.property) : node?.type === 'ChainExpression' ? name(node.expression) : node?.type === 'Literal' ? String(node.value) : '';
@@ -60,8 +64,8 @@ for (const file of FILES) {
   const say = (node, what, text) => problems.push(`${file}:${node.loc.start.line}: ${what}: ${JSON.stringify(text)}`);
   const visit = (node, place) => {
     if (!node || typeof node.type !== 'string') return;
-    // What only an agent or a model reads, and words looked for in results.
-    if (/^(VariableDeclarator|FunctionDeclaration)$/.test(node.type) && /^(agentSettings|agentToggle|GUIDE|promptBlocks|summaryPrompt|messages|MONTH_NAMES|PLAIN_WORDS)$/.test(name(node.id))) return;
+    // What only an agent or a model reads, words looked for in results, and the download button of the old Windows build.
+    if (/^(VariableDeclarator|FunctionDeclaration)$/.test(node.type) && /^(createUi|handleProgress|selectFormat|agentSettings|agentToggle|GUIDE|promptBlocks|summaryPrompt|messages|MONTH_NAMES|PLAIN_WORDS)$/.test(name(node.id))) return;
     let text = null;
     if (node.type === 'Literal' && typeof node.value === 'string') text = node.value;
     if (node.type === 'TemplateLiteral') text = node.quasis.map((part) => part.value.cooked).join('{}');
@@ -84,7 +88,7 @@ for (const file of FILES) {
     }
     if (node.type === 'NewExpression') { node.arguments.forEach((one) => visit(one, /Error$/.test(name(node.callee)) ? SPOKEN.test(file) ? 'shown' : 'quiet' : undefined)); return; }
     if (node.type === 'Property') { if (node.computed) visit(node.key, 'quiet'); visit(node.value, /^(class|className|id|icon)$/.test(name(node.key)) ? 'quiet' : place === 'key' || place === 'quiet' ? place : SHOWN.has(name(node.key)) ? 'shown' : undefined); return; }
-    if (node.type === 'AssignmentExpression') { visit(node.left, 'quiet'); visit(node.right, node.left.type === 'MemberExpression' && SHOWN.has(name(node.left)) ? 'shown' : place); return; }
+    if (node.type === 'AssignmentExpression') { visit(node.left, 'quiet'); visit(node.right, node.left.type !== 'MemberExpression' ? place : name(node.left.object) === 'style' ? 'quiet' : SHOWN.has(name(node.left)) ? 'shown' : place); return; }
     if (node.type === 'BinaryExpression' && /^([!=]==?|in|instanceof|[<>]=?)$/.test(node.operator)) { visit(node.left, 'quiet'); visit(node.right, 'quiet'); return; }
     if (node.type === 'SwitchCase') { visit(node.test, 'quiet'); node.consequent.forEach((one) => visit(one)); return; }
     if (node.type === 'MemberExpression') { visit(node.object, place === 'shown' && node.computed ? 'shown' : place === 'key' ? 'key' : undefined); if (node.computed) visit(node.property, 'quiet'); return; }

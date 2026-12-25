@@ -403,7 +403,7 @@ installed Electron Still is unchanged.
 - [ ] Navigation gestures on real hardware (Ctrl+wheel, mouse back/forward)
 - [x] New-tab search through local SearXNG
 - [ ] YouTube Normal / Selective / Music / Subscriptions / History modes and manager
-- [ ] YouTube download controls (the page buttons have no Firefox handler yet)
+- [ ] YouTube downloads (nothing answers the button on Firefox yet, so it is not shown)
 - [ ] Bookmarks, history, downloads, permissions, zoom, keyboard shortcuts
 - [ ] Microphone, camera, file uploads, and external app links (passkeys: Still's own, see Passkeys)
 - [ ] Default-browser registration, profile migration, and update/rollback path
