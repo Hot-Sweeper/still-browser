@@ -4765,13 +4765,13 @@
         rows.push(row(localize("Tracking protection"), off ? localize("Off for this site") : localize("Trackers, fingerprinters and cryptominers blocked"), button));
       }
     } catch (error) { console.error(error); }
-    // The JavaScript JIT compiler (StillJit.sys.mjs): on for sites you
-    // know, off for new ones. Switching reloads the page into the right
-    // kind of process.
+    // The JavaScript JIT compiler (StillJit.sys.mjs): on for the pages you
+    // open. Switching reloads the page into the right kind of process.
     try {
       const jit = lazy.StillJit.stateFor(browser);
       if (jit) {
         const notes = {
+          opened: localize("On. Ads and embeds from sites you don't know run without it"),
           known: localize("On: a site you know"),
           new: localize("Off: a new site, so scripts run without the JIT compiler. Safer, a little slower"),
           on: localize("On for every site"),
@@ -4779,6 +4779,15 @@
         };
         const note = jit.reason === "yours" ? (jit.on ? localize("On: you turned it on for this site") : localize("Off: you turned it off for this site"))
           : notes[jit.reason];
+        if (jit.slowed) {
+          const all = h("button", { type: "button", text: localize("Turn on for embeds"),
+            title: localize("Give everything in this page the full JavaScript engine (for an embedded game or editor that does not start)") });
+          all.addEventListener("click", () => {
+            lazy.StillJit.allowAll(browser);
+            renderPermissions();
+          });
+          rows.push(row(localize("Fast JavaScript in embeds"), localize("Off: something in this page comes from a site you don't know"), all));
+        }
         const button = h("button", { type: "button", text: jit.on ? localize("Turn off") : localize("Turn on"),
           title: jit.on ? localize("Run this site's scripts without the JIT compiler (safer, slower)") : localize("Give this site the full JavaScript engine (for games, editors and other heavy pages)") });
         button.addEventListener("click", () => {
@@ -7586,6 +7595,15 @@
   };
   window.addEventListener("keydown", windowKeys, true);
   window.addEventListener("keyup", windowKeyUp, true);
+
+  // What you start in a page with a press (a game's Run button) gets the full
+  // JavaScript engine (StillJit.sys.mjs). Only real presses count, not Escape
+  // or a key that is held.
+  const pagePress = (event) => {
+    if (!event.isTrusted || event.repeat || /^(Control|Shift|Alt|Meta|Escape)$/.test(event.key)) return;
+    if (event.target?.localName === "browser") lazy.StillJit.pressed(event.target);
+  };
+  for (const type of ["mousedown", "mouseup", "keydown"]) window.addEventListener(type, pagePress, { capture: true, mozSystemGroup: true });
 
   // Ctrl+wheel over Still's own controls. Over pages the page helper
   // (StillPageChild) delivers the same gesture.

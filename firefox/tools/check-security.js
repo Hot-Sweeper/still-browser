@@ -44,7 +44,7 @@ const EXPECTED = {
   'browser.safebrowsing.phishing.enabled': true,
   'toolkit.telemetry.enabled': false,
   'datareporting.healthreport.uploadEnabled': false,
-  'still.security.jit': 'familiar'
+  'still.security.jit': 'opened'
 };
 
 const PANEL = `const panel = document.querySelector('.utility-panel');
@@ -60,7 +60,7 @@ async function main() {
   let session;
   try {
     // Marionette's own test prefs would hide Firefox's real defaults.
-    session = await launch({ headless: true, args: ['--width', '1400', '--height', '900'], prefs: { 'remote.prefs.recommended': false, 'still.security.jit': 'familiar' } });
+    session = await launch({ headless: true, args: ['--width', '1400', '--height', '900'], prefs: { 'remote.prefs.recommended': false, 'still.security.jit': 'opened' } });
     const m = session.marionette;
 
     assert.equal(engineBuild(testRuntime), engineBuild(sourceRuntime), 'Still runs an older Firefox than the one installed');

@@ -378,6 +378,9 @@ and live view as above).
   `check-own-settings` put a loud pack (`tools/fixtures/carnival`) and a hostile
   one in a disposable window: every part on, changed and off, every type of
   option on the Packs page, the address readable, questions untouched, your own choice on top, changes from another device.
+- `npm run firefox:check-compat` checks what demanding sites need, in Still as
+  it comes and on the real graphics card: WebAssembly, WebGL 2, WebGPU (it draws
+  and computes), video and sound formats, protected video.
 - `npm run firefox:check-chat` checks the side chat with a fake ACP agent
   (`tools/fake-acp-agent.js`); `-- --real` adds one plain Codex reply and
   `-- --t3` one T3 Code thread (both without tools).

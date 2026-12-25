@@ -1,6 +1,7 @@
-// Fast JavaScript only for known sites (StillJit.sys.mjs), in a fresh
-// profile with local test sites (127.0.0.x are separate sites):
-// a new site runs without the JIT, a site visited on two days gets it, a
+// Fast JavaScript (StillJit.sys.mjs), in a fresh profile with local test
+// sites (127.0.0.x are separate sites). As it comes ("opened"): the page you
+// open has it, a new site's frame only when a click started it, and the site
+// panel's no wins over both. With "familiar" a new site runs without the JIT, a site visited on two days gets it, a
 // frame is judged by its own site, the site panel switches it both ways,
 // and Firefox's spare processes are still used.
 const assert = require('node:assert/strict');
@@ -10,6 +11,7 @@ const { launch } = require('./session');
 let PORT = 0; // a free one, chosen below
 const NEW = '127.0.0.2';
 const KNOWN = '127.0.0.3';
+const OTHER = '127.0.0.4';
 const url = (host, query = '') => `http://${host}:${PORT}/${query}`;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function until(check, label, timeout = 20000) {
@@ -40,12 +42,16 @@ const CLICK = `[...document.querySelectorAll('.utility-panel .permission-setting
 async function main() {
   const answer = (request, response) => {
     response.setHeader('content-type', 'text/html');
+    const button = /button=([\d.]+)/.exec(request.url);
+    const link = /link=([^&]+)/.exec(request.url);
+    if (link) { response.end(`<title>link</title><a href="/?frame=${link[1]}">Next page</a>`); return; }
+    if (button) { response.end(`<title>game</title><button onclick="const f = document.createElement('iframe'); f.src = 'http://${button[1]}:${PORT}/inner'; document.body.append(f)">Run game</button>`); return; }
     const frame = /frame=([\d.]+)/.exec(request.url);
     response.end(frame ? `<title>top</title><iframe src="http://${frame[1]}:${PORT}/inner"></iframe>` : '<title>page</title>page');
   };
   // Only on this computer's own test addresses, on whatever port is free.
   const servers = [];
-  for (const host of [NEW, KNOWN]) {
+  for (const host of [NEW, KNOWN, OTHER]) {
     const server = http.createServer(answer);
     await new Promise((resolve, reject) => { server.once('error', reject); server.listen(PORT, host, resolve); });
     PORT = server.address().port;
@@ -67,6 +73,63 @@ async function main() {
     await m.chrome();
     await until(() => m.run(`return ${JIT}.started;`), 'Still answers Firefox for the JIT');
     assert.equal(await m.run('return Services.prefs.getStringPref("still.security.jit");'), 'familiar');
+
+    // As Still comes.
+    await m.run('Services.prefs.clearUserPref("still.security.jit"); return true;');
+    assert.equal(await m.run('return Services.prefs.getStringPref("still.security.jit");'), 'opened', 'what Still comes with');
+    assert.equal((await visit(url(NEW))).jit, true, 'a new page you open has the JIT');
+    await visit(url(NEW, `?frame=${OTHER}`));
+    assert.equal((await inFrame()).jit, false, 'a new site framed without a click runs without the JIT');
+    // Pressed on the window, like a hand does; WebDriver's own click starts
+    // inside the page, where Still's window does not see it.
+    const press = async (selector) => {
+      const at = await m.run(`const box = document.querySelector('${selector}').getBoundingClientRect(); return [box.x + box.width / 2, box.y + box.height / 2];`);
+      await m.chrome();
+      await m.run(`const box = gBrowser.selectedBrowser.getBoundingClientRect();
+        for (const type of ['mousemove', 'mousedown', 'mouseup']) window.synthesizeMouseEvent(type, box.x + ${at[0]}, box.y + ${at[1]}, { button: 0, buttons: type === 'mousedown' ? 1 : 0, clickCount: type === 'mousemove' ? 0 : 1 }, {});
+        return true;`);
+      await m.content();
+    };
+    // A press on a link is for the page, not for what the next one brings along.
+    await visit(url(NEW, `?link=${OTHER}`));
+    await press('a');
+    await until(async () => (await m.run('return document.title;')) === 'top', 'the next page');
+    assert.equal((await inFrame()).jit, false, 'a new site framed by the page a click led to runs without the JIT');
+    const run = async () => {
+      await visit(url(NEW, `?button=${OTHER}`));
+      await press('button');
+      return (await inFrame()).jit;
+    };
+    assert.equal(await run(), true, 'a frame your click started has the JIT');
+    await visit(url(NEW, `?frame=${OTHER}`));
+    assert.equal((await inFrame()).jit, true, 'and keeps it in that page when it loads again');
+    await visit(url(KNOWN, `?frame=${OTHER}`));
+    assert.equal((await inFrame()).jit, false, 'but not inside another site');
+    await m.chrome();
+    const never = (host, on) => m.run(`const p = Services.scriptSecurityManager.createContentPrincipalFromOrigin("https://${host}");
+      ${on ? 'Services.perms.addFromPrincipal(p, "still-jit", Services.perms.DENY_ACTION)' : 'Services.perms.removeFromPrincipal(p, "still-jit")'}; return true;`);
+    await never(OTHER, true);
+    assert.equal(await run(), false, 'your own no wins over a click');
+    await m.chrome();
+    await never(OTHER, false);
+    // The site panel gives it to everything in the page.
+    await m.content();
+    await visit(url(KNOWN, `?frame=${OTHER}`));
+    await inFrame();
+    await m.chrome();
+    await m.run('window.StillChrome.showSitePanel(); return true;');
+    const embeds = `[...document.querySelectorAll('.utility-panel .permission-setting')].find((item) => item.querySelector('strong')?.textContent === 'Fast JavaScript in embeds')?.querySelector('button')`;
+    await until(() => m.run(`return Boolean(${embeds});`), 'the row for embeds');
+    await m.run(`${embeds}.click(); return true;`);
+    await wait(1500);
+    await m.content();
+    assert.equal((await inFrame()).jit, true, 'turned on for embeds');
+    await m.chrome();
+    await m.run(`Services.perms.removeFromPrincipal(Services.scriptSecurityManager.createContentPrincipalFromOrigin("https://${KNOWN}"), "still-jit"); return true;`);
+    console.log('as it comes: pages you open and frames you start have the JIT, other new frames do not');
+    await m.run('Services.prefs.setStringPref("still.security.jit", "familiar"); return true;');
+    // The same process would stay: a page of this site must not be open.
+    await visit('about:blank').catch(() => {});
 
     const fresh = await visit(url(NEW));
     assert.equal(fresh.jit, false, 'a new site runs without the JIT');
@@ -118,7 +181,7 @@ async function main() {
     assert.ok(kinds.some((kind) => kind?.startsWith(`webIsolated=http://${NEW}`) && kind.includes('disableJit=1')), 'new site in a no-JIT process');
     console.log(`processes: ${kinds.filter(Boolean).join(', ')}`);
 
-    console.log('PASS: Fast JavaScript only for known sites');
+    console.log('PASS: Fast JavaScript for what you open and start');
   } finally {
     if (session) await session.stop();
     for (const server of servers) server.close();

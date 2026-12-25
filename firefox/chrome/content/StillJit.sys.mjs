@@ -1,4 +1,4 @@
-// Fast JavaScript only for sites you know (firefox/SECURITY.md, "JIT").
+// Fast JavaScript for what you open yourself (firefox/SECURITY.md, "JIT").
 //
 // Most browser attacks go through the JavaScript JIT compiler, so Vanadium
 // turns it off for every site unless you turn it on. Firefox can do the same
@@ -7,16 +7,20 @@
 // kind of process that runs without any JIT (scripts are interpreted, no
 // WebAssembly). Still answers that question:
 //
-//   - Sites you know keep the full engine: visited on two different days,
-//     typed into the address bar, bookmarked, or with a saved sign-in.
-//   - Every other site, and every frame from another site inside a page,
-//     runs without the JIT. A frame is judged by its own site.
+//   - The page you open has the full engine, so games and apps just work.
+//   - A frame from another site inside it (an ad, an embed) is judged by its
+//     own site. It has the full engine if you know that site: visited on two
+//     different days, typed into the address bar, bookmarked, or with a saved
+//     sign-in. Or if your own click started it (a game's Run button), which
+//     then holds for that site in that page's site until Still closes.
+//   - Every other frame, which nobody asked for, runs without the JIT.
 //   - The site panel turns it on or off for one site; that choice wins.
 //
 // The system policy file (/etc/firefox/policies) still decides first: if it
 // turns the JIT off for a site, Still never turns it back on.
-// still.security.jit: "familiar" (default), "off" (only sites you turned on,
-// like Vanadium), or "on" (Firefox's default, JIT everywhere).
+// still.security.jit: "opened" (default), "familiar" (pages you open need to
+// be known sites too, and a click changes nothing), "off" (only sites you
+// turned on, like Vanadium), or "on" (Firefox's default, JIT everywhere).
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -33,6 +37,8 @@ const CACHE_NAME = "still-familiar-sites.json";
 const DAY_US = 86400000000;
 const LOOKBACK_DAYS = 365;
 const REFRESH_MS = 60 * 60 * 1000;
+// A frame that starts loading this soon after a press in its page was started by you.
+const PRESS_MS = 3000;
 // Sign-in checks that other sites embed (CAPTCHAs, Google sign-in). They
 // need WebAssembly and would otherwise block signing in to a new site.
 const BUILT_IN = new Set(["google.com", "gstatic.com", "recaptcha.net", "hcaptcha.com", "cloudflare.com", "arkoselabs.com"]);
@@ -55,8 +61,8 @@ function siteOfPrincipal(principal) {
 }
 
 function mode() {
-  const value = Services.prefs.getStringPref(PREF_MODE, "familiar");
-  return value === "on" || value === "off" ? value : "familiar";
+  const value = Services.prefs.getStringPref(PREF_MODE, "opened");
+  return ["on", "off", "familiar"].includes(value) ? value : "opened";
 }
 
 // The site's own choice from the site panel: true, false or null (none).
@@ -138,8 +144,13 @@ async function familiarFromProfile() {
 export const StillJit = {
   sites: null,
   started: false,
-  // Set while Firefox picks a process for a frame from another site.
-  frameSite: null,
+  // The answer for a frame from another site, while Firefox picks its process.
+  frameAnswer: null,
+  // "page's site frame's site": frames a click of yours started.
+  clicked: new Set(),
+  // When you last pressed the mouse or a key, by the page (its innerWindowId):
+  // a press on a link says nothing about what the next page brings along.
+  presses: new Map(),
 
   init() {
     if (this.started) return;
@@ -166,11 +177,45 @@ export const StillJit = {
   allows(uri) {
     const current = mode();
     if (current === "on") return true;
-    const top = siteOfURI(uri);
-    if (this.frameSite !== null) {
-      return this.familiar(this.frameSite, current) || override(top) === true;
-    }
-    return this.familiar(top, current);
+    if (this.frameAnswer !== null) return this.frameAnswer;
+    // Your own files (a page saved on this computer) are opened by you too.
+    if (current === "opened" && uri?.schemeIs?.("file")) return true;
+    return this.page(siteOfURI(uri), current);
+  },
+
+  // From Still's window (still-window.js), which sees a press before the page
+  // does: no page can pretend one.
+  pressed(browser) {
+    const id = browser?.browsingContext?.currentWindowGlobal?.innerWindowId;
+    if (!id) return;
+    const now = Date.now();
+    for (const [other, at] of this.presses) if (now - at > 60000) this.presses.delete(other);
+    this.presses.set(id, now);
+  },
+
+  startedByPress(channel, info) {
+    const at = this.presses.get(info.browsingContext?.top?.currentWindowGlobal?.innerWindowId);
+    if (!at) return false;
+    // The load's own start (microseconds), however long the site took to answer.
+    const start = channel.QueryInterface(Ci.nsITimedChannel).asyncOpenTime / 1000;
+    return start >= at && start - at <= PRESS_MS;
+  },
+
+  // A page in a slot of its own.
+  page(site, current = mode()) {
+    if (!site) return false;
+    return override(site) ?? (current === "opened" || this.familiar(site, current));
+  },
+
+  // A frame from another site inside a page.
+  frame(site, top, clicked, current = mode()) {
+    const choice = override(site);
+    if (choice !== null) return choice;
+    if (override(top) === true || this.familiar(site, current)) return true;
+    if (current !== "opened") return false;
+    const key = `${top} ${site}`;
+    if (clicked) this.clicked.add(key);
+    return this.clicked.has(key);
   },
 
   familiar(site, current = mode()) {
@@ -214,12 +259,13 @@ export const StillJit = {
     const top = siteOfPrincipal(info.browsingContext?.top?.currentWindowGlobal?.documentPrincipal);
     if (!frame || !top || frame === top) return;
     const current = mode();
-    if ((this.familiar(frame, current) || override(top) === true) === this.familiar(top, current)) return;
+    const answer = this.frame(frame, top, this.startedByPress(channel, info), current);
+    if (answer === this.page(top, current)) return;
     try {
       const listener = { original: null,
         onStartRequest(request) {
-          StillJit.frameSite = frame;
-          try { this.original.onStartRequest(request); } finally { StillJit.frameSite = null; }
+          StillJit.frameAnswer = answer;
+          try { this.original.onStartRequest(request); } finally { StillJit.frameAnswer = null; }
         },
         onDataAvailable(...args) { this.original.onDataAvailable(...args); },
         onStopRequest(...args) { this.original.onStopRequest(...args); },
@@ -264,7 +310,19 @@ export const StillJit = {
     const running = !remoteType.includes("disableJit=1");
     const choice = override(site);
     const reason = choice !== null ? "yours" : mode() !== "familiar" ? mode() : BUILT_IN.has(site) || this.sites?.has(site) ? "known" : "new";
-    return { site, on: this.familiar(site), running, reason };
+    const on = this.page(site);
+    // Frames in it that nobody asked for: an explicit yes covers them too.
+    const slowed = on && running && choice !== true && browser.browsingContext.getAllBrowsingContextsInSubtree()
+      .some((context) => (context.currentWindowGlobal?.domProcess?.remoteType || "").includes("disableJit=1"));
+    return { site, on, running, reason, slowed };
+  },
+
+  // The full engine for this page and everything in it.
+  allowAll(browser) {
+    const site = this.stateFor(browser)?.site;
+    if (!site) return;
+    setOverride(site, true);
+    this.reloadSite(site);
   },
 
   toggle(browser) {
@@ -272,7 +330,7 @@ export const StillJit = {
     if (!state) return;
     const wanted = !state.on;
     if (mode() === "on") Services.prefs.setStringPref(PREF_MODE, "familiar");
-    setOverride(state.site, wanted === this.automatic(state.site) ? null : wanted);
+    setOverride(state.site, wanted === (mode() === "opened" || this.automatic(state.site)) ? null : wanted);
     this.reloadSite(state.site);
   },
 
