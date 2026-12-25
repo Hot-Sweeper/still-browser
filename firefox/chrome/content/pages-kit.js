@@ -28,13 +28,16 @@
     Object.defineProperty(type.prototype, "innerHTML", { ...descriptor, set });
   }
 
-  // 2. A pack's files. Pictures are decoded in a sandboxed process, and a
-  // pack's font is never opened: a font would be read here, in the browser.
+  // 2. A pack's files. Pictures are decoded in a sandboxed process. A font
+  // would be read here, in the browser: only one written new from the numbers
+  // in the pack's file is (StillFont.sys.mjs), and what that cannot read is none.
   const { safePicture } = ChromeUtils.importESModule("resource://still/StillPacks.sys.mjs");
   window.createImageBitmap = async (blob) =>
     (await safePicture(new Uint8Array(await blob.arrayBuffer()), blob.type)).canvas.transferToImageBitmap();
-  delete window.FontFace;
-  window.FontFace = undefined;
+  const { plainFont } = ChromeUtils.importESModule("resource://still/StillFont.sys.mjs");
+  window.FontFace = class extends window.FontFace {
+    constructor(family, bytes, about) { super(family, plainFont(bytes), about); }
+  };
 
   // 3. A page of the browser has no localStorage. What the kit keeps there
   // (the theme, the marketplace list) stays in memory; the theme is Still's

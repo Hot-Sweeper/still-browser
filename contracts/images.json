@@ -1,5 +1,5 @@
 {
-  "$comment": "Pictures and sounds a pack may bring. iconNames leaves out every icon that says something about safety or a permission (lock, shield, key, camera and so on): those are always Still’s own. fonts: false, because a font file is a program for a very old kind of reader, and Still would have to open it in its own window or in the new tab page, which belongs to Still’s extension and may read every site (firefox/SECURITY.md, Packs).",
+  "$comment": "Pictures and sounds a pack may bring. iconNames leaves out every icon that says something about safety or a permission (lock, shield, key, camera and so on): those are always Still’s own. fonts: false is the phone: a font file is read by old, native code, and there Still would have to hand it the pack’s own file. On the computer Still writes the font new first, so it takes one (firefox/tools/build-contract.js; firefox/SECURITY.md, Packs).",
   "app": "still",
   "version": 1,
   "images": [

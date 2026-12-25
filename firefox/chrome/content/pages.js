@@ -8,6 +8,7 @@ const main = document.querySelector("main");
 
 window.startPages = async function (bridge) {
   const { packsHost, approvalsHost } = ChromeUtils.importESModule("resource://still/StillPacks.sys.mjs");
+  const { plainFaces, wearFaces, fontVars } = ChromeUtils.importESModule("resource://still/StillFont.sys.mjs");
   const { slotFrames } = ChromeUtils.importESModule("resource://still/ui/slot-guard-firefox.sys.mjs");
   const lang = bridge.language;
   const settings = window.installStillSettings(window.parent, bridge.settings);
@@ -24,6 +25,10 @@ window.startPages = async function (bridge) {
   const host = packsHost(P, window);
   const store = P.sharedStore(host, await host.read(), { tell(error) { console.error(error); bridge.failed(); } });
   const engine = P.create({ ...options, store });
+  // Whoever asks for a pack's font (here, the window, the new tab page, a module's sealed page) gets
+  // the one Still wrote new, never the pack's file (StillFont.sys.mjs).
+  const { fonts } = engine;
+  engine.fonts = () => plainFaces(fonts());
   window.engine = engine;
   window.flushed = () => store.idle();
 
@@ -92,12 +97,14 @@ window.startPages = async function (bridge) {
   const trustedLook = new CSSStyleSheet();
   document.adoptedStyleSheets.push(trustedLook);
   function apply() {
-    const theme = bridge.theme(), root = document.documentElement, vars = changes(theme);
+    const theme = bridge.theme(), root = document.documentElement, vars = changes(theme), faces = engine.fonts(), font = fontVars(faces);
+    wearFaces(window, faces);
     root.dataset.stillTheme = theme;
     root.style.colorScheme = theme === "light" ? "light" : "dark";
     for (const name of worn) root.style.removeProperty(name);
-    worn = Object.keys(vars);
-    for (const name of worn) root.style.setProperty(name, vars[name]);
+    const wears = { ...vars, ...font };
+    worn = Object.keys(wears);
+    for (const name of worn) root.style.setProperty(name, wears[name]);
     trustedLook.replaceSync(worn.length ? engine.css() : "");
     bridge.apply(engine, vars, theme, siteLook(vars, theme));
     // Where the window's bars stand now, and its theme on the picker.

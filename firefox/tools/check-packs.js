@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { launch } = require('./session');
-const { packBytes, addPack, checkPacksPage } = require('./fixture-pack');
+const { packBytes, addPack, checkPacksPage, wideFont } = require('./fixture-pack');
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const demo = {
   format: 1, id: 'org.example.tide', name: 'Tide', version: '1.0.0', author: 'Browser tests',
@@ -142,10 +142,37 @@ const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="n
     await wait(700);
     const clear = await run('const b = w.document.querySelector(".st-toast button").getBoundingClientRect(); return document.getElementById("still-address").getBoundingClientRect().top - f.getBoundingClientRect().top - b.bottom');
     assert(clear >= 8, `Undo stands above the address bar (${clear} px)`);
-    // Still keeps its own fonts, and says so in those words.
-    const fonts = await addPack(m, await packBytes('carnival', (manifest) => { manifest.id = 'org.still-test.letters'; manifest.look[0].type.font = 'fonts/letters.woff2'; return manifest; }));
-    assert.deepEqual([fonts.ok, fonts.left.some((where) => where.endsWith('type.font'))], [true, true]);
-    assert.match(await run('return JSON.stringify(e.row("org.still-test.letters"))'), /keeps its own fonts|behält ihre eigenen Schriften|This app keeps its own fonts/);
+    // A pack's font, written new (StillFont.sys.mjs): on the bar, in Settings and on the new tab page.
+    const FAMILY = 'Still Pack org.still-test.letters', lettersPack = async (font) => addPack(m, await packBytes('carnival', (manifest) => { manifest.id = 'org.still-test.letters'; manifest.look[0].type.font = font; return manifest; }, { 'fonts/wide.ttf': await wideFont(), 'fonts/letters.woff2': new Uint8Array(fs.readFileSync(path.join(__dirname, '../chrome/content/fonts/InterVariable.woff2'))) }));
+    // Are the pack's words much wider than Inter's (Inter itself is narrower in large sizes), and which font the parts ask for.
+    const TELL = `const tell = (win, nodes) => { const pen = win.document.createElement("canvas").getContext("2d"), wide = (font) => { pen.font = "40px " + font; return pen.measureText("Schöne Wörter").width; };
+      return [[...win.document.fonts].filter((face) => face.family.includes("Still Pack")).map((face) => face.status), wide('"${FAMILY}", monospace') / wide('"Still Inter", Inter') > 1.8, nodes.map((node) => win.getComputedStyle(node).fontFamily.includes("${FAMILY}"))]; };`;
+    const everywhere = async () => {
+      await run('StillChrome.showSettings()');
+      await wait(1300);
+      const own = await run(`${TELL} return [tell(window, ["#still-chrome .slot", "#still-address", "#still-address .site", "#notification-popup"].map((one) => document.querySelector(one))),
+        tell(w, [w.document.querySelector(".st-settings-row strong"), Object.assign(w.document.querySelector(".st-settings").appendChild(w.document.createElement("p")), { className: "st-trusted" })])]`);
+      await shot('font-settings');
+      await run('StillChrome.hideSettings()');
+      await m.content();
+      const start = await m.run(`${TELL} return tell(window, [document.body, document.querySelector(".st-search input")])`);
+      await m.chrome();
+      return [...own, start];
+    };
+    await leave();
+    const letters = await lettersPack('fonts/wide.ttf');
+    assert.deepEqual([letters.ok, letters.left.filter((where) => where.includes('type.font'))], [true, []], 'a .ttf is taken');
+    await wait(900);
+    await shot('font');
+    assert.deepEqual(await everywhere(), [[['loaded'], true, [true, true, false, false]], [['loaded'], true, [true, false]], [['loaded'], true, [true, true]]], 'its words are everywhere but in the address, a question and a part no pack may touch');
+    await run('return e.setOn("org.still-test.letters", false)');
+    await wait(700);
+    for (const [faces, , worn] of await everywhere()) assert.deepEqual([faces, worn.includes(true)], [[], false], 'off again, no page keeps it');
+    // Another kind of font file is never opened, and the Packs page says so.
+    await run('return e.remove("org.still-test.letters")');
+    const odd = await lettersPack('fonts/letters.woff2');
+    assert.deepEqual([odd.ok, odd.left.some((where) => where.endsWith('type.font'))], [true, true]);
+    assert.match(await run('return JSON.stringify(e.row("org.still-test.letters"))'), /cannot read this font file/);
     console.log('PASS desktop packs');
   } finally { await session.stop(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

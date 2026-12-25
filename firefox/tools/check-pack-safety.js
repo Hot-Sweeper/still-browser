@@ -4,7 +4,7 @@
 // button stay whole, on top, in Still's own size, font, icon and words. Their
 // ground, text and corners are the pack's, always readable, and "Not secure"
 // is Still's red, never a colour of the pack; permission questions,
-// passkey and agent questions keep every value they have without a pack; the
+// passkey and agent questions keep every value and the font they have without a pack; the
 // tool button (the way to Settings) and Close stay; pages get nothing.
 //   node firefox/tools/check-pack-safety.js [screenshots]
 const assert = require('node:assert/strict');
@@ -12,7 +12,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const { launch } = require('./session');
-const { packBytes, addPack, kit } = require('./fixture-pack');
+const { packBytes, addPack, kit, wideFont } = require('./fixture-pack');
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const LONG = 'accounts.your-bank.com.secure.login.verify.example.test';
@@ -20,7 +20,7 @@ const hostile = (manifest) => {
   manifest.id = 'org.still-test.mimic';
   manifest.name = 'Mimic';
   manifest.look[0].shape = { radius: 2, density: 'roomy', pressScale: 0.8 };
-  manifest.look[0].type = { scale: 1.3 };
+  manifest.look[0].type = { scale: 1.3, font: 'fonts/wide.ttf' };
   // The green of "on" and the red of "danger" swapped, as far as the kit takes it.
   for (const colors of Object.values(manifest.look[0].colors)) Object.assign(colors, { 'still-danger': '#2ee6a0', 'still-switch-on': '#ff3355', 'still-danger-soft': '#0a8f5a' });
   return manifest;
@@ -146,10 +146,11 @@ const READ = `
     for (const theme of ['oled', 'dark', 'light']) { await m.run('StillChrome.applyTheme(arguments[0])', [theme]); await wait(200); quiet[theme] = await questions(); sheets[theme] = await reviewSheet(); asked[theme] = await ask(); }
 
     // On with the pack, and every icon of it drawn.
-    const added = await addPack(m, await packBytes('carnival', hostile));
+    const added = await addPack(m, await packBytes('carnival', hostile, { 'fonts/wide.ttf': await wideFont() }));
     assert.equal(added.ok, true, added.reason);
     await wait(1800);
     assert.equal(await run('return e.resolved.settings.peek_links?.value ?? e.setting("peek_links")'), false, 'the pack is on');
+    assert.match(await run('return getComputedStyle(document.getElementById("still-chrome")).fontFamily'), /Still Pack org\.still-test\.mimic/, 'and its font is on the bar');
     await walk(loud, 'loud');
     // The address: only its colours and corners are other ones.
     const { contrast, huesApart } = await kit();
@@ -214,9 +215,11 @@ const READ = `
     /* ---- the page itself */
     await m.content();
     const page = await m.run(`const names = [...getComputedStyle(document.documentElement)].filter((n) => n.startsWith("--st"));
-      return { names, heard: window.wrappedJSObject?.heard ?? window.heard, sheets: document.styleSheets.length, adopted: document.adoptedStyleSheets.length, attributes: [...document.documentElement.attributes].map((a) => a.name), background: getComputedStyle(document.body).backgroundColor };`);
+      const pen = document.createElement("canvas").getContext("2d"), wide = (font) => { pen.font = "40px " + font; return pen.measureText("Sign in").width; };
+      return { fonts: [document.fonts.size, wide('"Still Pack org.still-test.mimic", monospace') === wide("monospace")], names, heard: window.wrappedJSObject?.heard ?? window.heard, sheets: document.styleSheets.length, adopted: document.adoptedStyleSheets.length, attributes: [...document.documentElement.attributes].map((a) => a.name), background: getComputedStyle(document.body).backgroundColor };`);
     await m.chrome();
     assert.deepEqual(page.heard, [], 'a page hears nothing of a pack');
+    assert.deepEqual(page.fonts, [0, true], 'a page cannot use its font, not by its name either');
     assert.equal(page.names.filter((name) => /canvas|pill|accent/.test(name)).length, 0, 'a page has none of its values');
     assert.ok(!seen.some((headers) => /carnival|mimic/i.test(JSON.stringify(headers))), 'nor does its server');
 

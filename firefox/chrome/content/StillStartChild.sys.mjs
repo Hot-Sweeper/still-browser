@@ -1,12 +1,13 @@
 // Runs in the extension process, on Still's own pages only: puts a pack's
-// colours and logo there, and the new tab page's picture and sections. Values are checked in the
-// parent (StillPacks.sys.mjs, setStartLook); the page gets a stylesheet and
-// the names of its sections, nothing of the pack itself.
+// colours, logo and font there, and the new tab page's picture and sections. Values are checked in the
+// parent (StillPacks.sys.mjs, setStartLook); the page gets a stylesheet, a font Still wrote itself
+// (StillFont.sys.mjs) and the names of its sections, nothing of the pack itself.
+import { fontVars, wearFaces } from "resource://still/StillFont.sys.mjs";
 
 const quoted = (url) => `url("${url}")`;
-function css({ vars, logo, picture, veil }) {
+function css({ vars, logo, picture, veil, font }) {
   const rules = [];
-  const names = Object.entries(vars);
+  const names = Object.entries({ ...vars, ...fontVars(font) });
   if (names.length) rules.push(`:root { ${names.map(([name, value]) => `${name}: ${value} !important;`).join(" ")} }`);
   if (logo) {
     rules.push(`.st-search-mark { mask: ${quoted(logo)} center / contain no-repeat !important; background: currentColor !important; }`,
@@ -59,6 +60,7 @@ export class StillStartChild extends JSWindowActorChild {
   take(look) {
     if (!look || !this.contentWindow) return;
     this.look = look;
+    wearFaces(this.contentWindow, look.font);
     this.draw(look);
     if (this.document.readyState !== "loading") this.sections(look);
   }

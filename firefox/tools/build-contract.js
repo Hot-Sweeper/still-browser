@@ -17,7 +17,9 @@ const read = (name) => {
 
 function contract() {
   const merged = Object.assign({}, ...['settings', 'images', 'layouts', 'gestures', 'slots'].map(read));
-  return { ...merged, app: 'still', version: 1 };
+  // contracts/ says no to a pack's font for the phone, whose reader would get the pack's own file.
+  // On the computer Still writes the font new before anything reads it (StillFont.sys.mjs).
+  return { ...merged, fonts: true, app: 'still', version: 1 };
 }
 
 function text() {

@@ -14,6 +14,7 @@
 window.installStillPacks = function (still) {
   const { h, layer, chrome, slotRow, topControls, buttons, icon, localize, address } = still;
   const { safePicture, pictureUrl, safeSound, setStartLook, firstLook, groundOf, joinSettings, mirrorSettings } = ChromeUtils.importESModule("resource://still/StillPacks.sys.mjs");
+  const { wearFaces, fontVars } = ChromeUtils.importESModule("resource://still/StillFont.sys.mjs");
   const { hearQuiet } = ChromeUtils.importESModule("resource://still/StillQuiet.sys.mjs");
   const root = document.documentElement;
   const PARTS = ["#still-chrome", "#still-address", "#still-tab-dock", "#still-chat", "#still-toast", "#still-replacement-backdrop",
@@ -34,9 +35,10 @@ window.installStillPacks = function (still) {
     "--still-prompt-secondary": "color-mix(in srgb, var(--still-text) 34%, var(--still-muted))", "--st-track": text(20)
   };
   const COLOR = /^--still-(canvas|text|muted|accent|pill|pill-strong)$/;
-  function paint(changes, site) {
-    const names = Object.keys(changes);
-    const vars = { ...changes };
+  function paint(changes, site, faces) {
+    wearFaces(window, faces);
+    const font = fontVars(faces), names = Object.keys({ ...changes, ...font });
+    const vars = { ...changes, ...font };
     if (names.some((name) => COLOR.test(name))) {
       Object.assign(vars, DERIVED);
       if ("--still-text" in changes) {
@@ -55,6 +57,10 @@ window.installStillPacks = function (still) {
       address.setProperty(name, name in DERIVED ? value : before);
     }
     for (const [name, value] of Object.entries(site)) address.setProperty(name, value);
+    if (faces.length) {
+      parts.setProperty("font-family", "var(--st-font)");
+      for (const kept of [own, address]) kept.setProperty("font-family", getComputedStyle(layer).fontFamily);
+    }
   }
 
   /* ----------------------------------------------- pictures: icons, logo */
@@ -114,7 +120,7 @@ window.installStillPacks = function (still) {
     return behind.drawn;
   }
   let startRun = 0;
-  async function drawStart(changes, theme) {
+  async function drawStart(changes, theme, font) {
     const run = ++startRun, vars = { ...changes }, sections = engine.layout().options["newtab.sections"];
     let logo = "", picture = "", veil = 0;
     try { logo = await asUrl(await engine.image("logo"), 256); } catch (error) { console.error(error); }
@@ -127,7 +133,7 @@ window.installStillPacks = function (still) {
         vars["--still-picture-muted"] = engine.mutedOnPicture(theme);
       }
     } catch (error) { console.error(error); }
-    if (run === startRun) setStartLook({ vars, sections, logo, picture, veil, theme });
+    if (run === startRun) setStartLook({ vars, sections, logo, picture, veil, theme, font });
   }
 
   /* ----------------------------------------------------------- the places */
@@ -260,12 +266,13 @@ window.installStillPacks = function (still) {
   let given = "", leave = null;
   function apply(from, changes, theme, site) {
     engine = from;
+    const font = engine.fonts();
     ground(theme === "oled" ? "" : changes["--still-canvas"]);
-    paint(changes, site);
+    paint(changes, site, font);
     place();
     still.motion(engine.script());
     drawIcons();
-    drawStart(changes, theme);
+    drawStart(changes, theme, font);
     slots.sync(engine, pages(), theme);
     hearComputer();
     leave ??= joinSettings(engine);

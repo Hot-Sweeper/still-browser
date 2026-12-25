@@ -269,11 +269,23 @@ It can change Still's own parts (`contracts/`) and nothing more.
   process reads them and answers with plain pixels or samples, which are
   checked for kind and size (`safePicture`, `safeSound`). SVG is cleaned by
   the kit before. Nothing is ever loaded from the network.
-- *Fonts* in a pack are never opened, and the Packs page says so (`"fonts":
-  false` in `contracts/images.json`). In the window a font would be read in
-  the browser's own process. The new tab page does run in a sandboxed process,
-  but in the one of Still's extension, which may read every site and your
-  history: a fault in the font reader there would be worth as much.
+- *Fonts.* A font file is read by old, native code, and that code would run in
+  the window's process and in the one of Still's extension, which may read
+  every site and your history. So no reader ever gets the pack's file.
+  `StillFont.sys.mjs` takes the numbers out of it in JavaScript (which letter
+  is which shape, the shape's points, its width, a few heights, how close two
+  letters stand), checks each one and writes a new, plain font. Hinting, letter
+  rules and variations are programs or close to it and stay behind, and so does
+  all that was not understood; a file that is not clean is no font, and the
+  words stay Inter. Only plain TrueType outlines (`.ttf`) can be read this way,
+  not `.otf` or `.woff2`. The new font is on the parts a pack may change, in
+  Settings and Packs and on Still's own new tab page, under a name no website
+  can ask for: pages do not get it. The address, the permissions panel and
+  every question keep Still's own font, since a font could draw one word as
+  another. `check-font.mjs` damages a font in hundreds of ways and holds every
+  answer to the format; `check-packs.js` and `check-pack-safety.js` look at the
+  places. On the phone a pack's font is still left out (`"fonts": false` in
+  `contracts/images.json`).
 - *Settings.* Packs, and settings from your other devices, can only name
   what `contracts/settings.json` lists: five settings about look and feel.
   Privacy, permissions, protection, sign-ins, search and sites are not in

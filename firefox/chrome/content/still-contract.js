@@ -109,7 +109,7 @@ window.StillContract = {
   "window-minimize",
   "window-restore"
  ],
- "fonts": false,
+ "fonts": true,
  "sounds": [
   "tick",
   "toggle-on",

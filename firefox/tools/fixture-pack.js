@@ -17,12 +17,24 @@ function readPack(name = 'carnival') {
   }
   return { manifest: JSON.parse(new TextDecoder().decode(files['still-pack.json'])), files };
 }
-/** The archive as base64, to hand to a page. change(manifest) may alter it first. */
-async function packBytes(name = 'carnival', change = null) {
+/** Still's Inter with every letter twice as wide: a pack's font whose words can be told from Still's by measuring them. */
+async function wideFont() {
+  const { plainFont } = await import(path.join(__dirname, '../chrome/content/StillFont.sys.mjs'));
+  const font = plainFont(new Uint8Array(fs.readFileSync(path.join(__dirname, '../../android/app/src/main/assets/still-pages/inter.ttf')))).slice();
+  const view = new DataView(font.buffer);
+  for (let i = 0; i < view.getUint16(4); i++) {
+    const at = 12 + 16 * i;
+    if (view.getUint32(at) !== 0x686d7478) continue; // hmtx
+    for (let from = view.getUint32(at + 8), end = from + view.getUint32(at + 12); from < end; from += 4) view.setUint16(from, 2 * view.getUint16(from));
+  }
+  return font;
+}
+/** The archive as base64, to hand to a page. change(manifest) may alter it first, more: files beside the pack's own. */
+async function packBytes(name = 'carnival', change = null, more = {}) {
   const { manifest, files } = readPack(name);
   const wanted = change ? change(structuredClone(manifest)) || manifest : manifest;
   const { writeZip } = await kit();
-  const zip = await writeZip({ ...files, 'still-pack.json': JSON.stringify(wanted) });
+  const zip = await writeZip({ ...files, ...more, 'still-pack.json': JSON.stringify(wanted) });
   return Buffer.from(zip instanceof Blob ? await zip.arrayBuffer() : zip).toString('base64');
 }
 /** Adds it in a running Still (m: its Marionette), as the Packs page does. */
@@ -48,4 +60,4 @@ async function checkPacksPage(m, id = 'org.still-test.carnival') {
   assert.deepEqual([...new Set(drawn.map((one) => one.type))].toSorted(), ['choice', 'color', 'list', 'number', 'switch'], 'the pack has an option of every type');
   for (const one of drawn) assert.deepEqual([one.title, one.size, one.control, one.value], [true, true, true, true], `the option "${one.key}" (${one.type}) is on the Packs page`);
 }
-module.exports = { kit, readPack, packBytes, addPack, checkPacksPage };
+module.exports = { kit, readPack, packBytes, wideFont, addPack, checkPacksPage };

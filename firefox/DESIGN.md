@@ -186,6 +186,12 @@ read by the code. What they never touch is in `SECURITY.md`, Packs.
   plus. Still is the bar that slides in, with slots that share its width.
 - **Icons and the logo** are drawn once and tinted like Still's own. Icons
   that say something about safety cannot be replaced.
+- **Its font** is on everything a pack changes: the bar, menus and panels,
+  Settings and Packs, the new tab page and the results. The address, a
+  question, Devices and Updates stay in Inter, and so does a website. The file
+  itself is never opened: `StillFont.sys.mjs` writes a new font from its
+  numbers (`SECURITY.md`, Packs; `tools/check-font.mjs`). It reads `.ttf`;
+  with an `.otf` the words stay Inter.
 - **Sounds** are off until the person turns a pack's sounds on. One at a
   time: of a press and the message it brings, the one that says more plays.
   Never inside a question about trust, and silent in Do Not Disturb and while

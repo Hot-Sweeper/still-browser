@@ -15,6 +15,8 @@
 //
 // Nothing of a pack goes to websites. Its code runs only in sealed pages
 // (ui/slot-guard-firefox.sys.mjs), never here.
+import { plainFaces } from "resource://still/StillFont.sys.mjs";
+
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   HiddenFrame: "resource://gre/modules/HiddenFrame.sys.mjs",
@@ -335,26 +337,29 @@ export function mirrorSettings(engine) {
 
 /* ----------------------------------------------------------- the new tab */
 
-let start = { look: { vars: {}, sections: ["brand", "search"], logo: "", picture: "", veil: 0 }, version: 0 };
+let start = { look: { vars: {}, sections: ["brand", "search"], logo: "", picture: "", veil: 0, font: [] }, version: 0 };
 const pages = new Set();
 /** Only plain values: names of Still's own tokens, colours and numbers. */
 const VALUE = /^[#a-z0-9(),.%\s-]{1,120}$/i;
+/** A look in words, to see whether it is another one. A font is a new list only when it is another font (StillFont.sys.mjs). */
+const words = ({ font, ...look }) => JSON.stringify(look);
 // What the next start has to know before the packs are read: nothing for Still's own look, or the
 // theme and, where a pack changes it, the canvas in it ("dark #1b1512"). See firstLook and groundOf.
 const FIRST_PREF = "still.packs.firstLook";
-const plain = JSON.stringify(start.look);
+const plain = words(start.look);
 let known;
 const lookKnown = new Promise((resolve) => { known = resolve; });
-export function setStartLook({ vars = {}, sections, logo = "", picture = "", veil = 0, theme = "" }) {
+export function setStartLook({ vars = {}, sections, logo = "", picture = "", veil = 0, theme = "", font = [] }) {
   const clean = {};
   for (const [name, value] of Object.entries(vars)) if (/^--still-[a-z0-9-]+$/.test(name) && VALUE.test(value) && !/url\s*\(/i.test(value)) clean[name] = value;
   const image = (url) => /^data:image\/(png|webp);base64,[a-z0-9+/=]*$/i.test(url) ? url : "";
   const look = { vars: clean, sections: sections.filter((name) => ["brand", "search", "sites", "bookmarks"].includes(name)),
-    logo: image(logo), picture: image(picture), veil: Math.max(0, Math.min(1, Number(veil) || 0)) };
-  const first = JSON.stringify(look) === plain ? "" : `${theme} ${clean["--still-canvas"] || ""}`.trim();
+    logo: image(logo), picture: image(picture), veil: Math.max(0, Math.min(1, Number(veil) || 0)), font: plainFaces(font) };
+  const first = words(look) === plain && !font.length ? "" : `${theme} ${clean["--still-canvas"] || ""}`.trim();
   if (first !== Services.prefs.getStringPref(FIRST_PREF, "")) Services.prefs.setStringPref(FIRST_PREF, first);
   known();
-  if (JSON.stringify(look) === JSON.stringify(start.look)) return;
+  const same = look.font.length === start.look.font.length && look.font.every((face, i) => face.bytes === start.look.font[i].bytes);
+  if (same && words(look) === words(start.look)) return;
   start = { look, version: start.version + 1 };
   for (const page of pages) page.look();
 }
