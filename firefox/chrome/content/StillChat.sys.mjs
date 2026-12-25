@@ -915,21 +915,21 @@ const gridVoice = {
 
   async transcribe(pcm16) {
     const base = (await this.endpoint()).replace(/\/*$/, "/");
-    if (!/^https?:\/\//.test(base)) throw new Error(localize("No GridAPI server is set up"));
+    if (!/^https?:\/\//.test(base)) throw new Error(localize("Dictation needs T3 Code or your home"));
     const headers = { "Content-Type": "application/json", "X-GridAPI-Project": "Still", "X-GridAPI-Title": "Side chat dictation" };
     const response = await fetch(new URL("v1/speech/transcribe", base), {
       method: "POST", headers, signal: timeoutSignal(120000),
       body: JSON.stringify({ audio: `data:audio/wav;base64,${this.base64(this.wav(pcm16))}`, language: "auto", project: "Still", title: "Side chat dictation" })
     });
     let data = await response.json().catch(() => null);
-    if (!response.ok) throw new Error(`${localize("GridAPI could not transcribe")} (${data?.error?.message || data?.error || response.status})`);
+    if (!response.ok) throw new Error(`${localize("Your home couldn't write that down")} (${data?.error?.message || data?.error || response.status})`);
     // A queued job answers with a poll address; it waits up to a minute.
     for (let i = 0; data && !data.done && data.poll && i < 3; i++) {
       const next = await fetch(new URL(data.poll, base), { headers, signal: timeoutSignal(70000) });
       data = await next.json().catch(() => null);
     }
-    if (data?.status === "failed" || data?.error) throw new Error(`${localize("GridAPI could not transcribe")}${data.error ? ` (${data.error.message || data.error})` : ""}`);
-    if (typeof data?.text !== "string") throw new Error(localize("GridAPI did not finish the transcription in time"));
+    if (data?.status === "failed" || data?.error) throw new Error(`${localize("Your home couldn't write that down")}${data.error ? ` (${data.error.message || data.error})` : ""}`);
+    if (typeof data?.text !== "string") throw new Error(localize("Your home took too long to write that down"));
     return data.text.trim();
   }
 };
@@ -944,9 +944,9 @@ export async function dictationFor(agent) {
     t3Reason = status.reason;
   }
   if (await gridVoice.endpoint()) {
-    return { id: "gridapi", name: "GridAPI", note: t3Reason ? `GridAPI: ${t3Reason.split(".")[0]}` : "GridAPI" };
+    return { id: "gridapi", name: localize("Home"), note: t3Reason ? `${localize("Home")}: ${t3Reason.split(".")[0]}` : localize("Home") };
   }
-  return { id: null, reason: t3Reason || localize("No speech-to-text service is set up: neither T3 Code dictation nor a GridAPI server") };
+  return { id: null, reason: t3Reason || localize("Dictation needs T3 Code or your home") };
 }
 
 // 16 kHz mono 16-bit little-endian PCM in, text out.

@@ -697,7 +697,7 @@ function renderPage(data, query, category, page) {
         localize('{engines} refused this search, usually because of too many requests from this connection. Try again in a few minutes.', { engines: refusing.join(', ') }),
         () => search(query, { category, push: false, animate: false })));
     } else {
-      nodes.push(notice(localize('No results'), localize('Still Search found nothing for “{query}”. Try fewer or different words.', { query })));
+      nodes.push(notice(localize('Nothing found'), localize('Still Search found nothing for “{query}”. Try fewer or different words.', { query })));
     }
   }
   return { nodes, count: built.length };
@@ -1213,9 +1213,9 @@ function summaryTurn(question) {
 const SUMMARY_RETRIES = [0, 1500, 4000];
 
 function failureReason(error) {
-  if (error?.status) return localize('No summary: your GridAPI answered with error {code}.', { code: error.status });
-  if (error?.message === 'empty') return localize('No summary: your GridAPI sent back an empty answer.');
-  return localize('No summary: your GridAPI could not be reached.');
+  if (error?.status) return localize('No summary: your home answered with an error ({code}).', { code: error.status });
+  if (error?.message === 'empty') return localize('No summary: your home sent back an empty answer.');
+  return localize("Can't reach your home. Check Tailscale and try again.");
 }
 
 async function runTurn(state, turn, endpoint) {

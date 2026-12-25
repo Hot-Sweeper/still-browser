@@ -71,7 +71,7 @@ async function main() {
     await wait(1500);
     await open();
     let seen = await until((s) => /^Still 0\.9\.0/.test(s.title), 'the version');
-    assert.deepEqual(seen, { title: 'Still 0.9.0', note: 'Not checked yet', action: '', auto: 'true', back: '' });
+    assert.deepEqual(seen, { title: 'Still 0.9.0', note: '', action: '', auto: 'true', back: '' });
     assert.equal(await tick(), false, 'no tick before a check');
     fs.writeFileSync(path.join(shots, 'updates-before-oled.png'), Buffer.from(await m.screenshot(), 'base64'));
 
@@ -113,8 +113,8 @@ async function main() {
     assert.match(seen.back, /Go back to the previous version/);
     await m.run('document.getElementById("still-pages").contentDocument.querySelector("[data-row=back]").click();');
     seen = await until((s) => s.title.startsWith('Going back'), 'going back');
-    assert.deepEqual([seen.title, seen.note, seen.action, seen.back], ['Going back to Still 0.9.0', 'When you close Still', 'Restart now', '']);
-    assert.match(await m.run('return document.querySelector("#still-toast > span:not(.toast-bookmark)").textContent;'), /Still 0\.9\.0 comes back when you close Still/);
+    assert.deepEqual([seen.title, seen.note, seen.action, seen.back], ['Going back to Still 0.9.0', 'At the next start', 'Restart now', '']);
+    assert.match(await m.run('return document.querySelector("#still-toast > span:not(.toast-bookmark)").textContent;'), /Still 0\.9\.0 comes back at the next start/);
 
     // A source folder: its version, and git keeps it current.
     await m.run(`Services.prefs.setStringPref("still.update.args", JSON.stringify([arguments[0]]));`, [path.join(root, 'firefox', 'launcher.js')]);

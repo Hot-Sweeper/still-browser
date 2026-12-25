@@ -51,7 +51,7 @@ async function render() {
       if (row.input.checked) enabled++;
     }
     const selected = localize('{count} of {all} selected', { count: enabled, all: rows.length });
-    const results = localize(matches === 1 ? '{count} match' : matches ? '{count} matches' : 'No matches', { count: matches });
+    const results = localize(matches === 1 ? '{count} match' : matches ? '{count} matches' : 'Nothing found', { count: matches });
     count.textContent = query ? `${results} · ${selected}` : selected;
   }
 

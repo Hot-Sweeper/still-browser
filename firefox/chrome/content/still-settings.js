@@ -821,7 +821,7 @@ window.installStillSettings = function (W, parts) {
         auto: { on: status?.auto !== false, onChange: (on) => StillUpdates.setAuto(on).then(render, failed) },
         back: { version: "", run: () => StillUpdates.rollback().then((next) => {
           render(next);
-          showToast(next.ready ? localize("Still {version} comes back when you close Still", { version: next.ready.version }) : localize("The previous version comes back when you close Still"),
+          showToast(next.ready ? localize("Still {version} comes back at the next start", { version: next.ready.version }) : localize("The previous version comes back at the next start"),
             { label: localize("Undo"), run: () => StillUpdates.unrollback().then(render, failed) });
         }, failed) }
       },
@@ -1059,12 +1059,7 @@ window.installStillSettings = function (W, parts) {
 
   function syncedWhen(device) {
     if (!device.lastSeen || device.lastSeen <= device.created) return localize("Connected, waiting for first sync");
-    const seconds = Math.round((Date.now() - device.lastSeen) / 1000);
-    if (seconds < 45) return localize("Synced just now");
-    const rtf = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
-    if (seconds < 3600) return `${localize("Synced")} ${rtf.format(-Math.round(seconds / 60), "minute")}`;
-    if (seconds < 86400) return `${localize("Synced")} ${rtf.format(-Math.round(seconds / 3600), "hour")}`;
-    return `${localize("Synced")} ${rtf.format(-Math.round(seconds / 86400), "day")}`;
+    return localize("Synced {when}", { when: StillUI.sinceWords(device.lastSeen, lang) });
   }
 
   // The connection code as round dots, with the three corner marks as rounded
@@ -1431,7 +1426,7 @@ window.installStillSettings = function (W, parts) {
         onAdd: (button, restore) => {
           chatExtra.replaceChildren(addForm([
             { label: localize("Endpoint"), type: "url", placeholder: localize("OpenAI-style server"), value: detected },
-            { label: localize("Name"), placeholder: localize("Name"), value: detected ? "GridAPI" : "" },
+            { label: localize("Name"), placeholder: localize("Name"), value: detected ? localize("Home") : "" },
             { label: localize("API key"), type: "password", placeholder: localize("API key (if it needs one)") }
           ], ([endpoint, name, key]) => {
             if (!/^https?:\/\/.+/.test(endpoint)) return { index: 0 };

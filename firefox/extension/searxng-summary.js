@@ -340,7 +340,7 @@
       }
     }
     if (question) messages.pop();
-    body.replaceChildren(el('span', { class: 'still-error', text: localize('No summary: your GridAPI did not answer.') }));
+    body.replaceChildren(el('span', { class: 'still-error', text: localize("Can't reach your home. Check Tailscale and try again.") }));
     block.setAttribute('aria-busy', 'false');
     return false;
   }

@@ -115,6 +115,9 @@ for (const file of PAGES) {
 for (const [key, german] of Object.entries(strings)) {
   const holes = (text) => [...text.matchAll(/\{\w+\}/g)].map(String).sort().join();
   if (holes(key) !== holes(german)) problems.push(`still-strings.js: other {names} in German: ${JSON.stringify(key)}`);
+  // One word per thing (the kit's DESIGN.md, and Words in firefox/DESIGN.md).
+  for (const [other, word] of [[/GridAPI/, 'home (Zuhause)'], [/^No (results|matches)$/, 'Nothing found'], [/erneut/, 'nochmal'], [/Zulassen/, 'Erlauben'], [/Tracking-?schutz/i, 'Schutz vor Trackern']])
+    if (other.test(key) || other.test(german)) problems.push(`still-strings.js: Still says ${word}: ${JSON.stringify(key)}`);
   if (/[–—]/.test(key + german)) problems.push(`still-strings.js: a long dash: ${JSON.stringify(key)}`);
 }
 if (problems.length) { console.error(problems.join('\n')); console.error(`${problems.length} words a person would read in the wrong language`); process.exitCode = 1; } else console.log(`Words: ${used.size} lines, all with German`);

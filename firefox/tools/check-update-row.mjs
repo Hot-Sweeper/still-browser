@@ -12,7 +12,7 @@ const newer = { ...base, available: release };
 const view = (status, options) => desktopUpdate(status, { check, restart, ...options });
 assert.equal(view(null).note, 'Checking');
 // Up to date, and the tick, only after a check that worked.
-assert.deepEqual([view(base).title, view(base).note, view(base).checked], ['Still 0.9.9', 'Not checked yet', undefined]);
+assert.deepEqual([view(base).title, view(base).note, view(base).checked], ['Still 0.9.9', '', undefined]);
 assert.equal(view(base).onCheck, check);
 const looked = { ...base, checkedAt: 1 };
 assert.deepEqual([view(looked, { when: () => '9:41' }).title, view(looked, { when: () => '9:41' }).note, view(looked, { when: () => '9:41' }).checked], ['Still 0.9.9, up to date', 'Checked 9:41', true]);

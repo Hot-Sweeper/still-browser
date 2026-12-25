@@ -194,6 +194,14 @@ changed and off again), `check-pack-safety` and `check-own-settings`.
   the order of the words is another one in German. Modules without a window use
   `StillWords.sys.mjs`.
 - The window is built in one language. A new one says so and offers Restart now.
+- One word per thing, the same as on the phone and in the kit: Allow is Erlauben,
+  Not now is Nicht jetzt, Stop is Stopp, Try again is Nochmal versuchen, Peek at links
+  is Links in der Vorschau, Tracking protection is Schutz vor Trackern, What's new is
+  Was ist neu, a slot stays a Slot. A search without a hit says Nothing found. The
+  computer that writes summaries and takes dictation is the person's home (Zuhause),
+  never GridAPI or a server. `tools/check-words.js` holds the ones that slipped before.
+- The update row and "Synced 2 min ago" speak the kit's words (`StillUI.updateState`,
+  `sinceWords`). Going back is for the next start: a toast with Undo, no restart.
 - The pages Still draws inside YouTube have a table of their own
   (`src/youtube-words.js`, with the phone's words). They follow Still's language, not
   YouTube's. `tools/check-youtube-words.js` reads them out in German.

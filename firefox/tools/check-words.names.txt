@@ -11,8 +11,6 @@ still mcp
 Reply with OK.
 T3 Code
 T3 Code,
-GridAPI
-GridAPI:
 · Still Search
 Still side chat dictation
 Side chat dictation
