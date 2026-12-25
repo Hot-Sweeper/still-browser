@@ -28,4 +28,20 @@ for (const file of ['launcher.js', 'build.js', 'tools/check-build.js', 'devices.
   assert.ok(!/[[(]element\.value[\],]/.test(patched), "no field's value is taken as it is");
   for (const line of ['result.children = [element.value];', 'return compositeString(element.value, element']) assert.throws(() => patch(script.replaceAll(line, '')), /has changed/);
 }
+// One ring for the keyboard's place (Focus in firefox/DESIGN.md): the accent, never white, and
+// no second fill under it but in a menu, where the lit row is the ring, and on the bar's own glass.
+{
+  const own = ['window', 'settings', 'chat', 'dialog', 'errors', 'effort'].map((name) => `chrome/content/still-${name}.css`).concat(['newtab.css', 'newtab-sections.css', 'manage.css'].map((name) => `extension/${name}`));
+  const wrong = [];
+  for (const file of own) {
+    const css = fs.readFileSync(path.join(__dirname, '..', file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const [, selector, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      if (!/:focus/.test(selector)) continue;
+      const ring = /outline:\s*\d\S* solid ([^;]+)/.exec(body)?.[1], name = `${file}: ${selector.trim().replace(/\s+/g, ' ')}`;
+      if (ring && !/still-accent\) 70%|--st-ring|--focus\)|#c5cac6 70%/.test(ring)) wrong.push(`${name}: another ring, ${ring}`);
+      if (/(^|[;\s])background(-color)?:/.test(body) && !/menu|select-more|top-control|\.slot\b|tile-close/.test(selector)) wrong.push(`${name}: a second fill`);
+    }
+  }
+  assert.deepEqual(wrong, []);
+}
 console.log('Still Firefox layer: syntax OK');

@@ -1141,7 +1141,7 @@ body.new-slot-edge-preview #new-slot-edge:hover {
 }
 
 #toast-action:hover { background: color-mix(in srgb, var(--text) 18%, transparent); }
-#toast-action:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+#toast-action:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent); outline-offset: 2px; }
 
 #toast-close {
   flex: 0 0 auto;
@@ -1159,7 +1159,7 @@ body.new-slot-edge-preview #new-slot-edge:hover {
   opacity: .7;
 }
 #toast-close:hover { background: color-mix(in srgb, var(--text) 12%, transparent); opacity: 1; }
-#toast-close:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+#toast-close:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent); outline-offset: 2px; }
 #toast-close[hidden] { display: none; }
 
 #slot-replacement-backdrop {

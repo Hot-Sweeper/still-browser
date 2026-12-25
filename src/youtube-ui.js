@@ -484,7 +484,7 @@
       .handle { position:relative;width:38px;height:32px;padding:0;border:0;border-radius:16px;display:grid;place-items:center;color:var(--still-action-color,#f1f1f1);background:transparent;cursor:pointer;transition:background-color 120ms ease }
       .handle::before { content:'';position:absolute;left:0;top:7px;bottom:7px;width:1px;background:rgba(255,255,255,.12) }
       .handle:hover,.handle[aria-expanded='true'] { background:#242424 }
-      .handle:focus-visible { outline:2px solid #fff;outline-offset:-3px }
+      .handle:focus-visible { outline:2px solid rgba(197,202,198,.7);outline-offset:-3px }
       .handle svg { width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round }
       .panel { position:fixed;z-index:2147483647;width:320px;padding:14px;border:1px solid #292929;border-radius:16px;background:rgba(12,12,12,.98);box-shadow:0 18px 54px rgba(0,0,0,.62);backdrop-filter:blur(18px);animation:panel-in 120ms cubic-bezier(.2,0,0,1) both }
       .panel[hidden] { display:none }
@@ -778,7 +778,7 @@
           opacity: 1;
           transform: translate(0,0) scale(1);
         }
-        #still-youtube-corner-home:focus-visible { outline: 2px solid #3ea6ff;outline-offset: -5px; }
+        #still-youtube-corner-home:focus-visible { outline: 2px solid color-mix(in srgb,var(--yt-spec-text-primary,#c5cac6) 62%,transparent);outline-offset: -5px; }
       `;
     }
   }
@@ -994,7 +994,7 @@
       .trigger::after { content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:currentColor;opacity:0 }
       .trigger:hover { background:var(--still-action-hover,var(--yt-sys-color-baseline--mono-tonal-hover,rgba(0,0,0,.2))) }
       .trigger:active::after { opacity:.1 }
-      .trigger:focus-visible { outline:2px solid var(--yt-spec-call-to-action,#3ea6ff);outline-offset:2px }
+      .trigger:focus-visible { outline:2px solid color-mix(in srgb,var(--yt-spec-text-primary,#c5cac6) 62%,transparent);outline-offset:2px }
       .trigger[data-state='error'] { color:var(--yt-spec-call-to-action,#3ea6ff);background:transparent;box-shadow:inset 0 0 0 1px currentColor }
       .trigger-label { min-width:0;overflow:hidden;text-overflow:ellipsis;font:inherit;letter-spacing:inherit }
       .trigger svg { width:20px;height:20px;fill:currentColor }
@@ -1011,7 +1011,7 @@
       .choice { width:100%;height:32px;min-height:32px;padding:0 8px;border:1px solid var(--menu-divider);border-radius:9px;display:flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;text-align:center;color:var(--menu-text);background:rgba(127,127,127,.08);font:500 12px/16px Roboto,Noto,Arial,sans-serif;transition:background-color 80ms ease,border-color 80ms ease }
       .choice:hover { background:var(--menu-hover) }
       .choice:active { background:var(--menu-hover) }
-      .choice:focus-visible { outline:2px solid var(--yt-spec-call-to-action,#3ea6ff);outline-offset:-2px }
+      .choice:focus-visible { outline:2px solid color-mix(in srgb,var(--yt-spec-text-primary,#c5cac6) 62%,transparent);outline-offset:-2px }
       .choice-icon { display:none }
       .choice:disabled { opacity:.45;cursor:default }
       .track { display:none;height:3px;margin:12px 0 0;overflow:hidden;border-radius:2px;background:var(--menu-divider) }

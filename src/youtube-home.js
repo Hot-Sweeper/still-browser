@@ -2620,7 +2620,7 @@
         #still-youtube-my-channel:has(img) svg { visibility:hidden }
         html.still-youtube-side-panel #still-youtube-my-channel { right:calc(var(--still-side-panel-inset,0px) + 20px) }
         #still-youtube-my-channel:hover { box-shadow:0 0 0 2px #ffffffa6 }
-        #still-youtube-my-channel:focus-visible { outline:2px solid #ededed;outline-offset:4px }
+        #still-youtube-my-channel:focus-visible { outline:2px solid rgba(197,202,198,.7);outline-offset:4px }
         #still-youtube-my-channel:active { transform:scale(.94) }
         #still-youtube-my-channel[aria-busy] { cursor:progress }
         #still-youtube-my-channel svg,#still-youtube-account-menu svg { width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round }
@@ -2628,7 +2628,7 @@
         #still-youtube-account-menu :is(a,button) { display:flex;gap:14px;align-items:center;width:100%;min-height:44px;box-sizing:border-box;padding:9px 13px;border:0;border-radius:10px;background:transparent;color:inherit;text-decoration:none;text-align:start;overflow-wrap:anywhere;cursor:pointer;font:inherit;transition:background-color 120ms cubic-bezier(0,0,.58,1) }
         #still-youtube-account-menu :is(a,button):hover { background:#191919 }
         #still-youtube-account-menu :is(a,button):active { background:#2b2b2b }
-        #still-youtube-account-menu :is(a,button):focus-visible { outline:2px solid #ededed;outline-offset:-2px }
+        #still-youtube-account-menu :is(a,button):focus-visible { outline:2px solid rgba(197,202,198,.7);outline-offset:-2px }
         #still-youtube-account-menu hr { border:0;border-top:1px solid #282828;margin:5px 12px }
         #still-youtube-account-menu p { margin:8px 13px;color:#bfbfbf }
         @keyframes still-account-in { from { opacity:0;transform:translateY(-8px) scale(.97) } }
@@ -2664,7 +2664,7 @@
         .still-home-search button:not([hidden]) { display:grid;place-items:center;flex:none;width:42px;height:42px;margin:0;padding:0;border:0;border-radius:50%;color:var(--still-ink);background:#ffffff17;cursor:pointer;animation:still-search-in 150ms var(--still-ease-out);transition:background-color 130ms var(--still-ease-out) }
         .still-home-search button[hidden] { display:none }
         .still-home-search button:hover { background:#ffffff30 }
-        .still-home-search button:focus-visible { outline:2px solid #eee;outline-offset:2px }
+        .still-home-search button:focus-visible { outline:2px solid rgba(197,202,198,.7);outline-offset:2px }
         @keyframes still-search-in { from { opacity:0;transform:translateX(-4px) } }
         .still-feed-mode { display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:3px;box-sizing:border-box;margin-top:18px;padding:4px;max-width:100%;border:1px solid #ffffff22;border-radius:23px;background:#000 }
         #still-youtube-native-mode { --still-ink:#f1f1f1;--still-hover:#181818;--still-ease-out:cubic-bezier(0,0,.58,1) }
@@ -2677,7 +2677,7 @@
         .still-feed-mode button:hover { color:var(--still-ink);background:var(--still-hover) }
         .still-feed-mode button.selected { color:var(--still-ink);background:#222;font-weight:600 }
         .still-home-hero .still-feed-mode button.selected { color:#0b0b0b;background:var(--still-ink) }
-        .still-feed-mode button:focus-visible,.still-home-logo:focus-visible,.still-video-link:focus-visible .still-video-picture,.still-channel-avatar:focus-visible { outline:2px solid #eee;outline-offset:3px }
+        .still-feed-mode button:focus-visible,.still-home-logo:focus-visible,.still-video-link:focus-visible .still-video-picture,.still-channel-avatar:focus-visible { outline:2px solid rgba(197,202,198,.7);outline-offset:3px }
         .still-home-feed { position:relative;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(310px,100%),1fr));gap:32px 20px;width:min(1900px,calc(100% - 80px));margin:0 auto 100px }
         .still-video-card { display:block;min-width:0;color:inherit;outline:none }
         .still-video-link,.still-video-title-link { display:block;color:inherit;text-decoration:none;outline:none }
@@ -2703,7 +2703,7 @@
         .still-edge :is(button,a) { cursor:pointer;box-sizing:border-box;border:0;border-radius:9px;color:inherit;background:#000;font:500 15px/1.4 Roboto,Arial,sans-serif;text-decoration:none;transition:background-color 130ms var(--still-ease-out) }
         .still-edge :is(button,a):hover { background:var(--still-hover) }
         .still-edge :is(button,a):active { background:#303030 }
-        .still-edge :is(button,a,input,[role=separator]):focus-visible { outline:2px solid #eee;outline-offset:-2px }
+        .still-edge :is(button,a,input,[role=separator]):focus-visible { outline:2px solid rgba(197,202,198,.7);outline-offset:-2px }
         .still-edge [hidden] { display:none !important }
         .still-shelf-trigger { position:absolute;z-index:25;top:16px;display:flex;align-items:center;justify-content:center;gap:9px;height:40px;padding:0 12px }
         :is(#still-youtube-home,#still-youtube-search) .still-edge .still-shelf-trigger:not(:hover,:active) { background:transparent }
@@ -2773,7 +2773,7 @@
         .still-channel-subscribe:disabled { opacity:.55;cursor:default }
         .still-channel-subscribe.subscribed,.still-channel-actions a:not(.still-channel-create) { color:#eee;background:#1a1a1a }
         .still-channel-subscribe.subscribed:hover,.still-channel-actions a:not(.still-channel-create):hover { background:#2b2b2b }
-        .still-channel-hero :is(button,a):focus-visible,.still-channel-tabs a:focus-visible { outline:2px solid #eee;outline-offset:3px }
+        .still-channel-hero :is(button,a):focus-visible,.still-channel-tabs a:focus-visible { outline:2px solid rgba(197,202,198,.7);outline-offset:3px }
         .still-channel-tabs { position:sticky;z-index:20;top:0;display:flex;align-items:center;gap:28px;height:56px;padding:0 max(38px,calc((100% - 1680px)/2));padding-right:max(80px,calc((100% - 1680px)/2));border-bottom:1px solid var(--still-line);background:#000;overflow-x:auto;scrollbar-width:thin;scrollbar-color:#454545 #000 }
         .still-channel-tabs a { position:relative;display:grid;align-items:center;flex:none;height:100%;color:#aaa;font:500 16px/1 Roboto,Arial,sans-serif;text-decoration:none;transition:color 140ms ease }
         .still-channel-tabs a:hover,.still-channel-tabs a.selected { color:#fff }
@@ -2796,7 +2796,7 @@
         .still-channel-shorts-feed .still-video-picture { aspect-ratio:9/16;border-radius:12px }.still-channel-shorts-feed .still-video-info h2 { -webkit-line-clamp:2 }
         .still-channel-corner-home { position:absolute;z-index:25;top:16px;left:68px;display:grid;place-items:center;width:48px;height:40px;border-radius:9px;background:#000 }
         .still-channel-corner-home svg { width:32px;height:24px }
-        .still-channel-corner-home:focus-visible { outline:2px solid #eee;outline-offset:2px }
+        .still-channel-corner-home:focus-visible { outline:2px solid rgba(197,202,198,.7);outline-offset:2px }
         @media(hover:hover) and (pointer:fine) {
           .still-edge .still-shelf-trigger,.still-shelf-rail,.still-channel-corner-home,#still-youtube-native-mode > button {
             transition:opacity 140ms ease-out,background-color 130ms ease-out,color 130ms ease-out;

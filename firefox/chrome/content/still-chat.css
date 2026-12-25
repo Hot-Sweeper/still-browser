@@ -91,7 +91,7 @@
 }
 #still-chat .chat-round[hidden] { display: none; }
 #still-chat .chat-quiet { color: var(--chat-muted); }
-#still-chat .chat-quiet:is(:hover, :focus-visible) { color: var(--chat-ink); background: var(--chat-raise-strong); }
+#still-chat .chat-quiet:hover { color: var(--chat-ink); background: var(--chat-raise-strong); }
 #still-chat .chat-round:not(:disabled):active { scale: .93; transition-duration: 70ms; }
 #still-chat .chat-quiet:hover svg { transition: rotate 220ms var(--still-ease-out-strong); }
 #still-chat [aria-label="Close side chat"]:hover svg { rotate: 90deg; }
@@ -150,7 +150,7 @@
   cursor: pointer;
   transition: background-color 130ms var(--still-ease-out), scale 220ms var(--still-ease-out-strong);
 }
-#still-chat .chat-agent:is(:hover, :focus-visible, [aria-expanded="true"]) { background: var(--chat-raise-strong); }
+#still-chat .chat-agent:is(:hover, [aria-expanded="true"]) { background: var(--chat-raise-strong); }
 #still-chat .chat-agent:active { scale: .93; transition-duration: 70ms; }
 .chat-agent-logo { display: inline-grid; }
 .chat-agent-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -305,7 +305,7 @@
   cursor: pointer;
   transition: background-color 110ms var(--still-ease-out);
 }
-#still-chat .chat-toggle:is(:hover, :focus-visible) { background: var(--chat-raise); }
+#still-chat .chat-toggle:hover { background: var(--chat-raise); }
 
 /* ------------------------------------------------------------------ log */
 
@@ -340,7 +340,7 @@
   cursor: pointer;
   transition: background-color 130ms var(--still-ease-out), scale 220ms var(--still-ease-out-strong);
 }
-#still-chat .chat-suggestion:is(:hover, :focus-visible) { background: var(--chat-raise-strong); }
+#still-chat .chat-suggestion:hover { background: var(--chat-raise-strong); }
 #still-chat .chat-suggestion:active { scale: .98; transition-duration: 70ms; }
 
 .chat-user { display: grid; justify-items: end; gap: 3px; animation: chat-in 220ms var(--still-ease-out-strong) both; }
@@ -476,8 +476,8 @@
 #still-chat .chat-option.primary { color: #fff; background: rgb(var(--still-agent-rgb)); }
 :root:is([still-theme="dark"], [still-theme="oled"]) #still-chat .chat-option.primary { color: #06140d; }
 @media (prefers-color-scheme: dark) { :root:not([still-theme="light"]) #still-chat .chat-option.primary { color: #06140d; } }
-#still-chat .chat-option:not(.primary):is(:hover, :focus-visible) { background: color-mix(in srgb, var(--still-text) 16%, transparent); }
-#still-chat .chat-option.primary:is(:hover, :focus-visible) { background: rgba(var(--still-agent-rgb), .88); }
+#still-chat .chat-option:not(.primary):hover { background: color-mix(in srgb, var(--still-text) 16%, transparent); }
+#still-chat .chat-option.primary:hover { background: rgba(var(--still-agent-rgb), .88); }
 #still-chat .chat-option:active { scale: .93; transition-duration: 70ms; }
 
 .chat-note { margin: 0; color: var(--chat-muted); font-size: 12px; }
@@ -510,7 +510,7 @@
 }
 #still-chat .chat-picker[hidden],
 #still-chat .chat-context[hidden] { display: none; }
-#still-chat .chat-picker:is(:hover, :focus-visible, [aria-expanded="true"]) { background: var(--chat-raise-strong); }
+#still-chat .chat-picker:is(:hover, [aria-expanded="true"]) { background: var(--chat-raise-strong); }
 #still-chat :is(.chat-picker, .chat-context):active { scale: .93; transition-duration: 70ms; }
 .chat-picker-logo { display: inline-grid; }
 .chat-picker-logo .chat-logo { width: 16px; height: 16px; }
@@ -530,7 +530,7 @@
   background: var(--chat-raise);
 }
 #still-chat .chat-context[aria-pressed="false"] { text-decoration: line-through; background: transparent; box-shadow: inset 0 0 0 1px var(--chat-hair); }
-#still-chat .chat-context:is(:hover, :focus-visible) { color: var(--chat-ink); background: var(--chat-raise-strong); }
+#still-chat .chat-context:hover { color: var(--chat-ink); background: var(--chat-raise-strong); }
 .chat-context-icon { width: 16px; height: 16px; display: grid; place-items: center; flex: 0 0 16px; }
 .chat-context-icon img { width: 14px; height: 14px; border-radius: 4px; }
 .chat-context-icon svg { width: 14px !important; height: 14px !important; }
@@ -560,7 +560,7 @@
   border-radius: 23px;
   transition: border-color 150ms var(--still-ease-out), background-color 150ms var(--still-ease-out);
 }
-.chat-island:focus-within { border-color: color-mix(in srgb, var(--still-text) 30%, transparent); }
+.chat-island:has(.chat-input:focus) { border-color: color-mix(in srgb, var(--still-accent) 55%, transparent); }
 .chat-island > .chat-rec-cancel { grid-column: 1; }
 /* 2 px between the parts, as margins so a hidden send leaves none. */
 .chat-island > .chat-mic { grid-column: 3; margin-left: 2px; }
@@ -605,19 +605,19 @@
 :root[still-theme="oled"] #still-chat .chat-send { color: #000; }
 #still-chat .chat-send svg { stroke-width: 2.2; }
 #still-chat .chat-send:disabled { opacity: .28; cursor: default; }
-#still-chat .chat-send:not(:disabled):is(:hover, :focus-visible) { background: color-mix(in srgb, var(--chat-ink) 86%, var(--chat-surface)); }
+#still-chat .chat-send:not(:disabled):hover { background: color-mix(in srgb, var(--chat-ink) 86%, var(--chat-surface)); }
 #still-chat.busy .chat-send { color: #fff; background: rgb(var(--still-agent-rgb)); }
 :root:is([still-theme="dark"], [still-theme="oled"]) #still-chat.busy .chat-send { color: #06140d; }
 #still-chat.busy .chat-send svg { fill: currentColor; }
 #still-chat .chat-send svg { animation: chat-pop 220ms var(--still-ease-out-strong) both; }
 
 #still-chat .chat-mic { color: var(--chat-muted); }
-#still-chat .chat-mic:is(:hover, :focus-visible) { color: var(--chat-ink); background: var(--chat-raise-strong); }
+#still-chat .chat-mic:hover { color: var(--chat-ink); background: var(--chat-raise-strong); }
 #still-chat .chat-mic:disabled { cursor: default; }
 #still-chat .chat-mic svg { grid-area: 1 / 1; transition: opacity 140ms var(--still-ease-out), scale 260ms var(--still-ease-out-strong); }
 #still-chat .chat-mic .chat-mic-done { opacity: 0; scale: .5; stroke-width: 2.2; }
 #still-chat .chat-rec-cancel { display: none; color: var(--chat-muted); }
-#still-chat .chat-rec-cancel:is(:hover, :focus-visible) { color: var(--chat-ink); background: var(--chat-raise-strong); }
+#still-chat .chat-rec-cancel:hover { color: var(--chat-ink); background: var(--chat-raise-strong); }
 
 /* Dictation: the field shows the live waveform. The mic becomes the
    filled "stop and insert" check; a round cancel appears on the left. */

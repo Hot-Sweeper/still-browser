@@ -18,7 +18,7 @@ html[data-view="results"] .start-section { display: none; }
   text-decoration: none;
 }
 .start-pages a:hover { background: color-mix(in srgb, var(--text) 11%, var(--background)); }
-.start-pages a:focus-visible { outline: 2px solid color-mix(in srgb, var(--muted) 60%, transparent); outline-offset: 2px; }
+.start-pages a:focus-visible { outline: 2px solid color-mix(in srgb, var(--still-accent) 70%, transparent); outline-offset: 2px; }
 .start-icon { display: grid; place-items: center; flex: 0 0 18px; width: 18px; height: 18px; color: var(--muted); font-size: calc(12px * var(--still-type-scale, 1)); font-weight: 600; }
 .start-icon img { width: 18px; height: 18px; border-radius: calc(4px * var(--still-radius, 1)); }
 .start-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(13px * var(--still-type-scale, 1)); }

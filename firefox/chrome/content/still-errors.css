@@ -11,6 +11,7 @@
     --still-bg: #f7f7f5;
     --still-text: #202220;
     --still-muted: #6c716d;
+    --still-accent: #555b57;
     --still-field: rgba(255, 255, 253, .96);
     --still-border: rgba(26, 29, 27, .12);
     --still-hover: rgba(25, 28, 26, .06);
@@ -27,7 +28,7 @@
     --link-color: var(--still-link) !important;
     --link-color-hover: var(--still-link) !important;
     --link-color-active: var(--still-link) !important;
-    --focus-outline-color: color-mix(in srgb, var(--still-muted) 70%, transparent) !important;
+    --focus-outline-color: color-mix(in srgb, var(--still-accent) 70%, transparent) !important;
     background-color: var(--still-bg) !important;
     scrollbar-width: thin;
     scrollbar-color: color-mix(in srgb, var(--still-muted) 45%, transparent) transparent;
@@ -37,6 +38,7 @@
       --still-bg: #111312;
       --still-text: #eceeec;
       --still-muted: #959a96;
+      --still-accent: #c5cac6;
       --still-field: rgba(27, 30, 28, .97);
       --still-border: rgba(255, 255, 255, .1);
       --still-hover: rgba(255, 255, 255, .075);
@@ -161,7 +163,7 @@
     --button-border-color-primary: transparent !important;
     --button-border-color-primary-hover: transparent !important;
     --button-border-color-primary-active: transparent !important;
-    --focus-outline-color: color-mix(in srgb, var(--still-muted) 70%, transparent) !important;
+    --focus-outline-color: color-mix(in srgb, var(--still-accent) 70%, transparent) !important;
   }
   #main-button {
     box-shadow: var(--still-shadow) !important;

@@ -20,7 +20,7 @@
   outline: none;
   border-radius: 6px;
 }
-.effort-meter:focus-visible { outline: 2px solid color-mix(in srgb, var(--still-text) 55%, transparent); outline-offset: 5px; }
+.effort-meter:focus-visible { outline: 2px solid color-mix(in srgb, var(--still-accent) 70%, transparent); outline-offset: 5px; }
 .effort-steps,
 .effort-words { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); column-gap: 5px; }
 .effort-steps { align-items: end; height: var(--hi); }

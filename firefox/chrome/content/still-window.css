@@ -329,7 +329,7 @@
   }
   .webRTC-selectDevice-selector-container > menulist { padding-inline-start: 40px; }
   menulist:enabled:hover { background-color: var(--still-prompt-button); }
-  menulist:focus-visible { outline: 2px solid var(--still-accent); outline-offset: 2px; }
+  menulist:focus-visible { outline: 2px solid color-mix(in srgb, var(--still-accent) 70%, transparent); outline-offset: 2px; }
   .popup-notification-checkbox[still-switch] {
     --switch-k: 0;
     --grow: 0px;
@@ -371,7 +371,7 @@
       pointer-events: none;
     }
     &:dir(rtl)::after { translate: calc(var(--switch-k) * (14px - var(--grow))) 0; }
-    &:focus-visible .checkbox-check { outline: 2px solid var(--still-accent); outline-offset: 3px; }
+    &:focus-visible .checkbox-check { outline: 2px solid color-mix(in srgb, var(--still-accent) 70%, transparent); outline-offset: 2px; }
     @media (prefers-reduced-motion: no-preference) {
       &:not([still-held]) .checkbox-check { transition: background-color 180ms var(--still-ease-out); }
       &:not([still-held])::after { transition: translate 240ms var(--still-ease-overshoot), width 160ms var(--still-ease-out); }
@@ -626,7 +626,7 @@
   animation: still-passkey-field 300ms var(--still-ease) both;
 }
 @keyframes still-passkey-field { from { width: 0; opacity: 0; } }
-#still-passkey-sheet .passkey-field:focus-within { border-color: color-mix(in srgb, var(--still-text) 24%, transparent); }
+#still-passkey-sheet .passkey-field:focus-within { border-color: color-mix(in srgb, var(--still-accent) 55%, transparent); }
 #still-passkey-sheet .passkey-password {
   flex: 1;
   min-width: 0;
@@ -699,7 +699,7 @@
   #still-passkey-sheet.busy .passkey-icon::after { animation-duration: 2s; }
 }
 
-#still-passkey-sheet :is(button, .passkey-menu button):focus-visible { outline: 2px solid color-mix(in srgb, var(--still-text) 28%, transparent); outline-offset: 1px; }
+#still-passkey-sheet :is(button, .passkey-menu button):focus-visible { outline: 2px solid color-mix(in srgb, var(--still-accent) 70%, transparent); outline-offset: 1px; }
 /* The button focused on opening (Enter presses it) shows no ring until the keyboard moves focus. */
 #still-passkey-sheet[data-fresh] .passkey-button:focus-visible { outline: none; }
 
@@ -1195,7 +1195,7 @@
   pointer-events: auto;
   transition-delay: 0s, 65ms, 0s, 0s, 140ms;
 }
-#still-chrome .slot-close:is(:hover, :focus-visible) { background: var(--still-prompt-button-hover); }
+#still-chrome .slot-close:hover { background: var(--still-prompt-button-hover); }
 #still-chrome .slot-close:active { transform: scale(var(--still-press-scale, .93)); background: color-mix(in srgb, var(--still-text) 20%, transparent); }
 @media (hover: none) {
   #still-chrome .slot:not(.group, .empty) { --slot-inset: 0px; }
@@ -1438,7 +1438,9 @@
   transition: background 140ms ease;
 }
 
-#still-layer .utility-list-item:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--still-accent) 13%, transparent); }
+#still-layer .utility-list-item:hover { background: color-mix(in srgb, var(--still-accent) 13%, transparent); }
+/* The ring of a row lies 2 px inside it, its corners concentric with the row's. */
+#still-layer :is(.utility-list-item, .history-row, .replacement-slot):focus-visible { outline-offset: -4px; }
 #still-layer .utility-list-item:disabled { opacity: .42; cursor: default; background: transparent; }
 #still-layer .utility-list-item.action { margin-bottom: 5px; border-bottom: 1px solid var(--still-line); border-radius: calc(11px * var(--still-radius, 1)) calc(11px * var(--still-radius, 1)) calc(6px * var(--still-radius, 1)) calc(6px * var(--still-radius, 1)); }
 #still-layer .utility-list-item.action.active { color: var(--still-accent); }
@@ -1651,7 +1653,7 @@
 }
 /* With something to press it can be reached, and waits while the pointer moves on it. */
 #still-toast.show:has(button:not([hidden])) { pointer-events: auto; }
-#still-toast button:is(:hover, :focus-visible) { background: var(--still-prompt-button-hover); }
+#still-toast button:hover { background: var(--still-prompt-button-hover); }
 #still-toast button:active { background: color-mix(in srgb, var(--still-text) 20%, transparent); }
 
 #contentAreaContextMenu:not(.still-image-menu) > .still-image-action,
@@ -1787,7 +1789,7 @@
   transition: background 130ms ease, border-color 130ms ease;
 }
 
-#still-layer .replacement-slot:is(:hover, :focus-visible) {
+#still-layer .replacement-slot:hover {
   background: color-mix(in srgb, var(--still-text) 8%, transparent);
   border-color: color-mix(in srgb, var(--still-text) 11%, transparent);
 }
@@ -2202,7 +2204,7 @@
 .dl-button.primary { color: var(--still-download-bg); background: var(--still-text); }
 .dl-button.primary:hover { background: color-mix(in srgb, var(--still-text) 86%, var(--still-download-bg)); }
 .dl-button:active { transform: scale(var(--still-press-scale, .93)); }
-.dl-button:focus-visible { outline: 2px solid var(--still-text); outline-offset: 2px; }
+.dl-button:focus-visible { outline: 2px solid color-mix(in srgb, var(--still-accent) 70%, transparent); outline-offset: 2px; }
 
 .dl-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
@@ -2707,7 +2709,7 @@
 @media (hover: none) {
   #still-agent-narration button:not([hidden]) { margin-inline-start: 0; opacity: 1; pointer-events: auto; }
 }
-#still-agent-narration button:is(:hover, :focus-visible) { background: var(--still-prompt-button-hover); }
+#still-agent-narration button:hover { background: var(--still-prompt-button-hover); }
 #still-agent-narration button:active { background: color-mix(in srgb, var(--still-text) 22%, transparent); }
 @keyframes still-agent-spin { to { rotate: 360deg; } }
 
@@ -3031,7 +3033,7 @@
   transition: scale 220ms var(--still-ease-out-strong), background-color 130ms var(--still-ease-out);
 }
 #still-layer .agent-view-close svg { width: 16px; height: 16px; transition: rotate 220ms var(--still-ease-out-strong); }
-#still-layer .agent-view-close:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--still-text) 9%, var(--still-prompt-bg)); }
+#still-layer .agent-view-close:hover { background: color-mix(in srgb, var(--still-text) 9%, var(--still-prompt-bg)); }
 #still-layer .agent-view-close:hover svg { rotate: 90deg; }
 #still-layer .agent-view-close:active { scale: var(--still-press-scale, .93); transition-duration: 70ms; }
 
@@ -3095,7 +3097,7 @@
   transition: background-color 130ms var(--still-ease-out), scale 220ms var(--still-ease-out-strong);
 }
 #still-agent-view.open .agent-view-stop { display: block; }
-#still-layer .agent-view-stop:is(:hover, :focus-visible) { background: var(--still-prompt-button-hover); }
+#still-layer .agent-view-stop:hover { background: var(--still-prompt-button-hover); }
 #still-layer .agent-view-stop:active { scale: var(--still-press-scale, .93); transition-duration: 70ms; }
 
 /* Sweep just the action text. Keep names and idle connection status steady. */
@@ -3205,12 +3207,12 @@
   cursor: pointer;
   transition: background-color 130ms var(--still-ease-out), color 130ms var(--still-ease-out), scale 160ms var(--still-ease-out-strong);
 }
-#still-layer :is(.agent-gallery-action, .agent-gallery-switch, .agent-gallery-close):is(:hover, :focus-visible) {
+#still-layer :is(.agent-gallery-action, .agent-gallery-switch, .agent-gallery-close):hover {
   background: color-mix(in srgb, var(--still-text) 13%, transparent);
 }
 #still-layer :is(.agent-gallery-action, .agent-gallery-switch, .agent-gallery-close):active { scale: var(--still-press-scale, .93); }
 #still-layer .agent-gallery-action[hidden] { display: none; }
-#still-layer .agent-gallery-action.danger:is(:hover, :focus-visible) { color: #fff; background: var(--still-danger); }
+#still-layer .agent-gallery-action.danger:hover { color: #fff; background: var(--still-danger); }
 #still-layer .agent-gallery-switch { padding-left: 8px; background: transparent; }
 /* Close: a round button like the window controls. Its surface lifts toward
    the text colour on hover, it presses to .93, and the cross turns 90°. On
@@ -3237,12 +3239,10 @@
   background: #000;
   box-shadow: inset 0 0 0 1px var(--still-line);
 }
-#still-layer .agent-gallery-close:is(:hover, :focus-visible) {
+#still-layer .agent-gallery-close:hover {
   background: color-mix(in srgb, var(--still-text) var(--close-lift), var(--still-download-bg));
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--still-text) 14%, transparent);
-  outline: none;
 }
-#still-layer .agent-gallery-close:focus-visible { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--still-text) 14%, transparent), 0 0 0 2px var(--still-download-bg), 0 0 0 4px color-mix(in srgb, var(--still-text) 55%, transparent); }
 #still-layer .agent-gallery-close:active {
   scale: var(--still-press-scale, .93);
   background: color-mix(in srgb, var(--still-text) calc(var(--close-lift) + 7%), var(--still-download-bg));
@@ -3299,7 +3299,7 @@
   background: color-mix(in srgb, var(--still-text) 7%, transparent);
   transition: box-shadow 160ms var(--still-ease-out);
 }
-.agent-tile-open:focus-visible .agent-tile-frame { box-shadow: 0 0 0 2px color-mix(in srgb, var(--still-accent) 80%, transparent); }
+.agent-tile-open:focus-visible .agent-tile-frame { box-shadow: 0 0 0 2px color-mix(in srgb, var(--still-accent) 70%, transparent); }
 .agent-tile.working .agent-tile-frame { box-shadow: 0 0 0 2px rgba(var(--still-agent-rgb), .9); }
 .agent-tile-canvas {
   width: 100%;
@@ -3646,7 +3646,7 @@
 }
 .login-head[hidden] { display: none; }
 .login-head:hover { background: var(--still-prompt-button-hover); }
-.login-head:focus-within { outline: 2px solid var(--still-accent); outline-offset: -2px; }
+.login-head:focus-within { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--still-accent) 55%, transparent); }
 .login-head-icon { flex: 0 0 16px; color: var(--still-prompt-secondary); display: grid; place-items: center; }
 #still-layer .login-head-icon svg { width: 16px; height: 16px; }
 
@@ -3795,7 +3795,7 @@
   background: transparent;
   transition: background-color 130ms var(--still-ease-out);
 }
-#still-layer .page-search-clear:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--still-text) 10%, transparent); }
+#still-layer .page-search-clear:hover { background: color-mix(in srgb, var(--still-text) 10%, transparent); }
 #still-layer .page-search-clear svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 #still-layer .history-top {
   position: sticky;
@@ -3829,7 +3829,7 @@
   transition: background-color 130ms var(--still-ease-out);
 }
 #still-layer .history-search::placeholder { color: var(--still-muted); }
-#still-layer .history-search:focus { background: color-mix(in srgb, var(--still-text) 9%, transparent); }
+#still-layer .history-search:focus { outline: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--still-accent) 55%, transparent); }
 #still-layer .history-search::-moz-search-clear-button { display: none; }
 #still-layer .history-day {
   padding: 12px 10px 4px;
@@ -3853,7 +3853,7 @@
   cursor: pointer;
   transition: scale 220ms var(--still-ease-out-strong), background-color 130ms var(--still-ease-out);
 }
-#still-layer .history-row:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--still-accent) 13%, transparent); outline: none; }
+#still-layer .history-row:hover { background: color-mix(in srgb, var(--still-accent) 13%, transparent); }
 #still-layer .history-row:active { scale: .98; transition-duration: 70ms; }
 .history-copy { min-width: 0; flex: 1; display: grid; gap: 1px; }
 .history-copy > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -3952,10 +3952,10 @@
   cursor: pointer;
   transition: background-color 130ms var(--still-ease-out), scale 220ms var(--still-ease-out-strong);
 }
-#still-agent-ask button:is(:hover, :focus-visible) { background: var(--still-prompt-button-hover); }
+#still-agent-ask button:hover { background: var(--still-prompt-button-hover); }
 #still-agent-ask button:active { scale: var(--still-press-scale, .93); transition-duration: 70ms; }
 #still-agent-ask button.primary { color: var(--still-prompt-bg); background: var(--still-text); }
-#still-agent-ask button.primary:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--still-text) 88%, var(--still-prompt-bg)); }
+#still-agent-ask button.primary:hover { background: color-mix(in srgb, var(--still-text) 88%, var(--still-prompt-bg)); }
 #still-toast:has(~ #still-agent-ask.show) { bottom: calc(var(--still-inset-bottom) + 66px); }
 @media (prefers-reduced-motion: reduce) {
   #still-agent-ask { transition: opacity 150ms linear, visibility 0s 150ms; translate: 0; }
@@ -4157,7 +4157,7 @@
   -moz-window-dragging: no-drag;
   transition: background-color var(--still-dur-hover, 130ms) var(--still-ease-out), scale var(--still-dur-press-out, 220ms) var(--still-ease-out-strong);
 }
-#still-layer #still-address .nav-control:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--still-text) 9%, transparent); }
+#still-layer #still-address .nav-control:hover { background: color-mix(in srgb, var(--still-text) 9%, transparent); }
 #still-layer #still-address .nav-control:active { scale: var(--still-press-scale, .93); transition-duration: 70ms; }
 #still-layer #still-address .nav-control:disabled { color: color-mix(in srgb, var(--still-text) 34%, transparent); background: transparent; cursor: default; }
 
@@ -4196,7 +4196,7 @@
   border-radius: calc(15px * var(--still-radius, 1));
   cursor: pointer;
 }
-#still-layer .site-lock:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--still-text) 9%, transparent); }
+#still-layer .site-lock:hover { background: color-mix(in srgb, var(--still-text) 9%, transparent); }
 .site-lock svg { width: 16px; height: 16px; flex: none; }
 .site-lock span { white-space: nowrap; font-weight: 560; }
 #still-layer .site-lock[data-state="insecure"] { color: var(--still-danger); }
