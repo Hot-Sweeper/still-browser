@@ -1,5 +1,7 @@
 // Exercise the shared desktop presentation without touching a running browser.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
 import { desktopUpdate } from '../chrome/content/StillUpdateRow.sys.mjs';
 
 const check = () => {};
@@ -32,4 +34,15 @@ assert.equal(view({ ...base, problem: 'offline' }).label, 'Try again');
 assert.equal(view({ ...base, problem: 'offline' }).onAction, check);
 assert.equal(view({ ...newer, problem: 'damaged' }).onAction, restart);
 assert.equal(view({ ...base, ready: { version: '0.9.8', build: 8 } }).label, 'Restart now');
+// In German the row says what every Still app says: the kit's words.
+const read = (file) => fs.readFileSync(new URL(`../chrome/content/${file}`, import.meta.url), 'utf8');
+const context = {};
+vm.runInNewContext(read('still-strings.js'), context);
+const localize = (text, values = {}) => context.stillTranslator.words[text].replace(/\{(\w+)\}/g, (hole, name) => values[name]);
+const german = (status, options) => view(status, { localize, ...options });
+assert.deepEqual([german(newer).title, german(newer).label], ['Update bereit, 0.9.10', 'Neu starten']);
+assert.equal(german({ ...newer, downloading: .38 }).note, 'Wird geladen, 38 %');
+const failed = german({ ...base, problem: 'offline' });
+assert.deepEqual([failed.note, failed.label], ['Konnte nicht nach Updates suchen', 'Nochmal versuchen']);
+for (const word of [failed.note, failed.label, german(null).note]) assert.ok(read('ui/still-ui.js').includes(`'${word}'`), `the kit says it too: ${word}`);
 console.log('PASS desktop update states and actions');

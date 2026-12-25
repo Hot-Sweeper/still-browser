@@ -7,11 +7,12 @@
 //   state.json, settings.json, downloads/
 // ~/.local/bin/still starts app/current/firefox/launcher.js. Nothing is
 // swapped while Still runs: the launcher applies a ready build as Still
-// quits (when "Update by itself" is on, or after "Restart to update"), so an
-// update never lands mid use. A Still run from its source folder (a git
+// quits, or before it starts (after a crash or a logout), so an update never
+// lands mid use. With "Update by itself" off, a build that was downloaded
+// waits for "Restart to update". A Still run from its source folder (a git
 // checkout) shows its version and leaves updating to git.
 //
-// `still update status|check|download|restart|rollback|auto on|off` answers
+// `still update status|check|download|restart|rollback|unrollback|auto on|off` answers
 // in JSON for Settings (StillUpdates.sys.mjs), which reaches it from inside
 // the sandbox through the host broker.
 const { spawnSync } = require('node:child_process');
@@ -152,25 +153,41 @@ function apply() {
 }
 
 // Back to the build before: it is made ready, and that build is not offered
-// again by itself (a newer one is).
+// again by itself (a newer one is). `back` keeps what stood there before.
 function rollback() {
   const previous = describe(realpath(link('previous')));
   if (!previous) throw new Error('There is no previous version to go back to');
   const u = updater();
+  const { skip, available } = u.state();
+  writeJson(link('ready'), { build: previous.build, back: { skip, available, ready: readyBuild() } });
   u.save({ skip: current().build, available: null });
-  writeJson(link('ready'), { build: previous.build });
   return status();
 }
 
-// Called by the launcher when Still has closed: applies a ready build if
-// "Update by itself" is on or Restart to update was asked for. Returns
+// Undo, while Still is still open: the build in use stays.
+function unrollback() {
+  const { back } = readJson(link('ready'), {});
+  if (back) {
+    updater().save({ skip: back.skip, available: back.available });
+    if (back.ready) writeJson(link('ready'), { build: back.ready });
+    else fs.rmSync(link('ready'), { force: true });
+  }
+  return status();
+}
+
+// Whether the ready build may go in now: "Update by itself" is on, Restart to
+// update was asked for, or the person is going back.
+function mayApply() {
+  return updater().settings().auto !== false || fs.existsSync(link('restart')) || Boolean(readJson(link('ready'), {}).back);
+}
+
+// Called by the launcher before Still starts and when it has closed. Returns
 // { root, restart }: the build to run next and whether to start it now.
-function afterQuit() {
+function takeOver() {
   if (!installed()) return { root: '', restart: false };
   const restart = fs.existsSync(link('restart'));
+  const root = readyBuild() && mayApply() ? apply() : '';
   fs.rmSync(link('restart'), { force: true });
-  const auto = updater().settings().auto !== false;
-  const root = readyBuild() && (auto || restart) ? apply() : '';
   return { root, restart };
 }
 
@@ -218,10 +235,11 @@ async function cli(args) {
   } else if (command === 'download') result = await download();
   else if (command === 'restart') { writeJson(link('restart'), { at: Date.now() }); result = status(); }
   else if (command === 'rollback') result = rollback();
+  else if (command === 'unrollback') result = unrollback();
   else if (command === 'auto' && ['on', 'off'].includes(value)) { updater().setSettings({ auto: value === 'on' }); result = status(); }
   else if (command === 'apply') result = { applied: Boolean(apply()), ...status() };
-  else throw new Error('Usage: still update status|check|download|restart|rollback|auto on|off|apply');
+  else throw new Error('Usage: still update status|check|download|restart|rollback|unrollback|auto on|off|apply');
   process.stdout.write(`${JSON.stringify(result)}\n`);
 }
 
-module.exports = { cli, status, apply, afterQuit, install, installed, thisBuild, stage, appDir };
+module.exports = { cli, status, takeOver, install, installed, thisBuild, stage, appDir };

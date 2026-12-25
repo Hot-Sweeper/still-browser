@@ -20,8 +20,8 @@ const stillIsRunning = () => holder(profile) > 0;
 async function main() {
   // An installed Still takes a ready update before it starts (update.js),
   // and then runs the new build's own launcher.
-  if (update.installed() && !stillIsRunning()) {
-    const root = update.apply();
+  if (!stillIsRunning()) {
+    const { root } = update.takeOver();
     if (root && root !== fs.realpathSync(path.resolve(__dirname, '..'))) {
       const next = spawn(process.execPath, [path.join(root, 'firefox', 'launcher.js'), ...process.argv.slice(2)], { stdio: 'inherit' });
       next.on('exit', (code) => { process.exitCode = code || 0; });
@@ -90,7 +90,7 @@ async function main() {
     // Still has closed: a ready update takes over now (update.js), and
     // Restart to update and Restart now start it again.
     try {
-      const { root, restart } = update.afterQuit();
+      const { root, restart } = update.takeOver();
       const asked = !running && fs.existsSync(again);
       if (asked) fs.rmSync(again, { force: true });
       if (restart || asked) {

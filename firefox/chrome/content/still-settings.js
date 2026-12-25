@@ -821,7 +821,8 @@ window.installStillSettings = function (W, parts) {
         auto: { on: status?.auto !== false, onChange: (on) => StillUpdates.setAuto(on).then(render, failed) },
         back: { version: "", run: () => StillUpdates.rollback().then((next) => {
           render(next);
-          showToast(next.ready ? localize("Still {version} comes back when you close Still", { version: next.ready.version }) : localize("The previous version comes back when you close Still"));
+          showToast(next.ready ? localize("Still {version} comes back when you close Still", { version: next.ready.version }) : localize("The previous version comes back when you close Still"),
+            { label: localize("Undo"), run: () => StillUpdates.unrollback().then(render, failed) });
         }, failed) }
       },
       /** The page is on screen: keep its rows current while it is. */

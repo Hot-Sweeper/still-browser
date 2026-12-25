@@ -1,7 +1,7 @@
 // Settings' Updates group against a scratch install and a local release
 // source: the version row, a tap that checks (Checking, then Update ready
 // with what is new and Restart to update), Update by itself, the previous
-// version and going back; a source folder says so. Screenshots in
+// version, going back and its Undo; a source folder says so. Screenshots in
 // OLED, dark and light go to the folder given.
 //   node firefox/tools/check-update-settings.js [screenshots] [scratch]
 const assert = require('node:assert/strict');
@@ -104,6 +104,13 @@ async function main() {
     assert.match(seen.back, /Go back to the previous versionStill 0\.9\.0/);
     await wait(300);
     fs.writeFileSync(path.join(shots, 'updates-previous-oled.png'), Buffer.from(await m.screenshot(), 'base64'));
+    await m.run('document.getElementById("still-pages").contentDocument.querySelector("[data-row=back]").click();');
+    await until((s) => s.title.startsWith('Going back'), 'going back');
+    // Undo in the toast: this version stays.
+    assert.equal(await m.run('const undo = [...document.querySelectorAll("#still-toast button")].find((b) => !b.hidden && b.textContent === "Undo"); undo?.click(); return Boolean(undo);'), true, 'the toast offers Undo');
+    seen = await until((s) => !s.title.startsWith('Going back'), 'staying');
+    assert.equal(seen.title, 'Still 0.9.1, up to date');
+    assert.match(seen.back, /Go back to the previous version/);
     await m.run('document.getElementById("still-pages").contentDocument.querySelector("[data-row=back]").click();');
     seen = await until((s) => s.title.startsWith('Going back'), 'going back');
     assert.deepEqual([seen.title, seen.note, seen.action, seen.back], ['Going back to Still 0.9.0', 'When you close Still', 'Restart now', '']);

@@ -1,8 +1,8 @@
 // Still's Linux updates end to end, without a browser: two signed releases
 // served from a local "release source"; the older one installed into a
 // scratch app folder (with its own HOME, so ~/.local/bin/still is never
-// touched); then check, download, apply, go back, and refusals of a forged
-// manifest and a damaged download. The releases are made from a copy of this
+// touched); then check, download, apply, go back, Undo that, and refusals of a
+// forged manifest and a damaged download. The releases are made from a copy of this
 // checkout that trusts a key made here and thrown away afterwards; the real
 // release key is never read, and Still as it is refuses what this key signs.
 //   node firefox/tools/check-updates.js [scratch folder]
@@ -129,13 +129,33 @@ async function main() {
     // Update by itself off: a ready build waits for Restart to update.
     await still('auto', 'off');
     await still('download');
-    const { afterQuit } = loadUpdate(env);
-    assert.deepEqual(afterQuit(), { root: '', restart: false }, 'off: nothing applies on quit');
+    const takeOver = () => loadUpdate(env).takeOver();
+    assert.deepEqual(takeOver(), { root: '', restart: false }, 'off: nothing goes in when Still closes, nor at the next start');
+    assert.equal((await still('status')).ready.build, 102, 'and it still waits');
     await still('restart');
-    const after = afterQuit();
+    const after = takeOver();
     assert.equal(after.restart, true);
     assert.match(after.root, /releases\/102$/, 'Restart to update applies it');
-    console.log('PASS updates: install, check, download, apply on close, go back, forged and damaged refused, update by itself');
+    assert.equal((await still('status')).restartWaiting, false, 'asked once');
+    // The launcher asks the same on both ways, before it starts Still and after.
+    assert.equal(fs.readFileSync(path.join(root, 'firefox', 'launcher.js'), 'utf8').match(/update\.takeOver\(\)/g).length, 2);
+
+    // Undo right after going back: the build in use stays, and what waited waits again.
+    release(103, '0.9.3', 'Calmest');
+    await still('check');
+    await still('download');
+    const before = await still('status');
+    assert.deepEqual([before.current.build, before.ready.build, before.available.build], [102, 103, 103]);
+    status = await still('rollback');
+    assert.deepEqual([status.ready.build, status.available], [100, null]);
+    status = await still('unrollback');
+    assert.deepEqual([status.ready.build, status.available.build, status.current.build], [103, 103, 102]);
+    assert.deepEqual(await still('unrollback'), status, 'with nothing to undo it changes nothing');
+    assert.equal((await still('check')).available.build, 103, 'newer builds are offered as before');
+    // Going back is the person's own word: it goes in with the switch off too.
+    await still('rollback');
+    assert.match(takeOver().root, /releases\/100$/);
+    console.log('PASS updates: install, check, download, apply on close, go back and Undo, forged and damaged refused, update by itself');
   } finally {
     server.close();
     fs.rmSync(work, { recursive: true, force: true });

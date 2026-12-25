@@ -87,6 +87,7 @@ export const StillUpdates = {
   check: () => serial(() => run("check")),
   download: () => serial(() => run("download")),
   rollback: () => serial(() => run("rollback")),
+  unrollback: () => serial(() => run("unrollback")),
   setAuto: (on) => serial(() => run("auto", on ? "on" : "off")),
 
   // Restart to update: fetch the build if it is not here yet, ask the

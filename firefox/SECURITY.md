@@ -225,10 +225,12 @@ public keys (`src/update-keys.json`) and refuses a manifest that is not
 signed by one of them, then refuses an archive whose size or sha256
 differs. A check is one GET of the manifest and sends nothing about you.
 Nothing is installed while Still runs: a ready build goes in when Still
-closes (or on Restart to update), and the build before is kept so Settings
-can go back to it. Agents may check, download and go back, but cannot
-install (`still update apply` and `still install` are not on the sandbox's
-list).
+closes (or on Restart to update). With "Update by itself" off it waits for
+Restart to update, however often Still is closed and opened. The build before
+is kept so Settings can go back to it when Still closes, and Undo takes that
+back until then. What runs inside the sandbox may check, download, go back and
+take that back, but cannot install (`still update apply` and `still install`
+are not on the sandbox's list).
 
 **Packs.** A pack is a file from someone else, so it is treated as hostile.
 It can change Still's own parts (`contracts/`) and nothing more.
