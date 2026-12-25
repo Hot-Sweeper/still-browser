@@ -2,7 +2,8 @@
 // it opens under a sign-in field instead of Firefox's dropdown, offers a
 // related site's login (webgo.de and goserver.host), scrolls with the wheel
 // and the arrow keys without cutting rows off, filters as you type, searches
-// every saved login, and fills the chosen one. No real login is touched.
+// every saved login, and fills the chosen one. Keys the page's process makes up
+// do nothing. No real login is touched.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -42,7 +43,12 @@ async function main() {
     return { hidden: s.hidden, scrollTop: l.scrollTop, scrollHeight: l.scrollHeight, clientHeight: l.clientHeight,
       sheetBottom: s.getBoundingClientRect().bottom, windowHeight: innerHeight, rowHeights: rows.map((row) => Math.round(row.height)),
       selectedVisible: r ? r.top >= lr.top - 1 && r.bottom <= lr.bottom + 1 : null };`);
-  const keys = (...values) => m.send('WebDriver:PerformActions', { actions: [{ type: 'key', id: 'kb', actions: values.flatMap((value) => [{ type: 'keyDown', value }, { type: 'keyUp', value }]) }] });
+  // Into the window, as your keyboard does it: Firefox hands them on to the page.
+  const keys = async (...values) => {
+    await m.chrome();
+    await m.send('WebDriver:PerformActions', { actions: [{ type: 'key', id: 'kb', actions: values.flatMap((value) => [{ type: 'keyDown', value }, { type: 'keyUp', value }]) }] });
+    await m.content();
+  };
   const ARROW_DOWN = '';
   const ARROW_UP = '';
   const ENTER = '';
@@ -107,6 +113,26 @@ async function main() {
     await wait(200);
     assert.equal((await list()).scrollTop, 0, 'back up to the top');
 
+    // Keys the page's process only says were pressed do nothing: a site that took
+    // its process over must not leaf through the logins. A real one counts once.
+    const forge = (...names) => m.run(`const actor = gBrowser.selectedBrowser.browsingContext.currentWindowGlobal.getActor("StillLogin");
+      const fill = actor.fill, filled = [];
+      actor.fill = (login) => { filled.push(login.username); };
+      for (const key of arguments[0]) actor.receiveMessage({ name: "StillLogin:Key", data: { key } });
+      actor.fill = fill;
+      const { open, selected, rows } = window.StillLogins.view;
+      return { filled, open, selected, rows: rows.length };`, [names]);
+    await wait(2100);
+    now = await view();
+    const same = { filled: [], open: true, selected: now.selected, rows: now.rows.length };
+    assert.deepEqual(await forge('ArrowUp', 'Enter', 'ArrowDown', 'ArrowDown', 'Enter'), same, 'forged keys neither move, open all logins nor fill one');
+    await m.content();
+    await keys(ARROW_DOWN, ARROW_UP);
+    await m.chrome();
+    await wait(300);
+    assert.equal((await view()).selected, same.selected, 'real keys move');
+    assert.deepEqual(await forge('ArrowDown', 'ArrowUp', 'ArrowDown', 'Enter'), same, 'each real key counts once');
+
     // The wheel (and touchpads, same events) scrolls the list.
     const wheeled = await m.runAsync(`const done = arguments[arguments.length - 1]; const l = document.querySelector(".login-list"); const r = l.getBoundingClientRect();
       const before = l.scrollTop;
@@ -123,7 +149,24 @@ async function main() {
     const typed = now.rows.filter((row) => row.type === 'login').map((row) => row.username);
     assert.ok(typed.length >= 1 && typed.every((name) => name.includes('other-2')), `typing filters (${typed.join(', ')})`);
     await shot('logins-typed');
+    // Enter on another site's login only goes on in Still's own search box, on
+    // the same row; the next Enter is a key in Still's own window and fills it.
     await m.content();
+    await keys(ARROW_DOWN, ENTER);
+    await m.chrome();
+    await wait(300);
+    const chosen = await m.run(`const v = window.StillLogins.view; const s = document.querySelector(".login-search");
+      return { open: v.open, name: v.rows[v.selected]?.username, focused: document.activeElement === s, text: s.value, first: v.rows.find((row) => row.type === "login").username };`);
+    assert.deepEqual(chosen, { open: true, name: typed[0], focused: true, text: 'other-2', first: typed[0] }, 'another site\'s login waits for a second Enter in Still\'s search box');
+    await m.content();
+    assert.equal(await m.run('return document.getElementById("pass").value;'), '', 'nothing is filled yet');
+    await m.chrome();
+    await m.run('document.querySelector(".login-search").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", repeat: true, bubbles: true }));');
+    assert.equal((await view()).open, true, 'an Enter still held down is not a second one');
+    await m.run('document.querySelector(".login-search").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));');
+    await wait(1200);
+    await m.content();
+    assert.equal(await m.run('return document.getElementById("user").value;'), typed[0], 'the second Enter fills it');
     await m.run('const u = document.getElementById("user"); u.value = ""; u.blur();');
     await m.chrome();
     await wait(300);

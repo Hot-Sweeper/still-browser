@@ -164,10 +164,12 @@ groups in `about:config` under `still.logins.related`, for example
 `example.com example-mail.net; a.de b.net`), scrolls with the wheel,
 touchpad, scrollbar and arrow keys, filters as you type a username, and
 searches every saved login ("Show all saved logins", or type in its search
-box). Picking one fills it through Firefox's login manager; Still never reads
-passwords. Fields for a new password keep Firefox's dropdown, which offers a
-generated password. `npm run firefox:check-logins` tests it with made-up
-logins in a throwaway profile.
+box). A login of another site asks for one step more on purpose: Return on it
+goes to the search box first, and only Return there fills it. Keys count only
+when you pressed them; ones a page makes up do nothing. Picking one fills it
+through Firefox's login manager; Still never reads passwords. Fields for a new
+password keep Firefox's dropdown, which offers a generated password. `npm run
+firefox:check-logins` tests it with made-up logins in a throwaway profile.
 
 ### Passkeys
 

@@ -180,6 +180,9 @@ policy file.
 (`StillPasskeys.sys.mjs`). Phone sync seals logins and cookies end to end.
 It only answers the owner's own tailnet (`StillSync.sys.mjs`). The agent
 socket is a Unix socket only this user can open.
+In the list of saved logins only keys you pressed yourself count, never ones a
+page made up, and a login of another site is filled only after you went into
+the list's own search field.
 
 **Agents are off until you let them in.** An agent acts as you: it uses
 your sign-ins, clicks, types, reads pages and can sign in with saved

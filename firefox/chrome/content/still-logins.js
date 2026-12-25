@@ -359,6 +359,13 @@
     try { actor.fill(row.entry.login, field.fillFrom); } catch (error) { Cu.reportError(error); }
   }
 
+  function toSearch(row) {
+    search.value = query().text;
+    render();
+    setSelected(state.rows.findIndex((one) => one.entry === row.entry));
+    search.focus();
+  }
+
   async function loadAfterUnlock() {
     // Reading all logins asks for the primary password once.
     await Services.logins.getAllLogins();
@@ -408,8 +415,32 @@
     show();
   }
 
+  // Key messages come from the page's process, which a site could have taken
+  // over. One counts only when the browser itself saw that key go to this page
+  // just now, once for each press, and only while the page has the keyboard.
+  const PRESS_MS = 2000;
+  let presses = []; // { key, browser, at, stamp }
+  window.addEventListener("keydown", (event) => {
+    const browser = event.target;
+    if (!event.isTrusted || browser !== document.activeElement || browser.localName !== "browser") return;
+    // Firefox hands a key the page did not use back to the window: the same press.
+    if (presses.some((press) => press.key === event.key && press.stamp === event.timeStamp)) return;
+    presses = presses.filter((press) => Date.now() - press.at < PRESS_MS);
+    presses.push({ key: event.key, browser, at: Date.now(), stamp: event.timeStamp });
+  }, { capture: true, mozSystemGroup: true });
+
+  function pressed(key) {
+    const press = presses.find((one) => !one.used && one.key === key && one.browser === state.browser && Date.now() - one.at < PRESS_MS);
+    if (press) press.used = true;
+    return Boolean(press);
+  }
+
   function onKey(actor, key) {
-    if (actor !== state.actor || !state.open) return;
+    if (actor !== state.actor || !state.open || document.activeElement !== state.browser || !pressed(key)) return;
+    const row = state.rows[state.selected];
+    // A login of another site is filled only by a key in Still's own window:
+    // the list goes on in its search box, on the same row.
+    if (key === "Enter" && row?.type === "login" && !row.near) { toSearch(row); return; }
     switch (key) {
       case "ArrowDown": move(1); break;
       case "ArrowUp": move(-1); break;
@@ -462,7 +493,8 @@
   search.addEventListener("input", () => render(Boolean(search.value.trim())));
   search.addEventListener("keydown", (event) => {
     const keys = { ArrowDown: () => move(1), ArrowUp: () => move(-1), PageDown: () => move(VISIBLE_ROWS), PageUp: () => move(-VISIBLE_ROWS),
-      Enter: () => state.selected >= 0 && choose(state.selected),
+      // A key held down since the page had it is not a new press.
+      Enter: () => !event.repeat && state.selected >= 0 && choose(state.selected),
       Escape: () => { if (search.value) { search.value = ""; render(); } else { const browser = state.browser; state.dismissed = true; state.quietUntil = Date.now() + 800; hide({ keepField: true }); browser?.focus(); } } };
     const run = keys[event.key];
     if (!run) return;
