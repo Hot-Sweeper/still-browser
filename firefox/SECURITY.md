@@ -153,7 +153,11 @@ site. Loopback addresses (Still Search) are exempt.
 
 **Local network.** Websites cannot reach this machine or the home network
 (Still Search, sync, routers, printers) without asking. Trackers and plain
-HTTP pages cannot reach them at all.
+HTTP pages cannot reach them at all. What Still itself fetches to darken a
+page (`extension/background.js`) never asks an address that names such a
+place either, unless the page is there, and follows no redirect. A public name
+that leads into the home network is not noticed there: it gets one plain
+request, without cookies.
 
 **Smaller leaks.**
 - WebRTC uses only the default route, so pages cannot list this machine's

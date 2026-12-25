@@ -296,6 +296,18 @@ browser.storage.onChanged.addListener(async (changes, area) => {
   tabs.forEach((tab) => refreshTab(tab.id, tab.url).catch(console.error));
 });
 
+// Still may reach this computer and the home network without the question
+// websites get, so it never fetches from there for one: no address that names
+// such a place, unless the page itself is on it, and no redirect, which could
+// lead to one.
+function mayFetchFor(address, page) {
+  const { protocol, hostname } = new URL(address);
+  if (!/^https?:$/.test(protocol)) return false;
+  if (hostname === new URL(page).hostname) return true;
+  const host = hostname.replace(/\.$/, '');
+  return host.includes('.') && !/^[\d.]+$|(^fritz\.box|\.(localhost|local|internal|lan|home|home\.arpa|fritz\.box|ts\.net))$/.test(host);
+}
+
 browser.action.onClicked.addListener(() => browser.runtime.openOptionsPage());
 browser.runtime.onMessage.addListener((message, sender) => {
   if (message?.type === 'youtube-ready' && sender.tab?.id && YOUTUBE_URL.test(sender.url || '')) return refreshTab(sender.tab.id, sender.url);
@@ -313,8 +325,8 @@ browser.runtime.onMessage.addListener((message, sender) => {
     if (message.broken) return store.set({ [key]: true }).then(() => true);
     return store.get(key).then((found) => Boolean(found[key]));
   }
-  if (message?.type === 'dark-pages-fetch' && sender.tab && /^https?:/.test(String(message.url))) {
-    return fetch(message.url, { credentials: 'omit', cache: 'force-cache' }).then(async (response) => {
+  if (message?.type === 'dark-pages-fetch' && sender.tab && URL.canParse(message.url) && mayFetchFor(message.url, sender.url)) {
+    return fetch(message.url, { credentials: 'omit', cache: 'force-cache', redirect: 'error' }).then(async (response) => {
       if (!response.ok) return null;
       const data = await response.arrayBuffer();
       return data.byteLength > 8 * 1024 * 1024 ? null : { type: response.headers.get('content-type') || '', data };

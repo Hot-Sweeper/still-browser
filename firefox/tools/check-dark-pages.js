@@ -1,9 +1,14 @@
 // Pages that follow the theme stay readable: a bright page is darkened and
 // stays so; a page whose darkening leaves its text too faint (here text
 // coloured inside @scope, which Dark Reader skips) goes back to how it normally looks,
-// and stays so for the session; a page dark by itself is left alone.
+// and stays so for the session; a page dark by itself is left alone. And what
+// Still fetches for a page to darken it never comes from this computer or the
+// home network, not by a redirect either.
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const http = require('node:http');
+const path = require('node:path');
+const vm = require('node:vm');
 const { launch } = require('./session');
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -30,7 +35,39 @@ function server() {
   return new Promise((resolve) => s.listen(0, '127.0.0.1', () => resolve(s)));
 }
 
+// The extension's own handler, asked as a page's script asks it.
+async function fetches() {
+  const asked = [];
+  const local = http.createServer((request, response) => {
+    asked.push(request.url);
+    if (request.url === '/away') response.writeHead(302, { Location: '/search?q=anything' });
+    response.end('body {}');
+  });
+  await new Promise((resolve) => local.listen(0, '127.0.0.1', resolve));
+  const here = `http://127.0.0.1:${local.address().port}`;
+  let handler;
+  const wanted = [];
+  // Everything else of the browser: there, and without an answer.
+  const any = new Proxy(async () => ({}), { get: () => any });
+  const browser = { action: any, permissions: any, scripting: any, storage: any, tabs: any, alarms: any, history: any,
+    runtime: { onMessage: { addListener: (fn) => { handler = fn; } }, onInstalled: any, onStartup: any, getURL: (file) => `moz-extension://still/${file}` } };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../extension/background.js'), 'utf8'), { browser, console, URL,
+    setTimeout, clearTimeout, setInterval() {}, fetch: (url, options) => { wanted.push(url); return url.startsWith(here) ? fetch(url, { redirect: options.redirect }) : Promise.reject(new Error('offline')); } });
+  const ask = async (url, page = 'https://news.example/') => (await handler({ type: 'dark-pages-fetch', url }, { tab: { id: 1 }, url: page })) || null;
+  try {
+    for (const url of ['http://127.0.0.1:48230/search?q=x', 'http://127.1/x', 'https://2130706433/x', 'https://[::1]/x', 'https://192.168.1.1/x.css', 'https://100.100.1.2/x', 'https://localhost/x',
+      'https://localhost./x', 'https://router/x', 'https://nas.local/x', 'https://box.lan/x', 'https://fritz.box/x', 'https://nas.fritz.box/x', 'https://ares.example.ts.net/x', 'file:///etc/passwd', 'not an address']) assert.equal(await ask(url), null, url);
+    assert.deepEqual(wanted, [], 'nothing on this computer or the home network is asked for a website');
+    await ask('https://cdn.example/site.css');
+    assert.deepEqual(wanted, ['https://cdn.example/site.css'], 'other sites are');
+    assert.equal((await ask(`${here}/own.css`, `${here}/`)).data.byteLength, 7, "a local page's own files are too");
+    assert.equal(await ask(`${here}/away`, `${here}/`), null);
+    assert.deepEqual(asked, ['/own.css', '/away'], 'a redirect is not followed');
+  } finally { local.close(); }
+}
+
 async function main() {
+  await fetches();
   const site = await server();
   const port = site.address().port;
   const session = await launch({ headless: true, args: ['--width', '1200', '--height', '800'], prefs: {
