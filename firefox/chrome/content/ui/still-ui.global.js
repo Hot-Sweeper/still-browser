@@ -6165,6 +6165,7 @@ function barsRest() {
   if (next < Infinity) barsTimer = setTimeout(barsRest, next);
 }
 function barFor(el, ms) {
+  if (el === doc.documentElement && doc.body?.matches(SCROLLERS)) el = doc.body; // the page's own bar takes its look from <body>
   const s = barsOn.get(el) || { until: 0, a: 0, to: 0, raf: 0 };
   barsOn.set(el, s);
   s.until = Math.max(s.until, performance.now() + ms);
@@ -6201,13 +6202,14 @@ function quietScroll(el) {
    It empties the field and the focus stays; Ctrl+Z brings the words back. Escape does the
    same first, and only with an empty field does it what it did before. onClose is for a field
    that stands in the place of something else (Storage's over its tabs): then the x stays with
-   an empty field too and closes it. Call it again to give another onClose.
+   an empty field too and closes it. Call it again to give another onClose, or after
+   the app drew the field's surroundings anew.
    searchTyping(input, { find, show, failed }): search while typing. find(words) runs 250 ms
    after the last key, at once on Enter and at once with an empty field; show(answer, words)
    comes only while the field still says those words, so a late answer to older ones is
    dropped. No answer (null, or a throw, which goes to failed) leaves what is there, and Enter
    asks again. For a list that is already here, listen to input and filter: it needs no wait.
-   Returns { now }: asks again for the same words, when what is searched has changed. */
+   Once for each input. Returns { now }: asks again for the same words, when what is searched has changed. */
 const SEARCH_WORDS = { en: { clear: 'Clear search', close: 'Close search' }, de: { clear: 'Suche leeren', close: 'Suche schließen' } };
 const SEARCH_WAIT = 250;
 const searchFields = new WeakMap();
@@ -6230,9 +6232,8 @@ function searchClear(input, { onClose } = {}) {
       input.value = '';
       input.dispatchEvent(new Event('input', { bubbles: true }));
     };
-    field = { close: round('close', () => field.onClose?.()) };
+    field = { clear: round('clear', empty), close: round('close', () => field.onClose?.()) };
     input.placeholder ||= ' '; // the css reads "empty" from it
-    input.after(round('clear', empty), field.close);
     input.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape' || e.isComposing || !input.value) return;
       e.preventDefault();
@@ -6241,6 +6242,7 @@ function searchClear(input, { onClose } = {}) {
     }, true);
     searchFields.set(input, field);
   }
+  if (field.clear.parentNode !== input.parentNode) input.after(field.clear, field.close); // also after the app drew around its field
   field.onClose = onClose;
   field.close.hidden = !onClose;
   return input;
@@ -8007,7 +8009,7 @@ const kitScript = (name, from) => new Promise((done) => {
 });
 let themeList = null;
 /** Promise of the list, [] where an app's copy of the kit has none. */
-const stillLooks = (from) => (themeList ||= (async () => (globalThis.StillThemes?.list || (await kitScript('index.js', from) && globalThis.StillThemes?.list) || []))());
+const stillLooks = (from) => (themeList ||= (async () => (globalThis.StillThemes?.list || (await kitScript('index.js', from) && globalThis.StillThemes?.list) || []))().catch(() => []));
 /** The pack's zip, or null. Kept nowhere: it is in the packs folder from now on. */
 async function lookBytes(t, from) {
   const all = globalThis.StillThemes?.files;

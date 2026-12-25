@@ -42,7 +42,7 @@
 .st-update[aria-disabled="false"]:hover { background: color-mix(in srgb, var(--still-text) 7%, transparent); }
 .st-update-action:enabled:hover { background: color-mix(in srgb, var(--still-text) 88%, var(--still-canvas)); }
 .st-update:focus-visible, .st-update-action:focus-visible { outline: 2px solid var(--st-ring, var(--still-accent)); }
-.st-update:focus-visible { outline-offset: -4px; border-radius: calc(12px * var(--st-r, 1)); box-shadow: none; }
+.st-update:focus-visible { outline-offset: -4px; border-radius: calc(12px * var(--st-r)); box-shadow: none; }
 .st-update-action:focus-visible { outline-offset: 2px; }
 @media (prefers-reduced-motion: no-preference) {
   .st-update[aria-disabled="false"]:active { scale: var(--still-row-press-scale); transition-duration: var(--still-dur-press-in); }

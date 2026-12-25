@@ -332,11 +332,11 @@
 .st-settings-body { display: grid; gap: 34px; padding-bottom: 40px; }
 /* ----- the looks Still brings along (Packs page): a small window of each app in its own colours */
 .st-look-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 14px; padding: 6px 4px 0; }
-.st-look { position: relative; display: block; border-radius: 14px; cursor: pointer; transition: scale var(--still-dur-press-out) var(--still-ease-out-strong); }
+.st-look { position: relative; display: block; border-radius: calc(14px * var(--st-r)); cursor: pointer; transition: scale var(--still-dur-press-out) var(--still-ease-out-strong); }
 .st-look:active { scale: .98; transition-duration: var(--still-dur-press-in); }
 /* The chosen one's ring, 3 px off the window, round like it. */
 .st-look::after {
-  content: ""; position: absolute; inset: -4.5px; border-radius: 18.5px; pointer-events: none;
+  content: ""; position: absolute; inset: -4.5px; border-radius: calc(14px * var(--st-r) + 4.5px * min(1, var(--st-r))); pointer-events: none;
   border: 1.5px solid var(--still-text); opacity: 0; scale: .97;
   transition: opacity var(--still-dur-press-out) var(--still-ease-out), scale var(--still-dur-press-out) var(--still-ease-out-strong);
 }
@@ -344,19 +344,21 @@
 .st-look:focus-visible { outline: none; }
 .st-look:focus-visible::after { opacity: 1; scale: 1; border: 2px solid var(--st-ring); }
 .st-look-window {
+  /* Its own pack's corners inside; a name without a drawing is in Still's font, whatever the page wears. */
+  --st-r: var(--still-radius, 1); --st-font: "Still Hyphen", "Still Inter", Inter, system-ui, sans-serif;
   display: grid; align-content: space-between; height: 92px; padding: 14px 8px 8px; border-radius: inherit; overflow: hidden;
   color: var(--still-text); background: var(--still-canvas);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--still-text) 15%, transparent);
 }
-.st-look-word { height: 19px; padding-inline: 6px; text-align: start; white-space: nowrap; font: 650 19px/19px "Still Inter", Inter, system-ui, sans-serif; letter-spacing: -.01em; }
+.st-look-word { height: 1em; padding-inline: 6px; text-align: start; white-space: nowrap; font: 650 calc(19px * var(--st-type))/1 var(--st-font); letter-spacing: -.01em; }
 .st-look-word svg { display: inline-block; vertical-align: baseline; overflow: visible; fill: currentColor; }
 .st-look-row {
   display: grid; grid-template-columns: 20px 1fr; align-items: center; gap: 8px; padding: 6px;
-  border-radius: calc(9px * var(--still-radius, 1)); background: var(--still-soul-fill); box-shadow: inset 0 0 0 1px var(--still-soul-edge);
+  border-radius: calc(9px * var(--st-r)); background: var(--still-soul-fill); box-shadow: inset 0 0 0 1px var(--still-soul-edge);
 }
-.st-look-row i { height: 20px; border-radius: calc(5px * var(--still-radius, 1)); background: var(--still-accent); }
+.st-look-row i { height: 20px; border-radius: calc(5px * var(--st-r)); background: var(--still-accent); }
 .st-look-row > span { display: grid; gap: 5px; }
-.st-look-row b { height: 3px; width: 62%; border-radius: calc(2px * var(--still-radius, 1)); background: var(--still-text); }
+.st-look-row b { height: 3px; width: 62%; border-radius: calc(2px * var(--st-r)); background: var(--still-text); }
 .st-look-row b + b { width: 38%; background: var(--still-muted); }
 .st-settings-group { display: grid; gap: 8px; }
 .st-settings-group > h3 { margin: 0; padding: 0 4px; color: var(--still-muted); font-size: calc(13px * var(--st-type)); font-weight: 650; }
@@ -421,7 +423,7 @@
 .st-update[aria-disabled="false"]:hover { background: color-mix(in srgb, var(--still-text) 7%, transparent); }
 .st-update-action:enabled:hover { background: color-mix(in srgb, var(--still-text) 88%, var(--still-canvas)); }
 .st-update:focus-visible, .st-update-action:focus-visible { outline: 2px solid var(--st-ring, var(--still-accent)); }
-.st-update:focus-visible { outline-offset: -4px; border-radius: calc(12px * var(--st-r, 1)); box-shadow: none; }
+.st-update:focus-visible { outline-offset: -4px; border-radius: calc(12px * var(--st-r)); box-shadow: none; }
 .st-update-action:focus-visible { outline-offset: 2px; }
 @media (prefers-reduced-motion: no-preference) {
   .st-update[aria-disabled="false"]:active { scale: var(--still-row-press-scale); transition-duration: var(--still-dur-press-in); }
