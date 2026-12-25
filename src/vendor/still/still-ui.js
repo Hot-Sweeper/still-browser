@@ -3058,7 +3058,13 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
 
   // The looks Still brings along; looks: false leaves them out, an address says where they are.
   // While they are here, one that is off is a tile and nothing more: no second card for it below.
-  let looks = looksFrom === false ? null : looksGroup(packs, L, { from: looksFrom, onWorn: () => page.isConnected && render(), onNone: () => { looks = null; render(); } });
+  let looks = looksFrom === false ? null : looksGroup(packs, L, { from: looksFrom, onWorn: () => page.isConnected && render(), onNone: () => {
+    // None here: the empty group goes, and nothing else moves unless a card waited for its tile.
+    const hid = packs.list().some(isTile);
+    looks?.remove();
+    looks = null;
+    if (hid) render();
+  } });
   const isTile = (p) => !!looks && !p.on && p.id.startsWith(THEME_ID);
 
   /* ----- the marketplace */
