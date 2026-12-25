@@ -44,8 +44,9 @@ async function main() {
     response.setHeader('content-type', 'text/html');
     const button = /button=([\d.]+)/.exec(request.url);
     const link = /link=([^&]+)/.exec(request.url);
-    if (link) { response.end(`<title>link</title><a href="/?frame=${link[1]}">Next page</a>`); return; }
-    if (button) { response.end(`<title>game</title><button onclick="const f = document.createElement('iframe'); f.src = 'http://${button[1]}:${PORT}/inner'; document.body.append(f)">Run game</button>`); return; }
+    // Far down: Still's bar floats over the top of the page and would take the press.
+    if (link) { response.end(`<title>link</title><body style="padding-top:300px"><a href="/?frame=${link[1]}">Next page</a>`); return; }
+    if (button) { response.end(`<title>game</title><body style="padding-top:300px"><button onclick="const f = document.createElement('iframe'); f.src = 'http://${button[1]}:${PORT}/inner'; document.body.append(f)">Run game</button>`); return; }
     const frame = /frame=([\d.]+)/.exec(request.url);
     response.end(frame ? `<title>top</title><iframe src="http://${frame[1]}:${PORT}/inner"></iframe>` : '<title>page</title>page');
   };

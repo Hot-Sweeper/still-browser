@@ -30,7 +30,9 @@ async function desktop({ width = 1600, height = 1000, hz = 60, scale = 1 } = {})
   fs.chmodSync(run, 0o700);
   const bus = path.join(run, 'bus');
   const env = { ...process.env, XDG_RUNTIME_DIR: run, DBUS_SESSION_BUS_ADDRESS: `unix:path=${bus}`,
-    XDG_CONFIG_HOME: path.join(run, 'config'), XDG_CACHE_HOME: path.join(run, 'cache'), XDG_CURRENT_DESKTOP: 'KDE', XDG_SESSION_TYPE: 'wayland' };
+    XDG_CONFIG_HOME: path.join(run, 'config'), XDG_CACHE_HOME: path.join(run, 'cache'), XDG_CURRENT_DESKTOP: 'KDE', XDG_SESSION_TYPE: 'wayland',
+    // kscreen-doctor asks KWin itself instead of a service.
+    KSCREEN_BACKEND_INPROCESS: '1' };
   for (const name of REAL) delete env[name];
   const children = [];
   // A check that ends early leaves nothing running.
@@ -52,7 +54,13 @@ async function desktop({ width = 1600, height = 1000, hz = 60, scale = 1 } = {})
     for (let i = 0; i < 4; i++) { fs.rmSync(run, { recursive: true, force: true }); await wait(500); }
   };
   try {
-    start('dbus-daemon', ['--session', '--nofork', '--nopidfile', `--address=unix:path=${bus}`]);
+    // No service files: nothing of the desktop is started on this bus. The desktop's own portal
+    // would come up without a screen and crash again and again, with a crash report each time.
+    const config = path.join(run, 'bus.conf');
+    fs.writeFileSync(config, `<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig><type>session</type><listen>unix:path=${bus}</listen><auth>EXTERNAL</auth>
+<policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>`);
+    start('dbus-daemon', [`--config-file=${config}`, '--nofork', '--nopidfile']);
     await until(() => fs.existsSync(bus), 'dbus-daemon');
     // KWin lets only its own shell list windows; the checks ask it instead.
     start('kwin_wayland', ['--virtual', '--socket', NAME, '--width', String(width), '--height', String(height),
