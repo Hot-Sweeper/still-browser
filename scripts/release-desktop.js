@@ -96,7 +96,8 @@ function main() {
   const release = { app: APP, platform: target, version, build, notes, made: new Date().toISOString(), commit: run('git', ['rev-parse', '--short', 'HEAD']) };
   let folder;
   if (target.startsWith('linux')) {
-    run(process.execPath, [path.join(root, 'firefox', 'tools', 'sync-ui.js'), '--check']);
+    // The computer's copy of the kit; the phone's has its own releases.
+    run(process.execPath, [path.join(root, 'firefox', 'tools', 'sync-ui.js'), '--check', '--only', 'web']);
     run(process.execPath, [path.join(root, 'firefox', 'build.js')]);
     folder = path.join(staging, 'still');
     // Only this version's What's new goes along.
