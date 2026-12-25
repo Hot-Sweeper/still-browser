@@ -237,7 +237,7 @@ async function startDbusProxy(dir, { file: info, instance }) {
 
 // ------------------------------------------------------------ bubblewrap
 
-function bwrapArgs({ runtime, profile, dataRoot, bus, broker, docs, config, extraBinds = [] }) {
+function bwrapArgs({ runtime, profile, dataRoot, bus, broker, docs, config, extraBinds = [], env = {} }) {
   const args = ['--die-with-parent', '--new-session', '--unshare-ipc', '--unshare-uts', '--unshare-cgroup-try'];
   const ro = (source, target = source) => { if (fs.existsSync(source)) args.push('--ro-bind', source, target); };
   const rw = (source, target = source) => { if (fs.existsSync(source)) args.push('--bind', source, target); };
@@ -328,6 +328,8 @@ function bwrapArgs({ runtime, profile, dataRoot, bus, broker, docs, config, extr
   args.push('--setenv', 'STILL_HOST_SOCKET', path.join(runtimeDir, 'still-host.sock'));
   args.push('--setenv', 'STILL_HOST_COMMANDS', hostCommands().join(','));
   args.push('--setenv', 'GTK_USE_PORTAL', '1', '--setenv', 'NO_AT_BRIDGE', '1');
+  // For Firefox alone, not for bubblewrap itself (raw-mouse.js).
+  for (const [name, value] of Object.entries(env)) args.push('--setenv', name, value);
   args.push('--chdir', runtime);
   return args;
 }
@@ -414,7 +416,7 @@ function removeStale() {
   }
 }
 
-async function prepare({ runtime, profile, dataRoot, extraBinds }) {
+async function prepare({ runtime, profile, dataRoot, extraBinds, env }) {
   try { removeStale(); } catch {}
   const run = fs.mkdtempSync(path.join(runtimeDir, 'still-sandbox-'));
   fs.chmodSync(run, 0o700);
@@ -426,7 +428,7 @@ async function prepare({ runtime, profile, dataRoot, extraBinds }) {
   const docs = path.join(runtimeDir, 'doc', 'by-app', APP_ID);
   const config = path.join(run, LOCAL_CONFIG);
   fs.writeFileSync(config, '{}', { mode: 0o600 });
-  const args = bwrapArgs({ runtime, profile, dataRoot, bus, broker, docs: fs.existsSync(docs) ? docs : '', config, extraBinds });
+  const args = bwrapArgs({ runtime, profile, dataRoot, bus, broker, docs: fs.existsSync(docs) ? docs : '', config, extraBinds, env });
   // bubblewrap reads the filter from file descriptor 3 (see stdio below).
   const filter = process.env.STILL_SECCOMP === '0' ? null : seccompFilter();
   let filterFd = null;

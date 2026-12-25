@@ -91,6 +91,15 @@ What the outer sandbox does not stop:
   decoder process then runs without Firefox's own media sandbox. Only the
   outer sandbox contains it (`identity.js`).
 
+**Raw mouse for games (Linux).** A small library of Still's own
+(`raw-mouse/raw-mouse.c`) is preloaded into the browser's main process to read
+the raw mouse movement the desktop already sends (README, "Raw mouse for
+games"). It lies in the read-only runtime, takes itself out of the environment
+before Firefox starts anything, and so is in no page, media or network process.
+A page can only say whether it wants raw movement, only for a pointer lock that
+Firefox itself allowed (a click, focus, the frame's permissions), and only
+while its tab is the one on screen. `STILL_RAW_MOUSE=0` leaves it out.
+
 **Process isolation and sandbox.** These are Firefox defaults, written down
 so nothing can weaken them by accident. Every site runs in its own process
 (Fission). Content processes run in Firefox's strictest Linux sandbox

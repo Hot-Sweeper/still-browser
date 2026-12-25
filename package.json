@@ -89,6 +89,7 @@
     "firefox:check-updates": "node firefox/tools/check-updates.js",
     "firefox:check-update-settings": "node firefox/tools/check-update-settings.js",
     "firefox:check-pad-glide": "node firefox/tools/check-pad-glide.js",
+    "firefox:check-raw-mouse": "node firefox/build.js && node firefox/tools/check-raw-mouse.js",
     "firefox:check-touch": "node firefox/tools/check-touch.js",
     "release:desktop": "node scripts/release-desktop.js",
     "firefox:sync-icons": "node firefox/tools/sync-icons.js",

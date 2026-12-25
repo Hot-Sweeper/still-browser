@@ -23,3 +23,6 @@ Thumbs.db
 .vscode/
 *.user
 *.suo
+
+# Made for a release by scripts/release-desktop.js
+firefox/raw-mouse/*.so

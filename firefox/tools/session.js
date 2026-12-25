@@ -8,6 +8,7 @@ const { desktop, isOwn } = require('./desktop');
 const { Marionette } = require('./marionette');
 const { install, testRuntime, executableName } = require('../install-runtime');
 const { browserArgs, browserEnv } = require('../identity');
+const rawMouse = require('../raw-mouse');
 
 const extensionDir = path.join(__dirname, '..', 'build');
 
@@ -62,10 +63,11 @@ async function launch({ profile, port = 2828 + Math.floor(Math.random() * 500), 
     ...(headless ? ['--headless'] : []), ...args
   ];
   // sandbox: run inside Still's outer sandbox, as the launcher does.
-  const boxed = sandbox ? await require('../sandbox').prepare({ runtime, profile: profileDir, dataRoot: require('../install-runtime').dataRoot, extraBinds: extension ? [[extensionDir, extensionDir, 'ro']] : [] }) : null;
+  const preload = rawMouse.prepare(runtime);
+  const boxed = sandbox ? await require('../sandbox').prepare({ runtime, profile: profileDir, dataRoot: require('../install-runtime').dataRoot, extraBinds: extension ? [[extensionDir, extensionDir, 'ro']] : [], env: preload }) : null;
   // wrap with a screen of its own (frames.js) brings that one.
   const own = process.platform === 'linux' && !headless && !wrap.some((part) => part.startsWith('DISPLAY=')) && !isOwn(process.env) ? await desktop() : null;
-  const child = spawn(boxed ? boxed.command : firefox[0], boxed ? [...boxed.args, '--', ...firefox] : firefox.slice(1), { stdio: ((base) => boxed ? boxed.stdio(base) : base)(process.env.STILL_TEST_LOG ? ['ignore', fs.openSync(process.env.STILL_TEST_LOG, 'a'), fs.openSync(process.env.STILL_TEST_LOG, 'a')] : 'ignore'), windowsHide: false, env: { ...browserEnv(), ...own?.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1' } });
+  const child = spawn(boxed ? boxed.command : firefox[0], boxed ? [...boxed.args, '--', ...firefox] : firefox.slice(1), { stdio: ((base) => boxed ? boxed.stdio(base) : base)(process.env.STILL_TEST_LOG ? ['ignore', fs.openSync(process.env.STILL_TEST_LOG, 'a'), fs.openSync(process.env.STILL_TEST_LOG, 'a')] : 'ignore'), windowsHide: false, env: { ...browserEnv(), ...(boxed ? {} : preload), ...own?.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1' } });
   const drop = () => { child.kill('SIGKILL'); boxed?.cleanup(); if (disposable) fs.rmSync(profileDir, { recursive: true, force: true, maxRetries: 5 }); };
   open.add(drop);
   let marionette = null, stopped = false;

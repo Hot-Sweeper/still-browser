@@ -110,6 +110,36 @@ frame). Tried and left off: the native Wayland compositor
 `webgl.gl_khr_no_error` and `__GL_THREADED_OPTIMIZATIONS` (no measurable
 change). To undo, set `gfx.blacklist.dmabuf-webgl` to 4 in about:config.
 
+### Raw mouse for games (Linux)
+
+Firefox on Wayland gives a page that locks the pointer the desktop's
+accelerated movement, times the screen's scale, cut to whole pixels: slow
+movement partly disappears. The compositor sends the raw movement in the same
+event, but Firefox does not read it and refuses
+`requestPointerLock({ unadjustedMovement: true })` with `NotSupportedError`.
+
+Still grants it. What a page sees:
+
+- The promise resolves: `movementX/Y` are raw mouse counts, one for one, without
+  acceleration or the screen's scale. Parts of a count wait for the next event.
+- The promise rejects with `NotSupportedError`: raw movement is not to be had
+  and the pointer is not locked. Ask again without the option for the usual lock.
+- A page that does not ask, or passes `false`, gets Firefox's own movement.
+- Asking again on the same element while it is locked switches between the two.
+
+How: `raw-mouse/raw-mouse.c` is a small library the launcher compiles beside
+Still's Firefox (a release brings it ready made) and preloads into the main
+process only. It stands in for one listener, `zwp_relative_pointer_v1`, and
+hands Firefox numbers that its own arithmetic (`(int)(dx * scale)`) turns into
+the raw count. `StillMouse.sys.mjs` tells it when a page asked;
+`StillMouseChild.sys.mjs` is the page's side. Without a compiler, with
+`STILL_RAW_MOUSE=0`, or when the library is not in place, Still starts without
+all of it. If Firefox grants the option by itself one day, its own answer is used.
+
+`npm run firefox:check-raw-mouse` feeds known movements through a KWin of its
+own at scales 1, 1.3 and 1.5. Run it after a new Firefox version: it also
+notices when Firefox's arithmetic changed.
+
 ### Startup
 
 The browser starts its own Still Search service (port 48230; reuses one that
