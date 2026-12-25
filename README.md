@@ -71,6 +71,7 @@ npm start
 - `Ctrl+R` or `F5`: reload (a slot stuck grey loads its page again)
 - `Ctrl+Shift+R`, or right-click a slot and pick **Reopen slot**: reopen it fresh in a new process, past the cache, keeping its place, tiles and back history
 - `Ctrl+Shift+R` — hard reload without cache
+- `Ctrl+,`: open Settings, and close it again (a web app that uses the key keeps it)
 - `Ctrl++` / `Ctrl+-` — zoom only the active page
 - `Ctrl+0` — reset the active page to 100%
 

@@ -5699,6 +5699,18 @@
       settingsPage.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150, easing: "cubic-bezier(.42, 0, 1, 1)" }).finished.then(done, () => {});
     } else done();
   }
+  // Ctrl+comma opens and closes it, as in every Still app. An ordinary Firefox
+  // key, not one of windowKeys: a web app with settings of its own hears it first.
+  const settingsCommand = document.createXULElement("command");
+  settingsCommand.id = "still-cmd-settings";
+  settingsCommand.addEventListener("command", () => { if (settingsPage.hidden) showSettings({ keyboard: true }); else hideSettings(); });
+  document.getElementById("mainCommandSet")?.append(settingsCommand);
+  const settingsKeys = document.createXULElement("keyset");
+  const settingsKey = document.createXULElement("key");
+  for (const [name, value] of Object.entries({ id: "still-key-settings", key: ",", modifiers: "accel", command: settingsCommand.id })) settingsKey.setAttribute(name, value);
+  settingsKeys.append(settingsKey);
+  document.documentElement.append(settingsKeys);
+
   // Something it shows changed elsewhere: it is drawn again in its place.
   const renderSettings = () => { if (!settingsPage.hidden) packs.pages?.redrawSettings(); };
 

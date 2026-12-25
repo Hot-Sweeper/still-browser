@@ -1,7 +1,8 @@
 // The keyboard lands where the eye is, in a disposable headless profile:
 // after Ctrl+T the new slot's page has the focus (the hidden address field
 // cannot take it, and typing went nowhere), Ctrl+E opens the side chat on
-// every system, and the side chat opens without an agent installed.
+// every system, the side chat opens without an agent installed, and Ctrl+comma
+// opens and closes Settings unless the page wants the key itself.
 const assert = require('node:assert/strict');
 const { launch } = require('./session');
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -95,6 +96,26 @@ async function main() {
     await wait(500);
     assert.equal(await shown(), false, 'a button of the address bar shows the page it acts on');
     console.log('Settings: gives way to the page asked for, and Escape leaves it from anywhere');
+
+    // Ctrl+comma: over a page, with the keyboard in Settings itself, and in a web app that has the key.
+    const page = async (body) => {
+      await m.run('gBrowser.selectedBrowser.fixupAndLoadURIString(arguments[0], { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });', [`data:text/html,${encodeURIComponent(body)}`]);
+      await wait(1200);
+      await m.run('gBrowser.selectedBrowser.focus();');
+    };
+    await page('<title>Plain</title>');
+    await key(',');
+    await wait(900);
+    assert.equal(await shown(), true, 'Ctrl+comma opens Settings');
+    assert.equal(await m.run('return document.activeElement?.closest("#still-settings") !== null;'), true, 'with the keyboard in it');
+    await key(',');
+    await wait(600);
+    assert.equal(await shown(), false, 'and closes it');
+    await page('<title>App</title><script>addEventListener("keydown", (event) => { if (event.ctrlKey && event.key === ",") { event.preventDefault(); document.title = "Its own settings"; } })</script>');
+    await key(',');
+    await wait(900);
+    assert.deepEqual([await shown(), await m.run('return gBrowser.selectedBrowser.contentTitle;')], [false, 'Its own settings'], 'a web app that uses it keeps it');
+    console.log('Ctrl+comma: opens and closes Settings, after the page had its say');
   } finally { await session.stop(); }
 }
 main().catch((error) => { console.error(error); process.exitCode = 1; });
