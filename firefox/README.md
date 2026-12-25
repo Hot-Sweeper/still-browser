@@ -456,10 +456,14 @@ launcher to refresh the runtime. Never remove the profile to update Firefox.
 
 Unchanged launches do not recopy the window layer or invalidate Firefox's
 compiled startup caches. The installer hashes the deployable Still files and
-only installs and purges caches when those inputs change.
+only installs when those inputs change. Firefox keeps its compiled copies of
+them in each profile, so a profile notes the hash it last ran with
+(`still-layer`), and the launcher starts Still once with `MOZ_PURGE_CACHES=1`
+when that is another one, after an update or after going back.
 
 `npm run firefox:check-linux-launch` uses a disposable profile and test runtime
-to check Linux identity, startup, repeated-launch link routing and cache reuse.
+to check Linux identity, startup, repeated-launch link routing, cache reuse and
+that no old compiled script outlives an update.
 On KDE it also checks Plasma’s actual task model with `qml6`, including the
 application name and launcher association.
 It does not attach automation to the personal profile.

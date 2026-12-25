@@ -1,5 +1,6 @@
 // Integration check on a desktop of its own (desktop.js): real Linux launcher, disposable profile, existing-instance
-// link forwarding, and an unchanged install preserving the compiled cache.
+// link forwarding, an unchanged install preserving the compiled cache, and old compiled scripts dropped once after a change,
+// and a start after a crash.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -16,11 +17,12 @@ async function main() {
   const runtime = install(testRuntime);
   const stamp = path.join(runtime, 'still.cfg');
   const before = fs.statSync(stamp).mtimeMs;
-  // Model a cache marker already consumed by Firefox after a real update.
-  fs.rmSync(path.join(runtime, '.purgecaches'), { force: true });
   install(testRuntime);
   assert.equal(fs.statSync(stamp).mtimeMs, before);
-  assert.equal(fs.existsSync(path.join(runtime, '.purgecaches')), false);
+  // The build before an update: one of Still's modules is another one, and Firefox
+  // will keep its compiled copy of it in the profile.
+  const layer = path.join(runtime, '.still-layer-version'), version = fs.readFileSync(layer, 'utf8');
+  fs.appendFileSync(path.join(runtime, 'still-chrome', 'StillWords.sys.mjs'), '\nexport const buildBefore = true;\n');
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'still-launch-'));
   const port = 29000 + Math.floor(Math.random() * 1000);
   fs.writeFileSync(path.join(profile, 'user.js'), [
@@ -63,6 +65,16 @@ async function main() {
       assert.ok(Date.now() < readyBy, 'Still interface did not initialize');
       await new Promise(r => setTimeout(r, 100));
     }
+    const old = 'return "buildBefore" in ChromeUtils.importESModule("resource://still/StillWords.sys.mjs");';
+    const purged = (one) => fs.readFileSync(`/proc/${one}/environ`, 'utf8').split('\0').includes('MOZ_PURGE_CACHES=1');
+    const note = path.join(profile, 'still-layer');
+    assert.equal(await m.run(old), true);
+    for (let i = 0; i < 100 && !fs.existsSync(note); i++) await new Promise(r => setTimeout(r, 100));
+    assert.equal(fs.readFileSync(note, 'utf8'), version, 'the profile notes the build it runs');
+    // The update: the launcher finds another build noted and copies its own files again.
+    fs.writeFileSync(note, 'the build before');
+    fs.writeFileSync(layer, 'the build before');
+
     const uri = 'http://127.0.0.1:9/still-launch-check';
     const forwarded = spawn(process.execPath, [launcher, '--new-tab', uri], { env, stdio: ['ignore', log, log] });
     const exit = await Promise.race([once(forwarded, 'exit'), new Promise((_, reject) => {
@@ -93,6 +105,10 @@ async function main() {
     const next = holder(profile);
     assert.notEqual(next, pid);
     assert.equal(fs.existsSync(mark), false, 'asked once, started once');
+    assert.equal(await m.run(old), false, 'no compiled copy of the build before is left');
+    assert.equal(purged(next), true);
+    for (let i = 0; i < 100 && fs.readFileSync(note, 'utf8') !== version; i++) await new Promise(r => setTimeout(r, 100));
+    assert.equal(require('../install-runtime').staleScripts(runtime, profile), false, 'and the next start keeps the new ones');
     const parentOf = (one) => Number(/^PPid:\s*(\d+)/m.exec(fs.readFileSync(`/proc/${one}/status`, 'utf8'))[1]);
     let above = parentOf(next);
     while (above > 1 && !fs.readFileSync(`/proc/${above}/cmdline`, 'utf8').includes(launcher)) above = parentOf(above);
@@ -120,6 +136,7 @@ async function main() {
     m.close();
     for (const one of [child, after]) if (one && one.exitCode === null) await Promise.race([once(one, 'exit'), new Promise(r => setTimeout(() => { one.kill(); r(); }, 5000))]);
     fs.closeSync(log);
+    fs.rmSync(layer, { force: true });
     await desk.stop();
     fs.rmSync(profile, { recursive: true, force: true });
   }

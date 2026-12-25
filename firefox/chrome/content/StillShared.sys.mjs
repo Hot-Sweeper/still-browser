@@ -927,6 +927,16 @@ async function writeAppIcon(look) {
   }
 }
 
+// This profile's compiled scripts are those of this build now: until the note
+// says so, every start drops them (staleScripts in install-runtime.js).
+let layerNoted = false;
+async function noteLayer() {
+  if (layerNoted) return;
+  layerNoted = true;
+  const layer = await IOUtils.readUTF8(PathUtils.join(Services.dirsvc.get("GreD", Ci.nsIFile).path, ".still-layer-version"));
+  await IOUtils.writeUTF8(PathUtils.join(PathUtils.profileDir, "still-layer"), layer);
+}
+
 export const StillShared = {
   extensionReady,
   applyAppIcon,
@@ -987,5 +997,6 @@ export const StillShared = {
     win.addEventListener("load", () => applyWindowIcon(win), { once: true });
     win.setTimeout(() => applyWindowIcon(win), 1500);
     startExtension();
+    noteLayer().catch(console.error);
   }
 };

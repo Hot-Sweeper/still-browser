@@ -4,7 +4,7 @@
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const { install, runtime: installedRuntime, executableName, dataRoot } = require('./install-runtime');
+const { install, staleScripts, runtime: installedRuntime, executableName, dataRoot } = require('./install-runtime');
 const { browserArgs, browserEnv, setAppIcon, savedLook } = require('./identity');
 const sandbox = require('./sandbox');
 const update = require('./update');
@@ -61,10 +61,12 @@ async function main() {
   // Still asks to be started again by leaving this mark before it closes (StillHost.restart).
   const again = path.join(profile, 'still-restart');
   if (!running) fs.rmSync(again, { force: true });
+  // After a change to Still's own files Firefox drops its compiled copies of the old ones, once.
+  const purge = !running && staleScripts(runtime, profile) ? { MOZ_PURGE_CACHES: '1' } : {};
   const child = spawn(boxed ? boxed.command : firefox[0], boxed ? [...boxed.args, '--', ...firefox] : firefox.slice(1), {
     cwd: runtime,
     // Where Still's own helpers are, `still devices` and `still quiet` (StillHost.sys.mjs).
-    env: { ...browserEnv(), STILL_HELPER_COMMAND: JSON.stringify([process.execPath, __filename]) },
+    env: { ...browserEnv(), ...purge, STILL_HELPER_COMMAND: JSON.stringify([process.execPath, __filename]) },
     stdio: boxed ? boxed.stdio('inherit') : 'inherit'
   });
   devices.repairLater();

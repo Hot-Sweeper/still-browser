@@ -173,9 +173,6 @@ function install(runtime = userRuntime) {
   const whatsNew = path.join(__dirname, 'whatsnew', bundleVersion());
   if (fs.existsSync(path.join(whatsNew, 'whatsnew.json'))) syncDirectory(whatsNew, path.join(target, 'whatsnew'));
   else fs.rmSync(path.join(target, 'whatsnew'), { recursive: true, force: true });
-  // Firefox caches compiled chrome scripts per profile. This marker makes the
-  // next start drop that cache once (still.cfg removes it), so updates apply.
-  fs.writeFileSync(path.join(runtime, '.purgecaches'), '');
   if (repairSearch) {
     fs.rmSync(searchTarget, { recursive: true, force: true });
     copyDirectory(searchSource, searchTarget, (name) => name.endsWith('.tar.gz'));
@@ -193,13 +190,22 @@ function install(runtime = userRuntime) {
   // Window and taskbar icon, applied by StillShared.sys.mjs.
   const icon = path.join(root, 'build', 'icon.ico');
   if (fs.existsSync(icon)) fs.copyFileSync(icon, path.join(target, 'still.ico'));
+  // Firefox keeps compiled copies of these scripts in each profile, by path
+  // and not by date: staleScripts() tells the launcher when to drop them.
   fs.writeFileSync(versionFile, version);
   console.log(`Installed Still window layer in ${runtime}`);
   return runtime;
+}
+
+// Whether a profile was last used with another build of Still's layer. Still
+// notes the one it runs in the profile once its window is up (StillShared.sys.mjs).
+function staleScripts(runtime, profile) {
+  const read = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch { return ''; } };
+  return read(path.join(runtime, '.still-layer-version')) !== read(path.join(profile, 'still-layer'));
 }
 
 if (require.main === module) {
   try { install(); } catch (error) { console.error(error.message); process.exitCode = 1; }
 }
 
-module.exports = { install, LOCAL_CONFIG, engineBuild, sourceRuntime, runtime: userRuntime, testRuntime, executableName, dataRoot };
+module.exports = { install, staleScripts, LOCAL_CONFIG, engineBuild, sourceRuntime, runtime: userRuntime, testRuntime, executableName, dataRoot };
