@@ -173,6 +173,21 @@ const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="n
     const odd = await lettersPack('fonts/letters.woff2');
     assert.deepEqual([odd.ok, odd.left.some((where) => where.endsWith('type.font'))], [true, true]);
     assert.match(await run('return JSON.stringify(e.row("org.still-test.letters"))'), /cannot read this font file/);
+    // The looks that come along with Still: a tile puts one on, letters and all, and Still's own takes it off.
+    await run('e.remove("org.still-test.letters"); e.remove("org.still-test.carnival"); StillChrome.showSettings()');
+    await wait(1200);
+    await run('w.document.querySelector("[data-row=packs]").click()');
+    for (let i = 0; i < 40 && !await run('return !!w.document.querySelector(\'[data-look="still.theme.velvet"]\')'); i++) await wait(150);
+    await run(`w.document.querySelector(".st-looks").scrollIntoView()`);
+    await shot('looks');
+    const worn = () => run(`return [e.list().filter((p) => p.on && p.id.startsWith("still.theme.")).map((p) => p.id), [...document.fonts].filter((face) => face.family.includes("Still Pack still.theme.velvet")).map((face) => face.status), getComputedStyle(document.getElementById("still-chrome")).fontFamily.includes("Still Pack still.theme.velvet")]`);
+    await run(`w.document.querySelector('[data-look="still.theme.velvet"]').click()`);
+    await wait(2500);
+    await shot('look-velvet');
+    assert.deepEqual(await worn(), [['still.theme.velvet'], ['loaded', 'loaded'], true], 'Velvet is on, in both its weights');
+    await run(`w.document.querySelector('[data-look=""]').click()`);
+    await wait(700);
+    assert.deepEqual(await worn(), [[], [], false], 'and Still again');
     console.log('PASS desktop packs');
   } finally { await session.stop(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

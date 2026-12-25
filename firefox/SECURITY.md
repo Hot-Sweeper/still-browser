@@ -128,6 +128,13 @@ the same per site, using Firefox's own per-site switch
 - The site panel turns it on or off for one site, and that choice wins. A
   system policy in `/etc/firefox/policies` that turns the JIT off for a
   site always wins over Still.
+- Compiled code of a page may be written and run in the same memory, as in
+  Firefox. `javascript.options.content_process_write_protect_code` would
+  part the two (0 such places in a page's process instead of 7 to 9). It cost
+  7 to 8 % on a page that compiles all the time (14 runs each way) and
+  nothing in frame times or steady code; the limit set for it was 5 %. So it
+  stays off here, where it would only count on sites that keep the JIT. The
+  phone has it on, because it cannot turn the JIT off for new sites.
 - `still.security.jit` sets the mode: `familiar` is the default; `off`
   means only the sites you turn on, as in Vanadium; `on` is Firefox's
   default, with the JIT everywhere.
