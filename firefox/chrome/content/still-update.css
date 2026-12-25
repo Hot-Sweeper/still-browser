@@ -7,6 +7,11 @@
   --still-dur-press-out: 220ms;
   --still-press-scale: .93;
   --still-row-press-scale: .98;
+  --st-r: var(--still-radius, 1);
+  --st-density: var(--still-density-scale, 1);
+  --st-type: var(--still-type-scale, 1);
+  --st-ring: color-mix(in srgb, var(--still-accent) 70%, transparent);
+  --st-round: clamp(0px, calc(999px + (var(--st-r) - 1) * 99999px), 999px);
 }
 /* Updates. Also used alone in browser chrome. */
 .st-update {
