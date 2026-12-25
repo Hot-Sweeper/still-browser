@@ -51,8 +51,9 @@ async function fetches() {
   const any = new Proxy(async () => ({}), { get: () => any });
   const browser = { action: any, permissions: any, scripting: any, storage: any, tabs: any, alarms: any, history: any,
     runtime: { onMessage: { addListener: (fn) => { handler = fn; } }, onInstalled: any, onStartup: any, getURL: (file) => `moz-extension://still/${file}` } };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../extension/background.js'), 'utf8'), { browser, console, URL,
-    setTimeout, clearTimeout, setInterval() {}, fetch: (url, options) => { wanted.push(url); return url.startsWith(here) ? fetch(url, { redirect: options.redirect }) : Promise.reject(new Error('offline')); } });
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../extension/background.js'), 'utf8'), { browser, console, URL, navigator: { language: 'en' },
+    // The language Still speaks stands in a file of its own (local-config.json), nobody's address.
+    setTimeout, clearTimeout, setInterval() {}, fetch: (url, options) => { if (url === 'local-config.json') return Promise.resolve(Response.json({})); wanted.push(url); return url.startsWith(here) ? fetch(url, { redirect: options.redirect }) : Promise.reject(new Error('offline')); } });
   const ask = async (url, page = 'https://news.example/') => (await handler({ type: 'dark-pages-fetch', url }, { tab: { id: 1 }, url: page })) || null;
   try {
     for (const url of ['http://127.0.0.1:48230/search?q=x', 'http://127.1/x', 'https://2130706433/x', 'https://[::1]/x', 'https://192.168.1.1/x.css', 'https://100.100.1.2/x', 'https://localhost/x',
