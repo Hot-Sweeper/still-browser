@@ -470,8 +470,9 @@ instead of waiting for YouTube to draw its own grid.
   agent-green stop button.
 - Permission questions are a card with an agent-green outline, 30 px pill
   buttons 10 px from its edge and a 25 px corner; the first choice is
-  filled agent green. Errors use the same card with a red outline and
-  "Start again".
+  filled agent green. It never takes the keyboard, and a press in its first
+  half second counts for nothing, so typing on answers nothing. Errors use
+  the same card with a red outline and "Start again".
 - Composer: above the island, the model picker (left) and the page chip
   (right, struck through when left out), both 30 px pills. The island is
   a 46 px pill (23 px radius, 1 px hairline, 5% text fill; OLED black) whose

@@ -1371,7 +1371,11 @@
   }
 
   // The agent asks before a step. The question waits in the chat with the
-  // agent's own choices; nothing happens until you pick one.
+  // agent's own choices; nothing happens until you pick one. It never takes
+  // the keyboard (the log announces it), and for a moment it takes no answer:
+  // a key or a click meant for something else must not say yes.
+  const ASK_REST = 500;
+
   function askPermission({ request, respond }) {
     open({ focus: false });
     const call = request.toolCall || {};
@@ -1379,7 +1383,9 @@
       h("p", { class: "chat-permission-title", text: toolAsk(call) }));
     const row = h("div", { class: "chat-permission-options" });
     const options = request.options || [];
+    const shown = performance.now();
     const answer = (optionId, name) => {
+      if (performance.now() - shown < ASK_REST) return;
       respond(optionId);
       card.classList.add("answered");
       row.replaceChildren(h("span", { class: "chat-note", text: name }));
@@ -1397,7 +1403,6 @@
     card.append(row);
     (state.current?.el || log).insertBefore(card, state.current?.status?.isConnected ? state.current.status : null);
     keepScrolled(true);
-    row.querySelector(".primary")?.focus({ preventScroll: true });
   }
 
   // ------------------------------------------------------------- markdown

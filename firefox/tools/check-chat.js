@@ -4,15 +4,18 @@
 // the shorter exit (the page takes its width back at once), the round composer
 // island with concentric buttons, the model picker (grouped, searchable,
 // with monochrome reasoning bars), a full turn with a fake ACP agent
-// (streamed text, a Still tool step, a permission question, Markdown, the
-// shimmering status line instead of dots), switching slots between two
+// (streamed text, a Still tool step, a permission question that leaves the
+// keyboard where it is and ignores a press meant for something else, Markdown,
+// the shimmering status line instead of dots), switching slots between two
 // messages (each prompt lists every slot and the page now in focus), dictation with Firefox's fake
 // microphone against a fake GridAPI (recording waveform, Esc cancels, Enter
-// inserts the words), and closing. With --real, one plain reply from the
+// inserts the words), closing, and a T3 Code thread (tools/fake-t3.js) that
+// can be left for a new chat, stopped, and lost. With --real, one plain reply from the
 // real Codex adapter; with --t3, one real T3 Code thread.
 // Captures go to firefox/.local/checks/chat-*.png.
 const fs = require('node:fs');
 const http = require('node:http');
+const os = require('node:os');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { launch } = require('./session');
@@ -51,11 +54,25 @@ function fakeGridApi() {
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, seen, url: `http://127.0.0.1:${server.address().port}/` })));
 }
 
+// T3 Code as far as the side chat needs it: a folder with one model in it,
+// and a stand-in for its command line that reads the same folder.
+function fakeT3() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'still-t3-'));
+  fs.mkdirSync(path.join(dir, 'caches'));
+  fs.writeFileSync(path.join(dir, 'caches', 'codex.json'), JSON.stringify({ enabled: true, installed: true, status: 'ready', models: [{ slug: 'one', name: 'One' }] }));
+  const mark = (name, on) => (on ? fs.writeFileSync(path.join(dir, name), '') : fs.rmSync(path.join(dir, name), { force: true }));
+  const calls = () => { try { return fs.readFileSync(path.join(dir, 'calls'), 'utf8').trim().split('\n'); } catch { return []; } };
+  return { dir, mark, calls };
+}
+
 async function main() {
   const grid = await fakeGridApi();
+  const t3 = fakeT3();
+  const realT3 = process.argv.includes('--t3');
+  if (!realT3) Object.assign(process.env, { T3CODE_HOME: t3.dir, STILL_FAKE_T3: t3.dir });
   const fake = { id: 'fake', name: 'Test agent', command: process.execPath, args: [path.join(__dirname, 'fake-acp-agent.js')] };
   const s = await launch({ headless: true, prefs: {
-    'still.chat.agents': JSON.stringify([fake]), 'still.chat.agent': 'fake',
+    'still.chat.agents': JSON.stringify([fake, { id: 'fake-t3', kind: 't3', name: 'Test threads', command: path.join(__dirname, 'fake-t3.js') }]), 'still.chat.agent': 'fake',
     'still.chat.dictation.endpoint': grid.url,
     'media.navigator.streams.fake': true, 'media.navigator.permission.disabled': true
   } });
@@ -238,6 +255,14 @@ async function main() {
     assert.ok(await m.run('return document.querySelector("#still-chat .chat-menu").hidden && document.activeElement === document.querySelector("#still-chat .chat-picker");'), 'a pick closes the menu and returns focus');
 
     // ---- a full turn with the fake agent
+    // Presses Yes the moment a question appears, as a key meant for the page would.
+    await m.run(`new MutationObserver(() => {
+      const card = document.querySelector("#still-chat .chat-permission:not(.answered, .pressed)");
+      if (!card) return;
+      card.classList.add("pressed");
+      card.querySelector(".primary").click();
+      window.stillCheckEarly = { answered: card.classList.contains("answered") };
+    }).observe(document.querySelector("#still-chat .chat-log"), { childList: true, subtree: true });`);
     await m.run(`const input = document.querySelector("#still-chat .chat-input"); input.focus(); input.value = "Find the cheapest flight on this page"; input.dispatchEvent(new Event("input"));
       input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));`);
     const working = await until(m, `const t = document.querySelector("#still-chat .chat-status-text");
@@ -256,6 +281,9 @@ async function main() {
     assert.equal(mid.text, 'Looking at the page first.');
     assert.ok(mid.busy);
     await capture('permission');
+    assert.ok(await m.run('return document.activeElement === document.querySelector("#still-chat .chat-input");'), 'the question leaves the keyboard in the text box');
+    assert.deepEqual(await m.run('return window.stillCheckEarly;'), { answered: false }, 'a press as the question appears answers nothing');
+    await wait(600);
     await m.run('document.querySelector("#still-chat .chat-permission .chat-option.primary").click();');
     await until(m, 'return !document.getElementById("still-chat").classList.contains("busy");');
     await wait(200);
@@ -282,7 +310,11 @@ async function main() {
     await until(m, 'return document.querySelector("#still-chat .chat-context-title").textContent === "Hotels in Lisbon";');
     await m.run(`const input = document.querySelector("#still-chat .chat-input"); input.focus(); input.value = "What page is this?"; input.dispatchEvent(new Event("input"));
       input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));`);
+    // Back on the page meanwhile: the question must not take the keyboard from it.
+    await m.run('gBrowser.selectedBrowser.focus();');
     await until(m, 'return !!document.querySelector("#still-chat .chat-permission:not(.answered) .chat-option.primary");');
+    await wait(600);
+    assert.ok(await m.run('return document.activeElement === gBrowser.selectedBrowser;'), 'the question leaves the keyboard on the page');
     await m.run('document.querySelector("#still-chat .chat-permission:not(.answered) .chat-option.primary").click();');
     await until(m, 'return !document.getElementById("still-chat").classList.contains("busy");');
     await wait(200);
@@ -358,6 +390,53 @@ async function main() {
     await m.run('document.getElementById("still-cmd-chat").doCommand();');
     await wait(500);
     assert.ok(await m.run('return !StillChat.isOpen();'), 'Ctrl+E closes it again');
+
+    // ---- a T3 Code thread: a new chat, Stop and a lost T3 all free the chat
+    if (!realT3) {
+      const say = (text) => m.run(`const input = document.querySelector("#still-chat .chat-input"); input.focus(); input.value = arguments[0]; input.dispatchEvent(new Event("input"));
+        input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));`, [text]);
+      const idle = 'return !document.getElementById("still-chat").classList.contains("busy");';
+      const lines = () => m.run('return [...document.querySelectorAll("#still-chat .chat-text, #still-chat .chat-error p")].map((n) => n.textContent.trim());');
+      const asks = (id) => t3.calls().filter((line) => line === `thread show ${id}`).length;
+      const asked = async (id) => { for (let i = 0; !asks(id); i += 1) { assert.ok(i < 100, `Still follows ${id}`); await wait(100); } };
+      await m.run('StillChat.open();');
+      await wait(300);
+      await m.run('document.querySelector("#still-chat .chat-agent").click();');
+      await wait(250);
+      await m.run('[...document.querySelectorAll("#still-chat .chat-menu-item")].find((n) => n.textContent.startsWith("Test threads")).click();');
+      await until(m, 'return document.querySelector("#still-chat .chat-picker-name")?.textContent === "One";');
+      await say('First');
+      await asked('thread-1');
+      await m.run('document.querySelector("#still-chat [aria-label=\\"New chat\\"]").click();');
+      await until(m, idle);
+      t3.mark('done', true);
+      await say('Second');
+      await until(m, `return document.querySelectorAll("#still-chat .chat-text").length && !document.getElementById("still-chat").classList.contains("busy");`, 15000);
+      assert.deepEqual(await lines(), ['Answer from thread-2'], 'a new chat while T3 works starts a new thread');
+      const left = asks('thread-1');
+      t3.mark('done', false);
+      await say('Third');
+      await until(m, 'return document.getElementById("still-chat").classList.contains("busy");');
+      await wait(1500);
+      assert.equal(asks('thread-1'), left, 'the thread that was left is not asked for again');
+      await m.run('document.querySelector("#still-chat .chat-send").click();');
+      await until(m, idle, 3000);
+      t3.mark('gone', true);
+      await say('Fourth');
+      await until(m, idle, 20000);
+      assert.match((await lines()).at(-1), /^T3 Code did not take the message/, 'a T3 that is gone says so at once');
+      t3.mark('gone', false);
+      await m.run('document.querySelector("#still-chat [aria-label=\\"New chat\\"]").click();');
+      await say('Fifth');
+      await asked('thread-3');
+      t3.mark('gone', true);
+      await until(m, idle, 30000);
+      assert.equal((await lines()).at(-1), 'T3 Code is not answering', 'a T3 that goes away meanwhile ends the wait');
+      const polls = t3.calls().length;
+      await wait(2500);
+      assert.equal(t3.calls().length, polls, 'and Still stops asking');
+      console.log('t3 thread ok', polls, 'calls');
+    }
     console.log('chat checks passed');
 
     if (process.argv.includes('--real')) {
@@ -408,6 +487,7 @@ async function main() {
   } finally {
     await s.stop();
     grid.server.close();
+    fs.rmSync(t3.dir, { recursive: true, force: true });
   }
 }
 

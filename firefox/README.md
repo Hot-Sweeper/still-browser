@@ -325,7 +325,8 @@ and live view as above).
 - **T3 Code** sends the chat to a T3 thread (in T3's "No project") through the
   `t3` command line, so it shows in T3 with its history. The model menu lists
   the provider and model pairs of your recent T3 chats. Replies arrive per
-  message, not streamed, and Stop cannot interrupt a T3 turn.
+  message, not streamed. Stop cannot interrupt a T3 turn, but the chat is
+  free again at once. When T3 Code goes away in the middle, the chat says so.
 - Any other ACP agent: add it to the pref `still.chat.agents`, for example
   `[{"id": "gemini", "name": "Gemini CLI", "command": "gemini", "args": ["--experimental-acp"]}]`.
 - Install the adapters with `npm install --prefix firefox/agent` (they are in

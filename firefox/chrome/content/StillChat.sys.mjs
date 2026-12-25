@@ -407,6 +407,8 @@ export function harnessLogo(id) {
   return file ? `resource://still/logos/${file}` : "";
 }
 
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms, null));
+
 const PROVIDER_NAMES = { codex: "Codex", claudeAgent: "Claude", cursor: "Cursor", grok: "Grok", opencode: "OpenCode", antigravity: "Antigravity", gemini: "Gemini" };
 
 // A conversation as a T3 Code thread, through T3's command line. T3 runs the
@@ -418,8 +420,7 @@ export class T3Chat {
     this.listener = listener;
     this.threadId = null;
     this.seen = 0;
-    this.stopped = false;
-    this.cancelled = false;
+    this.turn = null;
   }
 
   emit(event) {
@@ -537,8 +538,17 @@ export class T3Chat {
     return PathUtils.join(home(), ".t3", "scratch");
   }
 
+  // One message and the wait for its reply. leave() ends the wait at once:
+  // stopping, a new chat and another agent never wait for T3.
+  beginTurn() {
+    const turn = { over: false };
+    turn.left = new Promise((resolve) => { turn.leave = () => { turn.over = true; resolve(null); }; });
+    this.turn = turn;
+    return turn;
+  }
+
   async prompt(blocks) {
-    this.cancelled = false;
+    const turn = this.beginTurn();
     const message = blocks.map((block) => block.text || "").join("\n\n");
     let result;
     if (!this.threadId) {
@@ -551,6 +561,8 @@ export class T3Chat {
         }
       }
       result = await this.t3(["thread", "start", this.projectPath(), "-", "--title", `Still: ${this.firstLine(blocks)}`, ...pick, "--json"], message);
+      // A new chat meanwhile: the next message starts its own thread.
+      if (this.turn !== turn) return "cancelled";
       const data = this.json(result.out);
       this.threadId = data?.threadId || data?.thread?.threadId || data?.id || (result.out.match(/[0-9a-f]{8}-[0-9a-f-]{27}/) || [])[0] || null;
       if (!this.threadId) throw new Error(`${localize("T3 Code did not start a thread")}: ${result.out.trim().slice(0, 300)}`);
@@ -560,7 +572,7 @@ export class T3Chat {
       result = await this.t3(["thread", "send", this.threadId, "-", "--json"], message);
       if (result.exitCode !== 0) throw new Error(`${localize("T3 Code did not take the message")}: ${result.out.trim().slice(0, 300)}`);
     }
-    return this.follow();
+    return this.follow(turn);
   }
 
   firstLine(blocks) {
@@ -569,16 +581,24 @@ export class T3Chat {
   }
 
   // Poll until the thread is no longer running; emit assistant messages as
-  // they appear (each message arrives whole).
-  async follow() {
+  // they appear (each message arrives whole). Five polls in a row without an
+  // answer mean T3 is gone.
+  async follow(turn) {
+    const threadId = this.threadId;
     let quiet = 0;
+    let missed = 0;
     for (;;) {
-      if (this.stopped) return "cancelled";
-      await new Promise((resolve) => setTimeout(resolve, 900));
-      const { out } = await this.t3(["thread", "show", this.threadId, "--json", "--messages", "40"]).catch(() => ({ out: "" }));
-      const data = this.json(out);
-      if (!data) continue;
-      const thread = data.thread || {};
+      await Promise.race([turn.left, delay(900)]);
+      if (turn.over) return "cancelled";
+      const answer = await Promise.race([turn.left, delay(20000), this.t3(["thread", "show", threadId, "--json", "--messages", "40"]).catch(() => null)]);
+      if (turn.over) return "cancelled";
+      const data = answer && this.json(answer.out);
+      const thread = data?.thread;
+      if (!thread?.status) {
+        if (++missed >= 5) throw new Error(localize("T3 Code is not answering"));
+        continue;
+      }
+      missed = 0;
       if (thread.link) this.link = thread.link;
       const messages = (data.messages || []).filter((message) => message.role === "assistant");
       if (this.seenRun !== thread.latestRunId) { this.seenRun = thread.latestRunId; this.seen = 0; }
@@ -586,20 +606,23 @@ export class T3Chat {
       for (const message of fresh) this.emit({ type: "text", id: `t3-${thread.latestRunId}-${this.seen++}`, text: message.text, whole: true });
       if (thread.title) this.emit({ type: "title", title: thread.title, link: this.link });
       const running = /running|starting|queued|pending/i.test(thread.status || "");
-      if (!running && thread.status) {
-        if (++quiet >= 2) return this.cancelled || /cancel/i.test(thread.status) ? "cancelled" : /fail|error/i.test(thread.status) ? "failed" : "end_turn";
+      if (!running) {
+        if (++quiet >= 2) return /cancel/i.test(thread.status) ? "cancelled" : /fail|error/i.test(thread.status) ? "failed" : "end_turn";
       } else {
         quiet = 0;
       }
     }
   }
 
+  // T3 has no command to stop a turn: Still only stops waiting for it.
   cancel() {
-    this.cancelled = true;
+    this.turn?.leave();
     this.emit({ type: "notice", text: localize("T3 Code keeps running this turn. Open the thread in T3 to stop it.") });
   }
 
   async reset() {
+    this.turn?.leave();
+    this.turn = null;
     this.threadId = null;
     this.seen = 0;
   }
@@ -615,7 +638,8 @@ export class T3Chat {
   }
 
   stop() {
-    this.stopped = true;
+    this.turn?.leave();
+    this.turn = null;
   }
 }
 
