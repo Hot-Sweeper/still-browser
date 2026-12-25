@@ -5830,17 +5830,24 @@
       settingsPage.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150, easing: "cubic-bezier(.42, 0, 1, 1)" }).finished.then(done, () => {});
     } else done();
   }
-  // Ctrl+comma opens and closes it, as in every Still app. An ordinary Firefox
-  // key, not one of windowKeys: a web app with settings of its own hears it first.
-  const settingsCommand = document.createXULElement("command");
-  settingsCommand.id = "still-cmd-settings";
-  settingsCommand.addEventListener("command", () => { if (settingsPage.hidden) showSettings({ keyboard: true }); else hideSettings(); });
-  document.getElementById("mainCommandSet")?.append(settingsCommand);
-  const settingsKeys = document.createXULElement("keyset");
-  const settingsKey = document.createXULElement("key");
-  for (const [name, value] of Object.entries({ id: "still-key-settings", key: ",", modifiers: "accel", command: settingsCommand.id })) settingsKey.setAttribute(name, value);
-  settingsKeys.append(settingsKey);
-  document.documentElement.append(settingsKeys);
+  // Ordinary Firefox keys, not windowKeys: a web app that uses one hears it first.
+  const stillKeys = document.createXULElement("keyset");
+  function ctrlKey(id, key, run) {
+    const command = document.createXULElement("command");
+    command.id = `still-cmd-${id}`;
+    command.addEventListener("command", run);
+    document.getElementById("mainCommandSet")?.append(command);
+    const item = document.createXULElement("key");
+    for (const [name, value] of Object.entries({ id: `still-key-${id}`, key, modifiers: "accel", command: command.id })) item.setAttribute(name, value);
+    stillKeys.append(item);
+  }
+  // Ctrl+comma opens and closes Settings, as in every Still app.
+  ctrlKey("settings", ",", () => { if (settingsPage.hidden) showSettings({ keyboard: true }); else hideSettings(); });
+  // Ctrl+1 to 5 go to a slot. On Linux Firefox itself has them on Alt only.
+  for (let n = 1; n <= SLOT_COUNT; n++) {
+    if (!document.querySelector(`key[key="${n}"][modifiers="accel"]`)) ctrlKey(`slot-${n}`, String(n), () => { const unit = slotUnits()[n - 1]; if (unit) activate(unitTab(unit)); });
+  }
+  document.documentElement.append(stillKeys);
 
   // Something it shows changed elsewhere: it is drawn again in its place.
   const renderSettings = () => { if (!settingsPage.hidden) packs.pages?.redrawSettings(); };

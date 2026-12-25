@@ -151,12 +151,19 @@ window.startPages = async function (bridge) {
         { duration: 320, easing: "cubic-bezier(.16, 1, .3, 1)" });
     }
   }
+  // Under the keys a person can change: the ones that always do the same (check-keys.js tries them).
+  const { localize } = bridge.settings;
+  const FIXED = [
+    { title: localize("Slots"), note: localize("Ctrl+T opens the next free slot, Ctrl+1 to Ctrl+5 go to one. Ctrl+W closes it, Ctrl+Shift+T brings it back.") },
+    { title: localize("Page"), note: localize("Ctrl+L to search or type an address. Alt+Left goes back, Alt+Right forward. Ctrl+Plus and Ctrl+Minus zoom, Ctrl+0 brings the usual size back. Shift+click a link to peek at it.") },
+    { title: localize("Window"), note: localize("Ctrl+E opens the side chat, Ctrl+Comma opens Settings. F11 turns full screen on and off. Ctrl+Q quits.") }
+  ];
   function openPacks() {
     view = "packs";
     turn++;
     clear();
     settings.close();
-    page = place(StillUI.packsPage(engine, { market, sync: settings.devices, onClose: () => openSettings() }));
+    page = place(StillUI.packsPage(engine, { market, sync: settings.devices, fixed: FIXED, onClose: () => openSettings() }));
     main.scrollTop = 0;
     page.querySelector(".st-settings-close")?.focus({ preventScroll: true });
   }

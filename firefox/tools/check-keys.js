@@ -116,6 +116,36 @@ async function main() {
     await wait(900);
     assert.deepEqual([await shown(), await m.run('return gBrowser.selectedBrowser.contentTitle;')], [false, 'Its own settings'], 'a web app that uses it keeps it');
     console.log('Ctrl+comma: opens and closes Settings, after the page had its say');
+
+    // The list under Packs, Gestures and keys: it is there, and what it promises is so.
+    await page('<title>Other</title>');
+    await m.run('while (StillChrome.slotTabs().length < 3) gBrowser.addTrustedTab("about:blank");');
+    await wait(500);
+    const at = () => m.run('return StillChrome.slotTabs().indexOf(gBrowser.selectedTab) + 1;');
+    for (const n of [3, 1, 2]) {
+      await key(String(n));
+      await wait(700);
+      assert.equal(await at(), n, `Ctrl+${n} goes to slot ${n}`);
+    }
+    await key('5');
+    await wait(400);
+    assert.equal(await at(), 2, 'a slot that is not there changes nothing');
+    const list = await m.runAsync(`const done = arguments[arguments.length - 1];
+      StillChrome.showSettings();
+      (async () => {
+        const doc = document.getElementById("still-pages").contentDocument, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        let door; for (let i = 0; i < 60 && !(door = doc.querySelector("[data-row=packs]")); i++) await wait(100);
+        door.click();
+        let rows = []; for (let i = 0; i < 60 && !rows.length; i++) { await wait(100); rows = [...doc.querySelectorAll(".st-arrange .st-info")].map((row) => row.textContent).filter((text) => text.includes("Ctrl+")); }
+        const has = (key, modifiers = "") => [...document.querySelectorAll("key")].some((item) => item.getAttribute("disabled") !== "true"
+          && [item.getAttribute("key"), item.getAttribute("keycode")].some((at) => at?.toLowerCase() === key.toLowerCase()) && (item.getAttribute("modifiers") || "").split(/[ ,]+/).filter(Boolean).sort().join() === modifiers);
+        done({ rows, missing: [["t", "accel"], ["w", "accel"], ["t", "accel,shift"], ["l", "accel"], ["VK_LEFT", "alt"], ["VK_RIGHT", "alt"], ["+", "accel"], ["-", "accel"], ["0", "accel"], ["e", "accel"], [",", "accel"], ["VK_F11", ""], ["q", "accel"]]
+          .filter(([key, modifiers]) => !has(key, modifiers)).map((one) => one.join(" ")) });
+      })().catch((error) => done(String(error)));`);
+    assert.deepEqual(list.missing, [], 'every key of the list is one of this window');
+    assert.equal(list.rows.length, 3, JSON.stringify(list));
+    assert.match(list.rows.join(' '), /Ctrl\+1 to Ctrl\+5.*Ctrl\+L.*F11/);
+    console.log('Ctrl+1 to 5 go to a slot, and Packs lists the keys that always do the same');
   } finally { await session.stop(); }
 }
 main().catch((error) => { console.error(error); process.exitCode = 1; });
