@@ -238,7 +238,7 @@ async function startDbusProxy(dir, { file: info, instance }) {
 // ------------------------------------------------------------ bubblewrap
 
 function bwrapArgs({ runtime, profile, dataRoot, bus, broker, docs, config, extraBinds = [] }) {
-  const args = ['--die-with-parent', '--new-session', '--unshare-ipc', '--unshare-uts', '--unshare-cgroup-try'];
+  const args = ['--die-with-parent', '--new-session', '--unshare-pid', '--unshare-ipc', '--unshare-uts', '--unshare-cgroup-try'];
   const ro = (source, target = source) => { if (fs.existsSync(source)) args.push('--ro-bind', source, target); };
   const rw = (source, target = source) => { if (fs.existsSync(source)) args.push('--bind', source, target); };
   const dev = (source) => { if (fs.existsSync(source)) args.push('--dev-bind', source, source); };

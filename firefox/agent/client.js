@@ -125,19 +125,11 @@ class StillClient {
   }
 }
 
-// Is a Still browser using the profile? (Firefox's `lock` link names its pid.)
+// Is a Still browser using the profile?
 function stillIsRunning() {
   if (process.platform === 'win32' || process.env.STILL_AGENT_DIR) return false;
-  try {
-    const { dataRoot } = require('../install-runtime');
-    const profile = process.env.STILL_FIREFOX_PROFILE || path.join(dataRoot, 'profile');
-    const pid = Number(fs.readlinkSync(path.join(profile, 'lock')).split('+').pop());
-    if (!pid) return false;
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return error.code === 'EPERM';
-  }
+  const { dataRoot } = require('../install-runtime');
+  return require('../running').holder(process.env.STILL_FIREFOX_PROFILE || path.join(dataRoot, 'profile')) > 0;
 }
 
 // Start Still the way the desktop entry does, detached from this process.

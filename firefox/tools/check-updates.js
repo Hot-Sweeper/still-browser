@@ -7,13 +7,15 @@
 // release key is never read, and Still as it is refuses what this key signs.
 //   node firefox/tools/check-updates.js [scratch folder]
 const assert = require('node:assert/strict');
-const { execFile } = require('node:child_process');
+const { execFile, spawn } = require('node:child_process');
+const { once } = require('node:events');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 
 const { verifyManifest, platform } = require('../../src/updates');
 const { run, signedReleases } = require('./test-release');
+const { holder } = require('../running');
 
 const root = path.resolve(__dirname, '..', '..');
 const work = path.resolve(process.argv[2] || '/mnt/cachyos-volumes/ai/LinuxWork/still-update-check');
@@ -73,11 +75,17 @@ async function main() {
     status = await still('download');
     assert.equal(status.ready.build, 101);
     assert.equal(fs.lstatSync(path.join(appDir, 'releases', '101', 'firefox', 'agent', 'node_modules')).isSymbolicLink(), true, 'agent packages reused');
-    // Still is open: nothing is swapped.
+    // Still is open: nothing is swapped. It holds the lock Firefox holds.
     fs.mkdirSync(env.STILL_FIREFOX_PROFILE, { recursive: true });
-    fs.symlinkSync(`127.0.0.1:+${process.pid}`, path.join(env.STILL_FIREFOX_PROFILE, 'lock'));
+    const open = spawn('python3', ['-I', '-c', 'import fcntl, sys\nfile = open(sys.argv[1], "w")\nfcntl.lockf(file, fcntl.LOCK_EX)\nprint("open", flush=True)\nsys.stdin.read()', path.join(env.STILL_FIREFOX_PROFILE, '.parentlock')]);
+    await once(open.stdout, 'data');
+    assert.equal(holder(env.STILL_FIREFOX_PROFILE), open.pid);
     assert.equal((await still('apply')).applied, false, 'never while Still runs');
-    fs.rmSync(path.join(env.STILL_FIREFOX_PROFILE, 'lock'));
+    open.kill('SIGKILL');
+    await once(open, 'exit');
+    // Killed: Firefox's link stays behind, with a number that is somebody else's out here.
+    fs.symlinkSync('127.0.0.1:+1', path.join(env.STILL_FIREFOX_PROFILE, 'lock'));
+    assert.equal(holder(env.STILL_FIREFOX_PROFILE), 0, 'a Still that crashed is not running');
     // Closed: 101 takes over, 100 is kept as the previous version.
     status = await still('apply');
     assert.deepEqual([status.applied, status.current.build, status.previous.build, status.ready], [true, 101, 100, null]);

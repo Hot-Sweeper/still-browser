@@ -7,6 +7,7 @@ const path = require('node:path');
 const { spawn, execFileSync } = require('node:child_process');
 const { once } = require('node:events');
 const { install, testRuntime } = require('../install-runtime');
+const { holder } = require('../running');
 const { Marionette } = require('./marionette');
 const { desktop } = require('./desktop');
 
@@ -42,13 +43,14 @@ async function main() {
   const launcher = path.join(__dirname, '..', 'launcher.js');
   execFileSync(process.execPath, [path.join(__dirname, 'create-shortcut.js')], { env, stdio: 'ignore' });
   const child = spawn(process.execPath, [launcher, '--marionette', '--remote-allow-system-access'], { env, stdio: ['ignore', log, log] });
-  let m = new Marionette(port);
+  let m = new Marionette(port), after = null;
   try {
     await m.connect(45000);
     await m.session();
     await m.chrome();
     assert.equal(extension.stale(), false, 'the launcher built the new tab page before Still started');
-    const pid = await m.run('return Services.appinfo.processID;');
+    const pid = holder(profile);
+    assert.ok(pid, 'the profile says which process has it open');
     assert.equal(path.basename(fs.readlinkSync(`/proc/${pid}/exe`)), 'still');
     execFileSync('qml6', [path.join(__dirname, 'check-linux-taskbar.qml'), '--', String(pid)], {
       env: { ...env, QT_QPA_PLATFORM: 'wayland', QT_FORCE_STDERR_LOGGING: '1' }, stdio: 'inherit', timeout: 20000
@@ -73,7 +75,7 @@ async function main() {
       assert.ok(Date.now() < deadline, 'URL did not reach existing Still');
       await new Promise(r => setTimeout(r, 100));
     }
-    assert.equal(await m.run('return Services.appinfo.processID;'), pid);
+    assert.equal(holder(profile), pid);
 
     // Restart now: Still closes, its launcher clears up, and a new launcher starts it whole.
     const mark = path.join(profile, 'still-restart');
@@ -88,7 +90,7 @@ async function main() {
     await m.connect(45000);
     await m.session();
     await m.chrome();
-    const next = await m.run('return Services.appinfo.processID;');
+    const next = holder(profile);
     assert.notEqual(next, pid);
     assert.equal(fs.existsSync(mark), false, 'asked once, started once');
     const parentOf = (one) => Number(/^PPid:\s*(\d+)/m.exec(fs.readFileSync(`/proc/${one}/status`, 'utf8'))[1]);
@@ -96,14 +98,27 @@ async function main() {
     while (above > 1 && !fs.readFileSync(`/proc/${above}/cmdline`, 'utf8').includes(launcher)) above = parentOf(above);
     assert.ok(above > 1, 'the launcher started it, with its sandbox');
     assert.equal(await m.run('return ChromeUtils.importESModule("resource://still/StillHost.sys.mjs").StillHost.sandboxed;'), true, 'in the sandbox again');
-    console.log('PASS: Still identity, interface startup, links reuse the same process, unchanged install preserves caches, a changed source is built first, Restart now goes through the launcher');
+    // A crash: Firefox's link stays behind, and Still starts again as ever.
+    m.close();
+    process.kill(next, 'SIGKILL');
+    for (let i = 0; i < 100 && holder(profile); i++) await new Promise(r => setTimeout(r, 100));
+    assert.equal(holder(profile), 0);
+    assert.ok(fs.lstatSync(path.join(profile, 'lock')).isSymbolicLink(), 'the link is still there');
+    after = spawn(process.execPath, [launcher, '--marionette', '--remote-allow-system-access'], { env, stdio: ['ignore', log, log] });
+    m = new Marionette(port);
+    await m.connect(45000);
+    await m.session();
+    await m.chrome();
+    assert.equal(await m.run('return ChromeUtils.importESModule("resource://still/StillHost.sys.mjs").StillHost.sandboxed;'), true);
+    assert.ok(![0, pid, next].includes(holder(profile)));
+    console.log('PASS: Still identity, interface startup, links reuse the same process, unchanged install preserves caches, old compiled scripts go once after a change, a changed source is built first, Restart now goes through the launcher, a start after a crash');
   } catch (error) {
     console.error(fs.readFileSync(path.join(profile, 'launch.log'), 'utf8').slice(-4000));
     throw error;
   } finally {
     try { await m.send('Marionette:Quit', { flags: ['eForceQuit'] }); } catch {}
     m.close();
-    if (child.exitCode === null) await Promise.race([once(child, 'exit'), new Promise(r => setTimeout(() => { child.kill(); r(); }, 5000))]);
+    for (const one of [child, after]) if (one && one.exitCode === null) await Promise.race([once(one, 'exit'), new Promise(r => setTimeout(() => { one.kill(); r(); }, 5000))]);
     fs.closeSync(log);
     await desk.stop();
     fs.rmSync(profile, { recursive: true, force: true });

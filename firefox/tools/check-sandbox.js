@@ -1,7 +1,7 @@
 // Still's outer sandbox (firefox/sandbox.js), headless with a fresh profile:
 // pages load; the home folder is hidden apart from Still's data, Downloads
-// (writable) and the personal folders (read only); Still's own files are read
-// only; Firefox's sandbox and the system's Firefox policies still apply; the
+// (writable) and the personal folders (read only); no process but Still's own
+// is in sight; Still's own files are read only; Firefox's sandbox and the system's Firefox policies still apply; the
 // host broker runs allowed programs and refuses the rest; agents outside
 // still reach Still's agent socket. Needs the network.
 const assert = require('node:assert/strict');
@@ -11,6 +11,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { launch } = require('./session');
 const { sandboxAvailable } = require('../sandbox');
+const { holder } = require('../running');
 const { StillClient } = require('../agent/client');
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -79,6 +80,8 @@ async function main() {
         out.quietEnds = (await quiet.wait()).exitCode;
         // Beside Still's own folder lies the sync service's socket: not here.
         out.stillRun = (await IOUtils.getChildren(Services.env.get("XDG_RUNTIME_DIR") + "/still").catch(() => [])).map((p) => PathUtils.filename(p));
+        out.processes = await Promise.all((await IOUtils.getChildren("/proc")).filter((p) => /^\\/proc\\/\\d+$/.test(p))
+          .map((p) => IOUtils.read(p + "/cmdline", { maxBytes: 4096 }).then((bytes) => new TextDecoder().decode(bytes), () => "")));
         out.syncKeys = await exists((Services.env.get("XDG_DATA_HOME") || home + "/.local/share") + "/still/sync");
         return out;
       })().then(done, (error) => done({ error: String(error) }));`);
@@ -103,6 +106,8 @@ async function main() {
     assert.match(seen.quiet, /^[01]\n$/, 'Do Not Disturb is a yes or no');
     assert.equal(seen.quietEnds, 0, 'and the question ends when nobody listens');
     assert.deepEqual(seen.stillRun, ['browser'], "only Still's own folder, never the sync service's socket");
+    assert.ok(seen.processes.some((line) => line.includes(session.profileDir)), 'Still sees its own processes');
+    assert.ok(!seen.processes.some((line) => line.includes(path.basename(__filename))), 'and none outside, such as this check');
     assert.equal(seen.syncKeys, false, "the sync service's keys are hidden");
     assert.equal(seen.readSecret, false, 'the broker reads only its three settings files');
     if (seen.allowed) assert.match(seen.allowed.text, /^\s*\{/, 'tailscale status runs outside and answers');
@@ -111,7 +116,8 @@ async function main() {
     console.log(`firefox: user namespaces ${seen.userns}, content sandbox level ${seen.level}, system policies [${seen.policies.join(', ')}]`);
     // The outer seccomp filter covers Firefox's main process (which has no
     // filter of its own) and every process it starts.
-    const mainPid = await m.runAsync('const done = arguments[arguments.length - 1]; ChromeUtils.requestProcInfo().then((info) => done(info.pid));');
+    const mainPid = holder(session.profileDir);
+    assert.ok(mainPid, 'from outside, the profile says which process has it open');
     const status = fs.readFileSync(`/proc/${mainPid}/status`, 'utf8');
     assert.equal(/Seccomp:\s*(\d)/.exec(status)?.[1], '2', 'main process runs under the outer seccomp filter');
     // The same filter, tried call by call in a throwaway sandbox.

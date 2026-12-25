@@ -27,6 +27,8 @@ only:
 - Downloads, which it can write;
 - Desktop, Documents, Pictures, Videos and Music, read only, so uploads and
   drag and drop just work;
+- its own processes, none of the computer's others: it can neither see nor end
+  them;
 - its own runtime, read only, so nothing inside can change Still itself. One
   small data file in it is the exception: what the start page needs to know
   (language, search address, summary server). The launcher makes it new for

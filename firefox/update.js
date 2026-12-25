@@ -19,6 +19,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createUpdater, readJson, writeJson } = require('../src/updates');
 const { dataRoot } = require('./install-runtime');
+const { holder } = require('./running');
 
 const appDir = process.env.STILL_UPDATE_DIR || path.join(dataRoot, 'app');
 const releasesDir = path.join(appDir, 'releases');
@@ -123,17 +124,7 @@ async function download() {
   return status();
 }
 
-function stillRunning() {
-  const profile = process.env.STILL_FIREFOX_PROFILE || path.join(dataRoot, 'profile');
-  try {
-    const pid = Number(fs.readlinkSync(path.join(profile, 'lock')).split('+').pop());
-    if (!pid) return false;
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return error.code === 'EPERM';
-  }
-}
+const stillRunning = () => holder(process.env.STILL_FIREFOX_PROFILE || path.join(dataRoot, 'profile')) > 0;
 
 function setLink(name, target) {
   const temp = `${link(name)}.${process.pid}`;

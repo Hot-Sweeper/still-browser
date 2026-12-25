@@ -9,23 +9,13 @@ const { browserArgs, browserEnv, setAppIcon, savedLook } = require('./identity')
 const sandbox = require('./sandbox');
 const update = require('./update');
 const devices = require('./devices');
+const { holder } = require('./running');
 
 const root = path.resolve(__dirname, '..');
 const prototypeRoot = path.join(path.parse(root).root, 'Still Firefox Prototype');
 const profile = process.env.STILL_FIREFOX_PROFILE || (process.platform === 'win32' ? path.join(prototypeRoot, 'profile') : path.join(dataRoot, 'profile'));
 
-// Firefox marks a profile in use with a `lock` link naming the owner's pid.
-function stillIsRunning() {
-  if (process.platform === 'win32') return false;
-  try {
-    const pid = Number(fs.readlinkSync(path.join(profile, 'lock')).split('+').pop());
-    if (!pid) return false;
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return error.code === 'EPERM';
-  }
-}
+const stillIsRunning = () => holder(profile) > 0;
 
 async function main() {
   // An installed Still takes a ready update before it starts (update.js),
