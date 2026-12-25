@@ -96,7 +96,7 @@ const PAGES = 'const d = document.getElementById("still-pages").contentDocument;
     await m.run(`${PAGES} for (const fold of d.querySelectorAll(".st-more[aria-expanded=false]")) fold.click(); [...d.querySelectorAll('[data-row="language"] button')].find((one) => one.textContent.trim() === "Deutsch").click();`);
     await wait(400);
     assert.deepEqual(await m.run('return [Services.prefs.getStringPref("still.language"), document.querySelector("#still-toast").textContent];'),
-      ['de', 'Starte Still neu, um die Sprache zu ändernJetzt neu starten']);
+      ['de', 'Starte Still neu, um die Sprache zu ändernNeu starten']);
     await session.stop();
 
     // ---- someone who knows Still

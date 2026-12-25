@@ -8,7 +8,8 @@ const { launch } = require('./session');
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const first = 'UC' + 'a'.repeat(22), second = 'UC' + 'b'.repeat(22);
 const source = fs.readFileSync(path.join(__dirname, '../../src/youtube-home.js'), 'utf8');
-const early = fs.readFileSync(path.join(__dirname, '../extension/youtube-early.js'), 'utf8');
+// The words first, as in the extension's manifest.
+const early = ['../../src/youtube-words.js', '../extension/youtube-early.js'].map((name) => fs.readFileSync(path.join(__dirname, name), 'utf8')).join('\n');
 const css = fs.readFileSync(path.join(__dirname, '../extension/youtube-early.css'), 'utf8');
 const server = http.createServer((req, res) => {
   const own = req.url.includes(first);
