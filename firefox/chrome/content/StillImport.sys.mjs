@@ -8,6 +8,8 @@
 //   Opera must be closed, because it locks its cookie file while running)
 //   and history with site icons.
 // - The Electron build of Still: sign-ins (stored unencrypted).
+// Inside Still's sandbox none of their folders are there: the person hands over
+// one bookmarks file or one profile folder in the system's own dialog (pick).
 // Cookies that already exist in Firefox are never overwritten. Nothing is
 // written to disk in plain text: a source database is copied to a temp
 // file, read, and deleted.
@@ -15,6 +17,7 @@ import { localize } from "resource://still/StillWords.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
+  BookmarkHTMLUtils: "resource://gre/modules/BookmarkHTMLUtils.sys.mjs",
   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
   Sqlite: "resource://gre/modules/Sqlite.sys.mjs"
 });
@@ -743,6 +746,19 @@ async function findWithMigrators() {
   return found;
 }
 
+// What a profile has to bring over, and what stays locked with the reason.
+function offered(kind, profile, onWindows = false) {
+  if (kind === "gecko") {
+    return { kinds: [profile.cookies && "signins", profile.places && "bookmarks", profile.places && "history"].filter(Boolean), locked: {} };
+  }
+  // Chromium encrypts sign-ins and passwords with a key of the system
+  // that wrote them; Still does not pretend to read them.
+  const reason = onWindows ? localize("Windows encrypts these for its own account, so only Windows can read them.")
+    : localize("Encrypted with this computer's keyring, which Still does not unlock.");
+  return { kinds: [profile.bookmarks && "bookmarks", profile.history && "history"].filter(Boolean),
+    locked: { ...(profile.cookies && { signins: reason }), ...(profile.logins && { passwords: reason }) } };
+}
+
 // Every browser with something to bring over, the one used last first.
 // Each: { id, name, label, logos, kinds, locked: { kind: reason }, ... }.
 export async function findBrowsers() {
@@ -773,20 +789,9 @@ export async function findBrowsers() {
     seen.add(real);
     const browser = {
       id: `${place.system}-${squash(name)}-${found.length}`, name, label: onWindows ? localize("{name} on Windows", { name }) : name,
-      via: kind, profile, profileName: profile.count > 1 ? profile.name : "", used: profile.used, locked: {}, logos,
+      via: kind, profile, profileName: profile.count > 1 ? profile.name : "", used: profile.used, ...offered(kind, profile, onWindows), logos,
       account: onWindows && place.user ? PathUtils.filename(place.user.user) : ""
     };
-    if (kind === "gecko") {
-      browser.kinds = [profile.cookies && "signins", profile.places && "bookmarks", profile.places && "history"].filter(Boolean);
-    } else {
-      browser.kinds = [profile.bookmarks && "bookmarks", profile.history && "history"].filter(Boolean);
-      // Chromium encrypts sign-ins and passwords with a key of the system
-      // that wrote them; Still does not pretend to read them.
-      const reason = onWindows ? localize("Windows encrypts these for its own account, so only Windows can read them.")
-        : localize("Encrypted with this computer's keyring, which Still does not unlock.");
-      if (profile.cookies) browser.locked.signins = reason;
-      if (profile.logins) browser.locked.passwords = reason;
-    }
     if (browser.kinds.length) found.push(browser);
   }
   // With browsers of several Windows accounts, say whose each is.
@@ -806,6 +811,38 @@ export async function findBrowsers() {
     } catch {}
   }
   return found.sort((a, b) => (b.used || 0) - (a.used || 0));
+}
+
+// A file or a folder the person chooses in the system's own dialog, or "".
+// Through the sandbox nothing else of the computer comes with it.
+async function pick(win, { folder = false } = {}) {
+  const picker = Cc["@mozilla.org/filepicker;1"].createInstance(Ci.nsIFilePicker);
+  picker.init(win.browsingContext, folder ? localize("Choose a profile folder") : localize("Open a bookmarks file"), folder ? picker.modeGetFolder : picker.modeOpen);
+  if (!folder) picker.appendFilters(picker.filterHTML);
+  const answer = await new Promise((resolve) => picker.open(resolve));
+  return answer === picker.returnOK ? picker.file.path : "";
+}
+
+// The browser in a chosen folder, as findBrowsers gives them: the folder is a
+// profile, or one with profiles in it. null when it is neither.
+async function browserIn(dir) {
+  let kind = "gecko";
+  let profile = await geckoProfile(dir);
+  if (!profile && (profile = await chromiumProfile(dir))) kind = "chromium";
+  if (!profile) {
+    const [places, cookies, bookmarks, history, network, old, logins] = await Promise.all(["places.sqlite", "cookies.sqlite", "Bookmarks", "History", "Network/Cookies", "Cookies", "Login Data"]
+      .map((file) => IOUtils.exists(PathUtils.join(dir, ...file.split("/")))));
+    if (places || cookies) profile = { dir, places, cookies };
+    else if (bookmarks || history) { kind = "chromium"; profile = { dir, bookmarks, history, cookies: network || old, logins }; }
+    else return null;
+  }
+  const name = profile.dir === dir ? PathUtils.filename(dir) : nameFrom(dir);
+  return { id: "chosen", name, label: name, via: kind, profile, profileName: profile.count > 1 ? profile.name : "", ...offered(kind, profile) };
+}
+
+// Every browser saves its bookmarks as the same kind of file (HTML).
+async function importBookmarksFile(path) {
+  return { bookmarks: await lazy.BookmarkHTMLUtils.importFromFile(path) };
 }
 
 // Copies a database (and its write-ahead log, which holds recent changes)
@@ -1041,4 +1078,4 @@ export async function importFrom(win, browser, kinds) {
   return { counts, done, problems };
 }
 
-export const StillImport = { importCookies, importHistory, findBrowsers, importFrom, showImportWindow, KINDS, SOURCES };
+export const StillImport = { importCookies, importHistory, findBrowsers, importFrom, pick, browserIn, importBookmarksFile, showImportWindow, KINDS, SOURCES };

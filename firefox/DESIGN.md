@@ -224,6 +224,9 @@ changed and off again), `check-pack-safety` and `check-own-settings`.
   themselves. Programs built on Chromium (Electron apps, web views) are left
   out. On Linux the user folders of mounted Windows drives are searched too;
   their browsers read "on Windows", with the account when several have some.
+  Inside Still's sandbox (Linux, as people run it) none of those folders are
+  there. The picker says so and takes what you hand over in the system's own
+  dialog: a bookmarks file (the main action) or one profile folder.
 - Logos are each browser's own art: the Linux desktop entry's icon from the
   icon theme, a Windows browser's VisualElements tile (trimmed of its
   margin), else Firefox's bundled importer brand image, else a letter.

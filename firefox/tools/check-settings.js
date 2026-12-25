@@ -316,6 +316,45 @@ async function main() {
       assert.equal(chromiumSaid.page, true);
       await m.run('document.getElementById("still-pages").contentDocument.querySelector(".import-picker").scrollIntoView({ block: "center" });');
       await shot('light-import-chromium-done', '#still-pages .import-picker', 14);
+
+      // Inside the sandbox those folders are not there: Still says so instead of
+      // "none was found", and takes the one file or folder that is handed over.
+      await m.run(`const { StillHost } = ChromeUtils.importESModule("resource://still/StillHost.sys.mjs");
+        const { StillImport } = ChromeUtils.importESModule("resource://still/StillImport.sys.mjs");
+        window.stillReal = { pick: StillImport.pick, sandboxed: Object.getOwnPropertyDescriptor(StillHost, "sandboxed") };
+        Object.defineProperty(StillHost, "sandboxed", { configurable: true, get: () => true });
+        window.stillHanded = [];
+        StillImport.pick = async (win, { folder }) => { const [wanted, path] = window.stillHanded.shift(); return wanted === (folder ? "folder" : "file") ? path : ""; };
+        document.getElementById("still-pages").contentDocument.querySelector(".st-settings-close").click();`);
+      await wait(400);
+      await m.run('StillChrome.showSettings({ importing: true });');
+      await wait(1200);
+      const picker = () => m.run(`const p = document.getElementById("still-pages").contentDocument.querySelector(".import-picker");
+        return { text: p.querySelector(".import-empty")?.textContent, main: p.querySelector(".import-run").textContent, logos: p.querySelectorAll(".logo-pick").length,
+          said: p.querySelector(".import-result.shown")?.textContent || "", kinds: [...p.querySelectorAll(".import-kind")].map((k) => k.dataset.kind) };`);
+      const hand = async (kind, file) => {
+        await m.run(`window.stillHanded.push([arguments[0], arguments[1]]);
+          document.getElementById("still-pages").contentDocument.querySelector(arguments[0] === "folder" ? ".import-folder" : ".import-run").click();`, [kind, file]);
+        await wait(1200);
+        return picker();
+      };
+      const told = await picker();
+      assert.match(told.text, /^Still cannot look into other browsers' folders\./);
+      assert.deepEqual([told.main, told.logos], ['Open a bookmarks file…', 0]);
+      await shot('light-import-sandbox', '#still-pages .import-picker', 14);
+      const file = path.join(fakeHome, 'bookmarks.html');
+      fs.writeFileSync(file, '<!DOCTYPE NETSCAPE-Bookmark-file-1><DL><p><DT><A HREF="https://handed-over.example/">Handed over</A></DL>');
+      assert.equal((await hand('file', file)).said, 'Brought over 1 bookmark from bookmarks.html.');
+      assert.equal(await m.runAsync(`const done = arguments[arguments.length - 1]; const { PlacesUtils } = ChromeUtils.importESModule("resource://gre/modules/PlacesUtils.sys.mjs");
+        PlacesUtils.bookmarks.fetch({ url: "https://handed-over.example/" }).then((mark) => done(mark?.title), (e) => done(String(e)));`), 'Handed over');
+      assert.match((await hand('folder', fakeHome)).said, /^No bookmarks, history or sign-ins in that folder\./);
+      assert.deepEqual((await hand('folder', path.join(fakeHome, '.config', 'mozilla', 'firefox', 'test1234.default-release'))).kinds, ['signins', 'bookmarks', 'history'], 'a profile folder');
+      assert.deepEqual((await hand('folder', path.join(fakeHome, '.config', 'chromium'))).kinds, ['bookmarks', 'history'], "or the browser's own");
+      await m.run(`document.getElementById("still-pages").contentDocument.querySelector(".import-details .import-run").click();`);
+      await wait(1500);
+      assert.match((await picker()).said, /from Chromium\.$/);
+      await m.run(`ChromeUtils.importESModule("resource://still/StillImport.sys.mjs").StillImport.pick = window.stillReal.pick;
+        Object.defineProperty(ChromeUtils.importESModule("resource://still/StillHost.sys.mjs").StillHost, "sandboxed", window.stillReal.sandboxed);`);
     }
     if (mode === 'real') {
       // Browsers on a mounted Windows drive: bring over Edge's history and

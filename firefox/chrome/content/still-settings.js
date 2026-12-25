@@ -894,7 +894,7 @@ window.installStillSettings = function (W, parts) {
       h("span", { class: "st-settings-copy" }, h("strong", { text: localize("Import from browser") })), chevron);
     const panel = h("div", { id: "still-import-picker", class: "import-picker", role: "group", "aria-label": localize("Import from browser"), hidden: true });
     const details = h("div", { class: "import-details" });
-    const other = h("button", { type: "button", class: "import-other", text: localize("Another browser or a file…") });
+    const other = h("button", { type: "button", class: "import-other", text: lazy.StillHost.sandboxed ? localize("Passwords from a file…") : localize("Another browser or a file…") });
     other.addEventListener("click", () => {
       try { lazy.StillImport.showImportWindow(W); } catch (error) { console.error(error); showToast("Could not open the import window."); }
     });
@@ -986,7 +986,40 @@ window.installStillSettings = function (W, parts) {
       if (animationsAllowed()) details.animate([{ opacity: 0, transform: "translateY(-4px)" }, { opacity: 1, transform: "none" }], { duration: 200, easing: "cubic-bezier(0, 0, .58, 1)" });
     };
 
+    // Inside the sandbox (sandbox.js) other browsers' folders are not there, so
+    // Still does not claim to have looked: the person hands over one file or one folder.
+    const handOver = () => {
+      const say = (text) => details.replaceChildren(h("p", { class: "import-result shown", role: "status", text }));
+      const choice = (text, folder, use) => {
+        const node = h("button", { type: "button", class: folder ? "settings-mini import-folder" : "settings-mini strong import-run", text });
+        node.addEventListener("click", async () => {
+          if (busy) return;
+          busy = true;
+          try {
+            const path = await lazy.StillImport.pick(W, { folder });
+            if (path) await use(path);
+          } catch (error) { console.error("Still import failed", error); say(localize("That could not be read.")); }
+          busy = false;
+        });
+        return node;
+      };
+      panel.replaceChildren(
+        h("p", { class: "import-empty", text: localize("Still cannot look into other browsers' folders. Save the bookmarks to a file there and open it here, or choose the browser's profile folder.") }),
+        h("div", { class: "import-actions" },
+          choice(localize("Choose a profile folder…"), true, async (path) => {
+            const browser = await lazy.StillImport.browserIn(path);
+            if (browser) showDetails(browser);
+            else say(localize("No bookmarks, history or sign-ins in that folder. It is the one that holds the browser's profile."));
+          }),
+          choice(localize("Open a bookmarks file…"), false, async (path) => {
+            say(describe({ label: path.split("/").pop() }, { counts: await lazy.StillImport.importBookmarksFile(path), done: ["bookmarks"], problems: [] }));
+          })),
+        h("small", { class: "import-where", text: localize("Profile folders are hidden, so type the place in the dialog. Firefox: ~/.mozilla/firefox, ~/.config/mozilla/firefox. Chrome: ~/.config/google-chrome") }),
+        details, other);
+    };
+
     const fill = async () => {
+      if (lazy.StillHost.sandboxed) { browsers = []; handOver(); return; }
       panel.replaceChildren(h("p", { class: "import-empty", text: localize("Looking for browsers…") }));
       try { browsers = await lazy.StillImport.findBrowsers(); } catch (error) { console.error(error); browsers = []; }
       if (!panel.isConnected && panel.hidden) return;

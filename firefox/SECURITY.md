@@ -37,8 +37,10 @@ only:
 The rest of the home folder is not there: SSH and GPG keys, other apps'
 settings and tokens, T3's data, projects, shell startup files and autostart.
 Other files reach Still through the system file picker (the document
-portal). X11 is not available, so Still cannot read other windows' input.
-It uses Wayland only.
+portal). That goes for importing too: other browsers' folders are not there,
+so you hand over one bookmarks file or one profile folder yourself. X11 is
+not available, so Still cannot read other windows' input. It uses Wayland
+only.
 
 A system call filter (seccomp) covers everything inside, like the one
 Android puts on every app. It refuses kernel features that exploits use to

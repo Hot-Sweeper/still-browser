@@ -37,6 +37,7 @@
     DownloadUtils: "resource://gre/modules/DownloadUtils.sys.mjs",
     StillShared: "resource://still/StillShared.sys.mjs",
     StillImport: "resource://still/StillImport.sys.mjs",
+    StillHost: "resource://still/StillHost.sys.mjs",
     StillSync: "resource://still/StillSync.sys.mjs",
     StillQR: "resource://still/StillQR.sys.mjs",
     StillJit: "resource://still/StillJit.sys.mjs",
