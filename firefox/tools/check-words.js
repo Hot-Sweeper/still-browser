@@ -28,7 +28,7 @@ const STEPS = /StillAgent\.sys/;
 const SPOKEN_MODULE = (file) => /(StillChat|StillImport)\.sys/.test(file);
 
 /** Calls that translate what they are given: localize itself, and helpers that call it on these arguments. */
-const TRANSLATES = Object.assign(Object.create(null), { localize: [0], translate: [0], t: [0], showToast: [0], toast: [0], openMenu: [2], menu: [2], emptyNote: [0], downloadButton: [0], kept: [1, 2], shownWords: [0], touch: [1], aim: [2], n: [1, 2] });
+const TRANSLATES = Object.assign(Object.create(null), { localize: [0], translate: [0], t: [0], showToast: [0], showError: [0], toast: [0], failed: [0], openMenu: [2], menu: [2], emptyNote: [0], downloadButton: [0], kept: [1, 2], shownWords: [0], touch: [1], aim: [2], n: [1, 2] });
 /** What a person sees: these fields and attributes. */
 const SHOWN = new Set(['text', 'title', 'aria-label', 'ariaLabel', 'aria-description', 'aria-roledescription', 'placeholder', 'alt', 'label', 'detail', 'note', 'hint', 'textContent', 'innerText', 'tooltipText', 'tooltiptext']);
 /** Names, and keys of the keyboard: the same in every language. */

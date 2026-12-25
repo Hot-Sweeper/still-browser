@@ -20,7 +20,7 @@ window.installStillPacks = function (still) {
     "#still-agent-gallery", "#still-settings", "#still-new-slot-edge", ".still-start", ".still-slot-float", "#still-layer > .st-menu"];
   const SITE = ["#still-address .site", "#still-layer .address-sheet", "#still-chrome .slot.editing"];
   const OWN = ['#still-layer .utility-panel[data-mode="permissions"]',
-    "#still-strip-mark", "#still-layer > .st-menu.from-pack"];
+    "#still-strip-mark", "#still-layer > .st-menu.from-pack", "#still-toast.failed"];
   let engine = null;
 
   /* ------------------------------------------------------------ the look */
@@ -294,7 +294,7 @@ window.installStillPacks = function (still) {
   frame.ready = async () => {
     try {
       await pages().startPages({ ...still.pages, contract: window.StillContract, apply, insets, sound: play,
-        failed: () => still.toast("Could not save your packs", null, 0, "error") });
+        failed: () => still.failed("Could not save your packs") });
       frame.dataset.ready = "true";
       for (const one of later.splice(0)) one();
     } catch (error) {

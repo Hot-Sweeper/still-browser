@@ -1649,7 +1649,8 @@
   cursor: pointer;
   transition: background-color 130ms var(--still-ease-out);
 }
-#still-toast.show button { pointer-events: auto; }
+/* With something to press it can be reached, and waits while the pointer moves on it. */
+#still-toast.show:has(button:not([hidden])) { pointer-events: auto; }
 #still-toast button:is(:hover, :focus-visible) { background: var(--still-prompt-button-hover); }
 #still-toast button:active { background: color-mix(in srgb, var(--still-text) 20%, transparent); }
 

@@ -61,7 +61,9 @@ npm start
 
 - `Ctrl+L` — search or enter an address
 - `Ctrl+T` — use the next empty slot
-- `Ctrl+W` — clear the current slot
+- `Ctrl+W`: close the current slot
+- `Ctrl+Shift+T`: bring back the slot you closed last
+- `Ctrl+Z`: the Undo a notice offers, while it is there
 - `Ctrl+1` through `Ctrl+5` — switch slots
 - `Alt+Left` / `Alt+Right` — back / forward
 - Mouse Back / Forward buttons — back / forward

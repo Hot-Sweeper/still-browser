@@ -40,6 +40,7 @@
     "firefox:check-scrolling": "node firefox/build.js && node firefox/tools/check-scrolling.js",
     "firefox:check-chat": "node firefox/build.js && node firefox/tools/check-chat.js",
     "firefox:check-keys": "node firefox/build.js && node firefox/tools/check-keys.js",
+    "firefox:check-undo": "node firefox/build.js && node firefox/tools/check-undo.js",
     "firefox:check-arrange": "node firefox/build.js && node firefox/tools/check-arrange.js",
     "firefox:check-peek": "node firefox/build.js && node firefox/tools/check-peek.js",
     "firefox:check-tiles": "node firefox/build.js && node firefox/tools/check-tiles.js",

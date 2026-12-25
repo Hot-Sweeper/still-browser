@@ -6,7 +6,7 @@
 // nothing is written twice; W is the browser window itself.
 // Every change applies at once; there is nothing to save.
 window.installStillSettings = function (W, parts) {
-  const { localize, locale, lang, lazy, state, showToast, animationsAllowed, clamp, springStep,
+  const { localize, locale, lang, lazy, state, showToast, showError, animationsAllowed, clamp, springStep,
     ROOM_SPRING, DROP_SPRING, FOLLOW_SPRING, LEAN_SPRING, PREFS, utilityModes, utilityMeta, activeUtilityModes, setUtilityModes,
     renderUtilityButton, slotLive, AGENT_LOGOS, effortMeter, effortLevels, agentState, agentViewEnabled, hideAgentView,
     tabUrl, reloadSignedInPages,
@@ -64,7 +64,7 @@ window.installStillSettings = function (W, parts) {
     } catch (error) {
       console.error(error);
       row?.setAttribute("aria-checked", String(!on));
-      showToast(on ? "Could not add uBlock Origin. Check the connection and try again." : "Could not turn off ad blocking.");
+      showError(on ? "Could not add uBlock Origin. Check the connection and try again." : "Could not turn off ad blocking.");
     }
   }
 
@@ -790,7 +790,7 @@ window.installStillSettings = function (W, parts) {
     }
     function failed(error) {
       console.error(error);
-      render(status, `Could not reach the updater: ${error.message || error}`);
+      render(status, "failed");
     }
     async function check() {
       if (checking || status?.current?.source) return;
@@ -799,7 +799,7 @@ window.installStillSettings = function (W, parts) {
       const started = Date.now();
       let next = status;
       let problem = "";
-      try { next = await StillUpdates.check(); } catch (error) { problem = `Could not check: ${error.message || error}`; }
+      try { next = await StillUpdates.check(); } catch (error) { console.error(error); problem = "failed"; }
       // "Checking" stays long enough to be read.
       await new Promise((resolve) => setTimeout(resolve, Math.max(0, 600 - (Date.now() - started))));
       checking = false;
@@ -896,7 +896,7 @@ window.installStillSettings = function (W, parts) {
     const details = h("div", { class: "import-details" });
     const other = h("button", { type: "button", class: "import-other", text: lazy.StillHost.sandboxed ? localize("Passwords from a file…") : localize("Another browser or a file…") });
     other.addEventListener("click", () => {
-      try { lazy.StillImport.showImportWindow(W); } catch (error) { console.error(error); showToast("Could not open the import window."); }
+      try { lazy.StillImport.showImportWindow(W); } catch (error) { console.error(error); showError("Could not open the import window."); }
     });
     let browsers = null;
     let busy = false;
@@ -960,7 +960,7 @@ window.installStillSettings = function (W, parts) {
           report = await lazy.StillImport.importFrom(W, browser, kinds);
         } catch (error) {
           console.error("Still import failed", error);
-          report = { counts: {}, done: [], problems: [error.message || localize("Could not import from {browser}.", { browser: browser.label })] };
+          report = { counts: {}, done: [], problems: [error.plain ? error.message : localize("Could not import from {browser}.", { browser: browser.label })] };
         }
         busy = false;
         panel.removeAttribute("aria-busy");
@@ -1118,7 +1118,7 @@ window.installStillSettings = function (W, parts) {
         lazy.StillSync.joinHome(host, code).then(render, (error) => {
           save.disabled = false;
           save.textContent = localize("Connect");
-          showToast(error.status === 410 ? localize("Show a new code and try again.") :
+          showError(error.status === 410 ? localize("Show a new code and try again.") :
             error.message?.includes("Update Still") ? localize(error.message) : localize("Check the address, connection code and Tailscale connection."));
         });
       }, () => form.remove());
@@ -1154,7 +1154,7 @@ window.installStillSettings = function (W, parts) {
         remove.addEventListener("click", () => {
           remove.disabled = true;
           lazy.StillSync.revoke(device.id).then(() => showToast(localize("{device} no longer syncs with Still here.", { device: device.name })),
-            () => { remove.disabled = false; showToast(localize("Could not disconnect the device.")); });
+            () => { remove.disabled = false; showError("Could not disconnect the device."); });
         });
         return h("div", { class: "st-settings-row st-info with-value device-row" },
           icon(device.model === "Still Desktop" ? "computer" : "phone", "settings-device-icon"),
@@ -1292,7 +1292,7 @@ window.installStillSettings = function (W, parts) {
         if (!url) { model.textContent = localize("No endpoint"); return; }
         model.textContent = localize("Checking…");
         checkSummaryModel(url).then(({ model: name, seconds }) => { model.textContent = `${name} · ${seconds.toFixed(1)} s`; model.title = name; },
-          (error) => { model.textContent = `${localize("Not answering")} (${error.message || error})`; });
+          (error) => { console.warn("Still search summaries:", error); model.textContent = localize("Not answering"); });
       };
       const field = h("input", { class: "settings-field", type: "url", spellcheck: "false", value: custom, placeholder: detected || "https://your-server/", "aria-label": localize("Summary endpoint") });
       field.addEventListener("change", () => {
@@ -1410,7 +1410,7 @@ window.installStillSettings = function (W, parts) {
         // Ask again when what we know is old, so new models show up.
         if (!known.length || chat.choicesAge(agent.id) > 10 * 60 * 1000) {
           chat.loadChoices(agent.id).then((options) => { if (rows.isConnected) fill(options); },
-            (error) => { if (rows.isConnected && !known.length) rows.replaceChildren(h("div", { class: "st-settings-row st-info with-value" }, h("span", { class: "st-settings-copy" }, h("small", { text: error.message || localize("{agent} did not answer.", { agent: agent.name }) })))); });
+            (error) => { console.error(error); if (rows.isConnected && !known.length) rows.replaceChildren(h("div", { class: "st-settings-row st-info with-value" }, h("span", { class: "st-settings-copy" }, h("small", { text: localize("{agent} did not answer.", { agent: agent.name }) })))); });
         }
         chatExtra.replaceChildren(rows);
       };

@@ -24,6 +24,9 @@ ChromeUtils.defineESModuleGetters(lazy, {
 
 const CHROME_EPOCH_MS = 11644473600000;
 
+/** An error a person can read as it is. Any other is Firefox's own English, and stays in the console. */
+const plain = (text) => Object.assign(new Error(text), { plain: true });
+
 function appData(...parts) {
   return PathUtils.join(Services.dirsvc.get("AppData", Ci.nsIFile).path, ...parts);
 }
@@ -50,7 +53,7 @@ function unprotect(bytes) {
   const inBlob = new BLOB(bytes.length, input);
   const outBlob = new BLOB(0, null);
   if (!CryptUnprotectData(inBlob.address(), null, null, null, null, 0, outBlob.address())) {
-    throw new Error(localize("Windows could not unlock the Opera GX key for this account."));
+    throw plain(localize("Windows could not unlock the Opera GX key for this account."));
   }
   const view = ctypes.cast(outBlob.pbData, ctypes.uint8_t.array(outBlob.cbData).ptr).contents;
   const result = Uint8Array.from(view);
@@ -101,12 +104,12 @@ function addCookie(report, { host, path, name, value, secure, httpOnly, persiste
 export async function importCookies(win, sourceName) {
   const source = SOURCES[sourceName];
   const file = source.cookies();
-  if (!(await IOUtils.exists(file))) throw new Error(localize("{browser} has no saved sign-ins.", { browser: source.label }));
+  if (!(await IOUtils.exists(file))) throw plain(localize("{browser} has no saved sign-ins.", { browser: source.label }));
   const copy = PathUtils.join(PathUtils.tempDir, `still-import-${Date.now()}.sqlite`);
   try {
     await IOUtils.copy(file, copy);
   } catch {
-    throw new Error(localize("Close {browser} first: it locks its sign-ins while it runs.", { browser: source.label }));
+    throw plain(localize("Close {browser} first: it locks its sign-ins while it runs.", { browser: source.label }));
   }
   const report = { imported: 0, skipped: 0, failed: 0 };
   let db;
@@ -180,7 +183,7 @@ async function copyDatabase(file, label) {
     await IOUtils.copy(file, copy);
     return copy;
   } catch {
-    throw new Error(localize("Close {browser} first: it locks its history while it runs.", { browser: label }));
+    throw plain(localize("Close {browser} first: it locks its history while it runs.", { browser: label }));
   }
 }
 
@@ -200,7 +203,7 @@ export async function importHistory(win, sourceName, { maxPages = 25000 } = {}) 
   // A known source by name, or { label, dir() } for any Chromium profile.
   const source = typeof sourceName === "string" ? HISTORY_SOURCES[sourceName] : sourceName;
   const historyCopy = await copyDatabase(PathUtils.join(source.dir(), "History"), source.label);
-  if (!historyCopy) throw new Error(localize("{browser} has no history.", { browser: source.label }));
+  if (!historyCopy) throw plain(localize("{browser} has no history.", { browser: source.label }));
   const report = { pages: 0, visits: 0, icons: 0 };
   const pages = new Map();
   let db;
@@ -367,7 +370,7 @@ function migrationUtils() {
 // bookmarks file).
 export function showImportWindow(win) {
   const utils = migrationUtils();
-  if (!utils) throw new Error(localize("Firefox's import window is not part of this build."));
+  if (!utils) throw plain(localize("Firefox's import window is not part of this build."));
   utils.showMigrationWizard(win, {});
 }
 
@@ -867,7 +870,7 @@ function value(row, name, fallback = null) {
 
 async function geckoCookies(browser) {
   const copy = await copyWithLog(PathUtils.join(browser.profile.dir, "cookies.sqlite"), browser.name);
-  if (!copy) throw new Error(localize("{browser} has no saved sign-ins.", { browser: browser.name }));
+  if (!copy) throw plain(localize("{browser} has no saved sign-ins.", { browser: browser.name }));
   const report = { imported: 0, skipped: 0, failed: 0 };
   let db;
   try {
@@ -900,12 +903,12 @@ async function geckoCookies(browser) {
 
 async function openPlaces(browser) {
   const copy = await copyWithLog(PathUtils.join(browser.profile.dir, "places.sqlite"), browser.name);
-  if (!copy) throw new Error(localize("{browser} has no history or bookmarks.", { browser: browser.name }));
+  if (!copy) throw plain(localize("{browser} has no history or bookmarks.", { browser: browser.name }));
   try {
     return { copy, db: await lazy.Sqlite.openConnection({ path: copy, readOnly: true }) };
   } catch (error) {
     await dropCopy(copy);
-    throw new Error(localize("Close {browser} first: it locks its history while it runs.", { browser: browser.name }));
+    throw plain(localize("Close {browser} first: it locks its history while it runs.", { browser: browser.name }));
   }
 }
 
@@ -984,7 +987,7 @@ async function geckoBookmarks(browser) {
 async function chromiumBookmarks(browser) {
   const B = lazy.PlacesUtils.bookmarks;
   let data;
-  try { data = await IOUtils.readJSON(PathUtils.join(browser.profile.dir, "Bookmarks")); } catch { throw new Error(localize("{browser} has no bookmarks.", { browser: browser.label })); }
+  try { data = await IOUtils.readJSON(PathUtils.join(browser.profile.dir, "Bookmarks")); } catch { throw plain(localize("{browser} has no bookmarks.", { browser: browser.label })); }
   let count = 0;
   const build = (nodes) => (Array.isArray(nodes) ? nodes : []).map((node) => {
     const dateAdded = chromeTimeToDate(node.date_added) || undefined;
@@ -1017,7 +1020,7 @@ export async function importFrom(win, browser, kinds) {
       done.push(kind);
     } catch (error) {
       console.error(`Still could not bring over ${kind} from ${browser.name}`, error);
-      problems.push(error.message || localize("{thing} could not be read.", { thing: KINDS[kind] }));
+      problems.push(error.plain ? error.message : localize("{thing} could not be read.", { thing: KINDS[kind] }));
     }
   };
   const wanted = kinds.filter((kind) => browser.kinds.includes(kind) && !browser.locked?.[kind]);
@@ -1035,7 +1038,7 @@ export async function importFrom(win, browser, kinds) {
   if (wanted.includes("signins")) {
     await run("signins", async () => {
       const report = browser.via === "gecko" ? await geckoCookies(browser) : await importCookies(win, browser.id === "electron" ? "electron" : "opera");
-      if (!report.imported && report.failed) throw new Error(localize("Only {browser} itself can open its sign-ins.", { browser: browser.name }));
+      if (!report.imported && report.failed) throw plain(localize("Only {browser} itself can open its sign-ins.", { browser: browser.name }));
       return { signins: report.imported };
     });
   }

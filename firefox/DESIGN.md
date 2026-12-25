@@ -69,8 +69,34 @@ applies it, detail by detail.
 - The slot overview (Ctrl+Alt) is a full pill with round items and
   round letter placeholders.
 - A saved bookmark shows a star, the confirmation and a round Undo button
-  in a single pill. Only Undo takes clicks. If the agent is narrating,
-  the confirmation sits above its pill.
+  in a single pill. If the agent is narrating, the confirmation sits above
+  its pill.
+
+## Notices and Undo
+- The window's notice (`#still-toast`) behaves as the kit's: 3.2 s, 6 s with a
+  button. It waits while the pointer moves on it or the keyboard is in it, then
+  stays 2.4 s more. Ctrl+Z is the Undo it offers. A page that uses the key
+  itself keeps it, and in a text field it first takes back what was typed.
+- What did not work goes through `showError`: Still's own look under every
+  pack, the sound of a failure, and a screen reader says it at once. The words
+  are Still's. What Firefox or another program said stays in the console; the
+  import passes on only lines written for a person (`plain` in
+  `StillImport.sys.mjs`).
+- A page you close says "Slot closed" with Undo, however you closed it. Undo
+  brings it back to its place with its way back. With five pages open again the
+  chooser asks which one makes room. Nothing is said for a start page, an agent
+  tab, a page that closed itself, or one that made room for another.
+- Remove in the menu of a history row takes the page out of the history here
+  and on your other devices, with Undo. The bookmark stays.
+- Checked by `tools/check-undo.js`.
+
+## A page is not opened twice
+Going to an address another slot shows (address field, Bookmarks, History,
+another app) brings that slot forward and says "This page is open already",
+with Open anyway. The same page ignores www., http or https, a closing slash
+and its #part. This is the phone's rule (`Slots.kt`), with room for what a
+computer is for: links in pages, windows a page opens, Ctrl+click, middle click
+and tiles may show a page twice. Only the slots of the same window count.
 
 ## Icons
 - Every icon is from the Still icon set (`still-ecosystem/ui/icons`,
@@ -909,8 +935,8 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
 - Site icons are the site's sharpest: the largest icon its page names
   (apple-touch-icon, sized links, GitHub's fluid-icon, the web app
   manifest's icons; SVG left out), a square page image (`itemprop=image`,
-  Google's 128 px "G"), then /apple-touch-icon.png, then the computer's,
-  favicon.ico and the icon service. A host left with a small icon is asked
+  Google's 128 px "G"), then /apple-touch-icon.png, then the computer's and
+  favicon.ico. A host left with a small icon is asked
   again after a day; small icons from earlier versions were dropped once.
 - The page is the whole screen, always: Gecko gets the full height (no
   dynamic toolbar room), so a site's own bottom bar sits at the bottom and
@@ -988,7 +1014,8 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   full width), until all five hold pages. A closed page narrows away and
   the rest close up. Pages saved with gaps close up on start. Each slot
   keeps 3 dp of air either side, gone with it (the bar's edge is 5 dp). Holding no longer opens the sheet; a tap does.
-- A page is never open twice. Going to an address another slot already
+- A page is never open twice (on the computer see "A page is not opened
+  twice"). Going to an address another slot already
   shows (address bar, Still Search, a link that opens a new window,
   another app) switches to that slot: the light glides there, the bar
   shows, a segment tick. The same page ignores its #part, a closing

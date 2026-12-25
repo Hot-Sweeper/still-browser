@@ -471,6 +471,7 @@ class Hub {
     this.port = 0;
     this.pairings = new Map();
     this.pendingAcks = new Map();
+    this.recording = Promise.resolve();
     this.keys = new Map();
     this.listeners = new Set();
     this.queue = Promise.resolve();
@@ -505,7 +506,7 @@ class Hub {
       this.home = await IOUtils.readJSON(this.homeFile);
       this.homeTimer = setTimeout(() => this.syncHome(), 15000);
     }
-    this.onHistoryRemoved = (events) => this.#recordRemovals(events).catch(console.error);
+    this.onHistoryRemoved = (events) => { this.recording = this.recording.then(() => this.#recordRemovals(events)).catch(console.error); };
     PlacesObservers.addListener(["page-removed", "history-cleared"], this.onHistoryRemoved);
     Services.obs.addObserver(this, "quit-application-granted");
     if ((await this.#devices()).length) await this.#listen();
@@ -1179,12 +1180,20 @@ class Hub {
     return { ok: true };
   }
 
+  /** Undo of a removal: your other devices are not told of it, and get its visits again. */
+  async keepHistory(urls) {
+    await this.start();
+    await this.recording;
+    for (const url of urls) await this.db.execute("DELETE FROM history_removed WHERE url = :url", { url });
+  }
+
   async #recordRemovals(events) {
     await this.start();
     const at = Date.now();
     for (const event of events) {
       if (event.type === "history-cleared") await this.db.execute("INSERT INTO history_removed (url, at) VALUES ('*', :at)", { at });
-      else if (event.isRemovedFromStore) await this.db.execute("INSERT INTO history_removed (url, at) VALUES (:url, :at)", { url: event.url, at });
+      // A bookmarked page stays in the store, but its history went all the same.
+      else if (event.isRemovedFromStore || (event.reason === event.REASON_DELETED && !event.isPartialVisistsRemoval)) await this.db.execute("INSERT INTO history_removed (url, at) VALUES (:url, :at)", { url: event.url, at });
     }
     if (events.some((e) => e.type === "history-cleared")) {
       await this.db.execute("DELETE FROM visit_device");

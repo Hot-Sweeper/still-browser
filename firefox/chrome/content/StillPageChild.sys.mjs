@@ -32,14 +32,12 @@ export class StillPageChild extends JSWindowActorChild {
   async answerFavicons(event) {
     const principal = this.document?.nodePrincipal;
     if (principal?.addonId !== "still-prototype@tim.local") return;
-    let request;
-    try { request = JSON.parse(String(event.detail)); } catch { return; }
-    const local = Array.isArray(request?.local);
-    const list = local ? request.local : request;
+    let list;
+    try { list = JSON.parse(String(event.detail)); } catch { return; }
     if (!Array.isArray(list)) return;
     const urls = list.filter(url => typeof url === "string").slice(0, 80);
     let icons = {};
-    try { icons = await this.sendQuery("Still:Favicons", { urls, local }); } catch { return; }
+    try { icons = await this.sendQuery("Still:Favicons", { urls }); } catch { return; }
     const win = this.contentWindow;
     if (!win) return;
     win.dispatchEvent(new win.CustomEvent("still-favicons", { detail: Cu.cloneInto(JSON.stringify(icons || {}), win) }));
@@ -330,6 +328,15 @@ export class StillPageChild extends JSWindowActorChild {
               field?.closest?.("input, textarea, select, [role=textbox], [role=slider], [role=spinbutton]")) break;
           event.preventDefault();
           if (!event.repeat) this.sendAsyncMessage("Still:Key", { action: event.key === "ArrowLeft" ? "previous" : "next" });
+          break;
+        }
+        // Undo of a notice (still-window.js): after the page, and after a text with something to take back.
+        if (event.ctrlKey && !event.altKey && !event.shiftKey && !event.repeat && event.key.toLowerCase() === "z") {
+          const field = event.composedTarget || event.target;
+          if (field?.isContentEditable || field?.editor?.canUndo) break;
+          this.contentWindow?.setTimeout(() => {
+            if (!event.defaultPrevented) this.sendAsyncMessage("Still:Key", { action: "undo" });
+          }, 0);
           break;
         }
         if (event.key === "Escape" && !event.repeat) {

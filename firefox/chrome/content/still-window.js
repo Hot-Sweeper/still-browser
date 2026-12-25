@@ -419,6 +419,8 @@
   const toastBookmark = h("span", { class: "toast-bookmark", hidden: true, "aria-hidden": "true" },
     icon("star-filled"));
   const toast = h("div", { id: "still-toast", role: "status", "aria-live": "polite" }, toastBookmark, toastMessage, toastAction);
+  // What failed, for a screen reader: said at once, from a place that is there before the words.
+  const toastCry = h("span", { class: "visually-hidden", role: "alert" });
 
   const replacementList = h("div", { id: "still-replacement-list" });
   const replacementUrl = h("div", { id: "still-replacement-url" });
@@ -434,7 +436,7 @@
       replacementUrl,
       replacementList));
 
-  layer.append(navStage, edgeLeft, edgeRight, newSlotEdge, reveal, chrome, dock, replacementBackdrop, toast);
+  layer.append(navStage, edgeLeft, edgeRight, newSlotEdge, reveal, chrome, dock, replacementBackdrop, toast, toastCry);
   document.body.append(layer);
   document.documentElement.setAttribute("still", "");
 
@@ -2946,7 +2948,7 @@
       gBrowser.showTab(tab);
       gBrowser.moveTabTo(tab, { tabIndex: tabPos(replaced), forceUngrouped: true });
       gBrowser.selectedTab = tab;
-      gBrowser.removeTab(replaced, { animate: false });
+      closeQuietly(replaced);
       clearDropPreview();
       renderAgentChips();
       showToast(localize("{title} closed to make room", { title }), { label: localize("Undo"), run: () => undoAgentReplace(tab, at) });
@@ -3168,6 +3170,11 @@
        WHERE hidden = 0 AND visit_count > 0
          AND (url LIKE :pattern ESCAPE '\\' OR title LIKE :pattern ESCAPE '\\')
        ORDER BY frecency DESC LIMIT 240`, { pattern });
+    // Bookmarks nobody opened here yet (from an import or another device) count too.
+    rows.push(...await db.executeCached(
+      `SELECT h.url, IFNULL(b.title, h.title) AS title, h.visit_count, h.typed FROM moz_bookmarks b JOIN moz_places h ON h.id = b.fk
+       WHERE b.type = 1 AND h.visit_count = 0 AND (h.url LIKE :pattern ESCAPE '\\' OR b.title LIKE :pattern ESCAPE '\\')
+       ORDER BY b.dateAdded DESC LIMIT 40`, { pattern }));
     return rows.map((row) => ({
       url: row.getResultByName("url"),
       title: row.getResultByName("title") || "",
@@ -3309,7 +3316,7 @@
       // page asked for comes to the front.
       hideAgentPanel();
       hideSettings();
-      if (url && url !== tabUrl(tab)) navigateWithSlide(tab, url);
+      if (url && url !== tabUrl(tab)) goToPage(tab, url);
       else gBrowser.selectedBrowser.focus();
       scheduleChromeHide();
     };
@@ -3471,6 +3478,58 @@
     if (state.editingTab === tab) finishEdit();
     gBrowser.removeTab(tab, { animate: false, closeWindowWithLastTab: false });
   }
+
+  // A page Still or the page itself closes is not said; one a person closes is, with Undo.
+  const closedQuietly = new WeakSet();
+  function closeQuietly(tab) {
+    closedQuietly.add(tab);
+    closeSlot(tab);
+  }
+  window.addEventListener("DOMWindowClose", (event) => {
+    const tab = gBrowser.getTabForBrowser(event.target);
+    if (tab) closedQuietly.add(tab);
+  }, true);
+
+  // However it was closed (its button, a middle click, Ctrl+W). Firefox puts a page away with
+  // its place and its way back, a moment later when it was still new: it is looked up on Undo,
+  // by its place and the moment, since others may have closed after it.
+  function offerReopen(tab, adoptedBy) {
+    const url = tabUrl(tab), pos = tab.index, at = Date.now();
+    if (!state.restored || adoptedBy || tab.stillAgent || closedQuietly.has(tab) || isHomeUrl(url)) return;
+    const standIn = justOpened; // the start page that takes the place of the last page
+    showToast("Slot closed", { label: localize("Undo"), run() {
+      const closed = SessionStore.getClosedTabDataForWindow(window).find((each) => each.pos === pos && each.closedAt <= at && at - each.closedAt < 1000);
+      const back = closed ? SessionStore.undoCloseById(closed.closedId, true, window) : openNewSlot({ url });
+      if (back && back !== standIn && standIn && !standIn.closing && isHomeTab(standIn)) closeQuietly(standIn);
+    } });
+  }
+
+  // ------------------------------------------- nothing is open twice
+  // What makes a page the same one, as on the phone (Slots.kt, pageKey): not www., http or https,
+  // a closing slash or the place on the page (#). "" for anything but a website.
+  function pageKey(url) {
+    const at = URL.parse(url);
+    if (!at || !/^https?:$/.test(at.protocol)) return "";
+    return `${at.hostname.replace(/^www\./, "")}${at.port && `:${at.port}`}${at.pathname.replace(/\/+$/, "")}${at.search}`;
+  }
+  /** The slot of this window that shows this page. */
+  function slotShowing(url) {
+    const key = pageKey(url);
+    return key && slotTabs().find((tab) => !tab.stillAgent && pageKey(tabUrl(tab)) === key) || null;
+  }
+  /** A page you ask for by name comes forward where it is open. Tiles may show one page twice. */
+  function goToPage(tab, url) {
+    const there = tab.splitview ? null : slotShowing(url);
+    if (!there || there === tab || pageKey(tabUrl(tab)) === pageKey(url)) { navigateWithSlide(tab, url); return; }
+    activate(there);
+    gBrowser.selectedBrowser.focus();
+    sayOpenAlready(() => {
+      if (tab.closing) { openNewSlot({ url }); return; }
+      activate(tab);
+      navigateWithSlide(tab, url);
+    });
+  }
+  const sayOpenAlready = (run) => showToast("This page is open already", { label: localize("Open anyway"), run });
 
   // Layout box of a slot inside the bar (ignores entrance transforms).
   function pillBox(tab) {
@@ -4353,7 +4412,7 @@
 
   function openUrlFromPanel(url) {
     hideUtilityPanel();
-    navigateWithSlide(gBrowser.selectedTab, url);
+    goToPage(gBrowser.selectedTab, url);
     scheduleChromeHide();
   }
 
@@ -4378,13 +4437,13 @@
               run: async () => {
                 // A later edit in another window must never be undone here.
                 if (lazy.PlacesTransactions.topUndoEntry?.[0] !== removal) {
-                  showToast("Another bookmark changed. Could not undo removal.");
+                  showError("Another bookmark changed. Could not undo removal.");
                   return;
                 }
                 try {
                   await lazy.PlacesTransactions.undo();
                   refreshBookmarks();
-                } catch { showToast("Could not restore the bookmark."); }
+                } catch { showError("Could not restore the bookmark."); }
               }
             });
           } else {
@@ -4397,14 +4456,14 @@
                 try {
                   await PlacesUtils.bookmarks.remove(saved.guid);
                   refreshBookmarks();
-                } catch { showToast("Could not undo the bookmark. Check Bookmarks."); }
+                } catch { showError("Could not undo the bookmark. Check Bookmarks."); }
               }
             });
           }
           refreshBookmarks();
         } catch {
           action.disabled = false;
-          showToast(marked ? "Could not remove the bookmark." : "Could not save the bookmark.");
+          showError(marked ? "Could not remove the bookmark." : "Could not save the bookmark.");
         }
       }
     });
@@ -4483,7 +4542,7 @@
     });
     return box;
   }
-  function pageRow(url, title, host) {
+  function pageRow(url, title, host, remove = null) {
     const address = shortAddress(url);
     const row = h("button", { type: "button", class: "history-row", title: url },
       historyIcon(url, host),
@@ -4493,7 +4552,8 @@
       event.stopPropagation();
       openMenu(event.clientX, event.clientY, [
         ["Open", () => openUrlFromPanel(url)],
-        ["Copy link", () => Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(url)]
+        ["Copy link", () => copyLink(url)],
+        ...(remove ? [["Remove", () => remove(row), { danger: true }]] : [])
       ]);
     });
     row.addEventListener("click", () => openUrlFromPanel(url));
@@ -4533,7 +4593,7 @@
       try { host = new URL(url).hostname.replace(/^www\./, ""); } catch {}
       const page = { url, host, title: row.getResultByName("title") || "", date: row.getResultByName("last_visit_date") };
       const last = pages[pages.length - 1];
-      if (last && last.host === host && (last.title || last.url) === (page.title || page.url)) continue;
+      if (last && last.host === host && (last.title || last.url) === (page.title || page.url)) { (last.also ||= []).push(url); continue; }
       pages.push(page);
     }
     return pages;
@@ -4579,7 +4639,7 @@
             const label = dayLabel(page.date / 1000);
             if (label !== day) { day = label; nodes.push(h("div", { class: "history-day", text: day })); }
           }
-          const row = pageRow(page.url, page.title, page.host);
+          const row = pageRow(page.url, page.title, page.host, history ? (row) => forget(page, row) : null);
           if (pattern) highlightMatches(row, pattern);
           nodes.push(row);
           return row;
@@ -4600,6 +4660,25 @@
       if (!pages.length) list.append(emptyNote(query.trim()
         ? localize(history ? "Nothing in your history matches “{query}”." : "Nothing in your bookmarks matches “{query}”.", { query: query.trim() })
         : history ? "No history yet." : "No bookmarks yet."));
+    }
+    // Out of the history, with every address its row stands for, here and on your other devices.
+    async function forget(page, row) {
+      const urls = [page.url, ...(page.also || [])];
+      const gone = (await Promise.all(urls.map((url) => PlacesUtils.history.fetch(url, { includeVisits: true })))).filter((entry) => entry?.visits.length);
+      await PlacesUtils.history.remove(urls);
+      if (row.isConnected) {
+        const day = row.previousElementSibling, next = row.nextElementSibling;
+        if (day?.matches(".history-day") && !next?.matches(".history-row")) day.remove();
+        row.remove();
+        (next?.matches(".history-row") ? next : search).focus({ preventScroll: true });
+      }
+      showToast("Removed from history", { label: localize("Undo"), run: async () => {
+        try {
+          await PlacesUtils.history.insertMany(gone.map(({ url, title, visits }) => ({ url, title, visits: visits.map(({ date, transition }) => ({ date, transition })) })));
+          await lazy.StillSync.keepHistory(urls);
+        } catch (error) { console.error(error); showError("Could not put the page back into your history"); }
+        if (list.isConnected) search.dispatchEvent(new Event("input"));
+      } });
     }
     list.addEventListener("scroll", () => {
       if (more && list.scrollHeight - list.scrollTop - list.clientHeight < 132) more();
@@ -4682,7 +4761,7 @@
       bar.firstChild.style.width = download.hasProgress ? `${download.progress}%` : "";
       const buttons = [];
       if (download.succeeded) {
-        buttons.push(h("button", { type: "button", text: localize("Open"), onclick: () => download.launch().catch(() => showToast("Could not open this file.")) }));
+        buttons.push(h("button", { type: "button", text: localize("Open"), onclick: () => download.launch().catch(() => showError("Could not open this file.")) }));
         buttons.push(h("button", { type: "button", text: localize("Show in folder"), onclick: () => download.showContainingDirectory().catch(() => {}) }));
       } else if (running) {
         buttons.push(h("button", { type: "button", text: localize("Cancel"), onclick: () => download.cancel() }));
@@ -4709,7 +4788,7 @@
         try {
           const dir = await lazy.Downloads.getPreferredDownloadsDirectory();
           new FileUtils.File(dir).reveal();
-        } catch { showToast("Could not open the downloads folder."); }
+        } catch { showError("Could not open the downloads folder."); }
       }
     });
     utilityPanel.append(folder, container);
@@ -4852,14 +4931,13 @@
         showToast(localize("Brought over {number} sign-in cookies from {browser}.", { number: report.imported.toLocaleString(locale), browser: label }),
           { label: localize("Reload pages"), run: reloadSignedInPages });
       } else if (!quiet) {
-        showToast(report.failed
-          ? localize("The sign-ins of {browser} could not be read ({number} are locked to {browser} itself).", { browser: label, number: report.failed.toLocaleString(locale) })
-          : localize("Nothing new to bring over from {browser}.", { browser: label }));
+        if (report.failed) showError(localize("The sign-ins of {browser} could not be read ({number} are locked to {browser} itself).", { browser: label, number: report.failed.toLocaleString(locale) }));
+        else showToast(localize("Nothing new to bring over from {browser}.", { browser: label }));
       }
       return report;
     } catch (error) {
       console.error("Still sign-in import failed", error);
-      if (!quiet) showToast(error.message);
+      if (!quiet) showError(error.plain ? error.message : localize("Could not bring over the sign-ins from {browser}.", { browser: label }));
       return null;
     }
   }
@@ -4871,7 +4949,7 @@
       else if (!quiet) showToast(localize("Nothing new to bring over from {browser}.", { browser: "Opera GX" }));
     } catch (error) {
       console.error("Still history import failed", error);
-      if (!quiet) showToast(error.message);
+      if (!quiet) showError(error.plain ? error.message : localize("Could not bring over the history from {browser}.", { browser: "Opera GX" }));
     }
   }
 
@@ -5005,32 +5083,84 @@
 
   // ------------------------------------------------------------- toasts
 
-  function hideToast() {
+  // It behaves as the kit's (StillUI.toast): it waits while the pointer moves
+  // on it or the keyboard is in it, and Ctrl+Z is the Undo it offers.
+  let toastNow = null, toastBack = null, toastCryTimer = 0;
+  function endToast(acted) {
+    const over = toastNow;
+    toastNow = null;
     clearTimeout(state.toastTimer);
     state.toastBookmarkUrl = null;
+    // The keyboard goes back to where it was.
+    if (toast.contains(document.activeElement)) (toastBack?.isConnected ? toastBack : gBrowser.selectedBrowser).focus({ preventScroll: true });
+    over?.onClose?.(acted);
+  }
+  function hideToast(acted = false) {
+    endToast(acted);
+    cryToast("");
     toast.classList.remove("show");
     toastAction.disabled = true;
     toastAction.onclick = null;
   }
+  function cryToast(text) {
+    clearTimeout(toastCryTimer);
+    if (text) toastCryTimer = setTimeout(() => { toastCry.textContent = text; }, 100);
+    else toastCry.textContent = "";
+  }
 
   // A toast stays 3.2 s, 6 s when it carries an action (Undo) so there is
   // time to reach it. `hold` is only for progress notes that wait on work.
+  // action: { label, run, bookmark, onClose(acted) }, the last once it is over.
   const TOAST_MS = 3200;
   const TOAST_ACTION_MS = 6000;
   function showToast(message, action = null, hold = 0, moment = "toast") {
-    packs?.sound(moment);
-    clearTimeout(state.toastTimer);
-    toastMessage.textContent = localize(message);
+    const text = localize(message), failed = moment === "error";
+    // The same failure again while it is still there is not said twice.
+    const again = failed && toastNow?.failed === text;
+    endToast(false);
+    if (!again) packs?.sound(moment);
+    const full = hold || (action ? TOAST_ACTION_MS : TOAST_MS);
+    toastNow = { onClose: action?.onClose, failed: failed ? text : null, full, held: false };
+    toast.classList.toggle("failed", failed);
+    toast.setAttribute("aria-live", failed ? "off" : "polite");
+    toastMessage.toggleAttribute("aria-hidden", false);
+    if (failed) toastMessage.setAttribute("aria-hidden", "true");
+    if (!again) cryToast(failed ? text : "");
+    toastMessage.textContent = text;
     toastBookmark.hidden = !action?.bookmark;
     state.toastBookmarkUrl = action?.bookmark;
     toastAction.hidden = !action;
     toastAction.disabled = !action;
     if (action) {
       toastAction.textContent = localize(action.label);
-      toastAction.onclick = () => { hideToast(); action.run(); };
+      toastAction.onclick = () => { hideToast(true); action.run(); };
+      toastNow.undo = toastAction.textContent === localize("Undo");
     }
     toast.classList.add("show");
-    state.toastTimer = setTimeout(hideToast, hold || (action ? TOAST_ACTION_MS : TOAST_MS));
+    state.toastTimer = setTimeout(hideToast, full);
+  }
+  /** Something did not work: Still's own look under any pack, its own sound, and said at once. */
+  const showError = (message, action = null) => showToast(message, action, 0, "error");
+  const holdToast = () => { if (toastNow) { toastNow.held = true; clearTimeout(state.toastTimer); } };
+  const releaseToast = () => setTimeout(() => {
+    if (!toastNow?.held || toast.matches(":hover") || toast.contains(document.activeElement)) return;
+    toastNow.held = false;
+    clearTimeout(state.toastTimer);
+    state.toastTimer = setTimeout(hideToast, Math.min(toastNow.full, 2400));
+  }, 0);
+  // Moved on it, not only under it: one that comes up beneath a resting pointer still goes.
+  toast.addEventListener("pointermove", holdToast);
+  toast.addEventListener("pointerleave", releaseToast);
+  toast.addEventListener("focusin", (event) => {
+    if (!toast.contains(event.relatedTarget)) toastBack = event.relatedTarget;
+    holdToast();
+  });
+  toast.addEventListener("focusout", releaseToast);
+  // Ctrl+Z, here from windowKeys and out of a page from its helper (StillPageChild), after the page had its say.
+  function toastUndo() {
+    if (!toastNow?.undo) return false;
+    toastAction.click();
+    return true;
   }
 
   // --------------------------------------------------------------- agents
@@ -5665,7 +5795,7 @@
     hideUtilityPanel();
     hideAgentPanel();
     packs.ready(() => {
-      if (packs.frame.dataset.error) { showToast("Could not open Settings", null, 0, "error"); return; }
+      if (packs.frame.dataset.error) { showError("Could not open Settings"); return; }
       if (settingsPage.hidden) settingsState.opener = document.activeElement;
       settingsPage.getAnimations().forEach((animation) => animation.cancel());
       settingsPage.hidden = false;
@@ -6579,7 +6709,7 @@
 
   function downloadButton(label, run, primary = false) {
     return h("button", { type: "button", class: primary ? "dl-button primary" : "dl-button", text: localize(label),
-      onclick: () => Promise.resolve().then(run).catch(() => showToast("That did not work. Try again from Downloads.")) });
+      onclick: () => Promise.resolve().then(run).catch(() => showError("That did not work. Try again from Downloads.")) });
   }
 
   function renderDownloadPage(page) {
@@ -6976,7 +7106,7 @@
   }
 
   function closeOverflowTab(tab) {
-    if (tab && !tab.closing) gBrowser.removeTab(tab, { animate: false });
+    if (tab && !tab.closing) closeQuietly(tab);
   }
 
   function resolveOverflow(replacedTab) {
@@ -6992,7 +7122,7 @@
     gBrowser.moveTabTo(tab, { tabIndex: tabPos(replacedTab), forceUngrouped: true });
     state.nextDirection = direction;
     gBrowser.selectedTab = tab;
-    closeSlot(replacedTab);
+    closeQuietly(replacedTab);
   }
 
   function cancelOverflow() {
@@ -7010,8 +7140,11 @@
     if (event.target === replacementBackdrop) cancelOverflow();
   });
 
+  let justOpened = null;
   function handleTabOpen(event) {
     const tab = event.target;
+    justOpened = tab;
+    queueMicrotask(() => { justOpened = null; });
     queueRender();
     notifyPeers();
     if (state.agentOpening) { adoptAgentTab(tab); return; }
@@ -7034,6 +7167,14 @@
   // put until you pick the slot it replaces. Free slots behave as before.
   const originalAddTab = gBrowser.addTab;
   gBrowser.addTab = function stillAddTab(uri, options = {}) {
+    // Another app opens a page a slot shows already: that slot, not a second one.
+    const there = options?.fromExternal && state.restored && !options.openWindowInfo && slotShowing(uri);
+    if (there) {
+      hideSettings();
+      activate(there);
+      sayOpenAlready(() => openNewSlot({ url: uri }));
+      return there;
+    }
     const opener = options?.openerBrowser && gBrowser.getTabForBrowser(options.openerBrowser);
     if (opener?.stillAgent && opener.hidden) {
       state.agentOpening++;
@@ -7309,8 +7450,8 @@
       if (restore) previous?.focus({ preventScroll: true });
     };
     dismissMenu = close;
-    for (const [label, run] of items) {
-      const button = h("button", { class: "st-menu-item", type: "button", role: "menuitem", tabindex: "-1", text: localize(label) });
+    for (const [label, run, { danger = false } = {}] of items) {
+      const button = h("button", { class: danger ? "st-menu-item st-danger" : "st-menu-item", type: "button", role: "menuitem", tabindex: "-1", text: localize(label) });
       button.addEventListener("click", () => { close(true); run(); });
       menu.append(button);
     }
@@ -7321,6 +7462,7 @@
     let at = -1;
     const light = row => {
       for (const button of buttons) button.classList.toggle("st-lit", button === row);
+      menu.classList.toggle("st-lit-danger", Boolean(row?.classList.contains("st-danger")));
       if (!row) { menu.classList.remove("st-lights"); return; }
       menu.style.setProperty("--st-lit-y", `${row.offsetTop}px`);
       menu.style.setProperty("--st-lit-h", `${row.offsetHeight}px`);
@@ -7376,9 +7518,15 @@
   };
   window.addEventListener("contextmenu", fieldMenu, true);
 
+  function copyLink(url) {
+    Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(url);
+    showToast("Address copied");
+  }
+
   function openSlotMenu(tab, x, y) {
     const host = darkHost(tab);
     const items = [];
+    if (/^https?:/i.test(tabUrl(tab))) items.push([localize("Copy link"), () => copyLink(tabUrl(tab))]);
     if (systemDark.matches && host && /^https?$/.test(tab.linkedBrowser.currentURI.scheme)) {
       items.push([keptBright().includes(host) ? localize("Follow your theme again") : localize("Show original page"), () => toggleOriginal(tab)]);
     }
@@ -7474,6 +7622,7 @@
     if (reorder?.active) finishReorder({ cancel: true });
     if (state.overflow?.tab === tab) { state.overflow = null; hideOverflowDialog(); }
     removeDownloadPage(tab);
+    offerReopen(tab, event.detail?.adoptedBy);
     if (state.editingTab === tab) state.editingTab = null;
     if (state.vertical?.tab === tab) finishVertical(true);
     if (state.strip?.panels.includes(panelOf(tab))) finishSlide();
@@ -7578,6 +7727,7 @@
       if (data.action === "previous" || data.action === "next") stepOpenSlot(data.action === "next" ? 1 : -1);
       else if (data.action === "dock-show") showDock();
       else if (data?.action === "dock-release") releaseDock();
+      else if (data?.action === "undo") toastUndo();
     }
   }
 
@@ -7590,6 +7740,13 @@
       event.preventDefault();
       event.stopPropagation();
       if (!event.repeat) stepOpenSlot(event.key === "ArrowLeft" ? -1 : 1);
+      return;
+    }
+    // A field with something typed takes that back first.
+    if (event.ctrlKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "z" && !event.target.closest?.("browser")
+        && !event.target.editor?.canUndo && toastUndo()) {
+      event.preventDefault();
+      event.stopPropagation();
       return;
     }
     if (!event.metaKey && !event.shiftKey
@@ -8500,6 +8657,7 @@
     onPageMessage,
     onWheelGesture: handleWheelGesture,
     showToast,
+    showError,
     activate,
     cycleSlot,
     openNewSlot,
@@ -8551,7 +8709,7 @@
     if (ease) EASE = Array.isArray(ease) ? `cubic-bezier(${ease.join(", ")})` : ease;
   }
   packs = window.installStillPacks({
-    h, chrome, layer, slotRow, topControls, icon, localize, address, motion: followMotion, actions: barActions, openMode: runUtility, toast: showToast, menu: openMenu,
+    h, chrome, layer, slotRow, topControls, icon, localize, address, motion: followMotion, actions: barActions, openMode: runUtility, toast: showToast, failed: showError, menu: openMenu,
     buttons: { agent: agentButton, agentTabs: agentDock, tool: utilityButton, minimize: minimizeButton, maximize: maximizeButton, close: closeButton },
     pagesUrl: stillChromeUrl("pages.html"),
     pages: {
@@ -8559,7 +8717,7 @@
       choice: () => Services.prefs.getStringPref(PREF_THEME, "oled"),
       choose(name) { Services.prefs.setStringPref(PREF_THEME, name); applyTheme(name); },
       // What Settings needs of this window (still-settings.js).
-      settings: { makers, localize, locale, lang: /^de/i.test(locale) ? "de" : "en", lazy, state, showToast, animationsAllowed, clamp, springStep,
+      settings: { makers, localize, locale, lang: /^de/i.test(locale) ? "de" : "en", lazy, state, showToast, showError, animationsAllowed, clamp, springStep,
         ROOM_SPRING, DROP_SPRING, FOLLOW_SPRING, LEAN_SPRING, PREFS: { AGENT_VIEW: PREF_AGENT_VIEW, UTILITY: PREF_UTILITY },
         utilityModes, utilityMeta, activeUtilityModes, setUtilityModes, renderUtilityButton, slotLive, AGENT_LOGOS, effortMeter, effortLevels,
         agentState, agentViewEnabled, hideAgentView, tabUrl, reloadSignedInPages, renderPermissions, readWhatsNew, showWhatsNew, hide: hideSettings }
