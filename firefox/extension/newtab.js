@@ -121,8 +121,8 @@ function siteLetter(url) {
   return el('span', { class: 'letter', 'aria-hidden': 'true', 'data-icon-for': url, text: (name[0] || '·').toUpperCase() });
 }
 
-// Real site icons replace the letters once Still has them (from Firefox's
-// icon store or through Still Search); the letter stays when there is none.
+// Real site icons replace the letters where Firefox's icon store has them;
+// the letter stays when there is none.
 const iconsKnown = new Map();
 function applyIcons(scope = document) {
   for (const letter of scope.querySelectorAll('.letter[data-icon-for]')) {
@@ -136,9 +136,7 @@ function applyIcons(scope = document) {
 function requestIcons(scope = document) {
   const urls = [...new Set([...scope.querySelectorAll('.letter[data-icon-for]')].map((node) => node.dataset.iconFor))]
     .filter((url) => !iconsKnown.has(url));
-  // Typed addresses and history suggestions use only on-device icons.
-  const request = scope === panel && !globalThis.stillPhone ? { local: urls } : urls.slice(0, 80);
-  if (urls.length) window.dispatchEvent(new CustomEvent('still-favicons-request', { bubbles: true, detail: JSON.stringify(request) }));
+  if (urls.length) window.dispatchEvent(new CustomEvent('still-favicons-request', { bubbles: true, detail: JSON.stringify(urls.slice(0, 80)) }));
   applyIcons(scope);
 }
 

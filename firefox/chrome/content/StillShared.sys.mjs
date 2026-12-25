@@ -293,8 +293,8 @@ general:
 search:
   safe_search: 0
   autocomplete: ""
-  # Site icons for results, fetched by Still Search itself (see faviconsFor).
-  favicon_resolver: "duckduckgo"
+  # No icon service: it would hear of every site in your results (see faviconsFor).
+  favicon_resolver: ""
   formats:
     - html
     - json
@@ -370,41 +370,9 @@ function installNavigationRedirects() {
   }, "http-on-modify-request");
 }
 
-// Site icons for Still Search results. Firefox's own icon store first (sites
-// you visited or imported), then Still Search's icon proxy, which fetches the
-// icon itself so the page never talks to an icon service. When the proxy has
-// no real icon it answers with SearXNG's generic one; that is treated as "no
-// icon" and the page keeps its site letter.
-const iconCache = new Map(); // host -> data URI or ""
-let genericIcon = null;
-
-async function searchSecret() {
-  try {
-    const settings = PathUtils.join(PathUtils.profileDir, "still-search", "settings.yml");
-    return (await IOUtils.readUTF8(settings)).match(/secret_key:\s*"([a-f0-9]{64})"/)?.[1] || "";
-  } catch {
-    return "";
-  }
-}
-
-async function hmacHex(win, secret, text) {
-  const key = await win.crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const signature = await win.crypto.subtle.sign("HMAC", key, new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(signature), (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-async function proxiedIcon(win, secret, host) {
-  const url = `http://127.0.0.1:${SEARCH_PORT}/favicon_proxy?authority=${encodeURIComponent(host)}&h=${await hmacHex(win, secret, host)}`;
-  const response = await win.fetch(url, { signal: win.AbortSignal.timeout(4000) });
-  if (!response.ok) return "";
-  const type = response.headers.get("content-type") || "image/png";
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (!bytes.length || bytes.length > 200000) return "";
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return `data:${type.split(";")[0]};base64,${win.btoa(binary)}`;
-}
-
+// Site icons for Still Search's results and your lists: only Firefox's own icon store
+// (sites you visited or imported). A site it does not know keeps its letter: neither the
+// site nor an icon service hears which results you saw.
 async function placesIcon(url, fallback = true) {
   const parsed = URL.parse(url);
   if (!parsed || !["http:", "https:"].includes(parsed.protocol)) return "";
@@ -443,32 +411,10 @@ async function originIcon(parsed) {
   return "";
 }
 
-async function faviconsFor(win, urls, local) {
+async function faviconsFor(urls) {
   const result = {};
-  if (local) {
-    await Promise.all(urls.map(async url => {
-      const icon = await placesIcon(url).catch(() => "");
-      if (icon) result[url] = icon;
-    }));
-    return result;
-  }
-  const secret = await searchSecret();
-  if (secret && genericIcon === null) {
-    genericIcon = await proxiedIcon(win, secret, "still.invalid").catch(() => "");
-  }
   await Promise.all(urls.map(async (url) => {
-    let host;
-    try { host = new URL(url).host; } catch { return; }
-    if (!iconCache.has(host)) {
-      iconCache.set(host, (async () => {
-        const stored = await placesIcon(url, false);
-        if (stored) return stored;
-        if (!secret) return "";
-        const fetched = await proxiedIcon(win, secret, host).catch(() => "");
-        return fetched && fetched !== genericIcon ? fetched : "";
-      })());
-    }
-    const icon = await iconCache.get(host);
+    const icon = await placesIcon(url).catch(() => "");
     if (icon) result[url] = icon;
   }));
   return result;
@@ -948,7 +894,7 @@ export const StillShared = {
   searchUrlFor,
   setSearchEngine,
   placesIcon,
-  faviconsFor: (urls, local) => faviconsFor(lazy.BrowserWindowTracker.getTopWindow(), urls, local),
+  faviconsFor,
   startWindowMove,
   cursorInWindow,
   applyWindowIcon,

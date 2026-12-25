@@ -13,7 +13,7 @@ async function main() {
   const engine = path.join(dir, 'searxng', process.platform === 'win32' ? 'searxng-sidecar.exe' : 'searxng-sidecar');
   assert.ok(fs.existsSync(engine), 'Still Search is not built in this checkout (build/searxng-sidecar): run node scripts/build-searxng.js, or link the folder of a checkout that has it');
   const originals = new Map();
-  let checks = 0, session;
+  let checks = 0, iconAsks = 0, session;
   const server = http.createServer((req, res) => {
     if (req.url.startsWith('/search?')) {
       res.writeHead(503);
@@ -21,6 +21,7 @@ async function main() {
       return;
     }
     if (req.url.startsWith('/__still_searxng_health?')) checks++;
+    if (req.url.startsWith('/favicon_proxy')) iconAsks++;
     res.end('still-searxng-ok');
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -42,6 +43,18 @@ async function main() {
     for (let i = 0; i < 60 && checks < 4; i++) await wait(250);
     console.log('Healthy reuse checks', checks);
     assert.ok(checks >= 4);
+    // A profile from before, whose service asked an icon service for every site in the results.
+    const settings = path.join(session.profileDir, 'still-search', 'settings.yml');
+    const secret = 'ab'.repeat(32);
+    fs.mkdirSync(path.dirname(settings), { recursive: true });
+    fs.writeFileSync(settings, `search:\n  favicon_resolver: "duckduckgo"\nserver:\n  secret_key: "${secret}"\n`);
+    const icons = await m.runAsync(`const done = arguments[0]; (async () => {
+      await PlacesUtils.history.insert({ url: 'https://known.example/', visits: [{ date: new Date() }] });
+      await PlacesUtils.favicons.setFaviconForPage(Services.io.newURI('https://known.example/'), Services.io.newURI('https://known.example/icon.svg'), Services.io.newURI('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"/>'), 0, false);
+      const { StillShared } = ChromeUtils.importESModule('resource://still/StillShared.sys.mjs');
+      return Object.keys(await StillShared.faviconsFor(['https://known.example/', 'https://known.example/other', 'https://never.example/']));
+    })().then(done, (error) => done(String(error)));`);
+    assert.deepEqual([icons, iconAsks], [['https://known.example/', 'https://known.example/other'], 0], 'icons come from the browser itself, and nobody is asked for one');
     await m.run(`gBrowser.selectedBrowser.fixupAndLoadURIString(
       window.BROWSER_NEW_TAB_URL + "?q=artificial+analysis",
       {triggeringPrincipal:Services.scriptSecurityManager.getSystemPrincipal()})`);
@@ -57,6 +70,9 @@ async function main() {
     }
     console.log('Results after outage', count, await m.run('return document.location.pathname'));
     assert.ok(count > 0);
+    const now = fs.readFileSync(settings, 'utf8');
+    assert.match(now, /favicon_resolver: ""/, 'an old profile stops asking the icon service');
+    assert.ok(now.includes(secret), 'and keeps the rest');
   } finally {
     server.close();
     for (const [file, source] of originals) fs.writeFileSync(file, source);
