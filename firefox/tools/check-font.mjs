@@ -126,6 +126,28 @@ for (const [what, bytes] of Object.entries({
   'half a file': file.slice(0, 4000), 'too large': new Uint8Array(3 * 1024 * 1024)
 })) assert.throws(() => plainFont(bytes), undefined, what);
 
+// Letter rules made to be read for hours: 40,000 lists lying over each other, each with
+// thousands of rules that say nothing. They are given up, and the font is worn without them.
+{
+  const rules = new Uint8Array(200000), v = view(rules), many = 40000;
+  v.setUint16(6, 10);
+  v.setUint16(8, 30);
+  v.setUint16(10, 1);
+  v.setUint32(12, 0x6b65726e); // kern
+  v.setUint16(16, 6);
+  v.setUint16(18, many);
+  for (let i = 0; i < many; i++) v.setUint16(20 + 2 * i, i);
+  for (let at = 100; at < 60000; at += 2) if (!v.getUint16(at)) v.setUint16(at, 0xffff);
+  const both = new Uint8Array(file.length + rules.length);
+  both.set(file);
+  both.set(rules, file.length);
+  const all = view(both);
+  for (let i = 0; i < all.getUint16(4); i++) if (all.getUint32(12 + 16 * i) === 0x47504f53) { all.setUint32(20 + 16 * i, file.length); all.setUint32(24 + 16 * i, rules.length); }
+  const before = performance.now();
+  read(plainFont(both));
+  assert.ok(performance.now() - before < 4000, 'letter rules that lead nowhere do not keep Still busy');
+}
+
 // Damage: a few bytes of the parts that are read, by a fixed dice, so a fault can be met again.
 let seed = 20261225;
 const dice = (n) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return Math.floor(seed / 2 ** 32 * n); };

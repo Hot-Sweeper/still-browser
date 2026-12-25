@@ -171,6 +171,7 @@ function pairs(gpos, glyphs, em) {
   for (const index of lookups) {
     const lookup = list + u(list + 2 + 2 * index), told = new Map();
     for (let i = 0, count = u(lookup + 4); i < count; i++) {
+      step();
       let at = lookup + u(lookup + 6 + 2 * i), kind = u(lookup);
       if (kind === 9) { kind = u(at + 2); at += gpos.getUint32(at + 4); }
       if (kind !== 2) continue;
@@ -180,15 +181,19 @@ function pairs(gpos, glyphs, em) {
       const tell = (left, right, where) => { const key = left * 65536 + right; if (!told.has(key)) told.set(key, advance < 0 ? 0 : s(where + advance)); };
       if (u(at) === 1) {
         for (const left of glyphs) {
+          step();
           if (!covered.has(left)) continue;
           const set = at + u(at + 10 + 2 * covered.get(left));
           for (let k = 0, many = u(set); k < many; k++) { step(); const pair = set + 2 + k * (2 + size); if (wanted.has(u(pair))) tell(left, u(pair), pair + 2); }
         }
       } else {
         const lefts = classes(at + u(at + 8)), rights = classes(at + u(at + 10)), across = u(at + 14);
-        for (const left of glyphs) if (covered.has(left)) for (const right of glyphs) {
+        for (const left of glyphs) {
           step();
-          tell(left, right, at + 16 + ((lefts.get(left) || 0) * across + (rights.get(right) || 0)) * size);
+          if (covered.has(left)) for (const right of glyphs) {
+            step();
+            tell(left, right, at + 16 + ((lefts.get(left) || 0) * across + (rights.get(right) || 0)) * size);
+          }
         }
       }
     }
