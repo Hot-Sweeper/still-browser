@@ -105,6 +105,8 @@ function main() {
     for (const item of ['package.json', 'LICENSE', 'src/updates.js', 'src/update-keys.json', 'src/assets/still-icon.png', 'build/icon.ico', 'firefox']) {
       if (fs.existsSync(path.join(root, item))) copy(path.join(root, item), path.join(folder, item), skip);
     }
+    // Computers without a compiler get the raw mouse library ready made.
+    require('../firefox/raw-mouse').compile(path.join(folder, 'firefox', 'raw-mouse', 'still-raw-mouse.so'));
     // --no-search leaves Still Search's engine out (checks only).
     if (!flag('no-search')) {
       if (!fs.existsSync(path.join(root, 'build', 'searxng-sidecar', 'searxng-sidecar'))) throw new Error('Still Search is not built in this checkout (build/searxng-sidecar): a release without it could not search. Run node scripts/build-searxng.js first');

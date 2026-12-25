@@ -95,6 +95,15 @@ What the outer sandbox does not stop:
   decoder process then runs without Firefox's own media sandbox. Only the
   outer sandbox contains it (`identity.js`).
 
+**Raw mouse for games (Linux).** A small library of Still's own
+(`raw-mouse/raw-mouse.c`) is preloaded into the browser's main process to read
+the raw mouse movement the desktop already sends (README, "Raw mouse for
+games"). It lies in the read-only runtime, takes itself out of the environment
+before Firefox starts anything, and so is in no page, media or network process.
+A page can only say whether it wants raw movement, only for a pointer lock that
+Firefox itself allowed (a click, focus, the frame's permissions), and only
+while its tab is the one on screen. `STILL_RAW_MOUSE=0` leaves it out.
+
 **Process isolation and sandbox.** These are Firefox defaults, written down
 so nothing can weaken them by accident. Every site runs in its own process
 (Fission). Content processes run in Firefox's strictest Linux sandbox
@@ -110,36 +119,56 @@ smoothly as on the GPU. Intel and AMD GPUs decode inside the sandbox.
 Firefox 160's Vulkan decoder works in the sandbox on NVIDIA, but it was
 not ready in tests: it dropped AV1 frames, and H.264 kept a core busy.
 
-**JavaScript JIT only for sites you know.** Most browser attacks go through
-the JavaScript JIT compiler, which is why Vanadium turns it off. Still does
-the same per site, using Firefox's own per-site switch
+**JavaScript JIT for what you open, not for what comes along.** Most browser
+attacks go through the JavaScript JIT compiler, which is why Vanadium turns it
+off. Without it there is no WebAssembly either, and many games and web apps do
+not start. Still decides per site, using Firefox's own per-site switch
 (`StillJit.sys.mjs`):
-- A site you know keeps the full engine. "Known" means visited on two
-  different days in the last year, typed into the address bar, bookmarked,
-  or with a saved sign-in.
-- Every other site runs without any JIT, in its own kind of process. Its
-  scripts are interpreted and it has no WebAssembly. That is safer but
-  slower for heavy pages (in tests, plain loops ran about 15 times slower).
-- A frame from another site (an ad, an embed) is judged by its own site.
-  So an unknown frame inside a known page gets no JIT either.
+- The page you open keeps the full engine.
+- A frame from another site (an ad, an embed) is judged by its own site. It
+  keeps the full engine if you know that site: visited on two different days
+  in the last year, typed into the address bar, bookmarked, or with a saved
+  sign-in.
+- So does a frame that starts loading within three seconds of a mouse or key
+  press of yours in that page, such as a game's Run button on itch.io. Still's
+  own window sees the press before the page does, so a page cannot pretend one,
+  and a press on a link counts for nothing on the page it leads to.
+  It holds for that site inside that page's site until Still closes.
+- Every other frame, which nobody asked for, runs without any JIT, in its own
+  kind of process. Its scripts are interpreted and it has no WebAssembly. That
+  is safer but slower (in tests, plain loops ran about 15 times slower).
 - A few sign-in checks that other sites embed (Google, reCAPTCHA,
   hCaptcha, Cloudflare, Arkose) keep the JIT, so signing in to a new site
   never breaks.
-- The site panel turns it on or off for one site, and that choice wins. A
-  system policy in `/etc/firefox/policies` that turns the JIT off for a
-  site always wins over Still.
+- The site panel turns it on or off for one site, and that choice wins. On
+  for a page's site also covers the frames in it. A system policy in
+  `/etc/firefox/policies` that turns the JIT off for a site always wins over
+  Still.
 - Compiled code of a page may be written and run in the same memory, as in
   Firefox. `javascript.options.content_process_write_protect_code` would
   part the two (0 such places in a page's process instead of 7 to 9). It cost
   7 to 8 % on a page that compiles all the time (14 runs each way) and
   nothing in frame times or steady code; the limit set for it was 5 %. So it
-  stays off here, where it would only count on sites that keep the JIT. The
-  phone has it on, because it cannot turn the JIT off for new sites.
-- `still.security.jit` sets the mode: `familiar` is the default; `off`
-  means only the sites you turn on, as in Vanadium; `on` is Firefox's
-  default, with the JIT everywhere.
+  stays off here. The phone has it on.
+- `still.security.jit` sets the mode: `opened` is the default; `familiar`
+  also wants the page you open to be a site you know (Still's default until
+  0.3.1); `off` means only the sites you turn on, as in Vanadium; `on` is
+  Firefox's default, with the JIT everywhere.
 
-Firefox's ready spare processes stay on for known sites, so they open as
+What this gives up against `familiar`: a hostile page you open yourself, on a
+site you never saw before, has the JIT to attack. Firefox's own sandbox and the
+outer one still stand around it.
+
+**WebGPU.** On, for games, 3D tools and models that run in a page. Firefox
+leaves it off on Linux, where it runs in the browser's own process, without a
+sandbox of its own but inside the outer one. A fault in it or in the graphics
+driver is worth more there than one in a page. `dom.webgpu.enabled` turns it off.
+
+**Protected video.** On, for Netflix, Spotify and the like. The module
+(Widevine, closed source, by Google) comes from Mozilla's update server and
+runs in Firefox's sandbox for such modules. `media.eme.enabled` turns it off.
+
+Firefox's ready spare processes stay on for these, so they open as
 fast as before. The list of known sites is worked out from history once an
 hour and kept in `still-familiar-sites.json` in the profile.
 
@@ -360,9 +389,10 @@ panel is also under the utility button.
 
 - **Tracking protection: Turn off** lets that one site load its trackers,
   then reloads it. **Turn on** blocks them again.
-- **Fast JavaScript: Turn on** gives a new site the full JavaScript engine,
-  for games, editors and other heavy pages. **Turn off** runs a known site
-  without the JIT. The page loads again in the right kind of process.
+- **Fast JavaScript in embeds: Turn on for embeds** gives every frame in the
+  page the full JavaScript engine, for a game or editor that loaded by itself.
+  It is there only when something in the page runs without it. **Fast
+  JavaScript: Turn off** runs the site itself without the JIT. The page loads again in the right kind of process.
 - **Ad blocker: Controls** opens uBlock Origin's own panel for the page in
   a small card. Its power button pauses blocking for the site.
 
@@ -390,10 +420,9 @@ Still now matches Vanadium on:
 - walling the browser off from the rest of the system (bubblewrap instead
   of GrapheneOS's app sandbox).
 
-Still also matches it on the per-site JIT switch. Vanadium's default is
-stricter, with the JIT off until you turn it on for a site; set
-`still.security.jit` to `off` for exactly that. Still's default keeps
-known sites fast instead.
+Still also has the per-site JIT switch. Vanadium's default is stricter, with
+the JIT off until you turn it on for a site; set `still.security.jit` to `off`
+for exactly that. Still's default takes it only from frames nobody asked for.
 
 Still beats it on ad blocking, because uBlock Origin has full blocking
 power in Firefox. Vanadium stays ahead on compiled exploit protections

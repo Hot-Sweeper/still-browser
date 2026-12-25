@@ -1,0 +1,96 @@
+{
+  "version": "0.4.0",
+  "date": "2026-12-25",
+  "summary": "Seven looks to try, games that start at once, and Undo in more places.",
+  "new": [
+    {
+      "title": "Seven looks to try",
+      "line": "Each has its own colours and letters. Choose one in Settings, under Packs."
+    },
+    {
+      "title": "Games and web apps start on the first visit",
+      "line": "Fast JavaScript runs in the page you open, and 3D and protected video work. Ads and other frames nobody asked for stay without it."
+    },
+    {
+      "title": "Raw mouse for games",
+      "line": "Games in the browser that ask for it get every movement of your mouse."
+    },
+    {
+      "title": "Undo a closed slot",
+      "line": "Undo or Ctrl+Z brings it back. Disconnect can be undone too, without a new code."
+    },
+    {
+      "title": "Single pages out of your history",
+      "line": "Remove one page at a time, and copy a page's link from its slot."
+    }
+  ],
+  "changed": [
+    {
+      "title": "A page that is already open comes forward",
+      "line": "It no longer opens twice, unless you choose Open anyway."
+    },
+    {
+      "title": "Ctrl+1 to Ctrl+5 go to a slot",
+      "line": "All fixed keys are listed in Settings, under Packs."
+    },
+    {
+      "title": "YouTube in Still speaks your language",
+      "line": "The parts Still adds are in German or English, like the rest."
+    },
+    {
+      "title": "More private",
+      "line": "Search results no longer ask an outside service for site icons, and Still sees only its own programs on this computer."
+    },
+    {
+      "title": "One round ring",
+      "line": "It shows where the keyboard is, everywhere."
+    }
+  ],
+  "de": {
+    "summary": "Sieben Looks zum Ausprobieren, Spiele, die sofort starten, und Rückgängig an mehr Stellen.",
+    "new": [
+      {
+        "title": "Sieben Looks zum Ausprobieren",
+        "line": "Jeder hat eigene Farben und eine eigene Schrift. Such dir einen in den Einstellungen unter Packs aus."
+      },
+      {
+        "title": "Spiele und Web-Apps starten beim ersten Besuch",
+        "line": "Schnelles JavaScript läuft in der Seite, die du öffnest, und 3D und geschützte Videos gehen. Werbung und andere Rahmen, die niemand geöffnet hat, bleiben ohne."
+      },
+      {
+        "title": "Rohe Maus für Spiele",
+        "line": "Spiele im Browser, die danach fragen, bekommen jede Bewegung deiner Maus."
+      },
+      {
+        "title": "Geschlossenen Slot zurückholen",
+        "line": "Rückgängig oder Strg+Z holt ihn zurück. Auch Trennen lässt sich rückgängig machen, ohne neuen Code."
+      },
+      {
+        "title": "Einzelne Seiten aus dem Verlauf entfernen",
+        "line": "Entferne eine Seite nach der anderen, und kopiere den Link einer Seite direkt am Slot."
+      }
+    ],
+    "changed": [
+      {
+        "title": "Eine Seite, die schon offen ist, kommt nach vorn",
+        "line": "Sie geht nicht mehr doppelt auf, außer du wählst Trotzdem öffnen."
+      },
+      {
+        "title": "Strg+1 bis Strg+5 gehen zu einem Slot",
+        "line": "Alle festen Tasten stehen in den Einstellungen unter Packs."
+      },
+      {
+        "title": "YouTube in Still spricht deine Sprache",
+        "line": "Was Still dort hinzufügt, ist auf Deutsch oder Englisch, wie der Rest."
+      },
+      {
+        "title": "Privater",
+        "line": "Suchergebnisse fragen keinen fremden Dienst mehr nach den Symbolen der Seiten, und Still sieht auf diesem Computer nur seine eigenen Programme."
+      },
+      {
+        "title": "Ein runder Ring",
+        "line": "Er zeigt überall, wo die Tastatur gerade ist."
+      }
+    ]
+  }
+}

@@ -23,8 +23,8 @@ async function until(check, label) {
   throw new Error(`The check's own desktop did not start: ${label}`);
 }
 
-/** hz: how often its screen is drawn in a second (KWin's own without a screen is 60). */
-async function desktop({ width = 1600, height = 1000, hz = 60 } = {}) {
+/** hz: how often its screen is drawn in a second (KWin's own without a screen is 60). scale: the screen's. */
+async function desktop({ width = 1600, height = 1000, hz = 60, scale = 1 } = {}) {
   // Sockets only, and their paths must stay short.
   const run = fs.mkdtempSync('/tmp/still-desk-');
   fs.chmodSync(run, 0o700);
@@ -58,12 +58,17 @@ async function desktop({ width = 1600, height = 1000, hz = 60 } = {}) {
     start('kwin_wayland', ['--virtual', '--socket', NAME, '--width', String(width), '--height', String(height),
       '--no-lockscreen', '--no-global-shortcuts', '--no-kactivities'], { KWIN_WAYLAND_NO_PERMISSION_CHECKS: '1' });
     await until(() => fs.existsSync(path.join(run, NAME)), 'kwin_wayland');
+    const kscreen = (...list) => spawnSync('kscreen-doctor', list, { env: { ...env, WAYLAND_DISPLAY: NAME }, encoding: 'utf8', timeout: 10000 }).stdout || '';
+    const screen = () => kscreen('-o').replace(/\x1b\[[0-9;]*m/g, '');
     if (hz !== 60) {
-      const kscreen = (...list) => spawnSync('kscreen-doctor', list, { env: { ...env, WAYLAND_DISPLAY: NAME }, encoding: 'utf8', timeout: 10000 }).stdout || '';
-      const set = () => new RegExp(`@${hz - 1}\\.\\d+\\*|@${hz}(\\.\\d+)?\\*`).test(kscreen('-o').replace(/\x1b\[[0-9;]*m/g, ''));
+      const set = () => new RegExp(`@${hz - 1}\\.\\d+\\*|@${hz}(\\.\\d+)?\\*`).test(screen());
       kscreen(`output.Virtual-0.addCustomMode.${width}.${height}.${hz * 1000}.full`);
       kscreen(`output.Virtual-0.mode.${width}x${height}@${hz}`);
       await until(set, `a screen at ${hz} Hz (kscreen-doctor)`);
+    }
+    if (scale !== 1) {
+      kscreen(`output.Virtual-0.scale.${scale}`);
+      await until(() => Number(/Scale: ([\d.]+)/.exec(screen())?.[1]) === scale, `a screen at scale ${scale} (kscreen-doctor)`);
     }
   } catch (error) { await stop(); throw error; }
   open.add(run);

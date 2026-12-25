@@ -10,6 +10,7 @@ const sandbox = require('./sandbox');
 const update = require('./update');
 const devices = require('./devices');
 const { holder } = require('./running');
+const rawMouse = require('./raw-mouse');
 
 const root = path.resolve(__dirname, '..');
 const prototypeRoot = path.join(path.parse(root).root, 'Still Firefox Prototype');
@@ -54,8 +55,10 @@ async function main() {
   if (process.platform === 'linux') {
     try { const look = savedLook(profile); if (look) setAppIcon(look, { wait: true }); } catch (error) { console.error(error.message); }
   }
+  // A running Still only gets the link; nothing is loaded for that.
+  const preload = running ? {} : rawMouse.prepare(runtime);
   // Linux: inside Still's outer sandbox (sandbox.js) unless STILL_SANDBOX=0.
-  const boxed = sandbox.sandboxAvailable() ? await sandbox.prepare({ runtime, profile, dataRoot }) : null;
+  const boxed = sandbox.sandboxAvailable() ? await sandbox.prepare({ runtime, profile, dataRoot, env: preload }) : null;
   if (boxed) console.log('Sandbox: on');
   process.on('exit', () => boxed?.cleanup());
   // Still asks to be started again by leaving this mark before it closes (StillHost.restart).
@@ -66,7 +69,7 @@ async function main() {
   const child = spawn(boxed ? boxed.command : firefox[0], boxed ? [...boxed.args, '--', ...firefox] : firefox.slice(1), {
     cwd: runtime,
     // Where Still's own helpers are, `still devices` and `still quiet` (StillHost.sys.mjs).
-    env: { ...browserEnv(), ...purge, STILL_HELPER_COMMAND: JSON.stringify([process.execPath, __filename]) },
+    env: { ...browserEnv(), ...purge, ...(boxed ? {} : preload), STILL_HELPER_COMMAND: JSON.stringify([process.execPath, __filename]) },
     stdio: boxed ? boxed.stdio('inherit') : 'inherit'
   });
   devices.repairLater();
