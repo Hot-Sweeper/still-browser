@@ -72,12 +72,35 @@ async function main() {
     await laptop.run('await P.history.clear()');
     await laptop.run('await s.syncHome()');
     assert.ok(await desk.run('return !!(await P.history.fetch("https://desk.example/read"))'),'clearing history stays on the laptop');
-    await desk.run('await s.revoke((await s.status()).devices[0].id)');
+    await desk.run('window.kept = await s.revoke((await s.status()).devices[0].id)');
     await laptop.run('await s.syncHome()');
     assert.ok(await laptop.run('return !!(await s.status()).home.problem'));
-    await laptop.run('await s.leaveHome()');
+    await desk.run('await s.restore(window.kept)');
+    await laptop.run('await s.syncHome()');
+    assert.equal(await laptop.run('return (await s.status()).home.problem'),'','Undo at Home: the same pairing goes on');
+
+    // Disconnect in Settings: gone at once, back with Undo, and Home hears of it only when that is over.
+    const devices=()=>desk.run('return (await s.status()).devices.length');
+    const press=()=>laptop.run(`for(let i=0;i<100;i++){
+        const b=[...document.getElementById("still-pages")?.contentDocument?.querySelectorAll(".phone-rows button")||[]].find(b=>b.textContent==="Disconnect"&&!b.disabled);
+        if(b){b.click();break;} await new Promise(r=>setTimeout(r,100)); }
+      for(let i=0;i<100&&document.querySelector("#still-toast button").hidden;i++) await new Promise(r=>setTimeout(r,50));
+      return [(await s.status()).home,(await IOUtils.readJSON(s.homeFile)).leaving,document.querySelector("#still-toast").textContent];`);
+    await laptop.run('StillChrome.showSettings();');
+    const pressed=await press();
+    assert.deepEqual(pressed.slice(0,2),[null,true]);
+    assert.match(pressed[2],/Desk no longer syncs with Still here\..*Undo/);
+    assert.equal(await devices(),1,'Home is not told yet');
+    await laptop.run(`document.querySelector("#still-toast button").click();
+      for(let i=0;i<100&&!((await s.status()).home&&!(await s.status()).home.syncing);i++) await new Promise(r=>setTimeout(r,100));`);
+    assert.deepEqual(await laptop.run('const h=(await s.status()).home;return [h.name,h.problem,(await IOUtils.readJSON(s.homeFile)).leaving??null]'),['Desk','',null],'Undo: no new code');
+    await press();
+    // Not taken back: the pairing goes when the notice does.
+    await laptop.run('for(let i=0;i<120&&await IOUtils.exists(s.homeFile);i++) await new Promise(r=>setTimeout(r,100));');
+    for(let i=0;i<50&&await devices();i++) await new Promise(r=>setTimeout(r,100));
+    assert.equal(await devices(),0,'Home lets go of it');
     assert.equal(await laptop.run('return (await s.status()).home'),null);
-    console.log('PASS desktop pairing, two-way bookmarks, logins, visits, no repeated visits, revocation and disconnect');
+    console.log('PASS desktop pairing, two-way bookmarks, logins, visits, no repeated visits, revocation, disconnect and its Undo');
   } finally { await laptop?.stop(); await desk.stop(); }
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

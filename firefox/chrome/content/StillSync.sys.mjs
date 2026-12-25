@@ -461,6 +461,12 @@ const cookies = {
 };
 
 const COLLECTIONS = [bookmarks, logins, cookies];
+// What is kept of a device, its id first.
+const DEVICE_TABLES = {
+  devices: ["id", "name", "model", "public_key", "secret_hash", "created", "last_seen", "app"],
+  agreed: ["device", "collection", "key", "hash"],
+  cursors: ["device", "name", "value"]
+};
 
 // ---------------------------------------------------------------- hub
 
@@ -503,8 +509,11 @@ class Hub {
     lazy.Sqlite.shutdown.addBlocker("Still sync: closing its database", () => this.db.close());
     this.identity = await this.#loadIdentity();
     if (await IOUtils.exists(this.homeFile)) {
-      this.home = await IOUtils.readJSON(this.homeFile);
-      this.homeTimer = setTimeout(() => this.syncHome(), 15000);
+      const home = await IOUtils.readJSON(this.homeFile);
+      if (home.leaving) this.leaving = home;
+      else this.home = home;
+      // Still closed before a Disconnect was over: Home is told now.
+      this.homeTimer = setTimeout(() => home.leaving ? this.finishLeaving() : this.syncHome(), 15000);
     }
     this.onHistoryRemoved = (events) => { this.recording = this.recording.then(() => this.#recordRemovals(events)).catch(console.error); };
     PlacesObservers.addListener(["page-removed", "history-cleared"], this.onHistoryRemoved);
@@ -623,6 +632,7 @@ class Hub {
 
   async joinHome(address, code) {
     await this.start();
+    this.#tellHome(await this.#forgetHome());
     for (const [key, p] of this.pairings) if (p.expires <= Date.now()) this.pairings.delete(key);
     if ((await this.#devices()).length || this.joining || this.home || this.pairings.size) throw new Error("Already paired");
     const { host: own, peers } = await this.#tailnet();
@@ -651,20 +661,52 @@ class Hub {
     await this.syncHome();
   }
 
+  // Disconnected here at once. Home forgets its side as soon as it is told, so
+  // it hears of it when Undo is over (finishLeaving), and until then
+  // returnHome takes the same pairing up again.
   async leaveHome() {
     await this.start();
     const peer = this.home;
-    if (!peer || this.syncing) return;
+    if (!peer || this.syncing) return false;
     clearTimeout(this.homeTimer);
     this.home = null;
+    this.leaving = peer;
+    this.homeProblem = "";
+    await this.#writeHome({ ...peer, leaving: true });
+    this.#notify({ type: "home" });
+    return true;
+  }
+
+  async returnHome() {
+    const peer = this.leaving;
+    if (!peer) return false;
+    this.leaving = null;
+    const { leaving, ...home } = peer;
+    this.home = home;
+    await this.#writeHome(home);
+    this.syncHome();
+    return true;
+  }
+
+  // false: Home could not be told and still lists this computer.
+  async finishLeaving() { return this.#tellHome(await this.#forgetHome()); }
+
+  async #forgetHome() {
+    const peer = this.leaving;
+    if (!peer) return null;
+    this.leaving = null;
     await IOUtils.remove(this.homeFile, { ignoreAbsent: true });
     this.keys.delete(peer.id);
     for (const table of ["agreed", "cursors"]) await this.db.execute(`DELETE FROM ${table} WHERE device = :id`, { id: peer.id });
-    this.homeProblem = "";
-    this.#notify({ type: "home" });
-    try { await this.postHome(peer, "unpair", {}); } catch { return false; }
+    return peer;
+  }
+
+  async #tellHome(peer) {
+    try { if (peer) await this.postHome(peer, "unpair", {}); } catch { return false; }
     return true;
   }
+
+  #writeHome(peer) { return IOUtils.writeJSON(this.homeFile, peer, { tmpPath: this.homeFile + ".tmp", permissions: 0o600 }); }
 
   async syncHome() {
     await this.start();
@@ -677,7 +719,7 @@ class Hub {
     try {
       more = await this.#exchange(peer);
       peer.lastSeen = Date.now();
-      await IOUtils.writeJSON(this.homeFile, peer, { tmpPath: this.homeFile + ".tmp", permissions: 0o600 });
+      await this.#writeHome(peer);
       this.homeProblem = "";
     } catch (error) {
       this.homeProblem = error.status === 401 ? "Pair again to reconnect" :
@@ -785,6 +827,7 @@ class Hub {
   async beginPairing({ lifetime = PAIR_MS } = {}) {
     await this.start();
     if (this.home || this.joining) throw new Error("Connect a device at Home");
+    this.#tellHome(await this.#forgetHome());
     const { host } = await this.#tailnet();
     await this.#listen();
     for (const [code, entry] of this.pairings) if (entry.expires < Date.now()) this.pairings.delete(code);
@@ -804,16 +847,34 @@ class Hub {
     if (!this.pairings.size && !(await this.#devices()).length) await this.#stopListening();
   }
 
+  // Refused from this moment on, as a lost phone must be. Answers what restore
+  // needs to take it back: its key and what both sides had agreed on.
   async revoke(id) {
     await this.start();
+    const kept = {};
     await this.db.executeTransaction(async () => {
-      await this.db.execute("DELETE FROM devices WHERE id = :id", { id });
-      await this.db.execute("DELETE FROM agreed WHERE device = :id", { id });
-      await this.db.execute("DELETE FROM cursors WHERE device = :id", { id });
+      for (const [table, columns] of Object.entries(DEVICE_TABLES)) {
+        const rows = await this.db.execute(`SELECT * FROM ${table} WHERE ${columns[0]} = :id`, { id });
+        kept[table] = rows.map((row) => Object.fromEntries(columns.map((name) => [name, row.getResultByName(name)])));
+        await this.db.execute(`DELETE FROM ${table} WHERE ${columns[0]} = :id`, { id });
+      }
     });
     this.keys.delete(id);
     if (!(await this.#devices()).length && !this.pairings.size) await this.#stopListening();
     this.#notify({ type: "revoked", id });
+    return kept;
+  }
+
+  async restore(kept) {
+    // One home per profile: a computer that joined one meanwhile has no devices.
+    if (this.home || this.joining) return false;
+    await this.db.executeTransaction(async () => {
+      for (const [table, columns] of Object.entries(DEVICE_TABLES)) for (const row of kept[table])
+        await this.db.executeCached(`INSERT OR REPLACE INTO ${table} (${columns}) VALUES (${columns.map((name) => ":" + name)})`, row);
+    });
+    this.#notify({ type: "restored" });
+    await this.#listen();
+    return true;
   }
 
   // Which device each history entry was last opened on, for the History

@@ -1124,6 +1124,11 @@ window.installStillSettings = function (W, parts) {
     });
     const card = h("div", { id: "still-pair-card", class: "pair-card", hidden: true });
 
+    // Disconnected at once, with Undo: nobody has to connect again for a slip.
+    const gone = (device, back, finish) => showToast(localize("{device} no longer syncs with Still here.", { device }), { label: localize("Undo"),
+      run: () => back().catch((error) => { console.error(error); showError(localize("Check that Tailscale is running and try again.")); }),
+      onClose: (undone) => { if (!undone) finish?.(); } });
+
     async function render() {
       if (!rows.isConnected && rows.childElementCount) return;
       let status = { devices: [] };
@@ -1137,7 +1142,10 @@ window.installStillSettings = function (W, parts) {
         sync.addEventListener("click", () => lazy.StillSync.syncHome());
         leave.addEventListener("click", async () => {
           leave.disabled = true;
-          if (!await lazy.StillSync.leaveHome()) showToast(localize("Disconnected here. Disconnect this device at Home too."));
+          if (!await lazy.StillSync.leaveHome()) { render(); return; }
+          gone(home.name, () => lazy.StillSync.returnHome(), async () => {
+            if (!await lazy.StillSync.finishLeaving()) showToast(localize("Disconnected here. Disconnect this device at Home too."));
+          });
         });
         rows.replaceChildren(h("div", { class: "st-settings-row st-info with-value device-row" }, icon("computer", "settings-device-icon"),
           h("span", { class: "st-settings-copy" }, h("strong", { text: localize("Home") + ": " + home.name }), h("small", { text: note })),
@@ -1148,7 +1156,7 @@ window.installStillSettings = function (W, parts) {
         const remove = h("button", { type: "button", class: "settings-mini", text: localize("Disconnect"), "aria-label": localize("Disconnect") + " " + device.name });
         remove.addEventListener("click", () => {
           remove.disabled = true;
-          lazy.StillSync.revoke(device.id).then(() => showToast(localize("{device} no longer syncs with Still here.", { device: device.name })),
+          lazy.StillSync.revoke(device.id).then((kept) => gone(device.name, () => lazy.StillSync.restore(kept)),
             () => { remove.disabled = false; showError("Could not disconnect the device."); });
         });
         return h("div", { class: "st-settings-row st-info with-value device-row" },

@@ -128,6 +128,15 @@ and tiles may show a page twice. Only the slots of the same window count.
 - Hover takes 130 ms. Press takes 70 ms in and springs back over 220 ms.
   Bar entrance: 430 ms, staggered.
 
+## Focus
+- The keyboard's place has one ring, the kit's: the accent at 70 %, 2 px, in the
+  shape of what it is on. On a row it lies 2 px inside, with the row's corners.
+  Hover fills, focus rings: no second fill under the ring, no hard white. In a menu
+  the lit row is the ring, for the pointer and the keys alike.
+- A text field that has the keyboard gets a 1 px accent hairline at 55 %.
+- It is the same on the start page, the results, the notices and Still's parts of
+  YouTube. `tools/check-syntax.js` reads the stylesheets for another ring.
+
 ## Window controls
 - Round: the tool button, the agent dock, minimize, maximize and close are
   all circles of the bar's height.
@@ -853,10 +862,15 @@ most "Not now" and one filled button. A pill like the slots, 46px high.
   Slot closed, an update) are the shared toast: a true pill at the bottom
   centre above the bar (just above the keyboard when it is up) and over
   sheets, 3200 ms, 6000 ms with Undo. Headings weigh 650.
-- Settings > Sync lists paired devices with a phone or computer glyph,
-  a name, when they last connected and Remove. Pair a device shows the
-  home computer's address and a short code. On a second computer, Join a
-  computer takes both values and offers Sync now and Disconnect.
+- Settings > Devices lists connected devices with a phone or computer glyph,
+  a name, when they last synced and Disconnect. Share bookmarks and passwords
+  shows the home computer's address and a short code. On a second computer,
+  Connect to Home takes both values and offers Sync now and Disconnect.
+- Disconnect asks nothing and has Undo. A device is refused at once, as a lost
+  phone must be, and what it had agreed on is put back on Undo, so it goes on
+  without a new code. A computer that leaves its home tells it only when the
+  notice is over (`leaveHome`, `returnHome`, `finishLeaving`), because Home
+  forgets its side when told; a Still closed in between tells it at its next start.
 - Computers share bookmarks, saved web logins and up to 90 days of visits.
   The laptop checks every two minutes while Still is open. Both computers
   must run Still on the same Tailscale account. A laptop keeps its own

@@ -222,8 +222,20 @@ async function main() {
     const status = await ok('return await StillSync.status();');
     assert.equal(status.devices.length, 1);
     await ok('await StillSync.beginPairing();');
-    await ok(`await StillSync.revoke(${JSON.stringify(paired.body.device)});`);
+    const agreed = 'const count = async (table) => (await StillSync.db.execute(`SELECT COUNT(*) FROM ${table}`))[0].getResultByIndex(0); return [await count("agreed"), await count("cursors")];';
+    const before = await ok(agreed);
+    await ok(`StillSync.keptByCheck = await StillSync.revoke(${JSON.stringify(paired.body.device)});`);
     assert.equal((await request(port, 'POST', '/v1/sync', { body: { protocol: 1 }, auth })).status, 401, 'a revoked phone is refused');
+    assert.deepEqual(await ok(agreed), [0, 0], 'and nothing of it stays');
+
+    // Undo: the same phone goes on where it was, without a new code.
+    await ok('for (const code of [...StillSync.pairings.keys()]) await StillSync.endPairing(code);');
+    assert.equal((await ok('return await StillSync.status();')).serving, false, 'with no device nothing listens');
+    await ok('await StillSync.restore(StillSync.keptByCheck);');
+    assert.deepEqual(await ok(agreed), before, 'what both sides agreed on is back');
+    assert.equal((await ok('return await StillSync.status();')).devices.length, 1);
+    const taken = await sync();
+    assert.ok(!taken.bookmarks.changes.some((b) => b.guid === 'deskbookmrk1'), 'and nothing is sent twice');
     console.log('Sync hub: pairing, identity, sealing, both-way merge, history devices, acks and revoking all work.');
   } finally {
     await session.stop();
