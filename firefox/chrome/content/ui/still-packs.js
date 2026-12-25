@@ -24,6 +24,8 @@ export const PACK_FORMAT = 1;
 export const LOOK_CONTRACT = 1;
 export const STILL_ID = 'app.still.still';
 export const BASE_ID = 'app.still.base';
+/** What the looks Still brings along are called by (ui/packs/themes): still.theme.paper. One at a time, in every list. */
+export const THEME_ID = 'still.theme.';
 export const CONTEXTS = ['oled', 'dark', 'light'];
 export const PARTS = ['look', 'layouts', 'settings', 'gestures', 'images', 'sounds', 'modules'];
 const PART_ON = { look: true, layouts: true, settings: true, gestures: true, images: true, sounds: false, modules: false };
@@ -638,7 +640,8 @@ export async function codePrint(manifest, files) {
 export const shortPrint = (fp) => (fp || '').slice(0, 16).replace(/(.{4})(?!$)/g, '$1 ');
 
 /* ---------------------------------------------------------- the files */
-function normaliseFiles(raw) {
+/** The files of a pack as every app takes them: at the top of the zip, names, folders and sizes checked. Refuses (PackError). */
+export function normaliseFiles(raw) {
   // One top folder inside is fine, as with .stillplugin.
   let names = [...raw.keys()];
   if (!names.includes('still-pack.json')) {
@@ -2428,6 +2431,30 @@ export function createPacks({
     e.options ||= {};
     return e;
   };
+  /* ----- the looks Still brings along are one at a time, like the theme: one that comes on takes the place of the one
+     before. Two devices, or two apps in the same breath, may each have put one on: then the top one counts, the others
+     rest until somebody chooses, and nothing is written for that. */
+  const isTheme = (id) => id.startsWith(THEME_ID);
+  const themesOn = () => order().filter((id) => isTheme(id) && entry(id).on);
+  const isOn = (id) => entry(id).on && (!isTheme(id) || themesOn()[0] === id);
+  /** Every other look in a list goes off; gives back which. */
+  const alone = (id, L = list()) => {
+    const others = isTheme(id) ? Object.entries(L.packs || {}).filter(([x, e]) => x !== id && isTheme(x) && e?.on === true) : [];
+    for (const [, e] of others) e.on = false;
+    return others.map(([x]) => x);
+  };
+  /** A look comes on: where the one that was on is, at the top when none was. Gives back which went off, null when it was on already, alone. */
+  function wear(id) {
+    const on = themesOn();
+    if (on[0] === id && on.length === 1) return null;
+    if (on[0] !== id) {
+      const rest = stored().filter((x) => x !== id);
+      rest.splice(on.length ? rest.indexOf(on[0]) : 0, 0, id);
+      list().order = rest;
+    }
+    Object.assign(entryW(id), { on: true, asked: true });
+    return alone(id);
+  }
   const packOf = (id) => (id === BASE_ID ? base : id === STILL_ID ? still : bodies.get(id)?.pack);
   const userPack = () => {
     const values = {};
@@ -2438,7 +2465,7 @@ export function createPacks({
   };
   const stack = () => [
     { pack: userPack(), on: true, user: true, arrange: state.user.arrange?.[form_], gestures: state.user.gestures },
-    ...order().map((id) => { const e = entry(id); return { pack: packOf(id), on: e.on, parts: e.parts, options: e.options }; }),
+    ...order().map((id) => { const e = entry(id); return { pack: packOf(id), on: isOn(id), parts: e.parts, options: e.options }; }),
     { pack: still, on: true },
   ];
   const resolveNow = () => resolveStack(stack(), { app, form: form_, input, contract, words: W });
@@ -2532,9 +2559,12 @@ export function createPacks({
     /** One pack's row, from the list or from what is available; null when it is not here. */
     row: (id) => (id === BASE_ID || bodies.has(id) ? { ...rowOf(id), ...(told(id) ? {} : { available: true, canMove: false, canRemove: false }) } : null),
     /** "Ember, Calm and Still": what is on, for the Packs row's note. */
-    describe() { return andList([...order().filter((id) => entry(id).on && partsHere(packOf(id), app, form_, input).length).map((id) => packOf(id).name), still.name], W.and); },
+    describe() { return andList([...order().filter((id) => isOn(id) && partsHere(packOf(id), app, form_, input).length).map((id) => packOf(id).name), still.name], W.and); },
 
-    async add(input, { source = 'file' } = {}) {
+    /** Adds a pack (or a newer version of one): { ok, id, name, on, undo, ... } or { ok: false, reason }.
+        when(): asked once it is read and checked, right before it counts. False: nobody wants it any more,
+        and nothing changes ({ ok: false, late: true }). */
+    async add(input, { source = 'file', when } = {}) {
       try {
         const files = normaliseFiles(await readInput(input));
         let manifest;
@@ -2542,6 +2572,7 @@ export function createPacks({
         const v = validatePack(manifest, files, ctx);
         await deepChecks(v, files);
         const fp = await fingerprint(files), code = await codePrint(manifest, files);
+        if (when && !when()) return { ok: false, late: true };
         const id = v.pack.id, was = bodies.has(id), same = was && bodies.get(id).fingerprint === fp;
         codes.set(fp, code);
         stopped.delete(id);
@@ -2564,14 +2595,16 @@ export function createPacks({
         // A pack with required options waits for its small sheet: it turns
         // on when the page calls setOn(id, true) after Continue.
         const required = optionsOf(id).filter((o) => o.required).map((o) => o.key);
-        e.on = !(required.length && !e.asked);
+        const on = !(required.length && !e.asked), rested = (on && isTheme(id) && wear(id)) || [];
+        e.on = on;
         if (e.on) e.asked = true;
-        if (fresh) toTop(id);
+        if (fresh && !(on && isTheme(id))) toTop(id);
         commit(was && !fresh ? 'update' : 'add', id);
-        // Undo: gone again, or, when it was here for another list, out of this one.
+        // Undo: gone again, or, when it was here for another list, out of this one. The look it took the place of is back, unless another one is on since.
         const undo = () => {
+          if (was && !fresh) return;
+          if (rested.length && isOn(id)) for (const x of rested) if (told(x)) entryW(x).on = true;
           if (!was) { api.remove(id); return; }
-          if (!fresh) return;
           list().packs[id] = before;
           commit('on', id);
         };
@@ -2642,6 +2675,7 @@ export function createPacks({
         L.order = (L.order || []).filter((x) => x !== id);
         L.order.splice(Math.min(snap.index, L.order.length), 0, id);
         (L.packs ||= {})[id] = snap.entry;
+        if (snap.entry.on === true) alone(id, L);
       }
       commit('restore', id);
       return true;
@@ -2666,14 +2700,23 @@ export function createPacks({
       if (!known(id)) return undefined;
       const fresh = !told(id);
       if (fresh && !on) return { ok: true };
-      const e = entryW(id); e.on = !!on; if (on) e.asked = true;
+      const e = entryW(id); e.on = !!on; if (on) { e.asked = true; alone(id); }
       if (fresh) toTop(id);
       commit('on', id);
       return { ok: true };
     },
+    /** One of the looks Still brings along (THEME_ID) comes on in the place of the one that is on, at the top when none
+        is; '' takes that one off. In one go: one save, one event, and nothing at all when nothing changes. */
+    wearTheme(id) {
+      if (id && !(known(id) && isTheme(id))) return;
+      const off = id ? wear(id) : themesOn();
+      if (!off || (!id && !off.length)) return;
+      if (!id) for (const x of off) entryW(x).on = false;
+      commit('on', id || off[0]);
+    },
     /** Packs another device sent (sync marks them arrived) that are on and whose code has a place
         in this app but no yes on this device yet. Only the code waits: the rest of the pack counts at once. */
-    codeWaits: () => order().filter((id) => state.installed[id]?.arrived === true && entry(id).on && bodies.get(id)?.checked === true && codeHere(id) && !approvedHere(id)),
+    codeWaits: () => order().filter((id) => state.installed[id]?.arrived === true && isOn(id) && bodies.get(id)?.checked === true && codeHere(id) && !approvedHere(id)),
     setPart(id, part, on) {
       if (!known(id) || !PARTS.includes(part)) return undefined;
       if (part === 'modules') {
@@ -2744,7 +2787,7 @@ export function createPacks({
     slotModule(slotId) {
       const slot = C.slots.get(slotId);
       if (!slot) return null;
-      const layers = order().filter((id) => entry(id).on && bodies.has(id)).map((id) => ({
+      const layers = order().filter((id) => isOn(id) && bodies.has(id)).map((id) => ({
         id, name: packOf(id).name, modules: packOf(id).modules, approved: modulesOn(id), failed: new Set(stopped.get(id)?.keys() || []),
       }));
       const r = StillModules.resolveSlot(layers, slot, { form: form_ });
@@ -2960,7 +3003,7 @@ export function createPacks({
     const has = partsHere(p, app, null);
     return {
       id, name: p.name, version: p.version, author: p.author, description: (id === BASE_ID && likeHere()) || text(p.description, lang),
-      builtin: p.builtin, on: e.on, asked: !!e.asked || !p.options.some((o) => o.required), canRemove: !p.builtin, canMove: true,
+      builtin: p.builtin, on: isOn(id), asked: !!e.asked || !p.options.some((o) => o.required), canRemove: !p.builtin, canMove: true,
       parts: has.map((part) => ({ part, title: W.part[part], on: part === 'modules' ? modulesOn(id) : e.parts[part] ?? PART_ON[part] })),
       usedHere: has.length > 0,
       options: optionsOf(id),

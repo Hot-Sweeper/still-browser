@@ -2092,6 +2092,7 @@ function keepTab(el, e) {
 function holdKeys(el, close, { trusted: own = false } = {}) {
   const key = (e) => {
     if (menuEl || openSheets().at(-1) !== close) return;
+    if (e.key === 'Escape' && (e.isComposing || (searchFields.has(e.target) && e.target.value))) return; // half a letter, or the words in a search field, go first
     if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); close(); }
     else if (e.key === 'Tab') keepTab(el, e);
   };
@@ -2896,11 +2897,11 @@ const REMOVED_HERE = new WeakMap(); // engine -> the packs removed on this page
    They lie beside the kit as scripts, so they come without any network and under any
    page's rules (a page's CSP rarely lets it fetch): the list when a Packs page opens,
    a pack when somebody puts it on. from: the folder, for an app that keeps it elsewhere. */
-const THEME_ID = 'still.theme.';
+const { THEME_ID } = StillPacks;
 const kitScript = (name, from) => new Promise((done) => {
   const s = doc.createElement('script');
   s.onload = s.onerror = (e) => { s.remove(); done(e.type === 'load'); };
-  s.src = new URL(name, from || new URL('packs/themes/', KIT_BASE || doc.baseURI)).href;
+  s.src = new URL(name, from ? new URL(String(from).replace(/\/?$/, '/'), doc.baseURI) : new URL('packs/themes/', KIT_BASE || doc.baseURI)).href;
   doc.head.append(s);
 });
 let themeList = null;
@@ -2916,15 +2917,17 @@ async function lookBytes(t, from) {
 }
 /* The group on the Packs page: one tile per look, drawn from the pack's own colours for the
    theme on screen, its name in its own font. One at a time, like the theme picker above it:
-   a press puts it on in the place of the one before, Still takes it off again. */
+   a press puts it on in the place of the one before, Still takes it off again (wearTheme in
+   still-packs.js). has(id): it is a tile here, so it needs no card while it is off. */
 function looksGroup(packs, L, { from, onWorn, onNone } = {}) {
   const el = h(`<section class="st-settings-group st-looks" hidden><h3>${esc(L.ownLooks)}</h3><p class="st-settings-note">${esc(L.ownLooksLine)}</p><div class="st-look-tiles" role="radiogroup" aria-label="${esc(L.ownLooks)}"></div></section>`);
   const tiles = el.querySelector('.st-look-tiles');
   const looks = [{ id: '', name: 'Still', line: L.still, vars: null }];
-  let wanted, turn = 0;
+  let wanted, turn = 0, ready = false;
   const on = () => packs.list().find((p) => p.on && p.id.startsWith(THEME_ID))?.id || '';
   const chosen = () => wanted ?? on();
   const context = () => el.closest('[data-still-theme]')?.dataset.stillTheme || doc.documentElement.dataset.stillTheme || 'oled';
+  const newer = (look) => StillPacks.compareVersions(look.pack.version, packs.row(look.id)?.version) > 0;
   function read(t) {
     const still = StillPacks.validatePack(StillPacks.STILL_PACK, new Map(), { builtin: true }).pack;
     const stack = [{ pack: still, on: true }];
@@ -2936,46 +2939,45 @@ function looksGroup(packs, L, { from, onWorn, onNone } = {}) {
     // The part under the line hangs below it, so every name stands on the same line.
     const word = w ? `<svg viewBox="${w.box.join(' ')}" style="height:${(w.box[3] / w.em).toFixed(4)}em;margin-bottom:${(-(w.box[1] + w.box[3]) / w.em).toFixed(4)}em"><path d="${esc(w.d)}"/></svg>` : esc(look.name);
     const b = h(`<button class="st-look" type="button" role="radio" aria-label="${esc(look.name)}" title="${esc(look.line)}" data-look="${esc(look.id)}"><span class="st-look-window" aria-hidden="true"><span class="st-look-word">${word}</span><span class="st-look-row"><i></i><span><b></b><b></b></span></span></span></button>`);
-    b.addEventListener('click', () => { haptic('tick'); wear(look); });
+    b.addEventListener('click', () => { if (look.id === chosen()) return; haptic('tick'); wear(look); });
     return b;
   }
   function paint() {
-    const now = chosen(), cx = context();
+    // One that is on but no tile here (it came with a newer app): none is marked, and the keys start at the first.
+    const now = chosen(), cx = context(), start = looks.some((x) => x.id === now) ? now : '';
     for (const b of tiles.children) {
-      const look = looks.find((x) => x.id === b.dataset.look), is = b.dataset.look === now;
-      b.setAttribute('aria-checked', String(is));
-      b.tabIndex = is ? 0 : -1;
+      const look = looks.find((x) => x.id === b.dataset.look);
+      b.setAttribute('aria-checked', String(b.dataset.look === now));
+      b.tabIndex = b.dataset.look === start ? 0 : -1;
       if (look.cx === cx || !look.vars) continue;
       look.cx = cx;
       const win = b.firstElementChild;
       for (const [k, v] of Object.entries({ ...look.vars.root, ...look.vars[cx] })) win.style.setProperty(k, v);
     }
   }
+  /** Reads one and adds it, unless when() says by then that nobody wants it any more. */
+  async function put(look, when) {
+    try {
+      const bytes = await lookBytes(look, from);
+      return bytes ? await packs.add(bytes, { source: 'still', when }) : { ok: false };
+    } catch (e) { console.error(e); return { ok: false }; }
+  }
   async function wear(look) {
     const mine = ++turn;
     wanted = look.id;
     paint();
-    const fail = (why) => { if (mine === turn) wanted = undefined; paint(); toast([L.noLook(look.name), why].filter(Boolean).join('. '), { bold: look.name, error: true }); };
-    if (look.id) {
-      const have = packs.row(look.id);
-      if (!have || StillPacks.compareVersions(look.pack.version, have.version) > 0) {
-        const bytes = await lookBytes(look, from).catch(() => null);
-        if (mine !== turn) return;
-        const r = bytes ? await packs.add(bytes, { source: 'still' }) : { ok: false };
-        if (!r.ok) { fail(r.reason); return; }
-        // Another one was pressed while this one came: that one stays.
-        if (mine !== turn) { if (wanted !== look.id) packs.setOn(look.id, false); return; }
+    if (look.id && newer(look)) { // not here yet, or in an older version
+      const r = await put(look, () => mine === turn);
+      if (mine !== turn) return; // another one was pressed while this one came: that one stays
+      if (!r.ok) {
+        wanted = undefined;
+        paint();
+        toast([L.noLook(look.name), r.reason].filter(Boolean).join('. '), { bold: look.name, error: true });
+        return;
       }
     }
-    const order = packs.list().filter((p) => p.id !== StillPacks.STILL_ID), before = order.filter((p) => p.on && p.id !== look.id && p.id.startsWith(THEME_ID));
-    if (look.id) {
-      packs.setOn(look.id, true);
-      // In the place of the one before; the first one goes to the top.
-      const at = before.length ? order.findIndex((p) => p.id === before[0].id) : 0;
-      packs.move(look.id, at);
-    }
-    for (const p of before) packs.setOn(p.id, false);
     wanted = undefined;
+    packs.wearTheme(look.id);
     paint();
     onWorn?.();
   }
@@ -2983,23 +2985,27 @@ function looksGroup(packs, L, { from, onWorn, onNone } = {}) {
     const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
     if (!d) return;
     e.preventDefault();
-    const i = (looks.findIndex((x) => x.id === chosen()) + d + looks.length) % looks.length;
-    haptic('tick');
-    wear(looks[i]);
+    const i = ([...tiles.children].indexOf(e.target.closest('.st-look')) + d + looks.length) % looks.length;
+    if (looks[i].id !== chosen()) { haptic('tick'); wear(looks[i]); }
     tiles.children[i].focus();
   });
   stillLooks(from).then((list) => {
-    if (!list.length) { onNone?.(); return; }
-    looks[0].vars = read(null);
     for (const t of list) { try { looks.push({ ...t, name: t.pack.name, line: StillPacks.text(t.pack.description, packs.lang), vars: read(t) }); } catch (e) { console.error(e); } }
+    if (looks.length === 1) { onNone?.(); return; }
+    ready = true;
+    looks[0].vars = read(null);
     tiles.append(...looks.map(tile));
     el.hidden = false;
     paint();
-    // A newer one came with the app: whoever wears it gets it, with their own choices kept.
-    const worn = looks.find((x) => x.id && x.id === on());
-    if (worn && StillPacks.compareVersions(worn.pack.version, packs.row(worn.id).version) > 0) wear(worn);
+    // One that is off and no tile here: it was held back until now, and gets its card.
+    if ([...packs.list(), ...packs.available()].some((p) => p.id.startsWith(THEME_ID) && !p.on && !has(p.id))) onWorn?.();
+    // A newer version came with the app: whoever wears it gets it, in its place and with their own choices.
+    // Not when it was taken off, or taken away, while the newer one was read.
+    const worn = looks.find((x) => x.id && x.id === on()), was = turn;
+    if (worn && newer(worn)) put(worn, () => turn === was && on() === worn.id && newer(worn));
   });
-  return Object.assign(el, { paint });
+  const has = (id) => id.startsWith(THEME_ID) && (!ready || looks.some((x) => x.id === id));
+  return Object.assign(el, { paint, has });
 }
 
 function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost, index, fetch: fetchFn, market, marketStore, follow: showFollow = true, arrange: arrangeToo = true, waiting, fixed, sync = null, looks: looksFrom } = {}) {
@@ -3357,14 +3363,14 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
 
   function render() {
     const focusId = doc.activeElement?.closest?.('.st-pack')?.dataset.id;
-    const focusLook = looks?.contains(doc.activeElement) ? doc.activeElement : null;
     // Keep focus on Browse or on a card's button across a redraw.
     const offer = doc.activeElement?.closest?.('.st-market-card')?.dataset.id;
     const focusMarket = offer ? `.st-market-card[data-id="${CSS.escape(offer)}"] button` : doc.activeElement?.closest?.('.st-market-browse') ? '.st-market-browse' : null;
     const focusOwn = ownGroups.some((g) => g.contains(doc.activeElement)) ? doc.activeElement : null; // the same rows, put in again
     rowsOf.clear();
-    body.replaceChildren();
-    const list = packs.list().filter((p) => !isTile(p));
+    for (const x of [...body.children]) if (x !== looks) x.remove(); // the tiles stay where they are: the ring goes on moving, the focus stays in them
+    const tiled = (p) => isTile(p) && looks.has(p.id); // one from a newer app has no tile here, and keeps its card
+    const list = packs.list().filter((p) => !tiled(p));
     const used = list.filter((p) => p.usedHere || p.id === StillPacks.STILL_ID);
     const unused = list.filter((p) => !p.usedHere && p.id !== StillPacks.STILL_ID);
     // follow: false leaves the switch out (Still Manager edits the shared list itself).
@@ -3381,9 +3387,9 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
       const movable = [...listEl.querySelectorAll(':scope > .st-pack[data-movable]')];
       moveTo(g.dataset.id, movable[to].dataset.id, movable.length, to, byKey);
     } });
-    body.append(...[follow, looks, main].filter(Boolean));
-    looks?.paint();
-    const more = packs.available().filter((p) => !isTile(p));
+    if (looks?.parentNode === body) looks.before(...[follow].filter(Boolean)); else body.append(...[follow, looks].filter(Boolean));
+    body.append(main);
+    const more = packs.available().filter((p) => !tiled(p));
     if (more.length) {
       const sec = h(`<section class="st-settings-group st-packs-available"><h3>${esc(L.available)}</h3><p class="st-settings-note">${esc(L.availableLine)}</p><div class="st-settings-rows"></div></section>`);
       for (const p of more) { const row = headRow(p); row.dataset.id = p.id; sec.lastElementChild.append(row); }
@@ -3424,8 +3430,7 @@ function packsPage(packs, { labels = {}, onClose, onShare, closeLabel, sheetHost
     body.append(add);
     if (shop && browsing) body.append(drawn(marketSection) || '');
     refresh();
-    if (focusLook) focusLook.focus({ preventScroll: true });
-    else if (focusId) rowsOf.get(focusId)?.head.focus({ preventScroll: true });
+    if (focusId) rowsOf.get(focusId)?.head.focus({ preventScroll: true });
     else if (focusMarket) body.querySelector(focusMarket)?.focus({ preventScroll: true });
     else focusOwn?.focus({ preventScroll: true });
   }
