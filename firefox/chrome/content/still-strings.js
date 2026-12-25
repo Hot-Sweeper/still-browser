@@ -715,6 +715,7 @@ globalThis.stillTranslator.words = {
   "Writing": "Schreibt",
   "Wrong password": "Falsches Passwort",
   "Your computer password": "Das Passwort deines Computers",
+  "Your passkeys could not be read. Nothing was changed.": "Deine Passkeys konnten nicht gelesen werden. Es wurde nichts geändert.",
   "Your selected YouTube channels only": "Nur deine ausgewählten YouTube-Kanäle",
   "Zoom in (+)": "Vergrößern (+)",
   "Zoom in": "Vergrößern",

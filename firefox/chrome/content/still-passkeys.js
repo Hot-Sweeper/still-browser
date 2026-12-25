@@ -79,13 +79,14 @@
       create: localize("Save a passkey for {site}"),
       get: localize("Sign in to {site}"),
       none: localize("No passkey for {site}"),
+      unreadable: localize("Your passkeys could not be read. Nothing was changed."),
       exists: localize("Passkey already saved for {site}")
     }[req.kind];
     const done = { create: localize("Saved for {site}"), get: localize("Signed in to {site}") }[req.kind] || lead;
     const title = h("span", { class: "passkey-title", id: "still-passkey-title" });
     const say = (sentence) => {
       const [before, after] = sentence.split("{site}");
-      title.replaceChildren(before, h("b", { text: site }), after);
+      title.replaceChildren(before, ...(after === undefined ? [] : [h("b", { text: site }), after]));
     };
     say(lead);
 
@@ -137,7 +138,7 @@
     // Read out by screen readers; the field itself shows the error.
     const error = h("span", { class: "passkey-error visually-hidden", role: "alert" });
 
-    const primaryLabel = { create: localize("Save"), get: localize("Sign in"), none: localize("Use a security key"), exists: localize("OK") }[req.kind];
+    const primaryLabel = { create: localize("Save"), get: localize("Sign in"), none: localize("Use a security key"), unreadable: localize("Use a security key"), exists: localize("OK") }[req.kind];
     const primary = password
       ? h("button", { type: "button", class: "passkey-button primary passkey-go", title: primaryLabel, "aria-label": primaryLabel }, arrowIcon())
       : h("button", { type: "button", class: "passkey-button primary", text: primaryLabel });
@@ -165,7 +166,7 @@
     }
     async function confirm() {
       if (busy || current?.sheet !== sheet) return;
-      if (req.kind === "none") { finish({ action: "fallback" }); return; }
+      if (req.kind === "none" || req.kind === "unreadable") { finish({ action: "fallback" }); return; }
       if (req.kind === "exists") { finish({ action: "cancel" }); return; }
       if (!password) { succeed(trusted); return; }
       if (!password.value) { wrong(localize("Password")); return; }

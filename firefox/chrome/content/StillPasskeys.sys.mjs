@@ -5,7 +5,8 @@
 // Each passkey is a P-256 key pair made with WebCrypto. The private key is
 // encrypted with Firefox's OS key store (on Linux the system keyring through
 // libsecret) and the encrypted copy is saved in the profile
-// (still-passkeys.json). Nothing leaves this machine.
+// (still-passkeys.json, with the version before it in still-passkeys.json.bak).
+// Nothing leaves this machine.
 //
 // Verifying it is you uses your Linux account password, checked by the
 // system's own helper (unix_chkpwd, the one the lock screen uses).
@@ -91,25 +92,55 @@ function derSignature(raw) {
 
 // ----------------------------------------------------------------- store
 
+// Passkeys exist nowhere else, so a file that cannot be read is never taken
+// for an empty one: everything here fails then, and nothing is written.
 let cache = null;
+// The file was damaged and the list came from the copy before it.
+let damaged = false;
+let changing = Promise.resolve();
 
 function storePath() {
   return PathUtils.join(PathUtils.profileDir, FILE);
 }
 
+async function read(path) {
+  const data = JSON.parse(new TextDecoder().decode(await IOUtils.read(path)));
+  if (!Array.isArray(data?.passkeys)) throw new SyntaxError(`${path} holds no passkeys`);
+  return data.passkeys.filter((p) => p && typeof p.id === "string" && typeof p.rpId === "string");
+}
+
 async function load() {
   if (cache) return cache;
+  const path = storePath();
   try {
-    const data = await IOUtils.readJSON(storePath());
-    cache = Array.isArray(data?.passkeys) ? data.passkeys.filter((p) => p && typeof p.id === "string" && typeof p.rpId === "string") : [];
-  } catch {
-    cache = [];
+    cache = await read(path);
+  } catch (error) {
+    // Missing or damaged: the copy. Any other error may pass, and the copy is older.
+    const missing = error.name === "NotFoundError";
+    if (!missing && error.name !== "SyntaxError") throw error;
+    try {
+      cache = await read(path + ".bak");
+    } catch (copyError) {
+      if (!missing || copyError.name !== "NotFoundError") throw error;
+      cache = [];
+    }
+    damaged = !missing;
   }
   return cache;
 }
 
-async function save() {
-  await IOUtils.writeJSON(storePath(), { version: 1, passkeys: cache || [] }, { tmpPath: storePath() + ".tmp" });
+// One change at a time, each on top of the last saved list. The good copy
+// stays when the file it would be made from is damaged.
+function change(edit) {
+  const done = changing.then(async () => {
+    const passkeys = edit(await load());
+    const path = storePath();
+    await IOUtils.writeJSON(path, { version: 1, passkeys }, { tmpPath: path + ".tmp", backupFile: path + (damaged ? ".damaged" : ".bak"), flush: true });
+    damaged = false;
+    cache = passkeys;
+  });
+  changing = done.catch(() => {});
+  return done;
 }
 
 // What the sheets show; never the key.
@@ -126,9 +157,7 @@ export const StillPasskeys = {
   },
 
   async remove(id) {
-    const all = await load();
-    cache = all.filter((p) => p.id !== id);
-    await save();
+    await change((all) => all.filter((p) => p.id !== id));
   },
 
   // The Linux account password, checked by the system (as the lock screen
@@ -170,12 +199,9 @@ export const StillPasskeys = {
       AAGUID, Uint8Array.of(credentialId.length >> 8, credentialId.length & 0xff), credentialId, cose);
     const attestation = cbor(new Map([["fmt", "none"], ["attStmt", new Map()], ["authData", authData]]));
 
-    const all = await load();
     const id = b64url(credentialId);
-    // One passkey per account and site, as other password managers keep it.
     const userHandle = b64url(user.id);
-    cache = all.filter((p) => !(p.rpId === rpId && p.userHandle === userHandle));
-    cache.push({
+    const passkey = {
       id,
       rpId,
       userHandle,
@@ -184,8 +210,9 @@ export const StillPasskeys = {
       created: Date.now(),
       lastUsed: 0,
       key: await lazy.OSKeyStore.encrypt(JSON.stringify(jwk))
-    });
-    await save();
+    };
+    // One passkey per account and site, as other password managers keep it.
+    await change((all) => [...all.filter((p) => !(p.rpId === rpId && p.userHandle === userHandle)), passkey]);
 
     return { id, clientData, authData, attestation, spki, algorithm: ES256 };
   },
@@ -201,8 +228,8 @@ export const StillPasskeys = {
     const flags = 0x01 | (verified ? 0x04 : 0);
     const authData = concat(await sha256(new TextEncoder().encode(rpId)), Uint8Array.of(flags), new Uint8Array(4));
     const raw = new Uint8Array(await subtle().sign({ name: "ECDSA", hash: "SHA-256" }, key, concat(authData, await sha256(clientData))));
-    passkey.lastUsed = Date.now();
-    save().catch((error) => console.error(error));
+    const lastUsed = Date.now();
+    change((all) => all.map((p) => (p.id === id ? { ...p, lastUsed } : p))).catch((error) => console.error(error));
     return { id, clientData, authData, signature: derSignature(raw), userHandle: fromB64url(passkey.userHandle) };
   }
 };

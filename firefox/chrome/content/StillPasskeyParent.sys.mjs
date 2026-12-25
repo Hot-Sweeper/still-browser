@@ -77,6 +77,18 @@ export class StillPasskeyParent extends JSWindowActorParent {
     }
   }
 
+  // The saved passkeys for a site, or null when they cannot be read. The
+  // site is never told "none" then: the sheet says it (unreadable()).
+  async saved(rpId) {
+    try { return await lazy.StillPasskeys.list(rpId); }
+    catch (error) { console.error("Still could not read the saved passkeys", error); return null; }
+  }
+
+  async unreadable(data, rpId) {
+    const answer = await this.ui()?.ask(this.browser, { request: data.request, kind: "unreadable", rpId });
+    return answer?.action === "fallback" ? { fallback: true } : { error: "NotAllowedError" };
+  }
+
   async create(data) {
     const site = this.site();
     if (!site) return { fallback: true };
@@ -95,7 +107,8 @@ export class StillPasskeyParent extends JSWindowActorParent {
     if (!ui) return { error: "NotAllowedError" };
 
     const exclude = (Array.isArray(data?.exclude) ? data.exclude : []).filter((id) => typeof id === "string");
-    const existing = await lazy.StillPasskeys.list(rpId);
+    const existing = await this.saved(rpId);
+    if (!existing) return this.unreadable(data, rpId);
     const user = { id: userId, name: String(data?.user?.name || ""), displayName: String(data?.user?.displayName || "") };
     if (existing.some((p) => exclude.includes(p.id))) {
       await ui.ask(this.browser, { request: data.request, kind: "exists", rpId, userName: user.name || user.displayName });
@@ -131,7 +144,8 @@ export class StillPasskeyParent extends JSWindowActorParent {
     const challenge = bytes(data?.challenge);
     if (!challenge || challenge.length < 1) return { error: "TypeError" };
     const allow = (Array.isArray(data?.allow) ? data.allow : []).filter((id) => typeof id === "string");
-    let passkeys = await lazy.StillPasskeys.list(rpId);
+    let passkeys = await this.saved(rpId);
+    if (!passkeys) return this.unreadable(data, rpId);
     if (allow.length) passkeys = passkeys.filter((p) => allow.includes(p.id));
     // The site only knows keys Still does not have (a security key, say):
     // Firefox's own flow handles it.

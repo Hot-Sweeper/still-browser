@@ -1,8 +1,9 @@
 // Still's own passkeys end to end, against a local relying party that checks
 // them the way a server does (attestation, COSE key, origin, challenge,
 // ES256 signatures), plus exclude lists, a wrong account password, abort,
-// the security key fallback and a foreign rpId. Disposable profile and
-// keyring. --sandbox runs it inside Still's outer sandbox, as you use it.
+// the security key fallback and a foreign rpId, and a damaged file: the copy
+// before it is used, and when both are damaged nothing is overwritten.
+// Disposable profile and keyring. --sandbox runs it inside Still's outer sandbox, as you use it.
 const http=require('http'),crypto=require('crypto'),fs=require('fs'),path=require('path'),os=require('os'),assert=require('assert/strict');
 const {launch}=require('./session');const {keyring}=require('./keyring');
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
@@ -67,6 +68,24 @@ window.doGet=async(uv,allow,rpId)=>{document.documentElement.dataset.out='';try{
     const ids=await m.run(`return PopupNotifications._currentNotifications.map(n=>n.id)`); console.log('unknown key -> Firefox prompts:',ids, 'sheet:', await m.run(`return !!document.getElementById('still-passkey-sheet')`));
     // 8. rpId for another domain is refused
     await page(`doGet('discouraged',[],'example.com')`); r=await result(); console.log('foreign rpId ->', r?.name); assert.equal(r?.name,'SecurityError');
+    // 9. a damaged file: a fresh reading of the module, as the next start of Still would do it
+    const file=path.join(profile,'still-passkeys.json'); const saved=()=>JSON.parse(fs.readFileSync(file,'utf8')).passkeys.length;
+    const fresh=(body)=>m.runAsync(`const done=arguments[arguments.length-1], bust=arguments[0]; (async()=>{const ns=ChromeUtils.importESModule('resource://still/StillPasskeys.sys.mjs?'+bust); const P=ns.StillPasskeys;
+      const add=(name)=>P.create({rpId:'other.test',origin:'https://other.test',challenge:new Uint8Array(8),user:{id:new TextEncoder().encode(name),name,displayName:name},verified:false}); ${body}})().then(done,(e)=>done({error:String(e)}))`,[Math.random()]);
+    const good=fs.readFileSync(file); fs.writeFileSync(file,good.subarray(0,40)); const copy=fs.readFileSync(file+'.bak');
+    let f=await fresh(`const before=(await P.list()).length; await add('a'); return {before,after:(await P.list()).length}`);
+    assert.deepEqual(f,{before:1,after:2},'the copy steps in'); assert.equal(saved(),2); assert.ok(fs.readFileSync(file+'.bak').equals(copy),'the good copy stays'); assert.equal(fs.readFileSync(file+'.damaged').length,40);
+    await fresh(`await add('b')`); assert.equal(saved(),3); assert.equal(JSON.parse(fs.readFileSync(file+'.bak','utf8')).passkeys.length,2,'the copy is the version before');
+    fs.rmSync(file); f=await fresh(`return (await P.list()).length`); assert.equal(f,2,'a missing file: the copy');
+    fs.writeFileSync(file,'{"pass'); fs.writeFileSync(file+'.bak','');
+    f=await fresh(`const say=[]; for(const go of [()=>P.list(),()=>add('c'),()=>P.remove('x')]) say.push(await go().then(()=>'went on',()=>'refused')); return say`);
+    assert.deepEqual(f,['refused','refused','refused']); assert.equal(fs.readFileSync(file,'utf8'),'{"pass','nothing was overwritten');
+    fs.rmSync(file); fs.rmSync(file+'.bak'); f=await fresh(`return (await P.list()).length`); assert.equal(f,0,'no file yet: no passkeys');
+    console.log('PASS damaged and missing files');
+    // 10. the sheet says so; the site is not told "none"
+    await m.run(`const {StillPasskeys:P}=ChromeUtils.importESModule('resource://still/StillPasskeys.sys.mjs'); window.stillList=P.list; P.list=async()=>{throw new Error('unreadable')}`);
+    await page(`doGet('discouraged',[])`); t=await sheet(); console.log('sheet:',t); assert.ok(t?.includes('Your passkeys could not be read. Nothing was changed.')&&!t.includes('undefined'),'the sheet says it'); await click('.passkey-cancel'); r=await result(); assert.equal(r.name,'NotAllowedError');
+    await page(`doCreate('discouraged')`); t=await sheet(); assert.ok(t?.includes('could not be read')); await click('.passkey-cancel'); r=await result(); assert.equal(r.name,'NotAllowedError'); console.log('PASS unreadable passkeys are said');
     console.log('ALL PASS');
   }catch(e){console.error('FAIL',e.message);process.exitCode=1}finally{await s.stop();keys.stop();fs.rmSync(profile,{recursive:true,force:true});srv.close();}
 })();

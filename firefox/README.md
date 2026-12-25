@@ -180,8 +180,11 @@ side `StillPasskeyChild`/`StillPasskeyParent`, sheet `still-passkeys.js`).
 sheet; sites that want to know it is you get your computer password, checked
 by the system (`unix_chkpwd`). Keys are P-256, made with WebCrypto, encrypted
 with Firefox's OS key store (the system keyring) and saved in the profile
-(`still-passkeys.json`); nothing syncs. The origin comes from Firefox, never
-from the page, and a site may only use its own domain or a parent domain.
+(`still-passkeys.json`, the last good copy beside it as `.bak`); nothing
+syncs. A damaged file is kept as `.damaged` and Still goes on from the copy.
+When neither can be read, Still says so and changes nothing. The origin
+comes from Firefox, never from the page, and a site may only use its own domain
+or a parent domain.
 "Security key" in the sheet, a key Still does not have, cross-origin frames
 and autofill-style requests go to Firefox's own flow. Firefox's prompts open
 centred at the top of the page in Still's look. `node

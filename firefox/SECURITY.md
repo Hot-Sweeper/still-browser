@@ -182,7 +182,10 @@ normal session and history. Still says so in one line.
 
 **Logins and passkeys.** Passkeys are encrypted with the system keyring
 (libsecret) and confirmed with the account password
-(`StillPasskeys.sys.mjs`). Phone sync seals logins and cookies end to end.
+(`StillPasskeys.sys.mjs`). A passkey file Still cannot read never counts as
+an empty one: the last good copy (`still-passkeys.json.bak`) takes its place,
+and without one the sheet says so and nothing is written.
+Phone sync seals logins and cookies end to end.
 It only answers the owner's own tailnet (`StillSync.sys.mjs`). The agent
 socket is a Unix socket only this user can open.
 In the list of saved logins only keys you pressed yourself count, never ones a
